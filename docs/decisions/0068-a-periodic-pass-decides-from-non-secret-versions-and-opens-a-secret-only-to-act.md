@@ -21,7 +21,7 @@ case err == nil:
     return OutcomeExisting, nil
 ```
 
-`store.Get` is a read of the Secrets port. On SSM the record is a SecureString, and a decrypted read of one is one KMS Decrypt. The pass then decodes the record, looks at one non-secret field (`Orphaned`), and drops the value. Its answer to "is there work?" never depended on the secret. It reads every record in full, every 15 minutes, whether or not anything changed.
+`store.Get` reads the whole record. On SSM the record is a SecureString, and a decrypted read of one is one KMS Decrypt. The pass then decodes the record, looks at one non-secret field (`Orphaned`), and drops the value. Its answer to "is there work?" never depended on the secret. It reads every record in full, every 15 minutes, whether or not anything changed.
 
 **What it costs.** An operator saw about 4,200 KMS Decrypts a day on one custody key, which is 96 passes of about 44 stored secrets (UNVERIFIED here: reported on 2026-12-11 from one installation, not re-measured for this record). Each Decrypt is billed, but the larger cost is noise: the steady stream looks like use of the key, so a real read of a secret is hidden among them in key-usage alerting.
 
