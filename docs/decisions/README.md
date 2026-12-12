@@ -76,6 +76,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
 | [0063](0063-on-dynamodb-each-boundary-from-l2-has-a-table-of-its-own.md) | On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table | core | Accepted |
 | [0066](0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves.md) | store@ moves onto atoom's state block: it links the block in process, serves its contract, declares sluis's kinds as data and keeps its rules in the hooks, and no stored item moves | core | Accepted; amended by 0067 |
+| [0068](0068-a-periodic-pass-decides-from-non-secret-versions-and-opens-a-secret-only-to-act.md) | A periodic pass decides from non-secret versions and opens a secret only to act | core | Proposed |
 
 ### Identity, tokens and sessions
 
