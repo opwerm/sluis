@@ -20,7 +20,7 @@ Kubernetes appears twice here. A **workload** in a cluster proves itself to slui
 
 | Kind | What it does for Kubernetes |
 |---|---|
-| `WorkloadVerifier` | The `k8s-sa-token` verifier driver of `exchange` checks a projected ServiceAccount token against the issuing cluster's published key set and returns `cluster`, `namespace` and `name` as attributes. It holds no secret ([0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). It is planned, and [KV](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/) reads with it, so the slice that KV needs is in the core. |
+| `WorkloadVerifier` | The `k8s-sa-token` verifier driver of `exchange` checks a projected ServiceAccount token against the issuing cluster's published key set and returns `cluster`, `namespace` and `name` as attributes. It holds no secret ([0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). It is planned and is a core part of its own, built with the Kubernetes installation and not tied to [KV](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/) ([0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)). |
 
 Kubernetes has no adapter and no connection: nothing of a cluster is stored in sluis, and no credential for a cluster exists. The published key set is cached as the temp kind `VerifierKeyCache`, for as long as HTTP caching allows and 24 hours at most.
 

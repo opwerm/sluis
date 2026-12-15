@@ -1,6 +1,6 @@
 # 0022 — Workload identity follows SPIFFE, and hosts enrol the same way
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0070
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
@@ -29,7 +29,7 @@ v1 gave workloads an identity and exchanged it for tokens (v1 ADR 0030, on `mast
   |---|---|---|
   | own tokens | A token of the boundary's own issuer. | Built. |
   | `github-oidc` | A GitHub Actions OIDC token, checked against the provider's key set with `iss` and `aud` pinned. The built-in policy forbids signing artifacts for a workload that came from a pull request. | Built in part. |
-  | `k8s-sa-token` | A projected Kubernetes ServiceAccount token, verified offline against the cluster's key set. KV reads with it ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). | Planned. |
+  | `k8s-sa-token` | A projected Kubernetes ServiceAccount token, verified offline against the cluster's key set. | Planned. |
   | `aws-iid` | The EC2 instance identity document, accepted **once per instance**: `exchange` keeps the durable kind `SeenInstanceIdentity`. | Planned. |
   | `yubikey-attestation` | A YubiKey PIV attestation chained to **Yubico Attestation Root 1** through Yubico's published intermediates, checked against a registry of known cards. sluis ships that root, because `piv-go`'s built-in roots reject attestations from firmware 5.7 and newer (measured 2026-10-31). | Planned. |
   | `enrol-token` | A single-use or reusable enrolment token. | Planned. |

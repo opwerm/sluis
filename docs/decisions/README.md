@@ -89,7 +89,9 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0038](0038-fapi-2-profile.md) | FAPI 2.0 is a profile a client declares, with PAR, DPoP, private-key client authentication and its own signing algorithm, and sender constraint is declared per audience | core | Accepted |
 | [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
 | [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
-| [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted |
+| [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted; amended by 0070 |
+| [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Proposed |
+| [0070](0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them.md) | A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them | core | Proposed |
 | [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted; partly superseded by 0062 |
 | [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted |
 
@@ -99,7 +101,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 |-----|----------|-------|--------|
 | [0048](0048-product-apis-take-the-identity-providers-tokens.md) | Customers sign in at the group's identity provider, product APIs take its tokens, and sluis exchanges one only for calls down to infrastructure | core | Accepted; partly superseded by 0051 |
 | [0050](0050-the-exchanged-token-carries-the-context-realms-pairwise-subject.md) | The token of an infrastructure exchange carries the context realm's pairwise subject, and any subject of sluis's own is derived per boundary | core | Accepted |
-| [0051](0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md) | Exchange targets resource clients only, for every subject alike, and policy decides who gets what; only staff and operators sign in to sluis; the KV core is built now | core | Accepted; partly superseded by 0053 |
+| [0051](0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md) | Exchange targets resource clients only, for every subject alike, and policy decides who gets what; only staff and operators sign in to sluis; the KV core is built now | core | Accepted; partly superseded by 0069 |
 | [0053](0053-the-limit-counter-is-keyed-by-customer-and-product-and-sluis-never-uses-the-organisation.md) | The limit counter is keyed by the customer and the product, or by the tenant and the client, and sluis never uses the organisation | core | Accepted; partly superseded by 0067 |
 | [0032](0032-customer-identity-installations.md) | Customers sign in through the upstream identity provider, realms follow boundaries, and a customer-identity installation serves one boundary whose tenants each have their own data keys | customer identity | Accepted; partly superseded by 0064 |
 
@@ -122,7 +124,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0009](0009-export.md) | exporter@ publishes the kinds marked exportable to destinations outside sluis, never to a secret source | core | Accepted |
 | [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0064 |
 | [0047](0047-kv-is-a-core-service-of-stores-that-no-tenant-owns.md) | KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset | core | Accepted; partly superseded by 0049 |
-| [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0051 |
+| [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0069 |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 
