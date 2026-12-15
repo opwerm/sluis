@@ -17,7 +17,9 @@ cache_exclude_status = "500..=599"
 timeout = 30
 # A redirect loop must end in a few hops, not in ten hops of 30 s each, three times over.
 max_redirects = 5
-max_concurrency = 8
+# About 1,000 github.com page requests take about 2.7 s each; at 8 at a time that is about 250 s, over the 240 s bound of
+# `just site-links`. 16 at a time halves it and checks the same links.
+max_concurrency = 16
 # 429 is a host asking for patience, not a dead link.
 accept = ["200..=204", "429"]
 user_agent = "Mozilla/5.0 (compatible; sluis-docs-link-check)"
