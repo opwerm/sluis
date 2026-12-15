@@ -64,7 +64,7 @@ func validPersonID(s string) bool {
 	return false
 }
 
-// A reason that a SPIFFE ID cannot be made. The three are the three limits of the specification a part can break.
+// A reason that a SPIFFE ID cannot be made or read. The first three are the three limits of the specification a part can break.
 var (
 	// ErrTrustDomain: the trust domain is empty, longer than 255 characters or has a character outside a-z, 0-9, `.`,
 	// `-` and `_`.
@@ -74,6 +74,13 @@ var (
 	ErrSegment = errors.New("subject: not a SPIFFE path segment")
 	// ErrLength: the ID is longer than 2048 bytes.
 	ErrLength = errors.New("subject: SPIFFE ID too long")
+	// ErrScheme: a string to read does not start with `spiffe://`. Only ParseWorkloadID gives it; a builder writes the
+	// scheme itself.
+	ErrScheme = errors.New("subject: not a SPIFFE ID: the scheme is not spiffe://")
+	// ErrForm: a SPIFFE ID that follows the specification but is not a workload name of ADR 0022 and 0070: the first
+	// segment is none of the known kinds, a fixed word (`ns`, `sa`, `role`, `mi`, `github`) is missing or in the wrong
+	// place, the number of parts is wrong, or an Azure ID is not in lower case. Only ParseWorkloadID gives it.
+	ErrForm = errors.New("subject: not a workload name")
 )
 
 // CIJobID is the SPIFFE ID of the CI job of a repository, `spiffe://<trust-domain>/ci/github/<org>/<repo>` (ADR 0022,
@@ -140,18 +147,32 @@ func validSegment(s string) bool {
 
 // validSPIFFEID reads a whole ID: the scheme, a trust domain, and a path of at least one valid segment.
 func validSPIFFEID(id string) bool {
+	_, _, err := splitSPIFFEID(id)
+	return err == nil
+}
+
+// splitSPIFFEID reads a whole ID, checks every limit of SPIFFE-ID.md, and returns the trust domain and the segments of
+// the path. The error says which limit failed: ErrScheme, ErrLength, ErrTrustDomain or ErrSegment.
+func splitSPIFFEID(id string) (trustDomain string, segments []string, err error) {
+	if !strings.HasPrefix(id, spiffeScheme) {
+		return "", nil, ErrScheme
+	}
 	if len(id) > maxSPIFFEID {
-		return false
+		return "", nil, ErrLength
 	}
-	rest := strings.TrimPrefix(id, spiffeScheme)
-	domain, path, ok := strings.Cut(rest, "/")
-	if !ok || !validTrustDomain(domain) {
-		return false
+	domain, path, ok := strings.Cut(strings.TrimPrefix(id, spiffeScheme), "/")
+	if !validTrustDomain(domain) {
+		return "", nil, ErrTrustDomain
 	}
-	for _, seg := range strings.Split(path, "/") {
+	if !ok {
+		// A trust domain with no path names no workload.
+		return "", nil, ErrSegment
+	}
+	segments = strings.Split(path, "/")
+	for _, seg := range segments {
 		if !validSegment(seg) {
-			return false
+			return "", nil, ErrSegment
 		}
 	}
-	return true
+	return domain, segments, nil
 }
