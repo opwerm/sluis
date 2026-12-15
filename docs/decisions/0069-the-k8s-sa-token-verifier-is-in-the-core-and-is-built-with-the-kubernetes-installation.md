@@ -1,6 +1,6 @@
 # 0069 — The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-15
 
 Proposal: [issue #2094](https://github.com/truvity/sluis/issues/2094).
@@ -43,5 +43,5 @@ The status lines of 0049 and 0051 name this record, as the format allows one num
 
 ## Follow-ups
 
-- Issue [#1854](https://github.com/truvity/sluis/issues/1854) sits in the milestone "Core: kv". After acceptance it moves to the Kubernetes core milestone, and the requirement row [REQ-WORKLOAD-002](/requirements/workload/#REQ-WORKLOAD-002) moves with it.
+- Issue [#1854](https://github.com/truvity/sluis/issues/1854) sits in the milestone "Core: kv". Now that this record is accepted, it moves to the Kubernetes core milestone, and the requirement row [REQ-WORKLOAD-002](/requirements/workload/#REQ-WORKLOAD-002) moves with it.
 - The names of workloads that other clouds issue, and the parser, are in [0070](/decisions/0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them/).

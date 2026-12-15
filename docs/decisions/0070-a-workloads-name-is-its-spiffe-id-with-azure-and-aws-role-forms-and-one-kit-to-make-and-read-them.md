@@ -1,6 +1,6 @@
 # 0070 — A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-15
 
 Proposal: [issue #2095](https://github.com/truvity/sluis/issues/2095).
@@ -25,7 +25,7 @@ Owner decision, 2026-12-15: the canonical workload name is 0022's SPIFFE ID form
 
 ## Decision
 
-Owner decision, 2026-12-15. The recommendation among options is marked; the maintainer's merge with `Accepted` is the decision.
+Owner decision, 2026-12-15. The recommendation among options is marked; the owner accepted this record on 2026-12-15.
 
 1. **The Kubernetes and AWS-role rows of 0022 stay as they are:** `spiffe://<trust-domain>/k8s/<cluster>/ns/<namespace>/sa/<sa>` and `spiffe://<trust-domain>/aws/<account>/role/<path>/<name>`.
 2. **An Azure managed identity gets a row.** The options are:

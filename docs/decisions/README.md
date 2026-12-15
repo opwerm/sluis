@@ -90,8 +90,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
 | [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
 | [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted; amended by 0070 |
-| [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Proposed |
-| [0070](0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them.md) | A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them | core | Proposed |
+| [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Accepted |
+| [0070](0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them.md) | A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them | core | Accepted |
 | [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted; partly superseded by 0062 |
 | [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted |
 
