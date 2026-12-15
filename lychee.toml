@@ -13,7 +13,8 @@ max_retries = 3
 retry_wait_time = 5
 # A server error is not a fact about the link, so it is not kept in the cache (max_cache_age
 # is a day, and a cached 504 failed the next run without a request: "[504] ... (cached)").
-cache_exclude_status = "500..=599"
+# Nor is a 429: a throttled answer kept for a day would hide the throttle from the next runs.
+cache_exclude_status = "429, 500..=599"
 timeout = 30
 # A redirect loop must end in a few hops, not in ten hops of 30 s each, three times over.
 max_redirects = 5

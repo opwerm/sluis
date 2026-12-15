@@ -32,14 +32,28 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
+      # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
+      - name: Find the day for the link check cache
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lycheecache
+          key: lychee-${{ runner.os }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            lychee-${{ runner.os }}-
       # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
       # here. The requirements lint checks the catalogue against it; a pull request from a fork
       # gets no secrets, and the lint then skips that part and says so.
       # SLUIS_LINKS_MODE: a pull request and the merge queue warn on an external host that stays
       # down (a 5xx, a network error, a timeout) and fail on a 404, a 410 and any internal link;
       # the run on main fails on those hosts too, so that a link that rots is noticed.
+      # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
+      # anonymous requests (lychee --github-token); the token of the run only reads public content here.
       - run: devbox run -- just site-check
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
           SLUIS_LINKS_MODE: ${{ github.event_name == 'push' && 'strict' || 'lenient' }}
 

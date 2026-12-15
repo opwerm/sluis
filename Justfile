@@ -54,6 +54,8 @@ check-requirements: site-install
 #            answered 504 to CI runners on 2026-11-05 for pages that loaded a moment later);
 #            a 5xx from another host, a network error and a timeout fail.
 # In both: a 4xx (a 404, a 410) and every internal link fail.
+# A link answered with 429 is accepted (lychee.toml); links-report.mjs counts those and warns with
+# the hosts, so that a throttle is seen, and never fails on them.
 site-links:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -212,3 +212,89 @@ test('retry: a timeout that persists stays a timeout', () => {
   assert.equal(lenient(merged, 2).warnings.length, 1);
   assert.equal(judge(merged, 2).errors.length, 1);
 });
+
+// A report whose success_map holds the given links ([url, code]), as `lychee -v` writes it.
+const withSuccess = (links, base = report([])) => ({
+  ...base,
+  success_map: {
+    'site/dist/a/index.html': links.map(([url, code]) => ({ url, status: { text: `${code} OK`, code } })),
+  },
+});
+
+test('429: none accepted means no warning and a count of 0, in both modes', () => {
+  const ok = withSuccess([['https://github.com/a', 200], ['https://example.org/', 202]]);
+  for (const mode of ['strict', 'lenient']) {
+    const r = judge(ok, 0, mode);
+    assert.equal(r.accepted429, 0, mode);
+    assert.deepEqual(r.warnings, [], mode);
+    assert.deepEqual(r.errors, [], mode);
+  }
+  assert.equal(judge(report([]), 0).accepted429, 0, 'a report without success_map');
+});
+
+test('429: accepted 429s are counted and warned with their hosts, never an error, in both modes', () => {
+  const r429 = withSuccess([
+    ['https://github.com/a', 429],
+    ['https://github.com/b', 429],
+    ['https://example.org/', 429],
+    ['https://github.com/c', 200],
+  ]);
+  for (const mode of ['strict', 'lenient']) {
+    const r = judge(r429, 0, mode);
+    assert.equal(r.accepted429, 3, mode);
+    assert.deepEqual(r.errors, [], mode);
+    assert.equal(r.warnings.length, 1, mode);
+    assert.match(r.warnings[0], /3 links answered 429/, mode);
+    assert.match(r.warnings[0], /github\.com 2, example\.org 1/, mode);
+  }
+});
+
+test('429: an internal link with 429 in its status is not counted', () => {
+  const r = judge(withSuccess([['file:///site/dist/a/index.html', 429]]), 0);
+  assert.equal(r.accepted429, 0);
+  assert.deepEqual(r.warnings, []);
+});
+
+test('429: next to real failures it adds a warning and changes no error', () => {
+  const base = report([['https://github.com/gone', 404], ['https://github.com/x', 504]]);
+  const withTrouble = withSuccess([['https://github.com/a', 429]], base);
+  for (const mode of ['strict', 'lenient']) {
+    const plain = judge(base, 2, mode);
+    const r = judge(withTrouble, 2, mode);
+    assert.deepEqual(r.errors, plain.errors, mode);
+    assert.equal(r.warnings.length, plain.warnings.length + 1, mode);
+    assert.equal(r.accepted429, 1, mode);
+  }
+});
+
+test('429: a merged retry keeps the count of the first report', () => {
+  const first = withSuccess([['https://github.com/a', 429]], report([['https://github.com/x', 504]]));
+  const r = judge(merge(first, report([], { total: 1 })), 0);
+  assert.equal(r.accepted429, 1);
+  assert.deepEqual(r.errors, []);
+});
+
+test('429: the summary line of the CLI counts them and exits 0', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'links-report-'));
+  try {
+    const file = join(dir, 'r.json');
+    const script = new URL('./links-report.mjs', import.meta.url).pathname;
+    const run = (rep) => {
+      writeFileSync(file, JSON.stringify(rep));
+      return spawnSync('node', [script, 'judge', file, '0'], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', SLUIS_LINKS_MODE: 'lenient' } });
+    };
+    const zero = run(report([]));
+    assert.equal(zero.status, 0);
+    assert.match(zero.stdout, /0 warnings, 0 accepted 429, no failures \(lenient\)/);
+    const some = run(withSuccess([['https://github.com/a', 429]]));
+    assert.equal(some.status, 0);
+    assert.match(some.stdout, /::warning title=link check::1 links answered 429/);
+    assert.match(some.stdout, /1 warnings, 1 accepted 429, no failures \(lenient\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

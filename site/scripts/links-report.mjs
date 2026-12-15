@@ -25,6 +25,10 @@
 //
 //   - a 4xx is a broken link: it fails, whatever the host (404 and 410 above all);
 //   - every internal link (a file in the built site, a missing page or anchor) fails;
+//   - a link that a host answered with 429 (Too Many Requests) is accepted by lychee.toml, as a host
+//     asking for patience, and is not checked at all. It is counted and, when there is one, warned
+//     about with the hosts and their counts, never failed: a throttle must not stay invisible, and
+//     must not stop a merge either;
 //   - anything this script cannot account for fails (a report that cannot be read, an exit status
 //     other than lychee's 0 and 2, counts that do not match the entries, a check of no link at all).
 //
@@ -48,6 +52,21 @@ const hostOf = (url) => {
   } catch {
     return '';
   }
+};
+
+// The links lychee accepted with a 429, which says nothing about the page. They are in
+// success_map, which `lychee -v` writes. Returns { count, hosts: Map host -> count }.
+const throttled = (report) => {
+  const hosts = new Map();
+  let count = 0;
+  for (const list of Object.values(report?.success_map ?? {})) {
+    for (const e of list) {
+      if (e.status?.code !== 429 || !isExternal(e)) continue;
+      count++;
+      hosts.set(hostOf(e.url), (hosts.get(hostOf(e.url)) ?? 0) + 1);
+    }
+  }
+  return { count, hosts };
 };
 
 const is5xx = (e) => Number.isInteger(e.status?.code) && e.status.code >= 500 && e.status.code <= 599;
@@ -112,7 +131,8 @@ export function merge(base, retry) {
 }
 
 // report: the parsed JSON of lychee. status: lychee's exit status. mode: "strict" or "lenient"
-// (see the top of the file). Returns { errors: [string], warnings: [string], checked: number }.
+// (see the top of the file). Returns { errors: [string], warnings: [string], checked: number,
+// accepted429: number }.
 export function judge(report, status, mode = 'strict') {
   if (mode !== 'strict' && mode !== 'lenient') throw new Error(`unknown mode "${mode}", expected strict or lenient`);
   const lenient = mode === 'lenient';
@@ -123,7 +143,7 @@ export function judge(report, status, mode = 'strict') {
   }
   if (!report || typeof report !== 'object' || typeof report.total !== 'number') {
     errors.push('the lychee report has no "total": it is not a lychee JSON report');
-    return { errors, warnings, checked: 0 };
+    return { errors, warnings, checked: 0, accepted429: 0 };
   }
 
   let entries = 0;
@@ -162,7 +182,14 @@ export function judge(report, status, mode = 'strict') {
   if (report.total === 0) {
     errors.push('lychee checked no link at all; an empty sweep proves nothing');
   }
-  return { errors, warnings, checked: report.total };
+
+  // Not an error in either mode, whatever the count.
+  const { count: accepted429, hosts } = throttled(report);
+  if (accepted429 > 0) {
+    const list = [...hosts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([h, n]) => `${h} ${n}`);
+    warnings.push(`${accepted429} links answered 429 (too many requests) and were accepted without a check: ${list.join(', ')}`);
+  }
+  return { errors, warnings, checked: report.total, accepted429 };
 }
 
 const load = (file) => {
@@ -205,7 +232,7 @@ function main() {
     console.error(`error: SLUIS_LINKS_MODE is "${mode}", expected strict or lenient`);
     process.exit(1);
   }
-  const { errors, warnings, checked } = judge(report, bad ?? (args.length > 2 ? 0 : statuses[0]), mode);
+  const { errors, warnings, checked, accepted429 } = judge(report, bad ?? (args.length > 2 ? 0 : statuses[0]), mode);
   const annotate = process.env.GITHUB_ACTIONS === 'true';
   for (const w of warnings) console.log(annotate ? `::warning title=link check::${w}` : `warning: ${w}`);
   for (const e of errors) console.error(`error: ${e}`);
@@ -213,7 +240,7 @@ function main() {
     console.error(`links-report: ${errors.length} failed, ${warnings.length} warnings, ${checked} links (${mode})`);
     process.exit(1);
   }
-  console.log(`links-report: ${checked} links, ${warnings.length} warnings, no failures (${mode})`);
+  console.log(`links-report: ${checked} links, ${warnings.length} warnings, ${accepted429} accepted 429, no failures (${mode})`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
