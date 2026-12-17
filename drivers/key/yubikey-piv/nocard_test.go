@@ -13,6 +13,7 @@ import (
 
 // A build without the tag atoom_card has no C code: it has the same commands and refuses to open a card.
 func TestABuildWithoutCardSupportSaysSoAndMakesNothing(t *testing.T) {
+	replaceHarden(t, noHarden)
 	base := t.TempDir()
 	socket, admin := filepath.Join(base, "s"), filepath.Join(base, "a")
 	code, _, stderr := run(t, append([]string{"serve", "--environment", "development", "--socket", socket, "--admin-socket", admin, "--node", "n"}, pinFlags(t)...)...)

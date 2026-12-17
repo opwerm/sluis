@@ -39,8 +39,9 @@ import (
 // ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
 // (pinrelease.Domains). Since atoom 0.7.0 the driver knows no environment (atoom's record 0021): the host maps sluis's environment to
 // the driver's switch, development to AllowFactoryDefaults. Since atoom 0.19.0 the library's Run does not harden the process: serve does
-// it first thing (hardenProcess, atoom's record 0049), so the process is closed to dumps, free of debug endpoints and locked out of swap
-// before the card is opened or a PIN is delivered.
+// it (hardenProcess, atoom's record 0049) as soon as the flags are checked, which needs no I/O, and before the bootstrap file is read and
+// before any socket, file or card is opened, so the process is closed to dumps, free of debug endpoints and locked out of swap before
+// the card is opened or a PIN is delivered.
 
 // name is the registry name of the driver's user; its owner is key.
 const name = "driver-key-yubikey-piv"
@@ -154,13 +155,11 @@ func hardenProcess(ctx context.Context) (context.Context, context.CancelFunc, er
 // swapLossGrace is how long the swap-loss hook lets Run wipe the PIN and close the card; harden gives a hook a few seconds and then exits.
 const swapLossGrace = 2 * time.Second
 
+// hardenFn is the seam of the hardening step: serve calls it once the flags are valid, and a test replaces it so that a host that
+// does not allow the memory lock can still reach what follows.
+var hardenFn = hardenProcess
+
 func serve(ctx context.Context, f cli.Flags) error {
-	// First thing, before the bootstrap file is read and before any card is opened.
-	ctx, stop, err := hardenProcess(ctx)
-	if err != nil {
-		return err
-	}
-	defer stop()
 	env := value(f, "environment")
 	if env == "" {
 		return cli.Usage(errors.New("--environment is required"))
@@ -185,14 +184,6 @@ func serve(ctx context.Context, f cli.Flags) error {
 	if bootstrap == "" || stateDir == "" {
 		return cli.Usage(errors.New("--bootstrap and --state-dir are required"))
 	}
-	raw, err := os.ReadFile(bootstrap) //nolint:gosec // the operator names the boundary's bootstrap file
-	if err != nil {
-		return errors.New("the bootstrap file cannot be read")
-	}
-	publishers, err := signedconfig.ParsePublishers(raw)
-	if err != nil {
-		return fmt.Errorf("the bootstrap file: %w", err)
-	}
 	sn, err := serial(f)
 	if err != nil {
 		return err
@@ -210,6 +201,22 @@ func serve(ctx context.Context, f cli.Flags) error {
 			return cli.Usage(errors.New("--socket-gid is not a group number"))
 		}
 		cfg.Mode, cfg.GID = 0o660, uint32(n)
+	}
+	// Every flag is valid, and nothing has been read or opened. Harden now, before the bootstrap file is read and before any
+	// socket, file, state directory or card is opened (atoom's record 0049). A usage error above never reaches this step, so
+	// it does not depend on what the host allows.
+	ctx, stop, err := hardenFn(ctx)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	raw, err := os.ReadFile(bootstrap) //nolint:gosec // the operator names the boundary's bootstrap file
+	if err != nil {
+		return errors.New("the bootstrap file cannot be read")
+	}
+	publishers, err := signedconfig.ParsePublishers(raw)
+	if err != nil {
+		return fmt.Errorf("the bootstrap file: %w", err)
 	}
 	// The administrator of a node is root, reached through sudo: the socket is mode 0600 and the driver checks the
 	// peer's uid again before it reads the PIN.

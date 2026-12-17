@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,7 +117,71 @@ func TestSerialAndGIDMustBeNumbers(t *testing.T) {
 	}
 }
 
+// replaceHarden swaps the hardening step for fn until the test ends, so a test does not harden the test process and does not depend on
+// the memory lock the host allows.
+func replaceHarden(t *testing.T, fn func(context.Context) (context.Context, context.CancelFunc, error)) {
+	t.Helper()
+	old := hardenFn
+	hardenFn = fn
+	t.Cleanup(func() { hardenFn = old })
+}
+
+// noHarden is a hardening step that does nothing.
+func noHarden(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	return ctx, func() {}, nil
+}
+
+func TestHardeningComesAfterTheFlagsAndBeforeTheBootstrapFileIsRead(t *testing.T) {
+	base := t.TempDir()
+	bootstrap := filepath.Join(base, "bootstrap.yaml")
+	calls := 0
+	replaceHarden(t, func(ctx context.Context) (context.Context, context.CancelFunc, error) {
+		calls++
+		// The file is made only now: had serve read it before hardening, the read would have failed.
+		if err := os.WriteFile(bootstrap, []byte("boundary: test\n"+destinations), 0o600); err != nil {
+			t.Error(err)
+		}
+		return noHarden(ctx)
+	})
+	valid := []string{"serve", "--environment", "development", "--socket", filepath.Join(base, "s"),
+		"--admin-socket", filepath.Join(base, "a"), "--node", "n", "--state-dir", base}
+	if code, _, _ := run(t, valid...); code != cli.ExitUsage || calls != 0 {
+		t.Fatalf("without --bootstrap: exit %d, hardened %d times; want a usage error and no hardening", code, calls)
+	}
+	code, _, stderr := run(t, append(valid, "--bootstrap", bootstrap)...)
+	if calls != 1 {
+		t.Fatalf("hardened %d times, want once", calls)
+	}
+	if code == cli.ExitOK || !strings.Contains(stderr, "publishers") || strings.Contains(stderr, "cannot be read") {
+		t.Fatalf("exit %d; stderr: %s (want the refusal of the file that hardening let be read)", code, stderr)
+	}
+	// A missing flag, and a serial a staging driver lacks, are refused before the step.
+	calls = 0
+	if code, _, _ := run(t, "serve", "--environment", "staging", "--socket", filepath.Join(base, "s"), "--admin-socket", filepath.Join(base, "a"),
+		"--node", "n", "--bootstrap", bootstrap, "--state-dir", base); code != cli.ExitUsage || calls != 0 {
+		t.Fatalf("staging without a serial: exit %d, hardened %d times; want a usage error and no hardening", code, calls)
+	}
+}
+
+func TestAHardeningThatFailsStopsTheStart(t *testing.T) {
+	base := t.TempDir()
+	replaceHarden(t, func(context.Context) (context.Context, context.CancelFunc, error) {
+		return nil, nil, errors.New("the process cannot be hardened")
+	})
+	bootstrap, state := bootstrapFile(t)
+	socket := filepath.Join(base, "s")
+	code, _, stderr := run(t, "serve", "--environment", "development", "--socket", socket, "--admin-socket", filepath.Join(base, "a"),
+		"--node", "n", "--bootstrap", bootstrap, "--state-dir", state)
+	if code == cli.ExitOK || !strings.Contains(stderr, "cannot be hardened") {
+		t.Fatalf("exit %d; stderr: %s", code, stderr)
+	}
+	if _, err := os.Lstat(socket); err == nil {
+		t.Fatal("the socket was made")
+	}
+}
+
 func TestABootstrapFileWithoutPublishersIsRefused(t *testing.T) {
+	replaceHarden(t, noHarden)
 	base := t.TempDir()
 	bootstrap := filepath.Join(base, "bootstrap.yaml")
 	if err := os.WriteFile(bootstrap, []byte("boundary: test\n"+destinations), 0o600); err != nil {
