@@ -358,7 +358,7 @@ func TestDriverUnits(t *testing.T) {
 func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 	files := generate(t)
 	svc := files["sluis-key@.service"]
-	want := "ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --bootstrap /etc/sluis/bootstrap.d/%i.yaml --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i " +
+	want := "ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --config-dir /etc/sluis/config/%i --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i " +
 		"--store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock " +
 		"--transport-socket /run/sluis/audit/%i/emit.sock --node %H\n"
 	if !strings.Contains(svc, want) {
@@ -367,7 +367,7 @@ func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 	if strings.Contains(svc, "--socket ") {
 		t.Error("key@ has no --socket: it serves one socket per caller")
 	}
-	// key@ keeps the highest KeyPlan seq in a state directory of its own, 0700, so that a restart does not forget it.
+	// key@ keeps the set of the keys it saw revoked in a state directory of its own, 0700, so that a restart does not forget it.
 	for _, line := range []string{"StateDirectory=sluis-state/%i/key", "StateDirectoryMode=0700"} {
 		if !strings.Contains(svc, line+"\n") {
 			t.Errorf("key@ has no %s:\n%s", line, svc)
@@ -866,8 +866,8 @@ func TestCardDriver(t *testing.T) {
 		"Requires=pcscd.socket", "After=pcscd.socket",
 		"User=sluis-drv-key-yubikey-piv-%i", "RuntimeDirectory=sluis-drv-key-yubikey-piv-%i", "RuntimeDirectoryMode=0700",
 		"--admin-socket /run/sluis-drv-key-yubikey-piv-%i/admin.sock", "--node %H", "--environment development",
-		// The driver verifies the KeyPlan of a PIN release with key@'s pinned publisher keys, and keeps its mark.
-		"--bootstrap /etc/sluis/bootstrap.d/%i.yaml", "--state-dir /var/lib/sluis-state/%i/drv-key-yubikey-piv",
+		// The driver reads the KeyPlan of a PIN release itself, from the boundary's config directory, read-only.
+		"--config-dir /etc/sluis/config/%i", "ReadOnlyPaths=/etc/sluis/config/%i", "--state-dir /var/lib/sluis-state/%i/drv-key-yubikey-piv",
 		"StateDirectory=sluis-state/%i/drv-key-yubikey-piv", "StateDirectoryMode=0700",
 		"PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "MemoryDenyWriteExecute=yes", "NoNewPrivileges=yes",
 	} {
@@ -1133,5 +1133,102 @@ func TestNoGeneratedFileCarriesTheKeysOfSystemd254(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// writeSet is every path a unit may write: the paths of its ReadWritePaths=, StateDirectory= and RuntimeDirectory= lines,
+// as the absolute paths systemd makes of them.
+func writeSet(body string) []string {
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		switch {
+		case strings.HasPrefix(l, "ReadWritePaths="):
+			out = append(out, strings.Fields(strings.TrimPrefix(l, "ReadWritePaths="))...)
+		case strings.HasPrefix(l, "StateDirectory="):
+			out = append(out, "/var/lib/"+strings.TrimPrefix(l, "StateDirectory="))
+		case strings.HasPrefix(l, "RuntimeDirectory="):
+			out = append(out, "/run/"+strings.TrimPrefix(l, "RuntimeDirectory="))
+		}
+	}
+	return out
+}
+
+// No configuration is signed, so the path the plain documents travel is the trust: key@ and the card driver read the boundary's
+// config directory, and nothing may write it. The test says it of the generated units: key@ and the card driver (the default and
+// the card variant of key@) name it as read-only and take it as a flag, under a hardening that makes /etc read-only; no unit's
+// write set (ReadWritePaths, StateDirectory, RuntimeDirectory) reaches /etc, and so store@, its drivers and every actor have no
+// write access to it; and no tmpfiles entry makes or owns anything under /etc/sluis. What a unit cannot show, the owner and mode of
+// the directory on a board (root, not store@'s user), is checked on a board.
+//
+// verifies: REQ-KEYS-075
+func TestTheConfigDirectoryIsReadOnlyToKeyAndTheCardDriverAndWrittenByNoUnit(t *testing.T) {
+	files := generate(t)
+	const dir = "/etc/sluis/config/%i"
+	readers := map[string]string{
+		"sluis-key@.service":                 "--config-dir " + dir,
+		CardKeyUnitFile:                      "--config-dir " + dir,
+		"sluis-drv-key-yubikey-piv@.service": "--config-dir " + dir,
+	}
+	for name, flag := range readers {
+		body := files[name]
+		if body == "" {
+			t.Fatalf("%s is not generated", name)
+		}
+		for _, want := range []string{flag, "ReadOnlyPaths=" + dir + "\n", "ProtectSystem=strict\n"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+		if strings.Contains(body, "--bootstrap") {
+			t.Errorf("%s still reads the bootstrap file: key@ and the card driver verify no signature, so they pin no publisher", name)
+		}
+	}
+	// The default key@ unit names no card driver, and the software driver reads no configuration.
+	if strings.Contains(files["sluis-drv-key-software@.service"], "/etc/sluis/config") {
+		t.Error("the software key driver reads the config directory")
+	}
+
+	// Nobody writes it: no unit's write set is /etc or anything under it, and every unit that has a write set runs with
+	// ProtectSystem=strict, which keeps the rest of the file system, /etc included, read-only.
+	n := 0
+	for name, body := range files {
+		if !strings.HasSuffix(name, ".service") && name != CardKeyUnitFile {
+			continue
+		}
+		n++
+		for _, p := range writeSet(body) {
+			if p == "/etc" || strings.HasPrefix(p, "/etc/") || p == "/" {
+				t.Errorf("%s may write %s: the config directory is under it", name, p)
+			}
+		}
+		if !strings.Contains(body, "\nProtectSystem=strict\n") {
+			t.Errorf("%s does not run with ProtectSystem=strict", name)
+		}
+	}
+	if n < 30 {
+		t.Fatalf("only %d units checked", n)
+	}
+	// store@'s own unit and the file driver that serves the directory have a write set that is their run directories alone.
+	for _, name := range []string{"sluis-store@.service", "sluis-drv-store-file@.service"} {
+		set := writeSet(files[name])
+		if len(set) != 1 || !strings.HasPrefix(set[0], "/run/sluis/store") {
+			t.Errorf("%s may write %v, want its own run directory alone", name, set)
+		}
+	}
+	// The file driver reads the directory it is given, and the unit does not give it write access to it.
+	if !strings.Contains(files["sluis-drv-store-file@.service"], "--dir "+dir+" ") {
+		t.Errorf("the file driver does not serve the config directory:\n%s", files["sluis-drv-store-file@.service"])
+	}
+	// No tmpfiles entry makes, owns or changes anything of /etc/sluis: the platform's directories are under /run and /var/lib,
+	// and the config directory is the root's, made by the deploy.
+	for name, body := range files {
+		if !strings.HasSuffix(name, ".tmpfiles") {
+			continue
+		}
+		for _, l := range strings.Split(body, "\n") {
+			if strings.Contains(l, "/etc/") {
+				t.Errorf("%s: %q makes or changes something under /etc", name, l)
+			}
+		}
 	}
 }

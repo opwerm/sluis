@@ -192,6 +192,9 @@
       "seq": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
+      "source": {
+       "$ref": "defs.schema.json#/$defs/word"
+      },
       "unknown": {
        "items": {
         "$ref": "defs.schema.json#/$defs/ident"
@@ -212,13 +215,11 @@
       "document_sha384",
       "kids",
       "node",
-      "operator",
       "partial",
       "peer_uid",
       "pending",
       "reason",
       "retry",
-      "seq",
       "unknown",
       "written"
      ],

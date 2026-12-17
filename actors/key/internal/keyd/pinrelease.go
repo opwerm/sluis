@@ -35,7 +35,7 @@ import (
 // sealed to the request's one-time key. The PIN never reaches key@: the card drivers seal and open it. What key@ does
 // is every check, on both sides, and the store writes:
 //
-//   - the other node is a peer of this boundary: the text names this boundary, and the signed KeyPlan's slot map
+//   - the other node is a peer of this boundary: the text names this boundary, and the KeyPlan's slot map
 //     lists the node, with a wrapping key that the KeyPlan's recipients list (the node is "listed");
 //   - nothing of it is revoked (ADR 0041, "Boards"): neither its pin-release key nor its wrapping key (by kid), nor its
 //     recipient, read from KeyRevocation at each check and failing closed; and the same of this node, whose answer
@@ -49,12 +49,13 @@ import (
 // A request or an answer that fails a check is refused and is an audit fact, and a forged answer never reaches the
 // card: the driver is given only an answer whose signature verified, so a compromised store@ cannot burn PIN tries.
 //
-// The card driver checks again, itself, what a compromised key@ must not be able to skip (#914): it verifies the
-// signed KeyPlan that key@ hands it (the document key@ verified), and seals only to a request, or opens only an answer
-// for the request it began, that the pin-release key of a peer the slot map lists signed. So a compromised key@ cannot
-// obtain the PIN or spend the card's tries without a request or an answer that a listed peer card signed. The checks
-// that need the store stay here: revocation, the freshness and the reuse of a request id. A compromised key@ can
-// still use a peer key that is revoked but still listed, until a re-signed KeyPlan drops it.
+// The card driver checks again, itself, what a compromised key@ must not be able to skip (#914): it reads the KeyPlan
+// itself from its own read-only path of the config source (the bytes key@ hands it are only cross-checked against
+// them), and seals only to a request, or opens only an answer for the request it began, that the pin-release key of a
+// peer the slot map lists signed. So a compromised key@ cannot obtain the PIN or spend the card's tries without a request
+// or an answer that a listed peer card signed. The checks that need the store stay here: revocation, the freshness and
+// the reuse of a request id. A compromised key@ can still use a peer key that is revoked but still listed, until a
+// KeyPlan that drops it is in the source.
 
 // The kinds of the PIN release.
 const (
@@ -457,7 +458,7 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 		}
 		if plan == nil {
 			var err error
-			if plan, planDoc, err = fetchVerifiedDoc(ctx, s, s.plan); err != nil {
+			if plan, planDoc, err = readKindDoc(ctx, s, s.plan); err != nil {
 				return pass, err
 			}
 		}
@@ -515,7 +516,8 @@ func driverRefusal(err error) error {
 }
 
 // answer seals this node's PIN to a verified request, signs the answer and writes it, after its audit fact is durable.
-// The driver is given the request's signature and the KeyPlan document key@ verified, and verifies both itself.
+// The driver is given the request's signature and the KeyPlan document key@ read, and reads the KeyPlan from its own
+// read-only path of the source (it refuses a document that is not the one key@ passed) and verifies the signature itself.
 func (s *Server) answer(ctx context.Context, id string, r pinrelease.Request, text, sig, planDoc []byte) (bool, error) {
 	sealed, err := s.driver.SealPin(ctx, connect.NewRequest(&keyv1alpha1.SealPinRequest{RequestText: text, RequestSignatureDer: sig, KeyPlan: planDoc}))
 	if err != nil {
@@ -688,7 +690,7 @@ func (s *Server) takeAnswer(ctx context.Context, r pinrelease.Request, text []by
 		s.refusePin(ctx, "answer", a.Releaser, r.ID, at, "not-this-request")
 		return errNoAnswer
 	}
-	plan, planDoc, err := fetchVerifiedDoc(ctx, s, s.plan)
+	plan, planDoc, err := readKindDoc(ctx, s, s.plan)
 	if err != nil {
 		return err
 	}

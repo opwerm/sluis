@@ -17,20 +17,21 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 )
 
-// The admin socket of key@ is where an operator delivers a key revocation declaration (ADR 0041, "A person declares,
-// and a suspicion counts"): <run-dir>/admin.sock, mode 0600 in key@'s own run directory, served only to root, as the
-// card driver's admin socket is (ADR 0006, "Touch and PIN"). It is not part of the actor call graph: the caller is a
-// person with a shell on the node, whom the registry has no name for, and the peer is checked from the transport
-// (SO_PEERCRED) before the request is read. The channel only carries the declaration; its authority is the signature.
+// The admin socket of key@ is where an operator delivers a key revocation declaration on a node (ADR 0041, "A person
+// declares, and a suspicion counts"): <run-dir>/admin.sock, mode 0600 in key@'s own run directory, served only to root,
+// as the card driver's admin socket is (ADR 0006, "Touch and PIN"). It is not part of the actor call graph: the caller is
+// a person with a shell on the node, whom the registry has no name for, and the peer is checked from the transport
+// (SO_PEERCRED) before the request is read. No configuration is signed: the declaration is a plain document, and its
+// authority is the path it travels, root on this node, who can tighten (a revocation is never undone) and cannot loosen.
 
 // adminSocketName is the admin socket in the run directory.
 const adminSocketName = "admin.sock"
 
-// adminReadLimit bounds a request on the admin socket: a declaration is at most signedconfig.MaxDocument.
-const adminReadLimit = signedconfig.MaxDocument + 4096
+// adminReadLimit bounds a request on the admin socket: a declaration is at most configpayload.MaxDocument.
+const adminReadLimit = configpayload.MaxDocument + 4096
 
 // serveAdmin serves KeyAdminService on the admin socket until ctx ends.
 func (s *Server) serveAdmin(ctx context.Context) error {
@@ -48,6 +49,8 @@ func (s *Server) serveAdmin(ctx context.Context) error {
 	// The status call shares the socket, and so the root-only guard (status.go).
 	stpath, st := keyv2alpha1connect.NewKeyStatusServiceHandler(s, connect.WithReadMaxBytes(adminReadLimit))
 	mux.Handle(stpath, st)
+	// The counters of key@ share the socket, and so the root-only guard: a scrape reads them there (metrics.go).
+	mux.Handle("/metrics", s.metrics.handler())
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true) // h2c, as every other socket of sluis (kits/go/rpc)

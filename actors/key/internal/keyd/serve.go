@@ -2,6 +2,7 @@ package keyd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -111,14 +112,26 @@ func (s *Server) background(ctx context.Context) {
 	if every <= 0 {
 		every = DefaultRewrapEvery
 	}
+	reloadEvery := s.cfg.ReloadEvery
+	if reloadEvery <= 0 {
+		reloadEvery = DefaultReloadEvery
+	}
 	rewrap := time.NewTicker(every)
 	sweep := time.NewTicker(sweepEvery)
+	reload := time.NewTicker(reloadEvery)
 	defer rewrap.Stop()
 	defer sweep.Stop()
+	defer reload.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-reload.C:
+			// A refusal is audited once by the reload itself; what is left here is a source that cannot be read, or a store@.
+			var rj *declReject
+			if err := s.ReloadRevocations(ctx); err != nil && !errors.As(err, &rj) {
+				slog.Warn("the key revocation declaration of the source was not applied", "err", err)
+			}
 		case <-rewrap.C:
 			if err := s.Rewrap(ctx); err != nil {
 				slog.Warn("rewrap pass failed", "err", err)

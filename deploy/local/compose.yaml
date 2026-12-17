@@ -669,7 +669,7 @@ services:
       dockerfile: ../../../deploy/local/Dockerfile
       args:
         BINARY: actors/key
-    command: ["serve", "--boundary", "dev", "--bootstrap", "/etc/sluis/bootstrap.d/dev.yaml", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
+    command: ["serve", "--boundary", "dev", "--config-dir", "/etc/sluis/config/dev", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
     user: "61014:61014"
     group_add:
       - "61012"
@@ -699,14 +699,14 @@ services:
       - key-writer:/run/sluis/key/dev/writer
       - run-store:/run/sluis/store:ro
       - audit:/run/sluis/audit/dev:ro
-      - bootstrap:/etc/sluis/bootstrap.d:ro
+      - config:/etc/sluis/config/dev:ro
       - state-key:/var/lib/sluis-state/dev/key
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     healthcheck:
-      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--bootstrap", "/etc/sluis/bootstrap.d/dev.yaml", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--config-dir", "/etc/sluis/config/dev", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
       interval: 5s
       timeout: 5s
       retries: 12

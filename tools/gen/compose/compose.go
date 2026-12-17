@@ -74,6 +74,9 @@ type actorSpec struct {
 	Egress bool     // has a network (a bridge) for its upstream; every other container has none
 	Creds  string   // the volume of its credentials directory, mounted at /run/credentials
 	Boot   bool     // mounts the bootstrap file's volume
+	// Config mounts the volume of the boundary's config directory, read-only, at /etc/sluis/config/<boundary>: the actor reads
+	// the plain documents of the config source itself, and nothing in its container can write them.
+	Config bool
 	// State is the volume of the actor's own durable local state, mounted read-write at /var/lib/sluis-state/<boundary>/<actor>
 	// and named by --state-dir. It is the actor's alone, and never another's or store@'s.
 	State   string
@@ -97,9 +100,11 @@ type actorSpec struct {
 var actorSpecs = map[string]actorSpec{
 	"store": {Socket: true, Check: true, Boot: true,
 		Args: []string{"--bootstrap", "/etc/sluis/bootstrap.d/%B.yaml"}},
-	// key@ reads the publishers block of the bootstrap file, read-only, to verify the KeyPlan itself (REQ-KEYS-075).
-	"key": {Check: true, Boot: true, State: "state-key", Args: []string{
-		"--bootstrap", "/etc/sluis/bootstrap.d/%B.yaml",
+	// key@ reads its KeyPlan, its Boundary and the key revocation declaration itself, as plain documents, from the boundary's
+	// config directory, which it has read-only (REQ-KEYS-075). No configuration is signed: the directory is root's and the
+	// path is the trust, so store@ has the volume only through its file driver, which reads it and cannot write it.
+	"key": {Check: true, Config: true, State: "state-key", Args: []string{
+		"--config-dir", "/etc/sluis/config/%B",
 		"--state-dir", "/var/lib/sluis-state/%B/key",
 		"--run-dir", "/run/sluis/key/%B",
 		"--store-socket", "/run/sluis/store/%B.sock",
@@ -629,6 +634,10 @@ func (p *plan) build() error {
 		if spec.Boot {
 			p.volume(volume{Name: "bootstrap", Owner: 0, Group: 0, Mode: "0755"})
 			s.Mounts = append(s.Mounts, mount{"bootstrap", "/etc/sluis/bootstrap.d", true})
+		}
+		if spec.Config {
+			p.volume(volume{Name: "config", Owner: 0, Group: 0, Mode: "0755"})
+			s.Mounts = append(s.Mounts, mount{"config", b.path("/etc/sluis/config/%B"), true})
 		}
 		if spec.State != "" {
 			p.volume(volume{Name: spec.State, Owner: u, Group: u, Mode: "0700"})

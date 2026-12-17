@@ -1,4 +1,4 @@
-package signedconfig
+package configpayload
 
 import (
 	"errors"
@@ -55,7 +55,7 @@ func PlainData(n *yaml.Node) (any, error) {
 	return nil, errors.New("yaml: not plain data")
 }
 
-// ValidatePayload applies the generated JSON Schema of a kind to the payload of a signed config document, read by StrictYAML,
+// ValidatePayload applies the generated JSON Schema of a kind to the payload of a configuration document, read by StrictYAML,
 // before anything decodes it (REQ-DATA-038; configschema.PayloadID names the schema). A kind with no schema, Policy and
 // GrantVocabulary, passes: the reader of that kind is the only check. An error names a path and a rule and never a value; a
 // refusal of the document as a whole has the rule alone.

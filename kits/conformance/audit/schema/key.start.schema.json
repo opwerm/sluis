@@ -156,9 +156,7 @@
       }
      },
      "required": [
-      "boundary_seq",
       "boundary_sha384",
-      "keyplan_seq",
       "keyplan_sha384",
       "node",
       "purposes",

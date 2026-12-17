@@ -1181,7 +1181,6 @@ requirements:
     tests:
       - actors/key/internal/keyd/plan_test.go
       - actors/key/internal/keyd/plan_vectors_test.go
-      - kits/go/signedconfig/vectors_test.go
       - actors/store/tests/signed_vectors.rs
     verification:
       - {kind: test-vectors, ref: "the shared vectors of the signed document: the Go and the Rust verifier give the same verdict at every step"}

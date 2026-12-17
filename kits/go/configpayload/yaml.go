@@ -1,4 +1,4 @@
-package signedconfig
+package configpayload
 
 import (
 	"bytes"
@@ -22,6 +22,9 @@ const (
 	KindBool
 	KindNumber
 )
+
+// byteOrderMark is U+FEFF in UTF-8, spelled in bytes so that the source holds no byte order mark of its own.
+const byteOrderMark = "\xef\xbb\xbf"
 
 var jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
@@ -65,14 +68,14 @@ func StrictYAML(b []byte) (*yaml.Node, error) {
 	if bytes.ContainsRune(b, '\t') {
 		return nil, errors.New("yaml: a tab is refused")
 	}
-	if bytes.Contains(bytes.TrimPrefix(b, []byte("\ufeff")), []byte("\ufeff")) {
+	if bytes.Contains(bytes.TrimPrefix(b, []byte(byteOrderMark)), []byte(byteOrderMark)) {
 		return nil, errors.New("yaml: a byte order mark is refused anywhere but at the start")
 	}
 	if tagToken(string(b)) {
 		return nil, errors.New("yaml: anchors, aliases and tags are refused")
 	}
 	for l := range strings.SplitSeq(string(b), "\n") {
-		t := strings.TrimLeft(l, " \ufeff")
+		t := strings.TrimLeft(l, " "+byteOrderMark)
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue
 		}

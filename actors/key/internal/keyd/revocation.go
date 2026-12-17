@@ -184,6 +184,11 @@ func (s *Server) revokedByIndex(ctx context.Context, kid string) (bool, error) {
 // for the key, and the last full listing for an item the index does not know. An unreadable index is an error (fail
 // closed), and so is a first full listing that cannot be taken.
 func (s *Server) revoked(ctx context.Context, pk purposeKey) (string, error) {
+	// A key key@ has seen revoked stays revoked whatever KeyRevocation and the source say now (declaration.go): the sticky set
+	// is key@'s own record, in memory and in its state directory, and needs no read of store@.
+	if s.declarations.isSticky(pk.keyID) {
+		return targetKid, nil
+	}
 	listed, err := s.revokedByIndex(ctx, pk.keyID)
 	if err != nil {
 		return "", err

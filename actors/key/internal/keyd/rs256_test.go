@@ -708,7 +708,7 @@ func TestADeclarationRevokesTheRSAKeyByItsKid(t *testing.T) {
 					t.Fatalf("kid %q", kid)
 				}
 				tokenKid := n.srv.keys["token-signing"].keyID
-				res, err := n.revoke(e.declare(100, "compromise", kid))
+				res, err := n.revoke(e.declare("compromise", kid))
 				if err != nil {
 					t.Fatalf("Revoke: %v", err)
 				}
@@ -721,7 +721,7 @@ func TestADeclarationRevokesTheRSAKeyByItsKid(t *testing.T) {
 				}
 				// The same declaration for the ES384 key does not stop the RSA key of another node's, here a new declaration
 				// that names only the token key leaves the revoked RSA key revoked and signs nothing with it.
-				if _, err := n.revoke(e.declare(101, "drill", tokenKid)); err != nil {
+				if _, err := n.revoke(e.declare("drill", tokenKid)); err != nil {
 					t.Fatalf("Revoke: %v", err)
 				}
 				n.refusal(t, n.signFor("token-signing", tokenInput(tokenKid, "", "")), connect.CodePermissionDenied, reasonRevoked, targetKid)

@@ -4,9 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"net"
 	"net/http"
 	"os"
@@ -21,7 +18,7 @@ import (
 	krefusal "github.com/truvity/atoom/common/refusal"
 	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
 	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 )
 
 const (
@@ -29,11 +26,10 @@ const (
 	kidB = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 )
 
-// fakeKeyAdmin is key@'s admin side: it verifies the declaration under one publisher key, as key@ does, and answers
-// with each key, or with the refusal it is told to give.
+// fakeKeyAdmin is key@'s admin side: it takes a plain declaration and refuses a signed one, as key@ does, and answers with
+// each key, or with the refusal it is told to give.
 type fakeKeyAdmin struct {
 	keyv2alpha1connect.UnimplementedKeyAdminServiceHandler
-	pub     *ecdsa.PublicKey
 	refuse  error
 	audited bool
 	// reply, when not nil, replaces the keys that key@ answers with.
@@ -48,17 +44,15 @@ func (f *fakeKeyAdmin) Revoke(_ context.Context, req *connect.Request[keyv2alpha
 	if f.refuse != nil {
 		return nil, f.refuse
 	}
-	v, err := signedconfig.VerifyDeclaration(req.Msg.GetDeclaration(), signedconfig.KeyRevocationDeclaration,
-		[]signedconfig.Publisher{{KID: "publisher-1", Key: f.pub}})
-	if err != nil {
+	if configpayload.IsSigned(req.Msg.GetDeclaration()) {
 		return nil, krefusal.New(connect.CodePermissionDenied, "declaration", "declaration")
 	}
-	f.got = v.Payload
+	f.got = req.Msg.GetDeclaration()
 	keys := []*keyv2alpha1.RevokedKey{{Kid: kidA}, {Kid: kidB, Already: true}}
 	if f.reply != nil {
 		keys = f.reply()
 	}
-	return connect.NewResponse(&keyv2alpha1.RevokeResponse{Seq: v.Seq, Audited: f.audited, Keys: keys}), nil
+	return connect.NewResponse(&keyv2alpha1.RevokeResponse{Audited: f.audited, Keys: keys}), nil
 }
 
 func serveKeyAdmin(t *testing.T, f *fakeKeyAdmin) string {
@@ -85,14 +79,11 @@ func serveKeyAdmin(t *testing.T, f *fakeKeyAdmin) string {
 }
 
 // verifies: REQ-KEYS-092
-// The two steps of `sluis key revoke`: it writes the declaration for the keys and the reason, the publisher signs it,
-// and the command delivers the signed declaration to key@'s admin socket and prints what key@ did with each key.
+// The two steps of `sluis key revoke`: it writes the declaration for the keys and the reason (the ceremony signs it elsewhere and
+// publishes it as plain config), and the command delivers the plain declaration to key@'s admin socket and prints what key@ did
+// with each key.
 func TestKeyRevokeWritesThenDeliversADeclaration(t *testing.T) {
-	pub, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeKeyAdmin{pub: &pub.PublicKey, audited: true}
+	f := &fakeKeyAdmin{audited: true}
 	sock := serveKeyAdmin(t, f)
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -112,14 +103,7 @@ func TestKeyRevokeWritesThenDeliversADeclaration(t *testing.T) {
 	if strings.Contains(string(payload), "purpose") {
 		t.Fatal("a declaration names keys, never a purpose")
 	}
-	doc, err := signedconfig.Sign(pub, "publisher-1", 42, signedconfig.KeyRevocationDeclaration, payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signed := filepath.Join(dir, "revoke.jws")
-	if err := os.WriteFile(signed, doc, 0o600); err != nil { //nolint:gosec // the test's own temporary file
-		t.Fatal(err)
-	}
+	signed := decl // the file is delivered as it is: it is plain
 	// The key sets are the confirmation's own tests; here both lack the keys.
 	pubSrv := &keySetServer{kids: none}
 	issuer := servePublic(t, pubSrv)
@@ -133,7 +117,7 @@ func TestKeyRevokeWritesThenDeliversADeclaration(t *testing.T) {
 	o := ta.object(t)
 	r, _ := o["revoke"].(map[string]any)
 	keys, _ := r["keys"].([]any)
-	if o["outcome"] != "done" || r["seq"] != float64(42) || len(keys) != 2 || r["audited"] != true {
+	if o["outcome"] != "done" || len(keys) != 2 || r["audited"] != true {
 		t.Fatalf("object = %v", o)
 	}
 	if conf, _ := r["confirmation"].(map[string]any); conf["confirmed"] != true {

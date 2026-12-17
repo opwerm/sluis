@@ -262,7 +262,7 @@ func TestTheTokenCertificateOfARevokedKeyIsNeitherSignedNorStored(t *testing.T) 
 			der := signedToken(t, n, inter) // signed while neither key was revoked
 			signs, facts := n.driver.signs.Load(), n.audit.count(ActionSign)
 			pk := n.srv.keys[purpose]
-			if _, err := n.revoke(n.e.declare(n.e.nextSeq(), "compromise", pk.keyID)); err != nil {
+			if _, err := n.revoke(n.e.declare("compromise", pk.keyID)); err != nil {
 				t.Fatal(err)
 			}
 			_, err := signTBS(n, "ca", tokenTBS(t, n, inter))
@@ -292,7 +292,7 @@ func TestNoChainIsGivenWhileEitherKeyIsRevoked(t *testing.T) {
 			if len(publicKeyX5C(t, n, "signer")) != 2 {
 				t.Fatal("no chain before the revocation")
 			}
-			if _, err := n.revoke(n.e.declare(n.e.nextSeq(), "compromise", n.srv.keys[purpose].keyID)); err != nil {
+			if _, err := n.revoke(n.e.declare("compromise", n.srv.keys[purpose].keyID)); err != nil {
 				t.Fatal(err)
 			}
 			if got := publicKeyX5C(t, n, "signer"); len(got) != 0 {
@@ -597,7 +597,7 @@ func TestPublicKeySaysWhenItWithdrawsAChain(t *testing.T) {
 	}
 	n.e.store.failKind = ""
 	// The intermediate is revoked: withdrawn.
-	if _, err := n.revoke(n.e.declare(n.e.nextSeq(), "compromise", n.srv.keys["x509-intermediate"].keyID)); err != nil {
+	if _, err := n.revoke(n.e.declare("compromise", n.srv.keys["x509-intermediate"].keyID)); err != nil {
 		t.Fatal(err)
 	}
 	if r := publicKeyOf(t, n); len(r.GetX5C()) != 0 || !r.GetX5CWithdrawn() {

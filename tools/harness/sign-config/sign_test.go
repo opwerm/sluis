@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // repoConfig is the real config source of the local installation, two levels above tools/harness/sign-config.
@@ -136,11 +135,6 @@ func TestRunSignsEverySourceOfTheLocalInstallationAndPinsTheKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	spki, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
-	// The file the local installation and the boards run on (the seed of local.sh and prepare.sh) satisfies the schema of
-	// the bootstrap file, which key@ and the card driver apply to the whole of it before they read the publishers.
-	if _, err := signedconfig.ParsePublishers(boot); err != nil {
-		t.Fatalf("the bootstrap file the harness makes is refused: %v", err)
-	}
 	sum := sha512.Sum384(spki)
 	if !strings.Contains(string(boot), hex.EncodeToString(sum[:])) {
 		t.Fatal("the bootstrap file does not carry the pin of the publisher key")
@@ -388,9 +382,9 @@ func TestSignDeclarationFileUsesTheExistingPublisherKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := signedconfig.VerifyDeclaration(doc, signedconfig.KeyRevocationDeclaration, []signedconfig.Publisher{{KID: "publisher-1", Key: &key.PublicKey}})
-	if err != nil || v.Seq != 7 || string(v.Payload) != string(payload) {
-		t.Fatalf("VerifyDeclaration = %v, %v", v, err)
+	got, seq, err := Verify(doc, &key.PublicKey, keyRevocationDeclaration)
+	if err != nil || seq != 7 || string(got) != string(payload) {
+		t.Fatalf("Verify = %q, %d, %v", got, seq, err)
 	}
 }
 

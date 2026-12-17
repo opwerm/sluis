@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
 )
 
@@ -48,6 +47,11 @@ type Options struct {
 	// `default`; with entries, that list is filled, and a source without it is an error.
 	SlotMap []string
 }
+
+// keyRevocationDeclaration is the kind named in the protected header of a signed key revocation declaration. The harness signs
+// documents for the store of a local installation, which still verifies them; key@ and the card driver read plain documents and
+// verify no signature.
+const keyRevocationDeclaration = "KeyRevocationDeclaration"
 
 // maxSeq is 2^53 - 1: a seq is "a positive integer, below 2^53" (signed-config.md, "The document").
 const maxSeq = 1<<53 - 1
@@ -572,7 +576,7 @@ func SignDeclarationFile(keyDir, kid string, seq uint64, in, out string) error {
 	if err != nil {
 		return fmt.Errorf("declaration: %w", err)
 	}
-	doc, err := Sign(key, kid, seq, signedconfig.KeyRevocationDeclaration, payload)
+	doc, err := Sign(key, kid, seq, keyRevocationDeclaration, payload)
 	if err != nil {
 		return err
 	}

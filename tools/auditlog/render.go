@@ -18,7 +18,7 @@ import (
 
 	configv1alpha1 "github.com/truvity/audit/config/gen/audit/config/v1alpha1"
 
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 )
 
 // The files of the local installation, from the repository's root.
@@ -42,15 +42,15 @@ type Rendered struct {
 	Log *configv1alpha1.AuditLog
 }
 
-// Render reads a source and renders both documents. The source is strict YAML (kits/go/signedconfig), a mapping with the
+// Render reads a source and renders both documents. The source is strict YAML (kits/go/configpayload), a mapping with the
 // one item `default`, whose members are exactly audit's fields: a member audit does not know is refused here, and the
 // rules beyond the fields are audit's loader's, which the test applies.
 func Render(source []byte) (*Rendered, error) {
-	root, err := signedconfig.StrictYAML(source)
+	root, err := configpayload.StrictYAML(source)
 	if err != nil {
 		return nil, err
 	}
-	data, err := signedconfig.PlainData(root)
+	data, err := configpayload.PlainData(root)
 	if err != nil {
 		return nil, err
 	}

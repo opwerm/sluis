@@ -3,15 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha512"
-	"crypto/x509"
-	"encoding/hex"
-	"encoding/pem"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,53 +20,38 @@ func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errb.String()
 }
 
-// bootstrapFile writes a bootstrap file with one publisher key, made at test time, and returns its path and a state
-// directory beside it.
-func bootstrapFile(t *testing.T) (path, stateDir string) {
+// configAndState makes a config directory beside a state directory and returns their paths. The config directory holds no
+// KeyPlan: the flags only need it to be there.
+func configAndState(t *testing.T) (configDir, stateDir string) {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha512.Sum384(der)
-	var b strings.Builder
-	b.WriteString("boundary: test\nstart_timeout: 30s\n" + destinations + "publishers:\n  - kid: test-publisher\n    public_key: |\n")
-	for l := range strings.SplitSeq(strings.TrimRight(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "\n"), "\n") {
-		fmt.Fprintf(&b, "      %s\n", l)
-	}
-	fmt.Fprintf(&b, "    spki_sha384: %q\n", hex.EncodeToString(sum[:]))
 	base := t.TempDir()
-	path = filepath.Join(base, "bootstrap.yaml")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+	configDir = filepath.Join(base, "config")
+	if err := os.Mkdir(configDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	stateDir = filepath.Join(base, "state")
 	if err := os.Mkdir(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return path, stateDir
+	return configDir, stateDir
 }
 
-// pinFlags are the flags of the PIN release check, with a valid bootstrap file.
+// pinFlags are the flags of the PIN release check, with a config directory that is there.
 func pinFlags(t *testing.T) []string {
 	t.Helper()
-	b, st := bootstrapFile(t)
-	return []string{"--bootstrap", b, "--state-dir", st}
+	c, st := configAndState(t)
+	return []string{"--config-dir", c, "--state-dir", st}
 }
 
 func TestServeNeedsEveryFlag(t *testing.T) {
 	base := t.TempDir()
-	bootstrap, state := bootstrapFile(t)
+	config, state := configAndState(t)
 	full := map[string]string{
 		"--environment":  "development",
 		"--socket":       filepath.Join(base, "s"),
 		"--admin-socket": filepath.Join(base, "a"),
 		"--node":         "node-a",
-		"--bootstrap":    bootstrap,
+		"--config-dir":   config,
 		"--state-dir":    state,
 	}
 	for missing := range full {
@@ -131,34 +108,37 @@ func noHarden(ctx context.Context) (context.Context, context.CancelFunc, error) 
 	return ctx, func() {}, nil
 }
 
-func TestHardeningComesAfterTheFlagsAndBeforeTheBootstrapFileIsRead(t *testing.T) {
+func TestHardeningComesAfterTheFlagsAndBeforeTheKeyPlanIsRead(t *testing.T) {
 	base := t.TempDir()
-	bootstrap := filepath.Join(base, "bootstrap.yaml")
+	configDir, stateDir := configAndState(t)
+	late := configDir + "-late"
 	calls := 0
 	replaceHarden(t, func(ctx context.Context) (context.Context, context.CancelFunc, error) {
 		calls++
-		// The file is made only now: had serve read it before hardening, the read would have failed.
-		if err := os.WriteFile(bootstrap, []byte("boundary: test\n"+destinations), 0o600); err != nil {
+		// The config directory is made only now: had serve looked at it before hardening, it would have refused it as missing.
+		if err := os.Mkdir(late, 0o700); err != nil {
 			t.Error(err)
 		}
 		return noHarden(ctx)
 	})
 	valid := []string{"serve", "--environment", "development", "--socket", filepath.Join(base, "s"),
-		"--admin-socket", filepath.Join(base, "a"), "--node", "n", "--state-dir", base}
+		"--admin-socket", filepath.Join(base, "a"), "--node", "n", "--state-dir", stateDir}
 	if code, _, _ := run(t, valid...); code != cli.ExitUsage || calls != 0 {
-		t.Fatalf("without --bootstrap: exit %d, hardened %d times; want a usage error and no hardening", code, calls)
+		t.Fatalf("without --config-dir: exit %d, hardened %d times; want a usage error and no hardening", code, calls)
 	}
-	code, _, stderr := run(t, append(valid, "--bootstrap", bootstrap)...)
+	// The config directory is named but not there yet: only the harden step makes it, so a refusal that names it as missing
+	// would mean it was read first.
+	code, _, stderr := run(t, append(valid, "--config-dir", late)...)
 	if calls != 1 {
 		t.Fatalf("hardened %d times, want once", calls)
 	}
-	if code == cli.ExitOK || !strings.Contains(stderr, "publishers") || strings.Contains(stderr, "cannot be read") {
-		t.Fatalf("exit %d; stderr: %s (want the refusal of the file that hardening let be read)", code, stderr)
+	if strings.Contains(stderr, "is missing") {
+		t.Fatalf("exit %d; stderr: %s (the config directory was read before hardening)", code, stderr)
 	}
 	// A missing flag, and a serial a staging driver lacks, are refused before the step.
 	calls = 0
 	if code, _, _ := run(t, "serve", "--environment", "staging", "--socket", filepath.Join(base, "s"), "--admin-socket", filepath.Join(base, "a"),
-		"--node", "n", "--bootstrap", bootstrap, "--state-dir", base); code != cli.ExitUsage || calls != 0 {
+		"--node", "n", "--config-dir", configDir, "--state-dir", stateDir); code != cli.ExitUsage || calls != 0 {
 		t.Fatalf("staging without a serial: exit %d, hardened %d times; want a usage error and no hardening", code, calls)
 	}
 }
@@ -168,10 +148,9 @@ func TestAHardeningThatFailsStopsTheStart(t *testing.T) {
 	replaceHarden(t, func(context.Context) (context.Context, context.CancelFunc, error) {
 		return nil, nil, errors.New("the process cannot be hardened")
 	})
-	bootstrap, state := bootstrapFile(t)
 	socket := filepath.Join(base, "s")
-	code, _, stderr := run(t, "serve", "--environment", "development", "--socket", socket, "--admin-socket", filepath.Join(base, "a"),
-		"--node", "n", "--bootstrap", bootstrap, "--state-dir", state)
+	code, _, stderr := run(t, append([]string{"serve", "--environment", "development", "--socket", socket, "--admin-socket", filepath.Join(base, "a"),
+		"--node", "n"}, pinFlags(t)...)...)
 	if code == cli.ExitOK || !strings.Contains(stderr, "cannot be hardened") {
 		t.Fatalf("exit %d; stderr: %s", code, stderr)
 	}
@@ -180,21 +159,22 @@ func TestAHardeningThatFailsStopsTheStart(t *testing.T) {
 	}
 }
 
-func TestABootstrapFileWithoutPublishersIsRefused(t *testing.T) {
+// A config directory that is not there stops the start before a socket is made; and the old --bootstrap flag is gone: no
+// configuration is signed, so there is no publisher key to name.
+func TestAMissingConfigDirectoryIsRefusedAndBootstrapIsGone(t *testing.T) {
 	replaceHarden(t, noHarden)
 	base := t.TempDir()
-	bootstrap := filepath.Join(base, "bootstrap.yaml")
-	if err := os.WriteFile(bootstrap, []byte("boundary: test\n"+destinations), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	socket := filepath.Join(base, "s")
-	code, _, stderr := run(t, "serve", "--environment", "development", "--socket", socket, "--admin-socket", filepath.Join(base, "a"),
-		"--node", "n", "--bootstrap", bootstrap, "--state-dir", base)
-	if code == cli.ExitOK || !strings.Contains(stderr, "publishers") {
+	common := []string{"serve", "--environment", "development", "--socket", socket, "--admin-socket", filepath.Join(base, "a"), "--node", "n", "--state-dir", base}
+	code, _, stderr := run(t, append(common, "--config-dir", filepath.Join(base, "missing"))...)
+	if code == cli.ExitOK || !strings.Contains(stderr, "config directory") {
 		t.Fatalf("exit %d; stderr: %s", code, stderr)
 	}
 	if _, err := os.Lstat(socket); err == nil {
 		t.Fatal("the socket was made")
+	}
+	if code, _, _ := run(t, append(common, "--bootstrap", filepath.Join(base, "bootstrap.yaml"))...); code != cli.ExitUsage {
+		t.Errorf("--bootstrap: exit %d, want 2", code)
 	}
 }
 
@@ -220,7 +200,3 @@ func TestOutsideDevelopmentTheSerialIsRequired(t *testing.T) {
 		t.Errorf("check with no environment (staging) and no serial: exit %d, want 2", code)
 	}
 }
-
-// destinations are the four destinations a bootstrap file must have: the driver reads none of them, and the schema of the
-// whole file is applied before it reads the publishers (REQ-DATA-038).
-const destinations = "config_source: { driver: file, socket: /run/sluis/store/test/config-source.sock }\nsecret_source: { driver: credential, socket: /run/sluis/store/test/secret-source.sock }\ndurable: { driver: rqlite, socket: /run/sluis/store/test/durable.sock }\ntemp: { driver: rqlite, socket: /run/sluis/store/test/temp.sock }\n"

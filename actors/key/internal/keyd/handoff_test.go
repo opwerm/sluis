@@ -248,7 +248,7 @@ func tbsOf(t *testing.T, n *node) []byte {
 func TestSignRequestWithARevokedKeyIsRefused(t *testing.T) {
 	n := handoffNode(t, nil)
 	pk := n.srv.keys["x509-intermediate"]
-	if _, err := n.revoke(n.e.declare(n.e.nextSeq(), "compromise", pk.keyID)); err != nil {
+	if _, err := n.revoke(n.e.declare("compromise", pk.keyID)); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := handoff.CertificationRequestInfo(pk.spki, handoffSpec())

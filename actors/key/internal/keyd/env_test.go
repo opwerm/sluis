@@ -41,7 +41,6 @@ import (
 	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // testBoundary is the boundary of the vector in store-api.md.
@@ -123,9 +122,8 @@ type fakeStore struct {
 	writesLeft int
 	// failKind makes every Get and List of the kind (a segment) unavailable, as a store@ that is down for it.
 	failKind string
-	// signed holds the signed document of a config kind by its segment, as a config source would. A store@ that is
-	// compromised serves whatever is here, so a test puts a forged document here.
-	signed      map[string][]byte
+	// signedCalls counts the GetSignedConfig calls. key@ takes no configuration from store@, so it stays 0: the RPC is
+	// still served, and a test says key@ never calls it.
 	signedCalls int
 	// itemCalls counts the Get, List and Write calls on items, which is every lookup of a data-key wrap: a test that
 	// says key@ looked nothing up compares it before and after.
@@ -174,7 +172,7 @@ func (f *fakeStore) itemCallCount() int {
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{items: map[string]*storev2alpha1.Item{}, signed: map[string][]byte{}}
+	return &fakeStore{items: map[string]*storev2alpha1.Item{}}
 }
 
 func itemKey(a *typev2alpha1.Address) string {
@@ -207,15 +205,18 @@ func (f *fakeStore) Get(_ context.Context, req *connect.Request[storev2alpha1.Ge
 	return connect.NewResponse(&storev2alpha1.GetResponse{Item: it}), nil
 }
 
-func (f *fakeStore) GetSignedConfig(_ context.Context, req *connect.Request[storev2alpha1.GetSignedConfigRequest]) (*connect.Response[storev2alpha1.GetSignedConfigResponse], error) {
+func (f *fakeStore) GetSignedConfig(context.Context, *connect.Request[storev2alpha1.GetSignedConfigRequest]) (*connect.Response[storev2alpha1.GetSignedConfigResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.signedCalls++
-	doc, ok := f.signed[req.Msg.GetKind()]
-	if !ok {
-		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
-	}
-	return connect.NewResponse(&storev2alpha1.GetSignedConfigResponse{Document: doc}), nil
+	return nil, refusal.New(connect.CodeUnavailable, "engine", "")
+}
+
+// signedCallCount is the number of GetSignedConfig calls so far.
+func (f *fakeStore) signedCallCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.signedCalls
 }
 
 func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
@@ -614,13 +615,10 @@ type testEnv struct {
 	store *fakeStore
 	sock  string // the store's socket
 
-	// The publisher of the config: its key signs the KeyPlan, and the bootstrap file every node reads pins it.
-	pub       *ecdsa.PrivateKey
-	bootstrap string // the path of the bootstrap file
-	seq       uint64 // the seq of the last KeyPlan signed
+	// The config directory every node reads: the delivery path of the boundary's configuration. The documents in it are plain;
+	// a test that changes the source writes here, as the delivery does.
+	configDir string
 	plan      *configv2alpha1.KeyPlan
-	seqB      uint64 // the seq of the last Boundary signed
-	seqD      uint64 // the seq of the last key revocation declaration of nextSeq
 	boundary  *configv2alpha1.Boundary
 }
 
@@ -640,8 +638,7 @@ func defaultPlan() *configv2alpha1.KeyPlan {
 func newTestEnv(t *testing.T, environment string) *testEnv {
 	t.Helper()
 	e := &testEnv{t: t, clock: newClock(), store: newFakeStore()}
-	e.pub = newPublisher(t)
-	e.bootstrap = writeBootstrap(t, publisherEntry("publisher-1", &e.pub.PublicKey))
+	e.configDir = shortDir(t)
 	e.putBoundary(&configv2alpha1.Boundary{Name: testBoundary, Kind: "environment", Level: "L2", Environment: environment,
 		Issuer: "https://sluis.example.test", DefaultTenant: "acme"})
 	e.putPlan(defaultPlan())
@@ -651,44 +648,41 @@ func newTestEnv(t *testing.T, environment string) *testEnv {
 	return e
 }
 
-// putPlan publishes a KeyPlan as the pipeline would: signed by the publisher, under a seq higher than the last. It
-// is what store@ serves from then on.
+// putPlan publishes a KeyPlan as the delivery would: the plain document, in the place of the one before.
 func (e *testEnv) putPlan(plan *configv2alpha1.KeyPlan) {
 	e.t.Helper()
 	e.plan = plan
-	e.seq++
-	e.store.mu.Lock()
-	defer e.store.mu.Unlock()
-	e.store.signed["key-plan"] = e.sign("publisher-1", e.pub, e.seq, planPayload(e.t, plan))
+	e.putSource(planFile, planPayload(e.t, plan))
 }
 
-// putBoundary publishes a Boundary as the pipeline would: signed by the publisher, under a seq higher than the last.
+// putBoundary publishes a Boundary as the delivery would: the plain document, in the place of the one before.
 func (e *testEnv) putBoundary(b *configv2alpha1.Boundary) {
 	e.t.Helper()
 	e.boundary = b
-	e.seqB++
-	e.store.mu.Lock()
-	defer e.store.mu.Unlock()
-	e.store.signed["boundary"] = e.signKind("publisher-1", e.pub, e.seqB, boundaryKind, boundaryPayload(e.t, b))
+	e.putSource(boundaryFile, boundaryPayload(e.t, b))
 }
 
-// sign signs a payload under a key and seq, as a document of the KeyPlan kind.
-func (e *testEnv) sign(kid string, key *ecdsa.PrivateKey, seq uint64, payload []byte) []byte {
+// putSource replaces a document of the config directory, whatever it holds.
+func (e *testEnv) putSource(name string, doc []byte) {
 	e.t.Helper()
-	return e.signKind(kid, key, seq, keyPlanKind, payload)
+	writeSource(e.t, e.configDir, name, doc)
 }
 
-// signKind signs a payload as a document that names the kind in its protected header.
-func (e *testEnv) signKind(kid string, key *ecdsa.PrivateKey, seq uint64, kind string, payload []byte) []byte {
+// source is the document of the config directory now, or nil.
+func (e *testEnv) source(name string) []byte {
 	e.t.Helper()
-	doc, err := signedconfig.Sign(key, kid, seq, kind, payload)
-	if err != nil {
+	return readSourceFile(e.t, e.configDir, name)
+}
+
+// dropSource removes a document from the config directory, as a delivery that no longer carries it.
+func (e *testEnv) dropSource(name string) {
+	e.t.Helper()
+	if err := os.Remove(filepath.Join(e.configDir, name)); err != nil {
 		e.t.Fatal(err)
 	}
-	return doc
 }
 
-// list adds recipients to the KeyPlan, as a reviewed and signed commit would.
+// list adds recipients to the KeyPlan, as a reviewed commit would.
 func (e *testEnv) list(ids ...string) {
 	e.t.Helper()
 	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
@@ -724,6 +718,8 @@ type nodeOpts struct {
 	stateDir string
 	// rewrapEvery is the period of the rewrap pass; 0 is an hour, which no test waits for.
 	rewrapEvery time.Duration
+	// reloadEvery is the period of the reload of the key revocation declaration; 0 is an hour, which no test waits for.
+	reloadEvery time.Duration
 	// refusalWindow is the window of the rate limit of refusals at the guard; 0 is the transport's default, a minute.
 	refusalWindow time.Duration
 	// refusalBurst is the burst of that limit; 0 is a million, so that a test that counts the facts of its refusals sees
@@ -798,9 +794,13 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 	if o.rewrapEvery == 0 {
 		o.rewrapEvery = time.Hour
 	}
+	if o.reloadEvery == 0 {
+		o.reloadEvery = time.Hour
+	}
 	srv, err := New(Config{
-		Boundary: testBoundary, RunDir: runDir, StoreSocket: e.sock, DriverSocket: dsock, Node: o.name,
-		Bootstrap: e.bootstrap, StateDir: o.stateDir, Auditor: o.audit, Now: e.clock.now, RefusalBurst: o.refusalBurst, RefusalHourly: o.refusalHourly, RefusalTotal: o.refusalTotal, RefusalWindow: o.refusalWindow, RewrapEvery: o.rewrapEvery, TransportSocket: o.transport,
+		ReloadEvery: o.reloadEvery,
+		Boundary:    testBoundary, RunDir: runDir, StoreSocket: e.sock, DriverSocket: dsock, Node: o.name,
+		ConfigDir: e.configDir, StateDir: o.stateDir, Auditor: o.audit, Now: e.clock.now, RefusalBurst: o.refusalBurst, RefusalHourly: o.refusalHourly, RefusalTotal: o.refusalTotal, RefusalWindow: o.refusalWindow, RewrapEvery: o.rewrapEvery, TransportSocket: o.transport,
 	})
 	if err != nil {
 		e.t.Fatal(err)

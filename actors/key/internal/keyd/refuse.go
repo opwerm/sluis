@@ -44,13 +44,15 @@ const (
 	reasonIntermediate         = "intermediate"          // failed_precondition: no intermediate is installed for this node, so there is nothing to certify under
 	reasonWrap                 = "wrap"                  // unavailable: the data key exists but this node holds no wrap of it yet
 	// The reasons of a key revocation declaration (declaration.go).
-	reasonDeclaration   = "declaration"    // permission_denied: not a declaration that a pinned publisher key signed
-	reasonSeq           = "seq"            // failed_precondition: a seq below the highest declaration taken, or equal to it with another payload
+	reasonDeclaration   = "declaration"    // permission_denied: not a plain declaration (a signed document is refused: no configuration is signed)
 	reasonOtherBoundary = "other-boundary" // permission_denied: the declaration is for another boundary
 	reasonUnknownKid    = "unknown-kid"    // failed_precondition: a kid no source of key@ knows, in a declaration that does not allow it
-	reasonState         = "state"          // unavailable: the mark of the declaration could not be saved in the state directory
+	reasonState         = "state"          // unavailable: the sticky set of revoked keys could not be saved in the state directory
 	reasonPartial       = "partial"        // unavailable: a store@ failure stopped a taken declaration half way; deliver it again
 	reasonWrappingKey   = "wrapping-key"   // failed_precondition: a kid is a wrapping key, which a declaration of signing keys never revokes
+	// The reasons of the key revocation declaration of the config source (declaration.go).
+	reasonRevocationList    = "revocation-list"    // the audit fact of a declaration of the source that key@ refused
+	reasonRevocationRemoved = "revocation-removed" // the audit fact of a key seen revoked that the source no longer names
 	// reasonUndecodable is a request that an allowed caller sent and Connect could not decode (undecodable.go).
 	reasonUndecodable = "undecodable"
 )

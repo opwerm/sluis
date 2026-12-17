@@ -342,7 +342,7 @@ func rustSources(dir string) (map[string]string, error) {
 // A work actor's executable links no configuration loader, no secret source and no driver: none of the packages it
 // links is a driver, another actor's code (store@'s loader is in the store actor), a port of the drivers, or a library
 // that loads configuration or secrets or speaks to an engine. What it does read, through the store service, is the signed
-// documents that store@ gives it, which `kits/go/signedconfig` verifies: that is a verifier, and the loader that reads a
+// documents that store@ gives it, which `kits/go/configpayload` reads: that is a reader, and the loader that reads a
 // source and holds a snapshot is not in the kit.
 //
 // Each sweep has a control: the same matcher is run over the closure of a driver and of the store actor, and must find

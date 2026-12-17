@@ -367,9 +367,6 @@ func storeBytes(e *testEnv) []byte {
 			all = append(all, ix.GetValue()...)
 		}
 	}
-	for _, doc := range e.store.signed {
-		all = append(all, doc...)
-	}
 	return all
 }
 
@@ -419,6 +416,13 @@ func TestNoDataKeyIsWrittenOrSaidOutsideItsWrap(t *testing.T) {
 	x.say(res.Msg)
 	if err := a.srv.Rewrap(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	// Each node revokes two of its signing keys, so that its state directory holds something: the sticky set of the keys it saw
+	// revoked is the one file key@ keeps there, and it is scanned like everything else.
+	for _, n := range []*node{a, b} {
+		if _, err := n.revoke(e.declare("drill", n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	keys := recoverKeys(t, e, a)

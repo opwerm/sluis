@@ -13,7 +13,7 @@ import (
 	atoompin "github.com/truvity/atoom/key/pinrelease"
 
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
@@ -41,16 +41,16 @@ func ValidNode(node string) bool {
 }
 
 // SlotMapOf reads the slot map of a KeyPlan payload, the bytes whose signature the caller verified: the item
-// `default` and its `slot_map`, by the strict profile of the bootstrap file (signedconfig.StrictYAML). It reads the
+// `default` and its `slot_map`, by the strict profile of the bootstrap file (configpayload.StrictYAML). It reads the
 // slot map only; the rest of the item is key@'s to read. An absent or null slot map lists no node.
 func SlotMapOf(payload []byte) ([]*configv2alpha1.NodeSlotMap, error) {
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, err
 	}
 	// The schema of the KeyPlan first, for the whole payload (REQ-DATA-038): the slot map is read by a reader that agrees
 	// with store@'s, and the driver refuses a payload that store@ and key@ refuse.
-	if err := signedconfig.ValidatePayload("KeyPlan", root); err != nil {
+	if err := configpayload.ValidatePayload("KeyPlan", root); err != nil {
 		return nil, err
 	}
 	if root.Kind != yaml.MappingNode || len(root.Content) != 2 || root.Content[0].Value != "default" {
@@ -66,7 +66,7 @@ func SlotMapOf(payload []byte) ([]*configv2alpha1.NodeSlotMap, error) {
 			found = item.Content[i+1]
 		}
 	}
-	if found == nil || signedconfig.IsNull(found) {
+	if found == nil || configpayload.IsNull(found) {
 		return nil, nil
 	}
 	return DecodeSlotMap(found, "default.slot_map")
@@ -101,7 +101,7 @@ func DecodeSlotMap(n *yaml.Node, path string) ([]*configv2alpha1.NodeSlotMap, er
 		}
 		seen[nm.Node] = true
 		slots := m.take("slots")
-		if signedconfig.IsNull(slots) || slots.Kind != yaml.SequenceNode {
+		if configpayload.IsNull(slots) || slots.Kind != yaml.SequenceNode {
 			return nil, fmt.Errorf("%s: must be a list", m.at("slots"))
 		}
 		used, purposes := map[string]bool{}, map[string]bool{}
@@ -202,10 +202,10 @@ func (o *mapping) take(k string) *yaml.Node {
 // str is a string; an absent or null key is empty.
 func (o *mapping) str(k string) (string, error) {
 	n := o.take(k)
-	if signedconfig.IsNull(n) {
+	if configpayload.IsNull(n) {
 		return "", nil
 	}
-	if !signedconfig.IsString(n) {
+	if !configpayload.IsString(n) {
 		return "", fmt.Errorf("%s: must be a string", o.at(k))
 	}
 	return n.Value, nil

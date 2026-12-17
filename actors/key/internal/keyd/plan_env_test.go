@@ -3,63 +3,54 @@
 package keyd
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha512"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
 )
 
-// newPublisher makes a P-384 publisher key for a test. No key is committed (just check-public refuses a private key).
-func newPublisher(t *testing.T) *ecdsa.PrivateKey {
+// writeSource puts a document into a config directory as a delivery path does: a file of its own, replaced by a rename, so a
+// reader sees the old document or the new one and never half of one.
+func writeSource(t *testing.T, dir, name string, doc []byte) {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	tmp := filepath.Join(dir, "."+name+".tmp")
+	if err := os.WriteFile(tmp, doc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// jwsLooking wraps a payload in the general JSON serialisation of a JWS, as a signed document of the old protocol was. Nothing
+// verifies it: key@ refuses it for what it is, a document that is not plain.
+func jwsLooking(payload []byte) []byte {
+	return []byte(`{"payload":"` + base64.RawURLEncoding.EncodeToString(payload) + `","signatures":[{"protected":"e30","signature":"AAAA"}]}`)
+}
+
+// sha384Hex is the SHA-384 of a document in lower-case hex, as the facts of key@ give it.
+func sha384Hex(doc []byte) string {
+	sum := sha512.Sum384(doc)
+	return hex.EncodeToString(sum[:])
+}
+
+// readSourceFile is the document of a config directory, or nil when there is none.
+func readSourceFile(t *testing.T, dir, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the test's own directory
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k
-}
-
-// publisherEntry is one item of the publishers block of a bootstrap file: the key as a PEM and its pin.
-func publisherEntry(kid string, pub *ecdsa.PublicKey) string {
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	if err != nil {
-		panic(err)
-	}
-	sum := sha512.Sum384(der)
-	var b strings.Builder
-	fmt.Fprintf(&b, "  - kid: %s\n    public_key: |\n", kid)
-	for l := range strings.SplitSeq(strings.TrimRight(string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), "\n"), "\n") {
-		fmt.Fprintf(&b, "      %s\n", l)
-	}
-	fmt.Fprintf(&b, "    spki_sha384: %q\n", hex.EncodeToString(sum[:]))
-	return b.String()
-}
-
-// bootstrapDestinations are the four destinations a bootstrap file must have: key@ reads none of them, and the schema of the
-// whole file is applied before it reads the publishers (REQ-DATA-038).
-const bootstrapDestinations = "config_source: { driver: file, socket: /run/sluis/store/test/config-source.sock }\nsecret_source: { driver: credential, socket: /run/sluis/store/test/secret-source.sock }\ndurable: { driver: rqlite, socket: /run/sluis/store/test/durable.sock }\ntemp: { driver: rqlite, socket: /run/sluis/store/test/temp.sock }\n"
-
-// writeBootstrap writes a bootstrap file with the given publishers items and the keys key@ does not read.
-func writeBootstrap(t *testing.T, publishers ...string) string {
-	t.Helper()
-	text := "boundary: " + testBoundary + "\nstart_timeout: 30s\n" + bootstrapDestinations + "publishers:\n" + strings.Join(publishers, "")
-	path := filepath.Join(shortDir(t), "bootstrap.yaml")
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return b
 }
 
 // planPayload renders a KeyPlan as the reviewed file: the mapping from item id to item, as JSON, which is YAML.

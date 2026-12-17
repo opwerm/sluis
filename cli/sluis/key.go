@@ -17,18 +17,19 @@ import (
 	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
 	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // `sluis key revoke` is the operator's side of a revocation (ADR 0041, "A person declares, and a suspicion counts";
-// cli.md, "sluis key revoke"). It has two steps with the publisher's signature between them, because the publisher key
-// lives where the config is signed and never on a node:
+// cli.md, "sluis key revoke"). No configuration is signed: a declaration is a plain document, and what makes it
+// trustworthy is the path it travels (the source that only the ceremony may write, or the root-only admin socket of a node).
+// It has two steps:
 //
-//  1. With --kid and --reason it writes the declaration: the payload of a KeyRevocationDeclaration, checked here, to
-//     --out or to standard output. The publisher signs it as it signs the KeyPlan.
-//  2. With --declaration it delivers the signed declaration to key@'s admin socket on the node it runs on, as root.
-//     key@ verifies it and writes the revocations; the command prints what key@ did with each key, then confirms that
+//  1. With --kid and --reason it writes the declaration: the payload of a key revocation declaration, checked here, to
+//     --out or to standard output. The ceremony publishes it as plain config, which key@ reads from its source.
+//  2. With --declaration it delivers the declaration to key@'s admin socket on the node it runs on, as root.
+//     key@ writes the revocations; the command prints what key@ did with each key, then confirms that
 //     the keys left the key sets a verifier can be given (keyconfirm.go) and exits 5 when it cannot.
 
 // keyAdminSocketPrefix is the run directory of key@: <prefix>/<boundary>/admin.sock.
@@ -87,7 +88,7 @@ func (a *app) revokeCommand() command {
 			fs.StringVar(&reason, "reason", "", "compromise, suspicion, lost-board or drill")
 			fs.StringVar(&out, "out", "", "write the declaration to this file, not to standard output")
 			fs.BoolVar(&allowUnk, "allow-unknown", false, "let key@ revoke keys that it does not know (a lost board's own keys); without it such a key refuses the declaration")
-			fs.StringVar(&declaration, "declaration", "", "deliver this signed declaration to key@ on this node")
+			fs.StringVar(&declaration, "declaration", "", "deliver this declaration (a plain document) to key@ on this node")
 			fs.StringVar(&socket, "socket", "", "key@'s admin socket; by default "+keyAdminSocketPrefix+"/<boundary>/admin.sock")
 			fs.StringVar(&confirm.issuer, "issuer", "", "the issuer whose key set is checked after the delivery; by default the one entry reports on its socket")
 			fs.StringVar(&confirm.entrySocket, "entry-socket", "", "entry's socket, where its live key set is read; by default "+entrySocketPrefix+"/<boundary>.sock")
@@ -112,7 +113,7 @@ func (a *app) revokeCommand() command {
 			}
 			if declaration != "" {
 				if len(kids) > 0 || reason != "" || out != "" || allowUnk {
-					return cli.Usage(errors.New("--declaration delivers a signed declaration: it takes no --kid, --reason, --out or --allow-unknown"))
+					return cli.Usage(errors.New("--declaration delivers a declaration: it takes no --kid, --reason, --out or --allow-unknown"))
 				}
 				if err := validateConfirmFlags(confirm); err != nil {
 					return cli.Usage(err)
@@ -167,8 +168,8 @@ func (a *app) writeDeclaration(kids []string, reason, out string, allowUnknown b
 		return cli.Usage(errors.New("--reason must be compromise, suspicion, lost-board or drill"))
 	}
 	var b strings.Builder
-	b.WriteString("# A key revocation declaration (ADR 0041). Sign it with the publisher key as a KeyRevocationDeclaration,\n")
-	b.WriteString("# then deliver it on a node: sluis key revoke --boundary " + a.boundary + " --declaration FILE\n")
+	b.WriteString("# A key revocation declaration (ADR 0041). Publish it as plain config through the ceremony,\n")
+	b.WriteString("# or deliver it on a node: sluis key revoke --boundary " + a.boundary + " --declaration FILE\n")
 	fmt.Fprintf(&b, "boundary: %s\nkids:\n", a.boundary)
 	for _, k := range kids {
 		fmt.Fprintf(&b, "  - %s\n", k)
@@ -199,18 +200,18 @@ func (a *app) writeDeclaration(kids []string, reason, out string, allowUnknown b
 		return fmt.Errorf("key revoke: %w", err)
 	}
 	res.Revoke = &revokeOut{Written: out}
-	res.Text = fmt.Sprintf("the declaration for %d keys is in %s: sign it with the publisher key, then deliver it with --declaration", len(kids), out)
+	res.Text = fmt.Sprintf("the declaration for %d keys is in %s: publish it as plain config through the ceremony, or deliver it with --declaration", len(kids), out)
 	return nil
 }
 
-// deliverDeclaration sends the signed declaration to key@'s admin socket. key@ decides; the command reports. A
+// deliverDeclaration sends the declaration to key@'s admin socket. key@ decides; the command reports. A
 // revocation is confirmed only when both key sets lack the keys (REQ-KEYS-088), which the command then checks.
 func (a *app) deliverDeclaration(ctx context.Context, path, socket string, confirm confirmOptions, res *result) error {
 	doc, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
 		return fmt.Errorf("key revoke: the declaration cannot be read: %w", err)
 	}
-	if len(doc) > signedconfig.MaxDocument {
+	if len(doc) > configpayload.MaxDocument {
 		return refused("declaration")
 	}
 	if socket == "" {
@@ -304,7 +305,7 @@ func (a *app) checkOnly(ctx context.Context, declaration string, kids kidList, c
 		if err != nil {
 			return fmt.Errorf("key revoke: the declaration cannot be read: %w", err)
 		}
-		if len(doc) > signedconfig.MaxDocument {
+		if len(doc) > configpayload.MaxDocument {
 			return refused("declaration")
 		}
 		if list, err = declaredKids(doc); err != nil {

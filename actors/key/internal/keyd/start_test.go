@@ -90,7 +90,7 @@ func TestConfigAndRunDirMustBeThere(t *testing.T) {
 	t.Run("no Boundary", func(t *testing.T) {
 		e := newTestEnv(t, "development")
 		n := e.newNode(nodeOpts{})
-		delete(e.store.signed, "boundary")
+		e.dropSource(boundaryFile)
 		if err := n.srv.Init(ctx); err == nil {
 			t.Fatal("started without Boundary")
 		}
@@ -98,7 +98,7 @@ func TestConfigAndRunDirMustBeThere(t *testing.T) {
 	t.Run("no KeyPlan", func(t *testing.T) {
 		e := newTestEnv(t, "development")
 		n := e.newNode(nodeOpts{})
-		delete(e.store.signed, "key-plan")
+		e.dropSource(planFile)
 		if err := n.srv.Init(ctx); err == nil {
 			t.Fatal("started without KeyPlan")
 		}

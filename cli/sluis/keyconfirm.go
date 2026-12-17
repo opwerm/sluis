@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 )
 
 // The confirmation of `sluis key revoke` (ADR 0009, "Confirmation"; ADR 0041, "Confirmation"; REQ-KEYS-088). After
@@ -713,20 +713,13 @@ func validateConfirmFlags(o confirmOptions) error {
 	return nil
 }
 
-// declaredKids reads the kids from the payload of a signed declaration, without verifying it: key@ has verified it,
-// and these are the keys the operator signed for, which the answer of key@ must not be able to shorten.
+// declaredKids reads the kids from a declaration, a plain document (no configuration is signed): these are the keys the
+// operator named, which the answer of key@ must not be able to shorten. A document that is a signed one is refused.
 func declaredKids(doc []byte) ([]string, error) {
-	var top struct {
-		Payload string `json:"payload"`
+	if configpayload.IsSigned(doc) {
+		return nil, errors.New("the declaration is signed, not plain")
 	}
-	if err := json.Unmarshal(doc, &top); err != nil {
-		return nil, errors.New("the declaration is not a signed document")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(top.Payload)
-	if err != nil {
-		return nil, errors.New("the declaration has no readable payload")
-	}
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(doc)
 	if err != nil {
 		return nil, errors.New("the declaration payload is not readable")
 	}
@@ -745,7 +738,7 @@ func declaredKids(doc []byte) ([]string, error) {
 	return kids, nil
 }
 
-// unionKids are the keys to look for: those of the signed declaration, then any that key@ reported besides. A key
+// unionKids are the keys to look for: those of the declaration, then any that key@ reported besides. A key
 // that key@ reports and the declaration does not name, and one that the declaration names and key@ does not report,
 // are warnings: the operator signed one list and got another.
 func unionKids(declared, reported []string) (kids, warnings []string) {

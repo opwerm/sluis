@@ -15,6 +15,9 @@ const (
 	ActionWrapWrite   = "key.wrap.write" //nolint:gosec // G101: an action name, not a credential
 	ActionSign        = "key.sign"
 	ActionRevoke      = "key.revoke"
+	// ActionRevocationRemoved is a key that key@ saw revoked and that the key revocation declaration of the config source
+	// no longer names (declaration.go). The key stays revoked; the fact is the one to page on.
+	ActionRevocationRemoved = "key.revocation.removed"
 )
 
 // Event is one audit fact of key@. Fields hold names, counts and ids, never a key, a plaintext, a grant or an

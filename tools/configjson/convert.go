@@ -18,8 +18,8 @@ import (
 
 	// The messages of the config kinds, registered for the lookup by name.
 	_ "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
 )
 
@@ -57,7 +57,7 @@ func Convert(kind string, src []byte) ([]byte, error) {
 	if slices.Contains(opaque, kind) {
 		return nil, fmt.Errorf("%s is an opaque kind: its document keeps its own format and is not converted", kind)
 	}
-	root, err := signedconfig.StrictYAML(src)
+	root, err := configpayload.StrictYAML(src)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func Convert(kind string, src []byte) ([]byte, error) {
 	doc := &jsondoc.Object{}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k, v := root.Content[i], root.Content[i+1]
-		if !signedconfig.IsString(k) || k.Value == "" {
+		if !configpayload.IsString(k) || k.Value == "" {
 			return nil, fmt.Errorf("item %d: the id is not a string", i/2)
 		}
 		id := k.Value
@@ -144,7 +144,7 @@ func typedMessage(n *yaml.Node, md protoreflect.MessageDescriptor, path string) 
 			return nil, fmt.Errorf("%s: the field is set twice", p)
 		}
 		seen[fd.Number()] = true
-		if signedconfig.IsNull(v) {
+		if configpayload.IsNull(v) {
 			continue // a null is the field left out
 		}
 		val, err := typedField(v, fd, p)
@@ -166,7 +166,7 @@ func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jso
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			p := at(path, k.Value)
-			if signedconfig.IsNull(v) {
+			if configpayload.IsNull(v) {
 				return nil, fmt.Errorf("%s: a value of a map must not be null", p)
 			}
 			val, err := typedSingle(v, fd.MapValue(), p)
@@ -183,7 +183,7 @@ func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jso
 		out := jsondoc.Array{}
 		for i, e := range n.Content {
 			p := fmt.Sprintf("%s[%d]", path, i)
-			if signedconfig.IsNull(e) {
+			if configpayload.IsNull(e) {
 				return nil, fmt.Errorf("%s: an entry of a list must not be null", p)
 			}
 			val, err := typedSingle(e, fd, p)
@@ -200,11 +200,11 @@ func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jso
 // integer is the grammar of a JSON number that is a whole number.
 var integer = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 
-func scalarKind(n *yaml.Node) (signedconfig.ScalarKind, bool) {
+func scalarKind(n *yaml.Node) (configpayload.ScalarKind, bool) {
 	if n.Kind != yaml.ScalarNode {
 		return 0, false
 	}
-	return signedconfig.ScalarOf(n), true
+	return configpayload.ScalarOf(n), true
 }
 
 func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jsondoc.Value, error) {
@@ -213,7 +213,7 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (js
 	case protoreflect.MessageKind, protoreflect.GroupKind:
 		full := fd.Message().FullName()
 		if full == "google.protobuf.Duration" {
-			if !isScalar || sk != signedconfig.KindString {
+			if !isScalar || sk != configpayload.KindString {
 				return nil, fmt.Errorf("%s: must be a duration string", path)
 			}
 			secs, ok := durationSeconds(n.Value)
@@ -228,31 +228,31 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (js
 		return typedMessage(n, fd.Message(), path)
 	case protoreflect.StringKind, protoreflect.BytesKind:
 		// bytes keep their text: base64url without padding, which the mapping's parsers accept.
-		if !isScalar || sk != signedconfig.KindString {
+		if !isScalar || sk != configpayload.KindString {
 			return nil, fmt.Errorf("%s: must be a string", path)
 		}
 		return n.Value, nil
 	case protoreflect.BoolKind:
-		if !isScalar || sk != signedconfig.KindBool {
+		if !isScalar || sk != configpayload.KindBool {
 			return nil, fmt.Errorf("%s: must be true or false", path)
 		}
 		return n.Value == "true", nil
 	case protoreflect.EnumKind:
 		switch {
-		case isScalar && sk == signedconfig.KindString:
+		case isScalar && sk == configpayload.KindString:
 			return n.Value, nil
-		case isScalar && sk == signedconfig.KindNumber && integer.MatchString(n.Value):
+		case isScalar && sk == configpayload.KindNumber && integer.MatchString(n.Value):
 			return json.Number(n.Value), nil
 		}
 		return nil, fmt.Errorf("%s: must be the name or the number of a value of %s", path, fd.Enum().FullName())
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
-		if !isScalar || sk != signedconfig.KindNumber {
+		if !isScalar || sk != configpayload.KindNumber {
 			return nil, fmt.Errorf("%s: must be a number", path)
 		}
 		return json.Number(n.Value), nil
 	}
 	// The integers.
-	if !isScalar || sk != signedconfig.KindNumber || !integer.MatchString(n.Value) {
+	if !isScalar || sk != configpayload.KindNumber || !integer.MatchString(n.Value) {
 		return nil, fmt.Errorf("%s: must be a whole number", path)
 	}
 	var err error
@@ -305,7 +305,7 @@ func generic(n *yaml.Node, path string) (jsondoc.Value, error) {
 		out := &jsondoc.Object{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
-			if signedconfig.IsNull(v) {
+			if configpayload.IsNull(v) {
 				continue
 			}
 			val, err := generic(v, at(path, k.Value))
@@ -326,12 +326,12 @@ func generic(n *yaml.Node, path string) (jsondoc.Value, error) {
 		}
 		return out, nil
 	case yaml.ScalarNode:
-		switch signedconfig.ScalarOf(n) {
-		case signedconfig.KindNull:
+		switch configpayload.ScalarOf(n) {
+		case configpayload.KindNull:
 			return nil, nil
-		case signedconfig.KindBool:
+		case configpayload.KindBool:
 			return n.Value == "true", nil
-		case signedconfig.KindNumber:
+		case configpayload.KindNumber:
 			return json.Number(n.Value), nil
 		}
 		return n.Value, nil

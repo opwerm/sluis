@@ -107,6 +107,9 @@ type driverProc struct {
 	// RuntimeDirectory is a directory below /run that systemd makes for the unit's user, mode 0700, and removes with it:
 	// the card driver's admin socket. %i is the boundary.
 	RuntimeDirectory string
+	// ReadOnly are paths the process reads and never writes (ReadOnlyPaths=): the card driver reads the boundary's config
+	// directory, for the KeyPlan of a PIN release.
+	ReadOnly []string
 	// ExtraGroups are groups of the unit's own that no registry name stands for (%i is the boundary): the card driver joins
 	// the one that opens the card service to it alone.
 	ExtraGroups []string
@@ -136,12 +139,12 @@ var drivers = map[string]driverSpec{
 			Args: []string{"--state-dir", "%STATE%", "--environment", "development"},
 		}},
 	},
-	// drivers/key/yubikey-piv: serve --socket --admin-socket --node --environment --bootstrap --state-dir --serial
+	// drivers/key/yubikey-piv: serve --socket --admin-socket --node --environment --config-dir --state-dir --serial
 	// [--socket-gid]. The card driver of a board (ADR 0006), the alternative to the software driver: same socket, same
 	// owner. It needs the card service; its admin socket, the only way the PIN reaches it, is in a directory of its own
 	// that only it and root enter. The unit passes --serial from a file the deploy writes (EnvironmentFile below): the
-	// driver is bound to the board's card. It verifies the KeyPlan of a PIN release itself, with the publisher keys of
-	// the bootstrap file that key@ reads too, and keeps the highest seq in a state directory of its own.
+	// driver is bound to the board's card. It reads the KeyPlan of a PIN release itself, as a plain document, from the
+	// boundary's config directory that key@ reads too and that it has read-only.
 	"driver-key-yubikey-piv": {
 		Language: "Go", Instead: "driver-key-software",
 		Units: []driverProc{{
@@ -149,9 +152,10 @@ var drivers = map[string]driverSpec{
 			Args: []string{
 				"--environment", "development", "--node", "%H",
 				"--admin-socket", "/run/sluis-drv-key-yubikey-piv-%i/admin.sock",
-				"--bootstrap", "/etc/sluis/bootstrap.d/%i.yaml", "--state-dir", "%STATE%",
+				"--config-dir", configDir, "--state-dir", "%STATE%",
 				"--serial", "${SLUIS_CARD_SERIAL}",
 			},
+			ReadOnly: []string{configDir},
 			// The serial of the board's card binds the driver to it; the deploy writes it from the environment of the run
 			// (SLUIS_BOARD_CARD_SERIALS) and no serial is in the repository. A unit without the file does not start.
 			EnvironmentFile: "/etc/sluis/yubikey-piv-%i.env",
@@ -266,9 +270,15 @@ type actorSpec struct {
 	// Joins are registry names whose group the unit joins although the call graph does not say so.
 	Joins []string
 	// State gives the actor a state directory of its own below StateRoot, 0700, named by the --state-dir in Args. It
-	// is for what the actor must remember across a restart (key@'s highest KeyPlan seq) and is no other unit's.
+	// is for what the actor must remember across a restart (key@'s sticky set of revoked keys) and is no other unit's.
 	State bool
+	// ReadOnly are paths the unit reads and never writes: ReadOnlyPaths= says so in the unit, whatever the unit's write set is.
+	ReadOnly []string
 }
+
+// configDir is the boundary's config directory on a board: the plain documents of the config source, which the file driver of
+// store@ serves and key@ and the card driver read themselves. Root makes it; no unit may write it.
+const configDir = "/etc/sluis/config/%i"
 
 // forwarder is the registry name of the edge's reverse proxy, the only caller of entry's listener. It is a harness piece,
 // not an actor: it has a uid and a group (the generator makes them) and no unit here.
@@ -277,10 +287,12 @@ const forwarder = "harness-forwarder"
 var actorSpecs = map[string]actorSpec{
 	// actors/key: the flags of actors/key/main.go. The run directory and the per-caller directories below it are made by
 	// the platform (tmpfiles); the driver's socket is <run-dir>/driver/key-store.sock; --node is the board's short name.
-	// --bootstrap is the root's public file store@ reads too; key@ reads its publishers block to verify the KeyPlan itself
-	// (REQ-KEYS-075). ProtectSystem=strict keeps /etc read-only for the unit, so the file is read-only to it.
-	"key": {NoSocket: true, State: true, Args: []string{
-		"--bootstrap", "/etc/sluis/bootstrap.d/%i.yaml",
+	// --config-dir is the boundary's config directory, the one the file driver of store@ serves: key@ reads its KeyPlan, its
+	// Boundary and the key revocation declaration from it itself, as plain documents (REQ-KEYS-075). No configuration is
+	// signed: the path is the trust, so key@ has the directory read-only (ReadOnly below; ProtectSystem=strict makes /etc
+	// read-only for the unit anyway) and store@'s user has no write access to it.
+	"key": {NoSocket: true, State: true, ReadOnly: []string{configDir}, Args: []string{
+		"--config-dir", configDir,
 		"--state-dir", StateRoot + "/%i/key",
 		"--run-dir", "/run/sluis/key/%i",
 		"--store-socket", "/run/sluis/store/%i.sock",
@@ -871,6 +883,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	}
 	b.harden(len(a.Egress) == 0, noExec, a.Name == "writer")
 	b.line("ReadWritePaths=/run/sluis/%s", a.Name)
+	for _, p := range spec.ReadOnly {
+		b.line("ReadOnlyPaths=%s", p)
+	}
 	b.blank()
 	b.line("[Install]")
 	b.line("WantedBy=multi-user.target")
@@ -1072,6 +1087,9 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	b.blank()
 	b.harden(!spec.Network, nil, false)
 	b.line("ReadWritePaths=%s", socketDir)
+	for _, p := range du.ReadOnly {
+		b.line("ReadOnlyPaths=%s", p)
+	}
 	// No [Install]: a driver package installs no unit an operator can enable (REQ-SUPPLY-028), and the owner's unit Requires= the
 	// driver, so starting the owner starts it. The boards' deploy wants the drivers it deploys at boot beside the owner
 	// (systemctl add-wants), which is its own, not a file of the package.

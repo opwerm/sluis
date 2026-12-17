@@ -23,7 +23,7 @@ import (
 	configv1alpha1 "github.com/truvity/audit/config/gen/audit/config/v1alpha1"
 
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 )
 
 const root = "../.."
@@ -200,11 +200,11 @@ func sign(t *testing.T, key *ecdsa.PrivateKey, kind string, payload []byte) []by
 // key@'s readers still apply.
 func loadSluis(t *testing.T, payload []byte) *configv2alpha1.AuditLog {
 	t.Helper()
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := signedconfig.ValidatePayload("AuditLog", root); err != nil {
+	if err := configpayload.ValidatePayload("AuditLog", root); err != nil {
 		t.Fatalf("sluis's schema of AuditLog refuses the document: %v", err)
 	}
 	var items map[string]json.RawMessage

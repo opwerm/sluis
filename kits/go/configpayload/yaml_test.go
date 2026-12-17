@@ -1,6 +1,7 @@
-package signedconfig
+package configpayload
 
 import (
+	"errors"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -37,6 +38,26 @@ func TestScalarOfIsTheProfileNotYAMLv3(t *testing.T) {
 		}
 		if got := ScalarOf(doc.Content[0].Content[1]); got != KindString {
 			t.Errorf("%q: kind %d, want a string", text, got)
+		}
+	}
+}
+
+// A document in the general JSON serialisation of a JWS is signed, and RefuseSigned says so; a plain payload, in JSON or in
+// YAML, and any text that is not a JSON object, is not.
+func TestIsSignedKnowsTheShapeOfAJWSAndNothingElse(t *testing.T) {
+	signed := `{"payload":"e30","signatures":[{"protected":"e30","signature":"AAAA"}]}`
+	if !IsSigned([]byte(signed)) || !errors.Is(RefuseSigned([]byte(signed)), ErrSigned) {
+		t.Error("a JWS in the general serialisation is not read as signed")
+	}
+	if !IsSigned([]byte(byteOrderMark + "  \n" + signed + "\n")) {
+		t.Error("white space and a byte order mark hide a signed document")
+	}
+	for _, plain := range []string{
+		"", "{}", `{"default":{"cache_ttl":"15m"}}`, "default:\n  cache_ttl: 15m\n", "[1,2]", "not: {valid json",
+		`{"payload":"e30"}`, `{"signatures":[]}`,
+	} {
+		if IsSigned([]byte(plain)) || RefuseSigned([]byte(plain)) != nil {
+			t.Errorf("%q is read as signed", plain)
 		}
 	}
 }

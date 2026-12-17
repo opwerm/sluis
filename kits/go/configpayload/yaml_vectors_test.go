@@ -1,4 +1,4 @@
-package signedconfig
+package configpayload
 
 import (
 	"encoding/json"

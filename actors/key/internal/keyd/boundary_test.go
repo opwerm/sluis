@@ -4,8 +4,6 @@ package keyd
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,18 +21,12 @@ func (e *testEnv) asEnvironment(env string) *configv2alpha1.Boundary {
 	return b
 }
 
-func (e *testEnv) serveBoundary(doc []byte) {
-	e.store.mu.Lock()
-	defer e.store.mu.Unlock()
-	e.store.signed["boundary"] = doc
-}
-
 // verifies: REQ-KEYS-111
-// The floor of the software key driver reads the environment of the Boundary that key@ verified. A compromised store@
-// that serves "development" in any way it can, while the publisher signed "production", does not relax it: the signed
-// document decides, and the software driver is refused in production.
-func TestEnvironmentFlippedByAnUnsignedPathIsIgnored(t *testing.T) {
-	e := newTestEnv(t, "production") // signed: production
+// The floor of the software key driver reads the environment of the Boundary that key@ read from the source. A compromised store@
+// that serves "development" as a decoded item, while the source says "production", does not relax it: the source decides, and the
+// software driver is refused in production.
+func TestEnvironmentFlippedByTheStoreIsIgnored(t *testing.T) {
+	e := newTestEnv(t, "production") // the source: production
 	n := e.newNode(nodeOpts{})       // the driver is the software one
 	// The decoded item of a compromised store@, the way key@ used to read it, says development.
 	e.store.put("boundary", "", "default", e.asEnvironment("development"))
@@ -53,71 +45,59 @@ func TestEnvironmentFlippedByAnUnsignedPathIsIgnored(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-111
-// A forged Boundary, one signed by the wrong key, one for another kind and one that is no document stop the start with
-// the step, and the floor is not applied to a value key@ did not verify.
-func TestForgedBoundaryStopsTheStart(t *testing.T) {
+// A Boundary that is not a plain document of the source (a signed one, a payload the schema refuses, none at all) stops the start
+// with the cause, and the floor is not applied to a value key@ did not accept.
+func TestARefusedBoundaryStopsTheStart(t *testing.T) {
 	for name, c := range map[string]struct {
-		doc  func(e *testEnv) []byte
+		doc  func(e *testEnv) []byte // nil removes the document
 		want string
 	}{
-		"development, signed by a key the bootstrap file does not pin, under the pinned kid": {
-			func(e *testEnv) []byte {
-				return e.signKind("publisher-1", newPublisher(t), 99, boundaryKind, boundaryPayload(t, e.asEnvironment("development")))
-			}, "step 4: a signature does not verify"},
-		"development, correctly signed by a kid the bootstrap file does not list": {
-			func(e *testEnv) []byte {
-				return e.signKind("publisher-2", newPublisher(t), 99, boundaryKind, boundaryPayload(t, e.asEnvironment("development")))
-			}, "step 3: a kid is not in the bootstrap file"},
-		"the payload of a good document replaced by development": {
-			func(e *testEnv) []byte {
-				var d map[string]any
-				if err := json.Unmarshal(e.store.signed["boundary"], &d); err != nil {
-					t.Fatal(err)
-				}
-				d["payload"] = base64.RawURLEncoding.EncodeToString(boundaryPayload(t, e.asEnvironment("development")))
-				b, _ := json.Marshal(d)
-				return b
-			}, "step 4: a signature does not verify"},
-		"a document the right key signed for another kind": {
-			func(e *testEnv) []byte {
-				return e.signKind("publisher-1", e.pub, 99, keyPlanKind, boundaryPayload(t, e.asEnvironment("development")))
-			}, "step 2: kind is not the kind of the document asked for"},
-		"a KeyPlan document served as the Boundary": {
-			func(e *testEnv) []byte { return e.store.signed["key-plan"] },
-			"step 2: kind is not the kind of the document asked for"},
-		"no signature at all, the payload alone": {
-			func(e *testEnv) []byte { return boundaryPayload(t, e.asEnvironment("development")) },
-			"step 1:"},
-		"a document that is not JSON": {
+		"a signed document (a JWS) that says development": {
+			func(e *testEnv) []byte { return jwsLooking(boundaryPayload(t, e.asEnvironment("development"))) },
+			"the document is signed, not plain"},
+		"a KeyPlan served as the Boundary": {
+			func(e *testEnv) []byte { return e.source(planFile) },
+			"unknown key"},
+		"a document that is not a Boundary": {
 			func(*testEnv) []byte { return []byte("environment: development") },
-			"step 1:"},
+			"unknown key"},
+		"a document that is not YAML": {
+			func(*testEnv) []byte { return []byte("a: [b") },
+			"not YAML"},
+		"no document": {
+			func(*testEnv) []byte { return nil },
+			"cannot be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newTestEnv(t, "production")
 			n := e.newNode(nodeOpts{})
-			e.serveBoundary(c.doc(e))
+			if doc := c.doc(e); doc == nil {
+				e.dropSource(boundaryFile)
+			} else {
+				e.putSource(boundaryFile, doc)
+			}
 			err := n.srv.Init(context.Background())
-			if err == nil || !strings.Contains(err.Error(), "boundary/default: the signed Boundary is refused") || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("Init = %v, want a refusal of the signed Boundary that says %q", err, c.want)
+			if err == nil || !strings.Contains(err.Error(), "boundary/default: the Boundary of the config source is refused") || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Init = %v, want a refusal of the Boundary of the source that says %q", err, c.want)
 			}
 			if strings.Contains(err.Error(), errSoftwareInProduction) {
-				t.Fatalf("the floor was applied to a Boundary that was not verified: %v", err)
+				t.Fatalf("the floor was applied to a Boundary that was not accepted: %v", err)
 			}
 			if err := n.srv.Check(context.Background()); err == nil {
-				t.Fatal("the check command accepts a forged Boundary")
+				t.Fatal("the check command accepts a refused Boundary")
 			}
 		})
 	}
 }
 
 // verifies: REQ-KEYS-111
-// A Boundary whose payload is not a Boundary is refused at step 6, by place; a good one starts and its mark is saved.
-func TestBoundaryPayloadAndMark(t *testing.T) {
+// A Boundary whose payload is not a Boundary is refused by place; a good one starts, and key@ saves no mark of it.
+func TestBoundaryPayloadAndNoMark(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.newNode(nodeOpts{})
-	e.serveBoundary(e.signKind("publisher-1", e.pub, e.seqB+1, boundaryKind, []byte(`{"default":{"name":"dev","kind":"environment","level":"L2","environment":"prod","issuer":"https://x.test"}}`)))
-	if err := n.srv.Init(context.Background()); err == nil || !strings.Contains(err.Error(), "step 6") || !strings.Contains(err.Error(), "default.environment") {
-		t.Fatalf("Init = %v, want a refusal at step 6 by place", err)
+	e.putSource(boundaryFile, []byte(`{"default":{"name":"dev","kind":"environment","level":"L2","environment":"prod","issuer":"https://x.test"}}`))
+	if err := n.srv.Init(context.Background()); err == nil || !strings.Contains(err.Error(), "default.environment") {
+		t.Fatalf("Init = %v, want a refusal by place", err)
 	}
 
 	state := shortDir(t)
@@ -126,72 +106,55 @@ func TestBoundaryPayloadAndMark(t *testing.T) {
 	if err := good.srv.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(state, boundaryMarkFile)) //nolint:gosec // a path in the test's temporary directory
-	if err != nil {
-		t.Fatalf("the mark of the Boundary is not saved: %v", err)
-	}
-	if m, _, err := parseMark(raw, boundaryKind); err != nil || m.seq != e.seqB {
-		t.Fatalf("mark = %+v, %v; want seq %d", m, err, e.seqB)
-	}
-	if fi, _ := os.Stat(filepath.Join(state, boundaryMarkFile)); fi.Mode().Perm() != 0o600 {
-		t.Fatalf("mark mode = %v", fi.Mode().Perm())
+	if _, err := os.Lstat(filepath.Join(state, "boundary.mark")); !os.IsNotExist(err) {
+		t.Fatalf("key@ saved a mark of the Boundary (%v)", err)
 	}
 }
 
 // verifies: REQ-KEYS-111
-// A lower seq of the Boundary is refused after a restart, from the mark in key@'s state, and in a running process; the
-// refusal names boundary.mark. A validly signed older Boundary that says development is the one a compromised store@
-// would replay.
-func TestOlderBoundaryIsRefusedAfterARestart(t *testing.T) {
+// A Boundary that the source changes into a refused document, in a running process, is refused: the held Boundary stays, and the
+// refusal is audited once. After a restart, with the refused document still in the source, key@ does not start.
+func TestARefusedBoundaryAfterTheStartKeepsTheHeldOne(t *testing.T) {
 	e := newTestEnv(t, "development")
-	older := e.store.signed["boundary"] // development, seq 1
 	e.putBoundary(e.asEnvironment("staging"))
-	newer, newerSeq := e.store.signed["boundary"], e.seqB
 	state := shortDir(t)
 	d := newFakeDriver("software")
 	a := e.startedNode(nodeOpts{name: "node-1", driver: d, stateDir: state})
 
-	// In the running process: the older document is refused, the verified Boundary stays, and the refusal is audited once.
-	e.serveBoundary(older)
-	b, _, err := a.srv.loadConfig(context.Background())
-	if err != nil || b.GetEnvironment() != "staging" {
-		t.Fatalf("loadConfig after a replay = %v, %v; want the verified staging Boundary", b.GetEnvironment(), err)
-	}
-	var refused int
-	for _, ev := range a.audit.all() {
-		if ev.Action == ActionRefuse && ev.Reason == reasonBoundary {
-			refused++
+	// The source now holds a signed document that says development, in a running process.
+	bad := jwsLooking(boundaryPayload(t, e.asEnvironment("development")))
+	e.putSource(boundaryFile, bad)
+	for range 2 { // the same document twice: one fact
+		b, _, err := a.srv.loadConfig(context.Background())
+		if err != nil || b.GetEnvironment() != "staging" {
+			t.Fatalf("loadConfig with a refused Boundary = %v, %v; want the held staging Boundary", b.GetEnvironment(), err)
 		}
 	}
-	if refused != 1 {
-		t.Fatalf("%d audited refusals of the Boundary, want 1", refused)
+	var refused []Event
+	for _, ev := range a.audit.all() {
+		if ev.Action == ActionRefuse && ev.Reason == reasonBoundary {
+			refused = append(refused, ev)
+		}
+	}
+	if len(refused) != 1 || refused[0].Fields["keeps_the_verified_one"] != true || refused[0].Fields["document_sha384"] != sha384Hex(bad) {
+		t.Fatalf("audited refusals of the Boundary = %+v, want one that keeps the held Boundary and names the digest", refused)
 	}
 	a.stop()
 
-	// After a restart: refused from the mark.
+	// After a restart: nothing is held, so the refusal stops the start.
 	c := e.newNode(nodeOpts{name: "node-1", driver: d, stateDir: state, unlisted: true})
-	err = c.srv.Init(context.Background())
-	for _, want := range []string{"step 5: a lower seq", filepath.Join(state, boundaryMarkFile), "publish a Boundary with a higher seq", "remove the mark on purpose"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("Init after a replay of the Boundary = %v, want %q", err, want)
-		}
+	if err := c.srv.Init(context.Background()); err == nil || !strings.Contains(err.Error(), "the Boundary of the config source is refused") {
+		t.Fatalf("Init with a refused Boundary in the source = %v", err)
 	}
-	// A second payload under the seq in force.
-	other := e.asEnvironment("development")
-	e.serveBoundary(e.signKind("publisher-1", e.pub, newerSeq, boundaryKind, boundaryPayload(t, other)))
-	if err := e.newNode(nodeOpts{name: "node-1", driver: d, stateDir: state, unlisted: true}).srv.Init(context.Background()); err == nil ||
-		!strings.Contains(err.Error(), "step 5: the same seq with another payload") {
-		t.Fatalf("Init with a second payload = %v", err)
-	}
-	// The same document starts.
-	e.serveBoundary(newer)
+	// A good document starts it again.
+	e.putBoundary(e.asEnvironment("staging"))
 	if err := e.newNode(nodeOpts{name: "node-1", driver: d, stateDir: state, unlisted: true}).srv.Init(context.Background()); err != nil {
-		t.Fatalf("Init with the same Boundary: %v", err)
+		t.Fatalf("Init with the good Boundary: %v", err)
 	}
 }
 
 // verifies: REQ-KEYS-111
-// The start fact names the seq and the digest of the Boundary and of the KeyPlan key@ verified.
+// The start fact names the digest of the Boundary and of the KeyPlan key@ read, and no seq: no document has one.
 func TestStartFactNamesBothDocuments(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
@@ -199,9 +162,14 @@ func TestStartFactNamesBothDocuments(t *testing.T) {
 		if ev.Action != ActionStart {
 			continue
 		}
-		for _, k := range []string{"keyplan_seq", "keyplan_sha384", "boundary_seq", "boundary_sha384"} {
-			if ev.Fields[k] == nil {
-				t.Fatalf("the start fact has no %s: %v", k, ev.Fields)
+		for k, want := range map[string]string{"keyplan_sha384": sha384Hex(e.source(planFile)), "boundary_sha384": sha384Hex(e.source(boundaryFile))} {
+			if ev.Fields[k] != want {
+				t.Fatalf("the start fact has %s = %v, want %s: %v", k, ev.Fields[k], want, ev.Fields)
+			}
+		}
+		for _, k := range []string{"keyplan_seq", "boundary_seq"} {
+			if _, ok := ev.Fields[k]; ok {
+				t.Fatalf("the start fact still has %s: %v", k, ev.Fields)
 			}
 		}
 		return

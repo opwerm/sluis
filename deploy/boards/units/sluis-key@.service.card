@@ -12,7 +12,7 @@ Type=simple
 User=sluis-key-%i
 Group=sluis-key-%i
 SupplementaryGroups=sluis-drv-key-yubikey-piv-%i sluis-drv-writer-spool-%i sluis-store-%i
-ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --bootstrap /etc/sluis/bootstrap.d/%i.yaml --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i --store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock --transport-socket /run/sluis/audit/%i/emit.sock --node %H
+ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --config-dir /etc/sluis/config/%i --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i --store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock --transport-socket /run/sluis/audit/%i/emit.sock --node %H
 Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/key/restarts-sluis-key-%i
@@ -49,6 +49,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/key -/tmp -/var/tmp -/dev/shm -/var/lib/sluis-state/%i/key
 ReadWritePaths=/run/sluis/key
+ReadOnlyPaths=/etc/sluis/config/%i
 
 [Install]
 WantedBy=multi-user.target

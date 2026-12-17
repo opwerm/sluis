@@ -22,8 +22,8 @@ import (
 	storev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1"
 	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
@@ -65,7 +65,7 @@ func (f *fake) GetSignedConfig(_ context.Context, req *connect.Request[storev2al
 	case "boundary":
 		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
 	case "exchange-trust": // one byte over the bound of the document
-		return connect.NewResponse(&storev2alpha1.GetSignedConfigResponse{Document: make([]byte, signedconfig.MaxDocument+1)}), nil
+		return connect.NewResponse(&storev2alpha1.GetSignedConfigResponse{Document: make([]byte, configpayload.MaxDocument+1)}), nil
 	case "upstream": // over the read limit of the client, which no message of the contracts reaches
 		return connect.NewResponse(&storev2alpha1.GetSignedConfigResponse{Document: make([]byte, 5<<20)}), nil
 	}

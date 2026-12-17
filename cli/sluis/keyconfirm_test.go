@@ -4,9 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -21,8 +18,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // keySetServer is one address of the confirmation: an HTTP handler that serves a discovery document and a key set,
@@ -178,29 +173,23 @@ func serveEntry(t *testing.T, s *keySetServer, issuer string) string {
 	return sock
 }
 
-// signedRevocation signs a declaration for kidA and kidB and returns a key@ that takes it, and the signed file.
+// signedRevocation writes the plain declaration for kidA and kidB (or the kids it is given) and returns a key@ that takes it, and
+// the file. The name says "signed" for the tests that use it: the ceremony signs the declaration elsewhere, and what the command
+// delivers is the plain document that the ceremony publishes.
 func signedRevocation(t *testing.T, audited bool, kids ...string) (f *fakeKeyAdmin, adminSock, signed string) {
 	t.Helper()
 	if len(kids) == 0 {
 		kids = []string{kidA, kidB}
 	}
-	pub, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f = &fakeKeyAdmin{pub: &pub.PublicKey, audited: audited}
+	f = &fakeKeyAdmin{audited: audited}
 	adminSock = serveKeyAdmin(t, f)
 	payload := "boundary: dev\nkids:\n"
 	for _, k := range kids {
 		payload += "  - " + k + "\n"
 	}
 	payload += "reason: compromise\n"
-	doc, err := signedconfig.Sign(pub, "publisher-1", 7, signedconfig.KeyRevocationDeclaration, []byte(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	signed = filepath.Join(t.TempDir(), "revoke.jws")
-	if err := os.WriteFile(signed, doc, 0o600); err != nil {
+	signed = filepath.Join(t.TempDir(), "revoke.yaml")
+	if err := os.WriteFile(signed, []byte(payload), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return f, adminSock, signed

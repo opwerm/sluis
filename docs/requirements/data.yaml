@@ -1798,9 +1798,9 @@ requirements:
     runtimes: all
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs, kits/go/signedconfig/vectors_test.go]
+    tests: [actors/store/tests/signed_vectors.rs]
     verification:
-      - {kind: test-vectors, ref: "the signed-document vector set run by both loaders: kits/go/signedconfig, and atoom's signed-document crate, which the state block verifies every config document with (ADR 0066)"}
+      - {kind: test-vectors, ref: "the signed-document vector set run by atoom's signed-document crate, which the state block verifies every config document with (ADR 0066)"}
   - id: REQ-DATA-092
     area: DATA
     statement: "A config source driver MUST declare its watch capability as none, notify or poll."

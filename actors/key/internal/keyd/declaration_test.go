@@ -10,11 +10,14 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -26,7 +29,7 @@ import (
 	"github.com/truvity/sluis/v2/kits/go/rpc"
 )
 
-// declarationPayload is the payload of a declaration, as `sluis key revoke` produces it.
+// declarationPayload is the payload of a declaration, as the ceremony publishes it.
 func declarationPayload(boundary, reason string, kids ...string) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "boundary: %s\nkids:\n", boundary)
@@ -37,11 +40,25 @@ func declarationPayload(boundary, reason string, kids ...string) []byte {
 	return []byte(b.String())
 }
 
-// declare signs a declaration with the publisher of the test's boundary.
-func (e *testEnv) declare(seq uint64, reason string, kids ...string) []byte {
-	e.t.Helper()
-	return e.signKind("publisher-1", e.pub, seq, declarationKind, declarationPayload(testBoundary, reason, kids...))
+// emptyDeclaration is a declaration of the source that names no key: how the list of the source is emptied.
+func emptyDeclaration() []byte {
+	return []byte("boundary: " + testBoundary + "\nkids: []\nreason: drill\n")
 }
+
+// declare is a plain declaration of the test's boundary. No signature is made: none is expected.
+func (e *testEnv) declare(reason string, kids ...string) []byte {
+	e.t.Helper()
+	return declarationPayload(testBoundary, reason, kids...)
+}
+
+// putDeclaration publishes a declaration into the config source, as the delivery does.
+func (e *testEnv) putDeclaration(reason string, kids ...string) {
+	e.t.Helper()
+	e.putSource(declarationFile, e.declare(reason, kids...))
+}
+
+// reload is a reload of the key revocation declaration of the source.
+func (n *node) reload() error { return n.srv.ReloadRevocations(context.Background()) }
 
 // admin is a client of the node's admin socket.
 func (n *node) admin() keyv2alpha1connect.KeyAdminServiceClient {
@@ -75,6 +92,18 @@ func (e *testEnv) revocationItems() map[string]*keyv2alpha1.KeyRevocation {
 	return out
 }
 
+// dropRevocationItem deletes the KeyRevocation item of a key from the store, as a store@ that lost it.
+func (e *testEnv) dropRevocationItem(kid string) {
+	e.t.Helper()
+	e.store.mu.Lock()
+	defer e.store.mu.Unlock()
+	k := itemKey(addr("key-revocation", "", revocationID(targetKid, kid)))
+	if e.store.items[k] == nil {
+		e.t.Fatalf("no KeyRevocation item for %s", kid)
+	}
+	delete(e.store.items, k)
+}
+
 // refusedAdmin checks a refusal of the admin socket and its audit fact, and that nothing was written.
 func (n *node) refusedAdmin(t *testing.T, err error, code connect.Code, reason, path string) {
 	t.Helper()
@@ -85,23 +114,34 @@ func (n *node) refusedAdmin(t *testing.T, err error, code connect.Code, reason, 
 	}
 }
 
+// facts are the audit facts of an action that the node's recorder holds.
+func (n *node) facts(action string) []Event {
+	var out []Event
+	for _, ev := range n.audit.all() {
+		if ev.Action == action {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
 // verifies: REQ-KEYS-087
 // verifies: REQ-KEYS-108
 // verifies: REQ-SEC-034
-// A declaration signed with the publisher key revokes exactly the keys it names: one KeyRevocation item each, with
-// the reason, and the revoked keys sign nothing more. One audit fact names the keys, the reason and the operator (the
-// publisher key that signed). A later declaration that names a revoked key again writes nothing new for it.
+// A plain declaration revokes exactly the keys it names: one KeyRevocation item each, with the reason, and the revoked keys sign
+// nothing more. One audit fact names the keys, the reason and where the declaration came from. A later declaration that names a
+// revoked key again writes nothing new for it.
 func TestADeclarationRevokesTheKeysItNames(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	token, logKey := n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
 	tokenIn, logIn := signContent(t, n, "token-signing"), signContent(t, n, "audit-log")
 
-	res, err := n.revoke(e.declare(100, "compromise", token))
+	res, err := n.revoke(e.declare("compromise", token))
 	if err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if res.GetSeq() != 100 || len(res.GetKeys()) != 1 || res.GetKeys()[0].GetKid() != token || res.GetKeys()[0].GetAlready() || !res.GetAudited() {
+	if len(res.GetKeys()) != 1 || res.GetKeys()[0].GetKid() != token || res.GetKeys()[0].GetAlready() || !res.GetAudited() {
 		t.Fatalf("Revoke = %v", res)
 	}
 	items := e.revocationItems()
@@ -135,23 +175,22 @@ func TestADeclarationRevokesTheKeysItNames(t *testing.T) {
 	if err := n.signFor("audit-log", logIn); err != nil {
 		t.Fatalf("a key the declaration did not name stopped signing: %v", err)
 	}
-	var facts []Event
-	for _, ev := range n.audit.all() {
-		if ev.Action == ActionRevoke {
-			facts = append(facts, ev)
-		}
-	}
+	facts := n.facts(ActionRevoke)
 	if len(facts) != 1 {
 		t.Fatalf("%d revocation facts, want 1", len(facts))
 	}
 	f := facts[0].Fields
-	if !slices.Equal(f["kids"].([]string), []string{token}) || f["reason"] != "compromise" ||
-		!slices.Equal(f["operator"].([]string), []string{"publisher-1"}) || f["seq"] != int64(100) || facts[0].Reason != "compromise" {
+	if !slices.Equal(f["kids"].([]string), []string{token}) || f["reason"] != "compromise" || f["source"] != sourceAdmin || facts[0].Reason != "compromise" {
 		t.Fatalf("the fact = %v", f)
+	}
+	for _, gone := range []string{"seq", "operator"} {
+		if _, ok := f[gone]; ok {
+			t.Fatalf("the fact still has %s: %v", gone, f)
+		}
 	}
 
 	// The next declaration names both: the token key is already revoked and only the log key is new.
-	res, err = n.revoke(e.declare(101, "drill", token, logKey))
+	res, err = n.revoke(e.declare("drill", token, logKey))
 	if err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
@@ -165,68 +204,57 @@ func TestADeclarationRevokesTheKeysItNames(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-108
-// A declaration that was changed after it was signed, or signed by a key the bootstrap file does not pin, or under
-// the kid of the pinned key by another key, is refused and writes nothing.
-func TestATamperedOrForgedDeclarationIsRefused(t *testing.T) {
+// A document that is not a plain declaration is refused and writes nothing: a signed one (a JWS, however it is made) is refused as
+// not plain, and a payload that is not a declaration is refused by its place. The same declaration, plain, is still taken.
+func TestASignedOrMalformedDeclarationIsRefused(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	token := n.srv.keys["token-signing"].keyID
 
-	// One byte of the payload changed: the payload of a valid declaration for another key is swapped in.
-	good := e.declare(10, "compromise", token)
-	other := e.signKind("publisher-1", e.pub, 10, declarationKind, declarationPayload(testBoundary, "drill", token))
-	tampered := swapPayload(t, good, other)
-	_, err := n.revoke(tampered)
-	n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonDeclaration, "declaration")
-
-	stranger, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
+	good := e.declare("compromise", token)
+	for name, doc := range map[string][]byte{
+		"a signed declaration":            jwsLooking(good),
+		"a signed document that is empty": []byte(`{"payload":"","signatures":[]}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := n.revoke(doc)
+			n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonDeclaration, "declaration")
+		})
 	}
 	for name, doc := range map[string][]byte{
-		"an unpinned kid":           e.signKind("publisher-2", stranger, 11, declarationKind, declarationPayload(testBoundary, "compromise", token)),
-		"another key, a pinned kid": e.signKind("publisher-1", stranger, 11, declarationKind, declarationPayload(testBoundary, "compromise", token)),
-		"not a JWS":                 []byte(`{"payload":"","signatures":[]}`),
+		"a document that is not YAML": []byte("kids: [a"),
+		"a list":                      []byte("- a\n"),
+		"a field that is not one":     append(slices.Clone(good), []byte("operator: someone\n")...),
 	} {
-		_, err := n.revoke(doc)
 		t.Run(name, func(t *testing.T) {
-			n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonDeclaration, "declaration")
+			_, err := n.revoke(doc)
+			if connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Fatalf("Revoke = %v, want invalid_argument", err)
+			}
+			if len(e.revocationItems()) != 0 {
+				t.Fatal("a refused declaration wrote an item")
+			}
 		})
 	}
 	if err := n.signFor("token-signing", signContent(t, n, "token-signing")); err != nil {
 		t.Fatalf("a refused declaration stopped the key: %v", err)
 	}
-	// The good one is still taken: a refusal burns no seq.
+	// The good one is still taken.
 	if _, err := n.revoke(good); err != nil {
-		t.Fatalf("the untampered declaration: %v", err)
+		t.Fatalf("the plain declaration: %v", err)
 	}
-}
-
-// swapPayload returns doc with the payload of from: the signature of doc over another payload.
-func swapPayload(t *testing.T, doc, from []byte) []byte {
-	t.Helper()
-	payload := func(b []byte) string {
-		s := string(b)
-		i := strings.Index(s, `"payload":"`) + len(`"payload":"`)
-		return s[i : i+strings.Index(s[i:], `"`)]
-	}
-	out := strings.Replace(string(doc), payload(doc), payload(from), 1)
-	if out == string(doc) {
-		t.Fatal("the payloads are the same")
-	}
-	return []byte(out)
 }
 
 // verifies: REQ-KEYS-112
-// key@ takes a declaration only with a seq above the highest it took, or the same seq with the same payload, which is
-// a retry of the last one and writes nothing that exists. The same seq with another payload, and an older seq, are
-// refused, in the process and after a restart, because the mark is kept in the state directory with its digest.
-func TestADeclarationIsTakenOnceAndNeverAnOlderOne(t *testing.T) {
+// There is no seq: a declaration is taken whenever it comes, in any order. The same one again is a retry that writes nothing that
+// exists, and a different one under any history is taken as it is. The keys it names are in force, in the process and after a
+// restart, because the sticky set is kept in the state directory.
+func TestADeclarationIsTakenWhateverCameBefore(t *testing.T) {
 	e := newTestEnv(t, "development")
 	state := shortDir(t)
 	n := e.startedNode(nodeOpts{stateDir: state})
 	token, logKey := n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
-	first := e.declare(50, "suspicion", token)
+	first := e.declare("suspicion", token)
 	if _, err := n.revoke(first); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
@@ -234,34 +262,30 @@ func TestADeclarationIsTakenOnceAndNeverAnOlderOne(t *testing.T) {
 	if err != nil || !res.GetKeys()[0].GetAlready() {
 		t.Fatalf("the same declaration again is a retry that writes nothing new: %v, %v", res, err)
 	}
-	_, err = n.revoke(e.declare(50, "suspicion", logKey))
-	n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonSeq, "seq")
-	_, err = n.revoke(e.declare(49, "suspicion", logKey))
-	n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonSeq, "seq")
+	// Another declaration after it, with no number that says it is later: taken.
+	if _, err := n.revoke(e.declare("suspicion", logKey)); err != nil {
+		t.Fatalf("a second declaration: %v", err)
+	}
 
-	// After a restart on the same state the mark still holds 50 and its digest.
+	// After a restart on the same state the keys are still revoked, from the state alone: store@ lost the items.
 	n.stop()
+	e.dropRevocationItem(token)
+	e.dropRevocationItem(logKey)
 	m := e.startedNode(nodeOpts{stateDir: state, driver: n.driver})
-	_, err = m.revoke(e.declare(50, "suspicion", logKey))
-	m.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonSeq, "seq")
-	if _, err := m.revoke(first); err != nil {
-		t.Fatalf("a retry of the last declaration after the restart: %v", err)
-	}
-	if _, err := m.revoke(e.declare(51, "suspicion", logKey)); err != nil {
-		t.Fatalf("a higher seq after the restart: %v", err)
-	}
+	m.refusal(t, m.signFor("token-signing", signContent(t, m, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	m.refusal(t, m.signFor("audit-log", signContent(t, m, "audit-log")), connect.CodePermissionDenied, reasonRevoked, targetKid)
 }
 
 // verifies: REQ-KEYS-112
-// A store@ that fails after the mark is saved leaves the declaration taken in part: key@ refuses it as "partial",
-// names the keys still pending in the detail, and the audit fact says so. Delivering the same declaration again, also
-// after a restart, completes it.
+// A store@ that fails part way leaves the declaration taken in part: key@ refuses it as "partial", names the keys still pending in
+// the detail, and the audit fact says so. Both keys are in the sticky set already, so neither signs, and delivering the same
+// declaration again, also after a restart, completes it.
 func TestADeclarationStoppedHalfWayIsCompletedByARetry(t *testing.T) {
 	e := newTestEnv(t, "development")
 	state := shortDir(t)
 	n := e.startedNode(nodeOpts{stateDir: state})
 	token, logKey := n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
-	decl := e.declare(70, "compromise", token, logKey)
+	decl := e.declare("compromise", token, logKey)
 	e.store.mu.Lock()
 	e.store.writesLeft = 1 // the first item is written, then store@ is down
 	e.store.mu.Unlock()
@@ -294,18 +318,24 @@ func TestADeclarationStoppedHalfWayIsCompletedByARetry(t *testing.T) {
 	if !partial {
 		t.Fatal("no audit fact of the partial declaration")
 	}
+	// The key whose item is pending is revoked in key@ all the same: the sticky set was saved before the first item.
+	n.refusal(t, n.signFor("audit-log", signContent(t, n, "audit-log")), connect.CodePermissionDenied, reasonRevoked, targetKid)
 
-	// store@ is back and key@ restarted: the same declaration completes.
+	// store@ is back and key@ restarted: key@ itself writes the item that lacks, from its own record, before any retry, and the same
+	// declaration delivered again finds both keys revoked.
 	e.store.mu.Lock()
 	e.store.failWrites = false
 	e.store.mu.Unlock()
 	n.stop()
 	m := e.startedNode(nodeOpts{stateDir: state, driver: n.driver})
+	if len(e.revocationItems()) != 2 {
+		t.Fatalf("%d items after the restart, want the missing one written from the sticky set", len(e.revocationItems()))
+	}
 	res, err := m.revoke(decl)
 	if err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	if !res.GetKeys()[0].GetAlready() || res.GetKeys()[1].GetAlready() || res.GetKeys()[1].GetPending() || len(e.revocationItems()) != 2 {
+	if !res.GetKeys()[0].GetAlready() || !res.GetKeys()[1].GetAlready() || res.GetKeys()[1].GetPending() || len(e.revocationItems()) != 2 {
 		t.Fatalf("the retry = %v", res)
 	}
 }
@@ -324,10 +354,13 @@ func TestEveryKidOfADeclarationMustBeKnown(t *testing.T) {
 		"a typo":          {token, "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
 		"another's token": {token, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"},
 	} {
-		_, err := n.revoke(e.declare(e.nextSeq(), "compromise", kids...))
+		_, err := n.revoke(e.declare("compromise", kids...))
 		t.Run(name, func(t *testing.T) {
 			n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonUnknownKid, "kids[1]")
 		})
+	}
+	if n.srv.declarations.isSticky(token) {
+		t.Fatal("a refused declaration made a key sticky")
 	}
 
 	// node-2's token key is in the ring: node-1 takes a declaration for it.
@@ -337,7 +370,7 @@ func TestEveryKidOfADeclarationMustBeKnown(t *testing.T) {
 	e.store.put("signing-ring", "", "default", &signerv2alpha1.SigningRing{Keys: []*signerv2alpha1.SigningKey{
 		{KeyId: token, Node: "node-1"}, {KeyId: otherToken, Node: "node-2"},
 	}})
-	if _, err := n.revoke(e.declare(e.nextSeq(), "lost-board", otherToken)); err != nil {
+	if _, err := n.revoke(e.declare("lost-board", otherToken)); err != nil {
 		t.Fatalf("another node's key: %v", err)
 	}
 	o.refusal(t, o.signFor("token-signing", oIn), connect.CodePermissionDenied, reasonRevoked, targetKid)
@@ -349,9 +382,9 @@ func TestEveryKidOfADeclarationMustBeKnown(t *testing.T) {
 	e.store.mu.Lock()
 	e.store.failKind = "signing-ring"
 	e.store.mu.Unlock()
-	_, err := n.revoke(e.declare(e.nextSeq(), "compromise", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"))
+	_, err := n.revoke(e.declare("compromise", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"))
 	n.refusedAdmin(t, err, connect.CodeUnavailable, reasonStore, "")
-	if _, err := n.revoke(e.declare(e.nextSeq(), "compromise", n.srv.keys["audit-log"].keyID)); err != nil {
+	if _, err := n.revoke(e.declare("compromise", n.srv.keys["audit-log"].keyID)); err != nil {
 		t.Fatalf("the node's own key while the ring is down: %v", err)
 	}
 }
@@ -373,7 +406,7 @@ func TestAnotherNodeRevokesTheKeyOfANodeWhoseKeyIsDown(t *testing.T) {
 	a.stop()
 	signs := a.driver.signs.Load()
 
-	res, err := b.revoke(e.declare(e.nextSeq(), "lost-board", aKey))
+	res, err := b.revoke(e.declare("lost-board", aKey))
 	if err != nil {
 		t.Fatalf("node B could not revoke the key of node A while A is down: %v", err)
 	}
@@ -398,18 +431,15 @@ func TestAnotherNodeRevokesTheKeyOfANodeWhoseKeyIsDown(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-108
-// A document of another kind is not a declaration: a KeyPlan signed by the same publisher, and a declaration's payload
-// signed under the kind KeyPlan, are refused. So is a declaration for another boundary, and a payload that is not a
-// declaration.
-func TestADocumentOfAnotherKindOrBoundaryIsRefused(t *testing.T) {
+// A declaration for another boundary, and a payload that is not a declaration, are refused by their place, and a signed one is refused as not
+// plain.
+func TestADeclarationOfAnotherBoundaryOrShapeIsRefused(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	token := n.srv.keys["token-signing"].keyID
-	_, err := n.revoke(e.signKind("publisher-1", e.pub, 5, keyPlanKind, declarationPayload(testBoundary, "compromise", token)))
+	_, err := n.revoke(jwsLooking(e.declare("compromise", token)))
 	n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonDeclaration, "declaration")
-	_, err = n.revoke(e.store.signed["key-plan"])
-	n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonDeclaration, "declaration")
-	_, err = n.revoke(e.signKind("publisher-1", e.pub, 6, declarationKind, declarationPayload(testBoundary+"-other", "compromise", token)))
+	_, err = n.revoke(declarationPayload(testBoundary+"-other", "compromise", token))
 	n.refusedAdmin(t, err, connect.CodePermissionDenied, reasonOtherBoundary, "boundary")
 	for path, payload := range map[string]string{
 		"reason":   string(declarationPayload(testBoundary, "because", token)),
@@ -418,7 +448,7 @@ func TestADocumentOfAnotherKindOrBoundaryIsRefused(t *testing.T) {
 		"purpose":  string(declarationPayload(testBoundary, "drill", token)) + "purpose: token-signing\n",
 		"boundary": "kids: [" + token + "]\nreason: drill\n",
 	} {
-		_, err := n.revoke(e.signKind("publisher-1", e.pub, e.nextSeq(), declarationKind, []byte(payload)))
+		_, err := n.revoke([]byte(payload))
 		t.Run(path, func(t *testing.T) { n.refusedAdmin(t, err, connect.CodeInvalidArgument, reasonSchema, path) })
 	}
 }
@@ -430,19 +460,13 @@ func TestTheAdminSocketRefusesAnotherUser(t *testing.T) {
 	n := e.newNode(nodeOpts{})
 	n.srv.adminAllow = func(uint32) bool { return false }
 	n.start()
-	_, err := n.revoke(e.declare(1, "compromise", n.srv.keys["token-signing"].keyID))
+	_, err := n.revoke(e.declare("compromise", n.srv.keys["token-signing"].keyID))
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("Revoke by another user = %v, want permission_denied", err)
 	}
 	if len(e.revocationItems()) != 0 {
 		t.Fatal("a refused caller wrote an item")
 	}
-}
-
-// nextSeq is a seq above every one the test used.
-func (e *testEnv) nextSeq() uint64 {
-	e.seqD += 1000
-	return e.seqD
 }
 
 // verifies: REQ-KEYS-113
@@ -456,16 +480,16 @@ func TestAllowUnknownRevokesKeysNoSourceKnows(t *testing.T) {
 	e.store.put("key-certificate", "", "x509/"+strings.ToLower(certified.kid[:8]), &keyv2alpha1.KeyCertificate{Purpose: "x509", SpkiDer: certified.spki})
 	wrapping := newSPKIKid(t)
 	e.store.put("key-certificate", "", "wrapping/"+strings.ToLower(wrapping.kid[:8]), &keyv2alpha1.KeyCertificate{Purpose: "wrapping", SpkiDer: wrapping.spki})
-	if _, err := n.revoke(e.declare(e.nextSeq(), "compromise", certified.kid)); err != nil {
+	if _, err := n.revoke(e.declare("compromise", certified.kid)); err != nil {
 		t.Fatalf("a certified key: %v", err)
 	}
-	_, err := n.revoke(e.declare(e.nextSeq(), "compromise", wrapping.kid))
+	_, err := n.revoke(e.declare("compromise", wrapping.kid))
 	n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonWrappingKey, "kids[0]")
 
 	lost := "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	token := n.srv.keys["token-signing"].keyID
 	payload := string(declarationPayload(testBoundary, "lost-board", token, lost)) + "allow_unknown: true\n"
-	res, err := n.revoke(e.signKind("publisher-1", e.pub, e.nextSeq(), declarationKind, []byte(payload)))
+	res, err := n.revoke([]byte(payload))
 	if err != nil {
 		t.Fatalf("allow_unknown: %v", err)
 	}
@@ -485,7 +509,7 @@ func TestAllowUnknownRevokesKeysNoSourceKnows(t *testing.T) {
 		t.Fatal("the audit fact does not mark the unknown key")
 	}
 	bad := string(declarationPayload(testBoundary, "drill", token)) + "allow_unknown: yes\n"
-	_, err = n.revoke(e.signKind("publisher-1", e.pub, e.nextSeq(), declarationKind, []byte(bad)))
+	_, err = n.revoke([]byte(bad))
 	n.refusedAdmin(t, err, connect.CodeInvalidArgument, reasonSchema, "allow_unknown")
 }
 
@@ -497,7 +521,7 @@ func TestTheRevocationFactNamesTheNodeAndTheCaller(t *testing.T) {
 	rec := &recorder{}
 	n := e.startedNode(nodeOpts{name: "node-7", audit: rec})
 	token := n.srv.keys["token-signing"].keyID
-	if _, err := n.revoke(e.declare(1, "drill", token)); err != nil {
+	if _, err := n.revoke(e.declare("drill", token)); err != nil {
 		t.Fatal(err)
 	}
 	var f map[string]any
@@ -506,7 +530,7 @@ func TestTheRevocationFactNamesTheNodeAndTheCaller(t *testing.T) {
 			f = ev.Fields
 		}
 	}
-	if f["node"] != "node-7" || f["peer_uid"] != int64(os.Getuid()) {
+	if f["node"] != "node-7" || f["peer_uid"] != int64(os.Getuid()) || f["source"] != sourceAdmin {
 		t.Fatalf("the fact = %v", f)
 	}
 	// The revocation stands whatever the audit transport does, so its fact is lost when the transport refuses it and
@@ -521,7 +545,7 @@ func TestTheRevocationFactNamesTheNodeAndTheCaller(t *testing.T) {
 	rec.failing = true
 	rec.mu.Unlock()
 	logKey := n.srv.keys["audit-log"].keyID
-	res, err := n.revoke(e.declare(2, "drill", logKey))
+	res, err := n.revoke(e.declare("drill", logKey))
 	if err != nil || res.GetAudited() {
 		t.Fatalf("Revoke with the audit transport down = %v, %v; want audited false", res, err)
 	}
@@ -539,7 +563,7 @@ func TestTheAdminSocketServesRootOnly(t *testing.T) {
 	n := e.newNode(nodeOpts{})
 	n.srv.adminAllow = rootOnly
 	n.start()
-	_, err := n.revoke(e.declare(1, "compromise", n.srv.keys["token-signing"].keyID))
+	_, err := n.revoke(e.declare("compromise", n.srv.keys["token-signing"].keyID))
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("Revoke as uid %d = %v, want permission_denied", os.Getuid(), err)
 	}
@@ -592,7 +616,7 @@ func TestAWrappingKeyIsRefusedEvenWithAllowUnknown(t *testing.T) {
 			if allow {
 				payload += "allow_unknown: true\n"
 			}
-			_, err := n.revoke(e.signKind("publisher-1", e.pub, e.nextSeq(), declarationKind, []byte(payload)))
+			_, err := n.revoke([]byte(payload))
 			t.Run(fmt.Sprintf("%s, allow_unknown %t", name, allow), func(t *testing.T) {
 				n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonWrappingKey, "kids[1]")
 			})
@@ -603,14 +627,14 @@ func TestAWrappingKeyIsRefusedEvenWithAllowUnknown(t *testing.T) {
 // verifies: REQ-KEYS-112
 // A retry does not ask again whether a key it already revoked is known: a token key that left the ring after the first
 // delivery wrote it does not turn the retry into unknown-kid, and the retry completes the rest. A new declaration for
-// that key is refused as unknown, as it was never retried.
+// that key is refused as unknown only for a key key@ never saw revoked.
 func TestARetryKeepsTheKeysItAlreadyRevoked(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{name: "node-1"})
 	o := e.startedNode(nodeOpts{name: "node-2"})
 	other, logKey := o.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
 	e.store.put("signing-ring", "", "default", &signerv2alpha1.SigningRing{Keys: []*signerv2alpha1.SigningKey{{KeyId: other, Node: "node-2"}}})
-	decl := e.declare(e.nextSeq(), "compromise", other, logKey)
+	decl := e.declare("compromise", other, logKey)
 	e.store.mu.Lock()
 	e.store.writesLeft = 1 // the ring key is written, then store@ is down
 	e.store.mu.Unlock()
@@ -629,16 +653,16 @@ func TestARetryKeepsTheKeysItAlreadyRevoked(t *testing.T) {
 	if !res.GetKeys()[0].GetAlready() || res.GetKeys()[0].GetUnknown() || res.GetKeys()[1].GetAlready() || len(e.revocationItems()) != 2 {
 		t.Fatalf("the retry = %v", res)
 	}
-	_, err = n.revoke(e.declare(e.nextSeq(), "compromise", other))
+	// A key that key@ never saw revoked and that no source knows is refused as unknown.
+	_, err = n.revoke(e.declare("compromise", "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
 	n.refusedAdmin(t, err, connect.CodeFailedPrecondition, reasonUnknownKid, "kids[0]")
 }
 
 // verifies: REQ-SEC-036
 // A declaration that revokes keys raises the alert of key@: an error line with the closed word, the keys it revoked now, the
-// reason and the operator (the publisher key that signed). A retry that finds the keys revoked already revokes nothing and
-// raises none; a declaration that names an old and a new key names only the new one. The alert stands when the audit
-// transport is down.
-func TestARevocationRaisesTheAlertThatNamesTheKeysTheReasonAndTheOperator(t *testing.T) {
+// reason and the source. A retry that finds the keys revoked already revokes nothing and raises none; a declaration that names an old
+// and a new key names only the new one. The alert stands when the audit transport is down.
+func TestARevocationRaisesTheAlertThatNamesTheKeysTheReasonAndTheSource(t *testing.T) {
 	logs := captureLog(t)
 	e := newTestEnv(t, "development")
 	rec := &recorder{}
@@ -659,7 +683,7 @@ func TestARevocationRaisesTheAlertThatNamesTheKeysTheReasonAndTheOperator(t *tes
 	rec.mu.Lock()
 	rec.failing = true // the audit transport is down: the alert is the log's, and does not wait for the fact
 	rec.mu.Unlock()
-	doc := e.declare(e.nextSeq(), "compromise", token)
+	doc := e.declare("compromise", token)
 	if _, err := n.revoke(doc); err != nil {
 		t.Fatal(err)
 	}
@@ -667,7 +691,7 @@ func TestARevocationRaisesTheAlertThatNamesTheKeysTheReasonAndTheOperator(t *tes
 	if len(got) != 1 {
 		t.Fatalf("%d alerts, want 1:\n%s", len(got), logs.String())
 	}
-	for _, want := range []string{"level=ERROR", token, "reason=compromise", "publisher-1", "node=node-3", "audited=false"} {
+	for _, want := range []string{"level=ERROR", token, "reason=compromise", "source=admin", "node=node-3", "audited=false"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("the alert lacks %q: %s", want, got[0])
 		}
@@ -683,7 +707,7 @@ func TestARevocationRaisesTheAlertThatNamesTheKeysTheReasonAndTheOperator(t *tes
 		t.Fatalf("a retry raised an alert:\n%s", logs.String())
 	}
 	// A declaration of an old and a new key alerts for the new one alone.
-	if _, err := n.revoke(e.declare(e.nextSeq(), "drill", token, logKey)); err != nil {
+	if _, err := n.revoke(e.declare("drill", token, logKey)); err != nil {
 		t.Fatal(err)
 	}
 	got = alerts()
@@ -713,7 +737,7 @@ func TestADeclarationThatWroteNothingRaisesTheAlertForTheKeysThatArePending(t *t
 	e.store.mu.Lock()
 	e.store.failWrites = true
 	e.store.mu.Unlock()
-	doc := e.declare(e.nextSeq(), "compromise", token, logKey)
+	doc := e.declare("compromise", token, logKey)
 	_, err := n.revoke(doc)
 	wantRefusal(t, err, connect.CodeUnavailable, reasonPartial)
 	if len(e.revocationItems()) != 0 {
@@ -723,7 +747,7 @@ func TestADeclarationThatWroteNothingRaisesTheAlertForTheKeysThatArePending(t *t
 	if len(got) != 1 {
 		t.Fatalf("%d alerts for a declaration that wrote nothing, want 1:\n%s", len(got), logs.String())
 	}
-	for _, want := range []string{"level=ERROR", "reason=compromise", "publisher-1", "pending=2", "pending_kids=\"[" + token, logKey, "kids=[]"} {
+	for _, want := range []string{"level=ERROR", "reason=compromise", "source=admin", "pending=2", "pending_kids=\"[" + token, logKey, "kids=[]"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("the alert lacks %q: %s", want, got[0])
 		}
@@ -744,5 +768,458 @@ func TestADeclarationThatWroteNothingRaisesTheAlertForTheKeysThatArePending(t *t
 	}
 	if len(alerts()) != 2 {
 		t.Fatalf("a retry of keys revoked already raised an alert:\n%s", logs.String())
+	}
+}
+
+// ---- the key revocation declaration of the config source ----
+
+// verifies: REQ-KEYS-108
+// verifies: REQ-SEC-034
+// The declaration that the ceremony publishes into the config source revokes the keys it names, as one that is delivered on the
+// admin socket does: an item each, the keys sign nothing more, and one fact says the declaration came from the config source. The
+// same document at the next reload is not taken again, and a key that it newly names is.
+func TestTheDeclarationOfTheSourceRevokesTheKeysItNames(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{name: "node-5"})
+	token, logKey := n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
+	if err := n.reload(); err != nil {
+		t.Fatalf("a reload with no declaration in the source: %v", err)
+	}
+	if len(e.revocationItems()) != 0 || len(n.facts(ActionRevoke)) != 0 {
+		t.Fatal("a source with no declaration revoked something")
+	}
+
+	e.putDeclaration("compromise", token)
+	if err := n.reload(); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if it := e.revocationItems()[revocationID(targetKid, token)]; it.GetReasonCode() != "compromise" || len(e.revocationItems()) != 1 {
+		t.Fatalf("items = %v", e.revocationItems())
+	}
+	n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	if err := n.signFor("audit-log", signContent(t, n, "audit-log")); err != nil {
+		t.Fatalf("a key the declaration did not name stopped signing: %v", err)
+	}
+	facts := n.facts(ActionRevoke)
+	if len(facts) != 1 || facts[0].Fields["source"] != sourceConfig || facts[0].Fields["node"] != "node-5" || facts[0].Fields["peer_uid"] != int64(0) ||
+		facts[0].Fields["document_sha384"] != sha384Hex(e.source(declarationFile)) {
+		t.Fatalf("the facts of the revocation = %+v", facts)
+	}
+
+	// The same document again: no new fact, no new item.
+	for range 2 {
+		if err := n.reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(n.facts(ActionRevoke)) != 1 {
+		t.Fatalf("the same document was taken again: %d facts", len(n.facts(ActionRevoke)))
+	}
+	// A key that the document newly names is taken, and the one before it is already revoked.
+	e.putDeclaration("drill", token, logKey)
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(e.revocationItems()); got != 2 {
+		t.Fatalf("%d items after the second document, want 2", got)
+	}
+	n.refusal(t, n.signFor("audit-log", signContent(t, n, "audit-log")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	if it := e.revocationItems()[revocationID(targetKid, token)]; it.GetReasonCode() != "compromise" {
+		t.Fatalf("the first revocation was changed: %q", it.GetReasonCode())
+	}
+}
+
+// verifies: REQ-KEYS-108
+// key@ follows the source on its own: with a reload period, a declaration that lands in the source revokes its keys with no call.
+func TestTheSourceIsFollowedOnItsOwn(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{reloadEvery: 20 * time.Millisecond})
+	token := n.srv.keys["token-signing"].keyID
+	e.putDeclaration("compromise", token)
+	for i := 0; ; i++ {
+		if _, ok := e.revocationItems()[revocationID(targetKid, token)]; ok {
+			break
+		}
+		if i > 500 {
+			t.Fatal("the declaration of the source was not followed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+}
+
+// verifies: REQ-KEYS-108
+// A declaration that is in the source when key@ starts is taken by the start: the key is revoked before the first Sign.
+func TestADeclarationInTheSourceAtTheStartIsTaken(t *testing.T) {
+	e := newTestEnv(t, "development")
+	state := shortDir(t)
+	first := e.startedNode(nodeOpts{stateDir: state})
+	token := first.srv.keys["token-signing"].keyID
+	first.stop()
+
+	e.putDeclaration("lost-board", token)
+	n := e.startedNode(nodeOpts{stateDir: state, driver: first.driver})
+	if _, ok := e.revocationItems()[revocationID(targetKid, token)]; !ok {
+		t.Fatal("the declaration of the source was not taken at the start")
+	}
+	n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+}
+
+// verifies: REQ-KEYS-108
+// A revocation is sticky: once key@ has seen a key revoked, it stays revoked when the entry disappears from the source, whether the
+// list is emptied or the document is gone, and also when store@ has lost the item. A reload writes the item again.
+func TestARevocationStaysWhenTheEntryDisappearsFromTheSource(t *testing.T) {
+	for name, remove := range map[string]func(e *testEnv){
+		"the list is emptied":     func(e *testEnv) { e.putSource(declarationFile, emptyDeclaration()) },
+		"the document is removed": func(e *testEnv) { e.dropSource(declarationFile) },
+		"the key is dropped, with another named": func(e *testEnv) {
+			e.putDeclaration("drill", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			n := e.startedNode(nodeOpts{})
+			token := n.srv.keys["token-signing"].keyID
+			e.putDeclaration("compromise", token)
+			if err := n.reload(); err != nil {
+				t.Fatal(err)
+			}
+			n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+
+			// The entry disappears, and store@ has lost the item as well: only key@'s own record holds the key.
+			remove(e)
+			e.dropRevocationItem(token)
+			// The key is revoked at once, before any reload has looked at the source.
+			n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+			// The reload may refuse the document (the other key is unknown to key@), and it never loosens the key.
+			_ = n.reload()
+			n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+			if !n.srv.declarations.isSticky(token) {
+				t.Fatal("the key left the sticky set")
+			}
+		})
+	}
+	t.Run("and the item is written again", func(t *testing.T) {
+		e := newTestEnv(t, "development")
+		n := e.startedNode(nodeOpts{})
+		token := n.srv.keys["token-signing"].keyID
+		e.putDeclaration("compromise", token)
+		if err := n.reload(); err != nil {
+			t.Fatal(err)
+		}
+		e.putSource(declarationFile, emptyDeclaration())
+		e.dropRevocationItem(token)
+		if err := n.reload(); err != nil {
+			t.Fatal(err)
+		}
+		if it, ok := e.revocationItems()[revocationID(targetKid, token)]; !ok || it.GetReasonCode() != "compromise" {
+			t.Fatalf("the KeyRevocation item was not written again: %v", e.revocationItems())
+		}
+	})
+}
+
+// verifies: REQ-KEYS-108
+// The sticky set is key@'s own record in its state directory: a restart, with the entry gone from the source and the item gone from
+// store@, still refuses the key.
+func TestAStickyRevocationSurvivesARestartAndAChangeOfTheSource(t *testing.T) {
+	e := newTestEnv(t, "development")
+	state := shortDir(t)
+	a := e.startedNode(nodeOpts{stateDir: state})
+	token := a.srv.keys["token-signing"].keyID
+	e.putDeclaration("suspicion", token)
+	if err := a.reload(); err != nil {
+		t.Fatal(err)
+	}
+	a.stop()
+
+	raw, err := os.ReadFile(filepath.Join(state, stickyFile)) //nolint:gosec // a path in the test's temporary directory
+	if err != nil {
+		t.Fatalf("the sticky set was not saved: %v", err)
+	}
+	m, err := parseSticky(raw)
+	if err != nil || m[token].reason != "suspicion" || !m[token].fromSource || m[token].removed {
+		t.Fatalf("the sticky set = %v, %v", m, err)
+	}
+	if fi, err := os.Stat(filepath.Join(state, stickyFile)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the sticky set's mode = %v, %v; want 0600", fi, err)
+	}
+
+	e.dropSource(declarationFile)
+	e.dropRevocationItem(token)
+	b := e.startedNode(nodeOpts{stateDir: state, driver: a.driver})
+	b.refusal(t, b.signFor("token-signing", signContent(t, b, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	if _, ok := e.revocationItems()[revocationID(targetKid, token)]; !ok {
+		t.Fatal("the restart did not write the KeyRevocation item that store@ had lost")
+	}
+}
+
+// verifies: REQ-KEYS-108
+// A key that the source stops naming after key@ saw it revoked is reported: one audit fact (action key.revocation.removed, the key,
+// the reason, the node and the digest of the document) and one count of sluis_key_revocation_removed_total, for each removal and no
+// more. Three reloads of the same bare document are one report; the report is made once also across a restart (it is in the state);
+// the key named again and removed again is a second removal; two keys removed together are two.
+func TestARemovedEntryIsReportedOncePerRemoval(t *testing.T) {
+	e := newTestEnv(t, "development")
+	state := shortDir(t)
+	a := e.startedNode(nodeOpts{name: "node-9", stateDir: state})
+	token, logKey := a.srv.keys["token-signing"].keyID, a.srv.keys["audit-log"].keyID
+	count := func(n *node) uint64 { return n.srv.metrics.revocationRemoved.Load() }
+
+	e.putDeclaration("compromise", token, logKey)
+	if err := a.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(a.facts(ActionRevocationRemoved)); got != 0 || count(a) != 0 {
+		t.Fatalf("a removal reported with nothing removed: %d facts, count %d", got, count(a))
+	}
+
+	// One key is taken out of the list.
+	e.putDeclaration("compromise", logKey)
+	for range 3 {
+		if err := a.reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	facts := a.facts(ActionRevocationRemoved)
+	if len(facts) != 1 || count(a) != 1 {
+		t.Fatalf("%d facts and count %d after one removal, want 1 and 1", len(facts), count(a))
+	}
+	f := facts[0]
+	if !f.Failure || f.Reason != reasonRevocationRemoved || f.Fields["kid"] != token || f.Fields["reason"] != "compromise" ||
+		f.Fields["node"] != "node-9" || f.Fields["document_sha384"] != sha384Hex(e.source(declarationFile)) {
+		t.Fatalf("the fact = %+v", f)
+	}
+	// The key id is in the fact and not in the metric: the counter has no label.
+	if text := a.srv.metrics.text(); !strings.Contains(text, metricRevocationRemoved+" 1\n") || strings.Contains(text, "{") || strings.Contains(text, token) {
+		t.Fatalf("the metric text = %q", text)
+	}
+
+	// A restart does not report it again: the removal is in the state.
+	a.stop()
+	b := e.startedNode(nodeOpts{name: "node-9", stateDir: state, driver: a.driver})
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.facts(ActionRevocationRemoved)); got != 0 || count(b) != 0 {
+		t.Fatalf("a restart reported the same removal again: %d facts, count %d", got, count(b))
+	}
+
+	// The key is named again, then removed again: a second removal.
+	e.putDeclaration("compromise", token, logKey)
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.facts(ActionRevocationRemoved)) != 0 {
+		t.Fatal("a key that is named again was reported as removed")
+	}
+	e.putDeclaration("compromise", logKey)
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.facts(ActionRevocationRemoved)); got != 1 || count(b) != 1 {
+		t.Fatalf("%d facts and count %d for the second removal, want 1 and 1", got, count(b))
+	}
+
+	// Both keys named, then removed together: one fact each, and the count goes up by one for each.
+	e.putDeclaration("compromise", token, logKey)
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	e.putSource(declarationFile, emptyDeclaration())
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	last := b.facts(ActionRevocationRemoved)
+	if len(last) != 3 || count(b) != 3 {
+		t.Fatalf("%d facts and count %d after the last removal, want 3 and 3", len(last), count(b))
+	}
+	got := []any{last[1].Fields["kid"], last[2].Fields["kid"]}
+	if (got[0] != token || got[1] != logKey) && (got[0] != logKey || got[1] != token) {
+		t.Fatalf("the last two facts name %v, want both keys", got)
+	}
+	// And nothing more at the next reload.
+	if err := b.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.facts(ActionRevocationRemoved)) != 3 || count(b) != 3 {
+		t.Fatal("a removal was reported again")
+	}
+}
+
+// verifies: REQ-KEYS-108
+// A key that only the admin socket revoked was never in the source, so its absence from the source is no removal: no fact and no
+// count. It is sticky all the same, and a restart keeps it.
+func TestAKeyRevokedOnTheAdminSocketIsNotARemovalWhenTheSourceLacksIt(t *testing.T) {
+	e := newTestEnv(t, "development")
+	state := shortDir(t)
+	n := e.startedNode(nodeOpts{stateDir: state})
+	token := n.srv.keys["token-signing"].keyID
+	if _, err := n.revoke(e.declare("drill", token)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := n.reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(n.facts(ActionRevocationRemoved)) != 0 || n.srv.metrics.revocationRemoved.Load() != 0 {
+		t.Fatal("a key that the source never named was reported as removed from it")
+	}
+	n.stop()
+	m := e.startedNode(nodeOpts{stateDir: state, driver: n.driver})
+	m.refusal(t, m.signFor("token-signing", signContent(t, m, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	raw, err := os.ReadFile(filepath.Join(state, stickyFile)) //nolint:gosec // a path in the test's temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed, err := parseSticky(raw); err != nil || parsed[token].fromSource {
+		t.Fatalf("the sticky set = %v, %v; want the key, not from the source", parsed, err)
+	}
+}
+
+// verifies: REQ-KEYS-108
+// The counter is read on the admin socket, which is root only: a scrape gets the Prometheus text with the count, and the metric
+// has no label.
+func TestTheRemovalCounterIsScrapedOnTheAdminSocket(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	token := n.srv.keys["token-signing"].keyID
+	e.putDeclaration("compromise", token)
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+	e.putSource(declarationFile, emptyDeclaration())
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+	hc, url := rpc.Dial(filepath.Join(n.runDir, adminSocketName))
+	req, err := http.NewRequest(http.MethodGet, url+"/metrics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("scrape = %d, %v", res.StatusCode, err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "# TYPE "+metricRevocationRemoved+" counter\n") || !strings.Contains(text, "\n"+metricRevocationRemoved+" 1\n") {
+		t.Fatalf("the scrape = %q", text)
+	}
+	if strings.Contains(text, "{") || strings.Contains(text, token) {
+		t.Fatalf("the scrape carries a label or a key id: %q", text)
+	}
+}
+
+// verifies: REQ-KEYS-108
+// A declaration of the source that is signed (a JWS) is refused as not plain: nothing is revoked, the keys key@ holds stay, the
+// refusal is audited once however often it is reloaded, and a signed document is not a removal either.
+func TestASignedDeclarationInTheSourceIsRefusedAsNotPlain(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	token, logKey := n.srv.keys["token-signing"].keyID, n.srv.keys["audit-log"].keyID
+	e.putDeclaration("compromise", token)
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+
+	signed := jwsLooking(e.declare("compromise", token, logKey))
+	e.putSource(declarationFile, signed)
+	for range 3 {
+		if err := n.reload(); err == nil || !strings.Contains(err.Error(), "signed, not plain") {
+			t.Fatalf("reload of a signed document = %v, want a refusal that says it is not plain", err)
+		}
+	}
+	var refused []Event
+	for _, ev := range n.facts(ActionRefuse) {
+		if ev.Reason == reasonRevocationList {
+			refused = append(refused, ev)
+		}
+	}
+	if len(refused) != 1 || !refused[0].Failure || refused[0].Fields["op"] != "revocation-list" ||
+		!strings.Contains(refused[0].Fields["why"].(string), "signed, not plain") || refused[0].Fields["document_sha384"] != sha384Hex(signed) {
+		t.Fatalf("audited refusals of the revocation list = %+v, want one that says the document is signed, not plain", refused)
+	}
+	// Nothing in it was taken: the key it newly names is not revoked, the one key@ had stays, and no removal is reported.
+	if _, ok := e.revocationItems()[revocationID(targetKid, logKey)]; ok || n.srv.declarations.isSticky(logKey) {
+		t.Fatal("a key named in a signed document was revoked")
+	}
+	n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+	if err := n.signFor("audit-log", signContent(t, n, "audit-log")); err != nil {
+		t.Fatalf("a signed document stopped a key: %v", err)
+	}
+	if len(n.facts(ActionRevocationRemoved)) != 0 {
+		t.Fatal("a refused document was reported as a removal")
+	}
+}
+
+// verifies: REQ-KEYS-108
+// A declaration of the source that is refused for another reason (not the strict profile, another boundary, a kid no source knows)
+// is audited once and changes nothing: the keys key@ holds stay revoked, and a bad edit never loosens them. A document that cannot
+// be read (a directory in its place) is no verdict: an error, no fact, no change.
+func TestABadDeclarationInTheSourceChangesNothing(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	token := n.srv.keys["token-signing"].keyID
+	e.putDeclaration("compromise", token)
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string][]byte{
+		"a payload that is not YAML":  []byte("kids: [a"),
+		"another boundary":            declarationPayload(testBoundary+"-other", "compromise", token),
+		"a kid no source knows":       declarationPayload(testBoundary, "compromise", "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+		"a field that is not a field": append(declarationPayload(testBoundary, "compromise", token), []byte("seq: 7\n")...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(n.facts(ActionRefuse))
+			e.putSource(declarationFile, doc)
+			for range 2 {
+				if err := n.reload(); err == nil {
+					t.Fatal("a bad declaration was taken")
+				}
+			}
+			if got := len(n.facts(ActionRefuse)) - before; got != 1 {
+				t.Fatalf("%d refusals audited for one bad document, want 1", got)
+			}
+			if !n.srv.declarations.isSticky(token) || len(n.facts(ActionRevocationRemoved)) != 0 {
+				t.Fatal("a bad document changed the keys key@ holds")
+			}
+			n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
+		})
+	}
+
+	t.Run("a document that cannot be read", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(e.configDir, declarationFile)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(e.configDir, declarationFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		before := len(n.audit.all())
+		if err := n.reload(); err == nil {
+			t.Fatal("a document that cannot be read was taken for an empty one")
+		}
+		if len(n.audit.all()) != before || len(n.facts(ActionRevocationRemoved)) != 0 || !n.srv.declarations.isSticky(token) {
+			t.Fatal("a document that cannot be read was taken for a verdict")
+		}
+	})
+}
+
+// key@ never asks store@ to verify or serve the declaration: the document is read from the source alone.
+func TestTheDeclarationIsNotTakenFromStore(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	token := n.srv.keys["token-signing"].keyID
+	e.putDeclaration("compromise", token)
+	if err := n.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.store.signedCallCount(); n != 0 {
+		t.Fatalf("key@ called GetSignedConfig %d times, want none", n)
 	}
 }

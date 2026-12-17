@@ -10,14 +10,14 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/pinrelease"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
-// keyPlanKind is the config kind of the KeyPlan, which key@ verifies (signed_kind.go).
+// keyPlanKind is the config kind of the KeyPlan, which key@ reads itself (config_kind.go).
 const keyPlanKind = "KeyPlan"
 
-// reasonKeyPlan is the reason of the audit fact of a signed KeyPlan that key@ refused.
+// reasonKeyPlan is the reason of the audit fact of a KeyPlan of the source that key@ refused.
 const reasonKeyPlan = "keyplan"
 
 // KeyPlan payload: the strict profile of the bootstrap file read into the message, as store@ reads it (signed-config.md,
@@ -89,7 +89,7 @@ func (o *mapping) take(k string) *yaml.Node {
 	return n
 }
 
-func isNull(n *yaml.Node) bool { return signedconfig.IsNull(n) }
+func isNull(n *yaml.Node) bool { return configpayload.IsNull(n) }
 
 // str is a string; an absent or null key is empty.
 func (o *mapping) str(k string) (string, error) {
@@ -97,7 +97,7 @@ func (o *mapping) str(k string) (string, error) {
 	if isNull(n) {
 		return "", nil
 	}
-	if !signedconfig.IsString(n) {
+	if !configpayload.IsString(n) {
 		return "", fmt.Errorf("%s: must be a string", o.at(k))
 	}
 	return n.Value, nil
@@ -110,7 +110,7 @@ func (o *mapping) boolean(k string) (bool, error) {
 	if n == nil {
 		return false, nil
 	}
-	if n.Kind != yaml.ScalarNode || signedconfig.ScalarOf(n) != signedconfig.KindBool {
+	if n.Kind != yaml.ScalarNode || configpayload.ScalarOf(n) != configpayload.KindBool {
 		return false, fmt.Errorf("%s: must be true or false", o.at(k))
 	}
 	return n.Value == "true", nil
@@ -134,12 +134,12 @@ func (o *mapping) done() error {
 
 // decodeKeyPlan reads the payload of a KeyPlan document: the item `default`.
 func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, err
 	}
 	// The schema of the kind first (REQ-DATA-038), as store@ applies it before it reads the payload.
-	if err := signedconfig.ValidatePayload("KeyPlan", root); err != nil {
+	if err := configpayload.ValidatePayload("KeyPlan", root); err != nil {
 		return nil, err
 	}
 	top, err := asMapping(root, "")
@@ -199,7 +199,7 @@ func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
 			return nil, fmt.Errorf("%s: must be a list", o.at("recipients"))
 		}
 		for i, r := range n.Content {
-			if !signedconfig.IsString(r) || r.Value == "" {
+			if !configpayload.IsString(r) || r.Value == "" {
 				return nil, fmt.Errorf("%s[%d]: must be a non-empty string", o.at("recipients"), i)
 			}
 			plan.Recipients = append(plan.Recipients, r.Value)

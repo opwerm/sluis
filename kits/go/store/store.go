@@ -26,8 +26,8 @@ import (
 	storev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1"
 	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // The errors of a call, set by the Connect code of the store's refusal (store-api.md, "Refusals"). The error a
@@ -196,7 +196,7 @@ func (c *Client[T]) Get(ctx context.Context, tenant, id string, opts ...GetOptio
 // GetSignedConfig returns the signed document in force of a config kind, named by its registry name ("KeyPlan"):
 // the JWS bytes exactly as the config source holds them (store-api.md, "GetSignedConfig"). Only the readers of the
 // kind may ask. The bytes are returned unread: store@ has verified them, and a caller that must not rely on that
-// verifies them itself (kits/go/signedconfig). A kind with no loaded document is an error from the store, not an
+// reads them itself (kits/go/configpayload). A kind with no loaded document is an error from the store, not an
 // empty document.
 func GetSignedConfig(ctx context.Context, c storev2alpha1connect.StoreServiceClient, kind string) ([]byte, error) {
 	k, ok := registry.KindByName(kind)
@@ -207,8 +207,8 @@ func GetSignedConfig(ctx context.Context, c storev2alpha1connect.StoreServiceCli
 	if err != nil {
 		return nil, mapErr("get signed config", err)
 	}
-	// One bound for the document, here, in the verifier and in store@; rpc.ClientOptions bounds the message itself.
-	if len(res.Msg.GetDocument()) > signedconfig.MaxDocument {
+	// One bound for the document, here, in the readers and in store@; rpc.ClientOptions bounds the message itself.
+	if len(res.Msg.GetDocument()) > configpayload.MaxDocument {
 		return nil, describe("get signed config", refusal.New(connect.CodeInternal, "schema", "document"))
 	}
 	if len(res.Msg.GetDocument()) == 0 {

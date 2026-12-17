@@ -120,18 +120,18 @@ actions:
       node: {type: ident, required: true}
       recipient: {type: ident, required: true}
       purposes: {type: uint, required: true}
-      keyplan_seq: {type: uint, required: true}
+      # No configuration is signed, so a document has no seq: key@ no longer sends these two, and a record of an earlier release
+      # that carries them is still valid (a member is only added, never removed, within a major version).
+      keyplan_seq: {type: uint}
       keyplan_sha384: {type: hex96, required: true}
-      boundary_seq: {type: uint, required: true}
+      boundary_seq: {type: uint}
       boundary_sha384: {type: hex96, required: true}
     example:
       sluis:
         node: node1
         recipient: wrap-key-1
         purposes: 6
-        keyplan_seq: 3
         keyplan_sha384: &sha "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        boundary_seq: 2
         boundary_sha384: *sha
 
   - name: key.refuse
@@ -290,8 +290,12 @@ actions:
       pending: {items: ident, max: 64, required: true}
       unknown: {items: ident, max: 64, required: true}
       reason: {type: word, required: true}
-      operator: {items: ident, max: 16, required: true}
-      seq: {type: uint, required: true}
+      # A declaration is a plain document and has no operator key and no seq: key@ no longer sends them, and a record of an
+      # earlier release that carries them is still valid. `source` says where the declaration came from: config (the document
+      # of the config source) or admin (the root-only socket of the node).
+      operator: {items: ident, max: 16}
+      seq: {type: uint}
+      source: {type: word}
       document_sha384: {type: hex96, required: true}
       partial: {type: bool, required: true}
       retry: {type: bool, required: true}
@@ -308,13 +312,35 @@ actions:
         pending: []
         unknown: []
         reason: lost-board
-        operator: [pub-1]
-        seq: 4
+        source: config
         document_sha384: *sha
         partial: false
         retry: false
         node: node1
-        peer_uid: 1001
+        peer_uid: 0
+
+  # A key that key@ saw revoked and that the key revocation declaration of the config source no longer names (actors/key/internal/keyd/declaration.go).
+  # The key stays revoked: a revocation is sticky. The fact is one for each removal, and the counter sluis_key_revocation_removed_total
+  # counts it; the page on either is a rule of the platform's alerting.
+  - name: key.revocation.removed
+    actor: key
+    class: 6003
+    activity: {id: 99, name: Revocation Removed}
+    outcomes: [failure]
+    fields:
+      kid: {type: ident, required: true}
+      reason: {type: word, required: true}
+      node: {type: ident, required: true}
+      document_sha384: {type: hex96, required: true}
+    example:
+      caller: key
+      operation: revocation.removed
+      status_code: revocation-removed
+      sluis:
+        kid: kid-1
+        reason: lost-board
+        node: node1
+        document_sha384: *sha
 
   # store@ (actors/store/src/audit.rs). `documents` has one member for each config kind in force.
   - name: store.start

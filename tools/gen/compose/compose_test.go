@@ -287,14 +287,14 @@ func TestRqliteClientAPIIsOnLoopbackInCompose(t *testing.T) {
 	}
 }
 
-// TestOnlyStoreAndKeyReadTheBootstrapFile: the bootstrap file is read-only to the two actors that read it. store@ reads
-// all of it; key@ reads its publishers block, to verify the KeyPlan itself instead of trusting store@ (REQ-KEYS-075).
-// Nobody else has the volume, and nobody can write to it.
-func TestOnlyStoreAndKeyReadTheBootstrapFile(t *testing.T) {
+// TestOnlyStoreReadsTheBootstrapFile: the bootstrap file is read-only to the one actor that reads it, store@. key@ reads
+// no bootstrap file: it verifies no signature, so it pins no publisher. Nobody else has the volume, and nobody can write
+// to it.
+func TestOnlyStoreReadsTheBootstrapFile(t *testing.T) {
 	svcs := services(t, generate(t)["compose.yaml"])
 	for name, body := range svcs {
 		has := strings.Contains(body, "bootstrap:/etc/sluis/bootstrap.d")
-		want := name == "store" || name == "key"
+		want := name == "store"
 		if has != want {
 			t.Errorf("%s mounts the bootstrap file = %v, want %v", name, has, want)
 		}
@@ -302,12 +302,48 @@ func TestOnlyStoreAndKeyReadTheBootstrapFile(t *testing.T) {
 			t.Errorf("%s mounts the bootstrap file writable", name)
 		}
 	}
-	if !strings.Contains(svcs["key"], `"--bootstrap", "/etc/sluis/bootstrap.d/dev.yaml"`) {
-		t.Error("key@ is not told where the bootstrap file is")
+	if strings.Contains(svcs["key"], "--bootstrap") {
+		t.Error("key@ is told of a bootstrap file")
 	}
 }
 
-// TestOnlyKeyMountsItsStateVolume: key@ keeps the highest KeyPlan seq in a volume of its own, read-write, that no other
+// TestTheConfigVolumeIsReadOnlyToEveryReaderAndWrittenByNoService: no configuration is signed, so the path of the plain
+// documents is the trust (REQ-KEYS-075). The config volume is mounted by key@ and by the file driver of store@ and by nobody
+// else; every one of them has it read-only, at the directory the flag names; and no service mounts it writable. Only the
+// init service, which makes every volume and seeds the documents as root, writes it. What the compose file cannot show, that
+// store@'s uid cannot write the directory, is its owner and mode (root, 0755), which init sets and this test reads back.
+func TestTheConfigVolumeIsReadOnlyToEveryReaderAndWrittenByNoService(t *testing.T) {
+	files := generate(t)
+	svcs := services(t, files["compose.yaml"])
+	for name, body := range svcs {
+		if name == "init" {
+			continue
+		}
+		has := strings.Contains(body, "- config:")
+		want := name == "key" || name == "drv-store-file"
+		if has != want {
+			t.Errorf("%s mounts the config volume = %v, want %v", name, has, want)
+		}
+		if has && !strings.Contains(body, "- config:/etc/sluis/config/dev:ro\n") {
+			t.Errorf("%s does not mount the config volume read-only at /etc/sluis/config/dev:\n%s", name, body)
+		}
+	}
+	if strings.Contains(svcs["store"], "- config:") {
+		t.Error("store@ mounts the config volume itself: it reads the documents through its file driver")
+	}
+	if !strings.Contains(svcs["key"], `"--config-dir", "/etc/sluis/config/dev"`) {
+		t.Error("key@ is not told where the config directory is")
+	}
+	if strings.Contains(svcs["key"], "--bootstrap") {
+		t.Error("key@ is told of a bootstrap file")
+	}
+	// init makes the volume as root's, closed to every other user's writes, and no service has another owner for it.
+	if !strings.Contains(files["init.sh"], "\ndir /v/config 0 0 0755\n") {
+		t.Errorf("init does not make the config volume 0:0 0755:\n%s", files["init.sh"])
+	}
+}
+
+// TestOnlyKeyMountsItsStateVolume: key@ keeps the set of the keys it saw revoked in a volume of its own, read-write, that no other
 // service mounts, and that store@ in particular cannot reach (REQ-KEYS-110).
 func TestOnlyKeyMountsItsStateVolume(t *testing.T) {
 	svcs := services(t, generate(t)["compose.yaml"])

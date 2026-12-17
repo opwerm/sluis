@@ -12,15 +12,15 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
-// boundaryKind is the config kind of the Boundary, which key@ verifies (signed_kind.go; REQ-KEYS-111): it gives the
+// boundaryKind is the config kind of the Boundary, which key@ reads itself (config_kind.go; REQ-KEYS-111): it gives the
 // environment, which the floor of the software key driver reads.
 const boundaryKind = "Boundary"
 
-// reasonBoundary is the reason of the audit fact of a signed Boundary that key@ refused.
+// reasonBoundary is the reason of the audit fact of a Boundary of the source that key@ refused.
 const reasonBoundary = "boundary"
 
 // partMax is the longest address part (store-api.md, "Address encoding").
@@ -44,12 +44,12 @@ func validPart(p string) bool {
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,
 // kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, acr_values_supported and token_certificate, and no other key.
 func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, err
 	}
 	// The schema of the kind first (REQ-DATA-038), as store@ applies it before it reads the payload.
-	if err := signedconfig.ValidatePayload("Boundary", root); err != nil {
+	if err := configpayload.ValidatePayload("Boundary", root); err != nil {
 		return nil, err
 	}
 	return readBoundary(root)
@@ -59,7 +59,7 @@ func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 // own: behind the schema they are never reached, and a rule that is never reached is a rule nobody notices missing (store@'s
 // decode_unvalidated is the same).
 func decodeBoundaryUnvalidated(payload []byte) (*configv2alpha1.Boundary, error) {
-	root, err := signedconfig.StrictYAML(payload)
+	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 			return nil, fmt.Errorf("%s: must be a list", o.at("declared_kinds"))
 		}
 		for i, k := range n.Content {
-			if !signedconfig.IsString(k) || k.Value == "" {
+			if !configpayload.IsString(k) || k.Value == "" {
 				return nil, fmt.Errorf("%s[%d]: must be a non-empty string", o.at("declared_kinds"), i)
 			}
 			if kind, ok := registry.KindByName(k.Value); !ok || kind.Class != "config" {
@@ -138,7 +138,7 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 			switch {
 			case i >= maxACRValuesSupported:
 				return nil, fmt.Errorf("%s: is more than the most a boundary lists", at)
-			case !signedconfig.IsString(k) || !acrValue(k.Value):
+			case !configpayload.IsString(k) || !acrValue(k.Value):
 				return nil, fmt.Errorf("%s: is not an acr value", at)
 			case slices.Contains(b.AcrValuesSupported, k.Value):
 				return nil, fmt.Errorf("%s: is listed twice", at)
@@ -196,7 +196,7 @@ var jsonInteger = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 func parseUint32(n *yaml.Node) (uint32, error) {
 	// The strict profile reads a plain scalar as a number only where it matches the JSON grammar, so 010, 0x1F, +1 and
 	// 1_000 are strings there, and a field that wants a number refuses them; 1.5 and 1e3 are numbers that are no integer.
-	if n.Kind != yaml.ScalarNode || signedconfig.ScalarOf(n) != signedconfig.KindNumber || !jsonInteger.MatchString(n.Value) {
+	if n.Kind != yaml.ScalarNode || configpayload.ScalarOf(n) != configpayload.KindNumber || !jsonInteger.MatchString(n.Value) {
 		return 0, errors.New("not an integer")
 	}
 	u, err := strconv.ParseUint(n.Value, 10, 32)

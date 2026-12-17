@@ -35,7 +35,6 @@ import (
 	"github.com/truvity/sluis/v2/kits/go/pinrelease"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
@@ -45,6 +44,8 @@ const (
 	maxCacheTTL     = time.Hour
 	// DefaultRewrapEvery is the period of the rewrap pass (ADR 0006, "Keys per board").
 	DefaultRewrapEvery = 60 * time.Second
+	// DefaultReloadEvery is the period of the reload of the key revocation declaration from the config source.
+	DefaultReloadEvery = 15 * time.Second
 )
 
 // Config is the configuration of one key@.
@@ -56,16 +57,18 @@ type Config struct {
 	// TransportSocket is the emit socket of the audit transport, /run/sluis/audit/<boundary>/emit.sock. The check
 	// command reaches it; the Auditor is what emits.
 	TransportSocket string
-	// Bootstrap is the path of the bootstrap file, /etc/sluis/bootstrap.d/<boundary>.yaml. key@ reads its publishers
-	// block and nothing else: the public keys that sign config. They are the trust anchor of the KeyPlan, which key@
-	// verifies itself instead of taking it from store@ (REQ-KEYS-075).
-	Bootstrap string
+	// ConfigDir is the boundary's config directory, /etc/sluis/config/<boundary>, read-only to key@: the source of the KeyPlan,
+	// the Boundary and the key revocation declaration, which key@ reads itself as plain documents instead of taking them
+	// from store@ (REQ-KEYS-075). No configuration is signed; the delivery path is the trust (config_kind.go).
+	ConfigDir string
 	// StateDir is key@'s own durable local state, /var/lib/sluis-state/<boundary>/key: the board's state directory or the
-	// local volume, 0700 and key@'s alone. It holds the highest KeyPlan seq verified, so that a restart does not forget it
-	// (signed_state.go).
+	// local volume, 0700 and key@'s alone. It holds the sticky set of the keys key@ has seen revoked, so that a restart does
+	// not forget them (state.go).
 	StateDir string
-	Node     string // the name of the node in logs and audit facts: node-1 locally, the board's short name on a board
-	Auditor  Auditor
+	// ReloadEvery is the period of the reload of the key revocation declaration from the source; 0 means DefaultReloadEvery.
+	ReloadEvery time.Duration
+	Node        string // the name of the node in logs and audit facts: node-1 locally, the board's short name on a board
+	Auditor     Auditor
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// RewrapEvery is the period of the rewrap pass; 0 means DefaultRewrapEvery.
@@ -114,8 +117,10 @@ type Server struct {
 	revocations *store.Client[*keyv2alpha1.KeyRevocation]
 	// ring is the token keys of every node, which a declaration may name (declaration.go).
 	ring *store.Client[*signerv2alpha1.SigningRing]
-	// declarations is the highest key revocation declaration taken (declaration.go).
+	// declarations is the sticky set of the keys seen revoked, and what the source said last (declaration.go).
 	declarations declarations
+	// metrics holds the counters of key@, which the admin socket serves at /metrics (metrics.go).
+	metrics metrics
 	// handoffMu serialises the installs of a certificate chain (handoff.go).
 	handoffMu sync.Mutex
 	// adminAllow decides from the peer's uid who may use the admin socket (admin.go): root.
@@ -128,11 +133,11 @@ type Server struct {
 	pinRels *store.Client[*keyv2alpha1.PinRelease]
 	pins    pinState
 
-	// The KeyPlan and the Boundary are verified here and never taken as decoded items from store@ (signed_kind.go).
-	publishers []signedconfig.Publisher // the publisher keys of the bootstrap file
-	plan       *signedKind[*configv2alpha1.KeyPlan]
-	boundary   *signedKind[*configv2alpha1.Boundary]
-	saveMark   bool // this process writes the marks (the serving process; the check command only reads them)
+	// The KeyPlan and the Boundary are read here, as plain documents of the config source, and never taken as decoded items
+	// from store@ (config_kind.go).
+	plan      *configKind[*configv2alpha1.KeyPlan]
+	boundary  *configKind[*configv2alpha1.Boundary]
+	saveState bool // this process writes the state directory (the serving process; the check command only reads it)
 
 	// serverConfig, when set, adjusts the ServerConfig of each socket. Tests use it to name their caller; a
 	// normal build has no way to set it, and the name resolver it would set exists only under the sluis_test tag.
@@ -180,8 +185,8 @@ type Server struct {
 
 // New dials store@ and the driver and returns a key@ that has not started.
 func New(cfg Config) (*Server, error) {
-	if cfg.Boundary == "" || cfg.RunDir == "" || cfg.StoreSocket == "" || cfg.DriverSocket == "" || cfg.Node == "" || cfg.Bootstrap == "" || cfg.StateDir == "" {
-		return nil, errors.New("keyd: boundary, run-dir, store-socket, driver-socket, bootstrap, state-dir and node are required")
+	if cfg.Boundary == "" || cfg.RunDir == "" || cfg.StoreSocket == "" || cfg.DriverSocket == "" || cfg.Node == "" || cfg.ConfigDir == "" || cfg.StateDir == "" {
+		return nil, errors.New("keyd: boundary, run-dir, store-socket, driver-socket, config-dir, state-dir and node are required")
 	}
 	if cfg.Auditor == nil {
 		return nil, errors.New("keyd: no auditor")
@@ -189,24 +194,14 @@ func New(cfg Config) (*Server, error) {
 	if !validNode(cfg.Node) {
 		return nil, errors.New("keyd: node is not a valid label")
 	}
-	raw, err := os.ReadFile(cfg.Bootstrap)
-	if err != nil {
-		return nil, errors.New("keyd: the bootstrap file cannot be read")
-	}
-	pubs, err := signedconfig.ParsePublishers(raw)
-	if err != nil {
-		return nil, fmt.Errorf("keyd: the bootstrap file: %w", err)
+	if fi, err := os.Stat(cfg.ConfigDir); err != nil || !fi.IsDir() {
+		return nil, errors.New("keyd: the config directory cannot be read")
 	}
 	hc, url := rpc.Dial(cfg.StoreSocket)
 	st := storev2alpha1connect.NewStoreServiceClient(hc, url, rpc.ClientOptions()...)
 	dc, durl := rpc.Dial(cfg.DriverSocket)
 	driver := keyv1alpha1connect.NewKeyStoreServiceClient(dc, durl, rpc.ClientOptions()...)
-	s, err := newServer(cfg, st, driver)
-	if err != nil {
-		return nil, err
-	}
-	s.publishers = pubs
-	return s, nil
+	return newServer(cfg, st, driver)
 }
 
 func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver keyv1alpha1connect.KeyStoreServiceClient) (*Server, error) {
@@ -241,8 +236,8 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	}
 	srv := &Server{cfg: cfg, now: now, st: st, revocations: rev, ring: ring, driver: driver, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
 		adminAllow: rootOnly, allows: registry.KeyAllows,
-		plan:     &signedKind[*configv2alpha1.KeyPlan]{kind: keyPlanKind, label: "KeyPlan", op: "keyplan", reason: reasonKeyPlan, markFile: planMarkFile, decode: decodeKeyPlan},
-		boundary: &signedKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, markFile: boundaryMarkFile, decode: decodeBoundary},
+		plan:     &configKind[*configv2alpha1.KeyPlan]{kind: keyPlanKind, label: "KeyPlan", op: "keyplan", reason: reasonKeyPlan, file: planFile, decode: decodeKeyPlan},
+		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundary},
 		limits:   newLimiters(now)}
 	srv.refusals.Store(srv.newRefusalLimiters())
 	return srv, nil
@@ -284,16 +279,16 @@ func (s *Server) checkRunDir() error {
 	return nil
 }
 
-// loadConfig reads Boundary and KeyPlan, the config kinds key@ needs (D-17: one item, id "default"), each from the signed
-// document that key@ verifies itself. A missing or refused document means no start.
+// loadConfig reads Boundary and KeyPlan, the config kinds key@ needs (D-17: one item, id "default"), each from the plain
+// document of the config source that key@ reads itself. A missing or refused document means no start.
 func (s *Server) loadConfig(ctx context.Context) (*configv2alpha1.Boundary, *configv2alpha1.KeyPlan, error) {
-	b, err := fetchVerified(ctx, s, s.boundary)
+	b, err := readKind(ctx, s, s.boundary)
 	if err != nil {
-		return nil, nil, fmt.Errorf("boundary/default: %w", err)
+		return nil, nil, err // the refusal names the kind: "boundary/default: the Boundary of the config source is refused: ..."
 	}
-	plan, err := fetchVerified(ctx, s, s.plan)
+	plan, err := readKind(ctx, s, s.plan)
 	if err != nil {
-		return nil, nil, fmt.Errorf("keyplan/default: %w", err)
+		return nil, nil, err
 	}
 	return b, plan, nil
 }

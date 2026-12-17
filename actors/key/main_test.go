@@ -35,11 +35,14 @@ func run(t *testing.T, args ...string) int {
 
 func TestCommandLine(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "config"), 0o755); err != nil { //nolint:gosec // a directory of the test's temporary directory
+		t.Fatal(err)
+	}
 	flagsOK := []string{
 		"--boundary", "dev", "--run-dir", filepath.Join(dir, "run"), "--store-socket", filepath.Join(dir, "s.sock"),
 		"--driver-socket", filepath.Join(dir, "d.sock"), "--transport-socket", filepath.Join(dir, "t.sock"), "--node", "node-1",
-		// The bootstrap file of the local installation: key@ reads its publishers block and nothing else.
-		"--bootstrap", "../../tests/installations/local/bootstrap.yaml", "--state-dir", filepath.Join(dir, "state"),
+		// The config directory: key@ reads the plain KeyPlan, Boundary and revocation declaration there.
+		"--config-dir", filepath.Join(dir, "config"), "--state-dir", filepath.Join(dir, "state"),
 	}
 	if got := run(t, append([]string{"serve", "--boundary", "dev"}, "--node", "node-1")...); got != cli.ExitUsage {
 		t.Errorf("serve without its flags exits %d, want %d", got, cli.ExitUsage)
@@ -48,9 +51,13 @@ func TestCommandLine(t *testing.T) {
 	if got := run(t, append([]string{"check"}, flagsOK...)...); got != cli.ExitRefused {
 		t.Errorf("check with nothing reachable exits %d, want %d", got, cli.ExitRefused)
 	}
-	// A bootstrap file that is not there is a usage error: the flag names nothing, so key@ cannot verify the KeyPlan.
-	if got := run(t, append([]string{"check"}, append(flagsOK, "--bootstrap", filepath.Join(dir, "missing.yaml"))...)...); got != cli.ExitUsage {
-		t.Errorf("check with a missing bootstrap file exits %d, want %d", got, cli.ExitUsage)
+	// A config directory that is not there is a usage error: the flag names nothing, so key@ cannot read the KeyPlan.
+	if got := run(t, append([]string{"check"}, append(flagsOK, "--config-dir", filepath.Join(dir, "missing"))...)...); got != cli.ExitUsage {
+		t.Errorf("check with a missing config directory exits %d, want %d", got, cli.ExitUsage)
+	}
+	// The flag of the bootstrap file is gone: no configuration is signed, and key@ pins no publisher key.
+	if got := run(t, append([]string{"check"}, append(flagsOK, "--bootstrap", filepath.Join(dir, "bootstrap.yaml"))...)...); got != cli.ExitUsage {
+		t.Errorf("check with --bootstrap exits %d, want %d", got, cli.ExitUsage)
 	}
 	if got := run(t, "version"); got != cli.ExitOK {
 		t.Errorf("version exits %d", got)
@@ -150,6 +157,8 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 		{Action: keyd.ActionRefuse, Failure: true, Reason: "call_graph", Fields: map[string]any{"socket": "session", "uid": int64(-1), "code": "permission_denied", "suppressed": int64(900), "window_s": int64(3600), "overflow": true}},
 		{Action: keyd.ActionRefuse, Failure: true, Reason: "rule", Fields: map[string]any{"caller": "signer", "op": "sign", "code": "permission_denied", "path": "", "suppressed": int64(90), "window_s": int64(60)}},
 		{Action: keyd.ActionRefuse, Failure: true, Reason: "undecodable", Fields: map[string]any{"caller": "signer", "op": "seal", "code": "invalid_argument", "path": ""}},
+		// A key key@ saw revoked that the source no longer names: the fact the page is made from (declaration.go).
+		exampleOf(t, keyd.ActionRevocationRemoved),
 	}
 	for _, ev := range events {
 		if err := a.Emit(context.Background(), ev); err != nil {

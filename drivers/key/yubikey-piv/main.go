@@ -3,7 +3,7 @@
 // an administrator delivers it on the local admin socket with `sluis node unlock`.
 //
 //	yubikey-piv serve --socket PATH --admin-socket PATH --node NAME --environment development|staging|production
-//	              --bootstrap PATH --state-dir PATH [--serial N] [--socket-gid GID]
+//	              --config-dir PATH --state-dir PATH [--serial N] [--socket-gid GID]
 //	yubikey-piv check [--serial N]
 //	yubikey-piv version
 //
@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -29,7 +28,6 @@ import (
 	"github.com/truvity/sluis/v2/kits/go/pinrelease"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/signedconfig"
 )
 
 // This is the host of the card key driver: sluis's socket with peer credentials, the registry owner, the command line and the check of
@@ -39,8 +37,8 @@ import (
 // ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
 // (pinrelease.Domains). Since atoom 0.7.0 the driver knows no environment (atoom's record 0021): the host maps sluis's environment to
 // the driver's switch, development to AllowFactoryDefaults. Since atoom 0.19.0 the library's Run does not harden the process: serve does
-// it (hardenProcess, atoom's record 0049) as soon as the flags are checked, which needs no I/O, and before the bootstrap file is read and
-// before any socket, file or card is opened, so the process is closed to dumps, free of debug endpoints and locked out of swap before
+// it (hardenProcess, atoom's record 0049) as soon as the flags are checked, which needs no I/O, and before the KeyPlan in the config directory
+// is read and before any socket, file or card is opened, so the process is closed to dumps, free of debug endpoints and locked out of swap before
 // the card is opened or a PIN is delivered.
 
 // name is the registry name of the driver's user; its owner is key.
@@ -108,8 +106,8 @@ func flags(fs *flag.FlagSet) {
 	fs.String("node", "", "the node whose card this is (required for serve)")
 	fs.String("admin-socket", "", "the absolute path of the local admin socket that takes the PIN (required for serve); root only")
 	fs.Uint("serial", 0, "the serial number of the card the driver is bound to; required outside development (in development, none means the only card, and two cards are refused)")
-	fs.String("bootstrap", "", "the bootstrap file of the boundary (required for serve): its publisher keys verify the KeyPlan of a PIN release, as key@'s do")
-	fs.String("state-dir", "", "the driver's own state directory, mode 0700 (required for serve): it holds the highest KeyPlan seq verified")
+	fs.String("config-dir", "", "the boundary's config directory (required for serve), mounted read-only: the driver reads the KeyPlan of a PIN release from it, as key@ does")
+	fs.String("state-dir", "", "the driver's own state directory, mode 0700 (required for serve)")
 	fs.Uint("socket-gid", 0, "open the socket (mode 0660) to this group, which the owner joins; 0 keeps mode 0600 for the driver's user alone")
 }
 
@@ -178,11 +176,11 @@ func serve(ctx context.Context, f cli.Flags) error {
 	if node == "" {
 		return cli.Usage(errors.New("--node is required"))
 	}
-	// The PIN release is verified by the driver itself against the publisher keys key@ pins (ADR 0006, "Touch and PIN"),
-	// with a mark of the highest KeyPlan seq in a state directory of its own.
-	bootstrap, stateDir := value(f, "bootstrap"), value(f, "state-dir")
-	if bootstrap == "" || stateDir == "" {
-		return cli.Usage(errors.New("--bootstrap and --state-dir are required"))
+	// The PIN release reads the KeyPlan itself from the boundary's config directory, which it reads and never writes (ADR 0006,
+	// "Touch and PIN"); the state directory is the library's own.
+	configDir, stateDir := value(f, "config-dir"), value(f, "state-dir")
+	if configDir == "" || stateDir == "" {
+		return cli.Usage(errors.New("--config-dir and --state-dir are required"))
 	}
 	sn, err := serial(f)
 	if err != nil {
@@ -202,27 +200,19 @@ func serve(ctx context.Context, f cli.Flags) error {
 		}
 		cfg.Mode, cfg.GID = 0o660, uint32(n)
 	}
-	// Every flag is valid, and nothing has been read or opened. Harden now, before the bootstrap file is read and before any
-	// socket, file, state directory or card is opened (atoom's record 0049). A usage error above never reaches this step, so
-	// it does not depend on what the host allows.
+	// Every flag is valid, and nothing has been read or opened. Harden now, before the KeyPlan in the config directory is read and
+	// before any socket, file, state directory or card is opened (atoom's record 0049). A usage error above never reaches this
+	// step, so it does not depend on what the host allows.
 	ctx, stop, err := hardenFn(ctx)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	raw, err := os.ReadFile(bootstrap) //nolint:gosec // the operator names the boundary's bootstrap file
-	if err != nil {
-		return errors.New("the bootstrap file cannot be read")
-	}
-	publishers, err := signedconfig.ParsePublishers(raw)
-	if err != nil {
-		return fmt.Errorf("the bootstrap file: %w", err)
-	}
 	// The administrator of a node is root, reached through sudo: the socket is mode 0600 and the driver checks the
 	// peer's uid again before it reads the PIN.
 	admin := yubikeypiv.AdminConfig{Socket: adminSocket, Allow: func(uid uint32) bool { return uid == 0 }}
-	// The KeyPlan of a PIN release is verified here, with the publisher keys of the bootstrap file and the mark in the state directory.
-	peers, err := newPlanKeys(publishers, stateDir)
+	// The KeyPlan of a PIN release is read here, from the config directory; what key@ passes is only cross-checked against it.
+	peers, err := newPlanKeys(configDir)
 	if err != nil {
 		return err
 	}

@@ -153,8 +153,8 @@ func (s *Server) Check(ctx context.Context) error {
 	if err := s.checkRunDir(); err != nil {
 		return err
 	}
-	// The check reads the mark and writes nothing: it refuses what the serving process would.
-	if err := s.restoreMarks(false); err != nil {
+	// The check reads the sticky set and writes nothing: it refuses what the serving process would.
+	if err := s.prepareState(false); err != nil {
 		return err
 	}
 	b, plan, err := s.loadConfig(ctx)
@@ -208,7 +208,7 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.checkRunDir(); err != nil {
 		return err
 	}
-	if err := s.restoreMarks(true); err != nil {
+	if err := s.prepareState(true); err != nil {
 		return err
 	}
 	b, plan, err := s.loadConfig(ctx)
@@ -245,6 +245,12 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.publishCertificate(ctx); err != nil {
 		return err
 	}
+	// The key revocation declaration of the source, read once at the start, so that a revocation published while key@ was
+	// down is in force before it serves, and a key it saw revoked before the restart is still revoked. A source that is
+	// not readable now is retried by the reload loop (serve.go); the sticky set holds what was seen.
+	if err := s.ReloadRevocations(ctx); err != nil {
+		slog.Warn("the key revocation declaration of the source was not applied at the start", "err", err)
+	}
 	// planned: #1216 — with Tenant items the rewrap pass lists the tenants of the boundary; until then it
 	// visits only the default tenant and the tenants this process has used since it started.
 	if s.defaultTenant != "" {
@@ -253,10 +259,9 @@ func (s *Server) Init(ctx context.Context) error {
 	slog.Info("rewrap visits only the default tenant and the tenants used since start", "default_tenant", s.defaultTenant)
 	s.audit(ctx, Event{Action: ActionStart, Fields: map[string]any{
 		"node": s.cfg.Node, "recipient": s.recipient, "purposes": int64(len(s.keys)),
-		// The KeyPlan this start verified, so that a reviewer matches it to the reviewed file and sees a lag
-		// (ADR 0005, "Freshness at a cold start").
-		"keyplan_seq": int64(s.plan.last.seq), "keyplan_sha384": s.plan.last.sha384, //nolint:gosec // seq is below 2^53
-		"boundary_seq": int64(s.boundary.last.seq), "boundary_sha384": s.boundary.last.sha384, //nolint:gosec // seq is below 2^53
+		// The KeyPlan and the Boundary this start read, by the digest of each document, so that a reviewer matches them to
+		// the reviewed files and sees a lag (ADR 0005, "Freshness at a cold start"). There is no seq: nothing is signed.
+		"keyplan_sha384": s.plan.last.sha384, "boundary_sha384": s.boundary.last.sha384,
 	}})
 	listed, _ := plannedRecipients(plan)
 	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "purposes", len(s.keys),
