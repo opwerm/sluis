@@ -23,7 +23,7 @@ const actorNames = new Set([...(actorReg?.actors ?? []), ...(actorReg?.audit_pie
 const kindNames = new Set(kinds.map((k) => k.name));
 const CLASSES = ['config', 'secret', 'durable', 'temp'];
 const CLASS_TEXT = {
-  config: 'Signed configuration, written by infrastructure as code or the publishing pipeline, never by an actor.',
+  config: 'Plain configuration, trusted by the source it is read from, written by infrastructure as code, never by an actor.',
   secret: 'Read-only secrets, held by the secret source and written by infrastructure as code.',
   durable: "Read-write state that must survive, behind the store's durable port; backed up when authoritative.",
   temp: 'State with a time to live, kept in the temp engine.',

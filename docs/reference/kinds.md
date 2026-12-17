@@ -12,7 +12,7 @@ A kind is a type of item that the [store](/decisions/0005-the-store/) keeps. The
 
 Four kinds are audit's: `Meter`, `AuditLog`, `AuditWitnesses` and `AuditCatalogue`. Audit declares them through the `state` registry of [atoom](https://github.com/truvity/atoom) once its code moves (planned); until then they are declared here, and each says so. A kind that is retired but still listed says so too.
 
-`just registry-gen` also writes the registry as the declarations of atoom's state block ([ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)): `sluis.json` with sluis's kinds and `audit.json` with the four of audit, under audit's name until audit's release carries its own, beside `config.binpb`, the descriptor set of the config messages, in [`kits/rust/sluis-registry/declarations`](https://github.com/truvity/sluis/tree/main/kits/rust/sluis-registry/declarations). A `boundary` kind is of the scope `SCOPE_SCOPE` and a `boundary+tenant` kind of `SCOPE_TENANT`, except `DataKeyWrap`, `KeyRevocation` and `RateWindow`, which are `SCOPE_EITHER` because some of their items name no tenant. A kind may be watched when it has `watched_by`, is exportable, or is a config kind. A temp kind whose default lifetime below is prose declares its maximum only, and its writer always names one. A config kind's document is one item of its bytes for `Policy`, `RegulatedPartyPolicy` and `GrantVocabulary`, and a mapping of ids to items for every other; such a kind names its Protobuf message when `sluis.config.v2alpha1` has one of its name. Since store@ hosts the block (step S3), every config kind has a document, the empty mapping `{}` for a kind the boundary does not configure, and a secret kind's item is read from the secret source under the name derived from its segment and id, `<segment>--<id>`, such as `upstream-secret--workforce` ([Signed config](/reference/signed-config/#the-document), [Bootstrap file](/reference/bootstrap-file/#drivers)). `just registry-check` fails while a written file is stale.
+`just registry-gen` also writes the registry as the declarations of atoom's state block ([ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)): `sluis.json` with sluis's kinds and `audit.json` with the four of audit, under audit's name until audit's release carries its own, beside `config.binpb`, the descriptor set of the config messages, in [`kits/rust/sluis-registry/declarations`](https://github.com/truvity/sluis/tree/main/kits/rust/sluis-registry/declarations). A `boundary` kind is of the scope `SCOPE_SCOPE` and a `boundary+tenant` kind of `SCOPE_TENANT`, except `DataKeyWrap`, `KeyRevocation` and `RateWindow`, which are `SCOPE_EITHER` because some of their items name no tenant. A kind may be watched when it has `watched_by`, is exportable, or is a config kind. A temp kind whose default lifetime below is prose declares its maximum only, and its writer always names one. A config kind's document is one item of its bytes for `Policy`, `RegulatedPartyPolicy` and `GrantVocabulary`, and a mapping of ids to items for every other; such a kind names its Protobuf message when `sluis.config.v2alpha1` has one of its name. Since store@ hosts the block (step S3), every config kind has a document, the empty mapping `{}` for a kind the boundary does not configure, and a secret kind's item is read from the secret source under the name derived from its segment and id, `<segment>--<id>`, such as `upstream-secret--workforce` ([Config documents](/reference/signed-config/#the-document), [Bootstrap file](/reference/bootstrap-file/#drivers)). `just registry-check` fails while a written file is stale.
 
 The registry is one of the two that generate the rules: see [Rules](/reference/rules/) for the actor, kind and verb matrix and the call graph, and [Keys](/reference/keys/) for the keys that seal a kind. The concepts are on [Data](/concepts/data/). The anchor of a kind is its name in lower case: `/reference/kinds/#datakeywrap`.
 
@@ -24,7 +24,7 @@ The registry is one of the two that generate the rules: see [Rules](/reference/r
 
 | Class | What it is | Kinds |
 |---|---|---|
-| `config` | Signed configuration, written by infrastructure as code or the publishing pipeline, never by an actor. | 33 |
+| `config` | Plain configuration, trusted by the source it is read from, written by infrastructure as code, never by an actor. | 33 |
 | `secret` | Read-only secrets, held by the secret source and written by infrastructure as code. | 5 |
 | `durable` | Read-write state that must survive, behind the store's durable port; backed up when authoritative. | 42 |
 | `temp` | State with a time to live, kept in the temp engine. | 30 |
@@ -33,7 +33,7 @@ The classes, scopes, treatments and profiles are explained in [ADR 0004](/decisi
 
 ## Config kinds
 
-Signed configuration, written by infrastructure as code or the publishing pipeline, never by an actor.
+Plain configuration, trusted by the source it is read from, written by infrastructure as code, never by an actor.
 
 | Kind | Scope | Treatment | Profile | Writer |
 |---|---|---|---|---|

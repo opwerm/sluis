@@ -2,11 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha512"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/atoom/policy"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -45,9 +39,9 @@ func TestTheRenderedAuditLogDocumentsAreTheSources(t *testing.T) {
 	}
 }
 
-// The document of audit's kind is one that audit's own loader (github.com/truvity/audit/config, record 0023) takes: signed
-// with a key made for the test, served by atoom's source/file as `--config-dir` is, verified and checked by the loader, for
-// the project and the scope of the source. The rules are audit's; nothing here restates them.
+// The document of audit's kind is one that audit's own loader (github.com/truvity/audit/config, records 0023 and 0041) takes:
+// wrapped as a plain {kind, seq, payload} document, served from a config directory as `--config-dir` is, and checked by the
+// loader for the project and the scope of the source. The rules are audit's; nothing here restates them.
 func TestAuditsLoaderTakesTheAuditDocument(t *testing.T) {
 	r, err := Render(read(t, sourcePath))
 	if err != nil {
@@ -141,15 +135,15 @@ func agree(a *configv1alpha1.AuditLog, s *configv2alpha1.AuditLog, boundary stri
 	return errors.Join(errs...)
 }
 
-// loadAudit signs payload as an AuditLog with a key made for the test and reads it with audit's loader.
+// loadAudit wraps payload as a plain AuditLog document, {kind, seq, payload}, and reads it with audit's loader. Nothing is signed.
 func loadAudit(t *testing.T, payload []byte, project, scope string) *configv1alpha1.AuditLog {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	doc, err := json.Marshal(map[string]any{"kind": string(auditconfig.KindAuditLog), "seq": 1, "payload": json.RawMessage(payload)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, auditconfig.KindAuditLog.Name()+".jws"), sign(t, key, string(auditconfig.KindAuditLog), payload), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, auditconfig.KindAuditLog.Name()+".json"), doc, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	src, stop, err := auditconfig.OpenSource(auditconfig.SourceOptions{ConfigDir: dir})
@@ -158,41 +152,15 @@ func loadAudit(t *testing.T, payload []byte, project, scope string) *configv1alp
 	}
 	t.Cleanup(stop)
 	l, err := auditconfig.New(context.Background(), auditconfig.Options{
-		Source:     src,
-		Publishers: []policy.Publisher{{KID: "test", Key: &key.PublicKey}},
-		Kinds:      []auditconfig.Kind{auditconfig.KindAuditLog},
-		Project:    project,
-		Scope:      scope,
+		Source:  src,
+		Kinds:   []auditconfig.Kind{auditconfig.KindAuditLog},
+		Project: project,
+		Scope:   scope,
 	})
 	if err != nil {
 		t.Fatalf("audit's loader refuses the document: %v", err)
 	}
 	return l.Current().AuditLog()
-}
-
-// sign makes a signed config document (a JWS in the general serialisation, ES384, the protected header alg, kid, seq and
-// kind), the format atoom's policy loader verifies.
-func sign(t *testing.T, key *ecdsa.PrivateKey, kind string, payload []byte) []byte {
-	t.Helper()
-	b64 := base64.RawURLEncoding
-	h, err := json.Marshal(map[string]any{"alg": "ES384", "kid": "test", "seq": 1, "kind": kind})
-	if err != nil {
-		t.Fatal(err)
-	}
-	protected, p := b64.EncodeToString(h), b64.EncodeToString(payload)
-	d := sha512.Sum384([]byte(protected + "." + p))
-	r, s, err := ecdsa.Sign(rand.Reader, key, d[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig := make([]byte, 96)
-	r.FillBytes(sig[:48])
-	s.FillBytes(sig[48:])
-	doc, err := json.Marshal(map[string]any{"payload": p, "signatures": []map[string]string{{"protected": protected, "signature": b64.EncodeToString(sig)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return doc
 }
 
 // loadSluis reads a payload of sluis's kind as atoom's state block, hosted by store@, does (ADR 0066): JSON in the Protobuf
@@ -238,7 +206,7 @@ func boundaryName(t *testing.T) string {
 }
 
 // The example of audit's kind on the Audit page (docs/concepts/audit.md) is one that audit's loader takes, so the operator
-// note shows a document of the shape that must be signed. Its comment lines are not part of the payload.
+// note shows a document of the shape that audit reads. Its comment lines are not part of the payload.
 func TestTheExampleOnTheAuditPageIsAnAuditLog(t *testing.T) {
 	page := string(read(t, "docs/concepts/audit.md"))
 	_, rest, ok := strings.Cut(page, "```jsonc\n")

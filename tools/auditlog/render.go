@@ -83,7 +83,7 @@ func Render(source []byte) (*Rendered, error) {
 
 // sluisDocument is the projection of audit's AuditLog on sluis's kind: the project, the lock mode, which audit keeps on the
 // bucket, and each log's kind, id and origin. sluis's kind has no scope (the boundary is the scope), no bucket name or
-// driver, no products and no retention: those are read by audit's writer only. A signed config payload is JSON and has no
+// driver, no products and no retention: those are read by audit's writer only. A config payload is JSON and has no
 // comment, so the document does not say that it is rendered: it is rendered from ../audit/audit-log.yaml by `just
 // auditlog-gen` and is not edited by hand; `just check-auditlog` fails while it differs.
 func sluisDocument(al *configv1alpha1.AuditLog) ([]byte, error) {

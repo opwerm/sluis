@@ -362,9 +362,9 @@ auditlog-gen:
     go -C tools/auditlog run . -write
 
 # The agreement check of the two AuditLog documents (in go-test): the rendered files are what the source renders; audit's own loader
-# (github.com/truvity/audit/config, pinned in tools/auditlog/go.mod) takes the audit document, signed with a key made for the test and
-# served by atoom's source/file; sluis's schema and message take sluis's; and the two agree on the project, the lock mode, every log's
-# kind, id and origin, and the scope, which is the boundary's name.
+# (github.com/truvity/audit/config, pinned in tools/auditlog/go.mod) takes the audit document, wrapped as a plain {kind, seq, payload}
+# document in a config directory, with no signature and no key; sluis's schema and message take sluis's; and the two agree on the
+# project, the lock mode, every log's kind, id and origin, and the scope, which is the boundary's name.
 check-auditlog:
     go -C tools/auditlog vet ./...
     go -C tools/auditlog test -race -count=1 ./...
