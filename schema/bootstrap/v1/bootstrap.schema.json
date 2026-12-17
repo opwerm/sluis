@@ -34,6 +34,13 @@
     "temp": {
       "$ref": "#/$defs/BootstrapDestination",
       "description": "The destination of the temp class."
+    },
+    "publishers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BootstrapPublisher"
+      },
+      "description": "IGNORED. The pinned publisher keys of the signed config of earlier releases. No configuration is signed any more (record 0071), so nothing is checked against these keys: store@ reads the file with the block, logs at start that the block is ignored and that configuration is not signature-checked, and uses none of it. The key stays in schema v1 so that a file of an earlier release is still read (ADR 0004: a schema never accepts less under the same path); it leaves with bootstrap v2. Delete the block."
     }
   },
   "required": [
@@ -64,6 +71,32 @@
         "driver",
         "socket"
       ],
+      "unevaluatedProperties": false
+    },
+    "BootstrapPublisher": {
+      "type": "object",
+      "description": "BootstrapPublisher is a publisher key of an earlier release's signed config. IGNORED: see Bootstrap.publishers.",
+      "properties": {
+        "kid": {
+          "type": "string",
+          "description": "The key's name."
+        },
+        "public_key": {
+          "type": "string",
+          "description": "The key as a PEM PUBLIC KEY."
+        },
+        "spki_sha384": {
+          "type": "string",
+          "description": "The SHA-384 of the key's DER SubjectPublicKeyInfo, in lower-case hex."
+        },
+        "co_signs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The kinds whose documents needed this key's signature."
+        }
+      },
       "unevaluatedProperties": false
     }
   }

@@ -156,6 +156,10 @@ fn load_as(f: &Flags, own: Option<u32>) -> anyhow::Result<Bootstrap> {
     if !f.boundary.is_empty() && f.boundary != b.boundary {
         return Err(Refused("--boundary is not the boundary of the bootstrap file".into()).into());
     }
+    // A publishers block of an earlier release is read and ignored; say so, so that nobody takes it for signing.
+    if let Some(w) = b.warning() {
+        tracing::warn!("{w}");
+    }
     Ok(b)
 }
 

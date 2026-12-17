@@ -66,8 +66,7 @@ Every Lambda function runs behind the Web Adapter ([0011](/decisions/0011-runtim
 | `secret_source` | yes | store@ | The destination of the secret class |
 | `durable` | yes | store@ | The destination of the durable class |
 | `temp` | yes | store@ | The destination of the temp class |
-
-A file with a `publishers` block, which earlier releases required, is refused as an unknown key: delete the block.
+| `publishers` | no | nobody: IGNORED | The publisher keys of an earlier release's signed config. Read and ignored, with a warning at start ([below](#no-publishers)) |
 
 ### The four destinations
 
@@ -95,7 +94,15 @@ The drivers are atoom's. Each port has one driver until a second real installati
 
 ### No publishers
 
-Earlier releases pinned the public keys of the publishers that signed config in a `publishers` block, with a `co_signs` list for a regulated party. No configuration is signed any more, so the block is gone ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). What takes its place is the source: only owners write it, a regulated party's change needs two approvers, and each reader reads it under its own identity ([Config documents](/reference/signed-config/#the-trusted-source)). Delete the block from every bootstrap file when you move to this release; there is no key to rotate and none to restart for.
+Earlier releases pinned the public keys of the publishers that signed config in a `publishers` block, with a `co_signs` list for a regulated party. No configuration is signed any more ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). What takes its place is the source: only owners write it, a regulated party's change needs two approvers, and each reader reads it under its own identity ([Config documents](/reference/signed-config/#the-trusted-source)).
+
+The block stays a key of schema v1, so that a file of an earlier release is still read: a schema never accepts less under the same path ([0004](/decisions/0004-the-data-model/)). It is **ignored**. Nothing is checked against its keys, and store@ logs a warning at every start while the block is there:
+
+```text
+bootstrap: the publishers block is IGNORED: configuration is no longer signature-checked (record 0071); store@ trusts the source it reads, and no key in this block is used. Delete the block from the bootstrap file.
+```
+
+A file that still has the block does not mean signing is enforced. Delete the block from every bootstrap file when you move to this release; there is no key to rotate and none to restart for. The key leaves the schema with bootstrap v2.
 
 ## What `sluis config check` checks
 

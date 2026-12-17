@@ -41,7 +41,7 @@
      "want": null
     },
     {
-     "name": "a block of publishers, which no file pins any more",
+     "name": "a block of publishers of an earlier release, which the schema keeps and store@ ignores",
      "ops": [
       {
        "op": "set",
@@ -55,7 +55,7 @@
        ]
       }
      ],
-     "want": "<key>: unknown key"
+     "want": null
     },
     {
      "name": "duration 900s is accepted",

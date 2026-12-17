@@ -1,7 +1,8 @@
 //! The bootstrap file of store@ (docs/reference/bootstrap-file.md, schema v1).
 //!
 //! Read under the strict YAML profile, decoded with unknown keys refused, and checked: names,
-//! durations and the four destinations. No configuration is signed, so the file pins no key. An
+//! durations and the four destinations. No configuration is signed, so the file pins no key: a
+//! `publishers` block of an earlier release is read and IGNORED, and store@ says so at start. An
 //! error names a path, never a value.
 
 use std::collections::HashSet;
@@ -28,8 +29,16 @@ pub(crate) const TOP_KEYS: &[&str] = &[
     "secret_source",
     "durable",
     "temp",
+    "publishers",
 ];
 pub(crate) const DESTINATION_KEYS: &[&str] = &["driver", "socket"];
+
+/// What store@ logs at start, as a warning, when the file still has a `publishers` block. The block of an earlier
+/// release stays in schema v1 so that the file is still read (ADR 0004), but nothing is checked against its keys, and an
+/// operator must not read its presence as signing being enforced (record 0071).
+pub const PUBLISHERS_IGNORED: &str = "bootstrap: the publishers block is IGNORED: configuration is no longer \
+     signature-checked (record 0071); store@ trusts the source it reads, and no key in this block is used. Delete the \
+     block from the bootstrap file.";
 
 /// A destination: the driver of a port and the socket where store@ reaches it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +59,16 @@ pub struct Bootstrap {
     pub secret_source: Destination,
     pub durable: Destination,
     pub temp: Destination,
+    /// Whether the file still has a `publishers` block, which is read and ignored ([`PUBLISHERS_IGNORED`]).
+    pub publishers_ignored: bool,
+}
+
+impl Bootstrap {
+    /// The warning store@ logs at start: [`PUBLISHERS_IGNORED`] when the file still has a `publishers` block.
+    #[must_use]
+    pub fn warning(&self) -> Option<&'static str> {
+        self.publishers_ignored.then_some(PUBLISHERS_IGNORED)
+    }
 }
 
 /// Why the file was refused: a path or a place and a rule, never a value.
@@ -171,6 +190,8 @@ impl Bootstrap {
         let secret_source = destination(m.require("secret_source")?, "secret_source")?;
         let durable = destination(m.require("durable")?, "durable")?;
         let temp = destination(m.require("temp")?, "temp")?;
+        // An earlier release's block: read, never checked and never used (record 0071).
+        let publishers_ignored = m.take("publishers").is_some();
 
         let b = Bootstrap {
             boundary,
@@ -180,6 +201,7 @@ impl Bootstrap {
             secret_source,
             durable,
             temp,
+            publishers_ignored,
         };
         let mut sockets = HashSet::new();
         for (port, d) in b.destinations() {
@@ -337,15 +359,45 @@ mod tests {
         );
     }
 
-    /// No configuration is signed, so the file pins no key: a file that still has the block of publishers is refused by
-    /// place, as any key outside the closed list is, and a file without it is read.
+    /// No configuration is signed, so the file pins no key. A file of an earlier release that still has the block of
+    /// publishers is read (schema v1 never accepts less, ADR 0004), the block is ignored, and the start-up warning says
+    /// plainly that it is ignored and that configuration is not signature-checked, so that an operator who kept the
+    /// block does not take it for signing being enforced (record 0071). A file without the block has no warning.
     #[test]
-    fn the_file_pins_no_publisher_key() {
+    fn a_publishers_block_is_read_ignored_and_said_to_be_ignored() {
         assert!(!LOCAL.contains("publishers"));
+        let new = Bootstrap::parse(LOCAL).unwrap();
+        assert!(!new.publishers_ignored);
+        assert_eq!(new.warning(), None);
+
         let old = format!(
-            "{LOCAL}publishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: y\n"
+            "{LOCAL}publishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: y\n    co_signs: [policy]\n"
         );
-        assert_eq!(refusal(&old), "<key>: unknown key");
+        let b = Bootstrap::parse(&old).expect("a file of an earlier release is still read");
+        assert!(b.publishers_ignored);
+        // Nothing of the block reaches the rest of the file: it reads as the file without it.
+        assert_eq!(
+            Bootstrap {
+                publishers_ignored: false,
+                ..b.clone()
+            },
+            new
+        );
+        let w = b.warning().expect("a warning at start");
+        assert_eq!(w, PUBLISHERS_IGNORED);
+        assert!(w.contains("publishers block is IGNORED"), "{w}");
+        assert!(
+            w.contains("configuration is no longer signature-checked"),
+            "{w}"
+        );
+        assert!(w.contains("record 0071"), "{w}");
+        // The warning names no value of the file.
+        assert!(!w.contains("publisher-1"), "{w}");
+        // The reference page shows the warning word for word, so an operator who searches for it finds why.
+        assert!(
+            include_str!("../../../docs/reference/bootstrap-file.md").contains(PUBLISHERS_IGNORED),
+            "docs/reference/bootstrap-file.md must quote PUBLISHERS_IGNORED"
+        );
     }
 
     /// verifies: REQ-DATA-038, REQ-OPS-002

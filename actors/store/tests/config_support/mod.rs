@@ -210,5 +210,6 @@ pub fn bootstrap() -> Bootstrap {
         secret_source: d("secret-source"),
         durable: d("durable"),
         temp: d("temp"),
+        publishers_ignored: false,
     }
 }
