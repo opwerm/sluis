@@ -296,8 +296,7 @@ func (a *app) deliverDeclaration(ctx context.Context, path, socket string, confi
 
 // checkOnly is `--check`: the confirmation without a delivery, for the keys of a declaration (read from the file,
 // not verified: key@ verified it when it was delivered) or for keys named with --kid. It is for the second look, when
-// the first said "not confirmed", and it works for a declaration that is no longer the latest, which a delivery
-// again would not (key@ takes only a seq above the highest it took).
+// the first said "not confirmed", and it looks again without delivering the declaration a second time.
 func (a *app) checkOnly(ctx context.Context, declaration string, kids kidList, confirm confirmOptions, res *result) error {
 	list := []string(kids)
 	if declaration != "" {

@@ -160,8 +160,10 @@ func checkDelivered(r ran, kid string, already bool) error {
 	if k := v.Keys[0]; k.Already != already || k.Pending || (!already && !k.Unknown) {
 		return fmt.Errorf("the key is already=%t unknown=%t pending=%t, want already=%t, unknown on the first delivery, pending=false", k.Already, k.Unknown, k.Pending, already)
 	}
-	if v.Seq == 0 || v.Audited == nil || !*v.Audited {
-		return fmt.Errorf("seq %d, audited %v: key@ must take the declaration and make its fact durable", v.Seq, v.Audited)
+	// A declaration is a plain document with no sequence (record 0071), so key@'s answer carries none: the audit fact
+	// being durable is what proves key@ took it.
+	if v.Audited == nil || !*v.Audited {
+		return fmt.Errorf("audited %v: key@ must take the declaration and make its fact durable", v.Audited)
 	}
 	c := v.Confirmation
 	if c == nil || c.Confirmed || len(c.Addresses) != 2 || c.Addresses[0].Name != "public" || c.Addresses[1].Name != "entry" {

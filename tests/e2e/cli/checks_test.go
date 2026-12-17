@@ -216,8 +216,9 @@ func TestKeyRevokeStepsRefuseABrokenRevocation(t *testing.T) {
 	const kid = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	absent := confirmation(true, address("public", "absent"), address("entry", "absent"))
 	delivered := func(code int, outcome string, already bool, audited bool, conf map[string]any) ran {
+		// No seq: a declaration has none (record 0071), and the CLI omits a zero.
 		return js(t, code, obj("key revoke", code, outcome, map[string]any{"revoke": map[string]any{
-			"seq": 7, "audited": audited, "confirmation": conf,
+			"audited": audited, "confirmation": conf,
 			"keys": []any{map[string]any{"kid": kid, "already": already, "unknown": !already}},
 		}}))
 	}
@@ -246,9 +247,25 @@ func TestKeyRevokeStepsRefuseABrokenRevocation(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	// With no seq, the audit fact and the one key written are the whole proof that key@ took the declaration: an
+	// answer without either is refused.
+	revoke := func(member map[string]any) ran {
+		return js(t, 5, obj("key revoke", 5, "failed", map[string]any{"revoke": member}))
+	}
+	one := []any{map[string]any{"kid": kid, "unknown": true}}
+	for name, r := range map[string]ran{
+		"no audited member": revoke(map[string]any{"confirmation": rootSees, "keys": one}),
+		"no key written":    revoke(map[string]any{"audited": true, "confirmation": rootSees, "keys": []any{}}),
+		"two keys written": revoke(map[string]any{"audited": true, "confirmation": rootSees,
+			"keys": []any{map[string]any{"kid": kid, "unknown": true}, map[string]any{"kid": "other", "unknown": true}}}),
+	} {
+		if err := checkDelivered(r, kid, false); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
 	// A first delivery of a key that key@ knows is not the drill this step made.
 	known := js(t, 5, obj("key revoke", 5, "failed", map[string]any{"revoke": map[string]any{
-		"seq": 7, "audited": true, "confirmation": rootSees, "keys": []any{map[string]any{"kid": kid}}}}))
+		"audited": true, "confirmation": rootSees, "keys": []any{map[string]any{"kid": kid}}}}))
 	if checkDelivered(known, kid, false) == nil {
 		t.Error("a first delivery of a key that key@ knew was accepted")
 	}
