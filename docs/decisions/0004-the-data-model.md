@@ -1,9 +1,11 @@
 # 0004 — Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0071
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
+
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/).** Configuration is no longer signed. 0071 replaces "Config is read-only and signed" (config is read-only and plain), "config is protected by its signature" under Treatment (the path protects it), the "reviewed, signed document" of the Fixed profile, "one signed document" for installation-wide settings, a regulated party's policy "signed by the party as well as the publisher" (two approvers on the source), and "a signed config document" under Strictness. The rest of this record stands.
 
 ## Context
 

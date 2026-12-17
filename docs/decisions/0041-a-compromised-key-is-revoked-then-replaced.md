@@ -5,6 +5,8 @@
 
 Proposal: [issue #1341](https://github.com/truvity/sluis/issues/1341).
 
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0062. Configuration is no longer signed, so a declaration is a plain document and a revocation is sticky in key@. 0071 replaces, under "A person declares", the declaration "signed with a publisher key"; under "The declaration", the JWS under a publisher key, its check under the publishers of the bootstrap file, the mark of the highest `seq` (a retry still completes a declaration), `allow_unknown` as something the publisher signs, and the operator who signs where the publisher key lives; under "The tighten-only record", a declaration "signed with a publisher key"; and, under Consequences, the need for a publisher key. Only a person declares, a declaration names exact keys, and a revoked key leaves at once and is replaced: all of that stands.
+
 ## Context
 
 A key is replaced on a suspected compromise, and a compromise is answered by revocation and a transition (see the [principles](/principles/) on rotation and on layered trust). This record says how, for every kind of key that sluis holds. Which keys exist and what each is for is [0006](/decisions/0006-keys-and-sealing/)'s.

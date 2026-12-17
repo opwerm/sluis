@@ -13,7 +13,7 @@ A **grant name** is an entry of the vocabulary, `<scope>:<thing>:<role>`, or `<s
 ## What atoom supplies
 
 - **Cedar is a library,** `cedar-policy` in Rust and `cedar-go` in Go, used directly. There is no policy engine port ([atoom 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)). `policy` is written in Rust and uses `cedar-policy`; callers reach it through its ConnectRPC contract and never link Cedar.
-- **atoom shares four things around the engine:** the policy bundle (schema, policies, templates and links in one signed document, read through the source port), the loading rules (verify the signature before parsing, validate in strict mode, compile once and swap atomically, keep the last good set on a failed reload, refuse a cold start with no valid set, no I/O during a decision), loaders in Go and in Rust, and a decision test set that runs against both engines.
+- **atoom shares four things around the engine:** the policy bundle (schema, policies, templates and links in one document, read through the source port), the loading rules (validate in strict mode, compile once and swap atomically, keep the last good set on a failed reload, refuse a cold start with no valid set, no I/O during a decision), loaders in Go and in Rust, and a decision test set that runs against both engines.
 - **Built and planned.** None of the four is in atoom yet (step B5 of atoom's [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md)). `policy` has a loader of its own that follows the rules, and adopts atoom's Rust loader when it exists. Open: atoom has no page for the bundle format yet, so [record 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md) is the reference.
 - **The schema, the layers, the grants and the vocabulary are sluis's,** and are described below.
 
@@ -332,7 +332,7 @@ Schema v1 has only the keys that code of the core reads ([principle 8](/principl
 
 ### Format
 
-- **The document is YAML read by the strict profile of the bootstrap file:** one document, plain JSON data, no anchors, aliases, merge keys, tags or duplicate keys ([Bootstrap file](/reference/bootstrap-file/#format)). It is signed like the others ([Signed config](/reference/signed-config/)). Unlike the other config kinds it is not JSON in the Protobuf mapping: the state block serves it as it is, one opaque item, and `policy` parses it ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
+- **The document is YAML read by the strict profile of the bootstrap file:** one document, plain JSON data, no anchors, aliases, merge keys, tags or duplicate keys ([Bootstrap file](/reference/bootstrap-file/#format)). It is a plain document like the others ([Config documents](/reference/signed-config/)). Unlike the other config kinds it is not JSON in the Protobuf mapping: the state block serves it as it is, one opaque item, and `policy` parses it ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
 - **The schema is the JSON Schema generated from the Protobuf message,** with the `$id` `https://sluis.id/schema/vocabulary/v1/vocabulary.schema.json`, embedded in `policy` and in the `sluis` command ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). `unevaluatedProperties: false` is on every object, so an unknown key is an error that names its path. An error never shows a value. `$schema` may name the `$id`, for editors; a document that names another `$id` is refused.
 - **Names.** A scope and a role are each 1 to 64 characters of ASCII letters, digits, `-` and `_`, as in a grant name. A thing is one such name, or exactly three joined by `:`, `<vendor>:<project>:<customer>` ([0055](/decisions/0055-a-grant-name-is-three-segments-or-five/)). A grant name is therefore three segments or five: the scope is the first, the role the last, and the thing is what lies between. `*` is in no name, and the colon is in none but a thing of three words, so a name cannot be split wrongly and a wildcard cannot be a name; a thing of two words or of four is refused, so a grant name of four segments or six never loads.
 
@@ -661,7 +661,7 @@ The vectors cover what Cedar decides. Two rules that belong to the `policy` acto
 
 ## What `sluis config check` checks
 
-Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis-config-check-and-explain)); the snapshot validation of [Signed config](/reference/signed-config/#the-snapshot) makes the same checks when store@ loads:
+Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis-config-check-and-explain)); the snapshot validation of [Config documents](/reference/signed-config/#the-snapshot) makes the same checks when store@ loads:
 
 - every policy document parses, and the set validates against the schema;
 - every policy and template has a unique `@id`, and every `@step_up` is on a `forbid` and holds well-formed `acr_values` and `max_age`;

@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0063. Configuration is no longer signed. 0071 replaces, under "Installation-wide settings", "one signed config document", "each store@ verifies the document" and the higher sequence number of a change: the document is plain, and the last write to every boundary's source is the change.
+
 ## Context
 
 sluis holds the keys, the policy, the data and the audit trail of whatever it signs people and machines into. The first question about running it is how much of that may be shared. If development and production, or the people of two companies, sit together, a mistake or a compromise in one reaches the keys and data of the other. If everything is separate, every party costs its own keys, its own certification of intermediates, its own processes and its own engine.

@@ -59,7 +59,7 @@ L3 for a regulated customer is a cost choice, not a requirement: the public text
 
 ## Installation-wide settings and scale
 
-An installation is not a scope. Settings that are the same everywhere, such as the trust anchors and the front host, are one signed config document that infrastructure code writes into every boundary's config source; no boundary reads another's ([ADR 0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
+An installation is not a scope. Settings that are the same everywhere, such as the trust anchors and the front host, are one plain config document that infrastructure code writes into every boundary's config source; no boundary reads another's ([ADR 0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
 
 An installation is designed for about **5 to 10 customer boundaries** and **thousands of tenants** in them. Customer boundaries are few because each pays for keys, a yearly certification of its intermediates, an issuer host and its own units. A cohort that must be separate moves to an installation of its own. This is a design size, not a measured capacity ([ADR 0008](/decisions/0008-boundaries-and-tenants/#scale)).
 

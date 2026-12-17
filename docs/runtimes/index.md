@@ -50,7 +50,7 @@ Serverless always comes with a provider, AWS Lambda today, so for serverless the
 - **Installation.** One concrete deployment: a runtime, a node count, the available dependencies, the engine behind store@, the key store behind key@ and its fusion choices ([0003](/decisions/0003-units-transports-and-fusion/#fusion)), for example "bare-metal, 3 nodes, AWS account".
 - **Tested installation.** One of the four that the documentation, the tutorials and the test matrix use: local, boards, lambda and kubernetes. Any other combination is a possible installation, allowed by the rules but not tested.
 
-"Installation" is not a configuration key. The [bootstrap file](/reference/bootstrap-file/) and the [signed config documents](/reference/signed-config/) are the installation's configuration, and the four tested installations ship as example bootstrap files.
+"Installation" is not a configuration key. The [bootstrap file](/reference/bootstrap-file/) and the [config documents](/reference/signed-config/) are the installation's configuration, and the four tested installations ship as example bootstrap files.
 
 `sluis config check --runtime` validates an installation against what its drivers declare: a driver that needs a long-running process is refused on serverless, a driver that needs exactly one node is refused on a cluster, and a driver whose dependency is missing is refused everywhere.
 
@@ -80,7 +80,7 @@ The rows of store@'s four ports are also in code (`actors/store/src/install.rs`)
 
 Every installation offers the `file` source driver: it needs nothing, and on Lambda a layer is a file and on Kubernetes a mounted ConfigMap is a file. An installation offers `appconfig` when it has AWS, because the driver needs AWS credentials. Of the four tested installations, lambda and kubernetes offer it, and local and boards do not. `sluis config check` refuses a source whose driver the installation does not offer, with the same check as for any other driver.
 
-Which documents may come from which source is [0004](/decisions/0004-the-data-model/#storage-classes): config is read-only and signed, and store@ verifies each document before it parses it. The loading mechanics and the signed format are [atoom's](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md); the rules and the test vectors are on [Signed config](/reference/signed-config/).
+Which documents may come from which source is [0004](/decisions/0004-the-data-model/#storage-classes): config is read-only and plain, and the path it is read by is the trust ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). The loading mechanics are [atoom's](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md); the rules and the test vectors are on [Config documents](/reference/signed-config/).
 
 ## The four tested installations
 

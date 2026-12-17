@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) (addresses, the kind registry, signed configuration, watch), which store@ links in process and hosts for its boundary ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
+Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) (addresses, the kind registry, configuration, watch), which store@ links in process and hosts for its boundary ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
 
 ## Where each part lives
 
@@ -14,7 +14,7 @@ Every data call of a work actor goes to store@ over one generic service ([0005](
 |---|---|
 | Items, versions, expiry, indexes, conditional writes, the change log and its epoch, the durability a driver declares | atoom's [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) |
 | Named values from a config or a secret source | atoom's [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) |
-| Addresses, the kind registry that a product extends, signed configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/truvity/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
+| Addresses, the kind registry that a product extends, configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/truvity/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
 | Sealing and the envelope of a sealed value | atoom's `seal` block (planned, step B4). Open: no page yet. The purposes sluis declares are on [Keys](/reference/keys/) |
 | The blob contract | Not store@'s. It is atoom's [blob port](https://github.com/truvity/atoom/blob/master/blob/docs/blob-port.md), used by audit |
 
@@ -28,7 +28,7 @@ store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Un
 | `List` | The items of a kind in a tenant, or those that match a declared index. There is no query language: a new question is a new declared index, reviewed with the kind ([0004](/decisions/0004-the-data-model/)) |
 | `Write` | At most 64 operations by one actor to its own kinds, all or none: `CREATE`, `UPDATE` and `DELETE` at a version, and `APPLY` for a writer that owns the whole item and replays idempotently. A flow over several items is idempotent steps with a recovery marker, never an interactive transaction |
 | `Watch` | The changes of a kind from a resume point ([Watch](#watch)) |
-| `GetSignedConfig` | The signed document of a config kind, unread ([below](#getsignedconfig)) |
+| `GetSignedConfig` | The document of a config kind, unread ([below](#getsignedconfig)) |
 
 - **The caller is learned from the transport,** never from a field: a peer uid, a Lambda role, a service-account token or a SPIFFE identity. The boundary is the store@ the client is connected to, so a request names none.
 - **A kind is named, never a method.** A new kind adds no method and no generated code on the wire.
@@ -84,10 +84,10 @@ The change log, its epoch, the resume point and the catching-up claim of a strea
 
 ## GetSignedConfig
 
-It returns the signed document in force of a config kind, as the config source gave it to store@ and as store@ verified it ([Signed config](/reference/signed-config/)). The point is that a reader which must not rely on store@ for what a document says verifies it itself, under the publisher keys of its own copy of the bootstrap file. key@ does so for the `KeyPlan` and the `Boundary` ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)).
+It returns the document in force of a config kind, as the config source gave it to store@ ([Config documents](/reference/signed-config/)). No configuration is signed, so the call proves nothing about the document: it is store@'s copy, read by the path store@ reads. key@ and the card driver do not call it. They read the `KeyPlan`, the `Boundary` and the revocation declaration themselves from a read-only config directory, so that they do not take what a recipient list or a revocation says from store@ ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap), [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). The name of the call keeps its old word until the contract changes.
 
 - **It is a read of the kind.** Only the readers of the kind in the registry may call it. A kind that is not a config kind is `invalid_argument` (`address`, path `kind`), and a kind with no loaded document is `unavailable` (`engine`).
-- **A self-scoped kind has no signed document for any caller** (`tunables`, `log-settings`, `integration`): the document holds every actor's items and an actor may read its own only, so the call is `permission_denied` (`rule`).
+- **A self-scoped kind has no document for any caller** (`tunables`, `log-settings`, `integration`): the document holds every actor's items and an actor may read its own only, so the call is `permission_denied` (`rule`).
 - **The document is at most 3 MiB.** It adds no edge to the call graph ([REQ-DATA-099](/requirements/data/#REQ-DATA-099)).
 
 ## Sealed values

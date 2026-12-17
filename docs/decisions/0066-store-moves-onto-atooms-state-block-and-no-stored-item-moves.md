@@ -5,6 +5,8 @@
 
 Proposal: [issue #1203](https://github.com/truvity/sluis/issues/1203).
 
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides the amendment of 0067. Configuration is no longer signed. 0071 replaces, under "What moves, and what stays", signed config and `GetSignedConfig` among the mechanics the block takes, and the row "Signed config" of the table of what sluis needs (pinned publishers with `co_signs`, the `seq` rule and the second verifier): store@ loads plain documents in atoom's trusted-source mode. The JSON payload form, the derived secret names and the hooks stand.
+
 ## Context
 
 [0005](/decisions/0005-the-store/) makes store@ "the thin host of atoom's state block" and lists what is atoom's: the store API, watch and its resume point, leases, time to live, signed-config loading and the durability of a driver. It also says that until the block moves, store@ implements those mechanics in `actors/store`, and its Follow-ups keep one `Open:` line: "sluis has no issue for its host change yet". This record is that host change: what sluis needs from the block, what atoom already has, the order of the pull requests, and what happens to stored data.

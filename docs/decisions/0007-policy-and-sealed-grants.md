@@ -1,9 +1,11 @@
 # 0007 — Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0071
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
+
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/).** Configuration is no longer signed. 0071 replaces, under "Cedar in a Rust actor", "verify the signature before parsing" and "the store verifies its signature before it parses it"; under "A regulated party's policy", the two JWS signatures (two required approvers on the source take their place, and neither party can change the policy alone); and, under Consequences, the customer's signature on each change and the signature that stops verifying and holds back the snapshot. The rest of this record stands.
 
 ## Context
 

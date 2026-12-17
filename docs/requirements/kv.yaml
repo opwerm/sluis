@@ -4,7 +4,7 @@ area: KV
 requirements:
   - id: REQ-KV-001
     area: KV
-    statement: "A KV store MUST be a named resource of its boundary, declared in signed configuration, that no tenant owns."
+    statement: "A KV store MUST be a named resource of its boundary, declared in configuration, that no tenant owns."
     rationale: "Stores that no tenant owns let policy relate identities of any tenant to any store (ADR 0047, K3)."
     level: MUST
     source: design-decision

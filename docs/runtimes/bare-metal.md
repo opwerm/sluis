@@ -55,7 +55,7 @@ The hosts and the account are never in the repository: `SLUIS_BOARDS` and the SS
 | Recipe | What it does |
 |---|---|
 | `build-arm64` | Cross-compiles every executable into `dist/arm64/` (Go with cgo off, Rust as static musl). The card driver, which links a C library, is built natively in an older userland ([0013](/decisions/0013-release-train-packaging-and-distribution/)). |
-| `boards-prepare` | Signs the boards' config with a publisher key made for them and makes the seed: the bootstrap file that pins the key, and the credentials. The seed is never committed. |
+| `boards-prepare` | Makes the boards' plain config documents and the seed: the bootstrap file and the credentials. The seed is never committed. |
 | `boards-rqlite` | Installs the engine on a board that does not have it ([rqlite on the boards](#rqlite-on-the-boards)), before the first deploy. |
 | `boards-deploy` | Copies the executables with their generated units, users and directories to every board, installs the seed under `/etc/sluis`, starts the units in order and waits for them ([the end of a deploy](#the-end-of-a-deploy)). It is idempotent; `SLUIS_BOARDS_DRY_RUN=1` stages the plan without touching a board. |
 | `boards-unlock` | Gives a locked card board its PIN ([The card driver](#the-card-driver)). |
@@ -114,10 +114,10 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/truvity
 - **The unit** `sluis-drv-key-yubikey-piv@.service` requires `pcscd.socket`, runs as its own uid under the hardening of every driver unit, and has a runtime directory of its own for the admin socket that takes the PIN. The unit of key@ requires the card driver in place of the software one.
 - **The card service is closed to everyone else** by two locks: the socket of `pcscd` is readable by a group that only the card driver joins, and, where `pcscd` asks polkit, a rule admits root and the card driver's user and no one else ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
 - **The driver is bound to the board's card.** Its unit passes `--serial` from a file the deploy writes from `SLUIS_BOARD_CARD_SERIALS` (no serial is in the repository). A unit without the file does not start, and a card with another serial is not adopted. A routine redeploy of a board that runs the card driver needs the serial too, even with `SLUIS_BOARDS_KEY_DRIVER` unset.
-- **The driver verifies a PIN release itself.** Its unit passes the boundary's bootstrap file, whose publisher keys it reads, and a state directory of its own.
+- **The driver verifies a PIN release itself.** Its unit passes the boundary's config directory (`--config-dir`, read-only) and a state directory of its own.
 - **The board starts locked.** The driver has no PIN until `sluis node unlock NODE` delivers it on the admin socket, as root on the board ([the command](/reference/cli/#sluis-node-unlock)). `boards-unlock` does it from the workstation for one board: the PIN comes from standard input, goes through the ssh session, and never into an argument, an environment variable or a log line. `boards-status` prints `locked` or `unlocked`, asked of the driver and not read from a journal.
-- **Switching a board to the card, or back, goes one board at a time.** A new card is a new wrapping key and a new token key, and a data key is wrapped only to the keys the signed `KeyPlan` lists ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)), so a switch is a rewrap. The deploy refuses a run that switches more than one board, and marks the switched board pending until `boards-key-check` shows its key listed and the wrap set complete.
-- **The first board of a new `KeyPlan` needs its PIN by hand.** A peer releases a locked board only if its own `KeyPlan` lists the board. After a re-sign with a key the old one does not list, the first board to get the new `KeyPlan` has no peer that holds it, so the deploy ends `locked`, which is expected; the next boards then unlock from it with no operator step. Prefer one board at a time when the `KeyPlan` has changed.
+- **Switching a board to the card, or back, goes one board at a time.** A new card is a new wrapping key and a new token key, and a data key is wrapped only to the keys the `KeyPlan` lists ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)), so a switch is a rewrap. The deploy refuses a run that switches more than one board, and marks the switched board pending until `boards-key-check` shows its key listed and the wrap set complete.
+- **The first board of a new `KeyPlan` needs its PIN by hand.** A peer releases a locked board only if its own `KeyPlan` lists the board. After a new `KeyPlan` that lists a key the old one does not, the first board to get the new `KeyPlan` has no peer that holds it, so the deploy ends `locked`, which is expected; the next boards then unlock from it with no operator step. Prefer one board at a time when the `KeyPlan` has changed.
 
 ### SELinux and the firewall
 
@@ -184,12 +184,12 @@ A board that was reinstalled from a fresh operating system has to become a membe
 
 - **The SSH host keys,** so the operator's known-hosts entry no longer matches.
 - **The local rqlite data.** The other boards hold every item, but the cluster still lists the old node, so the board must come back at the same Raft address ([rqlite on the boards](#rqlite-on-the-boards)).
-- **The state directories of the units:** the software key driver's keys, the marks of key@ ([below](#a-mark-that-is-ahead-of-the-store)), the unsealed audit spool and, with the `fs` blob, the board's own audit log ([One node](#one-node)).
+- **The state directories of the units:** the software key driver's keys, the revocations that key@ has seen ([below](#the-revocations-a-board-keeps)), the unsealed audit spool and, with the `fs` blob, the board's own audit log ([One node](#one-node)).
 - **The encrypted credentials,** which the next deploy encrypts again.
 
-Everything on the YubiKey survives, because the card is a separate device: a board that keeps its card keeps its recipient and its keys. A board with a replaced card, or one that ran the software key, has a new recipient and needs the `KeyPlan` re-signed.
+Everything on the YubiKey survives, because the card is a separate device: a board that keeps its card keeps its recipient and its keys. A board with a replaced card, or one that ran the software key, has a new recipient and needs a new `KeyPlan` published.
 
-**Trust does not rest on the SSH host keys.** A board is trusted because its recipient (the wrapping key in slot `9d`) and its slot-map entry (the key in slot `87` with the card's attestation) are listed in the `KeyPlan` that the publisher key signed ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The PIN release between boards does not use SSH, so a board with no listed recipient gets no PIN from a peer and no data-key wrap, whatever its host keys say. If the old card or key may be in someone else's hands, this is a compromise, not a rebuild: revoke first ([0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)).
+**Trust does not rest on the SSH host keys.** A board is trusted because its recipient (the wrapping key in slot `9d`) and its slot-map entry (the key in slot `87` with the card's attestation) are listed in the `KeyPlan` that key@ reads from its read-only config directory ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The PIN release between boards does not use SSH, so a board with no listed recipient gets no PIN from a peer and no data-key wrap, whatever its host keys say. If the old card or key may be in someone else's hands, this is a compromise, not a rebuild: revoke first ([0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)).
 
 ## The card and its slots
 
@@ -220,14 +220,13 @@ The rules are [0006](/decisions/0006-keys-and-sealing/#touch-and-pin); in short:
 - **AWS KMS** is the key mode on an AWS virtual machine ([0006](/decisions/0006-keys-and-sealing/#keys-per-boundary-on-aws)). The key policy of every key names key@'s role alone, so no other actor and no instance role reaches KMS.
 - **Software key:** development only; the code refuses it in production ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)).
 
-### A mark that is ahead of the store
+### The revocations a board keeps
 
-key@ keeps the highest `seq` it verified of the `KeyPlan` and of the `Boundary` in `keyplan.mark` and `boundary.mark` in its state directory, and refuses a lower one ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). After a restore of the store, or a reset of the `seq`, a mark can be ahead of every document the store serves, and key@ does not start: its error names the mark file and the `seq` it holds. Two ways out:
+key@ reads its `KeyPlan`, `Boundary` and revocation declaration as plain documents from `/etc/sluis/config/` on the board, which it cannot write ([Config documents](/reference/signed-config/#key-and-the-card-driver)). It keeps no mark of the highest document: a board that gets an older document believes it until it gets a newer one, and the mitigation is the write path of the source, not a number ([ADR 0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)).
 
-1. **Publish a document of that kind with a higher `seq`** (`boards-prepare`, then `boards-deploy`). Rollback protection stays on.
-2. **Remove that mark on purpose,** on that board only, and restart key@. It then takes the newest validly signed document the store shows, with no rollback protection for it until it verifies the next one. Do this only when you know the store serves the right document.
+What a board does keep in its state directory is the set of keys it has seen revoked (`revocations.sticky`). A key in it stays revoked when its entry leaves the config directory, and key@ writes the audit fact `key.revocation.removed` and counts `sluis_key_revocation_removed_total` for each entry that left, so that an alert outside key@ can page on it. To bring a revoked key back, which sluis does not do, make a new key.
 
-The card driver keeps a `keyplan.mark` of its own, because it verifies the `KeyPlan` of a PIN release itself. A `KeyPlan` below that mark does not stop the driver; it refuses the PIN release with the reason `key_plan`, and the ways out are the same.
+The card driver reads the `KeyPlan` of a PIN release itself, from the same directory, and refuses the release with the reason `key_plan` when the document is signed, not the kind or not valid.
 
 ## Board capacity
 

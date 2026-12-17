@@ -626,8 +626,8 @@ requirements:
       - {kind: manual, ref: "on three boards, the stale node removed by hand and the rebuilt board rejoined at its Raft address; every node reported 3 voters, equal indices. Run once, 2026-11-07"}
   - id: REQ-DEPLOY-041
     area: DEPLOY
-    statement: "After a rebuild the signed KeyPlan MUST list the rebuilt member's current recipient and no earlier recipient of that member."
-    rationale: "A peer releases the PIN and wraps a data key only for a recipient that the signed KeyPlan lists (REQ-KEYS-093), so a rebuilt member is trusted through the KeyPlan and the card, not through its SSH host keys (docs/runtimes/bare-metal.md, section A reinstalled board)."
+    statement: "After a rebuild the published KeyPlan MUST list the rebuilt member's current recipient and no earlier recipient of that member."
+    rationale: "A peer releases the PIN and wraps a data key only for a recipient that the KeyPlan lists (REQ-KEYS-093), so a rebuilt member is trusted through the KeyPlan and the card, not through its SSH host keys (docs/runtimes/bare-metal.md, section A reinstalled board)."
     level: MUST
     source: design-decision
     status: partial
@@ -637,7 +637,7 @@ requirements:
     runtimes: ["bare-metal"]
     standards: []
     verification:
-      - {kind: integration-test, ref: "board-flow test: rebuild with a changed recipient, re-enrol, re-sign; the KeyPlan lists the new one only, an old key's request is refused. Not run: the card was kept; no command exists for the refusal"}
+      - {kind: integration-test, ref: "board-flow test: rebuild with a changed recipient, re-enrol, publish the new KeyPlan; it lists the new one only, an old key's request is refused. Not run: the card was kept"}
       - {kind: manual, ref: "on three boards, a reinstalled board with its card kept: 3 recipients listed, the board's unchanged. Run once, 2026-11-07. Not run: a replaced card; the refusal of an old recipient"}
   - id: REQ-DEPLOY-047
     area: DEPLOY

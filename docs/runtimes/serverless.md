@@ -19,7 +19,7 @@ Serverless is the runtime where the platform runs a function per event: no long-
 | Part | What it holds |
 |---|---|
 | App zip | The package's executable, renamed `bootstrap`, one zip per executable, named `sluis-<kind>-<name>_<version>_<arch>.zip`. Built for `arm64` (the default) and `x86_64`. A container image is not used on Lambda, because layers do not apply to images. |
-| Config layer | The bootstrap file and the signed config documents the function needs ([bootstrap file](/reference/bootstrap-file/), [signed config](/reference/signed-config/)). |
+| Config layer | The bootstrap file and the plain config documents the function needs ([bootstrap file](/reference/bootstrap-file/), [config documents](/reference/signed-config/)). |
 | Drivers layer, where needed | atoom's Lambda extension zips for the drivers whose language is not the function's, merged into one layer by the install tooling, so a function stays within Lambda's limit of five layers. |
 
 A driver in the function's own language is linked in process and needs no layer. [0012](/decisions/0012-the-language-follows-the-executable/#the-rules) writes the AWS-backed drivers in Go, so the split is:
@@ -57,7 +57,7 @@ Each arrow after the gateway is a Lambda invoke: `entry` routes to the work acto
 - **One function per actor and per holder, one zip per executable.** Each instance, `actor@boundary`, is its own Lambda function and IAM role, `sluis-<actor>-<boundary>`. Only `entry` takes requests from outside; every other function is invoke-only.
 - **A work function carries no driver and holds no credential.** Its role lets it invoke other functions and send to the audit transport, and nothing else. Only the holders' roles reach storage, keys and export destinations ([0002](/decisions/0002-families-of-actors/#credential-holders)).
 - **Every function's process listens on `127.0.0.1` inside its sandbox,** and the adapter is the only client of that port. A driver extension uses a Unix socket. Nothing else is reachable from outside the sandbox ([0003](/decisions/0003-units-transports-and-fusion/#listeners)).
-- **Configuration.** store@ loads signed config documents from the config layer (`file`) or through the AWS AppConfig API, verifies each signature before it parses the document, and swaps the snapshot atomically ([0005](/decisions/0005-the-store/#configuration-loading)). A layer never changes under a running function, so a config that must change without a deploy comes from AppConfig; the bootstrap file in the layer holds the only settings that need a restart, and a new layer is a new function version.
+- **Configuration.** store@ loads plain config documents from the config layer (`file`) or through the AWS AppConfig API, reads them with the function's own role, refuses a document in the signed form, and swaps the snapshot atomically ([0005](/decisions/0005-the-store/#configuration-loading)). A layer never changes under a running function, so a config that must change without a deploy comes from AppConfig; the bootstrap file in the layer holds the only settings that need a restart, and a new layer is a new function version.
 - **A job that must run once takes a lease,** a temp kind of atoom's `state` ([0005](/decisions/0005-the-store/)). A reserved concurrency of 1 is an optimisation, not the guarantee ([0003](/decisions/0003-units-transports-and-fusion/#units)).
 
 ## The call graph

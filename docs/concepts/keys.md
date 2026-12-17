@@ -87,7 +87,7 @@ A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps 
 
 ### A compromised key
 
-A key declared compromised is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares ([ADR 0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)). For a data key, key@ makes a new generation and refuses every seal under the old one. The integrity keys (`grant`, `cookie`, `chain`) also stop opening it at once; the confidentiality keys keep opening it until a re-seal job has rewritten every value, or for the retention of the evidence. The declaration is a signed document ([Declarations](/reference/signed-config/#declarations)).
+A key declared compromised is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares ([ADR 0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)). For a data key, key@ makes a new generation and refuses every seal under the old one. The integrity keys (`grant`, `cookie`, `chain`) also stop opening it at once; the confidentiality keys keep opening it until a re-seal job has rewritten every value, or for the retention of the evidence. The declaration is a plain document, and a revocation key@ has seen is never taken back, even when the entry leaves the source ([Declarations](/reference/signed-config/#declarations), [ADR 0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)).
 
 ## Sealed grants
 
@@ -140,7 +140,7 @@ The map that says which card slot serves which purpose is atoom's: the reference
 
 - **One slot per purpose and per algorithm, and the map is pinned** (version 2). Every board of a version has the same layout, so enabling a purpose later never renumbers the keys of a live card. A slot is generated only when its purpose is enabled.
 - **Six slots are rotation spares,** and a purpose that the map does not hold is named in the `KeyPlan` with one of them.
-- **The `KeyPlan` holds each node's slot map,** signed by the publisher and so reviewed like any config. `sluis config check`, `sluis key request` and board initialisation refuse a collision and an enabled purpose with no slot.
+- **The `KeyPlan` holds each node's slot map,** a plain document that only owners write, so reviewed like any config. `sluis config check`, `sluis key request` and board initialisation refuse a collision and an enabled purpose with no slot.
 - **Built and planned.** The card driver serves the slots of the first ten rows of the map; the rest are planned with the boards work on the [roadmap](/roadmap/), and key@ refuses a `KeyPlan` that enables one of them on a card.
 
 ## The token-signing key

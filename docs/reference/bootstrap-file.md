@@ -6,7 +6,7 @@ sidebar:
   order: 3
 ---
 
-The bootstrap file is the one local file store@ reads at start. It says where things are: the boundary, one driver socket for each of store@'s four ports, and the public keys of the publishers that sign config. Everything else is a signed config document ([Signed config](/reference/signed-config/)). The reasons and the roads not taken are in [0005](/decisions/0005-the-store/#the-bootstrap-file); this page fixes the shape of the file, schema v1.
+The bootstrap file is the one local file store@ reads at start. It says where things are: the boundary and one driver socket for each of store@'s four ports. It holds no key: no configuration is signed, so there is no publisher to pin ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). Everything else is a config document ([Config documents](/reference/signed-config/)). The reasons and the roads not taken are in [0005](/decisions/0005-the-store/#the-bootstrap-file); this page fixes the shape of the file, schema v1.
 
 The file is sluis's, and so is the strict profile that reads it ([Format](#format)). How a source driver reads a file belongs to atoom. There is no environment-variable configuration driver: configuration comes through the source port, and the environment carries start-up settings only ([atoom 0010](https://github.com/truvity/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md)).
 
@@ -29,31 +29,31 @@ Every Lambda function runs behind the Web Adapter ([0011](/decisions/0011-runtim
 
 - **`--bootstrap FILE` points store@ at the file.** The platform provides it: a file of root's in `/etc/sluis/bootstrap.d/` on a board or in the local installation, a mounted ConfigMap in a pod, a file in the function's package or layer on Lambda. The registries render its fragments, and IaC places them ([0001](/decisions/0001-v1-and-v2-lines/)).
 - **A host has one file for each boundary, in `/etc/sluis/bootstrap.d/<boundary>.yaml`.** The name is the boundary's ([Names](#schema-and-validation)). The file holds one `boundary`, so a second boundary on the host is a second file, and the systemd generator reads the directory and creates one set of instances for each file ([Bare-metal](/runtimes/bare-metal/#what-runs-where)).
-- **store@ reads all of it; key@ decodes the `publishers` block and nothing else, but checks the whole file against the schema first,** as store@ does, and so does the card driver of key@. key@ verifies the `KeyPlan` itself, under these keys, instead of taking it from store@ ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The block holds public keys only, so the file stays readable by root's group and others, and key@ gets it read-only. No other actor reads it, and it is not a kind ([0004](/decisions/0004-the-data-model/#what-is-not-data)).
+- **Only store@ reads it.** key@ and the card driver of key@ do not: they read the `KeyPlan`, the `Boundary` and the key revocation declaration themselves from the boundary's config directory, which they have read-only (`--config-dir`; [Config documents](/reference/signed-config/#key-and-the-card-driver), [0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). No other actor reads the bootstrap file, and it is not a kind ([0004](/decisions/0004-the-data-model/#what-is-not-data)).
 - **store@ refuses a file that another uid can write.** The owner must be root or store@'s own uid, and the mode must not allow a write by group or others.
 - **It holds no credential.** The engine login and the access to the secret source are platform-provided: a systemd credential, an IAM role or a service account ([0004](/decisions/0004-the-data-model/#what-is-not-data)). A driver's own settings (the rqlite address, a DynamoDB table, an AppConfig profile, a parameter prefix, the directory of the `file` driver) belong to the driver and its unit, not to this file.
 - **It holds no telemetry setting.** Telemetry is the standard `OTEL_*` environment variables ([0016](/decisions/0016-telemetry/)).
 
 ## Format
 
-- **YAML that is plain JSON data, read by one strict profile.** Go and Rust read YAML with different parsers ([Approved libraries](/reference/approved-libraries/#yaml-reader)), and a parser as it comes does not give the same document in both. The profile removes the choice. A signed config document is not read by it: its payload is JSON in the Protobuf JSON mapping, which atoom's state block reads ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), [Signed config](/reference/signed-config/#the-payload)). The profile reads this file and the YAML that sluis still reads (the grant vocabulary, a key revocation declaration), and the vectors that hold both readers to it are sluis's: [`yaml-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/config/yaml-vectors.json).
+- **YAML that is plain JSON data, read by one strict profile.** Go and Rust read YAML with different parsers ([Approved libraries](/reference/approved-libraries/#yaml-reader)), and a parser as it comes does not give the same document in both. The profile removes the choice. A config document is not read by it: its payload is JSON in the Protobuf JSON mapping, which atoom's state block reads ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), [Config documents](/reference/signed-config/#the-payload)). The profile reads this file and the YAML that sluis still reads (the grant vocabulary, a key revocation declaration), and the vectors that hold both readers to it are sluis's: [`yaml-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/config/yaml-vectors.json).
 - **What a writer must know:** one document; no anchors, aliases, merge keys, tags or duplicate keys; no tab. A plain scalar is `null`, `true`, `false` or a number that matches the JSON grammar, and any other plain scalar is a string, so `yes`, `010`, `0x1F` and `2026-11-01` are strings and a field that wants a number refuses them. A quoted scalar is always a string. A hash is written quoted.
 - **An error names the path or the line and column, never the value.**
 
 ### Durations
 
-- **A duration is written with a unit:** one whole number followed by one unit, `s`, `m`, `h` or `d`, such as `30s`, `15m`, `12h` or `30d`, in this file ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). A signed config document writes a duration as the Protobuf JSON mapping does, in seconds (`"900s"`; [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). There are no fractions and no compounds such as `1h30m`, and an ISO 8601 string is refused. The loader converts it to a Protobuf `Duration`, and the generated JSON Schema checks the pattern `^[0-9]+(s|m|h|d)$`. Write the unit that reads best: `12h`, not `43200s`.
+- **A duration is written with a unit:** one whole number followed by one unit, `s`, `m`, `h` or `d`, such as `30s`, `15m`, `12h` or `30d`, in this file ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). A config document writes a duration as the Protobuf JSON mapping does, in seconds (`"900s"`; [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). There are no fractions and no compounds such as `1h30m`, and an ISO 8601 string is refused. The loader converts it to a Protobuf `Duration`, and the generated JSON Schema checks the pattern `^[0-9]+(s|m|h|d)$`. Write the unit that reads best: `12h`, not `43200s`.
 - **Bounds are not in the format.** The range of a duration, such as the one hour of a token lifetime, is a protovalidate rule and is checked at load ([Schema and validation](#schema-and-validation)).
 
 ## Schema and validation
 
 - **The schema is the JSON Schema generated from the Protobuf message of the file,** draft 2020-12, with the `$id` `https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json`. The message is `Bootstrap` in [`proto/sluis/config/v2alpha1/bootstrap.proto`](https://github.com/truvity/sluis/blob/main/proto/sluis/config/v2alpha1/bootstrap.proto), its rules are protovalidate rules, and `tools/gen/configschema` makes the schema from them. The schema is committed as [`schema/bootstrap/v1/bootstrap.schema.json`](https://github.com/truvity/sluis/blob/main/schema/bootstrap/v1/bootstrap.schema.json), which CI compares with what the message makes (`just config-schema-check`). `unevaluatedProperties: false` is on every object, so an unknown key is an error that names its path.
-- **The order of validation is fixed.** The reader applies the strict profile, the binary validates the document against the embedded JSON Schema, decodes it, and then checks the decoded document against the rules of the message. The binaries that read the file are store@, key@ and the card driver of key@; each applies the schema to the whole file before it decodes anything, so a file that one refuses at the schema, all refuse. The JSON Schema is a derived subset: cross-field rules, duration ranges, exact byte lengths and the strictness of a URI are enforced by protovalidate only, so a file that the schema accepts can still be refused at load ([#1177](https://github.com/truvity/sluis/issues/1177), measured 2026-11-03).
-- **An error names a path and a rule, and never a value.** The path is made of the keys of this page and the positions of list items (`publishers[0].kid`); a key that the page does not list is shown as `<key>`. When a file has several faults the error names the first by path, then by rule, the same one in every binary. The words are `required`, `unknown key`, `must be a string` (or a mapping, a list, a boolean, a number), `not in the form the schema requires`, `too short`, `too long`, `too few items`, `too many items`, `not the value the schema requires` and `retired key`.
+- **The order of validation is fixed.** The reader applies the strict profile, the binary validates the document against the embedded JSON Schema, decodes it, and then checks the decoded document against the rules of the message. The binary that reads the file is store@, and `sluis config check` applies the same schema and rules offline; each applies the schema to the whole file before it decodes anything, so a file that one refuses at the schema, both refuse. The JSON Schema is a derived subset: cross-field rules, duration ranges, exact byte lengths and the strictness of a URI are enforced by protovalidate only, so a file that the schema accepts can still be refused at load ([#1177](https://github.com/truvity/sluis/issues/1177), measured 2026-11-03).
+- **An error names a path and a rule, and never a value.** The path is made of the keys of this page and the positions of list items; a key that the page does not list is shown as `<key>`. When a file has several faults the error names the first by path, then by rule, the same one in every binary. The words are `required`, `unknown key`, `must be a string` (or a mapping, a list, a boolean, a number), `not in the form the schema requires`, `too short`, `too long`, `too few items`, `too many items`, `not the value the schema requires` and `retired key`.
 - **The vectors** are [`kits/conformance/config/schema-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/config/schema-vectors.json): one document of the example for local, changed by one fault at a time, with the verdict and the words. The Go package `kits/go/configschema` and the Rust crate `sluis-schema` run the same file ([REQ-DATA-038](/requirements/data/#REQ-DATA-038)).
 - **`$schema`** may name the `$id` above, for editors. A file that names another `$id` is refused.
 - **The identifier never changes, and CI judges it.** `just config-schema-compat` compares the committed schemas with the `schema/` directory of the newest stable release tag `v2.*` (before there is a stable one, the newest pre-release): every schema is still there, at the same path and with the same `$id`, and accepts whatever the release's accepted. A key that goes, a type or a pattern that changes, a key that becomes required and a bound that is tighter each fail the check; the way out is a new version under a new path, beside the old one ([0013](/decisions/0013-release-train-packaging-and-distribution/#compatibility-between-releases)). With no release tag yet the recipe prints `NOT RUN`.
-- **Names** of a boundary and of a `kid` are lower-case kebab-case, 1 to 32 characters, starting with a letter: a boundary name appears in unit names, sockets and addresses (`store@<boundary>`).
+- **The name** of a boundary is lower-case kebab-case, 1 to 32 characters, starting with a letter: a boundary name appears in unit names, sockets and addresses (`store@<boundary>`).
 
 ## Keys
 
@@ -66,7 +66,8 @@ Every Lambda function runs behind the Web Adapter ([0011](/decisions/0011-runtim
 | `secret_source` | yes | store@ | The destination of the secret class |
 | `durable` | yes | store@ | The destination of the durable class |
 | `temp` | yes | store@ | The destination of the temp class |
-| `publishers` | yes | store@ | The pinned public keys that sign config ([below](#publishers)) |
+
+A file with a `publishers` block, which earlier releases required, is refused as an unknown key: delete the block.
 
 ### The four destinations
 
@@ -92,27 +93,15 @@ The drivers are atoom's. Each port has one driver until a second real installati
 - **The durable and temp drivers are `strict`.** A driver declares its durability in atoom's `Capabilities` call. At start the state block refuses a durable driver that does not declare `strict`, and store@ asks the temp driver and refuses one that declares `lossy`, because a temp kind holds rotation state, leases and replay guards ([0005](/decisions/0005-the-store/#drivers)). `sluis config check --runtime` refuses a `lossy` driver offline, from the same table of drivers as the runtime check. Every value above is `strict`.
 - **A secret's name in the secret source is derived** from its kind and id, `<segment>--<id>`: the `UpstreamSecret` of the upstream `workforce` is `upstream-secret--workforce`, and the `InstallationClientSecret` of the client `dev` is `installation-client-secret--dev` ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#what-sluis-adopts-from-atooms-choices)). The id is one kebab-case part, and the whole name at most 63 characters, so a client's id is at most 35 characters and an upstream's at most 46: store@ and `sluis config check` refuse a client or an upstream whose id cannot name its secret. A secret is read only for a client or an upstream that the config set in force declares. With the `credential` driver the name is the name of the systemd credential; no config document names a secret.
 
-### Publishers
+### No publishers
 
-A publisher key is a public key that may sign config documents. The list is the trust anchor of config: it needs no signed document to verify the first one, so config cannot choose its own publisher ([0005](/decisions/0005-the-store/#the-bootstrap-file)).
-
-| Field | Required | Meaning |
-|---|---|---|
-| `kid` | yes | The key's name, unique in the list. A document's signature names its key by this `kid` ([Signed config](/reference/signed-config/#the-document)) |
-| `public_key` | yes | The key as a PEM `PUBLIC KEY` (SubjectPublicKeyInfo), an EC P-384 key |
-| `spki_sha384` | yes | The pin: the SHA-384 of the DER SubjectPublicKeyInfo, in lower-case hex. It is shown beside the key so that a reviewer compares it with the pin the publisher announced, and the check refuses a pin that does not match the key |
-| `co_signs` | no | A list of kind names. A document of one of these kinds must carry a valid signature of this key as well as one of a publisher key that has no `co_signs`. It is how a regulated party's policy needs the party's signature as well as the publisher's ([0007](/decisions/0007-policy-and-sealed-grants/#a-regulated-partys-policy)) |
-
-- **A change of a publisher key is a restart of store@ and of key@.** To rotate one, add the new key beside the old, restart, publish under the new key, remove the old key, and restart again. A key is never added by a config document.
-- **A key that is not in the list verifies nothing.** store@ refuses a document that carries a signature of any other key, and a document that no listed publisher key has signed ([Signed config](/reference/signed-config/#verifying-a-document)).
+Earlier releases pinned the public keys of the publishers that signed config in a `publishers` block, with a `co_signs` list for a regulated party. No configuration is signed any more, so the block is gone ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). What takes its place is the source: only owners write it, a regulated party's change needs two approvers, and each reader reads it under its own identity ([Config documents](/reference/signed-config/#the-trusted-source)). Delete the block from every bootstrap file when you move to this release; there is no key to rotate and none to restart for.
 
 ## What `sluis config check` checks
 
 Beyond the schema and protovalidate, `sluis config check` runs these on the file ([Commands](/reference/cli/#sluis-config-check-and-explain)). store@ makes the same checks at start, except the one on the drivers below, and does not start on a failure.
 
 - no two destinations share a socket path;
-- every `public_key` parses as an EC P-384 key, and its `spki_sha384` matches it;
-- every `kid` is unique, and every kind in a `co_signs` is a config kind of the kind registry ([Kinds](/reference/kinds/));
 - the file's mode allows no write by group or others, as in [Where it lives](#where-it-lives).
 
 `sluis config check` also checks every `driver` against the runtime that the caller names with `--runtime`. store@ does not know the runtime and does not make this check at start. That is the safe direction: the check is stricter than store@, so it can refuse a set that store@ would load, and it cannot pass a set that store@ refuses ([REQ-DATA-090](/requirements/data/#REQ-DATA-090)).
@@ -121,16 +110,17 @@ Beyond the schema and protovalidate, `sluis config check` runs these on the file
 
 ## A change needs a restart
 
-The bootstrap file is the only setting whose change needs a restart ([0005](/decisions/0005-the-store/#configuration-loading)). It names the processes store@ talks to and the keys that anchor trust, and neither can change under a running store. Every other change, a new policy or a new client, is a signed config document and reloads as a whole snapshot ([Signed config](/reference/signed-config/#the-snapshot)).
+The bootstrap file is the only setting whose change needs a restart ([0005](/decisions/0005-the-store/#configuration-loading)). It names the processes store@ talks to, and they cannot change under a running store. Every other change, a new policy or a new client, is a config document and reloads as a whole snapshot ([Config documents](/reference/signed-config/#the-snapshot)).
 
 ## The example for local
 
-The local installation ships an example bootstrap file, [`tests/installations/local/bootstrap.yaml`](https://github.com/truvity/sluis/blob/main/tests/installations/local/bootstrap.yaml). It serves the boundary `dev` with one rqlite node behind both engine ports ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)) and pins the test key of the vectors on the signed config page. This copy is checked against that file (`just check-examples`).
+The local installation ships an example bootstrap file, [`tests/installations/local/bootstrap.yaml`](https://github.com/truvity/sluis/blob/main/tests/installations/local/bootstrap.yaml). It serves the boundary `dev` with one rqlite node behind both engine ports ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)) and pins no key. This copy is checked against that file (`just check-examples`).
 
 <!-- example: tests/installations/local/bootstrap.yaml -->
 ```yaml
 # The bootstrap file of store@ on the local installation (ADR 0011): the boundary `dev`, a
-# directory of signed config documents, and one rqlite node behind both engine ports.
+# directory of plain config documents, and one rqlite node behind both engine ports.
+# No configuration is signed, so the file pins no key.
 # Schema v1: https://sluis.id/reference/bootstrap-file/
 $schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json
 boundary: dev
@@ -140,16 +130,4 @@ config_source: { driver: file, socket: /run/sluis/store/dev/config-source.sock }
 secret_source: { driver: credential, socket: /run/sluis/store/dev/secret-source.sock }
 durable: { driver: rqlite, socket: /run/sluis/store/dev/durable.sock }
 temp: { driver: rqlite, socket: /run/sluis/store/dev/temp.sock }
-
-# The pin of the key that signs the local config documents. The key is the test key of the
-# vectors on the signed config page; it guards nothing.
-publishers:
-  - kid: publisher-1
-    public_key: |
-      -----BEGIN PUBLIC KEY-----
-      MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEEUKd6CE58PyZQlFf8Lr7OWUalh4lNPvr
-      rA7mNmdNt8fOYSPky3w9E9KZmFNWOE+0TJJXt1i3+P5C4nYax8bkHrnS8/lGRv18
-      eizHflv/jwhvtlX6XUZQsM7aMGQp7ZCQ
-      -----END PUBLIC KEY-----
-    spki_sha384: "d4c36e17a4d13238c8131db63e69bc2a70bd8797357fd39fea5b0d7e9e5d1919163152a3292201de5362906ad9afcbb4"
 ```

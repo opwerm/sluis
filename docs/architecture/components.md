@@ -103,7 +103,7 @@ A port is a contract of [atoom](https://github.com/truvity/atoom), and a driver 
 
 The contracts are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) and the [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) with the `state` block, the [key port](https://github.com/truvity/atoom/blob/master/key/docs/key-port.md) with the `seal` block, the [destination port](https://github.com/truvity/atoom/blob/master/destination/docs/destination-port.md) with the `export` block, and the emit port of [audit](https://github.com/truvity/audit/blob/master/docs/decisions/0002-pieces-and-holders.md). What sluis adds as the host is the kind registry's rules and a grant sealed for the tenant on every tenant-scoped write ([Store API](/reference/store-api/)), the key purposes of each actor ([Keys](/concepts/keys/)), the exportable kinds ([0009](/decisions/0009-export/)), and the action table and scope mapping of the emit port ([Audit](/concepts/audit/)).
 
-Open: atoom has no page for the blocks yet; they are decided in [atoom 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) and ordered in its [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md). The mechanics (items, the signed configuration document and its layers, wraps and rotation, the card driver, the packaging of drivers) are atoom's.
+Open: atoom has no page for the blocks yet; they are decided in [atoom 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) and ordered in its [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md). The mechanics (items, the configuration document and its layers, wraps and rotation, the card driver, the packaging of drivers) are atoom's.
 
 ## The call graph
 
@@ -157,7 +157,7 @@ Every kind has exactly one writer. Others read through the store, under the rule
 | Writer | Kinds it writes (examples) |
 | ------ | -------------------------- |
 | Infrastructure as code | Config and secret kinds of the installation: `Boundary`, `KeyPlan`, `Tunables`, `Upstream`, `BackupPlan`, `ExportDestination`, `BreakGlassPasskey`, and the secrets such as `UpstreamSecret` |
-| The publishing pipeline | Reviewed, signed config: `Policy`, `RegulatedPartyPolicy`, `GrantVocabulary`, `ExchangeTrust`, `PkiProfile` |
+| The publishing pipeline | Reviewed config in the source: `Policy`, `RegulatedPartyPolicy`, `GrantVocabulary`, `ExchangeTrust`, `PkiProfile` |
 | `signin` | Everything about people: `Person`, `UpstreamLink`, `StaffPasskey`; and the temp state of sign-in: `AuthCode`, `SessionChain`, `ClientDocument` |
 | `exchange` | What a tenant has configured: `Tenant`, `TenantClient`, `ClientSecret`, `PolicyLink`; and enrolment: `EnrolmentToken`, `PendingEnrolment` |
 | An adapter | What its flow makes: `GitHubApp` and `GitHubInstallation` (`adapter-github`), `SlackConnection` (`adapter-slack`), `EntraConnection` (`adapter-upstream-oidc`); the connections `DirectoryConnection`, `MinterConnection` and `MinterTarget`; and the directory facts |

@@ -27,7 +27,7 @@ You finish with a running installation, a sign-in through a real identity provid
 
 ### Read the bootstrap file
 
-store@ reads one local file at start, the [bootstrap file](/reference/bootstrap-file/): the boundary, a driver socket for each of its four ports, and the public keys of the publishers that sign config. Everything else is a signed config document ([Signed config](/reference/signed-config/)). The local file, abridged:
+store@ reads one local file at start, the [bootstrap file](/reference/bootstrap-file/): the boundary and a driver socket for each of its four ports. Everything else is a plain config document ([Config documents](/reference/signed-config/)). The local file, abridged:
 
 ```yaml
 # Abridged from tests/installations/local/bootstrap.yaml
@@ -38,15 +38,10 @@ config_source: { driver: file, socket: /run/sluis/store/dev/config-source.sock }
 secret_source: { driver: credential, socket: /run/sluis/store/dev/secret-source.sock }
 durable: { driver: rqlite, socket: /run/sluis/store/dev/durable.sock }
 temp: { driver: rqlite, socket: /run/sluis/store/dev/temp.sock }
-
-publishers:
-  - kid: publisher-1
-    public_key: "-----BEGIN PUBLIC KEY-----…"
-    spki_sha384: "d4c36e17…afcbb4"
 ```
 
 - **One rqlite node serves both engine ports,** the engine of the boards with a cluster of one ([0005](/decisions/0005-the-store/#engines)).
-- **The publisher pin is the trust anchor of config.** store@ verifies every config document against a pinned key before it parses it, and refuses any other. The committed file carries a test key that guards nothing; `local-up` makes a publisher key for the run, writes its pin into the copy the run uses and signs the documents with it ([0005](/decisions/0005-the-store/#configuration-loading)).
+- **The config directory is the trust anchor of config.** The file pins no key, because no configuration is signed: store@ trusts the directory it reads, which only the repository's owners write and the services mount read-only ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)).
 - **A duration carries a unit** in the bootstrap file: one whole number and `s`, `m`, `h` or `d` ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). A config document writes it in seconds, as the Protobuf JSON mapping does (`"900s"`; [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
 
 ### Start the identity provider and the project
@@ -72,7 +67,7 @@ The keys are software keys. key@'s `software` driver refuses to start in a produ
 
 ### Check the configuration
 
-`sluis config check` validates the bootstrap file and the config documents the way store@ does at start: every signature against the pinned publisher keys, the sequence, each item against its message, and the whole set against the registries ([the command](/reference/cli/#sluis-config-check-and-explain)). The documents are JSON in the Protobuf JSON mapping, one for every config kind, in `tests/installations/local/config/` ([Signed config](/reference/signed-config/#the-payload)). The smoke of the command-line tool runs it, with `doctor`, `key status` and the other commands of the first version, against the running installation:
+`sluis config check` validates the bootstrap file and the config documents the way store@ does at start: each document is plain, each item is valid for its message, and the whole set is valid against the registries ([the command](/reference/cli/#sluis-config-check-and-explain)). The documents are JSON in the Protobuf JSON mapping, one for every config kind, in `tests/installations/local/config/` ([Config documents](/reference/signed-config/#the-payload)). The smoke of the command-line tool runs it, with `doctor`, `key status` and the other commands of the first version, against the running installation:
 
 ```sh
 devbox run -- just local-cli-smoke
@@ -175,7 +170,7 @@ devbox run -- just local-down      # removes the containers, the volumes and the
 docker rm -f sluis-idp             # removes the identity provider that local-idp started
 ```
 
-`local-down` deletes the harness CA, the publisher key, the credentials, the signed config and the data. The next `local-up` is a first start with a new CA, and a browser profile that trusted the old one trusts nothing that exists any more.
+`local-down` deletes the harness CA, the credentials, the config and the data. The next `local-up` is a first start with a new CA, and a browser profile that trusted the old one trusts nothing that exists any more.
 
 Where to go next: the other installations, [boards](/runtimes/#boards) on [bare-metal](/runtimes/bare-metal/), [lambda](/runtimes/#lambda) on [serverless](/runtimes/serverless/) and [kubernetes](/runtimes/#kubernetes), all part of the core and being built; and [Break-glass recovery](/security/break-glass/) when sign-in fails.
 
@@ -192,7 +187,7 @@ flowchart LR
 
 | Service | Image | What it is |
 |---|---|---|
-| `init` | A pinned Alpine | A one-shot service. It makes the volumes (owner, group and mode of every socket directory) and puts in them the signed config, the bootstrap file, the credentials and the forwarder's certificate from the seed that `local-up` prepared. Every other service waits for it |
+| `init` | A pinned Alpine | A one-shot service. It makes the volumes (owner, group and mode of every socket directory) and puts in them the config, the bootstrap file, the credentials and the forwarder's certificate from the seed that `local-up` prepared. Every other service waits for it |
 | The actors and drivers | The release's images | One container per actor and per driver, generated from the registries: store@, key@ (with the `software` driver) and exporter@ (with the directory driver); the work actors `entry` (one instance for the boundary, one for audit's front), `signin`, `exchange`, `policy`, `signer` and `adapter-upstream-oidc`, and `ca`, an add-on that runs only under the Compose profile `certificate`, which `local.sh` names under the preset `certificate`; and audit's `writer`, `indexer` and `reader` with their drivers, whose code still sits in sluis. The container of `signin` is still named `session`, as its executable. A driver runs beside its holder, and only the holder mounts its socket volume |
 | `rqlite` | The pinned rqlite release | The engine, one node. Its client API is on the loopback address, and the driver's container shares rqlite's network namespace (`network_mode: service:rqlite`), so the driver is its only client ([0005](/decisions/0005-the-store/#engines)) |
 | `forwarder` | Caddy, pinned by digest | Ends TLS for the two hosts and forwards by `Host` to the socket of the `entry` that serves them. The only service that publishes a port, on the loopback address |
@@ -222,7 +217,7 @@ Run each as `devbox run -- just <recipe>`. The project needs Docker, and `SLUIS_
 | `local-passkey-smoke` | The browser proof of adding a passkey ([Sign-in](#sign-in)): a headless Chromium, a virtual authenticator and the run's CA in an NSS database of its own (`tests/e2e/passkey/rig.mjs`). About 4 minutes; needs Chrome or Chromium and `certutil` (`libnss3-tools`) |
 | `local-cli-smoke` | The commands of the first version of the CLI against the running installation ([Check the configuration](#check-the-configuration)) |
 | `local-audit-search`, `local-idle-check` | Search audit's log through its front; the idle check ([Idle](#idle)) |
-| `local-smoke-tamper` | store@ refuses to start with one signed document changed |
+| `local-smoke-tamper` | store@ refuses to start with one document changed so that it is invalid |
 | `local-handoff`, `local-handoff-check`, `local-keyset-check` | The hand-off of the boundary's intermediate and its checks ([The first start](#the-hand-off-of-the-intermediate)): the second run makes, issues and installs nothing anew; every key of `/jwks` carries an `x5c` chain to the root. They need a run started with `SLUIS_LOCAL_PRESET=certificate`, and say so on a run of the core |
 | `local-conformance` | The OpenID Foundation conformance suite ([Conformance](/standards/conformance/#what-runs-today)): the suite in containers pinned by digest, two public clients of the installation, each module judged against `tests/conformance/expected.yaml`. It needs `local-idp` and `local-up`, and runs the core as a public client, which is not the certification profile |
 | `local-deny` | The deny matrix ([0002](/decisions/0002-families-of-actors/)): for every caller and socket, a probe as the caller's uid checks the call graph at the socket and at the guard. It starts a Compose project of its own and leaves a `local-up` project alone; `SLUIS_DENY_SUBNET` sets its subnet |
@@ -301,13 +296,13 @@ Open: a test root made by ritueel would replace the harness CA, so that the loca
 
 `local-up` prepares the state, then starts the project in two steps, because the software wrapping key does not exist before the first start. A step is skipped when its output already exists, so a second `local-up` changes nothing.
 
-1. **Prepare the state** below `.cache/local` (nothing of it is in the repository, and `local-down` deletes it): the harness CA and leaf ([TLS](#tls)); the `sub` of each test user, read from Keycloak's admin API as the realm's bootstrap administrator, because the policy binds a person by `sub` and never by user name ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)); the publisher key, the signed config documents and the bootstrap file that pins the key (`tools/harness/sign-config`); and the credentials (the upstream's client secret from the secrets file, and a random secret for each client of the installation).
-2. **First start of key@.** The `KeyPlan` lists the wrapping keys that may receive a wrap of a data key, each by its RFC 7638 thumbprint, and key@ wraps to those and to no one else ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The software key is made at the first start, so its thumbprint cannot be in the committed source, where `recipients: []`. `local-up` signs the config with the empty list and starts key@ with what it needs. key@ makes its wrapping key and no data key, so no actor can start yet.
-3. **List its key, start the rest.** `local-up` runs key@'s `check`, which prints `wrapping key id: <thumbprint>`, keeps the id in `.cache/local/recipients`, signs the config again with it, puts the documents in the config volume and waits until `check` prints `wrapping key listed: true`. Then it starts everything else and waits until every service with a health check is healthy.
+1. **Prepare the state** below `.cache/local` (nothing of it is in the repository, and `local-down` deletes it): the harness CA and leaf ([TLS](#tls)); the `sub` of each test user, read from Keycloak's admin API as the realm's bootstrap administrator, because the policy binds a person by `sub` and never by user name ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)); the config documents and the bootstrap file; and the credentials (the upstream's client secret from the secrets file, and a random secret for each client of the installation).
+2. **First start of key@.** The `KeyPlan` lists the wrapping keys that may receive a wrap of a data key, each by its RFC 7638 thumbprint, and key@ wraps to those and to no one else ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). The software key is made at the first start, so its thumbprint cannot be in the committed source, where `recipients: []`. `local-up` writes the config with the empty list and starts key@ with what it needs. key@ makes its wrapping key and no data key, so no actor can start yet.
+3. **List its key, start the rest.** `local-up` runs key@'s `check`, which prints `wrapping key id: <thumbprint>`, keeps the id in `.cache/local/recipients`, writes the config again with it, puts the documents in the config volume and waits until `check` prints `wrapping key listed: true`. Then it starts everything else and waits until every service with a health check is healthy.
 4. **Publish the log's verifier key.** audit's indexer verifies every checkpoint with the public key of the writer's log key, which the writer logs at start; `local-up` hands it to the indexer's volume.
 5. **The hand-off,** under the preset `certificate` only (below).
 
-**What persists.** The volumes hold the key files, the signed config, the software keys and the rqlite data. `docker compose down` keeps them, and the next `up` starts with the same issuers and keys. `local-down` removes the volumes and the state together; if the volumes are made again while the state is kept, `up` says so and stops, because the hand-off's answer would be refused as `key-mismatch`.
+**What persists.** The volumes hold the key files, the config, the software keys and the rqlite data. `docker compose down` keeps them, and the next `up` starts with the same issuers and keys. `local-down` removes the volumes and the state together; if the volumes are made again while the state is kept, `up` says so and stops, because the hand-off's answer would be refused as `key-mismatch`.
 
 ### The hand-off of the intermediate
 

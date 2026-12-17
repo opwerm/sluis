@@ -1303,7 +1303,7 @@ requirements:
     standards: []
     issues: [1178]
     verification:
-      - {kind: integration-test, ref: "with the durable engine empty or unreadable, a break-glass sign-in against the signed config set succeeds"}
+      - {kind: integration-test, ref: "with the durable engine empty or unreadable, a break-glass sign-in against the config set succeeds"}
   - id: REQ-AUTHN-076
     area: AUTHN
     statement: "The break-glass enrolment tools MUST only show the JSON to commit and store nothing."
@@ -1329,7 +1329,7 @@ requirements:
     standards: []
     issues: [1178]
     verification:
-      - {kind: integration-test, ref: "a restore of an archive from before a credential change leaves the signed config set as it is"}
+      - {kind: integration-test, ref: "a restore of an archive from before a credential change leaves the config set as it is"}
   - id: REQ-AUTHN-078
     area: AUTHN
     statement: "The callback endpoint MUST ignore a parameter of an upstream's authorization response that is not on its list."

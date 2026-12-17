@@ -1,6 +1,6 @@
 ---
 title: Reference
-description: "The specs the core is built against: the registries, commands, bootstrap file, signed config, contracts, store API, policy and libraries."
+description: "The specs the core is built against: the registries, commands, bootstrap file, config documents, contracts, store API, policy and libraries."
 status: target
 sidebar:
   order: 0
@@ -18,7 +18,7 @@ The three registries that generate the enforcement have a generated page each ([
 | [Keys](/reference/keys/) | Every key purpose and data key: algorithm, key type on AWS, board slot, the actor that uses it, and the slot plan |
 | [Commands](/reference/cli/) | The `sluis` command tree of the core, its flags, its JSON output and its exit codes |
 | [Bootstrap file](/reference/bootstrap-file/) | The file store@ reads at start: its keys, its checks, and the example for the local installation |
-| [Signed config](/reference/signed-config/) | The signed config document, its sequence, the snapshot rules and the test vectors |
+| [Config documents](/reference/signed-config/) | The plain config document, the trusted source, the snapshot rules, declarations and the test vectors |
 | [Contracts and errors](/reference/contracts/) | How `proto/` is written and versioned, which services are public, and the error model |
 | [Store API](/reference/store-api/) | The store service on the wire, the typed clients, the item contract of the drivers, the address encoding and the sealed envelope |
 | [Policy](/reference/policy/) | The Cedar schema, its entity types and actions, template links, the grant vocabulary file, and a worked example with test vectors |

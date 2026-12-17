@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0063. Configuration is no longer signed. 0071 replaces, under "Configuration loading", the pinned publisher keys, the two signatures and `co_signs`, the second verifier (`GetSignedConfig`), "unsigned, badly signed" as a refusal, the cold start that takes the latest validly signed document with its residual, and the `seq` of the audit fact; under "The bootstrap file", the publisher keys with their `co_signs` and "the pin is the trust anchor of config"; and, under Consequences, "a signed document is not fresh at a cold start". The snapshot, the reload and the refusal of a cold start on any other failure stand.
+
 ## Context
 
 sluis keeps its data as kinds ([0004](/decisions/0004-the-data-model/)). Much of its security rests on who may change which item and on what happens when two callers change one at once. A work actor holds no storage credential at rest (principle 16, [0002](/decisions/0002-families-of-actors/)), so one holder in the data family has to take the stores, the config sources and the secret sources, and every actor reaches data through it.

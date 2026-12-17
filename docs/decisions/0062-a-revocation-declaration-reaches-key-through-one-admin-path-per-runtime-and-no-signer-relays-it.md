@@ -1,9 +1,11 @@
 # 0062 — A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0071
 **Date:** 2026-11-30
 
 Proposal: [issue #1361](https://github.com/truvity/sluis/issues/1361).
+
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/).** Configuration is no longer signed. 0071 replaces "The authority stays the publisher's signature" and the publisher's signature as "the authority" in the Context: the authority of a declaration is the path that carries it (the source's write path, or root on the node), and key@ checks no signature. One admin path per runtime and no relay by a `signer` stand.
 
 ## Context
 

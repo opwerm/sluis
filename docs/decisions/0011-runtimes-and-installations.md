@@ -1,9 +1,11 @@
 # 0011 — Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0071
 **Date:** 2026-12-12
 
 Proposal: [issue #902](https://github.com/truvity/sluis/issues/902).
+
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/).** Configuration is no longer signed. 0071 replaces, under "The local installation", "loads signed config documents from a directory and verifies them against a publisher key pinned in its bootstrap file": the local installation reads plain documents from a config directory that its readers have read-only. The rest of this record stands.
 
 ## Context
 

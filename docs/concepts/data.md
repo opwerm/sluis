@@ -8,7 +8,7 @@ sidebar:
 
 Everything sluis keeps is a **kind**: a typed resource declared once in the kind registry. Each kind has an address, one storage class, a treatment, a profile and exactly one writer. The registry is the single source of the store's rules, the backup list, the deny matrix and the generated pages, so the security of the design rests on who may change which kind and who can read it. The records are [ADR 0004](/decisions/0004-the-data-model/) for the model and [ADR 0005](/decisions/0005-the-store/) for the store; the kinds themselves are on the generated [Kinds](/reference/kinds/) page and their rules on [Rules](/reference/rules/).
 
-The mechanics are atoom's. The registry, the store and the signed configuration are its `state` block (planned) over its [store](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
+The mechanics are atoom's. The registry, the store and the configuration are its `state` block (planned) over its [store](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
 
 ## Kinds
 
@@ -27,7 +27,7 @@ The address of an item is **`<boundary>/<tenant | ->/<kind>/<id>`**.
 | `prod/acme/data-key-wrap/data/1/board-a` | `DataKeyWrap` | durable |
 
 - **Only two scope dimensions exist:** the [boundary](/concepts/boundaries/), always, and the [tenant](/concepts/boundaries/#tenants), only for durable and temp kinds. Config and secret kinds never have a tenant; a tenant never appears in config.
-- **An installation is not a scope.** A setting that holds for a whole installation is one signed document that infrastructure code writes, with the same content, into every boundary's config source. No boundary reads another's.
+- **An installation is not a scope.** A setting that holds for a whole installation is one plain document that infrastructure code writes, with the same content, into every boundary's config source. No boundary reads another's.
 - **Actor, client and limit are parts of the id,** never scopes.
 - **An id never contains personal data:** it is a random value, or a keyed hash that key@ makes. A person is found by an opaque subject, never by an e-mail address.
 - **A sealed value is bound to its full address,** so a value moved to another item, kind or tenant no longer opens ([ADR 0004](/decisions/0004-the-data-model/#the-address)).
@@ -70,7 +70,7 @@ A **profile** says which layers may set a kind's value. It classifies settings, 
 
 | Profile | Layers | Written at run time by | Examples |
 |---|---|---|---|
-| **Fixed** | Built-in and config | Nobody. A change is a reviewed, signed document | Installation shape, trust, tunables, login domains |
+| **Fixed** | Built-in and config | Nobody. A change is a reviewed document in the config source | Installation shape, trust, tunables, login domains |
 | **Operable** | Built-in and config, and an operator at run time | An operator, routed to the owning actor. The kind may be boundary- or tenant-scoped | Log levels and their overrides, switches, holds |
 | **Tenant-adjustable** | Built-in and config, and the tenant | A tenant admin, or a product for its tenant, inside bounds declared in config, with a grant sealed for that tenant | Policy links, token lifetimes, clients, branding |
 
@@ -124,12 +124,12 @@ Every kind has exactly one writer. For a durable or temp kind it is an actor, na
 
 ## Configuration
 
-Config reaches the store as **signed config documents**, one per config kind, loaded as a whole snapshot. The format and the loading are the `state` block's; [Signed config](/reference/signed-config/) says what sluis supplies.
+Config reaches the store as **plain config documents**, one per config kind, loaded as a whole snapshot. The format and the loading are the `state` block's; [Config documents](/reference/signed-config/) says what sluis supplies.
 
-- **The signature is checked before a byte is parsed,** against publisher keys pinned in the bootstrap file. The set is validated as a whole, then swapped atomically.
+- **The path is the trust.** No document is signed ([ADR 0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). Only owners write the config source, and each reader reads it with its own identity from a read-only place. The set is validated as a whole, then swapped atomically.
 - **A cold start refuses on any failure,** and keeps nothing between starts. A failed reload keeps the old snapshot in force.
-- **A document may carry several signatures.** A regulated party's policy carries the publisher's and the party's, and the store requires both (planned).
-- **Only the bootstrap file needs a restart.** It is the one local file store@ reads at start: the boundary, one destination per storage class and the publisher keys that anchor trust. It holds no credential ([bootstrap file](/reference/bootstrap-file/)).
+- **A regulated party's policy needs two approvers.** The source holds the party's policy, and a change to it needs two approvals in the source's review, not two signatures (planned).
+- **Only the bootstrap file needs a restart.** It is the one local file store@ reads at start: the boundary and one destination per storage class. It holds no credential and no key ([bootstrap file](/reference/bootstrap-file/)).
 - **Protobuf is the only schema source.** Each kind is a Protobuf message with protovalidate rules. A config document is JSON in the Protobuf JSON mapping, and the state block parses each item into its message and checks its rules; JSON Schema is generated from the message for editors and the Go kit ([ADR 0004](/decisions/0004-the-data-model/#schemas-are-protobuf), [ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
 - **Durations:** a config document writes a duration in seconds, `"900s"`, as the Protobuf JSON mapping does; the bootstrap file writes one whole number and one of `s`, `m`, `h` or `d`, such as `15m` or `30d` ([Durations](/reference/bootstrap-file/#durations)).
 
@@ -137,7 +137,7 @@ Config reaches the store as **signed config documents**, one per config kind, lo
 
 `sluis config check` runs offline, and the build runs the same code. It refuses a configuration that the registries do not allow:
 
-- a signed document that fails its signature, its schema or a check that spans kinds and layers;
+- a document that is in the signed form, fails its schema or a check that spans kinds and layers;
 - a driver that does not fit the runtime, such as `rqlite` on serverless, and a combination of runtime, nodes and engine that the actor registry does not allow;
 - a work unit that holds a credential, or a unit that fuses a holder with a work actor;
 - a production installation with a software key, with a destination that overlaps a secret source, with no backup schedule or retention.

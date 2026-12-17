@@ -67,7 +67,7 @@ KMS key policies allow use to key@'s role alone, and allow the control-plane act
 }
 ```
 
-The role of the restore command is the one other role that may decrypt, and only the archive key ([0010](/decisions/0010-backup-and-recovery/#the-archive-key)). On a cloud VM the instance role holds only what the node agent needs (the per-actor identities, signed configuration and binaries, lifecycle hooks) and no KMS, secrets or storage access; every key policy denies it.
+The role of the restore command is the one other role that may decrypt, and only the archive key ([0010](/decisions/0010-backup-and-recovery/#the-archive-key)). On a cloud VM the instance role holds only what the node agent needs (the per-actor identities, configuration and binaries, lifecycle hooks) and no KMS, secrets or storage access; every key policy denies it.
 
 ### Two independent checks
 

@@ -192,7 +192,7 @@ These operations are new in v2; their paths and RPC names are fixed when each is
 A use case touches the resources of four ports, and every call crosses a holder:
 
 - **Keys** at key@: `seal`, `open`, `sign` and `mac` ([0006](/decisions/0006-keys-and-sealing/#seal-and-open)).
-- **Config and secret kinds,** read-only through store@: signed documents and the values of a secret source.
+- **Config and secret kinds,** read-only through store@: plain documents and the values of a secret source.
 - **Durable and temp kinds,** read and written through store@, with the verbs `get`, `list`, `create`, `update`, `apply` and `delete`.
 - **External** systems, reached by an adapter or by a verifier of `exchange`: `fetch` (an external read) and `call` (an external write).
 

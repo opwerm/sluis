@@ -5,6 +5,8 @@
 
 Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
+> **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0051. 0071 replaces, under "The client declaration", an installation client "delivered read-only as a signed document": it is delivered read-only as a plain document, and configuration is no longer signed.
+
 ## Context
 
 A client is authority: it decides which redirects receive codes, which grants a token carries and how long a session lasts. So the question is who writes a client.

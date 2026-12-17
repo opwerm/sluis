@@ -1152,8 +1152,8 @@ requirements:
       - {kind: integration-test, ref: "the pairwise subjects of a person before and after a promotion are equal"}
   - id: REQ-KEYS-075
     area: KEYS
-    statement: "key@ MUST wrap a data key only to the recipients in the signed list of the KeyPlan."
-    rationale: "The KeyCertificate items in the store are not signed, so a recipient taken from them would let a compromised store@ receive every data key (ADR 0006)."
+    statement: "key@ MUST wrap a data key only to the recipients in the list of the KeyPlan that it reads from its config source."
+    rationale: "The KeyCertificate items in the store are not part of the reviewed configuration, so a recipient taken from them would let a compromised store@ receive every data key (ADR 0006, ADR 0071)."
     level: MUST
     source: design-decision
     status: done
@@ -1162,14 +1162,18 @@ requirements:
     actors: [key]
     standards: []
     issues: [1208]
-    tests: [actors/key/internal/keyd/recipients_test.go]
+    tests:
+      - actors/key/internal/keyd/recipients_test.go
+      - tools/gen/units/units_test.go
+      - tools/gen/compose/compose_test.go
     verification:
       - {kind: integration-test, ref: "a KeyCertificate for a node key id that the KeyPlan does not list is written to the store; a new data key has no wrap for it"}
       - {kind: integration-test, ref: "a KeyCertificate whose thumbprint differs from the listed id is not used"}
+      - {kind: integration-test, ref: "the generated units and the compose file give key@ the config directory read-only (ReadOnlyPaths=, :ro), and no unit or service writes it"}
   - id: REQ-KEYS-110
     area: KEYS
-    statement: "key@ MUST verify the signature, the pinned publisher key and the sequence of the KeyPlan itself, keep the highest sequence in state of its own, and take no recipient, purpose or time to live from a KeyPlan it refuses."
-    rationale: "A compromised store@ could otherwise serve a KeyPlan that lists its own key, and the list is signed so that it cannot; where key@ has no durable local state (a function on serverless) it has no mark, and a cold start takes the newest validly signed document (ADR 0005; the residual is in [Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap))."
+    statement: "key@ MUST read the KeyPlan itself, as a plain document, from its read-only config directory, refuse a document that is signed or is not the kind, and take no recipient, purpose or time to live from store@."
+    rationale: "No configuration is signed, so the path is the trust: a compromised store@ cannot serve a KeyPlan that lists its own key, because key@ reads the source under its own identity, in a directory that store@'s user cannot write, and a refused reload keeps the plan it holds (ADR 0071; the residual is in [Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap))."
     level: MUST
     source: design-decision
     status: done
@@ -1181,14 +1185,15 @@ requirements:
     tests:
       - actors/key/internal/keyd/plan_test.go
       - actors/key/internal/keyd/plan_vectors_test.go
-      - actors/store/tests/signed_vectors.rs
+      - kits/go/configpayload/yaml_test.go
+      - tools/gen/compose/compose_test.go
     verification:
-      - {kind: test-vectors, ref: "the shared vectors of the signed document: the Go and the Rust verifier give the same verdict at every step"}
-      - {kind: integration-test, ref: "a forged KeyPlan, one signed by the wrong key and one for another kind stop the start; a lower seq is refused while key@ runs and after a restart"}
+      - {kind: test-vectors, ref: "the KeyPlan payload vectors: key@'s reader gives the verdict of the vectors on every case, and configpayload refuses a signed document"}
+      - {kind: integration-test, ref: "a KeyPlan that is signed, malformed or of another kind stops the start, and one refused after the start keeps the plan held; key@ never asks store@"}
   - id: REQ-KEYS-111
     area: KEYS
-    statement: "key@ MUST verify the signature, the pinned publisher key, the kind and the sequence of the Boundary document itself, keep its highest sequence in state of its own, and apply the floor of the software key driver only to the environment of a Boundary it verified."
-    rationale: "key@ read Boundary through store@ unsigned, so a compromised store@ could serve environment development and relax the floor in production (ADR 0006, Floors in code); where key@ has no durable local state it has no mark, as for the KeyPlan."
+    statement: "key@ MUST read the Boundary document itself, as a plain document, from its read-only config directory, and apply the floor of the software key driver only to the environment of the Boundary it read there."
+    rationale: "A compromised store@ could serve environment development and relax the floor in production, so key@ reads the Boundary from the source it trusts and keeps the one it holds when a reload is refused (ADR 0006, Floors in code; ADR 0071)."
     level: MUST
     source: design-decision
     status: done
@@ -1197,13 +1202,16 @@ requirements:
     actors: [key]
     standards: []
     issues: [1208]
+    tests:
+      - actors/key/internal/keyd/boundary_test.go
+      - actors/key/internal/keyd/boundary_vectors_test.go
     verification:
-      - {kind: test-vectors, ref: "the Boundary payload vectors: the Go and the Rust reader read the same environment from every case"}
-      - {kind: integration-test, ref: "a forged Boundary, one for another kind and an unsigned item that says development leave the production floor in force; a lower seq is refused after a restart"}
+      - {kind: test-vectors, ref: "the Boundary payload vectors (tests/testdata/signed-config/boundary-payloads.json): key@'s reader reads the same environment from every case"}
+      - {kind: integration-test, ref: "an environment that store@ flips to development is ignored and the production floor stays in force; a Boundary of the source that is refused stops the start, and after the start the one held stays"}
   - id: REQ-KEYS-112
     area: KEYS
-    statement: "key@ MUST refuse a key revocation declaration whose seq is below the highest it has taken, or equal to it with another payload, and keep that seq and digest in state of its own."
-    rationale: "An older declaration must not come back, and the same declaration again is a retry that completes one a store@ failure stopped half way, writing only what is missing (ADR 0041, The declaration)."
+    statement: "key@ MUST take a key revocation declaration whatever it took before, and complete with a retry one that a store@ failure stopped half way, writing only what is missing."
+    rationale: "No configuration is signed and a declaration has no sequence number, so there is no floor to refuse an older one against, and the same declaration again is a retry that completes the revocation (ADR 0041, The declaration; ADR 0071)."
     level: MUST
     source: design-decision
     status: done
@@ -1212,12 +1220,15 @@ requirements:
     runtimes: [bare-metal, kubernetes]
     actors: [key]
     standards: []
+    tests:
+      - actors/key/internal/keyd/declaration_test.go
+      - cli/sluis/key_test.go
     verification:
-      - {kind: integration-test, ref: "a lower seq and another payload under the last seq are refused, also after a restart; a declaration stopped half way is completed by a retry"}
+      - {kind: integration-test, ref: "a declaration is taken whatever came before it; one that a store@ failure stopped half way is refused as partial and completed by delivering it again"}
   - id: REQ-KEYS-113
     area: KEYS
     statement: "key@ MUST refuse a key revocation declaration without allow_unknown that names a key it does not know: one it holds, one SigningRing lists or one a signing KeyCertificate certifies."
-    rationale: "A mistyped key id must not be written as a revocation that stops nothing, while a lost board's own keys, which no source knows, are revoked with allow_unknown, which the publisher signs and the audit fact marks (ADR 0041, The declaration)."
+    rationale: "A mistyped key id must not be written as a revocation that stops nothing, while a lost board's own keys, which no source knows, are revoked with allow_unknown, which the declaration states and the audit fact marks (ADR 0041, The declaration)."
     level: MUST
     source: design-decision
     status: done
@@ -1230,7 +1241,7 @@ requirements:
       - {kind: integration-test, ref: "an unknown kid refuses it; a wrapping key is refused with allow_unknown too; the ring and a certificate make a key known; allow_unknown writes a marked key"}
   - id: REQ-KEYS-114
     area: KEYS
-    statement: "A locked key@ MUST give its card driver only a PinRelease whose signature it verified with the pin-release key that the signed KeyPlan's slot map holds for a listed, unrevoked peer."
+    statement: "A locked key@ MUST give its card driver only a PinRelease whose signature it verified with the pin-release key that the slot map of the KeyPlan, which key@ read from its config source, holds for a listed, unrevoked peer."
     rationale: "Every PIN the card is sent counts against its retry limit, so a forged answer would block a tier-0 card (ADR 0006, Touch and PIN)."
     level: MUST
     source: design-decision
@@ -1244,8 +1255,8 @@ requirements:
       - {kind: integration-test, ref: "a tampered answer, one signed by an unlisted key, one under a listed name with another key, and one in the requester's own name are refused before the driver is called; the card is sent no PIN"}
   - id: REQ-KEYS-115
     area: KEYS
-    statement: "A card PIN MUST NOT leave the card driver of key@ in clear: the driver seals it only to a request, and opens only an answer, that a peer's card driver wrote and signed with the pin-release key that the driver's own check of the signed KeyPlan lists for that peer."
-    rationale: "A compromised key@ must not obtain the PIN or spend tries without a request or answer a listed peer's driver signed, and the PIN-never key signs no text of key@'s; revocation stays key@'s, as the driver cannot read the store, so a revoked peer still listed works until a re-signed KeyPlan drops it (ADR 0006, Touch and PIN)."
+    statement: "A card PIN MUST NOT leave the card driver of key@ in clear: the driver seals it only to a request, and opens only an answer, that a peer's card driver wrote and signed with the pin-release key that the KeyPlan the driver reads itself from the config source lists for that peer."
+    rationale: "A compromised key@ must not obtain the PIN or spend tries without a request or answer a listed peer's driver signed, and the PIN-never key signs no text of key@'s; revocation stays key@'s, as the driver cannot read the store, so a revoked peer still listed works until a KeyPlan that drops it is published (ADR 0006, Touch and PIN)."
     level: MUST
     source: design-decision
     status: done
@@ -1255,7 +1266,7 @@ requirements:
     standards: []
     issues: [914]
     verification:
-      - {kind: integration-test, ref: "two card drivers on test cards: Sign refuses pin-release; a forged or unlisted request, another boundary and a lower KeyPlan seq are refused; a wrongly signed answer is no PIN attempt"}
+      - {kind: integration-test, ref: "two card drivers on test cards: Sign refuses pin-release; a forged or unlisted request, another boundary and a KeyPlan that is not plain are refused; a wrongly signed answer is no PIN attempt"}
       - {kind: integration-test, ref: "a released PIN the card refused stops the release in the driver across a restart, until a person unlocks the board"}
       - {kind: integration-test, ref: "no answer of the key-store port carries a PIN"}
       - {kind: test-vectors, ref: "the driver and key@ read the slot map with one reader, which reads the shared KeyPlan payload vectors as store@ does"}
@@ -1470,7 +1481,7 @@ requirements:
       - {kind: integration-test, ref: "the public address lacks the kid and the live key set of entry still lists it: the command prints not confirmed"}
       - {kind: integration-test, ref: "an address that is unreachable, slow, or answers something that is not a key set: the command prints could not tell and not confirmed, and exits 5"}
       - {kind: integration-test, ref: "a key listed under another kid or none, found by its RFC 7638 thumbprint, is still listed; a duplicate or case-variant member in the answer is could not tell"}
-      - {kind: integration-test, ref: "the kids to look for are those of the signed declaration, whatever key@ answered; with none the command prints not confirmed"}
+      - {kind: integration-test, ref: "the kids to look for are those of the declaration, whatever key@ answered; with none the command prints not confirmed"}
   - id: REQ-KEYS-089
     area: KEYS
     statement: "A replacement for a revoked token-signing key MUST sign at once when no other key of the issuer is active, with its key set published, and purged at the edge where the destination has a purge address, before its first token."
@@ -1576,7 +1587,7 @@ requirements:
     features: ["design"]
     tests: [actors/key/internal/keyd/declaration_test.go, cli/sluis/key_test.go]
     verification:
-      - {kind: integration-test, ref: "the command writes and delivers a signed declaration; another node's key is revoked from this node with the actor of the compromised node stopped"}
+      - {kind: integration-test, ref: "the command writes and delivers a declaration; another node's key is revoked from this node with the actor of the compromised node stopped"}
   - id: REQ-KEYS-262
     area: KEYS
     split_from: REQ-KEYS-092
@@ -1843,8 +1854,8 @@ requirements:
       - {kind: integration-test, ref: "an_unreadable_manifest_or_report_holds_a_new_key_and_never_stops_signing: a list error holds the key and does not stop signing; nothing is read until a key is about to become active"}
   - id: REQ-KEYS-108
     area: KEYS
-    statement: "key@ MUST write a KeyRevocation item only on a key revocation declaration for its boundary that a publisher key of its bootstrap file signed."
-    rationale: "Only a person declares; a signal or a signer acting on its own would let an attacker use the alarm to stop sign-in, and the publisher's signature needs neither the token keys nor sign-in, which a compromise may have taken (ADR 0041, The declaration; principle 7)."
+    statement: "key@ MUST write a KeyRevocation item only on a plain key revocation declaration for its boundary that it read from its config source or took on its root-only admin socket."
+    rationale: "Only a person declares; a signal or a signer acting on its own would let an attacker use the alarm to stop sign-in, and the path that carries the declaration (the source's write path, or root on the node) needs neither the token keys nor sign-in, which a compromise may have taken, and key@ checks no signature (ADR 0041, The declaration; ADR 0071; principle 7)."
     level: MUST
     source: design-decision
     status: done
@@ -1853,8 +1864,40 @@ requirements:
     runtimes: all
     actors: [key]
     standards: []
+    tests: [actors/key/internal/keyd/declaration_test.go]
     verification:
-      - {kind: integration-test, ref: "tampered, unpinned, other-kind and other-boundary declarations and another user on the admin socket are refused and write nothing; a signed one writes an item per key"}
+      - {kind: integration-test, ref: "a signed or malformed declaration, one for another boundary, and another user on the admin socket are refused and write nothing; a plain one from the source or the admin socket writes an item per key"}
+  - id: REQ-KEYS-282
+    area: KEYS
+    statement: "key@ MUST keep a key it has seen revoked revoked when its entry leaves the config source, and keep the set of such keys in its own state directory across restarts."
+    rationale: "A revert, a rollback or a stray edit of the source must not loosen the one control that only tightens, so a revoked key never un-revokes and a Sign consults the set directly (ADR 0071)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: no-proving-test
+    milestone: core
+    issues: [1362]
+    runtimes: [bare-metal, kubernetes]
+    actors: [key]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "a key whose entry disappears from the source, or whose document is replaced by an older one, still refuses a Sign; the sticky set survives a restart and a change of the source"}
+  - id: REQ-KEYS-283
+    area: KEYS
+    split_from: REQ-KEYS-282
+    statement: "key@ MUST write the audit fact key.revocation.removed and increment the counter sluis_key_revocation_removed_total once for each revoked key whose entry leaves the config source, for an alert rule to page on."
+    rationale: "A revocation that disappears from the source is a loosening attempt or a mistake that a person must see, and key@ keeps the revocation whatever it is (ADR 0071)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: no-proving-test
+    milestone: core
+    issues: [1362]
+    runtimes: [bare-metal, kubernetes]
+    actors: [key]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "a removed entry gives one audit fact and one count, again only after the key came back and went again; the counter is scraped on the admin socket"}
   - id: REQ-KEYS-109
     area: KEYS
     statement: "key@ MUST refuse a Sign with any key that KeyRevocation lists, whatever the signing purpose."
@@ -3184,7 +3227,7 @@ requirements:
       - {kind: integration-test, ref: "the signer honours a setting of 45 minutes and uses 30 when the setting is absent"}
   - id: REQ-KEYS-121
     area: KEYS
-    statement: "key@ MUST refuse to start when the ARN that DescribeKey returns for a KMS key differs from the ARN that the signed KeyPlan names for it."
+    statement: "key@ MUST refuse to start when the ARN that DescribeKey returns for a KMS key differs from the ARN that the KeyPlan names for it."
     rationale: "A retargeted alias would otherwise send new writes to a key of an attacker's choice, and the check does not depend on the key policy being right (principle 4, ADR 0006)."
     level: MUST
     source: security-review
@@ -3212,7 +3255,7 @@ requirements:
       - {kind: integration-test, ref: "config check refuses a lead time of 24 minutes for the default budget and accepts 25 and 30"}
   - id: REQ-KEYS-170
     area: KEYS
-    statement: "key@ MUST call KMS by the key ARN that the signed KeyPlan names and never by the alias."
+    statement: "key@ MUST call KMS by the key ARN that the KeyPlan names and never by the alias."
     rationale: "An alias can be retargeted, and a call by ARN reaches only the key that the reviewed plan named (ADR 0006)."
     level: MUST
     source: security-review

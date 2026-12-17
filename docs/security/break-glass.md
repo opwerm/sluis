@@ -16,7 +16,7 @@ Recovery accepts a passkey assertion and nothing else ([REQ-AUTHN-066](/requirem
 
 ## The credentials are config
 
-The recovery credentials are the config kind `BreakGlassPasskey`, which `signin` reads from the snapshot ([Kinds](/reference/kinds/#breakglasspasskey)). They are not durable data, so a damaged or restored store cannot lose them, roll them back or hold them back. A credential is added, replaced or removed only by a reviewed, signed commit, like any other config ([0005](/decisions/0005-the-store/#configuration-loading), [Signed config](/reference/signed-config/)). Recovery itself cannot change them.
+The recovery credentials are the config kind `BreakGlassPasskey`, which `signin` reads from the snapshot ([Kinds](/reference/kinds/#breakglasspasskey)). They are not durable data, so a damaged or restored store cannot lose them, roll them back or hold them back. A credential is added, replaced or removed only by a reviewed commit to the config source, like any other config ([0005](/decisions/0005-the-store/#configuration-loading), [Config documents](/reference/signed-config/)). Recovery itself cannot change them.
 
 ## Three credentials in three classes
 

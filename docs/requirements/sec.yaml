@@ -507,7 +507,7 @@ requirements:
     standards: []
     tests: [actors/key/internal/keyd/declaration_test.go, actors/key/main_test.go]
     verification:
-      - {kind: integration-test, ref: "revoke a key: one audit record names the key, the reason and the operator, the publisher key that signed the declaration"}
+      - {kind: integration-test, ref: "revoke a key: one audit record names the key, the reason, the operator, the source of the declaration (config source or admin socket) and the node"}
   - id: REQ-SEC-035
     area: SEC
     statement: "An alarm MUST be raised when the key service records a signature or an unwrap by a principal other than key@, or more signatures for a key than the audit log records."
@@ -538,7 +538,7 @@ requirements:
     standards: []
     tests: [actors/key/internal/keyd/declaration_test.go]
     verification:
-      - {kind: integration-test, ref: "revoke a key: key@ logs alert=key-revoked naming the keys, the reason and the publisher key; also when store@ is down and the keys are pending; a retry with nothing new raises none"}
+      - {kind: integration-test, ref: "revoke a key: key@ logs alert=key-revoked naming the keys, the reason and the source; also when store@ is down and the keys are pending; a retry with nothing new raises none"}
   - id: REQ-SEC-050
     area: SEC
     split_from: REQ-SEC-036
@@ -682,7 +682,7 @@ requirements:
   - id: REQ-SEC-046
     area: SEC
     statement: "The store actor MUST refuse a RateBound document that names a limit outside the bounds built into the release."
-    rationale: "A signed document tightens or loosens a limit within what the release allows and never past it (ADR 0036)."
+    rationale: "A reviewed document tightens or loosens a limit within what the release allows and never past it (ADR 0036)."
     level: MUST
     source: design-decision
     status: done
@@ -696,7 +696,7 @@ requirements:
   - id: REQ-SEC-047
     area: SEC
     statement: "The entry actor MUST take its limits from the RateBound kind, and keep the built-in default of each limit that the kind does not name."
-    rationale: "An installation sets its limits in signed config, and an installation that sets none is still bounded (ADR 0036)."
+    rationale: "An installation sets its limits in config, and an installation that sets none is still bounded (ADR 0036)."
     level: MUST
     source: design-decision
     status: done

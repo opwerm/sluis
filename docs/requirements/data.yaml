@@ -206,7 +206,7 @@ requirements:
       - {kind: integration-test, ref: "store serve builds the service with the boundary of its bootstrap file (the start fact of a `store serve` with the boundary stage names stage)"}
   - id: REQ-DATA-014
     area: DATA
-    statement: "Settings that hold for a whole installation MUST be one signed config document that is written, with the same content, into every boundary's config source."
+    statement: "Settings that hold for a whole installation MUST be one config document that is written, with the same content, into every boundary's config source."
     rationale: "An installation is not a scope, and a boundary that read another's config would share its fate (ADR 0004)."
     level: MUST
     source: design-decision
@@ -371,7 +371,7 @@ requirements:
   - id: REQ-DATA-024
     area: DATA
     statement: "store@ MUST refuse every run-time write to a kind with profile Fixed."
-    rationale: "A Fixed kind changes only by a reviewed, signed document, and a change at run time would bypass the review (ADR 0004)."
+    rationale: "A Fixed kind changes only by a reviewed document, and a change at run time would bypass the review (ADR 0004)."
     level: MUST
     source: design-decision
     status: done
@@ -563,7 +563,7 @@ requirements:
     level: MUST
     source: design-decision
     # Owner decision 2026-11-07: Helm values and external configs left this row for REQ-DATA-128 and REQ-DATA-129 (v1 parity).
-    # partial: the bootstrap file's schema is generated and checked; the signed config documents that have a message (config.proto)
+    # partial: the bootstrap file's schema is generated and checked; the config documents that have a message (config.proto)
     # follow with the config-schema change (#1635), which does not touch this row.
     status: partial
     gap: partly-built
@@ -657,7 +657,7 @@ requirements:
       - {kind: test-vectors, ref: "unknown-key vectors per config kind: the error names the path and holds no value"}
   - id: REQ-DATA-042
     area: DATA
-    statement: "A retired field in a signed config document MUST be refused."
+    statement: "A retired field in a config document MUST be refused."
     rationale: "Strictness comes from the schema, and a reviewed document can be fixed and published again where a stored item cannot (ADR 0004)."
     level: MUST
     source: design-decision
@@ -1563,92 +1563,79 @@ requirements:
   - id: REQ-DATA-076
     area: DATA
     statement: "store@ MUST verify the signature of a signed config document over the received bytes before it parses any of them."
-    rationale: "A parser reached by an unsigned document is an attack surface (ADR 0005)."
+    rationale: "A parser reached by an unsigned document is an attack surface (ADR 0005); withdrawn because no configuration is signed and the path is the trust (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs]
+    superseded_by: [REQ-DATA-132]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: unsigned, tampered bytes and a wrong key, each refused before parsing"}
   - id: REQ-DATA-077
     area: DATA
     statement: "store@ MUST accept a signature only from a publisher key pinned in the bootstrap file."
-    rationale: "The pin is the trust anchor of config, so config cannot choose its own publisher (ADR 0005)."
+    rationale: "The pin is the trust anchor of config, so config cannot choose its own publisher (ADR 0005); withdrawn because no configuration is signed and no publisher key is pinned (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs, actors/store/tests/validate.rs]
+    superseded_by: [REQ-DATA-132]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: another algorithm, a forbidden header and a key not in the pin"}
   - id: REQ-DATA-078
     area: DATA
     statement: "store@ MUST refuse any signing algorithm other than ES384 and any crit, jku, x5u or embedded jwk header in a signed config document."
-    rationale: "A narrow header closes the confusions of JWS that fetch a key or choose an algorithm from the document itself (ADR 0005)."
+    rationale: "A narrow header closes the confusions of JWS that fetch a key or choose an algorithm from the document itself (ADR 0005); withdrawn because a config document has no header (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs]
+    superseded_by: [REQ-DATA-132]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: RS256, none, a crit header, a jku and an embedded jwk"}
   - id: REQ-DATA-079
     area: DATA
     statement: "store@ MUST require every signature on a document that carries several."
-    rationale: "Neither party can change the policy alone (ADR 0005)."
+    rationale: "Neither party can change the policy alone (ADR 0005); withdrawn because the second party is a second required approver of the source, not a second signature (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs]
+    superseded_by: [REQ-DATA-133]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: a RegulatedPartyPolicy with one of its two signatures removed, in turn"}
   - id: REQ-DATA-080
     area: DATA
     statement: "A running store MUST refuse a signed config document whose sequence number is lower than the one in force."
-    rationale: "An older document would silently undo a reviewed change (ADR 0005)."
+    rationale: "An older document would silently undo a reviewed change (ADR 0005); withdrawn because a document has no sequence number and a rollback of the source is an accepted loss, which the write path and the audit facts mitigate (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs]
+    superseded_by: [REQ-DATA-132]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: a validly signed document with a lower sequence number"}
   - id: REQ-DATA-081
     area: DATA
     statement: "At a cold start store@ MUST take the latest validly signed document whatever its sequence number."
-    rationale: "A store with nothing in force has nothing to compare with, and a persisted mark would be one more state to lose (ADR 0005)."
+    rationale: "A store with nothing in force has nothing to compare with, and a persisted mark would be one more state to lose (ADR 0005); withdrawn because there is no sequence number, and a start takes what the source serves on every runtime (ADR 0071)."
     level: MUST
     source: design-decision
-    # ADR 0066 S3: partial, the state block holds this mechanic now (signed config at a cold start), and store@'s own test of it left with store@'s code
-    status: partial
-    gap: proved-in-atoom
-    milestone: core
+    status: withdrawn
     runtimes: all
-    actors: [store]
     standards: []
     issues: [1157]
+    superseded_by: [REQ-DATA-132]
     verification:
       - {kind: integration-test, ref: "atoom: a cold start with a document of a lower sequence than a previous run starts and runs it"}
       - {kind: integration-test, ref: "atoom: no file holds a sequence mark after a run: the config source and socket directories are unchanged by each start and reload; the loader is handed no path and no engine"}
@@ -1669,11 +1656,11 @@ requirements:
       - {kind: integration-test, ref: "store@'s rules of a set: a document that breaks a rule spanning another (a client's grants, the RS256 purpose, the token certificate's keys) refuses the set; a refused reload keeps the snapshot"}
   - id: REQ-DATA-083
     area: DATA
-    statement: "At a cold start store@ MUST refuse to start when a config source is unreachable or when a document is unsigned, badly signed, malformed or invalid, naming the document."
-    rationale: "There is no cached copy, no default and no fallback to a weaker source (ADR 0005)."
+    statement: "At a cold start store@ MUST refuse to start when a config source is unreachable or when a document is malformed or invalid, naming the document."
+    rationale: "There is no cached copy, no default and no fallback to a weaker source (ADR 0005, ADR 0071)."
     level: MUST
     source: design-decision
-    # ADR 0066 S3: partial, the state block holds this mechanic now (signed config at a cold start), and store@'s own test of it left with store@'s code
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the cold start), and store@'s own test of it left with store@'s code
     status: partial
     gap: proved-in-atoom
     milestone: core
@@ -1682,7 +1669,7 @@ requirements:
     standards: []
     issues: [1157]
     verification:
-      - {kind: integration-test, ref: "atoom: start with an unreachable source, an unsigned document and an invalid one on each tested installation; each refuses and names the document"}
+      - {kind: integration-test, ref: "atoom: start with an unreachable source, a malformed document and an invalid one on each tested installation; each refuses and names the document"}
   - id: REQ-DATA-084
     area: DATA
     statement: "When a reload fails, store@ MUST keep the snapshot in force, refuse the new snapshot whole, and audit the refusal once per refused digest with a journal line."
@@ -1700,8 +1687,8 @@ requirements:
       - {kind: integration-test, ref: "a reload with one bad document in a set of three applies none of them and leaves one audit fact and one journal line per digest"}
   - id: REQ-DATA-085
     area: DATA
-    statement: "Each start and each reload MUST be an audit fact that names, for each document, its kind, its sequence number and the SHA-384 of its payload."
-    rationale: "A reviewer matches the fact to the digest of the file at the commit and sees a lag (ADR 0005)."
+    statement: "Each start and each reload MUST be an audit fact that names, for each document, its kind and the SHA-384 of its payload."
+    rationale: "A reviewer matches the fact to the digest of the file at the commit and sees a lag or an older document, which is how a rollback of the source is found (ADR 0005, ADR 0071)."
     level: MUST
     source: design-decision
     status: done
@@ -1711,7 +1698,7 @@ requirements:
     standards: []
     issues: [1157]
     verification:
-      - {kind: integration-test, ref: "the audit fact of a start names kind, seq and digest equal to sha384sum of each file"}
+      - {kind: integration-test, ref: "the audit fact of a start names kind and digest equal to sha384sum of each file"}
   - id: REQ-DATA-086
     area: DATA
     statement: "Every config change except a change of the bootstrap file MUST reload as a whole snapshot with no restart."
@@ -1729,10 +1716,38 @@ requirements:
     tests: [actors/store/tests/events.rs]
     verification:
       - {kind: integration-test, ref: "atoom: change one document of every config kind in turn; each takes effect on the reload with no restart"}
+  - id: REQ-DATA-132
+    area: DATA
+    statement: "store@ MUST read the documents of its config source as plain documents, with no signature, no sequence number and no pinned publisher key, and trust the source that its deployment gives it."
+    rationale: "No configuration is signed: only owners write the source and each reader reads it under its own workload identity, so the path is the trust (ADR 0071)."
+    level: MUST
+    source: design-decision
+    status: planned
+    features: ["design"]
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "store@ starts and reloads on a directory of plain documents with a bootstrap file that has no publishers block, and the audit fact of each names the kind and the SHA-384 of the payload"}
+  - id: REQ-DATA-133
+    area: DATA
+    statement: "A change to the policy of a regulated party MUST reach a boundary's config source only through a source that requires two approvers, one of them the party's."
+    rationale: "Neither party can change the policy alone, and with no signature on a document the second party is a second required approval of the source (ADR 0007, ADR 0071)."
+    level: MUST
+    source: design-decision
+    status: planned
+    features: ["design"]
+    milestone: parity
+    runtimes: all
+    standards: []
+    verification:
+      - {kind: manual, ref: "the branch protection of the source of a regulated party's boundary requires two approvals for the RegulatedPartyPolicy, one from the party's reviewer"}
+    manual_reason: "The approval rule is a setting of the host of the source, which sluis does not run, so a reviewer reads the branch protection."
   - id: REQ-DATA-087
     area: DATA
-    statement: "The bootstrap file MUST hold the boundary, one destination per storage class, the driver sockets and the SPKI-pinned publisher keys."
-    rationale: "The credentials of store@ are platform-provided, and the file is the one local setting that config cannot change (ADR 0005)."
+    statement: "The bootstrap file MUST hold the boundary, one destination per storage class and the driver sockets, and no publisher key."
+    rationale: "The credentials of store@ are platform-provided, the file is the one local setting that config cannot change, and no configuration is signed, so there is no key to pin (ADR 0005, ADR 0071)."
     level: MUST
     source: design-decision
     status: done
@@ -1743,7 +1758,7 @@ requirements:
     issues: [864, 1157]
     tests: [actors/store/src/bootstrap.rs]
     verification:
-      - {kind: test-vectors, ref: "bootstrap file vectors: a file that lacks the boundary, a class destination, a driver socket or a publisher pin is refused"}
+      - {kind: test-vectors, ref: "bootstrap file vectors: a file that lacks the boundary, a class destination or a driver socket is refused, and a file with a publishers block is refused as an unknown key"}
       - {kind: integration-test, ref: "the file names exactly one destination for each of the four classes, and a list of two for a class is refused"}
   - id: REQ-DATA-088
     area: DATA
@@ -1763,7 +1778,7 @@ requirements:
   - id: REQ-DATA-089
     area: DATA
     statement: "store@ MUST refuse a bootstrap file that another uid can write."
-    rationale: "Whoever can write the file can choose the publisher keys that anchor config (ADR 0005)."
+    rationale: "Whoever can write the file can choose the destinations and the driver sockets of store@ (ADR 0005)."
     level: MUST
     source: design-decision
     status: done
@@ -1790,15 +1805,14 @@ requirements:
   - id: REQ-DATA-091
     area: DATA
     statement: "The Go and Rust loaders of signed config MUST give the same verdict on every signed-document vector."
-    rationale: "Two languages read the same documents, and a disagreement would let a document pass in one and fail in the other (ADR 0005)."
+    rationale: "Two languages read the same documents, and a disagreement would let a document pass in one and fail in the other (ADR 0005); withdrawn because no configuration is signed, and the Go and Rust readers of a plain payload are held to one set of vectors by REQ-KEYS-110 and REQ-DATA-044 (ADR 0071)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: core
+    status: withdrawn
     runtimes: all
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/signed_vectors.rs]
+    superseded_by: [REQ-KEYS-110, REQ-DATA-044]
     verification:
       - {kind: test-vectors, ref: "the signed-document vector set run by atoom's signed-document crate, which the state block verifies every config document with (ADR 0066)"}
   - id: REQ-DATA-092
@@ -1892,8 +1906,8 @@ requirements:
       - {kind: conformance-suite, ref: "atoom: version conformance on every engine: create, delete, create again gives 1; through store@ on memory and rqlite, a create after a delete or a sweep is at version 1"}
   - id: REQ-DATA-099
     area: DATA
-    statement: "store@ MUST return, on request, the signed document in force of a config kind exactly as its config source gave it, to the readers of that kind in the registry and to no other caller, and for no self-scoped kind."
-    rationale: "A reader that must not rely on store@ for what a document says, such as key@ for the KeyPlan, verifies the signature and the sequence itself (ADR 0005, ADR 0006)."
+    statement: "store@ MUST return, on request, the document in force of a config kind exactly as its config source gave it, to the readers of that kind in the registry and to no other caller, and for no self-scoped kind."
+    rationale: "A reader of the bytes that the source gave sees what store@ loaded and not a decoded item; key@ no longer asks for them and reads its own source, because no configuration is signed (ADR 0005, ADR 0006, ADR 0071)."
     level: MUST
     source: design-decision
     # ADR 0066 S3: the bound of a document is atoom's signed-document crate's, which the block reads with

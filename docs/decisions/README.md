@@ -18,7 +18,7 @@ A v2 record that replaces a v1 decision says so in its context.
 
 A record is `NNNN-short-title-in-kebab-case.md`. A new record takes the number after the highest one in use, archived records included. A decision that is planned but not written has an issue and no number: prose names the issue, never a future number.
 
-A superseded record is moved to [archive/](archive/) under its own number and name and is never edited again. It is not an index row; the [archive table](#archive) lists it. A record that is superseded only in part stays where it is, and its status says which record supersedes it (`Accepted; partly superseded by NNNN`, or `Proposed; partly superseded by NNNN` for a proposal); the new record names the superseded parts exactly.
+A superseded record is moved to [archive/](archive/) under its own number and name and is never edited again. It is not an index row; the [archive table](#archive) lists it. A record that is superseded only in part stays where it is, and its status says which record supersedes it (`Accepted; partly superseded by NNNN`, or `Proposed; partly superseded by NNNN` for a proposal); the new record names the superseded parts exactly. A status names one record, so a record that a second record supersedes in another part keeps its status, and a note under its Proposal line names the second record and the parts it replaces.
 
 ## Format
 
@@ -64,11 +64,11 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted |
+| [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted; partly superseded by 0071 |
 | [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted; partly superseded by 0063 |
 | [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0064 |
 | [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Accepted |
-| [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted |
+| [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted; partly superseded by 0071 |
 | [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted; partly superseded by 0063 |
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
 | [0063](0063-on-dynamodb-each-boundary-from-l2-has-a-table-of-its-own.md) | On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table | core | Accepted |
@@ -93,7 +93,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Accepted |
 | [0070](0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them.md) | A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them | core | Accepted |
 | [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted; partly superseded by 0062 |
-| [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted |
+| [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted; partly superseded by 0071 |
+| [0071](0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back.md) | No configuration is signed: each reader trusts the source it reads, and a revocation, once seen, is never taken back | core | Accepted |
 
 ### Customers and the group's identity provider
 
@@ -132,7 +133,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted |
+| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted; partly superseded by 0071 |
 | [0012](0012-the-language-follows-the-executable.md) | The language follows the executable: Go by default, Rust at the edge, in the trusted base and on the smallest boards, and the AWS-backed drivers are Go | core | Accepted |
 | [0013](0013-release-train-packaging-and-distribution.md) | One repository, one version, one release train, and packaging follows the runtime | core | Accepted |
 | [0016](0016-telemetry.md) | Telemetry is OpenTelemetry with fixed conventions, and a log level is raised at run time only with an expiry | core | Accepted |
