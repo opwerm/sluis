@@ -8,7 +8,7 @@ sidebar:
 
 sluis has one command-line tool, `sluis`, a Go binary with subcommands for operators and users ([0013](/decisions/0013-release-train-packaging-and-distribution/#one-version), [0012](/decisions/0012-the-language-follows-the-executable/#per-actor-table)). This page fixes the commands of the core, their flags, their output and their exit codes ([#1097](https://github.com/truvity/sluis/issues/1097)). Every command in the table below is built. The rest of the tree belongs to the parity milestone and follows the same conventions ([Later commands](#later-commands)).
 
-The exit codes and the JSON output follow ritueel's [commands](https://ritueel.id/reference/cli/#exit-codes), so an operator who runs both tools learns one scheme.
+The exit codes and the JSON output follow ritueel's [commands](https://github.com/truvity/ritueel/blob/main/docs/reference/cli.md#exit-codes), so an operator who runs both tools learns one scheme.
 
 The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis node` is atoom's, the audit log behind `sluis audit verify` is audit's, and each command here says what sluis adds and links the owner.
 
