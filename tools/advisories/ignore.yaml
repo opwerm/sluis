@@ -12,6 +12,3 @@ ignores:
   - id: RUSTSEC-2026-0543
     reason: chrono is reported unmaintained, not vulnerable; it comes only through cedar-policy-core and serde_with, no fixed release exists, and dropping it waits for those crates to move.
     expires: "2026-12-18"
-  - id: GHSA-8r27-mm5g-38ww
-    reason: blakesmith/ar comes only through nfpm in the release tool tools/release/packages, which writes .deb archives from this repository's own build and never reads an archive from outside, and no fixed version exists.
-    expires: "2026-12-31"

@@ -29,6 +29,7 @@
   },
   "resolutions": {
     "@cloudflare/vite-plugin": "1.67.0",
+    "vite": "8.3.8",
     "undici@npm:7.29.1": "7.30.1",
     "ws@npm:8.21.0": "8.23.1",
     "ws@npm:8.22.0": "8.23.1",
