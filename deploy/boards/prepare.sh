@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Make the seed that `boards.sh deploy` puts on the boards: the signed config, the bootstrap file that pins the
-# boards' own publisher key, and the credentials of the config documents' items. `just boards-prepare`.
+# Make the seed that `boards.sh deploy` puts on the boards: the plain config documents, the bootstrap file, and the
+# credentials of the config documents' items. `just boards-prepare`. No configuration is signed: a board trusts the
+# documents for the path that delivers them (a directory only root writes).
 #
-# The state is below .cache/boards and is never committed: the publisher key (P-384, made at the first run and kept,
-# so that a second run signs a newer seq with the same pin), the credentials, and the seed itself. Nothing is echoed.
+# The state is below .cache/boards and is never committed: the credentials, and the seed itself. Nothing is echoed.
 #
 # The config is the local installation's (tests/installations/local/config) with the names of the boards' installation
 # in place of the local ones. A replacement that matches nothing fails, so the two cannot drift apart unseen.
@@ -57,12 +57,12 @@ replace upstream.json '"client_id": "sluis-local"' "\"client_id\": \"$client\""
 # docs/runtimes/local.md, "A board's intermediate"). The local installation's own source does not list it. The same switch turns
 # the token certificate on, which the core leaves off (decision X1 A; ADR 0006, "The token certificate"): the check of the set
 # refuses the switch without the intermediate, and an intermediate without the switch certifies nothing. The copy is changed
-# structurally (sign-config -edit): a purpose that is already listed, or a source of another shape, fails.
+# structurally (config-seed -edit): a purpose that is already listed, or a source of another shape, fails.
 edit=(-purpose '{"purpose": "pin-release", "algorithm": "ES384", "slot": "87"}')
 if [ "${SLUIS_BOARDS_X509_INTERMEDIATE:-}" = 1 ]; then
 	edit+=(-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate)
 fi
-go run ./tools/harness/sign-config -edit -config "$state/config" "${edit[@]}"
+go run ./tools/harness/config-seed -edit -config "$state/config" "${edit[@]}"
 
 recipients=()
 [ ! -s "$state/recipients" ] || recipients=(-recipients "$state/recipients")
@@ -70,8 +70,8 @@ recipients=()
 # below is a placeholder too), so each user gets a random UUID that no account has, and the bindings bind nobody.
 go run ./tools/harness/upstream-subjects -config "$state/config" -unbound -out "$state/subjects"
 [ ! -s "$state/slot-map" ] || recipients+=(-slot-map "$state/slot-map")
-go run ./tools/harness/sign-config -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
-	-key-dir "$state/publisher" -out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${recipients[@]}"
+go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
+	-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${recipients[@]}"
 
 # The credentials of the items of the config documents (the store's credential driver serves them), under the names the
 # source derives (ADR 0066: `<segment>--<id>` of the secret kind). The two client secrets are random and kept across runs in
@@ -87,4 +87,4 @@ go run ./tools/harness/sign-config -config "$state/config" -bootstrap tests/inst
 	done
 )
 echo "prepare: the KeyPlan lists $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/recipients" 2>/dev/null || echo 0) wrap recipients and $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/slot-map" 2>/dev/null || echo 0) slot map entries"
-echo "prepare: seed in $seed ($(find "$seed/config" -name '*.jws' | wc -l) signed documents, the bootstrap file, $(find "$seed/credentials" -type f | wc -l) credentials)"
+echo "prepare: seed in $seed ($(find "$seed/config" -name '*.jws' | wc -l) plain documents, the bootstrap file, $(find "$seed/credentials" -type f | wc -l) credentials)"

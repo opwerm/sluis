@@ -1,5 +1,6 @@
 # The bootstrap file of store@ on the local installation (ADR 0011): the boundary `dev`, a
-# directory of signed config documents, and one rqlite node behind both engine ports.
+# directory of plain config documents, and one rqlite node behind both engine ports.
+# No configuration is signed, so the file pins no key.
 # Schema v1: https://sluis.id/reference/bootstrap-file/
 $schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json
 boundary: dev
@@ -9,15 +10,3 @@ config_source: { driver: file, socket: /run/sluis/store/dev/config-source.sock }
 secret_source: { driver: credential, socket: /run/sluis/store/dev/secret-source.sock }
 durable: { driver: rqlite, socket: /run/sluis/store/dev/durable.sock }
 temp: { driver: rqlite, socket: /run/sluis/store/dev/temp.sock }
-
-# The pin of the key that signs the local config documents. The key is the test key of the
-# vectors on the signed config page; it guards nothing.
-publishers:
-  - kid: publisher-1
-    public_key: |
-      -----BEGIN PUBLIC KEY-----
-      MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEEUKd6CE58PyZQlFf8Lr7OWUalh4lNPvr
-      rA7mNmdNt8fOYSPky3w9E9KZmFNWOE+0TJJXt1i3+P5C4nYax8bkHrnS8/lGRv18
-      eizHflv/jwhvtlX6XUZQsM7aMGQp7ZCQ
-      -----END PUBLIC KEY-----
-    spki_sha384: "d4c36e17a4d13238c8131db63e69bc2a70bd8797357fd39fea5b0d7e9e5d1919163152a3292201de5362906ad9afcbb4"

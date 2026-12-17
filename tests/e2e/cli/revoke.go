@@ -24,13 +24,13 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-// The three forms of `sluis key revoke` against the local installation (docs/reference/cli.md, "sluis key revoke"):
+// The forms of `sluis key revoke` against the local installation (docs/reference/cli.md, "sluis key revoke"):
 //
 //  1. `--kid` and `--reason` write the declaration. It runs on the host and reads nothing.
-//  2. The publisher signs it: tools/harness/sign-config, with the publisher key of this run.
-//  3. `--declaration` delivers it to key@'s admin socket and then checks that the key left both key sets a verifier can be
-//     given: the public one that the issuer's discovery document names, and the live one of entry's socket.
-//  4. `--check` looks again, delivering nothing.
+//  2. `--declaration` delivers it as it is to key@'s admin socket (no configuration is signed: the admin socket is the path
+//     that makes it trusted) and then checks that the key left both key sets a verifier can be given: the public one that
+//     the issuer's discovery document names, and the live one of entry's socket.
+//  3. `--check` looks again, delivering nothing.
 //
 // The key it revokes is a drill: 32 random bytes as a thumbprint that no component holds, delivered with `allow_unknown`.
 // key@ writes a KeyRevocation for it, audits it and refuses nothing, and no component's key is touched, so every other step
@@ -134,7 +134,7 @@ func checkConfirmedAbsent(o *object) error {
 	return nil
 }
 
-// checkDelivered judges the delivery of the signed declaration (the second form), or its repeat, run as root with --issuer
+// checkDelivered judges the delivery of the declaration (the second form), or its repeat, run as root with --issuer
 // and one round of the confirmation: one key, unknown to key@, revoked now or already revoked, the audit fact durable, and
 // the public key set read and without the key.
 //
@@ -236,7 +236,7 @@ func keyRevokeSmoke(e *env) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	declaration, signed := filepath.Join(tmp, "revoke.yaml"), filepath.Join(tmp, "revoke.jws")
+	declaration := filepath.Join(tmp, "revoke.yaml")
 
 	// 1. The declaration, and the refusals of its arguments.
 	r, err := onHost(e.cli, "key", "revoke", "--boundary", boundary, "--kid", kid, "--reason", "drill", "--allow-unknown", "--out", declaration, "--output", "json")
@@ -257,7 +257,7 @@ func keyRevokeSmoke(e *env) error {
 		"a reason that is not one":          {"--kid", kid, "--reason", "because"},
 		"a confirmation flag with --kid":    {"--kid", kid, "--reason", "drill", "--wait", "5s"},
 		"--check with a reason":             {"--check", "--kid", kid, "--reason", "drill"},
-		"--declaration with a key":          {"--declaration", signed, "--kid", other},
+		"--declaration with a key":          {"--declaration", declaration, "--kid", other},
 	} {
 		if r, err = onHost(e.cli, append([]string{"key", "revoke", "--boundary", boundary}, args...)...); err != nil {
 			return err
@@ -274,21 +274,14 @@ func keyRevokeSmoke(e *env) error {
 	}
 	fmt.Printf("%-44s exit 2\n", "bad key id, twice, bad reason, mixed flags")
 
-	// 2. The publisher signs it.
-	sign := exec.Command("go", "run", "./tools/harness/sign-config", "-key-dir", filepath.Join(e.root, ".cache", "local", "publisher"), //nolint:gosec // the harness of this repository, with paths made here
-		"-declaration", declaration, "-declaration-out", signed)
-	sign.Dir = e.root
-	if out, err := sign.CombinedOutput(); err != nil {
-		return fmt.Errorf("sign-config: %w: %s", err, cut(string(out)))
-	}
-
-	// 3. The delivery, in a container that has key@'s admin socket, entry's socket and the network of the installation.
-	rig, err := startRig(e, signed)
+	// 2. The delivery of the declaration as it is, in a container that has key@'s admin socket, entry's socket and the network
+	// of the installation.
+	rig, err := startRig(e, declaration)
 	if err != nil {
 		return err
 	}
 	defer rig.stop()
-	deliver := []string{"key", "revoke", "--boundary", boundary, "--declaration", "/revoke.jws", "--issuer", issuerURL, "--wait", "0", "--output", "json"}
+	deliver := []string{"key", "revoke", "--boundary", boundary, "--declaration", "/revoke.yaml", "--issuer", issuerURL, "--wait", "0", "--output", "json"}
 	if r, err = rig.run(rootUser, deliver...); err != nil {
 		return err
 	}
@@ -305,7 +298,7 @@ func keyRevokeSmoke(e *env) error {
 	}
 	fmt.Printf("%-44s exit 5  already revoked\n", "key revoke --declaration, again")
 
-	// 4. The second look, and its negative control.
+	// 3. The second look, and its negative control.
 	if r, err = rig.run(forwarderUser, "key", "revoke", "--boundary", boundary, "--check", "--kid", kid, "--wait", "0", "--output", "json"); err != nil {
 		return err
 	}
@@ -327,19 +320,19 @@ func keyRevokeSmoke(e *env) error {
 	return nil
 }
 
-// rig is what the delivery needs: the signed declaration, and the issuer's name reaching the forwarder. The issuer of the
+// rig is what the delivery needs: the declaration, and the issuer's name reaching the forwarder. The issuer of the
 // local installation is https://sluis.dev.local.test on the standard port, which the forwarder serves on 8443 for a browser
 // that goes through a proxy (deploy/local/Caddyfile). The CLI reads the public key set with no proxy, so a relay of the
 // installation's network answers to that name on port 443 and passes the bytes on to the forwarder. TLS ends at the
 // forwarder, with the leaf of the harness CA, which the CLI is given by SSL_CERT_FILE.
 type rig struct {
-	e      *env
-	signed string
-	relay  string
-	net    string
+	e           *env
+	declaration string
+	relay       string
+	net         string
 }
 
-func startRig(e *env, signed string) (*rig, error) {
+func startRig(e *env, declaration string) (*rig, error) {
 	compose, err := os.ReadFile(filepath.Join(e.root, "deploy", "local", "compose.yaml"))
 	if err != nil {
 		return nil, err
@@ -348,7 +341,7 @@ func startRig(e *env, signed string) (*rig, error) {
 	if socat == "" {
 		return nil, errors.New("deploy/local/compose.yaml names no socat image")
 	}
-	g := &rig{e: e, signed: signed, relay: project + "-revoke-relay", net: project + "_default"}
+	g := &rig{e: e, declaration: declaration, relay: project + "-revoke-relay", net: project + "_default"}
 	_ = exec.Command("docker", "rm", "-f", g.relay).Run()                                                                                     //nolint:gosec // a name made here
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", g.relay, "--network", g.net, "--network-alias", "sluis.dev.local.test", //nolint:gosec // the image is pinned in the Compose file
 		"--user", "0:0", "--read-only", "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges:true",
@@ -377,7 +370,7 @@ func (g *rig) run(user string, args ...string) (ran, error) {
 	a := []string{"run", "--rm", "--network", g.net, "--read-only", "--security-opt", "no-new-privileges:true", "--user", user,
 		"-v", project + "_run-key:/run/sluis/key:ro", "-v", project + "_run-entry:/run/sluis/entry:ro",
 		"-v", filepath.Join(g.e.root, ".cache", "local", "seed", "ca", "ca.pem") + ":/ca.pem:ro", "-e", "SSL_CERT_FILE=/ca.pem",
-		"-v", g.signed + ":/revoke.jws:ro", "-v", g.e.cli + ":/sluis:ro", "--entrypoint", "/sluis", image}
+		"-v", g.declaration + ":/revoke.yaml:ro", "-v", g.e.cli + ":/sluis:ro", "--entrypoint", "/sluis", image}
 	return run(exec.Command("docker", append(a, args...)...)) //nolint:gosec // the arguments are built here from constants
 }
 

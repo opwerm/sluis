@@ -160,8 +160,9 @@ impl EmitterSink {
     }
 }
 
-/// The documents of a fact as one object: `{"<Kind>": {"seq": n, "sha384": "<hex>"}}`. `seq` is below 2^53 (the
-/// signed-config rule), so it is a JSON number the record takes.
+/// The documents of a fact as one object: `{"<Kind>": {"seq": n, "sha384": "<hex>"}}`. `seq` is a revision the process counts
+/// from 1 (a config trusted by its source has no sequence number in its document), far below 2^53, so it is a JSON number the
+/// record takes.
 fn documents_object(documents: &[atoom_blocks_state::hooks::Loaded]) -> serde_json::Value {
     serde_json::Value::Object(
         documents

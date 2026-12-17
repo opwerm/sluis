@@ -9,11 +9,11 @@
 #   1. just boards-prepare && just boards-deploy      the KeyPlan lists nobody; key@ runs, and no actor has a data key
 #   2. just boards-recipients                         runs key@'s check on each board and reads its wrapping key id
 #                                                     into $SLUIS_BOARDS_STATE/recipients (default .cache/boards)
-#   3. just boards-prepare && just boards-deploy      signs the KeyPlan with those ids and puts it on the boards
+#   3. just boards-prepare && just boards-deploy      seeds the KeyPlan with those ids and puts it on the boards
 # A board that joins later takes the same three steps.
 #
 # Switching the key driver of a board (software to the card, or back) changes its wrapping key, and a data key is wrapped
-# only to the keys the signed KeyPlan lists (D-24), so the switch is a rewrap and goes ONE board at a time, with the others
+# only to the keys the KeyPlan lists (D-24), so the switch is a rewrap and goes ONE board at a time, with the others
 # still on the key they have, because only a node that holds an old wrapping key can wrap the data keys for the new one:
 #   1. SLUIS_BOARDS=<board> SLUIS_BOARDS_KEY_DRIVER=yubikey-piv SLUIS_BOARD_CARD_SERIALS=<board>=<serial> just boards-deploy
 #      then `sluis node unlock` on that board. Its key@ makes a new wrapping key; it cannot open a data key yet, and the
@@ -26,7 +26,7 @@
 #   2. SLUIS_BOARDS=<board> SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 just boards-recipients
 #      reads the new id and replaces that board's old id, and only that one, in $SLUIS_BOARDS_STATE/recipients.
 #   3. just boards-prepare, then just boards-deploy for every board, with SLUIS_BOARDS_KEY_DRIVER UNSET: each board keeps the
-#      key driver it runs, so no other board switches. The maintainer's publisher key re-signs the KeyPlan with the new id
+#      key driver it runs, so no other board switches. The prepare seeds the KeyPlan again with the new id
 #      and the boards load it.
 #   4. The other boards' key@ wrap the data keys for the new id. Verify with `SLUIS_BOARDS=<board> just boards-key-check`
 #      (key@'s own check: "wrapping key listed: true", and it fails while the wrap set is incomplete). A pass is the only
@@ -55,8 +55,8 @@
 #   SLUIS_BOARDS_PROFILE        a named set of executables in place of SLUIS_BOARDS_ONLY (not both): `m1` is the twelve of the
 #                               M1 spine on the boards, with the key driver of the run (software or yubikey-piv). cli/sluis, which
 #                               boards-unlock runs on the board, is staged whatever the set says, when it was built.
-#   SLUIS_BOARDS_SEED           the directory `just boards-prepare` made (default .cache/boards/seed): the signed
-#                               config, the bootstrap file and the credentials. deploy installs them under
+#   SLUIS_BOARDS_SEED           the directory `just boards-prepare` made (default .cache/boards/seed): the plain
+#                               config documents, the bootstrap file and the credentials. deploy installs them under
 #                               /etc/sluis, and writes /etc/sluis/rqlite-dev.env with the board's own rqlite address.
 #   SLUIS_BOARDS_RECIPIENTS_REPLACE  set to replace a recipients file that holds ids no board gave now (default: refuse)
 #   SLUIS_BOARDS_RECIPIENTS_SWITCHED set, with SLUIS_BOARDS naming exactly one board, to say that this board switched its key
@@ -64,7 +64,7 @@
 #                               $SLUIS_BOARDS_STATE/recipients.boards) with its new one and keeps every other id. Without
 #                               it the file is refused when a board's id is gone. Rollback uses it too.
 #   SLUIS_BOARDS_STATE          the directory of the harness state (default .cache/boards); `recipients` writes its file
-#                               recipients there and `just boards-prepare` signs the KeyPlan with it
+#                               recipients there and `just boards-prepare` seeds the KeyPlan with it
 #   SLUIS_RQLITE_PORT_HTTP      the port of the board's rqlite node (default 4001)
 #   SLUIS_RQLITE_PORT_RAFT      its Raft port (default 4002); status needs it for the node id, which is the Raft address
 #   SLUIS_BOARDS_KEY_DRIVER     the key driver of key@ for every board of the run: software or yubikey-piv. UNSET, each board keeps
@@ -209,20 +209,23 @@ card_serial() { # board
 	return 1
 }
 
-# seed_has_kind refuses a seed whose documents were signed before the protected header named the kind (signed-config.md,
-# "The document"): store@ refuses such a document, so a deploy of these binaries with that seed would leave every board
-# without config. It only reads the files of the seed on this machine; nothing runs on a board.
-seed_has_kind() {
+# seed_is_plain refuses a seed whose documents are signed (a JWS: a JSON object with a `payload` string and a `signatures`
+# list), as an older `boards-prepare` made them: no configuration is signed any more, and store@ and key@ refuse such a
+# document as not plain, so a deploy of these binaries with that seed would leave every board without config. It only reads
+# the files of the seed on this machine; nothing runs on a board.
+seed_is_plain() {
 	command -v jq >/dev/null || { echo "boards: jq is needed to check the seed (it is in devbox)" >&2; return 1; }
 	local f n=0
 	for f in "$seed"/config/*.jws; do
 		[ -e "$f" ] || continue
 		n=$((n + 1))
-		# The protected header of every signature: base64url of a JSON object that has a "kind" member.
-		jq -e '[.signatures[].protected | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson | has("kind")] | length > 0 and all' "$f" >/dev/null 2>&1 \
-			|| { echo "boards: $(basename "$f") in $seed was signed before the header named its kind: re-sign: just boards-prepare" >&2; return 1; }
+		# A Cedar or YAML document is not JSON, and jq fails on it: that is a plain document.
+		if jq -e 'type == "object" and (.payload | type) == "string" and (.signatures | type) == "array"' "$f" >/dev/null 2>&1; then
+			echo "boards: $(basename "$f") in $seed is a signed document, and no configuration is signed: seed it again: just boards-prepare" >&2
+			return 1
+		fi
 	done
-	[ "$n" -gt 0 ] || { echo "boards: $seed/config holds no signed document: re-sign: just boards-prepare" >&2; return 1; }
+	[ "$n" -gt 0 ] || { echo "boards: $seed/config holds no document: just boards-prepare" >&2; return 1; }
 }
 
 # stage builds the tree the board receives, from dist/arm64 and deploy/boards/units. Only executables that exist
@@ -231,7 +234,7 @@ seed_has_kind() {
 stage() { # dir
 	local s=$1 instance template binary package needs stem name n sel=$only tokencert=0
 	[ -z "$profile" ] || sel=$(profile_only "$profile")
-	# ca runs only where the Boundary that prepare signed turns the token certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1); the
+	# ca runs only where the Boundary that prepare seeded turns the token certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1); the
 	# core leaves it off and runs no ca (decision X1 A; ADR 0044, ADR 0006 "The token certificate"). A board that ran ca from an
 	# earlier deploy has it stopped and disabled by the deploy (drop.tsv, remote.sh).
 	[ "$(jq -r '.default.token_certificate // false' "$state/config/boundary.json" 2>/dev/null)" != true ] || tokencert=1
@@ -293,7 +296,7 @@ stage() { # dir
 	# The seed: public documents and the credentials, every board alike. The rqlite address is per board and is
 	# written by run_on.
 	if [ -d "$seed/config" ]; then
-		seed_has_kind || return 1
+		seed_is_plain || return 1
 		mkdir -p "$s/files/etc"
 		cp -r "$seed/config" "$s/files/etc/config"
 		cp "$seed/bootstrap.yaml" "$s/files/etc/bootstrap.yaml"
@@ -536,7 +539,7 @@ deploy)
 		if [ -z "${SLUIS_BOARDS_NO_DATA_KEYS:-}" ]; then
 			if [ "${#switching[@]}" -gt 1 ]; then
 				echo "boards: this run switches the key driver of ${#switching[@]} boards (${switching[*]}). Switch one board at a time:" >&2
-				echo "boards: a data key is wrapped only to the keys of the signed KeyPlan, and with every board on a new key no node holds an old one to wrap for the new (see the header)." >&2
+				echo "boards: a data key is wrapped only to the keys of the KeyPlan, and with every board on a new key no node holds an old one to wrap for the new (see the header)." >&2
 				echo "boards: set SLUIS_BOARDS_NO_DATA_KEYS=1 only for a first deploy where no actor has made a data key yet." >&2
 				exit 2
 			fi
@@ -596,7 +599,7 @@ deploy)
 		*) echo "board $b: deploy FAILED" >&2; rc=1 ;;
 		esac
 		case " ${switching[*]:-} " in
-		*" $b "*) echo "board $b: switched to ${drv[$b]} (pending verification, whatever the deploy said); now: unlock it if needed, 'boards-recipients' with SLUIS_BOARDS_RECIPIENTS_SWITCHED=1, re-sign, deploy, then 'boards-key-check'" ;;
+		*" $b "*) echo "board $b: switched to ${drv[$b]} (pending verification, whatever the deploy said); now: unlock it if needed, 'boards-recipients' with SLUIS_BOARDS_RECIPIENTS_SWITCHED=1, prepare, deploy, then 'boards-key-check'" ;;
 		esac
 	done
 	for b in ${locked[@]+"${locked[@]}"}; do
@@ -745,7 +748,7 @@ recipients | check)
 		printf '%s\n' "$id" >>"$tmp/ids"
 		printf '%s=%s\n' "$b" "$id" >>"$tmp/pairs"
 		# The board's slot map entry (ADR 0006, "The slot plan"): its keys and the attestation of each card slot, one line
-		# of JSON that names the node first. Its peers release its PIN only while the signed KeyPlan carries it.
+		# of JSON that names the node first. Its peers release its PIN only while the KeyPlan carries it.
 		entry=$(printf '%s\n' "$out" | sed -n 's/^slot map: //p' | head -1)
 		if [[ "$entry" != '{"node":"'* ]]; then
 			echo "board $b: key@'s check gave no slot map entry" >&2

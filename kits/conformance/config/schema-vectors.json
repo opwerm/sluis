@@ -22,14 +22,7 @@
     "temp": {
      "driver": "rqlite",
      "socket": "/run/sluis/store/dev/temp.sock"
-    },
-    "publishers": [
-     {
-      "kid": "publisher-1",
-      "public_key": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEEUKd6CE58PyZQlFf8Lr7OWUalh4lNPvr\nrA7mNmdNt8fOYSPky3w9E9KZmFNWOE+0TJJXt1i3+P5C4nYax8bkHrnS8/lGRv18\neizHflv/jwhvtlX6XUZQsM7aMGQp7ZCQ\n-----END PUBLIC KEY-----\n",
-      "spki_sha384": "d4c36e17a4d13238c8131db63e69bc2a70bd8797357fd39fea5b0d7e9e5d1919163152a3292201de5362906ad9afcbb4"
-     }
-    ]
+    }
    },
    "cases": [
     {
@@ -48,33 +41,21 @@
      "want": null
     },
     {
-     "name": "co_signs names two kinds",
+     "name": "a block of publishers, which no file pins any more",
      "ops": [
       {
        "op": "set",
-       "path": "/publishers/0/co_signs",
+       "path": "/publishers",
        "value": [
-        "Policy",
-        "Boundary"
+        {
+         "kid": "publisher-1",
+         "public_key": "x",
+         "spki_sha384": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        }
        ]
       }
      ],
-     "want": null
-    },
-    {
-     "name": "a second publisher",
-     "ops": [
-      {
-       "op": "append",
-       "path": "/publishers",
-       "value": {
-        "kid": "publisher-2",
-        "public_key": "x",
-        "spki_sha384": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-       }
-      }
-     ],
-     "want": null
+     "want": "<key>: unknown key"
     },
     {
      "name": "duration 900s is accepted",
@@ -353,37 +334,6 @@
      "want": "durable.<key>: unknown key"
     },
     {
-     "name": "an unknown key in a publisher",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/role",
-       "value": "admin"
-      }
-     ],
-     "want": "publishers[0].<key>: unknown key"
-    },
-    {
-     "name": "an unknown key in the second publisher",
-     "ops": [
-      {
-       "op": "append",
-       "path": "/publishers",
-       "value": {
-        "kid": "publisher-2",
-        "public_key": "x",
-        "spki_sha384": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-       }
-      },
-      {
-       "op": "set",
-       "path": "/publishers/1/role",
-       "value": "admin"
-      }
-     ],
-     "want": "publishers[1].<key>: unknown key"
-    },
-    {
      "name": "a camelCase spelling of a key",
      "ops": [
       {
@@ -449,16 +399,6 @@
      "want": "temp: required"
     },
     {
-     "name": "publishers missing",
-     "ops": [
-      {
-       "op": "remove",
-       "path": "/publishers"
-      }
-     ],
-     "want": "publishers: required"
-    },
-    {
      "name": "a driver missing",
      "ops": [
       {
@@ -477,36 +417,6 @@
       }
      ],
      "want": "temp.socket: required"
-    },
-    {
-     "name": "a kid missing",
-     "ops": [
-      {
-       "op": "remove",
-       "path": "/publishers/0/kid"
-      }
-     ],
-     "want": "publishers[0].kid: required"
-    },
-    {
-     "name": "a public_key missing",
-     "ops": [
-      {
-       "op": "remove",
-       "path": "/publishers/0/public_key"
-      }
-     ],
-     "want": "publishers[0].public_key: required"
-    },
-    {
-     "name": "a pin missing",
-     "ops": [
-      {
-       "op": "remove",
-       "path": "/publishers/0/spki_sha384"
-      }
-     ],
-     "want": "publishers[0].spki_sha384: required"
     },
     {
      "name": "a boundary that is a number",
@@ -529,42 +439,6 @@
       }
      ],
      "want": "durable: must be a mapping"
-    },
-    {
-     "name": "publishers that is a mapping",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers",
-       "value": {}
-      }
-     ],
-     "want": "publishers: must be a list"
-    },
-    {
-     "name": "co_signs that is a string",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/co_signs",
-       "value": "Policy"
-      }
-     ],
-     "want": "publishers[0].co_signs: must be a list"
-    },
-    {
-     "name": "a co_signs item that is a number",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/co_signs",
-       "value": [
-        "Policy",
-        1
-       ]
-      }
-     ],
-     "want": "publishers[0].co_signs[1]: must be a string"
     },
     {
      "name": "a socket that is null",
@@ -596,17 +470,6 @@
       }
      ],
      "want": "must be a mapping"
-    },
-    {
-     "name": "no publishers",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers",
-       "value": []
-      }
-     ],
-     "want": "publishers: too few items"
     },
     {
      "name": "a boundary with upper case",
@@ -686,72 +549,6 @@
      "want": "temp.socket: not in the form the schema requires"
     },
     {
-     "name": "a kid with upper case",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/kid",
-       "value": "Publisher"
-      }
-     ],
-     "want": "publishers[0].kid: not in the form the schema requires"
-    },
-    {
-     "name": "a pin of 95 characters",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/spki_sha384",
-       "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      }
-     ],
-     "want": "publishers[0].spki_sha384: not in the form the schema requires"
-    },
-    {
-     "name": "a pin with upper case",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/spki_sha384",
-       "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-      }
-     ],
-     "want": "publishers[0].spki_sha384: not in the form the schema requires"
-    },
-    {
-     "name": "a pin that is not hex",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/spki_sha384",
-       "value": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
-      }
-     ],
-     "want": "publishers[0].spki_sha384: not in the form the schema requires"
-    },
-    {
-     "name": "a pin with a newline at the end",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/spki_sha384",
-       "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
-      }
-     ],
-     "want": "publishers[0].spki_sha384: not in the form the schema requires"
-    },
-    {
-     "name": "an empty public_key",
-     "ops": [
-      {
-       "op": "set",
-       "path": "/publishers/0/public_key",
-       "value": ""
-      }
-     ],
-     "want": "publishers[0].public_key: too short"
-    },
-    {
      "name": "a $schema that names another schema",
      "ops": [
       {
@@ -810,7 +607,7 @@
       },
       {
        "op": "remove",
-       "path": "/publishers"
+       "path": "/temp"
       }
      ],
      "want": "boundary: not in the form the schema requires"

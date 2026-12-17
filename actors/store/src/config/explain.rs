@@ -23,7 +23,7 @@
 //!   the Protobuf JSON mapping; ADR 0066).
 //!
 //! No field of a document names a credential: a secret's name in the secret source is derived from its kind and id (ADR 0066).
-//! - `Pin`: a public key, as the SHA-384 of its bytes, the way a publisher key is its pin.
+//! - `Pin`: a public key, as the SHA-384 of its bytes.
 //! - `Digest`: the SHA-384 of the value's bytes.
 //!
 //! Whatever the treatment, a value longer than [`SHOWN_MAX`] bytes, or with a control character or an invisible
@@ -33,7 +33,6 @@
 
 use super::offline::Document;
 use crate::bootstrap::Bootstrap;
-use atoom_signed::hex;
 use base64::Engine as _;
 use serde_json::Value;
 use sluis_registry::Kind;
@@ -228,7 +227,7 @@ pub fn retain_within(groups: &mut Vec<Group>, scope: &str) {
     groups.retain(|g| !g.settings.is_empty());
 }
 
-/// Whether `path` is `scope` or inside it: `durable` holds `durable.driver`, `publishers` holds `publishers[0].kid`.
+/// Whether `path` is `scope` or inside it: `durable` holds `durable.driver`, `Upstream.corp.scopes` holds `Upstream.corp.scopes[0]`.
 /// The match is on the text at a `.` or `[`, and an item id may hold a dot, so with the items `corp` and
 /// `corp.example` the scope `Upstream.corp` holds the settings of both.
 #[must_use]
@@ -238,7 +237,7 @@ pub fn within(path: &str, scope: &str) -> bool {
 }
 
 /// The settings of the bootstrap file, in the order of the file. The bootstrap file is a typed struct with a closed
-/// list of keys, so each is printed by its own rule; none of it is a credential, and a public key is its pin.
+/// list of keys, so each is printed by its own rule; none of it is a credential.
 #[must_use]
 pub fn bootstrap_groups(b: &Bootstrap, release: &str) -> Vec<Group> {
     let mut out = Vec::new();
@@ -280,22 +279,6 @@ pub fn bootstrap_groups(b: &Bootstrap, release: &str) -> Vec<Group> {
             &d.socket.display().to_string(),
             vec!["bootstrap"],
         );
-    }
-    for (i, p) in b.publishers.iter().enumerate() {
-        file(format!("publishers[{i}].kid"), &p.kid, vec!["bootstrap"]);
-        // The pin is a hash already: it identifies the key, and the key itself is not repeated.
-        file(
-            format!("publishers[{i}].spki_sha384"),
-            &p.spki_sha384,
-            vec!["bootstrap"],
-        );
-        for (j, c) in p.co_signs.iter().enumerate() {
-            file(
-                format!("publishers[{i}].co_signs[{j}]"),
-                c,
-                vec!["bootstrap"],
-            );
-        }
     }
     if !b.start_timeout_set {
         // The default of a key the file leaves out is the binary's.
@@ -499,6 +482,17 @@ fn digest_of(bytes: &[u8]) -> (String, bool) {
     (format!("sha384:{}", hex(d.as_ref())), true)
 }
 
+/// Lower-case hex.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
 /// Whether a character may not reach a terminal from a document: a control character (Cc), or an invisible format
 /// character (Cf: bidirectional controls, zero-width and joiner characters, the BOM, tags) or a line or paragraph
 /// separator (Zl, Zp). The list is Unicode's general categories Cf, Zl and Zp.
@@ -613,10 +607,16 @@ mod tests {
     fn a_scope_holds_its_own_subtree_and_not_a_neighbour_by_prefix() {
         assert!(within("durable.driver", "durable"));
         assert!(within("durable", "durable"));
-        assert!(within("publishers[0].kid", "publishers"));
-        assert!(within("publishers[0].kid", "publishers[0]"));
+        assert!(within("Upstream.corp.scopes[0]", "Upstream.corp.scopes"));
+        assert!(within(
+            "Upstream.corp.scopes[0].x",
+            "Upstream.corp.scopes[0]"
+        ));
         assert!(!within("durable_x.driver", "durable"));
-        assert!(!within("publishers[10].kid", "publishers[1]"));
+        assert!(!within(
+            "Upstream.corp.scopes[10].x",
+            "Upstream.corp.scopes[1]"
+        ));
         assert!(!within("durable", "durable.driver"));
         // An item id with a dot reads as nested, so its scope holds what shares the text up to a dot.
         assert!(within("Upstream.corp.example.issuer", "Upstream.corp"));

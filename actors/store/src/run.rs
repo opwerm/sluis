@@ -54,7 +54,7 @@ pub fn extra(c: Command) -> Command {
             .global(true)
             .value_name("DIR")
             .help(
-                "check only: validate the bootstrap file and the signed config documents in DIR offline, \
+                "check only: validate the bootstrap file and the plain config documents in DIR offline, \
                  as store@ does at load, and probe no socket (what `sluis config check` runs)",
             ),
     )
@@ -240,7 +240,6 @@ fn options(
     audit: &Arc<Auditor<EmitterSink>>,
     clock: &Clock,
 ) -> anyhow::Result<Options> {
-    let publishers = host::publishers(b).map_err(Refused)?;
     let drivers = b
         .destinations()
         .into_iter()
@@ -268,10 +267,9 @@ fn options(
     .clock(move || block_clock())
     .durable(Binding::new(dial(&b.durable.socket)))
     .temp(Binding::new(dial(&b.temp.socket)))
-    .config(ConfigBinding::new(
-        dial(&b.config_source.socket),
-        publishers,
-    ))
+    // No configuration is signed: the documents are the plain payloads of the source, trusted by who may write it and by
+    // the workload identity that reads it (atoom 0051), so there are no publishers and no sequence floor.
+    .config(ConfigBinding::trusted_source(dial(&b.config_source.socket)))
     .secrets(dial(&b.secret_source.socket));
     for d in host::declarations().map_err(|e| anyhow::anyhow!("declarations: {e}"))? {
         o = o.declare(d);
@@ -333,7 +331,7 @@ impl Commands for Store {
         )?)));
         let clock: Clock = Arc::new(SystemTime::now);
 
-        // The block, with the signed config loaded as one snapshot. A cold start refuses on any failure; a store or a source
+        // The block, with the config loaded as one snapshot. A cold start refuses on any failure; a store or a source
         // that does not answer yet is tried again until start_timeout.
         let block: StateBlock = loop {
             match Box::pin(start(options(&b, &p.key, &audit, &clock)?)).await {
@@ -449,8 +447,8 @@ fn validate(f: &Flags, dir: &Path) -> anyhow::Result<()> {
             c
         }
         Err(e) => {
-            // A refused bootstrap file: its rule (it names a path, never a value); the documents cannot be verified
-            // without its publisher keys.
+            // A refused bootstrap file: its rule (it names a path, never a value); the documents are not checked, because
+            // the boundary the set is held to is the file's.
             let rule = e
                 .downcast_ref::<Refused>()
                 .map_or_else(|| format!("{e:#}"), |r| r.0.clone());

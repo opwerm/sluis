@@ -12,8 +12,11 @@ package sluis.config.v2alpha1;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-// Bootstrap is the bootstrap file. store@ reads all of it; key@ reads the publishers and nothing else.
+// Bootstrap is the bootstrap file. store@ reads all of it. No configuration is signed, so the file pins no key.
 message Bootstrap {
+  // The list of the publisher keys that signed config was field 7. It left with the signature, and its number is not reused.
+  reserved 7;
+
   // The boundary this store@ serves. Every address it handles begins with it. Lower-case kebab-case, 1 to 32
   // characters, starting with a letter.
   string boundary = 1 [
@@ -36,9 +39,6 @@ message Bootstrap {
 
   // The destination of the temp class.
   BootstrapDestination temp = 6 [(buf.validate.field).required = true];
-
-  // The pinned public keys that sign config. At least one: a list that verifies nothing could never load config.
-  repeated BootstrapPublisher publishers = 7 [(buf.validate.field).required = true, (buf.validate.field).repeated.min_items = 1];
 }
 
 // BootstrapDestination names the driver behind one of store@'s four ports and the Unix socket where store@ reaches it.
@@ -52,25 +52,4 @@ message BootstrapDestination {
 
   // The absolute path of the driver's Unix socket.
   string socket = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^/"];
-}
-
-// BootstrapPublisher is a public key that may sign config documents.
-message BootstrapPublisher {
-  // The key's name, unique in the list. Lower-case kebab-case, 1 to 32 characters, starting with a letter.
-  string kid = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^[a-z][a-z0-9-]{0,31}$"
-  ];
-
-  // The key as a PEM PUBLIC KEY (SubjectPublicKeyInfo), an EC P-384 key.
-  string public_key = 2 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
-
-  // The pin: the SHA-384 of the DER SubjectPublicKeyInfo, in lower-case hex.
-  string spki_sha384 = 3 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^[0-9a-f]{96}$"
-  ];
-
-  // The kinds whose documents need this key's signature as well as a publisher's that has no co_signs.
-  repeated string co_signs = 4;
 }

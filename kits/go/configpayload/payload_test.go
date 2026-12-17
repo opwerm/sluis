@@ -23,7 +23,7 @@ func kindOf(file string) string {
 // verifies: REQ-DATA-038, REQ-OPS-002
 //
 // The documents the local installation holds, and the boards with them, satisfy the schema of their kind: the example config
-// is the first file that the schemas must not refuse (the files of the boards are made from it by tools/harness/sign-config).
+// is the first file that the schemas must not refuse (the files of the boards are made from it by tools/harness/config-seed).
 // They are JSON in the Protobuf JSON mapping (ADR 0066), which the strict YAML profile reads as flow YAML; a kind that has no
 // schema is one the installation does not configure, and its document is the empty one.
 func TestTheLocalConfigSatisfiesTheSchemaOfEachKind(t *testing.T) {

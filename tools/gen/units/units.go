@@ -224,7 +224,7 @@ var drivers = map[string]driverSpec{
 			rqliteUnit("temp"),
 		},
 	},
-	// drivers/store/file: serve --socket --dir [--socket-gid]. The signed config documents the harness put on the board.
+	// drivers/store/file: serve --socket --dir [--socket-gid]. The plain config documents the harness put on the board.
 	"driver-store-file": {
 		Language: "Rust",
 		Units:    []driverProc{{Socket: "config-source.sock", Args: []string{"--dir", "/etc/sluis/config/%i"}}},

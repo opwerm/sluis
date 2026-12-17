@@ -63,8 +63,8 @@ cp "$state/ca/ca.pem" "$state/ca/leaf.pem" "$state/ca/leaf.key" "$seed/ca/"
 # The policy binds the test users by their sub (REQ-SUBJ-044). Nobody signs in here and the realm is empty, so each user
 # gets a random UUID that no account has, and the bindings bind nobody.
 go run ./tools/harness/upstream-subjects -config tests/installations/local/config -unbound -out "$state/subjects"
-go run ./tools/harness/sign-config -config tests/installations/local/config -bootstrap tests/installations/local/bootstrap.yaml \
-	-key-dir "$state/publisher" -out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects"
+go run ./tools/harness/config-seed -config tests/installations/local/config -bootstrap tests/installations/local/bootstrap.yaml \
+	-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects"
 (
 	set +x
 	umask 077
@@ -80,7 +80,7 @@ go run ./tools/harness/sign-config -config tests/installations/local/config -boo
 		cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 	done
 )
-chmod -R go-rwx "$state/ca" "$state/publisher" "$seed/credentials"
+chmod -R go-rwx "$state/ca" "$seed/credentials"
 chmod 0644 "$seed/ca/ca.pem" "$seed/ca/leaf.pem"
 
 # The executables and the images of the installation, then the project.

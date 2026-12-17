@@ -5,14 +5,13 @@
 
 mod config_support;
 
-use config_support::{Pipeline, bootstrap, local, put, write_local};
+use config_support::{bootstrap, local, put, write_local};
 use store::config::offline::{self, Check};
 
 /// The checks of the local set with the `AuditLog` document whose `lock_mode` is `mode` (None: no `lock_mode` at all).
 fn checks(mode: Option<serde_json::Value>) -> Vec<Check> {
     let dir = tempfile::tempdir().unwrap();
-    let p = Pipeline::new("publisher-1");
-    write_local(dir.path(), &p, 1);
+    write_local(dir.path());
     let mut v: serde_json::Value = serde_json::from_str(local("audit-log")).unwrap();
     assert_eq!(v["default"]["lock_mode"], "none", "the fixture changed");
     match mode {
@@ -21,12 +20,8 @@ fn checks(mode: Option<serde_json::Value>) -> Vec<Check> {
             v["default"].as_object_mut().unwrap().remove("lock_mode");
         }
     }
-    put(
-        dir.path(),
-        "audit-log",
-        &p.sign("audit-log", &serde_json::to_vec(&v).unwrap(), 1),
-    );
-    offline::load_dir(dir.path(), &bootstrap(vec![p.publisher(&[])]), false).0
+    put(dir.path(), "audit-log", &serde_json::to_vec(&v).unwrap());
+    offline::load_dir(dir.path(), &bootstrap(), false).0
 }
 
 fn audit_log_check(c: &[Check]) -> &Check {

@@ -218,7 +218,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 		t.Skip("SKIP: -short: the test builds the store executable")
 	}
 	helper := storeHelper(t)
-	docs, bootstrap := signLocal(t, copyLocal(t))
+	docs, bootstrap := seedLocal(t, copyLocal(t))
 
 	ta := newTestApp(t)
 	if got := ta.do("config", "explain", docs, "--bootstrap", bootstrap, "--helper", helper, "--output", "json"); got != cli.ExitOK {
@@ -243,7 +243,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	if f := by["durable.driver"]; f.Layer != "bootstrap" || f.Class != "-" || f.Version != "" || f.Source != "bootstrap" {
 		t.Errorf("durable.driver = %+v", f)
 	}
-	// sign-config signs the local set at seq 1.
+	// The block counts the revision of a document: 1 for the set the check read.
 	f := by["Boundary.default.environment"]
 	if f.Value != "development" || f.Layer != "config" || f.Class != "config" || f.Version != "1" ||
 		!strings.HasPrefix(f.Source, "Boundary:1:") || len(f.Source) != len("Boundary:1:")+96 {
@@ -295,7 +295,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	const marker = "zq-marker-7f3a"
 	src := copyLocal(t)
 	replaceIn(t, filepath.Join(src, "installation-client.json"), "https://app.local.test/callback", "https://app.local.test/callback?token="+marker)
-	docs, bootstrap = signLocal(t, src)
+	docs, bootstrap = seedLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "explain", docs, "--bootstrap", bootstrap, "--helper", helper, "--field", "InstallationClient.example-app.redirects"); got != cli.ExitOK {
 		t.Fatalf("exit %d: %s", got, ta.err)
@@ -305,7 +305,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	}
 	src = copyLocal(t)
 	replaceIn(t, filepath.Join(src, "upstream.json"), "http://127.0.0.1:8180", "https://u:"+marker+"@h.example.com/?token="+marker)
-	docs, bootstrap = signLocal(t, src)
+	docs, bootstrap = seedLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
@@ -317,7 +317,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	// A set that is refused is not explained, and no value is printed.
 	src = copyLocal(t)
 	replaceIn(t, filepath.Join(src, "token-lifetime.json"), `"access_token": "600s"`, `"access_token": ["`+marker+`"]`)
-	docs, bootstrap = signLocal(t, src)
+	docs, bootstrap = seedLocal(t, src)
 	for _, output := range []string{"json", "text"} {
 		ta = newTestApp(t)
 		got := ta.do("config", "explain", docs, "--bootstrap", bootstrap, "--helper", helper, "--output", output)

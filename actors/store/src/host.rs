@@ -1,7 +1,7 @@
 //! store@ as the host of atoom's state block (ADR 0066): sluis's rules in the block's hooks.
 //!
 //! The block holds the mechanics: the address, the class, the TTL, the version, the index and the envelope checks, `List`,
-//! `Watch`, the signed config and the secrets (atoom 0028, 0031, 0032). store@ plugs in what is sluis's own (ADR 0005, "Rules"):
+//! `Watch`, the config trusted by its source and the secrets (atoom 0028, 0031, 0032, 0051). store@ plugs in what is sluis's own (ADR 0005, "Rules"):
 //!
 //! - [`SluisRules`], the rules hook: the generated matrix of actor, kind and verb, the one writer, the self-scoped ids, the
 //!   `create_only` rules of `Lease` and `KeyRevocation`, the purposes of a `DataKeyWrap` id and the sealed grant opened by key@.
@@ -19,7 +19,6 @@ use atoom_blocks_state::atoom::state::v1alpha1::{Declaration, Treatment};
 use atoom_blocks_state::files::parse_declaration;
 use atoom_blocks_state::hooks::{Allow, Call, Event, Events, Refusal, Rules, Values, Verb};
 use atoom_blocks_state::registry::Kind;
-use atoom_signed::Publisher;
 use connectrpc::RequestContext;
 use connectrpc::error::ErrorCode;
 use futures::future::BoxFuture;
@@ -133,7 +132,8 @@ impl<G: GrantOpener> SluisRules<G> {
             return Err(Refusal::denied("writer"));
         }
         // A rule bound to the caller's own ids: an id must be the caller's, a listing or a watch sees only those (atoom 0031), and
-        // a whole document (`GetSignedConfig`, which names no id) is not the caller's, because it holds every actor's items.
+        // a whole document (`GetSignedConfig`, which names no id and which a config trusted by its source answers with a refusal) is
+        // not the caller's, because it holds every actor's items.
         let own = sluis_registry::store_self_scoped_for(caller, kind.segment, verb);
         let allow = match (own, call.id) {
             (false, _) => Allow::Any,
@@ -351,21 +351,6 @@ pub fn declarations() -> Result<Vec<Declaration>, String> {
                 }
             }
             Ok(d)
-        })
-        .collect()
-}
-
-/// The publisher keys of the bootstrap file, as the block verifies documents with them: each with the kinds it co-signs.
-///
-/// # Errors
-///
-/// The kid of a key that is not a P-384 key; the bootstrap file has refused such a key already.
-pub fn publishers(b: &crate::bootstrap::Bootstrap) -> Result<Vec<Publisher>, String> {
-    b.publishers
-        .iter()
-        .map(|p| {
-            Publisher::from_spki(p.kid.clone(), &p.spki_der, p.co_signs.clone())
-                .map_err(|_| format!("publishers: the key {:?} is not a P-384 key", p.kid))
         })
         .collect()
 }

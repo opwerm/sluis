@@ -5,7 +5,7 @@
 //! such a change wants to see it. This compares the effective settings of the new file with those of the previous one,
 //! the ones `explain` prints, and names each path that differs. It names the path and the kind of change, never a
 //! value: a changed value of the bootstrap file is not a secret, but the line is read in a pipeline log and a rule of
-//! `check` is one place where nothing is printed. A signed config document needs no such line: every config change
+//! `check` is one place where nothing is printed. A config document needs no such line: every config change
 //! reloads as a whole snapshot.
 
 use std::collections::BTreeMap;

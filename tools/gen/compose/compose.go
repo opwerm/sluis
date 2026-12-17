@@ -880,7 +880,7 @@ func (p *plan) initService(b *strings.Builder) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	b.WriteString("  # Makes the volumes: owner, group and mode of every socket directory, and the signed config, the bootstrap file,\n")
+	b.WriteString("  # Makes the volumes: owner, group and mode of every socket directory, and the config documents, the bootstrap file,\n")
 	b.WriteString("  # the credentials and the forwarder's certificate from the seed directory that `just local-up` prepared.\n")
 	b.WriteString("  init:\n")
 	fmt.Fprintf(b, "    image: %s\n", imageInit)
@@ -1016,7 +1016,7 @@ func (p *plan) initScript() string {
 	fwd := p.uid("harness-forwarder")
 	store := p.uid("driver-store-credential")
 	fmt.Fprintf(&b, `
-# The signed config and the bootstrap file belong to root and nobody else can write them (bootstrap-file.md, "Where it lives").
+# The config documents and the bootstrap file belong to root and nobody else can write them (bootstrap-file.md, "Where it lives").
 rm -f /v/config/*.jws
 cp /seed/config/*.jws /v/config/
 chown 0:0 /v/config/*.jws

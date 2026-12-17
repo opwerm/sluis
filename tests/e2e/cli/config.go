@@ -1,15 +1,16 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
-// The signed set that the running installation started from, the bootstrap file that pins its publisher, and the store
+// The plain set that the running installation started from, the bootstrap file, and the store
 // executable of the same build, which `config check` and `config explain` run as their helper (deploy/local/local.sh,
 // "prepare"; deploy/local/build.sh).
 const (
@@ -114,7 +115,7 @@ func checkExplainField(r ran, path, value, class, layer string) error {
 		return fmt.Errorf("the field is %s=%s class %s layer %s source %q, want %s=%s class %s layer %s and a source", f.Path, f.Value, f.Class, f.Layer, f.Source, path, value, class, layer)
 	}
 	if layer == "config" && f.Version == "" {
-		return fmt.Errorf("%s comes from a signed document and has no version", path)
+		return fmt.Errorf("%s comes from a config document and has no version", path)
 	}
 	return nil
 }
@@ -130,10 +131,10 @@ func (e *env) inputs() (set, bootstrap, helper string, err error) {
 	return set, bootstrap, helper, nil
 }
 
-// tamperedSet copies the signed set and changes one character of the payload of the KeyPlan, as an attacker on the host
-// would: the signature no longer covers it (deploy/local/local.sh, "tamper"). It returns the copy and removes nothing the
+// signedSet copies the plain set and replaces the KeyPlan with a signed document (a JWS that holds it): no configuration is
+// signed, so the set is refused as not plain (deploy/local/local.sh, "tamper"). It returns the copy and removes nothing the
 // caller does not own.
-func tamperedSet(set, into string) (string, error) {
+func signedSet(set, into string) (string, error) {
 	dst := filepath.Join(into, "set")
 	if err := os.MkdirAll(dst, 0o755); err != nil { //nolint:gosec // a temporary directory of this run
 		return "", err
@@ -143,12 +144,12 @@ func tamperedSet(set, into string) (string, error) {
 		return "", err
 	}
 	for _, de := range entries {
-		b, err := os.ReadFile(filepath.Join(set, de.Name())) //nolint:gosec // the signed set of this run
+		b, err := os.ReadFile(filepath.Join(set, de.Name())) //nolint:gosec // the set of this run
 		if err != nil {
 			return "", err
 		}
 		if de.Name() == "key-plan.jws" {
-			if b, err = tamper(b); err != nil {
+			if b, err = asSigned(b); err != nil {
 				return "", err
 			}
 		}
@@ -159,16 +160,23 @@ func tamperedSet(set, into string) (string, error) {
 	return dst, nil
 }
 
-// tamper puts one character into the payload of a signed document.
-func tamper(doc []byte) ([]byte, error) {
-	const marker = `"payload": "`
-	s := string(doc)
-	i := strings.Index(s, marker)
-	if i < 0 || len(s) < i+len(marker)+2 {
-		return nil, errors.New("the signed document has no payload member to change")
+// asSigned wraps a plain document in a JWS in the general JSON serialisation (RFC 7515, section 7.2.1). The signature is not a
+// real one: a reader of a config source refuses the shape, since a configuration trusted by its source is the plain payload.
+func asSigned(doc []byte) ([]byte, error) {
+	if len(doc) == 0 {
+		return nil, errors.New("the document to wrap is empty")
 	}
-	at := i + len(marker) + 1
-	return []byte(s[:at] + "Z" + s[at:]), nil
+	type signature struct {
+		Protected string `json:"protected"`
+		Signature string `json:"signature"`
+	}
+	return json.MarshalIndent(struct {
+		Payload    string      `json:"payload"`
+		Signatures []signature `json:"signatures"`
+	}{
+		base64.RawURLEncoding.EncodeToString(doc),
+		[]signature{{base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES384"}`)), "AAAA"}},
+	}, "", "  ")
 }
 
 func configCheckSmoke(e *env) error {
@@ -199,7 +207,7 @@ func configCheckSmoke(e *env) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	bad, err := tamperedSet(set, tmp)
+	bad, err := signedSet(set, tmp)
 	if err != nil {
 		return err
 	}
@@ -207,9 +215,9 @@ func configCheckSmoke(e *env) error {
 		return err
 	}
 	if err := checkConfigRefused(r, "config check"); err != nil {
-		return fmt.Errorf("a signed document with a changed payload: %w", err)
+		return fmt.Errorf("a signed document in place of a plain one: %w", err)
 	}
-	fmt.Printf("%-44s exit 3  refused, with its reasons\n", "a signed document that was changed")
+	fmt.Printf("%-44s exit 3  refused, with its reasons\n", "a signed document, which is not plain")
 
 	for name, args := range map[string][]string{
 		"--live (this version has no console API)": {"config", "check", set, "--bootstrap", bootstrap, "--helper", helper, "--live"},
@@ -237,7 +245,7 @@ func configExplainSmoke(e *env) error {
 	explain := func(set string, more ...string) (ran, error) {
 		return onHost(e.cli, append([]string{"config", "explain", set, "--bootstrap", bootstrap, "--helper", helper, "--output", "json"}, more...)...)
 	}
-	// A setting of the bootstrap file, and one of a signed document (tests/installations/local/config/token-lifetime.json).
+	// A setting of the bootstrap file, and one of a config document (tests/installations/local/config/token-lifetime.json).
 	for _, c := range []struct{ path, value, class, layer string }{
 		{"durable.driver", "rqlite", "-", "bootstrap"},
 		{"TokenLifetime.default.access_token", "10m", "config", "config"},
@@ -264,7 +272,7 @@ func configExplainSmoke(e *env) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	bad, err := tamperedSet(set, tmp)
+	bad, err := signedSet(set, tmp)
 	if err != nil {
 		return err
 	}
@@ -272,11 +280,11 @@ func configExplainSmoke(e *env) error {
 		return err
 	}
 	if err := checkConfigRefused(r, "config explain"); err != nil {
-		return fmt.Errorf("a signed document with a changed payload: %w", err)
+		return fmt.Errorf("a signed document in place of a plain one: %w", err)
 	}
 	if o, _ := decode(r, "config explain"); o != nil && len(o.Fields) != 0 {
 		return fmt.Errorf("a set that does not load was explained: %d fields", len(o.Fields))
 	}
-	fmt.Printf("%-44s exit 3  refused, nothing explained\n", "a signed document that was changed")
+	fmt.Printf("%-44s exit 3  refused, nothing explained\n", "a signed document, which is not plain")
 	return nil
 }

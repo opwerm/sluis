@@ -20,7 +20,7 @@
 #                            SLUIS_RELEASE_IMAGES (the release-images.txt of the release, a file or an https URL, which pins
 #                            every image by its digest); SLUIS_IMAGE_PREFIX moves the namespace from ghcr.io/truvity/sluis.
 #                            It also needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.json of the release (a file or an https
-#                            URL), which the harness signs in place of the catalogue of this checkout (release 0.0.0): the
+#                            URL), which the harness seeds in place of the catalogue of this checkout (release 0.0.0): the
 #                            writer refuses the records of a release newer than its catalogue
 #   SLUIS_LOCAL_SUBNET       the subnet of the project's network (default: a free /24 of 10.99.0.0/16, chosen from the project
 #                            name and kept while the project's network exists; see default_subnet). Set it where the
@@ -30,15 +30,16 @@
 #   SLUIS_LOCAL_PRESET       unset or empty (default): the core, with the token certificate off, no intermediate, no hand-off
 #                            and no ca; `certificate`: the opt-in preset that turns the token certificate on (below). `up`
 #                            keeps the preset of the run in $state/preset, and handoff, handoff-check and keyset-check read it
-# The state of a run (the CA, the publisher key, the signed config, the subjects of the test users, the credentials, the
-# throwaway root and the hand-off files) is below .cache/local and is deleted by `down`; the volumes go with it.
+# The state of a run (the CA, the config documents, the subjects of the test users, the credentials, the
+# throwaway root and the hand-off files) is below .cache/local and is deleted by `down`; the volumes go with it. No
+# configuration is signed: the documents are plain, and the config volume is root's and read-only to the services.
 #
 # The KeyPlan lists the wrapping keys that may receive a wrap of a data key (ADR 0006, "Who may receive a wrap"), and a
-# software key is made at the first start, so `up` has two phases. The first start signs the KeyPlan with an empty list
+# software key is made at the first start, so `up` has two phases. The first start seeds the KeyPlan with an empty list
 # and starts key@ with what it needs. No actor can have a data key yet (key@ makes none for a key that is not listed), so
 # the rest waits. Then `up` asks key@ for the thumbprint of its wrapping key (`key check`), keeps it in $state/recipients,
-# signs the KeyPlan again with it, puts the document in the config volume and waits until key@ sees its key in the list.
-# Then it starts everything else. A later `up` of the same run signs the list at once and has one phase. The committed
+# seeds the KeyPlan again with it, puts the document in the config volume and waits until key@ sees its key in the list.
+# Then it starts everything else. A later `up` of the same run seeds the list at once and has one phase. The committed
 # source, tests/installations/local/config/key-plan.json, never holds a thumbprint.
 #
 # With the preset `certificate`, `up` then hands the boundary's intermediate off (docs/runtimes/local.md, "The hand-off"): the
@@ -55,7 +56,7 @@ seed=$state/seed
 export SLUIS_LOCAL_SEED=$root/$seed
 # ca is an add-on and runs only under the Compose profile `certificate` (tools/gen/compose): the core leaves the token certificate
 # off and runs without it (decision X1 A; ADR 0044; decision W2 A and #1895 for this installation). The preset `certificate` turns the
-# certificate on in the copy of the Boundary it signs (config_source), so `up` names the profile only under the preset. down,
+# certificate on in the copy of the Boundary it seeds (config_source), so `up` names the profile only under the preset. down,
 # status and logs always name it, so that they see a ca that a run with the preset started.
 preset=${SLUIS_LOCAL_PRESET:-}
 case "$preset" in
@@ -145,7 +146,7 @@ release_version() {
 # release_catalogue puts the audit catalogue of the release at $1, in place of the catalogue of this checkout. The emitters of a
 # release report its version in every record, and the writer refuses a record of a release newer than its catalogue
 # (REQ-AUDIT-146); the committed catalogue names 0.0.0. The release ships audit-catalogue.json (a file or an https URL in
-# SLUIS_RELEASE_CATALOGUE), and the harness signs it here as the operator's pipeline signs it in production. A catalogue for
+# SLUIS_RELEASE_CATALOGUE), and the harness puts it here as the operator's pipeline delivers it in production. A catalogue for
 # another version than the images' is refused.
 release_catalogue() {
 	local dest=$1 src=${SLUIS_RELEASE_CATALOGUE:-} want got
@@ -231,8 +232,8 @@ need_env() {
 # config_source copies the config sources to $state/config. Under the preset `certificate` it adds what only that preset has:
 # the key of the boundary's intermediate in the KeyPlan (the hand-off, below), and the Boundary's switch of the token
 # certificate, which the committed source leaves off as the core does (decision X1 A of 2026-11-18) and the preset turns on,
-# because it runs ca and checks the x5c chain (keyset-check). The copy is changed structurally (sign-config -edit), never the
-# committed source, which is shared with the boards' prepare (deploy/boards/prepare.sh), which signs a plan of its own; a
+# because it runs ca and checks the x5c chain (keyset-check). The copy is changed structurally (config-seed -edit), never the
+# committed source, which is shared with the boards' prepare (deploy/boards/prepare.sh), which seeds a plan of its own; a
 # purpose added there would make key@ on a board make a key on its card at the next start, which the board run adds deliberately.
 config_source() {
 	rm -rf "$state/config"
@@ -242,17 +243,17 @@ config_source() {
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
 	[ "$preset" = certificate ] || return 0
-	go run ./tools/harness/sign-config -edit -config "$state/config" \
+	go run ./tools/harness/config-seed -edit -config "$state/config" \
 		-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate
 }
 
-# sign_config signs the config sources, with the recipients of the KeyPlan when the run has learned them.
-sign_config() {
+# seed_config writes the config sources as plain documents, with the recipients of the KeyPlan when the run has learned them.
+seed_config() {
 	local extra=()
 	[ ! -s "$state/recipients" ] || extra=(-recipients "$state/recipients")
 	config_source
-	go run ./tools/harness/sign-config -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
-		-key-dir "$state/publisher" -out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}"
+	go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
+		-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}"
 }
 
 # read_subjects reads the sub of each test user that the policy binds from the identity provider's realm, through its
@@ -263,15 +264,15 @@ read_subjects() {
 		{ echo "local: the subjects of the test users could not be read from the identity provider's realm" >&2; exit 1; }
 }
 
-# prepare makes the state of the run: the harness CA and the forwarder's leaf, the signed config and the bootstrap file
-# that pins its publisher, and the credentials. It prints no secret.
+# prepare makes the state of the run: the harness CA and the forwarder's leaf, the plain config documents and the bootstrap
+# file, and the credentials. It prints no secret.
 prepare() {
 	need_env
 	mkdir -p "$seed/config" "$seed/ca" "$seed/credentials/store"
 	go run ./tools/harness/ca -dir "$state/ca" -host "$host,$audit_host"
 	cp "$state/ca/ca.pem" "$state/ca/leaf.pem" "$state/ca/leaf.key" "$seed/ca/"
 	read_subjects
-	sign_config
+	seed_config
 	# The credentials of the items of the config documents, under the names the source derives (ADR 0066: `<segment>--<id>` of
 	# the secret kind): the upstream's client secret from the harness secrets file, and a random secret for each client of the
 	# installation, kept across runs in $state/client-<id>. Nothing is echoed.
@@ -289,7 +290,7 @@ prepare() {
 			cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 		done
 	)
-	chmod -R go-rwx "$state/ca" "$state/publisher" "$seed/credentials"
+	chmod -R go-rwx "$state/ca" "$seed/credentials"
 	chmod 0644 "$seed/ca/ca.pem" "$seed/ca/leaf.pem"
 }
 
@@ -351,7 +352,7 @@ key_check() {
 	"${compose[@]}" exec -T key "$exec_key" check "${args[@]:1}"
 }
 
-# list_recipients is the second phase of `up`: it reads the thumbprint of key@'s wrapping key, lists it in the signed
+# list_recipients is the second phase of `up`: it reads the thumbprint of key@'s wrapping key, lists it in the
 # KeyPlan, and waits until key@ reports it as listed. It does nothing when the run already lists it.
 list_recipients() {
 	local id="" listed="" n
@@ -359,9 +360,9 @@ list_recipients() {
 		id=$(key_check 2>/dev/null | sed -n 's/^wrapping key id: //p')
 		[[ "$id" =~ ^[A-Za-z0-9_-]{43}$ ]] || { echo "local: key@'s check gave no wrapping key id" >&2; exit 1; }
 		printf '# the wrapping key of key@ on this run (key check)\n%s\n' "$id" >"$state/recipients"
-		sign_config >/dev/null
+		seed_config >/dev/null
 		chmod 0644 "$seed"/config/*.jws
-		# The signed documents go into the config volume again; store@ sees the new KeyPlan and reloads it.
+		# The documents go into the config volume again; store@ sees the new KeyPlan and reloads it.
 		"${compose[@]}" run --rm --no-deps init >/dev/null
 	fi
 	for n in $(seq 1 60); do
@@ -504,30 +505,31 @@ cmd_down() {
 	rm -rf "$state"
 }
 
-# tamper is the smoke step of store@'s verification: with one signed document changed, a cold start of store@ refuses, and
-# with the document back it starts again. The document is changed in the volume, as the root of the host would: one
-# character is put into the payload, so that the signature no longer covers it (signed-config.md, "Verifying a document").
+# tamper is the smoke step of store@'s reading of a document: with one document replaced by a signed one (a JWS, which no
+# configuration is: the source is trusted for its delivery path, and a document of it is plain), a cold start of store@
+# refuses it as not plain, and with the document back it starts again. The document is changed in the volume, as the root of
+# the host would.
 cmd_tamper() {
 	need_env_quiet
 	local vol=${COMPOSE_PROJECT_NAME:-sluis-local}_config doc=key-plan.jws image
 	image=$(grep -m1 -o 'alpine@sha256:[0-9a-f]*' deploy/local/compose.yaml)
 	"${compose[@]}" stop store >/dev/null
 	docker run --rm -v "$vol:/c" --entrypoint sh "$image" -c \
-		"cp /c/$doc /tmp/orig && sed -i 's/\"payload\": \".\{1\}/&Z/' /c/$doc && ! cmp -s /c/$doc /tmp/orig"
+		"cp /c/$doc /tmp/orig && printf '{\"payload\": \"e30\", \"signatures\": []}' >/c/$doc && ! cmp -s /c/$doc /tmp/orig"
 	# A new container, so that its log holds this start and no earlier one.
 	"${compose[@]}" up -d --no-deps --force-recreate store >/dev/null 2>&1
 	local refused="" state=""
 	for _ in $(seq 1 30); do
-		if "${compose[@]}" logs --no-color store 2>&1 | grep -q 'step 4: a signature does not verify'; then refused=yes; break; fi
+		if "${compose[@]}" logs --no-color store 2>&1 | grep -q 'not a plain document'; then refused=yes; break; fi
 		sleep 1
 	done
 	state=$("${compose[@]}" ps --format '{{.State}} {{.Health}}' store)
-	# The document back: init copies the signed documents of the seed into the volume again.
+	# The document back: init copies the documents of the seed into the volume again.
 	"${compose[@]}" run --rm --no-deps init >/dev/null 2>&1
 	"${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 90 store >/dev/null 2>&1 || { echo "tamper: FAILED: store@ did not start with the document restored" >&2; exit 1; }
 	case "$state" in *healthy*) [ "$state" != "running healthy" ] || refused="" ;; esac
 	if [ "$refused" = yes ]; then
-		echo "tamper: store@ refused the changed document at step 4 (it was '$state'), and started again with the document restored"
+		echo "tamper: store@ refused the signed document as not plain (it was '$state'), and started again with the document restored"
 	else
 		echo "tamper: FAILED: no refusal was logged, or store@ ran healthy with a changed document (state '$state')" >&2
 		exit 1

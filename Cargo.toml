@@ -12,10 +12,9 @@ exclude = [
 # together, and `just atoom-check` holds them to one release and refuses it unless atoom's CI is green on the tagged commit. Cargo.lock
 # records the commit the tag names.
 atoom-common = { git = "https://github.com/truvity/atoom", tag = "v0.20.0" }
-# The state block (atoom record 0028; ADR 0066): store@ hosts it in process, and verifies signed config with its signed-document
-# crate offline (`sluis config check`).
+# The state block (atoom record 0028; ADR 0066): store@ hosts it in process, and reads the config as plain documents trusted by
+# their source (atoom record 0051), offline too (`sluis config check`).
 atoom-blocks-state = { git = "https://github.com/truvity/atoom", tag = "v0.20.0" }
-atoom-signed = { git = "https://github.com/truvity/atoom", tag = "v0.20.0" }
 # The item port: its contract, the conformance kit's library (store@'s tests and the rqlite host's tests use its rules), the two drivers' libraries and the plain socket host.
 atoom-socket = { git = "https://github.com/truvity/atoom", tag = "v0.20.0" }
 atoom-store = { git = "https://github.com/truvity/atoom", tag = "v0.20.0" }

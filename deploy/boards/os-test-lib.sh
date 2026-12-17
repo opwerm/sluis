@@ -29,11 +29,11 @@ os_credentials_work() {
 }
 
 # os_prepare_repo: the repository the scripts run in (the dist they stage is this test's), the stand-in executables of the
-# three units of the card variant, and a seed of one document whose protected header names a kind, a bootstrap file and three
+# three units of the card variant, and a seed of one plain document, a bootstrap file and three
 # credentials. The stand-in of a unit says what it received through LoadCredentialEncrypted=; the stand-in of the card driver
 # also asks pcscd for a context under its own uid, with the groups and the sandbox of its unit, and says the answer.
 os_prepare_repo() {
-	local b c hdr
+	local b c
 	mkdir -p "$work/bin" "$work/repo/deploy" "$work/repo/dist/arm64" "$work/seed/config" "$work/seed/credentials/sluis-drv-store-credential" "$work/state"
 	cp -r "$root/deploy/boards" "$work/repo/deploy/boards"
 	git -C "$work/repo" init -q
@@ -67,8 +67,7 @@ os_prepare_repo() {
 			echo "note the real credential driver is not run: this system does not set up credentials for any unit (${OS_CREDENTIALS_MISSING_REASON:-no reason given})"
 		fi
 	fi
-	hdr=$(printf '{"alg":"ES384","kind":"config"}' | base64 -w0 | tr '+/' '-_' | tr -d =)
-	printf '{"payload":"e30","signatures":[{"protected":"%s","signature":"AA"}]}\n' "$hdr" >"$work/seed/config/doc.jws"
+	printf '{"default": {}}\n' >"$work/seed/config/doc.jws"
 	printf 'boundary: dev\n' >"$work/seed/bootstrap.yaml"
 	for c in installation-client-secret--dev installation-client-secret--example-app upstream-secret--workforce; do printf 'plain-%s-value' "$c" >"$work/seed/credentials/sluis-drv-store-credential/$c"; done
 	os_ssh_stub "$work/bin"

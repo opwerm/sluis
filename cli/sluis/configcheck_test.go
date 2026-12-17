@@ -226,9 +226,9 @@ func storeHelper(t *testing.T) string {
 	return exe
 }
 
-// signLocal signs the config sources in src with a publisher key made for the test, the way the local installation
-// does (tools/harness/sign-config), and returns the directory of the documents and the bootstrap file.
-func signLocal(t *testing.T, src string) (docs, bootstrap string) {
+// seedLocal writes the config sources in src as plain documents, the way the local installation does
+// (tools/harness/config-seed), and returns the directory of the documents and the bootstrap file.
+func seedLocal(t *testing.T, src string) (docs, bootstrap string) {
 	t.Helper()
 	tmp := t.TempDir()
 	docs, bootstrap = filepath.Join(tmp, "docs"), filepath.Join(tmp, "dev.yaml")
@@ -240,12 +240,12 @@ func signLocal(t *testing.T, src string) (docs, bootstrap string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("upstream-subjects: %v\n%s", err, out)
 	}
-	cmd = exec.Command("go", "run", "./tools/harness/sign-config", "-config", src, //nolint:gosec // the test's own temporary paths
-		"-bootstrap", "tests/installations/local/bootstrap.yaml", "-key-dir", filepath.Join(tmp, "key"),
-		"-out", docs, "-bootstrap-out", bootstrap, "-seq", "1", "-subjects", subjects)
+	cmd = exec.Command("go", "run", "./tools/harness/config-seed", "-config", src, //nolint:gosec // the test's own temporary paths
+		"-bootstrap", "tests/installations/local/bootstrap.yaml",
+		"-out", docs, "-bootstrap-out", bootstrap, "-subjects", subjects)
 	cmd.Dir = repoRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("sign-config: %v\n%s", err, out)
+		t.Fatalf("config-seed: %v\n%s", err, out)
 	}
 	if err := os.Chmod(bootstrap, 0o600); err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	}
 	helper := storeHelper(t)
 
-	docs, bootstrap := signLocal(t, copyLocal(t))
+	docs, bootstrap := seedLocal(t, copyLocal(t))
 	ta := newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper, "--output", "json"); got != cli.ExitOK {
 		t.Fatalf("the local set: exit %d: %s %s", got, ta.out, ta.err)
@@ -320,7 +320,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	// A secret is its own kind now (ADR 0066): the Upstream names none, and the key is retired.
 	replaceIn(t, filepath.Join(src, "upstream.json"), `"subject_claim": "sub",`, `"subject_claim": "sub", "secret": "`+marker+`/x",`)
 	replaceIn(t, filepath.Join(src, "key-plan.json"), `"cache_ttl": "900s"`, `"cache_ttl": "7200s"`)
-	docs, bootstrap = signLocal(t, src)
+	docs, bootstrap = seedLocal(t, src)
 	for _, output := range []string{"json", "text"} {
 		ta = newTestApp(t)
 		got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper, "--output", output)
@@ -346,7 +346,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	// The set rule runs once every document passes.
 	src = copyLocal(t)
 	replaceIn(t, filepath.Join(src, "boundary.json"), "      \"GrantVocabulary\",\n", "")
-	docs, bootstrap = signLocal(t, src)
+	docs, bootstrap = seedLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
@@ -366,7 +366,7 @@ func TestConfigCheckChecksTheDriversAgainstTheRuntime(t *testing.T) {
 		t.Skip("SKIP: -short: the test builds the store executable")
 	}
 	helper := storeHelper(t)
-	docs, bootstrap := signLocal(t, copyLocal(t))
+	docs, bootstrap := seedLocal(t, copyLocal(t))
 
 	ta := newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper, "--runtime", "bare-metal", "--output", "json"); got != cli.ExitOK {
@@ -424,7 +424,7 @@ func TestConfigCheckRefusesAUidBlockPastTheUidSpace(t *testing.T) {
 	helper := storeHelper(t)
 	src := copyLocal(t)
 	replaceIn(t, filepath.Join(src, "boundary.json"), `"uid_block": 0,`, `"uid_block": 4294967295,`)
-	docs, bootstrap := signLocal(t, src)
+	docs, bootstrap := seedLocal(t, src)
 	ta := newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
@@ -460,7 +460,7 @@ func TestConfigCheckKnowsTheTokenCertificateSwitch(t *testing.T) {
 		if plan != "" {
 			replaceIn(t, filepath.Join(src, "key-plan.json"), data, plan+data)
 		}
-		docs, bootstrap := signLocal(t, src)
+		docs, bootstrap := seedLocal(t, src)
 		ta := newTestApp(t)
 		got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper)
 		return got, ta.err.String()
@@ -543,7 +543,7 @@ func TestConfigCheckRefusesASubjectClaimThatChangesForAPerson(t *testing.T) {
 	for _, claim := range []string{"email", "preferred_username", "upn", "name"} {
 		src := copyLocal(t)
 		replaceIn(t, filepath.Join(src, "upstream.json"), `"subject_claim": "sub"`, `"subject_claim": "`+claim+`"`)
-		docs, bootstrap := signLocal(t, src)
+		docs, bootstrap := seedLocal(t, src)
 		ta := newTestApp(t)
 		got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper)
 		all := ta.out.String() + ta.err.String()
@@ -569,7 +569,7 @@ func TestConfigCheckRefusesAnIDThatCannotNameItsSecret(t *testing.T) {
 		path := filepath.Join(src, "installation-client.json")
 		replaceIn(t, path, `"oidf-suite-2": {`, `"`+id+`": {`)
 		replaceIn(t, path, `"id": "oidf-suite-2",`, `"id": "`+id+`",`)
-		docs, bootstrap := signLocal(t, src)
+		docs, bootstrap := seedLocal(t, src)
 		ta := newTestApp(t)
 		if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 			t.Fatalf("%s: exit %d: %s", id, got, ta.err)
@@ -705,7 +705,7 @@ func TestConfigCheckAgainstRunsTheStoreHelper(t *testing.T) {
 		t.Skip("SKIP: -short: the test builds the store executable")
 	}
 	helper := storeHelper(t)
-	docs, bootstrap := signLocal(t, copyLocal(t))
+	docs, bootstrap := seedLocal(t, copyLocal(t))
 	b, err := os.ReadFile(bootstrap) //nolint:gosec // test fixture
 	if err != nil {
 		t.Fatal(err)

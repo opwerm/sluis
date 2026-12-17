@@ -27,7 +27,7 @@ fn config_kinds() -> Vec<(String, String)> {
 
 /// The SHA-384 of a payload in lower-case hex, as `sha384sum` prints it for the reviewed file.
 fn sha384(payload: &[u8]) -> String {
-    atoom_signed::hex(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, payload).as_ref())
+    config_support::sha384_hex(payload)
 }
 
 fn fields(e: &AuditEvent) -> Vec<(&'static str, String)> {
@@ -36,7 +36,8 @@ fn fields(e: &AuditEvent) -> Vec<(&'static str, String)> {
 
 /// verifies: REQ-DATA-085
 /// `store.start` is one fact: the boundary, the driver of each of the four ports of the bootstrap file, and every config
-/// document in force, each with its kind, its seq and the SHA-384 of its payload, which is the digest of the reviewed file.
+/// document in force, each with its kind, its revision (1 at a start: the block counts it, no document carries one) and the
+/// SHA-384 of its payload, which is the digest of the reviewed file.
 #[tokio::test]
 async fn the_start_names_the_boundary_the_drivers_and_every_document() {
     let f = F::new().await;
@@ -75,7 +76,7 @@ async fn a_reload_after_a_document_changes_is_one_store_reload_with_the_whole_se
     assert!(f.audit().is_empty());
 
     let text = config_support::local("token-lifetime").replace("\"600s\"", "\"300s\"");
-    f.docs.sign("token-lifetime", text.as_bytes(), 2);
+    f.docs.set("token-lifetime", text.as_bytes());
     assert!(matches!(f.reload().await, Reloaded::Applied(_)));
     let facts = f.audit();
     assert_eq!(facts.len(), 1, "{facts:?}");
@@ -137,12 +138,12 @@ async fn a_refused_reload_is_one_fact_and_one_journal_line_until_a_set_loads() {
     );
     let f = F::new().await;
     const MARK: &str = "zq-marker-77c1";
-    let bad = |seq| {
-        f.docs.edit("key-plan", seq, |v| {
+    let bad = || {
+        f.docs.edit("key-plan", |v| {
             v["default"]["cache_ttl"] = serde_json::Value::from(MARK);
         });
     };
-    bad(2);
+    bad();
     for _ in 0..3 {
         assert!(matches!(f.reload().await, Reloaded::Refused(_)));
     }
@@ -179,9 +180,11 @@ async fn a_refused_reload_is_one_fact_and_one_journal_line_until_a_set_loads() {
     );
 
     // A good document loads and is told; the same bad one after it is told again.
-    f.docs.edit("key-plan", 3, |_| {});
+    f.docs.edit("key-plan", |v| {
+        v["default"]["cache_ttl"] = serde_json::Value::from("600s");
+    });
     assert!(matches!(f.reload().await, Reloaded::Applied(_)));
-    bad(4);
+    bad();
     assert!(matches!(f.reload().await, Reloaded::Refused(_)));
     assert!(matches!(f.reload().await, Reloaded::Refused(_)));
     let actions: Vec<_> = f.audit().iter().map(|e| e.action).collect();
@@ -201,7 +204,7 @@ async fn a_refused_reload_is_one_fact_and_one_journal_line_until_a_set_loads() {
 #[tokio::test]
 async fn a_reload_refused_by_a_rule_of_the_set_is_told_without_a_document() {
     let f = F::new().await;
-    f.docs.edit("boundary", 2, |v| {
+    f.docs.edit("boundary", |v| {
         v["default"]["name"] = serde_json::Value::from("prod");
     });
     assert!(matches!(f.reload().await, Reloaded::Refused(_)));

@@ -1,10 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
 //! `store check --validate DIR`, the helper `sluis config check` runs (ADR 0012), over the local installation's documents
-//! signed into a temporary directory: the set passes with a line for each config kind and then the set; a bad signature, a
-//! missing document, a broken rule of the set and a field the message no longer has each fail with the kind and the rule; a
-//! value of a document is never printed; and `--explain` prints what each setting resolves to. Each document and the set are
-//! checked by the state block's own offline check with store@'s rules of a set (`config::offline`), so the check and a start
-//! of store@ give the same verdict; the block's reading of a document is atoom's to prove.
+//! written as plain documents into a temporary directory: the set passes with a line for each config kind and then the set; a
+//! signed document (none is accepted), a missing document, a broken rule of the set and a field the message no longer has
+//! each fail with the kind and the rule; a value of a document is never printed; and `--explain` prints what each setting
+//! resolves to. Each document and the set are checked by the state block's own offline check with store@'s rules of a set
+//! (`config::offline`), so the check and a start of store@ give the same verdict; the block's reading of a document is
+//! atoom's to prove.
 
 mod config_support;
 
@@ -13,34 +14,16 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use config_support::{LOCAL, Pipeline, bootstrap, local, put, write_local};
+use config_support::{LOCAL, bootstrap, local, put, sha384_hex, signed, write_local};
 use serde_json::Value;
 use store::config::offline;
 
 const EXAMPLE: &str = include_str!("../../../tests/installations/local/bootstrap.yaml");
 
-/// The example bootstrap file of the local installation, pinning this test's publisher key, written with `mode`.
-fn write_bootstrap(dir: &Path, p: &Pipeline, mode: u32) -> String {
-    let pk = p.publisher(&[]);
-    let pem = format!(
-        "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
-        STANDARD.encode(&pk.spki_der)
-    );
-    let pin = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &pk.spki_der);
-    let mut text = EXAMPLE[..EXAMPLE.find("publishers:").unwrap()].to_owned();
-    text.push_str(&format!(
-        "publishers:\n  - kid: {}\n    public_key: |\n{}\n    spki_sha384: \"{}\"\n",
-        p.kid,
-        pem.lines()
-            .map(|l| format!("      {l}"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        atoom_signed::hex(pin.as_ref()),
-    ));
+/// The example bootstrap file of the local installation, written with `mode`.
+fn write_bootstrap(dir: &Path, mode: u32) -> String {
     let file = dir.join("dev.yaml");
-    std::fs::write(&file, text).unwrap();
+    std::fs::write(&file, EXAMPLE).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
     file.to_str().unwrap().to_owned()
 }
@@ -117,35 +100,30 @@ type Break = Box<dyn Fn(&Env)>;
 struct Env {
     run: tempfile::TempDir,
     docs: tempfile::TempDir,
-    p: Pipeline,
 }
 
 fn env() -> Env {
     let e = Env {
         run: tempfile::tempdir().unwrap(),
         docs: tempfile::tempdir().unwrap(),
-        p: Pipeline::new("publisher-1"),
     };
-    write_local(e.docs.path(), &e.p, 1);
+    write_local(e.docs.path());
     e
 }
 
 impl Env {
-    fn sign(&self, segment: &str, text: &str) {
-        put(
-            self.docs.path(),
-            segment,
-            &self.p.sign(segment, text.as_bytes(), 2),
-        );
+    /// Writes the plain document of the kind.
+    fn put(&self, segment: &str, text: &str) {
+        put(self.docs.path(), segment, text.as_bytes());
     }
-    /// The local document of the kind, as JSON, changed by `edit` and signed.
+    /// The local document of the kind, as JSON, changed by `edit` and written.
     fn edit(&self, segment: &str, edit: impl FnOnce(&mut Value)) {
         let mut v: Value = serde_json::from_str(local(segment)).unwrap();
         edit(&mut v);
-        self.sign(segment, &v.to_string());
+        self.put(segment, &v.to_string());
     }
     fn bootstrap(&self) -> String {
-        write_bootstrap(self.run.path(), &self.p, 0o600)
+        write_bootstrap(self.run.path(), 0o600)
     }
 }
 
@@ -197,11 +175,11 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
 }
 
 /// The library under the command: `load_dir` gives the checks and, for a set that passes, the documents store@ would load,
-/// each with its seq and the digest of its payload.
+/// each with its revision (1: no document has changed since the start) and the digest of its payload.
 #[test]
 fn load_dir_gives_the_documents_of_a_set_that_passes() {
     let e = env();
-    let b = bootstrap(vec![e.p.publisher(&[])]);
+    let b = bootstrap();
     let (checks, docs) = offline::load_dir(e.docs.path(), &b, true);
     assert_eq!(
         checks.last().map(|c| (c.name, c.result)),
@@ -213,12 +191,7 @@ fn load_dir_gives_the_documents_of_a_set_that_passes() {
     );
     for d in &docs {
         assert_eq!(d.seq, 1, "{}", d.kind.name);
-        assert_eq!(
-            d.sha384,
-            atoom_signed::hex(
-                aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &d.payload).as_ref()
-            )
-        );
+        assert_eq!(d.sha384, sha384_hex(&d.payload));
     }
     // Without `keep`, the checks alone.
     assert!(offline::load_dir(e.docs.path(), &b, false).1.is_empty());
@@ -238,19 +211,20 @@ fn load_dir_gives_the_documents_of_a_set_that_passes() {
 fn each_class_of_rule_fails_with_its_kind_and_rule() {
     let cases: Vec<(&str, Break, &str)> = vec![
         (
-            "a signature by a key the bootstrap file does not pin",
+            "a signed document: no configuration is signed, so the source holds plain documents only",
             Box::new(|e| {
                 put(
                     e.docs.path(),
                     "audit-log",
-                    &Pipeline::new("publisher-1").sign(
-                        "audit-log",
-                        local("audit-log").as_bytes(),
-                        1,
-                    ),
+                    &signed(local("audit-log").as_bytes()),
                 );
             }),
-            "document AuditLog: signed document: step 4: a signature does not verify",
+            "document AuditLog: ",
+        ),
+        (
+            "a document that is not the kind's message",
+            Box::new(|e| e.put("audit-log", "not a document")),
+            "document AuditLog: ",
         ),
         (
             "a missing document",
@@ -435,7 +409,7 @@ fn an_unknown_runtime_is_a_usage_error() {
 #[test]
 fn a_bootstrap_file_that_others_can_write_is_refused_and_nothing_else_is_run() {
     let e = env();
-    let file = write_bootstrap(e.run.path(), &e.p, 0o620);
+    let file = write_bootstrap(e.run.path(), 0o620);
     let (code, checks, all) = run(&file, e.docs.path());
     assert_eq!(code, Some(3), "{all}");
     assert_eq!(checks[0]["name"], "bootstrap");
@@ -602,7 +576,7 @@ fn against_names_each_changed_setting_of_the_bootstrap_file_and_never_a_value() 
     let text = std::fs::read_to_string(&old).unwrap();
     let text = text
         .replacen("durable.sock", "old-marker-durable.sock", 1)
-        .replacen("kid: publisher-1", "kid: marker-kid", 1);
+        .replacen("temp.sock", "old-marker-temp.sock", 1);
     std::fs::write(&old, text).unwrap();
     let (code, checks, all) = run_with(&new, e.docs.path(), &["--against", &old]);
     assert_eq!(code, Some(0), "{all}");
@@ -610,13 +584,13 @@ fn against_names_each_changed_setting_of_the_bootstrap_file_and_never_a_value() 
         against_lines(&checks),
         [
             "warn durable.socket: changed",
-            "warn publishers[0].kid: changed",
             "warn start_timeout: changed",
+            "warn temp.socket: changed",
         ],
         "{all}"
     );
     assert_eq!(checks.last().unwrap()["name"], "set", "{all}");
-    for marker in ["old-marker", "marker-kid", "45s"] {
+    for marker in ["old-marker", "45s"] {
         assert!(!all.contains(marker), "{marker} was printed: {all}");
     }
 }

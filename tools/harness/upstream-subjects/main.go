@@ -1,5 +1,5 @@
 // Command upstream-subjects writes the subjects of the test users that the local installation's config names, for
-// tools/harness/sign-config `-subjects`. The policy binds a test user by the value of the upstream's subject claim,
+// tools/harness/config-seed `-subjects`. The policy binds a test user by the value of the upstream's subject claim,
 // `sub`, never by the user name (REQ-SUBJ-044), and Keycloak makes a user's `sub`, the user's id, when it imports its
 // realm. So the value cannot be in the repository: this tool reads it from the realm at run time. It is a test harness
 // tool, never part of a product binary.
@@ -32,7 +32,7 @@ import (
 	"time"
 )
 
-// placeholder is a test user's account in a source; tools/harness/sign-config fills it.
+// placeholder is a test user's account in a source; tools/harness/config-seed fills it.
 var placeholder = regexp.MustCompile(`\{\{sub:([a-z][a-z0-9_-]{0,63})\}\}`)
 
 func main() {

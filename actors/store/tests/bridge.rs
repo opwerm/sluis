@@ -260,24 +260,25 @@ async fn a_watch_of_either_contract_sees_a_write_of_the_other() {
     assert_eq!(direct_change!(direct), want);
 }
 
-/// `GetSignedConfig` gives the document exactly as the source gave it through either contract, to a reader of the kind, and
-/// refuses it alike to one that is not.
+/// No configuration is signed, so `GetSignedConfig` is not served: through either contract a reader of the kind is told
+/// `failed_precondition` ("unsigned"), and one that is not a reader is refused alike.
 #[tokio::test]
-async fn the_signed_document_is_the_same_through_either_contract() {
+async fn the_signed_document_is_not_served_through_either_contract() {
     let f = F::new().await;
-    let jws = std::fs::read(f.docs.path().join("key-plan.jws")).unwrap();
     f.as_("key");
-    assert_eq!(f.get_signed_config("key-plan").await.unwrap().document, jws);
-    let direct = f
+    let e = f.get_signed_config("key-plan").await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
+    assert!(reason(&e).contains("unsigned"), "{e:?}");
+    let e = f
         .state
         .get_signed_config(st::GetSignedConfigRequest {
             kind: "key-plan".into(),
             ..st::GetSignedConfigRequest::default()
         })
         .await
-        .unwrap()
-        .into_owned();
-    assert_eq!(direct.document, jws);
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
+    assert!(reason(&e).contains("unsigned"), "{e:?}");
     f.as_("session");
     refused(
         f.get_signed_config("key-plan").await,

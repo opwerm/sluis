@@ -1,38 +1,26 @@
 package main
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha512"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
-	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/truvity/sluis/v2/kits/go/configpayload"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
 )
 
-// Options say what to sign and where to put it.
+// Options say what to seed and where to put it.
 type Options struct {
-	ConfigDir         string // the unsigned sources
-	BootstrapTemplate string // the bootstrap file whose publishers block is replaced
-	KeyDir            string // holds publisher.key (PEM, mode 0600)
-	Out               string // receives <kind>.jws
-	BootstrapOut      string // the bootstrap file to write
-	KID               string
-	Seq               uint64
+	ConfigDir         string // the config sources
+	BootstrapTemplate string // the bootstrap file that is copied to BootstrapOut; empty: no bootstrap file is written
+	Out               string // receives <segment>.jws, each the plain document of its kind
+	BootstrapOut      string // the bootstrap file to write; empty: none
 	// Recipients are the thumbprints put into the KeyPlan's list of wrap recipients (ADR 0006, "Who may receive a
 	// wrap"). The source key-plan.json holds the empty list `recipients` in its item `default`; with recipients, that
 	// list is filled, and a source without it is an error.
@@ -48,24 +36,13 @@ type Options struct {
 	SlotMap []string
 }
 
-// keyRevocationDeclaration is the kind named in the protected header of a signed key revocation declaration. The harness signs
-// documents for the store of a local installation, which still verifies them; key@ and the card driver read plain documents and
-// verify no signature.
-const keyRevocationDeclaration = "KeyRevocationDeclaration"
-
-// maxSeq is 2^53 - 1: a seq is "a positive integer, below 2^53" (signed-config.md, "The document").
-const maxSeq = 1<<53 - 1
-
-// kidPattern is the shape of a kid in the bootstrap file: lower-case kebab-case, 1 to 32 characters.
-var kidPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
-
-// sources are the extensions of an unsigned config source: JSON in the Protobuf JSON mapping for the kinds of items (ADR
-// 0066), Cedar text for a policy, and YAML for policy's grant vocabulary, which is an opaque document of its own format.
+// sources are the extensions of a config source: JSON in the Protobuf JSON mapping for the kinds of items (ADR 0066), Cedar
+// text for a policy, and YAML for policy's grant vocabulary, which is an opaque document of its own format.
 var sources = []string{".json", ".cedar", ".yaml"}
 
 // formatOf says whether a source of the kind may have the extension: a kind of items is JSON, and the opaque kinds keep
 // their own formats. A YAML source of a kind of items is the format before ADR 0066 and is refused, so that it is converted
-// (tools/configjson) and not signed as it is.
+// (tools/configjson) and not seeded as it is.
 func formatOf(kind, ext string) error {
 	want := ".json"
 	switch kind {
@@ -80,27 +57,15 @@ func formatOf(kind, ext string) error {
 	return nil
 }
 
-// Run signs every source of the config directory and writes the bootstrap file. It returns the names of the documents.
+// Run writes every source of the config directory as the plain document of its kind, and copies the bootstrap file. No
+// document is signed: what is written is the payload itself, and what makes it trustworthy is who may write the directory
+// (the delivery path). It returns the names of the documents.
 func Run(o Options) ([]string, error) {
-	if o.Seq == 0 || o.Seq > maxSeq {
-		return nil, errors.New("seq must be a positive integer below 2^53")
-	}
-	if !kidPattern.MatchString(o.KID) {
-		return nil, errors.New("kid must be lower-case kebab-case, 1 to 32 characters, starting with a letter")
-	}
-	key, err := loadOrMakeKey(o.KeyDir)
-	if err != nil {
-		return nil, err
-	}
-	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		return nil, err
-	}
 	entries, err := os.ReadDir(o.ConfigDir)
 	if err != nil {
 		return nil, fmt.Errorf("config directory: %w", err)
 	}
-	if err := os.MkdirAll(o.Out, 0o755); err != nil { //nolint:gosec // the documents are public: they are signed, not secret
+	if err := os.MkdirAll(o.Out, 0o755); err != nil { //nolint:gosec // the documents are read by the file driver, which runs as another user
 		return nil, err
 	}
 	var names []string
@@ -114,32 +79,32 @@ func Run(o Options) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		kind := strings.TrimSuffix(e.Name(), ext)
-		// The header names the kind (signed-config.md, "The document"): the file's name is the kind's segment.
-		k, ok := registry.KindBySegment(kind)
+		// A source is a plain document: a JWS is never passed on as one.
+		if err := configpayload.RefuseSigned(payload); err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		segment := strings.TrimSuffix(e.Name(), ext)
+		// The file's name is the kind's segment (the file driver reads `<segment>.jws`).
+		k, ok := registry.KindBySegment(segment)
 		if !ok || k.Class != "config" {
-			return nil, fmt.Errorf("%s: %q is not the segment of a config kind", e.Name(), kind)
+			return nil, fmt.Errorf("%s: %q is not the segment of a config kind", e.Name(), segment)
 		}
 		if err := formatOf(k.Name, ext); err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		if ext == ".json" {
-			payload, err = fillJSON(payload, kind, o, used)
+			payload, err = fillJSON(payload, segment, o, used)
 		} else {
 			payload, err = WithSubjects(payload, o.Subjects, used)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
-		doc, err := Sign(key, o.KID, o.Seq, k.Name, payload)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
-		}
-		// 0644: the file driver runs as another user than the one that signs, and a signed document is not secret.
-		if err := writeAtomic(filepath.Join(o.Out, kind+".jws"), doc, 0o644); err != nil {
+		// 0644: the file driver runs as another user than the one that seeds, and a config document is not secret.
+		if err := writeAtomic(filepath.Join(o.Out, segment+".jws"), payload, 0o644); err != nil {
 			return nil, err
 		}
-		names = append(names, kind+".jws")
+		names = append(names, segment+".jws")
 	}
 	for _, u := range slices.Sorted(maps.Keys(o.Subjects)) {
 		if !used[u] {
@@ -147,27 +112,28 @@ func Run(o Options) ([]string, error) {
 		}
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("%s holds no source (%s): nothing was signed", o.ConfigDir, strings.Join(sources, ", "))
+		return nil, fmt.Errorf("%s holds no source (%s): nothing was seeded", o.ConfigDir, strings.Join(sources, ", "))
 	}
-	tpl, err := os.ReadFile(o.BootstrapTemplate)
-	if err != nil {
-		return nil, fmt.Errorf("bootstrap template: %w", err)
-	}
-	boot, err := Bootstrap(string(tpl), o.KID, spki)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(o.BootstrapOut), 0o755); err != nil { //nolint:gosec // the bootstrap file is public: a pin and a public key
-		return nil, err
-	}
-	if err := writeAtomic(o.BootstrapOut, []byte(boot), 0o644); err != nil {
-		return nil, err
+	if o.BootstrapOut != "" {
+		if o.BootstrapTemplate == "" {
+			return nil, errors.New("-bootstrap-out needs the -bootstrap file to copy")
+		}
+		tpl, err := os.ReadFile(o.BootstrapTemplate)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap template: %w", err)
+		}
+		if err := os.MkdirAll(filepath.Dir(o.BootstrapOut), 0o755); err != nil { //nolint:gosec // the bootstrap file pins no key and holds no secret
+			return nil, err
+		}
+		if err := writeAtomic(o.BootstrapOut, tpl, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	return names, nil
 }
 
 // fillJSON fills a JSON source structurally: the recipients and the slot map of the KeyPlan, and the subjects of the test
-// users in every string. A source that nothing changes is signed as it is, byte for byte; a changed one is written again in
+// users in every string. A source that nothing changes is written as it is, byte for byte; a changed one is written again in
 // the layout of the committed sources (tools/internal/jsondoc).
 func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([]byte, error) {
 	doc, err := jsondoc.Parse(source)
@@ -271,7 +237,7 @@ var subjectPattern = regexp.MustCompile(`^[A-Za-z0-9._~:@-]{1,255}$`)
 
 // WithSubjects returns the text of a source (a Cedar policy) with every {{sub:<user>}} replaced by subjects[user], and marks
 // each user it replaced in used. A placeholder whose user has no value, and a value outside subjectPattern, are errors: an
-// unfilled binding must not be signed, and a value must not be able to change the text around it. A JSON source is filled
+// unfilled binding must not be seeded, and a value must not be able to change the text around it. A JSON source is filled
 // by its strings instead (fillJSON).
 func WithSubjects(source []byte, subjects map[string]string, used map[string]bool) ([]byte, error) {
 	out, _, err := fillSubjects(string(source), subjects, used)
@@ -382,159 +348,6 @@ func withSlotMap(doc jsondoc.Value, entries []string) error {
 	return nil
 }
 
-// Sign returns the signed config document of payload: a JWS in the general JSON serialisation (RFC 7515, section
-// 7.2) with one signature, ES384 (RFC 7518, section 3.4: r then s, 48 bytes each). The protected header has exactly
-// alg, kid, seq and kind, the registry name of the kind (signed-config.md, "The document"), and the signature covers
-// ASCII(protected) "." payload (RFC 7515, section 5.1).
-func Sign(key *ecdsa.PrivateKey, kid string, seq uint64, kind string, payload []byte) ([]byte, error) {
-	if key.Curve != elliptic.P384() {
-		return nil, errors.New("the publisher key is not on P-384")
-	}
-	header, err := json.Marshal(struct {
-		Alg  string `json:"alg"`
-		KID  string `json:"kid"`
-		Seq  uint64 `json:"seq"`
-		Kind string `json:"kind"`
-	}{"ES384", kid, seq, kind})
-	if err != nil {
-		return nil, err
-	}
-	protected := base64.RawURLEncoding.EncodeToString(header)
-	p := base64.RawURLEncoding.EncodeToString(payload)
-	digest := sha512.Sum384([]byte(protected + "." + p))
-	r, s, err := ecdsa.Sign(rand.Reader, key, digest[:])
-	if err != nil {
-		return nil, err
-	}
-	sig := make([]byte, 96)
-	r.FillBytes(sig[:48])
-	s.FillBytes(sig[48:])
-	type signature struct {
-		Protected string `json:"protected"`
-		Signature string `json:"signature"`
-	}
-	return json.MarshalIndent(struct {
-		Payload    string      `json:"payload"`
-		Signatures []signature `json:"signatures"`
-	}{p, []signature{{protected, base64.RawURLEncoding.EncodeToString(sig)}}}, "", "  ")
-}
-
-// Verify checks a document made by Sign against a public key and the kind it must name, and returns its payload and
-// seq. It is the test's reading of signed-config.md, steps 1 to 4; store@ is the real verifier.
-func Verify(doc []byte, pub *ecdsa.PublicKey, kind string) (payload []byte, seq uint64, err error) {
-	var d struct {
-		Payload    string `json:"payload"`
-		Signatures []struct {
-			Protected string `json:"protected"`
-			Signature string `json:"signature"`
-		} `json:"signatures"`
-	}
-	if err := json.Unmarshal(doc, &d); err != nil || len(d.Signatures) != 1 {
-		return nil, 0, errors.New("not a general JWS with one signature")
-	}
-	s := d.Signatures[0]
-	sig, err := base64.RawURLEncoding.DecodeString(s.Signature)
-	if err != nil || len(sig) != 96 {
-		return nil, 0, errors.New("the signature is not 96 bytes of base64url")
-	}
-	digest := sha512.Sum384([]byte(s.Protected + "." + d.Payload))
-	if !ecdsa.Verify(pub, digest[:], new(big.Int).SetBytes(sig[:48]), new(big.Int).SetBytes(sig[48:])) {
-		return nil, 0, errors.New("the signature does not verify")
-	}
-	hb, err := base64.RawURLEncoding.DecodeString(s.Protected)
-	if err != nil {
-		return nil, 0, err
-	}
-	var h map[string]any
-	if err := json.Unmarshal(hb, &h); err != nil {
-		return nil, 0, err
-	}
-	if len(h) != 4 || h["alg"] != "ES384" {
-		return nil, 0, errors.New("the protected header is not exactly alg, kid, seq and kind")
-	}
-	if h["kind"] != kind {
-		return nil, 0, errors.New("the document names another kind")
-	}
-	n, ok := h["seq"].(float64)
-	if !ok || n < 1 {
-		return nil, 0, errors.New("no seq")
-	}
-	payload, err = base64.RawURLEncoding.DecodeString(d.Payload)
-	return payload, uint64(n), err
-}
-
-// Bootstrap returns the template with its `publishers` block replaced by the one key: its PEM and its pin, the
-// SHA-384 of the SubjectPublicKeyInfo, in lower-case hex (bootstrap-file.md, "publishers").
-func Bootstrap(template, kid string, spki []byte) (string, error) {
-	lines := strings.Split(template, "\n")
-	cut := -1
-	for i, l := range lines {
-		if strings.HasPrefix(l, "publishers:") {
-			cut = i
-			break
-		}
-	}
-	if cut < 0 {
-		return "", errors.New("the bootstrap template has no publishers block")
-	}
-	// The comment lines directly above the block belong to the block; they describe the key of the vectors.
-	for cut > 0 && strings.HasPrefix(lines[cut-1], "#") {
-		cut--
-	}
-	head := strings.TrimRight(strings.Join(lines[:cut], "\n"), "\n")
-	sum := sha512.Sum384(spki)
-	pemText := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spki}))
-	var b strings.Builder
-	b.WriteString(head)
-	b.WriteString("\n\n# The pin of the key that signs the local config documents. It is made by tools/harness/sign-config for this run\n")
-	b.WriteString("# and held in a file of the harness; store@ verifies every document against this pin and nothing else.\n")
-	b.WriteString("publishers:\n")
-	fmt.Fprintf(&b, "  - kid: %s\n    public_key: |\n", kid)
-	for l := range strings.SplitSeq(strings.TrimRight(pemText, "\n"), "\n") {
-		fmt.Fprintf(&b, "      %s\n", l)
-	}
-	fmt.Fprintf(&b, "    spki_sha384: %q\n", hex.EncodeToString(sum[:]))
-	return b.String(), nil
-}
-
-// loadOrMakeKey reads the publisher key of dir, or makes it (P-384, a file with mode 0600).
-func loadOrMakeKey(dir string) (*ecdsa.PrivateKey, error) {
-	path := filepath.Join(dir, "publisher.key")
-	b, err := os.ReadFile(path) //nolint:gosec // the harness's own key directory
-	switch {
-	case err == nil:
-		block, _ := pem.Decode(b)
-		if block == nil || block.Type != "EC PRIVATE KEY" {
-			return nil, fmt.Errorf("%s is not an EC private key", path)
-		}
-		k, err := x509.ParseECPrivateKey(block.Bytes)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if k.Curve != elliptic.P384() {
-			return nil, fmt.Errorf("%s is not on P-384", path)
-		}
-		return k, nil
-	case !errors.Is(err, os.ErrNotExist):
-		return nil, err
-	}
-	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	der, err := x509.MarshalECPrivateKey(k)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	if err := writeAtomic(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
-		return nil, err
-	}
-	return k, nil
-}
-
 // writeAtomic writes a file under a temporary name and renames it, so that a watcher never reads half a document.
 func writeAtomic(path string, b []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
@@ -554,31 +367,4 @@ func writeAtomic(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
-}
-
-// SignDeclarationFile signs the declaration in `in` with the existing publisher key of keyDir and writes it to out. A
-// missing key is an error: a declaration under a key that no bootstrap file pins would verify nowhere.
-func SignDeclarationFile(keyDir, kid string, seq uint64, in, out string) error {
-	if seq == 0 || seq > maxSeq {
-		return errors.New("seq must be a positive integer below 2^53")
-	}
-	if !kidPattern.MatchString(kid) {
-		return errors.New("kid must be lower-case kebab-case, 1 to 32 characters, starting with a letter")
-	}
-	if _, err := os.Stat(filepath.Join(keyDir, "publisher.key")); err != nil {
-		return fmt.Errorf("no publisher key in %s: a declaration is signed by the key the installation pins", keyDir)
-	}
-	key, err := loadOrMakeKey(keyDir)
-	if err != nil {
-		return err
-	}
-	payload, err := os.ReadFile(in) //nolint:gosec // the operator names the file
-	if err != nil {
-		return fmt.Errorf("declaration: %w", err)
-	}
-	doc, err := Sign(key, kid, seq, keyRevocationDeclaration, payload)
-	if err != nil {
-		return err
-	}
-	return writeAtomic(out, doc, 0o644)
 }

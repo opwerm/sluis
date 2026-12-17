@@ -3629,7 +3629,6 @@ dependencies = [
  "anyhow",
  "atoom-blocks-state",
  "atoom-common 0.20.0",
- "atoom-signed",
  "atoom-socket 0.20.0",
  "atoom-source",
  "atoom-source-credential",

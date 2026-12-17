@@ -1499,7 +1499,7 @@ async fn a_rate_bound_lists_its_document_and_an_unconfigured_one_lists_no_item()
     assert_eq!(r.items[0].address.id, "default");
     assert_eq!(r.items[0].version, 1);
 
-    let f = F::with(|p| p.docs.sign("rate-bound", b"{}", 1)).await;
+    let f = F::with(|p| p.docs.set("rate-bound", b"{}")).await;
     f.as_("entry");
     assert!(f.list_of("rate-bound", "").await.unwrap().items.is_empty());
     refused(
@@ -1632,9 +1632,9 @@ async fn a_sealed_value_is_given_only_to_an_actor_with_the_rule_and_only_as_the_
 
 // ---- config and secret kinds ----
 
-/// A config kind is read from the snapshot of the signed documents: the item is the kind's message and its version the seq of
-/// the document in force, which a reload moves. It is never written, whoever asks, and an actor with no rule on it does not
-/// read it.
+/// A config kind is read from the snapshot of the plain documents: the item is the kind's message and its version the revision
+/// of the document in force (1 at the start, and 1 more for each reload that changes it), which a reload moves. It is never
+/// written, whoever asks, and an actor with no rule on it does not read it.
 #[tokio::test]
 async fn a_config_kind_is_read_from_the_snapshot_and_never_written() {
     let f = F::new().await;
@@ -1650,7 +1650,7 @@ async fn a_config_kind_is_read_from_the_snapshot_and_never_written() {
     );
     assert_eq!(f.list_of("key-plan", "").await.unwrap().items.len(), 1);
     // A new document in force is what the next read gets.
-    f.docs.edit("key-plan", 2, |v| {
+    f.docs.edit("key-plan", |v| {
         v["default"]["cache_ttl"] = Value::from("600s");
     });
     assert!(matches!(
@@ -1680,17 +1680,20 @@ async fn a_config_kind_is_read_from_the_snapshot_and_never_written() {
 }
 
 /// verifies: REQ-DATA-099
-/// the signed document of a config kind is returned exactly as the source gave it, to the
-/// readers of the kind and to nobody else; the answer is a read of the kind, so every refusal of a read applies.
+/// No configuration is signed, so a config kind has no signed document to give back: `GetSignedConfig` is not served, and
+/// says so with `failed_precondition` ("unsigned") to a reader of the kind. The answer is still a read of the kind, so every
+/// refusal of a read applies first, and an actor with no read rule on the kind is refused as it is for a read.
 #[tokio::test]
-async fn req_data_099_the_signed_document_of_a_config_kind_goes_to_its_readers_only() {
+async fn req_data_099_a_config_kind_has_no_signed_document_and_the_call_says_so_to_its_readers() {
     let f = F::new().await;
-    let jws = std::fs::read(f.docs.path().join("key-plan.jws")).unwrap();
     f.as_("key");
-    assert_eq!(f.get_signed_config("key-plan").await.unwrap().document, jws);
-    // Another reader of the kind gets it too.
+    let e = f.get_signed_config("key-plan").await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
+    assert!(reason(&e).contains("unsigned"), "{e:?}");
+    // Another reader of the kind is told the same.
     f.as_("signer");
-    assert_eq!(f.get_signed_config("key-plan").await.unwrap().document, jws);
+    let e = f.get_signed_config("key-plan").await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
     // An actor with no read rule on the kind does not, and the refusal is the one a read makes.
     f.as_("session");
     refused(
@@ -1715,22 +1718,21 @@ async fn req_data_099_the_signed_document_of_a_config_kind_goes_to_its_readers_o
 
 /// The self-scoped config items of the tests: each actor's own item of `Tunables`, `Integration` and `LogSettings`.
 fn self_scoped_items(p: &Parts) {
-    p.docs.sign(
+    p.docs.set(
         "tunables",
         br#"{"key/x": {}, "key/limits": {}, "session/x": {}, "session/limits": {}}"#,
-        1,
     );
-    p.docs.sign(
+    p.docs.set(
         "integration",
         br#"{"adapter-github/x": {}, "adapter-slack/x": {}}"#,
-        1,
     );
-    p.docs.sign("log-settings", br#"{"key/x": {}}"#, 1);
+    p.docs.set("log-settings", br#"{"key/x": {}}"#);
 }
 
 /// verifies: REQ-DATA-099
 /// a self-scoped kind has no signed document for any caller. The document holds every actor's items, and
-/// an actor may read its own only, so the call is refused even to an actor that may read its own items.
+/// an actor may read its own only, so the call is refused even to an actor that may read its own items (and,
+/// as no configuration is signed, there is none to give in any case).
 #[tokio::test]
 async fn req_data_099_a_self_scoped_kind_has_no_signed_document_for_anyone() {
     let f = F::with(self_scoped_items).await;

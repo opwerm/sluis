@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json",
   "title": "The bootstrap file of store@",
-  "description": "Bootstrap is the bootstrap file. store@ reads all of it; key@ reads the publishers and nothing else.",
+  "description": "Bootstrap is the bootstrap file. store@ reads all of it. No configuration is signed, so the file pins no key.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -34,14 +34,6 @@
     "temp": {
       "$ref": "#/$defs/BootstrapDestination",
       "description": "The destination of the temp class."
-    },
-    "publishers": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "$ref": "#/$defs/BootstrapPublisher"
-      },
-      "description": "The pinned public keys that sign config. At least one: a list that verifies nothing could never load config."
     }
   },
   "required": [
@@ -49,8 +41,7 @@
     "config_source",
     "secret_source",
     "durable",
-    "temp",
-    "publishers"
+    "temp"
   ],
   "unevaluatedProperties": false,
   "$defs": {
@@ -72,40 +63,6 @@
       "required": [
         "driver",
         "socket"
-      ],
-      "unevaluatedProperties": false
-    },
-    "BootstrapPublisher": {
-      "type": "object",
-      "description": "BootstrapPublisher is a public key that may sign config documents.",
-      "properties": {
-        "kid": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]{0,31}$",
-          "description": "The key's name, unique in the list. Lower-case kebab-case, 1 to 32 characters, starting with a letter."
-        },
-        "public_key": {
-          "type": "string",
-          "minLength": 1,
-          "description": "The key as a PEM PUBLIC KEY (SubjectPublicKeyInfo), an EC P-384 key."
-        },
-        "spki_sha384": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{96}$",
-          "description": "The pin: the SHA-384 of the DER SubjectPublicKeyInfo, in lower-case hex."
-        },
-        "co_signs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The kinds whose documents need this key's signature as well as a publisher's that has no co_signs."
-        }
-      },
-      "required": [
-        "kid",
-        "public_key",
-        "spki_sha384"
       ],
       "unevaluatedProperties": false
     }

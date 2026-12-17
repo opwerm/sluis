@@ -144,14 +144,24 @@ func TestConfigStepsRefuseABrokenCheck(t *testing.T) {
 }
 
 // verifies: REQ-TEST-018
-func TestTamperChangesThePayloadOfASignedDocument(t *testing.T) {
-	doc := []byte("{\n  \"payload\": \"abcdef\",\n  \"signatures\": []\n}\n")
-	got, err := tamper(doc)
-	if err != nil || string(got) == string(doc) || !strings.Contains(string(got), `"payload": "aZbcdef"`) {
-		t.Fatalf("tamper = %q, %v", got, err)
+func TestAsSignedWrapsAPlainDocumentInAJWS(t *testing.T) {
+	doc := []byte("{\n  \"default\": {}\n}\n")
+	got, err := asSigned(doc)
+	if err != nil || string(got) == string(doc) {
+		t.Fatalf("asSigned = %q, %v", got, err)
 	}
-	if _, err := tamper([]byte(`{"signatures": []}`)); err == nil {
-		t.Error("a document with no payload was tampered")
+	var jws struct {
+		Payload    string            `json:"payload"`
+		Signatures []json.RawMessage `json:"signatures"`
+	}
+	if err := json.Unmarshal(got, &jws); err != nil || jws.Payload == "" || len(jws.Signatures) != 1 {
+		t.Fatalf("the result is not a general JWS: %q, %v", got, err)
+	}
+	if !strings.Contains(string(got), `"payload": "`) {
+		t.Fatalf("the payload member is not there: %q", got)
+	}
+	if _, err := asSigned(nil); err == nil {
+		t.Error("an empty document was wrapped")
 	}
 	set := t.TempDir()
 	for name, body := range map[string]string{"key-plan.jws": string(doc), "boundary.jws": string(doc)} {
@@ -159,7 +169,7 @@ func TestTamperChangesThePayloadOfASignedDocument(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bad, err := tamperedSet(set, t.TempDir())
+	bad, err := signedSet(set, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

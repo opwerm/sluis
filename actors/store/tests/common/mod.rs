@@ -3,7 +3,7 @@
 #![allow(dead_code)] // each test binary uses part of the harness
 //! The harness of the store@ tests: atoom's state block started as `store serve` starts it (`run.rs`: the declarations of
 //! sluis and audit, sluis's rules, values, config-set and events hooks), over the in-process memory store for the durable and
-//! the temp class, a directory of the local installation's documents signed with a key made for the test (served in process
+//! the temp class, a directory of the local installation's plain documents (served in process
 //! by atoom's `file` driver), a secret source that serves raw bytes by the derived name `<segment>--<id>`, and a fake key@ on
 //! a Unix socket that opens the grants a test registered. The block and the bridge are served together on a Unix socket by
 //! the kit, as `serve` serves them; the test's own uid plays every caller, and the table of the kit's test seam says which
@@ -50,7 +50,7 @@ use store::config::rules::{Declared, SetRules};
 use store::grant::KeyOpener;
 use store::host::{self, AuditEvents, SluisRules, SluisValues};
 
-use config_support::{LOCAL, Pipeline, put};
+use config_support::{LOCAL, put};
 
 /// The test clock's start, in seconds since the epoch. It is past the wall clock, so the memory store (which keeps the wall
 /// clock) never expires an item under a test: what is expired is the block's to say, on the test clock.
@@ -244,22 +244,21 @@ impl AuditSink for RecSink {
     }
 }
 
-// ---- the signed documents ----
+// ---- the plain documents ----
 
-/// The directory of signed documents the config source serves, and the key that signs them.
+/// The directory of plain documents the config source serves. No configuration is signed: a document is the payload of its
+/// kind, and what makes it trustworthy is who may write the directory.
 pub struct Docs {
     dir: tempfile::TempDir,
-    pub pipeline: Pipeline,
 }
 
 impl Docs {
-    /// The local installation's documents, every one signed at seq 1.
+    /// The local installation's documents.
     fn local() -> Self {
         let d = Docs {
             dir: tempfile::tempdir().unwrap(),
-            pipeline: Pipeline::new("publisher-1"),
         };
-        config_support::write_local(d.dir.path(), &d.pipeline, 1);
+        config_support::write_local(d.dir.path());
         d
     }
 
@@ -267,21 +266,17 @@ impl Docs {
         self.dir.path()
     }
 
-    /// Signs `payload` as the document of the kind with the segment `segment`, at `seq`, in place of the one there.
-    pub fn sign(&self, segment: &str, payload: &[u8], seq: u64) {
-        put(
-            self.dir.path(),
-            segment,
-            &self.pipeline.sign(segment, payload, seq),
-        );
+    /// Puts `payload` as the document of the kind with the segment `segment`, in place of the one there.
+    pub fn set(&self, segment: &str, payload: &[u8]) {
+        put(self.dir.path(), segment, payload);
     }
 
-    /// The local document of the kind, as JSON, changed by `edit` and signed at `seq`.
-    pub fn edit(&self, segment: &str, seq: u64, edit: impl FnOnce(&mut serde_json::Value)) {
+    /// The local document of the kind, as JSON, changed by `edit` and put in place of the one there.
+    pub fn edit(&self, segment: &str, edit: impl FnOnce(&mut serde_json::Value)) {
         let mut v: serde_json::Value =
             serde_json::from_str(config_support::local(segment)).unwrap();
         edit(&mut v);
-        self.sign(segment, &serde_json::to_vec(&v).unwrap(), seq);
+        self.set(segment, &serde_json::to_vec(&v).unwrap());
     }
 
     /// Removes the document of the kind.
@@ -364,7 +359,6 @@ fn options(
     let rules_clock: host::Clock =
         Arc::new(move || SystemTime::UNIX_EPOCH + Duration::from_secs(c.load(Ordering::SeqCst)));
     let block_clock = Arc::clone(&rules_clock);
-    let b = config_support::bootstrap(vec![p.docs.pipeline.publisher(&[])]);
     let source = atoom_socket::in_process(
         atoom_source_file::service::Service(atoom_source_file::Dir::open(p.docs.path()).unwrap())
             .router(),
@@ -399,7 +393,7 @@ fn options(
     .temp(Binding::new(atoom_socket::in_process(
         p.temp.clone().router(),
     )))
-    .config(ConfigBinding::new(source, config_support::publishers(&b)))
+    .config(ConfigBinding::trusted_source(source))
     .secrets(atoom_socket::in_process(
         Arc::clone(&p.secrets).register(Router::new()),
     ));

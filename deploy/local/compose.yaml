@@ -6,7 +6,7 @@
 name: sluis-local
 
 services:
-  # Makes the volumes: owner, group and mode of every socket directory, and the signed config, the bootstrap file,
+  # Makes the volumes: owner, group and mode of every socket directory, and the config documents, the bootstrap file,
   # the credentials and the forwarder's certificate from the seed directory that `just local-up` prepared.
   init:
     image: alpine@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f

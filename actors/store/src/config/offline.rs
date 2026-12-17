@@ -1,20 +1,21 @@
 //! The offline check of a config set: what `sluis config check` runs through `store check --validate DIR`
 //! (ADR 0005, "Configuration loading"; signed-config.md "The snapshot"; REQ-DATA-090).
 //!
-//! It reads each signed document from a directory with the `file` driver's own reader, then gives the directory to the
-//! state block's own offline check ([`atoom_blocks_state::config::check_dir`]; ADR 0066): one document at a time, each with
+//! No configuration is signed: a document is the plain payload of its kind, trusted by its delivery path, and a signed one
+//! (a JWS) is refused as not plain. It reads each document from a directory with the `file` driver's own reader, then gives
+//! the directory to the state block's own offline check in the trusted-source mode
+//! ([`atoom_blocks_state::config::check_dir_with_trust`] with [`Trust::Source`]; ADR 0066): one document at a time, each with
 //! store@'s rules of one item ([`super::rules::KindRules`]), so that every document is reported, and then the whole set
 //! with store@'s rules of a set ([`super::rules::SetRules`]), the hook the block runs at a start and at a reload. The check
-//! and store@ cannot disagree, because both are the block's code with the same hooks. Nothing is in force offline, so
-//! step 5 takes any `seq`, as at a cold start.
+//! and store@ cannot disagree, because both are the block's code with the same hooks. Nothing is in force offline, so the
+//! revision of every document is 1, as at a cold start.
 //!
 //! The check reports every document: one line per check, with the kind and the rule, never a value.
 
 use std::path::Path;
 
 use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
-use atoom_blocks_state::config::check_dir as block_check_dir;
-use atoom_signed::Publisher;
+use atoom_blocks_state::config::{Trust, check_dir_with_trust};
 use sluis_registry::{Class, Kind};
 
 use super::rules::{KindRules, SetRules};
@@ -106,10 +107,11 @@ impl Check {
 #[derive(Clone, Debug)]
 pub struct Document {
     pub kind: &'static Kind,
+    /// The revision the block counts for the document: 1 for a set read once.
     pub seq: u64,
     /// The SHA-384 of the payload in lower-case hex: `sha384sum` of the reviewed file.
     pub sha384: String,
-    /// The payload, as it was signed and verified.
+    /// The payload: the bytes of the file.
     pub payload: Vec<u8>,
 }
 
@@ -135,10 +137,9 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         out.push(Check::not_run("set", ""));
         return (out, Vec::new());
     };
-    let (declarations, publishers) = match (crate::host::declarations(), crate::host::publishers(b))
-    {
-        (Ok(d), Ok(p)) => (d, p),
-        (Err(why), _) | (_, Err(why)) => {
+    let declarations = match crate::host::declarations() {
+        Ok(d) => d,
+        Err(why) => {
             out.push(Check::fail("document", "", why));
             out.push(Check::not_run("set", ""));
             return (out, Vec::new());
@@ -150,7 +151,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         .iter()
         .filter(|k| k.class == Class::Config)
     {
-        match accept(&dir, path, kind, b, &declarations, &publishers) {
+        match accept(&dir, path, kind, b, &declarations) {
             Ok(d) => {
                 out.push(Check::ok("document", kind.name));
                 docs.push(d);
@@ -166,7 +167,14 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         return (out, Vec::new());
     }
     let rules = SetRules::new(b.boundary.clone());
-    match block_check_dir(&b.boundary, &declarations, &publishers, path, Some(&rules)) {
+    match check_dir_with_trust(
+        &b.boundary,
+        &declarations,
+        Trust::Source,
+        &[],
+        path,
+        Some(&rules),
+    ) {
         Ok(_) => {
             // Before the set, which stays the last line.
             out.extend(lock_mode(&docs));
@@ -210,15 +218,14 @@ fn lock_mode(docs: &[Document]) -> Option<Check> {
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same
 /// `openat2(RESOLVE_BENEATH)` resolution, the same refusal of a link out of the directory and of anything that is not a regular
 /// file, and the same bound; a document the driver would not serve, the check does not read either), then checked by the block
-/// alone: verified, its items typed and checked by the kind's message and by store@'s rules of one item
-/// ([`KindRules`]). The rule broken, never a value.
+/// alone: refused when it is a signed one, its items typed and checked by the kind's message and by store@'s rules of one
+/// item ([`KindRules`]). The rule broken, never a value.
 fn accept(
     dir: &atoom_source_file::Dir,
     path: &Path,
     kind: &'static Kind,
     b: &Bootstrap,
     declarations: &[Declaration],
-    publishers: &[Publisher],
 ) -> Result<Document, String> {
     let data = match dir.read(kind.segment) {
         Ok(d) => d.data,
@@ -248,20 +255,26 @@ fn accept(
         .collect();
     // The rules of one item run here as well as in the set, so that a fault is reported against its document.
     let rules = KindRules(kind.name);
-    block_check_dir(&b.boundary, &one, publishers, path, Some(&rules)).map_err(|e| {
-        let reason = e.reason.strip_prefix(SET_REFUSED).unwrap_or(&e.reason);
-        // The line names the kind already: "<id>: <path>: <rule>".
-        reason
-            .strip_prefix(kind.name)
-            .and_then(|r| r.strip_prefix(' '))
-            .unwrap_or(reason)
-            .to_owned()
-    })?;
-    let v = atoom_signed::verify(&data, kind.name, publishers).map_err(|e| e.to_string())?;
+    let loaded = check_dir_with_trust(&b.boundary, &one, Trust::Source, &[], path, Some(&rules))
+        .map_err(|e| {
+            let reason = e.reason.strip_prefix(SET_REFUSED).unwrap_or(&e.reason);
+            // The line names the kind already: "<id>: <path>: <rule>".
+            reason
+                .strip_prefix(kind.name)
+                .and_then(|r| r.strip_prefix(' '))
+                .unwrap_or(reason)
+                .to_owned()
+        })?;
+    // One declaration, one kind: the block reports the one document it read, with the revision it counts and the digest of
+    // its bytes.
+    let one = loaded
+        .into_iter()
+        .find(|l| l.kind == kind.name)
+        .ok_or_else(|| "the block reported no document of the kind".to_owned())?;
     Ok(Document {
         kind,
-        seq: v.seq,
-        sha384: atoom_signed::hex(&v.digest),
-        payload: v.payload,
+        seq: one.seq,
+        sha384: one.sha384,
+        payload: data,
     })
 }

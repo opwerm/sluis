@@ -31,7 +31,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Bootstrap is the bootstrap file. store@ reads all of it; key@ reads the publishers and nothing else.
+// Bootstrap is the bootstrap file. store@ reads all of it. No configuration is signed, so the file pins no key.
 type Bootstrap struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The boundary this store@ serves. Every address it handles begins with it. Lower-case kebab-case, 1 to 32
@@ -47,9 +47,7 @@ type Bootstrap struct {
 	// The destination of the durable class.
 	Durable *BootstrapDestination `protobuf:"bytes,5,opt,name=durable,proto3" json:"durable,omitempty"`
 	// The destination of the temp class.
-	Temp *BootstrapDestination `protobuf:"bytes,6,opt,name=temp,proto3" json:"temp,omitempty"`
-	// The pinned public keys that sign config. At least one: a list that verifies nothing could never load config.
-	Publishers    []*BootstrapPublisher `protobuf:"bytes,7,rep,name=publishers,proto3" json:"publishers,omitempty"`
+	Temp          *BootstrapDestination `protobuf:"bytes,6,opt,name=temp,proto3" json:"temp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -126,13 +124,6 @@ func (x *Bootstrap) GetTemp() *BootstrapDestination {
 	return nil
 }
 
-func (x *Bootstrap) GetPublishers() []*BootstrapPublisher {
-	if x != nil {
-		return x.Publishers
-	}
-	return nil
-}
-
 // BootstrapDestination names the driver behind one of store@'s four ports and the Unix socket where store@ reaches it.
 type BootstrapDestination struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -189,105 +180,21 @@ func (x *BootstrapDestination) GetSocket() string {
 	return ""
 }
 
-// BootstrapPublisher is a public key that may sign config documents.
-type BootstrapPublisher struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The key's name, unique in the list. Lower-case kebab-case, 1 to 32 characters, starting with a letter.
-	Kid string `protobuf:"bytes,1,opt,name=kid,proto3" json:"kid,omitempty"`
-	// The key as a PEM PUBLIC KEY (SubjectPublicKeyInfo), an EC P-384 key.
-	PublicKey string `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	// The pin: the SHA-384 of the DER SubjectPublicKeyInfo, in lower-case hex.
-	SpkiSha384 string `protobuf:"bytes,3,opt,name=spki_sha384,json=spkiSha384,proto3" json:"spki_sha384,omitempty"`
-	// The kinds whose documents need this key's signature as well as a publisher's that has no co_signs.
-	CoSigns       []string `protobuf:"bytes,4,rep,name=co_signs,json=coSigns,proto3" json:"co_signs,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *BootstrapPublisher) Reset() {
-	*x = BootstrapPublisher{}
-	mi := &file_sluis_config_v2alpha1_bootstrap_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *BootstrapPublisher) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*BootstrapPublisher) ProtoMessage() {}
-
-func (x *BootstrapPublisher) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_bootstrap_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use BootstrapPublisher.ProtoReflect.Descriptor instead.
-func (*BootstrapPublisher) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_bootstrap_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *BootstrapPublisher) GetKid() string {
-	if x != nil {
-		return x.Kid
-	}
-	return ""
-}
-
-func (x *BootstrapPublisher) GetPublicKey() string {
-	if x != nil {
-		return x.PublicKey
-	}
-	return ""
-}
-
-func (x *BootstrapPublisher) GetSpkiSha384() string {
-	if x != nil {
-		return x.SpkiSha384
-	}
-	return ""
-}
-
-func (x *BootstrapPublisher) GetCoSigns() []string {
-	if x != nil {
-		return x.CoSigns
-	}
-	return nil
-}
-
 var File_sluis_config_v2alpha1_bootstrap_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_bootstrap_proto_rawDesc = "" +
 	"\n" +
-	"%sluis/config/v2alpha1/bootstrap.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xb7\x04\n" +
+	"%sluis/config/v2alpha1/bootstrap.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xe5\x03\n" +
 	"\tBootstrap\x12<\n" +
 	"\bboundary\x18\x01 \x01(\tB \xbaH\x1d\xc8\x01\x01r\x182\x16^[a-z][a-z0-9-]{0,31}$R\bboundary\x12H\n" +
 	"\rstart_timeout\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\fstartTimeout\x12X\n" +
 	"\rconfig_source\x18\x03 \x01(\v2+.sluis.config.v2alpha1.BootstrapDestinationB\x06\xbaH\x03\xc8\x01\x01R\fconfigSource\x12X\n" +
 	"\rsecret_source\x18\x04 \x01(\v2+.sluis.config.v2alpha1.BootstrapDestinationB\x06\xbaH\x03\xc8\x01\x01R\fsecretSource\x12M\n" +
 	"\adurable\x18\x05 \x01(\v2+.sluis.config.v2alpha1.BootstrapDestinationB\x06\xbaH\x03\xc8\x01\x01R\adurable\x12G\n" +
-	"\x04temp\x18\x06 \x01(\v2+.sluis.config.v2alpha1.BootstrapDestinationB\x06\xbaH\x03\xc8\x01\x01R\x04temp\x12V\n" +
-	"\n" +
-	"publishers\x18\a \x03(\v2).sluis.config.v2alpha1.BootstrapPublisherB\v\xbaH\b\xc8\x01\x01\x92\x01\x02\b\x01R\n" +
-	"publishers\"v\n" +
+	"\x04temp\x18\x06 \x01(\v2+.sluis.config.v2alpha1.BootstrapDestinationB\x06\xbaH\x03\xc8\x01\x01R\x04tempJ\x04\b\a\x10\b\"v\n" +
 	"\x14BootstrapDestination\x128\n" +
 	"\x06driver\x18\x01 \x01(\tB \xbaH\x1d\xc8\x01\x01r\x182\x16^[a-z][a-z0-9-]{0,31}$R\x06driver\x12$\n" +
-	"\x06socket\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x042\x02^/R\x06socket\"\xc9\x01\n" +
-	"\x12BootstrapPublisher\x122\n" +
-	"\x03kid\x18\x01 \x01(\tB \xbaH\x1d\xc8\x01\x01r\x182\x16^[a-z][a-z0-9-]{0,31}$R\x03kid\x12)\n" +
-	"\n" +
-	"public_key\x18\x02 \x01(\tB\n" +
-	"\xbaH\a\xc8\x01\x01r\x02\x10\x01R\tpublicKey\x129\n" +
-	"\vspki_sha384\x18\x03 \x01(\tB\x18\xbaH\x15\xc8\x01\x01r\x102\x0e^[0-9a-f]{96}$R\n" +
-	"spkiSha384\x12\x19\n" +
-	"\bco_signs\x18\x04 \x03(\tR\acoSignsB\xea\x01\n" +
+	"\x06socket\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x042\x02^/R\x06socketB\xea\x01\n" +
 	"\x19com.sluis.config.v2alpha1B\x0eBootstrapProtoP\x01ZGgithub.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
@@ -302,25 +209,23 @@ func file_sluis_config_v2alpha1_bootstrap_proto_rawDescGZIP() []byte {
 	return file_sluis_config_v2alpha1_bootstrap_proto_rawDescData
 }
 
-var file_sluis_config_v2alpha1_bootstrap_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_sluis_config_v2alpha1_bootstrap_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_sluis_config_v2alpha1_bootstrap_proto_goTypes = []any{
 	(*Bootstrap)(nil),            // 0: sluis.config.v2alpha1.Bootstrap
 	(*BootstrapDestination)(nil), // 1: sluis.config.v2alpha1.BootstrapDestination
-	(*BootstrapPublisher)(nil),   // 2: sluis.config.v2alpha1.BootstrapPublisher
-	(*durationpb.Duration)(nil),  // 3: google.protobuf.Duration
+	(*durationpb.Duration)(nil),  // 2: google.protobuf.Duration
 }
 var file_sluis_config_v2alpha1_bootstrap_proto_depIdxs = []int32{
-	3, // 0: sluis.config.v2alpha1.Bootstrap.start_timeout:type_name -> google.protobuf.Duration
+	2, // 0: sluis.config.v2alpha1.Bootstrap.start_timeout:type_name -> google.protobuf.Duration
 	1, // 1: sluis.config.v2alpha1.Bootstrap.config_source:type_name -> sluis.config.v2alpha1.BootstrapDestination
 	1, // 2: sluis.config.v2alpha1.Bootstrap.secret_source:type_name -> sluis.config.v2alpha1.BootstrapDestination
 	1, // 3: sluis.config.v2alpha1.Bootstrap.durable:type_name -> sluis.config.v2alpha1.BootstrapDestination
 	1, // 4: sluis.config.v2alpha1.Bootstrap.temp:type_name -> sluis.config.v2alpha1.BootstrapDestination
-	2, // 5: sluis.config.v2alpha1.Bootstrap.publishers:type_name -> sluis.config.v2alpha1.BootstrapPublisher
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_bootstrap_proto_init() }
@@ -334,7 +239,7 @@ func file_sluis_config_v2alpha1_bootstrap_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_config_v2alpha1_bootstrap_proto_rawDesc), len(file_sluis_config_v2alpha1_bootstrap_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

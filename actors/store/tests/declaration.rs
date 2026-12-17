@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
 //! The declarations that `tools/gen/registry` writes from `docs/architecture/kinds.yaml` (ADR 0066, step S2): atoom's state block
-//! starts with sluis's and audit's over `store/memory`, with a signed document for every config kind, and `Describe` lists every
+//! starts with sluis's and audit's over `store/memory`, with a plain document for every config kind, and `Describe` lists every
 //! kind of the registry once, declared by its owner. Nothing of store@ is in the way: this is the declaration the block accepts
 //! before store@ hosts it (step S3).
 
@@ -11,13 +11,11 @@ use std::collections::BTreeMap;
 use atoom_blocks_state::atoom::state::v1alpha1::{
     Class, Declaration, DescribeRequest, PayloadForm, StateServiceClient,
 };
-use atoom_blocks_state::files::{parse_declaration, parse_publishers};
+use atoom_blocks_state::files::parse_declaration;
 use atoom_blocks_state::hooks::{Allow, Call, Refusal, Rules, Verb};
 use atoom_blocks_state::{Binding, ConfigBinding, Options, start};
 use atoom_store_memory::MemoryEngine;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use config_support::{Pipeline, put};
+use config_support::put;
 use futures::future::BoxFuture;
 use sluis_registry::declaration::{AUDIT, CONFIG_DESCRIPTORS, SLUIS};
 
@@ -62,9 +60,8 @@ async fn the_state_block_starts_with_the_declarations_of_sluis_and_audit() {
     assert_eq!(sluis.name, "sluis");
     assert_eq!(audit.name, "audit");
 
-    // A signed document for every config kind: an empty mapping of items, or for an opaque kind a Cedar text.
+    // A plain document for every config kind: an empty mapping of items, or for an opaque kind a Cedar text.
     let dir = tempfile::tempdir().unwrap();
-    let pipeline = Pipeline::new("declaration-test");
     let mut config = 0;
     for k in sluis.kinds.iter().chain(&audit.kinds) {
         if k.class.as_known() != Some(Class::CLASS_CONFIG) {
@@ -75,11 +72,7 @@ async fn the_state_block_starts_with_the_declarations_of_sluis_and_audit() {
         } else {
             b"{}"
         };
-        put(
-            dir.path(),
-            &k.segment,
-            &pipeline.sign(&k.segment, payload, 1),
-        );
+        put(dir.path(), &k.segment, payload);
         config += 1;
     }
     assert_eq!(
@@ -89,13 +82,6 @@ async fn the_state_block_starts_with_the_declarations_of_sluis_and_audit() {
             .filter(|k| k.class == sluis_registry::Class::Config)
             .count()
     );
-    let spki = STANDARD.encode(pipeline.publisher(&[]).spki_der);
-    let publishers = parse_publishers(
-        serde_json::json!({"publishers": [{"kid": pipeline.kid, "spki": spki}]})
-            .to_string()
-            .as_bytes(),
-    )
-    .unwrap();
     let source = atoom_socket::in_process(
         atoom_source_file::service::Service(atoom_source_file::Dir::open(dir.path()).unwrap())
             .router(),
@@ -117,7 +103,7 @@ async fn the_state_block_starts_with_the_declarations_of_sluis_and_audit() {
     .temp(Binding::new(atoom_socket::in_process(
         MemoryEngine::new().router(),
     )))
-    .config(ConfigBinding::new(source.clone(), publishers))
+    .config(ConfigBinding::trusted_source(source.clone()))
     .secrets(source);
     let block = Box::pin(start(opts))
         .await

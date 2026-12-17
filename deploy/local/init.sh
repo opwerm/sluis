@@ -79,7 +79,7 @@ dir /v/state-key-software 61023 61023 0700
 dir /v/state-spool 61024 61024 0700
 dir /v/vkeys 61017 61017 0750
 
-# The signed config and the bootstrap file belong to root and nobody else can write them (bootstrap-file.md, "Where it lives").
+# The config documents and the bootstrap file belong to root and nobody else can write them (bootstrap-file.md, "Where it lives").
 rm -f /v/config/*.jws
 cp /seed/config/*.jws /v/config/
 chown 0:0 /v/config/*.jws

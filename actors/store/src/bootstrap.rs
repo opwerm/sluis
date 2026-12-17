@@ -1,20 +1,14 @@
 //! The bootstrap file of store@ (docs/reference/bootstrap-file.md, schema v1).
 //!
 //! Read under the strict YAML profile, decoded with unknown keys refused, and checked: names,
-//! durations, the four destinations, and the pin of every publisher key. An error names a path,
-//! never a value.
+//! durations and the four destinations. No configuration is signed, so the file pins no key. An
+//! error names a path, never a value.
 
 use std::collections::HashSet;
 use std::io::Read as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-use aws_lc_rs::digest;
-use aws_lc_rs::signature::{ECDSA_P384_SHA384_ASN1, ParsedPublicKey};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use sluis_registry::Class;
 
 use crate::yaml::{self, Value};
 
@@ -23,8 +17,8 @@ pub const SCHEMA_ID: &str = "https://sluis.id/schema/bootstrap/v1/bootstrap.sche
 /// The default of `start_timeout`.
 const START_TIMEOUT_DEFAULT: Duration = Duration::from_secs(30);
 
-/// The keys of the file, of a destination and of a publisher: closed lists, which are the whole of what the file can
-/// hold (bootstrap-file.md "Keys"). A key that is not listed is refused by place, and `docs/reference/bootstrap-file.md`
+/// The keys of the file and of a destination: closed lists, which are the whole of what the file can hold
+/// (bootstrap-file.md "Keys"). A key that is not listed is refused by place, and `docs/reference/bootstrap-file.md`
 /// is checked against these lists by a test.
 pub(crate) const TOP_KEYS: &[&str] = &[
     "$schema",
@@ -34,35 +28,14 @@ pub(crate) const TOP_KEYS: &[&str] = &[
     "secret_source",
     "durable",
     "temp",
-    "publishers",
 ];
 pub(crate) const DESTINATION_KEYS: &[&str] = &["driver", "socket"];
-pub(crate) const PUBLISHER_KEYS: &[&str] = &["kid", "public_key", "spki_sha384", "co_signs"];
-
-/// The DER prefix of a SubjectPublicKeyInfo of an EC P-384 key (RFC 5480, sections 2.1.1 and
-/// 2.1.1.1: id-ecPublicKey, secp384r1, then the BIT STRING of an uncompressed point).
-const SPKI_P384_PREFIX: [u8; 23] = [
-    0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b,
-    0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
-];
-const SPKI_P384_LEN: usize = 23 + 97;
 
 /// A destination: the driver of a port and the socket where store@ reaches it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Destination {
     pub driver: String,
     pub socket: PathBuf,
-}
-
-/// A pinned public key that may sign config. WP-11 reads these; store@ only keeps them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Publisher {
-    pub kid: String,
-    /// The DER SubjectPublicKeyInfo of the key.
-    pub spki_der: Vec<u8>,
-    /// The pin: the SHA-384 of `spki_der`, lower-case hex.
-    pub spki_sha384: String,
-    pub co_signs: Vec<String>,
 }
 
 /// The bootstrap file.
@@ -77,7 +50,6 @@ pub struct Bootstrap {
     pub secret_source: Destination,
     pub durable: Destination,
     pub temp: Destination,
-    pub publishers: Vec<Publisher>,
 }
 
 /// Why the file was refused: a path or a place and a rule, never a value.
@@ -199,7 +171,6 @@ impl Bootstrap {
         let secret_source = destination(m.require("secret_source")?, "secret_source")?;
         let durable = destination(m.require("durable")?, "durable")?;
         let temp = destination(m.require("temp")?, "temp")?;
-        let publishers = publishers(m.require("publishers")?)?;
 
         let b = Bootstrap {
             boundary,
@@ -209,7 +180,6 @@ impl Bootstrap {
             secret_source,
             durable,
             temp,
-            publishers,
         };
         let mut sockets = HashSet::new();
         for (port, d) in b.destinations() {
@@ -265,7 +235,7 @@ fn child(path: &str, key: &str) -> String {
     }
 }
 
-/// A boundary or `kid`: lower-case kebab-case, 1 to 32 characters, starting with a letter.
+/// A boundary: lower-case kebab-case, 1 to 32 characters, starting with a letter.
 fn name(v: Value, path: &str) -> Result<String, BootstrapError> {
     let Value::String(s) = v else {
         return err(path, "must be a string");
@@ -335,104 +305,10 @@ fn destination(v: Value, path: &str) -> Result<Destination, BootstrapError> {
     Ok(Destination { driver, socket })
 }
 
-fn publishers(v: Value) -> Result<Vec<Publisher>, BootstrapError> {
-    let Value::Seq(items) = v else {
-        return err("publishers", "must be a list");
-    };
-    if items.is_empty() {
-        // A list that verifies nothing: config could never load.
-        return err("publishers", "must hold at least one publisher");
-    }
-    let mut out: Vec<Publisher> = Vec::new();
-    for (i, item) in items.into_iter().enumerate() {
-        let path = format!("publishers[{i}]");
-        let Value::Map(entries) = item else {
-            return err(&path, "must be a mapping");
-        };
-        let mut m = Fields::new(&path, entries, PUBLISHER_KEYS)?;
-        let kid = name(m.require("kid")?, &child(&path, "kid"))?;
-        if out.iter().any(|p| p.kid == kid) {
-            return err(&child(&path, "kid"), "not unique");
-        }
-        let pem_path = child(&path, "public_key");
-        let Value::String(pem) = m.require("public_key")? else {
-            return err(&pem_path, "must be a string");
-        };
-        let spki_der = spki_from_pem(&pem, &pem_path)?;
-        let pin_path = child(&path, "spki_sha384");
-        let Value::String(pin) = m.require("spki_sha384")? else {
-            return err(&pin_path, "must be a string");
-        };
-        let actual = hex(digest::digest(&digest::SHA384, &spki_der).as_ref());
-        if pin.len() != 96 || !constant_time_eq(pin.as_bytes(), actual.as_bytes()) {
-            return err(&pin_path, "does not match the key");
-        }
-        let co_signs = match m.take("co_signs") {
-            None => Vec::new(),
-            Some(Value::Seq(kinds)) => {
-                let mut out = Vec::new();
-                for (j, k) in kinds.into_iter().enumerate() {
-                    let kp = format!("{}[{j}]", child(&path, "co_signs"));
-                    let Value::String(k) = k else {
-                        return err(&kp, "must be a string");
-                    };
-                    if !sluis_registry::kind_by_name(&k).is_some_and(|k| k.class == Class::Config) {
-                        return err(&kp, "not a config kind of the registry");
-                    }
-                    out.push(k);
-                }
-                out
-            }
-            Some(_) => return err(&child(&path, "co_signs"), "must be a list"),
-        };
-        out.push(Publisher {
-            kid,
-            spki_der,
-            spki_sha384: pin,
-            co_signs,
-        });
-    }
-    Ok(out)
-}
-
-/// A PEM `PUBLIC KEY` (RFC 7468, section 13) that holds an EC P-384 key (RFC 5480): one block, the
-/// prefix of a P-384 SubjectPublicKeyInfo, and a point on the curve.
-fn spki_from_pem(pem: &str, path: &str) -> Result<Vec<u8>, BootstrapError> {
-    const BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
-    const END: &str = "-----END PUBLIC KEY-----";
-    let t = pem.trim();
-    let Some(body) = t.strip_prefix(BEGIN).and_then(|r| r.strip_suffix(END)) else {
-        return err(path, "must be one PEM PUBLIC KEY block");
-    };
-    let b64: String = body.split_whitespace().collect();
-    let der = STANDARD
-        .decode(b64.as_bytes())
-        .map_err(|_| BootstrapError(format!("{path}: not valid base64")))?;
-    if der.len() != SPKI_P384_LEN || der[..SPKI_P384_PREFIX.len()] != SPKI_P384_PREFIX {
-        return err(path, "not an EC P-384 SubjectPublicKeyInfo");
-    }
-    if ParsedPublicKey::new(&ECDSA_P384_SHA384_ASN1, &der[SPKI_P384_PREFIX.len()..]).is_err() {
-        return err(path, "not a point on P-384");
-    }
-    Ok(der)
-}
-
-fn hex(b: &[u8]) -> String {
-    use std::fmt::Write as _;
-    b.iter()
-        .fold(String::with_capacity(b.len() * 2), |mut s, x| {
-            let _ = write!(s, "{x:02x}");
-            s
-        })
-}
-
-/// The pin is public, but a comparison of a hash does not need to leak where it differs.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
-}
-
 #[cfg(test)]
 mod tests {
+    use sluis_registry::Class;
+
     use super::*;
 
     /// tests/installations/local/bootstrap.yaml, the example of bootstrap-file.md.
@@ -459,9 +335,17 @@ mod tests {
             b.durable.socket,
             Path::new("/run/sluis/store/dev/durable.sock")
         );
-        assert_eq!(b.publishers.len(), 1);
-        assert_eq!(b.publishers[0].kid, "publisher-1");
-        assert_eq!(b.publishers[0].spki_der.len(), SPKI_P384_LEN);
+    }
+
+    /// No configuration is signed, so the file pins no key: a file that still has the block of publishers is refused by
+    /// place, as any key outside the closed list is, and a file without it is read.
+    #[test]
+    fn the_file_pins_no_publisher_key() {
+        assert!(!LOCAL.contains("publishers"));
+        let old = format!(
+            "{LOCAL}publishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: y\n"
+        );
+        assert_eq!(refusal(&old), "<key>: unknown key");
     }
 
     /// verifies: REQ-DATA-038, REQ-OPS-002
@@ -583,65 +467,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_publisher_pin_must_match_its_key() {
-        let pin = "d4c36e17a4d13238c8131db63e69bc2a70bd8797357fd39fea5b0d7e9e5d1919163152a3292201de5362906ad9afcbb4";
-        let wrong = pin.replacen(&pin[..4], "ffff", 1);
-        assert_eq!(
-            refusal(&local(&[(pin, &wrong)])),
-            "publishers[0].spki_sha384: does not match the key"
-        );
-        assert!(refusal(&local(&[(pin, "abc")])).starts_with("publishers[0].spki_sha384:"));
-    }
-
-    #[test]
-    fn a_publisher_key_must_be_p384_and_a_kid_unique_and_co_signs_a_config_kind() {
-        let e = refusal(&local(&[(
-            "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE",
-            "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAF",
-        )]));
-        assert_eq!(e, "publishers[0].public_key: not a point on P-384");
-        let e = refusal(&local(&[(
-            "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE",
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE",
-        )]));
-        assert_eq!(
-            e,
-            "publishers[0].public_key: not an EC P-384 SubjectPublicKeyInfo"
-        );
-        // Built at run time: a PEM private-key header is never written in a tracked file.
-        let private = format!("-----BEGIN {} KEY-----", "PRIVATE");
-        let e = refusal(&local(&[("-----BEGIN PUBLIC KEY-----", &private)]));
-        assert_eq!(
-            e,
-            "publishers[0].public_key: must be one PEM PUBLIC KEY block"
-        );
-
-        let one = LOCAL.split("publishers:\n").nth(1).unwrap().to_owned();
-        let two = format!("{LOCAL}{one}");
-        assert_eq!(refusal(&two), "publishers[1].kid: not unique");
-
-        let kinds = local(&[(
-            "    spki_sha384:",
-            "    co_signs: [Policy]\n    spki_sha384:",
-        )]);
-        assert_eq!(
-            Bootstrap::parse(&kinds).unwrap().publishers[0].co_signs,
-            ["Policy"]
-        );
-        let bad = local(&[(
-            "    spki_sha384:",
-            "    co_signs: [Person]\n    spki_sha384:",
-        )]);
-        assert_eq!(
-            refusal(&bad),
-            "publishers[0].co_signs[0]: not a config kind of the registry"
-        );
-    }
-
     /// verifies: REQ-DATA-087
     #[test]
-    fn the_file_holds_the_boundary_a_destination_for_each_class_the_sockets_and_the_pins() {
+    fn the_file_holds_the_boundary_a_destination_for_each_class_and_the_sockets() {
         // One destination for each of the four storage classes, in the order of the file. The match has no wildcard, so
         // a fifth class does not compile until it names its port, and the expected ports are derived from the classes
         // the registry's kinds have, not written out by hand.
@@ -670,13 +498,7 @@ mod tests {
         }
         let sockets: HashSet<_> = b.destinations().iter().map(|(_, d)| &d.socket).collect();
         assert_eq!(sockets.len(), 4);
-        // The boundary and the pinned publisher keys: the pin is the SHA-384 of the key the file holds.
         assert_eq!(b.boundary, "dev");
-        assert!(!b.publishers.is_empty());
-        for p in &b.publishers {
-            let pin = hex(digest::digest(&digest::SHA384, &p.spki_der).as_ref());
-            assert_eq!(p.spki_sha384, pin, "{}", p.kid);
-        }
 
         // A file that lacks any one of them is refused, by the path of what is missing.
         let line = |key: &str| {
@@ -686,7 +508,6 @@ mod tests {
                 .map(|l| format!("{l}\n"))
                 .unwrap()
         };
-        let without_publishers = LOCAL[..LOCAL.find("publishers:").unwrap()].to_owned();
         let vectors = [
             (line("boundary"), "boundary: required"),
             (line("config_source"), "config_source: required"),
@@ -697,12 +518,7 @@ mod tests {
         for (gone, want) in vectors {
             assert_eq!(refusal(&local(&[(&gone, "")])), want);
         }
-        assert_eq!(refusal(&without_publishers), "publishers: required");
-        assert_eq!(
-            refusal(&format!("{without_publishers}publishers: []\n")),
-            "publishers: too few items"
-        );
-        // A destination lacks its driver or its socket; a publisher lacks its pin or its key.
+        // A destination lacks its driver or its socket.
         assert_eq!(
             refusal(&local(&[(
                 "driver: rqlite, socket: /run/sluis/store/dev/durable.sock",
@@ -716,17 +532,6 @@ mod tests {
                 "durable: { driver: rqlite }"
             )])),
             "durable.socket: required"
-        );
-        let pin_line = LOCAL.lines().find(|l| l.contains("spki_sha384:")).unwrap();
-        assert_eq!(
-            refusal(&local(&[(&format!("{pin_line}\n"), "")])),
-            "publishers[0].spki_sha384: required"
-        );
-        let key_start = LOCAL.find("    public_key: |").unwrap();
-        let key_end = LOCAL.find(pin_line).unwrap();
-        assert_eq!(
-            refusal(&format!("{}{}", &LOCAL[..key_start], &LOCAL[key_end..])),
-            "publishers[0].public_key: required"
         );
         // One destination for a class: a list of two, or the class named twice, is refused.
         let two = local(&[(
@@ -773,14 +578,9 @@ mod tests {
                 "socket: /run/sluis/store/dev/durable.sock }",
                 &format!("socket: /run/sluis/store/dev/durable.sock, {name}: {value} }}"),
             )]);
-            let in_publisher = local(&[(
-                "    spki_sha384:",
-                &format!("    {name}: {value}\n    spki_sha384:"),
-            )]);
             for (text, want) in [
                 (top, "<key>: unknown key"),
                 (in_destination, "durable.<key>: unknown key"),
-                (in_publisher, "publishers[0].<key>: unknown key"),
             ] {
                 let e = refusal(&text);
                 assert_eq!(e, want, "{name}");
@@ -811,11 +611,6 @@ mod tests {
                 "temp.socket",
             ),
             (
-                "kid: publisher-1",
-                format!("kid: {secret_shaped}"),
-                "publishers[0].kid",
-            ),
-            (
                 "start_timeout: 30s",
                 format!("start_timeout: {secret_shaped}"),
                 "start_timeout",
@@ -828,18 +623,6 @@ mod tests {
                 "{path}: {e}"
             );
         }
-        // A publisher key is a public key: a PEM block of a private key is refused, and none of it is echoed.
-        let private = format!("-----BEGIN {} KEY-----", "PRIVATE");
-        let private_end = format!("-----END {} KEY-----", "PRIVATE");
-        let e = refusal(&local(&[
-            ("-----BEGIN PUBLIC KEY-----", &private),
-            ("-----END PUBLIC KEY-----", &private_end),
-        ]));
-        assert_eq!(
-            e,
-            "publishers[0].public_key: must be one PEM PUBLIC KEY block"
-        );
-        assert!(!e.contains("PRIVATE"), "{e}");
     }
 
     /// The first column of the table under the heading `heading` of the reference page: the keys it documents.
@@ -875,7 +658,6 @@ mod tests {
         for (heading, list) in [
             ("## Keys", TOP_KEYS),
             ("### The four destinations", DESTINATION_KEYS),
-            ("### Publishers", PUBLISHER_KEYS),
         ] {
             let docs = documented(heading);
             assert!(!docs.is_empty(), "{heading}: the page documents no key");

@@ -454,50 +454,50 @@
   {
    "name": "a bootstrap file with plain scalars",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": null
   },
   {
    "name": "a bootstrap start_timeout 30 is a number",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": "start_timeout: must be a string"
   },
   {
    "name": "a bootstrap start_timeout 0x1e is a string",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 0x1e\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 0x1e\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": "start_timeout: not in the form the schema requires"
   },
   {
    "name": "a bootstrap start_timeout 1e2 is a number",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 1e2\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 1e2\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": "start_timeout: must be a string"
   },
   {
    "name": "a bootstrap boundary 123 is a number",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: 123\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: 123\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": "boundary: must be a string"
   },
   {
    "name": "a bootstrap boundary yes is a boundary named yes",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: yes\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: \"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: yes\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
    "want": null
   },
   {
-   "name": "a bootstrap spki_sha384 of digits unquoted is a number",
+   "name": "a bootstrap start_timeout of digits unquoted is a number",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\n",
-   "want": "publishers[0].spki_sha384: must be a string"
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
+   "want": "start_timeout: must be a string"
   },
   {
-   "name": "a bootstrap spki_sha384 of zeros unquoted is a string, a leading zero is not a number",
+   "name": "a bootstrap start_timeout of zeros unquoted is a string, a leading zero is not a number",
    "schema": "bootstrap/v1/bootstrap.schema.json",
-   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 30s\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\npublishers:\n  - kid: publisher-1\n    public_key: x\n    spki_sha384: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\n",
-   "want": null
+   "yaml": "$schema: https://sluis.id/schema/bootstrap/v1/bootstrap.schema.json\nboundary: dev\nstart_timeout: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\nconfig_source: { driver: file, socket: /a }\nsecret_source: { driver: credential, socket: /b }\ndurable: { driver: rqlite, socket: /c }\ntemp: { driver: rqlite, socket: /d }\n",
+   "want": "start_timeout: not in the form the schema requires"
   }
  ]
 }

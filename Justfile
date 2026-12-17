@@ -1177,8 +1177,8 @@ release-rehearsal: rqlite-fetch
         just local-handoff-check
     fi
 
-# Sign the boards' config with the boards' own publisher key and make the seed that boards-deploy installs (the bootstrap
-# file that pins the key, the credentials). The state is below .cache/boards and never committed.
+# Write the boards' config as plain documents (no configuration is signed) and make the seed that boards-deploy installs
+# (the bootstrap file, the credentials). The state is below .cache/boards and never committed.
 boards-prepare:
     deploy/boards/prepare.sh
 
@@ -1192,7 +1192,7 @@ boards-rqlite:
     deploy/boards/rqlite.sh
 
 # Copy the executables that exist in dist/arm64, with their units, to every board; verify; start in order. It refuses
-# a seed that was signed before the header named the kind ("re-sign: just boards-prepare"); it does not sign by itself.
+# a seed whose documents are signed, as an older prepare made them ("just boards-prepare" again); no configuration is signed.
 # Idempotent. SLUIS_BOARDS_DRY_RUN=1 stages and prints the plan without touching a board. SLUIS_BOARDS_PROFILE=m1 deploys the
 # twelve units of the M1 spine. It ends with boards-avc.
 boards-deploy:
@@ -1287,7 +1287,7 @@ boards-key-check:
     deploy/boards/boards.sh check
 
 # The local installation (docs/runtimes/local.md): Docker Compose on this workstation, every actor and driver as its
-# pinned uid, config signed by the harness. Needs Docker, and SLUIS_UPSTREAM_TARGET and SLUIS_KEYCLOAK_SECRETS in the
+# pinned uid, config written as plain documents by the harness. Needs Docker, and SLUIS_UPSTREAM_TARGET and SLUIS_KEYCLOAK_SECRETS in the
 # environment (the run.env of the build); the repository names neither. Run them as `devbox run -- just local-up`.
 
 # Generate deploy/local/compose.yaml and init.sh from the registries. `go test ./tools/gen/compose` (part of go-test)
@@ -1295,14 +1295,14 @@ boards-key-check:
 compose-gen:
     go run ./tools/gen/compose
 
-# Build the executables and the images, make the state of the run (harness CA, signed config, credentials) and start the
+# Build the executables and the images, make the state of the run (harness CA, config documents, credentials) and start the
 # project; it returns when every service that has a health check is healthy. It starts the core: the token certificate off,
 # no intermediate and no ca. `SLUIS_LOCAL_PRESET=certificate just local-up` is the opt-in preset that turns the token
 # certificate on: the intermediate in the KeyPlan, ca, the hand-off and the x5c check of the key set (#1895).
 local-up: rust-toolchain rqlite-fetch
     deploy/local/local.sh up
 
-# Stop the project and delete its volumes and the state of the run (the CA, the publisher key, the credentials).
+# Stop the project and delete its volumes and the state of the run (the CA, the credentials).
 local-down:
     deploy/local/local.sh down
 
@@ -1322,7 +1322,8 @@ local-idp secrets:
     mkdir -p "$(dirname "{{ secrets }}")"
     tests/installations/local/idp/start.sh "{{ secrets }}"
 
-# The smoke step of store@'s verification: with one signed document changed, store@ refuses to start. Needs `local-up`.
+# The smoke step of store@'s reading of a document: with one document replaced by a signed one, store@ refuses to start (it
+# is not plain). Needs `local-up`.
 local-smoke-tamper:
     deploy/local/local.sh tamper
 
