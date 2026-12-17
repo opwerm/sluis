@@ -93,7 +93,8 @@ const (
 
 // maxPinPages is how many pages one listing of the PIN release kinds may read, as for KeyRevocation (maxRevocationPages):
 // a listing that does not end is a store@ that is not answering as it should, and the pass fails instead of waiting.
-const maxPinPages = 1000
+// It is a variable only so that a test can lower it; nothing else writes it.
+var maxPinPages = 1000
 
 var errPinListNotEnded = errors.New("PIN release: the listing did not end")
 

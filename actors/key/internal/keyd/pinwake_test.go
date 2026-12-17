@@ -111,7 +111,11 @@ func TestABoardUnlockedByHandAnswersWithinTheLockedRecheck(t *testing.T) {
 // verifies: REQ-KEYS-230
 // A store that never ends a listing cannot hang a pass or the requester: the listing stops at the page limit and the pass
 // fails with an error (the releaser), or the wait goes on to its deadline (the requester), as for KeyRevocation.
+// The page cap is lowered here because the test proves the listing is bounded, not that 1000 pages are fast under -race.
 func TestAListingOfThePINKindsThatDoesNotEndIsBounded(t *testing.T) {
+	old := maxPinPages
+	maxPinPages = 20
+	t.Cleanup(func() { maxPinPages = old })
 	t.Run("the requests, in a releasing pass", func(t *testing.T) {
 		e, bs := boards(t, []string{"board-a", "board-b"}, nil)
 		request(t, e, bs[1], testBoundary, e.clock.now())
