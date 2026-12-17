@@ -4,10 +4,11 @@ syntax = "proto3";
 
 package atoom.key.v1alpha1;
 
-// UnlockService lets an administrator give the locked driver the PIN of its card.
+// UnlockService lets an administrator give the locked driver the PIN of its card, and take it back.
 service UnlockService {
   rpc Status(StatusRequest) returns (StatusResponse);
   rpc Unlock(UnlockRequest) returns (UnlockResponse);
+  rpc Lock(LockRequest) returns (LockResponse); // the driver wipes the PIN it holds and ends the card's PIN verification
 }
 
 // StatusRequest asks whether the driver holds the PIN.
@@ -23,7 +24,25 @@ message StatusResponse {
 // UnlockRequest delivers the PIN of the card. The driver tries it once and never again.
 message UnlockRequest {
   bytes pin = 1;  // the PIN, 6 to 8 octets; held in locked memory, never written to disk or to a log
+  // How long the PIN serves the keys whose PIN policy is "always" (a card of key/yubikey; record 0026). Unspecified is
+  // PIN_HOLD_OPERATION. A driver whose keys have no such policy ignores it.
+  PinHold hold = 2;
+}
+
+// PinHold says how long a delivered PIN serves a key whose PIN policy is "always".
+enum PinHold {
+  PIN_HOLD_UNSPECIFIED = 0; // PIN_HOLD_OPERATION
+  PIN_HOLD_OPERATION = 1;   // the PIN serves exactly one operation of such a key and is wiped after it: each operation needs its own unlock
+  // The PIN is held for the session of the card and presented before each operation of such a key, until Lock, the driver's stop, a
+  // new session of the card or an idle time. A driver refuses it (reason "pin_session") when a key with that PIN policy needs no touch.
+  PIN_HOLD_SESSION = 2;
 }
 
 // UnlockResponse says the PIN was accepted by the card.
 message UnlockResponse {}
+
+// LockRequest asks the driver to wipe the PIN it holds and to end the card's PIN verification.
+message LockRequest {}
+
+// LockResponse says the driver holds no PIN.
+message LockResponse {}

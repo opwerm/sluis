@@ -28,6 +28,14 @@ message CapabilitiesResponse {
   bool tail_log = 2;    // true when the driver keeps the change log: TailLog is served, a put or delete with log set is accepted, and a query names a log head and epoch
   Durability durability = 3;  // what an acknowledged write survives (records 0012 and 0017); unset for a driver that declares none
   bool counter = 4;     // true when the driver serves Add, each as one conditional write; false: Add answers unimplemented
+  // true when the driver serves the idempotency key of Add (record 0044): a repeat of an add with the same key adds nothing and answers the
+  // first answer. Only a driver that serves counters can. false: an Add that names a key answers unimplemented (reason idempotency_key),
+  // and the driver never serves it as a plain add.
+  bool counter_idempotent = 5;
+  // The number N of the newest idempotency keys of an item that the driver keeps for sure (record 0044); set when counter_idempotent is
+  // true. The driver never keeps more than 2N keys of an item and never refuses an add because it holds many: it forgets the oldest, and a
+  // repeat of a key it forgot adds again.
+  uint32 counter_idempotent_keys = 6;
 }
 
 // Durability is what an acknowledged write survives (record 0012). A consumer refuses a binding that is weaker than its data needs.
@@ -142,10 +150,20 @@ message AddRequest {
   int64 delta = 2;                                        // what to add: 1 or more
   int64 ceiling = 3;                                      // the most the counter may hold after the add: 0 or more
   google.protobuf.Timestamp expires_at = 4;               // the expiry of an item the add makes (unset: none); a live item keeps its own
+  // Optional (record 0044): names this add, so that a repeat of it adds nothing. 1 to 64 bytes of printable ASCII without a space; empty:
+  // no key, and the add is as it was before the field. The scope of a key is the item of `key`: the same key on another item is another
+  // add. A key is remembered for the life of the item (at most to its expiry) while it is among the newest, and is forgotten when the item is put, deleted or made
+  // again. A driver keeps the newest keys of an item only (Capabilities counter_idempotent_keys), so a repeat of a key that many newer
+  // keys have pushed out adds again. The driver does not compare the delta and the ceiling of a repeat with the first call's: the key
+  // names the operation.
+  string idempotency_key = 5;
 }
 
 // AddResponse is the counter after the add.
 message AddResponse {
   int64 counter = 1;   // the counter after the add
   uint64 version = 2;  // the item's version after the add
+  // true when the call was a repeat of an add that its idempotency key names, so that nothing was added now; the counter and the version
+  // are those of the first answer.
+  bool replayed = 3;
 }

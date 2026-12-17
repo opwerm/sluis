@@ -328,8 +328,7 @@ fn print_version(out: &mut impl Write, name: &str, json: bool) {
     };
 }
 
-/// Exit code as `ExitCode`, for an executable that does not use [`main`].
-#[must_use]
+/// Exit code as `ExitCode`, for an executable that does not use [`main`]. (`ExitCode` is `must_use` itself.)
 pub fn exit_code(code: u8) -> ExitCode {
     ExitCode::from(code)
 }

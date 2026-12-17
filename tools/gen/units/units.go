@@ -100,6 +100,10 @@ type driverProc struct {
 	EnvironmentFile string
 	After           []string // units outside the generator that this one starts after
 	Requires        []string // units outside the generator that this one needs (and starts after: list them in After too)
+	// LockMemory gives the unit LimitMEMLOCK=infinity: the process hardens itself (atoom's common/harden, record 0049) and locks
+	// its memory out of swap, which a host that has swap allows only with a limit of that size or CAP_IPC_LOCK, and the unit has no
+	// capability. The card driver holds the PIN.
+	LockMemory bool
 	// RuntimeDirectory is a directory below /run that systemd makes for the unit's user, mode 0700, and removes with it:
 	// the card driver's admin socket. %i is the boundary.
 	RuntimeDirectory string
@@ -154,6 +158,8 @@ var drivers = map[string]driverSpec{
 			ExtraGroups:     []string{pcscGroup},
 			Requires:        []string{"pcscd.socket"}, After: []string{"pcscd.socket"},
 			RuntimeDirectory: "sluis-drv-key-yubikey-piv-%i",
+			// The driver hardens its process first thing (atoom 0.19.0, record 0049) and locks its memory out of swap.
+			LockMemory: true,
 		}},
 	},
 	// drivers/writer/fs: serve --socket --root [--socket-gid].
@@ -1059,6 +1065,9 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	}
 	for _, c := range du.Credentials {
 		b.line("LoadCredentialEncrypted=%s:%s/%%i/%s/%s", c, LoadRoot, stem, c)
+	}
+	if du.LockMemory {
+		b.line("LimitMEMLOCK=infinity")
 	}
 	b.blank()
 	b.harden(!spec.Network, nil, false)

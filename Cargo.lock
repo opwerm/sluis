@@ -162,8 +162,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "atoom-blob"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -174,12 +174,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-blob-fs"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
  "atoom-blob-fsdir",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "clap",
  "connectrpc",
  "tempfile",
@@ -190,12 +190,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-blob-fsdir"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
  "atoom-blob",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "aws-lc-rs",
  "connectrpc",
  "rustix",
@@ -205,14 +205,14 @@ dependencies = [
 
 [[package]]
 name = "atoom-blob-fsreadonly"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
  "atoom-blob",
  "atoom-blob-fsdir",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "clap",
  "connectrpc",
  "rustix",
@@ -224,13 +224,13 @@ dependencies = [
 
 [[package]]
 name = "atoom-blocks-state"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-signed",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "atoom-source",
  "atoom-store",
  "aws-lc-rs",
@@ -266,8 +266,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-common"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "base64 0.22.1",
  "buffa",
@@ -278,10 +278,10 @@ dependencies = [
 
 [[package]]
 name = "atoom-destination"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "buffa",
  "buffa-types",
  "connectrpc",
@@ -291,13 +291,13 @@ dependencies = [
 
 [[package]]
 name = "atoom-destination-conformance"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-destination",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "aws-lc-rs",
  "clap",
  "connectrpc",
@@ -307,12 +307,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-destination-dir"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
  "atoom-destination-conformance",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "clap",
  "rustix",
  "serde_json",
@@ -324,8 +324,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-index"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -337,13 +337,13 @@ dependencies = [
 
 [[package]]
 name = "atoom-index-sqlite"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-index",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "buffa",
  "clap",
  "connectrpc",
@@ -357,8 +357,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-signed"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -388,11 +388,11 @@ dependencies = [
 
 [[package]]
 name = "atoom-socket"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
@@ -416,8 +416,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-source"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -428,12 +428,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-source-credential"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "atoom-source",
  "clap",
  "connectrpc",
@@ -446,12 +446,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-source-file"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "atoom-source",
  "aws-lc-rs",
  "clap",
@@ -466,8 +466,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-store"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -478,12 +478,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-conformance"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "atoom-store",
  "buffa-types",
  "clap",
@@ -494,12 +494,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-memory"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "atoom-store",
  "atoom-store-conformance",
  "clap",
@@ -511,12 +511,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-rqlite"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "atoom-store",
  "atoom-store-conformance",
  "base64 0.22.1",
@@ -547,8 +547,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-transport"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -559,13 +559,13 @@ dependencies = [
 
 [[package]]
 name = "atoom-transport-spool"
-version = "0.15.0"
-source = "git+https://github.com/truvity/atoom?tag=v0.15.0#c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c"
+version = "0.19.0"
+source = "git+https://github.com/truvity/atoom?tag=v0.19.0#d5365ba393a1581f954bebc4c906e1464202998a"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
- "atoom-transport 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
+ "atoom-transport 0.19.0",
  "aws-lc-rs",
  "buffa",
  "clap",
@@ -1412,11 +1412,11 @@ name = "exporter"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-destination",
  "atoom-destination-conformance",
  "atoom-destination-dir",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "aws-lc-rs",
  "base64 0.22.1",
  "buffa",
@@ -2955,7 +2955,7 @@ name = "rqlite"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-store",
  "atoom-store-conformance",
  "atoom-store-memory",
@@ -3373,7 +3373,7 @@ name = "sluis-audit"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "audit-emitter",
  "base64 0.23.1",
  "buffa",
@@ -3394,7 +3394,7 @@ dependencies = [
  "atoom-destination",
  "atoom-destination-conformance",
  "atoom-destination-dir",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "clap",
  "connectrpc",
  "rustix",
@@ -3458,7 +3458,7 @@ name = "sluis-driver-writer-spool"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-transport 0.15.0",
+ "atoom-transport 0.19.0",
  "atoom-transport-spool",
  "clap",
  "connectrpc",
@@ -3477,8 +3477,8 @@ name = "sluis-kit"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.15.0",
- "atoom-socket 0.15.0",
+ "atoom-common 0.19.0",
+ "atoom-socket 0.19.0",
  "buffa",
  "clap",
  "connectrpc",
@@ -3628,9 +3628,9 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "atoom-blocks-state",
- "atoom-common 0.15.0",
+ "atoom-common 0.19.0",
  "atoom-signed",
- "atoom-socket 0.15.0",
+ "atoom-socket 0.19.0",
  "atoom-source",
  "atoom-source-credential",
  "atoom-source-file",

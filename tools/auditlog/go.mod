@@ -23,9 +23,9 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.7 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	github.com/truvity/atoom/common v0.15.0 // indirect
-	github.com/truvity/atoom/socket v0.15.0 // indirect
-	github.com/truvity/atoom/source v0.15.0 // indirect
+	github.com/truvity/atoom/common v0.19.0 // indirect
+	github.com/truvity/atoom/socket v0.19.0 // indirect
+	github.com/truvity/atoom/source v0.19.0 // indirect
 	github.com/truvity/atoom/source/appconfig v0.12.0 // indirect
 	github.com/truvity/atoom/source/file v0.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect

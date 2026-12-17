@@ -16,10 +16,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
+	"github.com/truvity/atoom/common/harden"
 	"github.com/truvity/atoom/key/yubikeypiv"
 
 	"github.com/truvity/sluis/v2/kits/go/cli"
@@ -35,7 +38,9 @@ import (
 // the purposes the driver serves: pinrelease.CardPurposes, the purposes of atoom's purpose.Reference() that a card of sluis serves (the
 // ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
 // (pinrelease.Domains). Since atoom 0.7.0 the driver knows no environment (atoom's record 0021): the host maps sluis's environment to
-// the driver's switch, development to AllowFactoryDefaults.
+// the driver's switch, development to AllowFactoryDefaults. Since atoom 0.19.0 the library's Run does not harden the process: serve does
+// it first thing (hardenProcess, atoom's record 0049), so the process is closed to dumps, free of debug endpoints and locked out of swap
+// before the card is opened or a PIN is delivered.
 
 // name is the registry name of the driver's user; its owner is key.
 const name = "driver-key-yubikey-piv"
@@ -126,7 +131,36 @@ func serial(f cli.Flags) (uint32, error) {
 	return uint32(n), nil
 }
 
+// hardenProcess hardens the process before the card or the PIN is touched (atoom's record 0049). Since atoom 0.19.0 the library's Run
+// no longer does it: it is a call of the host. The steps are non-dumpable, no core file, no heap profile or debug endpoint, and the
+// memory out of swap (locked, or a host with no swap that a watcher keeps checking). A step that fails refuses the start. When the
+// watcher finds swap on a host that runs without the lock, it cancels the returned context, which has Run wipe the PIN and close the
+// card, and the process exits with harden.ExitCodeSwapLoss.
+func hardenProcess(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	report, err := harden.Process()
+	if err != nil {
+		return nil, nil, fmt.Errorf("the process cannot be hardened, so the driver does not start: %w", err)
+	}
+	slog.Info("process hardened", "steps", report.String())
+	ctx, stop := context.WithCancel(ctx)
+	harden.OnSwapLoss(func(reason error) {
+		slog.Error("swap found while running without a memory lock, stopping", "err", reason)
+		stop()
+		time.Sleep(swapLossGrace)
+	})
+	return ctx, stop, nil
+}
+
+// swapLossGrace is how long the swap-loss hook lets Run wipe the PIN and close the card; harden gives a hook a few seconds and then exits.
+const swapLossGrace = 2 * time.Second
+
 func serve(ctx context.Context, f cli.Flags) error {
+	// First thing, before the bootstrap file is read and before any card is opened.
+	ctx, stop, err := hardenProcess(ctx)
+	if err != nil {
+		return err
+	}
+	defer stop()
 	env := value(f, "environment")
 	if env == "" {
 		return cli.Usage(errors.New("--environment is required"))

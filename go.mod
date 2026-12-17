@@ -11,18 +11,18 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/transparency-dev/formats v0.1.1
-	github.com/truvity/atoom/blob v0.15.0
-	github.com/truvity/atoom/common v0.15.0
-	github.com/truvity/atoom/destination v0.15.0
-	github.com/truvity/atoom/key v0.15.0
-	github.com/truvity/atoom/key/pinrelease v0.15.0
-	github.com/truvity/atoom/key/slotplan v0.15.0
-	github.com/truvity/atoom/key/software v0.15.0
-	github.com/truvity/atoom/key/yubikeypiv v0.15.0
-	github.com/truvity/atoom/socket v0.15.0
-	github.com/truvity/atoom/source v0.15.0
-	github.com/truvity/atoom/store v0.15.0
-	github.com/truvity/atoom/transport v0.15.0
+	github.com/truvity/atoom/blob v0.19.0
+	github.com/truvity/atoom/common v0.19.0
+	github.com/truvity/atoom/destination v0.19.0
+	github.com/truvity/atoom/key v0.19.0
+	github.com/truvity/atoom/key/pinrelease v0.19.0
+	github.com/truvity/atoom/key/slotplan v0.19.0
+	github.com/truvity/atoom/key/software v0.19.0
+	github.com/truvity/atoom/key/yubikeypiv v0.19.0
+	github.com/truvity/atoom/socket v0.19.0
+	github.com/truvity/atoom/source v0.19.0
+	github.com/truvity/atoom/store v0.19.0
+	github.com/truvity/atoom/transport v0.19.0
 	github.com/truvity/audit/emitter v0.21.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.42.0
@@ -41,7 +41,8 @@ require (
 	github.com/gowebpki/jcs v1.0.2 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect
-	github.com/truvity/atoom/key/pivattest v0.15.0 // indirect
+	github.com/truvity/atoom/driver v0.19.0 // indirect
+	github.com/truvity/atoom/key/pivattest v0.19.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

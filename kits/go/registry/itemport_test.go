@@ -94,7 +94,7 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 	// type url) fails here and not only a field named for a kind.
 	want := map[string][]string{
 		"CapabilitiesRequest":  {},
-		"CapabilitiesResponse": {"counter", "durability", "store", "tail_log"},
+		"CapabilitiesResponse": {"counter", "counter_idempotent", "counter_idempotent_keys", "durability", "store", "tail_log"},
 		"DriverItem":           {"counter", "expires_at", "indexes", "key", "value", "version"},
 		"ItemGetRequest":       {"key", "linearizable"},
 		"ItemGetResponse":      {"item"},
@@ -107,8 +107,8 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		"TransactResponse":     {"items"},
 		"TailLogRequest":       {"from_sequence", "log_epoch"},
 		"TailLogResponse":      {"deleted", "key", "sequence", "version"},
-		"AddRequest":           {"ceiling", "delta", "expires_at", "key"},
-		"AddResponse":          {"counter", "version"},
+		"AddRequest":           {"ceiling", "delta", "expires_at", "idempotency_key", "key"},
+		"AddResponse":          {"counter", "replayed", "version"},
 	}
 	if got := file.Messages().Len(); got != len(want) {
 		t.Errorf("the item port declares %d messages, want the %d pinned here", got, len(want))

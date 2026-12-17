@@ -23,6 +23,7 @@ Environment=SLUIS_RESTART_FILE=/run/sluis/key/%i/driver/restarts-sluis-drv-key-y
 EnvironmentFile=/etc/sluis/uids-%i.env
 Environment=GOMEMLIMIT=24MiB
 EnvironmentFile=/etc/sluis/yubikey-piv-%i.env
+LimitMEMLOCK=infinity
 
 # Hardening (ADR 0003)
 NoNewPrivileges=yes

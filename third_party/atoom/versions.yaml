@@ -6,8 +6,8 @@
 
 # Toolchains
 go: 1.27.0
-go_toolchain: go1.27.4
-rust: 1.99.1
+go_toolchain: go1.27.5
+rust: 1.100.1
 rust_edition: "2024"
 buf: 1.75.0
 
