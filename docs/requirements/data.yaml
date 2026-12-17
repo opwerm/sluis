@@ -1746,7 +1746,7 @@ requirements:
     manual_reason: "The approval rule is a setting of the host of the source, which sluis does not run, so a reviewer reads the branch protection."
   - id: REQ-DATA-087
     area: DATA
-    statement: "The bootstrap file MUST hold the boundary, one destination per storage class and the driver sockets, and store@ MUST use no publisher key: a publishers block of an earlier release is read, ignored, and named at start in a warning that configuration is not signature-checked."
+    statement: "The bootstrap file MUST hold the boundary, one destination per storage class and the driver sockets; store@ uses no publisher key, and a publishers block of an earlier release is read, ignored, and named at start in a warning that configuration is not signature-checked."
     rationale: "The credentials of store@ are platform-provided, the file is the one local setting that config cannot change, and no configuration is signed, so there is no key to pin (ADR 0005, ADR 0071)."
     level: MUST
     source: design-decision
@@ -1758,7 +1758,7 @@ requirements:
     issues: [864, 1157]
     tests: [actors/store/src/bootstrap.rs]
     verification:
-      - {kind: test-vectors, ref: "bootstrap file vectors: a file that lacks the boundary, a class destination or a driver socket is refused, and a file with a publishers block is read as if it had none, with the warning that the block is ignored and configuration is not signature-checked"}
+      - {kind: test-vectors, ref: "bootstrap file vectors: a file without the boundary, a class destination or a driver socket is refused; a publishers block is read, ignored and warned of"}
       - {kind: integration-test, ref: "the file names exactly one destination for each of the four classes, and a list of two for a class is refused"}
   - id: REQ-DATA-088
     area: DATA
