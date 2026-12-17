@@ -255,7 +255,7 @@ deploy)
 	fi
 	sort_manifest
 
-	# The seed: the signed config and the bootstrap file (root's, public), the credentials (root's, mode 0400, read by
+	# The seed: the plain config and the bootstrap file (root's, public), the credentials (root's, mode 0400, read by
 	# systemd's LoadCredentialEncrypted=), and the rqlite address of this board. Every file is listed before it is made.
 	if [ -d "$stage/files/etc" ]; then
 		mkdir_noted() { # dir mode

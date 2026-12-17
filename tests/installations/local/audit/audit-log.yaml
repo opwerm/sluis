@@ -2,8 +2,8 @@
 # (audit.config.v1alpha1.AuditLog, audit record 0023; the fields are on audit's page docs/reference/config-kinds.md).
 # `just auditlog-gen` renders it twice (tools/auditlog):
 #   - audit-log.json beside this file: the payload of audit's kind, which the publisher signs for audit's writer;
-#   - ../config/audit-log.json: the payload of sluis's own kind (sluis.config.v2alpha1.AuditLog), which the publisher
-#     signs for sluis's writer, indexer, reader and policy until audit's reader replaces them (audit plan step 3).
+#   - ../config/audit-log.json: the payload of sluis's own kind (sluis.config.v2alpha1.AuditLog), which is a plain document
+#     for sluis's writer, indexer, reader and policy until audit's reader replaces them (audit plan step 3).
 # `just check-auditlog` fails while a rendered file differs from this source, while audit's loader refuses the audit
 # document, or while the two documents disagree on a field they share. Edit this file, never the rendered ones.
 # The origin line of a checkpoint is <installation host>/<scope>/<project>/<kind>/<log> (ADR 0029, "Tiled log"); the scope

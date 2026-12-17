@@ -266,7 +266,7 @@ terms:
     avoid: ["origin", "store (for a class)"]
 
   - term: config
-    definition: "The storage class of read-only settings: signed documents from a file, a ConfigMap or AWS AppConfig, written by IaC or the publishing pipeline outside sluis. sluis never writes config. No tenant dimension."
+    definition: "The storage class of read-only settings: plain documents from a file, a ConfigMap or AWS AppConfig, written by IaC or the publishing pipeline outside sluis, and trusted by the path they are read by. sluis never writes config. No tenant dimension."
     category: data
     see: ["0004-the-data-model#storage-classes", "0005-the-store#configuration-loading"]
     avoid: ["declared configuration", "authority (as a class)", "install file"]
@@ -377,7 +377,7 @@ terms:
     see: ["0004-the-data-model#profiles"]
 
   - term: Fixed
-    definition: "The profile of settings with no write path at run time: built-in plus config. Change needs review and signature. Examples: installation shape, trust, key plan, tunables, login domains, upstreams made by hand or IaC."
+    definition: "The profile of settings with no write path at run time: built-in plus config. Change needs review of the config source. Examples: installation shape, trust, key plan, tunables, login domains, upstreams made by hand or IaC."
     category: layers
     see: ["0004-the-data-model#profiles"]
 
@@ -497,26 +497,26 @@ terms:
     see: ["0005-the-store#the-bootstrap-file", "/reference/bootstrap-file/"]
     avoid: ["install file", "static configuration"]
 
-  - term: signed config document
-    definition: "One config kind's content as a JSON Web Signature from the publishing key, with a sequence number that must grow once store@ is running. store@ verifies the signature before it parses the bytes; at a cold start it takes the latest validly signed document whatever its sequence number."
+  - term: config document
+    definition: "One config kind's content as a plain document: the payload itself, with no signature, no sequence number and no pinned key. The path is the trust: only owners write the config source, and each reader reads it with its own workload identity from a read-only location. A document in the signed form is refused as not plain."
     category: store
     see: ["0005-the-store#configuration-loading", "/reference/signed-config/"]
     avoid: ["config-source document", "fragment", "authority source"]
 
   - term: snapshot
-    definition: "The whole set of verified config documents of a boundary, validated as one and swapped atomically. A cold start refuses on any failure; a failed reload keeps the snapshot in force and leaves a failure fact and a journal line."
+    definition: "The whole set of config documents of a boundary, validated as one and swapped atomically. A cold start refuses on any failure; a failed reload keeps the snapshot in force and leaves a failure fact and a journal line."
     category: store
     see: ["0005-the-store#configuration-loading"]
     avoid: ["merged document", "composition"]
 
   - term: installation-wide document
-    definition: "A signed config document with the same content written by IaC into every boundary's config source, such as the trust anchors, the root list, the front host or the predefined policies. No boundary reads another's."
+    definition: "A config document with the same content written by IaC into every boundary's config source, such as the trust anchors, the root list, the front host or the predefined policies. No boundary reads another's."
     category: boundaries
     see: ["0008-boundaries-and-tenants#installation-wide-settings"]
     avoid: ["installation scope", "shared config source"]
 
   - term: KV store
-    definition: "A named, boundary-wide container of versioned static secrets, declared in signed config and owned by no tenant. Its paths form a hierarchy for policy, and its values are sealed under a data key of the store. What Vault calls a mount; it is not store@. KV, served by the `kv` actor, is part of the core, not an add-on."
+    definition: "A named, boundary-wide container of versioned static secrets, declared in config and owned by no tenant. Its paths form a hierarchy for policy, and its values are sealed under a data key of the store. What Vault calls a mount; it is not store@. KV, served by the `kv` actor, is part of the core, not an add-on."
     category: data
     see: ["0047-kv-is-a-core-service-of-stores-that-no-tenant-owns"]
     avoid: ["vault (except in the wire paths of the compatibility front)", "mount"]
@@ -1169,7 +1169,7 @@ retired:
     allowed_in: []
   - term: install file
     id: install-file
-    replacement: "bootstrap file (where things are) plus signed config documents (what is configured)"
+    replacement: "bootstrap file (where things are) plus config documents (what is configured)"
     allowed_in: ["redirect maps"]
   - term: "secrets port, `secrets` port"
     id: secrets-port
@@ -1185,7 +1185,7 @@ retired:
     allowed_in: []
   - term: "config-source composition, sources own disjoint paths, owned paths"
     id: config-composition
-    replacement: "one signed document per config kind, verified and validated as one snapshot"
+    replacement: "one plain document per config kind, validated as one snapshot"
     allowed_in: []
   - term: key-less tenant
     id: key-less-tenant

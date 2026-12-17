@@ -8,7 +8,7 @@
 #   - SLUIS_BOARD_SSH_OPTIONS reaches every ssh of boards.sh and rqlite.sh, after the defaults;
 #   - a board without tar is refused before anything is sent, with the fix, and an unreachable board is told apart from it;
 #   - the m1 profile deploys the twelve units of the spine with the key driver of the run, and cli/sluis is staged;
-#   - ca is staged only where the signed Boundary turns the token certificate on, as an add-on (the core runs without it);
+#   - ca is staged only where the Boundary turns the token certificate on, as an add-on (the core runs without it);
 #   - an rqlite package whose sha256 differs from its pin is refused, in the cache and after a download, and a version without a pin;
 #   - the readiness of an rqlite node is read from /status and /nodes, and one that has no leader, or two, is not ready.
 #   - the command of a board_ssh is ONE string that the shell of the board parses again: the fake ssh joins the arguments after the

@@ -1873,13 +1873,15 @@ requirements:
     rationale: "A revert, a rollback or a stray edit of the source must not loosen the one control that only tightens, so a revoked key never un-revokes and a Sign consults the set directly (ADR 0071)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: no-proving-test
+    status: done
     milestone: core
     issues: [1362]
     runtimes: [bare-metal, kubernetes]
     actors: [key]
     standards: []
+    tests:
+      - actors/key/internal/keyd/declaration_test.go
+      - actors/key/internal/keyd/plan_test.go
     verification:
       - {kind: integration-test, ref: "a key whose entry disappears from the source, or whose document is replaced by an older one, still refuses a Sign; the sticky set survives a restart and a change of the source"}
   - id: REQ-KEYS-283
@@ -1889,13 +1891,14 @@ requirements:
     rationale: "A revocation that disappears from the source is a loosening attempt or a mistake that a person must see, and key@ keeps the revocation whatever it is (ADR 0071)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: no-proving-test
+    status: done
     milestone: core
     issues: [1362]
     runtimes: [bare-metal, kubernetes]
     actors: [key]
     standards: []
+    tests:
+      - actors/key/internal/keyd/declaration_test.go
     verification:
       - {kind: integration-test, ref: "a removed entry gives one audit fact and one count, again only after the key came back and went again; the counter is scraped on the admin socket"}
   - id: REQ-KEYS-109

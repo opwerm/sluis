@@ -865,7 +865,7 @@ func TestADeclarationInTheSourceAtTheStartIsTaken(t *testing.T) {
 	n.refusal(t, n.signFor("token-signing", signContent(t, n, "token-signing")), connect.CodePermissionDenied, reasonRevoked, targetKid)
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-282
 // A revocation is sticky: once key@ has seen a key revoked, it stays revoked when the entry disappears from the source, whether the
 // list is emptied or the document is gone, and also when store@ has lost the item. A reload writes the item again.
 func TestARevocationStaysWhenTheEntryDisappearsFromTheSource(t *testing.T) {
@@ -918,7 +918,7 @@ func TestARevocationStaysWhenTheEntryDisappearsFromTheSource(t *testing.T) {
 	})
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-282
 // The sticky set is key@'s own record in its state directory: a restart, with the entry gone from the source and the item gone from
 // store@, still refuses the key.
 func TestAStickyRevocationSurvivesARestartAndAChangeOfTheSource(t *testing.T) {
@@ -953,7 +953,7 @@ func TestAStickyRevocationSurvivesARestartAndAChangeOfTheSource(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-283
 // A key that the source stops naming after key@ saw it revoked is reported: one audit fact (action key.revocation.removed, the key,
 // the reason, the node and the digest of the document) and one count of sluis_key_revocation_removed_total, for each removal and no
 // more. Three reloads of the same bare document are one report; the report is made once also across a restart (it is in the state);
@@ -1046,7 +1046,7 @@ func TestARemovedEntryIsReportedOncePerRemoval(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-282, REQ-KEYS-283
 // A key that only the admin socket revoked was never in the source, so its absence from the source is no removal: no fact and no
 // count. It is sticky all the same, and a restart keeps it.
 func TestAKeyRevokedOnTheAdminSocketIsNotARemovalWhenTheSourceLacksIt(t *testing.T) {
@@ -1077,7 +1077,7 @@ func TestAKeyRevokedOnTheAdminSocketIsNotARemovalWhenTheSourceLacksIt(t *testing
 	}
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-283
 // The counter is read on the admin socket, which is root only: a scrape gets the Prometheus text with the count, and the metric
 // has no label.
 func TestTheRemovalCounterIsScrapedOnTheAdminSocket(t *testing.T) {
@@ -1157,7 +1157,7 @@ func TestASignedDeclarationInTheSourceIsRefusedAsNotPlain(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-108
+// verifies: REQ-KEYS-108, REQ-KEYS-282
 // A declaration of the source that is refused for another reason (not the strict profile, another boundary, a kid no source knows)
 // is audited once and changes nothing: the keys key@ holds stay revoked, and a bad edit never loosens them. A document that cannot
 // be read (a directory in its place) is no verdict: an error, no fact, no change.

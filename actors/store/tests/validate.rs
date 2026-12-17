@@ -205,7 +205,7 @@ fn load_dir_gives_the_documents_of_a_set_that_passes() {
     );
 }
 
-/// verifies: REQ-DATA-090, REQ-DATA-077
+/// verifies: REQ-DATA-090, REQ-DATA-132
 /// Each class of rule fails with its kind and its rule, and exits 3.
 #[test]
 fn each_class_of_rule_fails_with_its_kind_and_rule() {

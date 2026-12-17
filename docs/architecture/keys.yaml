@@ -286,7 +286,7 @@ slot_plan:
   # a version has the same layout, so enabling a purpose later never renumbers the keys of a live card. A purpose that an installation does not
   # enable gets no slot and no key: a slot is generated only when its purpose is enabled. Every slot is generated with PIN once and touch
   # never, except 87 (PIN never, touch never). Slot f9, the Yubico attestation slot, is never touched. An installation may override the map in
-  # its signed configuration; the key plan check refuses a collision and an enabled purpose with no slot.
+  # its configuration; the key plan check refuses a collision and an enabled purpose with no slot.
   slots:
     '9a': token-signing
     '9c': x509-intermediate

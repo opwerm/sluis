@@ -140,7 +140,7 @@ actions:
     activity: {id: 99, name: Refuse}
     outcomes: [failure]
     tenant: optional
-    # The refusals of a call, of a PIN release, of the recipients and of a signed document share one action and
+    # The refusals of a call, of a PIN release, of the recipients and of a config document that is not plain share one action and
     # one status code; each carries its own members, so none is required.
     fields:
       caller: {type: ident}

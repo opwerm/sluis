@@ -35,7 +35,7 @@
 #               `data` key (tenant `-`).
 #   class       config | secret | durable | temp
 #   treatment   hashed | sealed | plain   (sealed is the default; config and secret kinds: plain, they
-#               are signed or held by the secret source). A kind that holds personal data or free text
+#               are plain documents of the config source or held by the secret source). A kind that holds personal data or free text
 #               (names, principals, vendor user ids, reasons, requesters) is sealed, or hashed when it is
 #               compare-only; plain is only for values that are neither secret nor personal.
 #   personal    true on a durable or temp kind that holds personal data: names, e-mail addresses, subject ids,
@@ -95,7 +95,7 @@ checked: "2026-11-03"
 
 writers_outside_sluis:
   IaC: "infrastructure as code: config and secret kinds of the installation's shape"
-  pipeline: "the publishing pipeline: reviewed, signed config documents (policies, vocabulary, profiles)"
+  pipeline: "the publishing pipeline: reviewed, plain config documents (policies, vocabulary, profiles)"
 
 combine_rules:
   union-forbid-wins: "every layer's policies are compiled into one Cedar set; a forbid anywhere wins, so the built-in baseline holds"
@@ -195,7 +195,7 @@ kinds:
     readers: [signer, ca, ssh-ca, exchange, key@, exporter@]
     exportable: yes
     backed_up: no
-    notes: "Installation-wide document (same content in every boundary): root list, CA bundle, SSH CA key list. sluis's own config kind: its content is the trust files that ritueel builds, not a ritueel file. Exportable as public material (trust bundle input). store@ verifies the first config with publisher keys pinned in the bootstrap file, not with this kind."
+    notes: "Installation-wide document (same content in every boundary): root list, CA bundle, SSH CA key list. sluis's own config kind: its content is the trust files that ritueel builds, not a ritueel file. Exportable as public material (trust bundle input). No config is signed: store@ trusts the config source it reads (ADR 0071), not this kind."
 
   - name: RegulatedParty
     serves: work
@@ -219,7 +219,7 @@ kinds:
     readers: [key@, signer, ca, ssh-ca]
     exportable: no
     backed_up: no
-    notes: "Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the signed list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, ADR 0006), key@ cache TTL (under the built-in maximum)."
+    notes: "Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, and reads this kind itself from its read-only config directory, ADR 0006, ADR 0071), key@ cache TTL (under the built-in maximum)."
 
   - name: Tunables
     serves: work
@@ -335,7 +335,7 @@ kinds:
     readers: [writer, witness, indexer, reader]
     exportable: no
     backed_up: no
-    notes: "The logs of the boundary (audit, usage, issuance): log ids, the verifier key of each log, lock mode, lifecycle tiers, the compliance profile and the per-log retention. The verifier key (`verifier_key`) is the public half of the log's key as a C2SP verifier key text, signed with the rest of the document, so the indexer and the reader take it from the signed config through the data port and from no file. Loaded and verified by store@ like every config kind; the audit pieces read it through the data port."
+    notes: "The logs of the boundary (audit, usage, issuance): log ids, the verifier key of each log, lock mode, lifecycle tiers, the compliance profile and the per-log retention. The verifier key (`verifier_key`) is the public half of the log's key as a C2SP verifier key text, in the document with the rest, so the indexer and the reader take it from config through the data port and from no file. Loaded and validated by store@ like every config kind; the audit pieces read it through the data port."
 
   - name: AuditWitnesses
     serves: audit
@@ -363,7 +363,7 @@ kinds:
     readers: [writer, indexer, reader]
     exportable: no
     backed_up: no
-    notes: "The catalogue: the action table of the newest release with the JSON Schema of each action's records, as the one item `default`, so the table and its schemas never move apart. Within a major version the table only grows (REQ-AUDIT-119), so it holds for the records of every older release; the writer refuses a record of a newer one. Made by tools/gen/audit and signed by the release pipeline. Loaded by store@ like AuditLog, which refuses an action without its schema, a schema without its action and a schema that does not compile."
+    notes: "The catalogue: the action table of the newest release with the JSON Schema of each action's records, as the one item `default`, so the table and its schemas never move apart. Within a major version the table only grows (REQ-AUDIT-119), so it holds for the records of every older release; the writer refuses a record of a newer one. Made by tools/gen/audit. Loaded by store@ like AuditLog, which refuses an action without its schema, a schema without its action and a schema that does not compile."
 
   - name: TokenLifetime
     serves: work
@@ -413,7 +413,7 @@ kinds:
     readers: [policy]
     exportable: no
     backed_up: no
-    notes: "A regulated party's own policy in its boundary; the document needs the party's signature as well as the publisher's: the signed document carries several JWS signatures (general JSON serialisation), the publisher's and the party's. Its payload is Cedar text. The state block loads a document of every config kind (ADR 0066), so a boundary with no regulated party publishes one that forbids everything, as the local installation does."
+    notes: "A regulated party's own policy in its boundary; a change to it reaches the config source only through a source that requires two approvers, one of them the party's (REQ-DATA-133, ADR 0071); the document itself is not signed. Its payload is Cedar text. The state block loads a document of every config kind (ADR 0066), so a boundary with no regulated party publishes one that forbids everything, as the local installation does."
 
   - name: GrantVocabulary
     serves: work
@@ -683,7 +683,7 @@ kinds:
     exportable: no
     backed_up: yes
     indexes: [by_target]
-    notes: "Create only (ADR 0041): for every caller, key@ included, store@ refuses an update, a delete and an apply on an existing item. Lease's rule refuses delete and apply only, so it is not the model. Each item revokes one target, the kid of a signing key, a data key generation or a recipient; never a whole purpose. The target, the time and a reason code from a closed list are plain, because signer, entry, exporter@ and ca read them (and watch the kind, so a revocation reaches a published set at once and `ca` stops issuing) to filter published key sets and trust bundles and a sealed kind could not be read there; the operator and any free-text reason are in the audit fact, which is where they belong. key@ gives each item the entry of the index by_target (the target kind, a slash, the target as written), which signer and key@ ask by for the key they sign with at every token, so that the check is one listing of at most one item and not a Get of an item that is absent, which store@ would audit as a refusal. Whoever writes an item gives it the entry: key@, and a restore or a roll-forward (REQ-BACKUP-064 and 065, not built), or the item is seen only by the full listing that key@ and signer take every ten seconds. key@ writes it only on an operator's declaration signed with a publisher key (ADR 0041, \"The declaration\"), which the operator command delivers to key@'s admin socket through the admin path of the runtime (ADR 0062); no signer relays it or asks on its own. Merged by union on a restore, and re-applied by the roll-forward. A revocation of a boundary's key, purpose or recipient has no tenant (the address carries `-`), only a data key generation of a tenant has one, and key@ writes the kind with no grant, as it writes DataKeyWrap: its authority is the operator's declaration, not a tenant's grant. An apply is refused like an update, whether or not the item exists (the rule table gives key@ create, get and list only)."
+    notes: "Create only (ADR 0041): for every caller, key@ included, store@ refuses an update, a delete and an apply on an existing item. Lease's rule refuses delete and apply only, so it is not the model. Each item revokes one target, the kid of a signing key, a data key generation or a recipient; never a whole purpose. The target, the time and a reason code from a closed list are plain, because signer, entry, exporter@ and ca read them (and watch the kind, so a revocation reaches a published set at once and `ca` stops issuing) to filter published key sets and trust bundles and a sealed kind could not be read there; the operator and any free-text reason are in the audit fact, which is where they belong. key@ gives each item the entry of the index by_target (the target kind, a slash, the target as written), which signer and key@ ask by for the key they sign with at every token, so that the check is one listing of at most one item and not a Get of an item that is absent, which store@ would audit as a refusal. Whoever writes an item gives it the entry: key@, and a restore or a roll-forward (REQ-BACKUP-064 and 065, not built), or the item is seen only by the full listing that key@ and signer take every ten seconds. key@ writes it only on an operator's plain declaration, which key@ reads from its config source or takes on its root-only admin socket, where the operator command delivers it through the admin path of the runtime (ADR 0041, \"The declaration\"; ADR 0062; ADR 0071), and key@ keeps a key it has seen revoked revoked even if the declaration later leaves the source; no signer relays it or asks on its own. Merged by union on a restore, and re-applied by the roll-forward. A revocation of a boundary's key, purpose or recipient has no tenant (the address carries `-`), only a data key generation of a tenant has one, and key@ writes the kind with no grant, as it writes DataKeyWrap: its authority is the operator's declaration, not a tenant's grant. An apply is refused like an update, whether or not the item exists (the rule table gives key@ create, get and list only)."
 
   - name: Tenant
     serves: work

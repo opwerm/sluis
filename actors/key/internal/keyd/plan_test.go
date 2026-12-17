@@ -257,7 +257,7 @@ func TestARestartTakesTheKeyPlanOfTheSource(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-110
+// verifies: REQ-KEYS-282
 // A state directory that is missing, open to others or not a directory, and a sticky set of revoked keys that is damaged, linked,
 // open to others or that cannot be saved, stop the start with the cause. A revocation whose sticky set cannot be saved is not taken.
 func TestBadStateStopsTheStart(t *testing.T) {

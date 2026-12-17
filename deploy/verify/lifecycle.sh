@@ -293,7 +293,7 @@ operator_config() {
 }
 
 # The units this tier starts: the drivers that need nothing from another process, which answer on their own sockets. The actors
-# (store, key, policy and the others) need a signed configuration and a store, which is the full tier's work.
+# (store, key, policy and the others) need a configuration and a store, which is the full tier's work.
 serve_units=(sluis-drv-writer-spool@dev.service sluis-drv-key-software@dev.service)
 serve_sockets=(/run/sluis/audit/dev/emit.sock /run/sluis/audit/dev/receive.sock)
 

@@ -91,7 +91,7 @@ ports:
   listener: { family: work, description: "A listener that faces the edge: entry only." }
   provider-api: { family: work, description: "A vendor's or an upstream's API, for an adapter." }
   fetch: { family: work, description: "Outbound fetch of documents and key sets from hosts a configuration allows." }
-  config-source: { family: data, description: "store: the signed configuration documents (a file, a ConfigMap or AppConfig)." }
+  config-source: { family: data, description: "store: the plain configuration documents (a file, a ConfigMap or AppConfig)." }
   secret-source: { family: data, description: "store: the read-only secrets (a systemd credential or a parameter store)." }
   durable: { family: data, description: "store: the engine for durable kinds." }
   temp: { family: data, description: "store: the engine for temp kinds." }
@@ -112,7 +112,7 @@ addons:
 # are generated from each actor's list.
 egress_classes:
   engine: "The store's engine: DynamoDB on AWS, the rqlite peers on boards."
-  config-store: "Where the signed configuration documents are kept (a file needs none; AppConfig does)."
+  config-store: "Where the plain configuration documents are kept (a file needs none; AppConfig does)."
   secret-store: "Where the secrets are kept (SSM or a systemd credential)."
   export-destinations: "The destinations an ExportDestination names: a store of record, a cluster's Secret, a bucket."
   key-service: "The cloud key service (AWS KMS) on an installation that uses one."

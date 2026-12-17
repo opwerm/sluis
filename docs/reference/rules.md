@@ -267,7 +267,7 @@ Every actor reaches the other families through ports, and a port that is not sha
 | `listener` | A listener that faces the edge: entry only. | [`entry`](/reference/actors/#entry) |
 | `provider-api` | A vendor's or an upstream's API, for an adapter. | [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc), [`adapter-github`](/reference/actors/#adapter-github), [`adapter-slack`](/reference/actors/#adapter-slack) |
 | `fetch` | Outbound fetch of documents and key sets from hosts a configuration allows. | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange) |
-| `config-source` | store: the signed configuration documents (a file, a ConfigMap or AppConfig). | [`store`](/reference/actors/#store) |
+| `config-source` | store: the plain configuration documents (a file, a ConfigMap or AppConfig). | [`store`](/reference/actors/#store) |
 | `secret-source` | store: the read-only secrets (a systemd credential or a parameter store). | [`store`](/reference/actors/#store) |
 | `durable` | store: the engine for durable kinds. | [`store`](/reference/actors/#store) |
 | `temp` | store: the engine for temp kinds. | [`store`](/reference/actors/#store) |
