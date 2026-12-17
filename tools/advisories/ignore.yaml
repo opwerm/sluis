@@ -10,5 +10,5 @@
 schema: 1
 ignores:
   - id: RUSTSEC-2026-0543
-    reason: chrono is reported unmaintained, not vulnerable; it comes only through cedar-policy-core and serde_with, no fixed release exists, and dropping it waits for those crates to move.
-    expires: "2026-12-18"
+    reason: chrono is reported unmaintained, not vulnerable; it comes only through cedar-policy-core, cel, prost-protovalidate and serde_with, no fixed release exists (re-checked 2026-12-17, chrono 0.4.46, advisory patched = []), and dropping it waits for those crates to move.
+    expires: "2027-01-17"
