@@ -6,7 +6,7 @@ Explanation pages describe the target state and carry a status badge; a page mar
 
 How a decision is made is in [GOVERNANCE.md](../../GOVERNANCE.md).
 
-sluis shares its design with three neighbours, each with its own records: [atom](https://github.com/truvity/atoom/tree/master/docs/decisions) (ports, drivers and blocks), [audit](https://github.com/truvity/audit/tree/master/docs/decisions) and [session](https://github.com/truvity/session/tree/master/docs/decisions). A decision lives in one repository; the others link to it. A record here whose subject moved keeps its number and says where it went.
+sluis shares its design with three neighbours, each with its own records: [atoom](https://github.com/truvity/atoom/tree/master/docs/decisions) (ports, drivers and blocks), [audit](https://github.com/truvity/audit/tree/master/docs/decisions) and [session](https://github.com/truvity/session/tree/master/docs/decisions). A decision lives in one repository; the others link to it. A record here whose subject moved keeps its number and says where it went.
 
 ## Numbering
 
@@ -162,6 +162,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 ## Archive
 
 Superseded records, kept as they were decided, under their own numbers. The site redirects the old addresses; [renumbered.json](renumbered.json) is the map.
+Two records carry the number 0032: the one in the index above is current, and the archived one is the design it replaced.
 
 | ADR | Decision | Status |
 |-----|----------|--------|

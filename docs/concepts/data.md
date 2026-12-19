@@ -38,7 +38,7 @@ Every kind is in exactly one **storage class**, and where a thing is written dec
 
 | Class | Access | Where it lives | Written by | Backed up |
 |---|---|---|---|---|
-| **config** | Read-only, signed | A file, a ConfigMap or AWS AppConfig | Infrastructure code or the publishing pipeline, under review. sluis never writes config | No: the reviewed source is the copy |
+| **config** | Read-only | A file, a ConfigMap or AWS AppConfig | Infrastructure code or the publishing pipeline, under review. sluis never writes config | No: the reviewed source is the copy |
 | **secret** | Read-only | A systemd credential or AWS SSM | Infrastructure code | No |
 | **durable** | Read-write, must survive | The durable engine behind store@ | One actor, through the store | Yes, when the kind is authoritative |
 | **temp** | Read-write, may be lost | The temp engine behind store@ | One actor, through the store | Never |

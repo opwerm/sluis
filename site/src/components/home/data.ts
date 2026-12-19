@@ -70,7 +70,7 @@ export const answers = {
   code: {
     heading: 'Declared in a reviewed file, checked for drift',
     text: 'Each integration is declared as data. sluis runs the vendor ceremony once, keeps what comes back sealed, compares what was granted with what was declared, and does nothing until the integration is enabled. Where a vendor has no STS, sluis plays that part: a job trades its identity for a token that lasts minutes and reaches one repository, one zone or one bucket.',
-    status: 'Built in alpha.1: configuration declared as signed data and checked offline with sluis config check. Designed, not built: the vendor ceremonies and the minting for GitHub and Cloudflare, which are add-ons that come after the core.',
+    status: 'Built in alpha.1: configuration declared as plain data and checked offline with sluis config check. Designed, not built: the vendor ceremonies and the minting for GitHub and Cloudflare, which are add-ons that come after the core.',
     links: [
       { text: 'Connecting integrations', href: '/integrations/connecting/' },
       { text: 'GitHub', href: '/integrations/github/' },

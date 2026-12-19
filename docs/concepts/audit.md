@@ -46,7 +46,7 @@ A record that concerns no tenant belongs to the scope's own tenant, the operator
 
 ## The AuditLog: two kinds, one source
 
-The writer moves to audit, and sluis switches to it later ([audit 0020](https://github.com/truvity/audit/blob/master/docs/decisions/0020-the-writer-moves-here-first-and-reads-nats-jetstream.md), [#2000](https://github.com/truvity/sluis/issues/2000)). The indexer and the reader already read the entries that audit's writer writes for records that name no tenant ([above](#records-that-name-no-tenant)). Until audit's reader replaces sluis's (audit's plan, step 3), a project's `AuditLog` is published in two kinds, rendered from one source. Neither is signed:
+The writer moves to audit, and sluis switches to it later ([audit 0020](https://github.com/truvity/audit/blob/master/docs/decisions/0020-the-writer-moves-here-first-and-reads-nats-jetstream.md)). sluis is prepared for the switch ([#2000](https://github.com/truvity/sluis/issues/2000), done): the indexer and the reader already read the entries that audit's writer writes for records that name no tenant ([above](#records-that-name-no-tenant)). Until audit's reader replaces sluis's (audit's plan, step 3), a project's `AuditLog` is published in two kinds, rendered from one source. Neither is signed:
 
 | Document | Kind | Read by |
 |---|---|---|

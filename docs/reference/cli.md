@@ -60,7 +60,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | Command | Test in CI | Attested on hardware |
 |---|---|---|
 | `version` | `just local-cli-smoke`: text and JSON, on the host and as root in a container, and the usage errors | |
-| `config check`, `config explain` | `just local-cli-smoke`: the signed set the installation runs, with the store executable of the build; a set with one payload changed is refused with exit 3 and explained as nothing | |
+| `config check`, `config explain` | `just local-cli-smoke`: the config set the installation runs, with the store executable of the build; a set with one payload changed is refused with exit 3 and explained as nothing | |
 | `doctor`, `key status` | `just local-cli-smoke`: on the host and as root in a container, and as a user that is not root | |
 | `key request`, `key install` | `just local-up` under the preset `certificate` ends with the hand-off against key@, and `just local-handoff-check` runs it again | [REQ-PKI-028](/requirements/pki/#REQ-PKI-028), [REQ-KEYS-246](/requirements/keys/#REQ-KEYS-246) |
 | `login`, `token` | `just local-person-smoke`, against the upstream identity provider's sign-in | |

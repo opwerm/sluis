@@ -211,7 +211,7 @@ The rules are [0006](/decisions/0006-keys-and-sealing/#touch-and-pin); in short:
 
 - **Cards are touch never and PIN once,** so a board signs unattended.
 - **A board starts locked.** After a full power loss one person unlocks the first board, and that board then unlocks the others.
-- **A peer releases the PIN through the store.** The locked key@ writes a `PinReleaseRequest` signed by the board's slot `87` key; an unlocked peer's key@ checks that the board is in the `KeyPlan`'s slot map and recipients and not revoked, and answers with a signed `PinRelease`. The PIN crosses only the Raft port, inside the store's replication, so the flow adds no listener. A boundary has one PIN.
+- **A peer releases the PIN through the store.** The locked key@ writes a `PinReleaseRequest` signed by the board's slot `87` key; an unlocked peer's key@ checks that the board is in the `KeyPlan`'s slot map and recipients and not revoked, and answers with a signed [`PinRelease`](/reference/kinds/#pinrelease) that carries the PIN sealed to a one-time key of the locked board. The sealed PIN crosses only the Raft port, inside the store's replication, so the flow adds no listener. A boundary has one PIN.
 - **A board that waits for a peer writes next to nothing.** key@ polls the two PIN kinds with a listing and never with a lookup of an id, because store@ audits every refusal and a lookup of something not written yet is one.
 - **key@ never retries a wrong PIN,** because the card blocks after three attempts and then needs the PUK.
 

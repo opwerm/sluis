@@ -15,7 +15,7 @@ Every data call of a work actor goes to store@ over one generic service ([0005](
 | Items, versions, expiry, indexes, conditional writes, the change log and its epoch, the durability a driver declares | atoom's [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) |
 | Named values from a config or a secret source | atoom's [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) |
 | Addresses, the kind registry that a product extends, configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/truvity/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
-| Sealing and the envelope of a sealed value | atoom's `seal` block (planned, step B4). Open: no page yet. The purposes sluis declares are on [Keys](/reference/keys/) |
+| Sealing and the envelope of a sealed value | atoom's [seal block](https://github.com/truvity/atoom/blob/master/blocks/seal/docs/seal-block.md), which key@ does not host yet. The purposes sluis declares are on [Keys](/reference/keys/) |
 | The blob contract | Not store@'s. It is atoom's [blob port](https://github.com/truvity/atoom/blob/master/blob/docs/blob-port.md), used by audit |
 
 ## The service

@@ -177,5 +177,5 @@ flowchart LR
 - The Helm chart: [#844](https://github.com/truvity/sluis/issues/844) and [#876](https://github.com/truvity/sluis/issues/876).
 - AWS KMS signing latency from Lambda, for the load-test plan: [#1713](https://github.com/truvity/sluis/issues/1713).
 - Open: the adapter's pass-through of a Lambda invoke between two functions and of SQS events is to be tested on real Lambda; audit tests the SQS path first.
-- Open: the design of a mixed shape, where some sluis parts run on Kubernetes beside another installation: [#926](https://github.com/truvity/sluis/issues/926).
+- Open: the design of a mixed shape, where some sluis parts run on Kubernetes beside another installation: [#1809](https://github.com/truvity/sluis/issues/1809).
 - Open: the auto-pause and resume time of Aurora Serverless v2 under the Lambda installation's audit index are not measured; measure them when the installation is built.
