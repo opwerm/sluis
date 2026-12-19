@@ -22,8 +22,8 @@ Every runtime runs the same actors: the foundation (store@, key@ and exporter@) 
 | A call travels as | A Unix socket call | A Lambda invoke | In-cluster gRPC |
 | The caller is known by | The peer uid | The caller's role and alias | A service-account token with one audience per callee |
 | The call graph is enforced again by | The socket's group and the caller's sandbox | The callee's resource policy | A NetworkPolicy per callee |
-| `entry` listens on | A Unix socket, behind `cloudflared` | `127.0.0.1` inside the sandbox, behind the Lambda Web Adapter | A Unix socket, behind a key-less edge relay container |
-| The Cloudflare edge | A tunnel to `cloudflared` | Cloudflare proxied to an API Gateway custom domain with mutual TLS | The cluster's own Cloudflare tunnel and gateway |
+| `entry` listens on | A Unix socket, behind `cloudflared` or a forwarder | `127.0.0.1` inside the sandbox, behind the Lambda Web Adapter | A Unix socket, behind a key-less edge relay container |
+| The Cloudflare edge | Declared: a tunnel to `cloudflared`, or a forwarder and no Cloudflare | Cloudflare proxied to an API Gateway custom domain with mutual TLS | The cluster's own Cloudflare tunnel and gateway |
 | A holder's drivers are | systemd units beside the holder | Linked in the function, or extensions in one merged drivers layer | Native sidecar containers in the holder's pod |
 | Packaging | `.deb` and `.rpm` packages, and a tarball | An app zip per executable and a config layer | One OCI image per process, and one Helm chart |
 
@@ -93,7 +93,7 @@ The tested installations choose the default drivers of their runtime. Pick by th
 | [lambda](#lambda) | serverless, elastic | `aws-kms` | `dynamodb`; `appconfig` or `file` from a layer; SSM |
 | [kubernetes](#kubernetes) | kubernetes, N nodes | `aws-kms` | `postgres` on CloudNativePG; a mounted ConfigMap or `appconfig`; SSM |
 
-Every production installation sits behind the Cloudflare edge, and each has its own engine and key driver. The key mode follows from the installation, not from a switch: KMS on lambda and kubernetes, a YubiKey on boards, software keys on local. The code carries the floor: the `software` driver of key@ refuses to start in production and warns in staging, and configuration picks only among the modes the floor allows ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)).
+Lambda and Kubernetes installations sit behind the Cloudflare edge; a boards installation uses the edge it declares ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). Each has its own engine and key driver. The key mode follows from the installation, not from a switch: KMS on lambda and kubernetes, a YubiKey on boards, software keys on local. The code carries the floor: the `software` driver of key@ refuses to start in production and warns in staging, and configuration picks only among the modes the floor allows ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)).
 
 An installation serves one [boundary](/concepts/boundaries/) at L4, or the front of a federation with the boundaries below L4 inside it. A test installation serves no real user, trusts nothing, and lives outside the sluis host names. An installation runs in one region of one cloud provider, or on one set of boards; a second region is a second installation ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
@@ -116,12 +116,13 @@ The state of each: local is built, and its smoke tests run in CI on every pull r
 
 ## The edge and the engines of each installation
 
-Every production installation sits behind the Cloudflare edge, and each has its own way in. sluis's own deploy code sets its side of it, and each installation's infrastructure code applies the Cloudflare records, rules and rate limits; sluis holds no Cloudflare credential in the core ([0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge)). The key set and the discovery document are cacheable for less than the key pre-publish time.
+Each production installation has its own way in. Lambda and Kubernetes sit behind the Cloudflare edge. A boards installation declares `cloudflare` or `forwarder`, may be private, and a private one may publish the discovery document and the key set alone ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). sluis's own deploy code sets its side of the way in, and each installation's infrastructure code applies the Cloudflare records, rules and rate limits; sluis holds no Cloudflare credential in the core ([0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge)). The key set and the discovery document are cacheable for less than the key pre-publish time.
 
 ```mermaid
 flowchart LR
   cf["Cloudflare edge"]
   cf -->|"tunnel"| cfd["cloudflared"] --> eb["entry<br/>boards"]
+  fw["operator's<br/>forwarder"] -->|"or"| eb
   cf -->|"proxied,<br/>mutual TLS"| gw["API Gateway<br/>custom domain"] --> lwa["Web Adapter"] --> el["entry<br/>Lambda"]
   cf -->|"cluster's tunnel<br/>and gateway"| rel["edge relay"] --> ek["entry<br/>Kubernetes"]
 ```
@@ -142,11 +143,12 @@ Docker Compose on one workstation, one container per actor and per driver, for d
 
 ## boards
 
-Three single-board computers (arm64, 2 GB RAM, eMMC), each with its own YubiKey, behind a Cloudflare tunnel to `sluis.example.com`. A board runs a systemd unit and a uid for each actor and each holder, and rqlite replicates the data over Raft. Runtime: [bare-metal](/runtimes/bare-metal/#n-nodes), three nodes. The units, the call graph and the card are on [Bare-metal](/runtimes/bare-metal/); the memory and write budget is in [Board capacity](/runtimes/bare-metal/#board-capacity).
+Three single-board computers (arm64, 2 GB RAM, eMMC), each with its own YubiKey, at `sluis.example.com`, behind a Cloudflare tunnel or the operator's forwarder. A board runs a systemd unit and a uid for each actor and each holder, and rqlite replicates the data over Raft. Runtime: [bare-metal](/runtimes/bare-metal/#n-nodes), three nodes. The units, the call graph and the card are on [Bare-metal](/runtimes/bare-metal/); the memory and write budget is in [Board capacity](/runtimes/bare-metal/#board-capacity).
 
 ```mermaid
 flowchart LR
   edge["Cloudflare edge"] -- "tunnel" --> cfd
+  fw["or a forwarder"] --> entry
   subgraph board["Each board"]
     cfd["cloudflared"] -- "Unix socket" --> entry["entry"]
     entry --> work["work actors"]

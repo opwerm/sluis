@@ -87,7 +87,7 @@ terms:
     notes: "A verifier that ignores x5c fetches the key from the key set as before."
 
   - term: Cloudflare edge
-    definition: "Cloudflare in front of a production shape: proxied to an API Gateway custom domain with mutual TLS on Lambda, the cluster's own tunnel and gateway on Kubernetes, `cloudflared` on boards. It caches the key set and the discovery document for less than the key pre-publish time, and holds the rate limits and WAF rules. sluis holds no Cloudflare credential in the core."
+    definition: "Cloudflare in front of a production shape: proxied to an API Gateway custom domain with mutual TLS on Lambda, the cluster's own tunnel and gateway on Kubernetes, `cloudflared` on a boards installation that declares it. It caches the key set and the discovery document for less than the key pre-publish time, and holds the rate limits and WAF rules. sluis holds no Cloudflare credential in the core."
     category: structure
     see: ["0011-runtimes-and-installations"]
 
@@ -975,7 +975,7 @@ terms:
     notes: "The platform kind that starts the units. The kind of installation that goes with it, with its drivers, is a shape."
 
   - term: shape
-    definition: "The kind of a production installation by its runtime and the drivers that go with it: boards (bare-metal, a three-node rqlite cluster, a YubiKey), Lambda (serverless, DynamoDB, AWS KMS, an Aurora index) or Kubernetes (EKS, PostgreSQL through CloudNativePG, AWS KMS, NATS JetStream). The local installation is for development and is not a shape. Each shape sits behind the Cloudflare edge."
+    definition: "The kind of a production installation by its runtime and the drivers that go with it: boards (bare-metal, a three-node rqlite cluster, a YubiKey), Lambda (serverless, DynamoDB, AWS KMS, an Aurora index) or Kubernetes (EKS, PostgreSQL through CloudNativePG, AWS KMS, NATS JetStream). The local installation is for development and is not a shape. Lambda and Kubernetes sit behind the Cloudflare edge; boards use the edge they declare."
     category: boundaries
     see: ["0011-runtimes-and-installations", "/runtimes/", "/roadmap/#the-core-is-done-when"]
     avoid: ["environment (for a shape)", "flavour"]

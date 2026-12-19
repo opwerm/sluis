@@ -797,19 +797,6 @@ requirements:
     issues: [1837]
     verification:
       - {kind: integration-test, ref: "the chart renders no cloudflared container by default and renders one when the value is on"}
-  - id: REQ-DEPLOY-059
-    area: DEPLOY
-    statement: "The scripts of the boards installation MUST deploy `cloudflared` as the edge of the installation."
-    rationale: "Every production shape sits behind the Cloudflare edge, and on the boards it is `cloudflared` (ADR 0011, the amendment of 2026-11-18, decision E1)."
-    level: MUST
-    source: design-decision
-    status: planned
-    milestone: core
-    runtimes: [bare-metal]
-    standards: []
-    issues: [1838]
-    verification:
-      - {kind: integration-test, ref: "the three-board test installation runs cloudflared and serves a token request through it"}
   - id: REQ-DEPLOY-060
     area: DEPLOY
     statement: "The documentation of an installation MUST state the Cloudflare records, rules, rate limits and cache times that its own infrastructure code applies."
@@ -824,3 +811,42 @@ requirements:
     manual_reason: "A statement in published documentation is checked by reading it."
     verification:
       - {kind: manual, ref: "the release documentation lists the records, the rules, the rate limits on /token and the recovery paths, and the cache times of the key set and the discovery document"}
+  - id: REQ-DEPLOY-061
+    area: DEPLOY
+    statement: "The scripts of the boards installation MUST deploy `cloudflared` when the boundary declares the edge `cloudflare`, and no edge connector when it declares `forwarder`."
+    rationale: "A boards installation uses the edge it declares and needs no Cloudflare account otherwise (ADR 0072)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1838]
+    verification:
+      - {kind: integration-test, ref: "deploy with each edge value: cloudflared is there for cloudflare and absent for forwarder"}
+  - id: REQ-DEPLOY-062
+    area: DEPLOY
+    statement: "A node of a bare-metal installation MUST accept on the Raft port only the certificates of its declared peers, in both directions."
+    rationale: "Each node is told from the others and a lost one is removed alone (ADR 0073)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1822]
+    verification:
+      - {kind: integration-test, ref: "a node with an unlisted certificate, one signed with a peer's key, and a client with none are refused"}
+  - id: REQ-DEPLOY-063
+    area: DEPLOY
+    statement: "A node's Raft certificate MUST be a self-signed leaf with basic constraints `CA:FALSE`, whose private key stays on that node."
+    rationale: "A trusted certificate authority key would let one node's holder issue certificates that the peers accept (ADR 0073)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1822]
+    verification:
+      - {kind: integration-test, ref: "the deploy refuses a certificate marked as a certificate authority; no deploy step reads a node's private key off the node"}

@@ -91,7 +91,7 @@ A gateway cannot route to a Unix socket in another pod, and the kubelet's HTTP a
 
 **Behind the Cloudflare edge** ([0011](/decisions/0011-runtimes-and-installations/#the-cloudflare-edge)):
 
-- Every production installation sits behind the Cloudflare edge. On Kubernetes it is the cluster's own Cloudflare tunnel and gateway, routed to the edge relay of `entry`. That is the chart's default.
+- A Kubernetes installation sits behind the Cloudflare edge. It is the cluster's own Cloudflare tunnel and gateway, routed to the edge relay of `entry`. That is the chart's default.
 - The key set and the discovery document are cacheable, with a cache time below the key pre-publish time; `/token` and the recovery paths are rate limited. The edge is the first line: `entry` also bounds `/token`, `/authorize` and the recovery paths with its own limiter ([0036](/decisions/0036-volumetric-abuse/#inside-sluis)).
 - The chart does sluis's side: the relay and its route, and the optional `cloudflared` sidecar. The Cloudflare records, rules and rate limits are documented and applied by the installation's own infrastructure code. sluis holds no Cloudflare credential in the core.
 

@@ -192,7 +192,7 @@ The console's single-page application is served by each runtime's static host: a
 
 ### Traffic between nodes
 
-On boards the traffic between nodes is one flow: **rqlite's Raft port, over mutual TLS with a certificate per cluster,** admitted by the firewall from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). Everything else crosses through the store or the blob:
+On boards the traffic between nodes is one flow: **rqlite's Raft port, over mutual TLS with a certificate per node that the peers pin,** admitted by the firewall from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes), [0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)). Everything else crosses through the store or the blob:
 
 - a locked board gets its PIN through the store: its key@ writes a request and an unlocked peer's key@ writes the PIN sealed to it ([0006](/decisions/0006-keys-and-sealing/#touch-and-pin));
 - calls between boundaries are federation and name SPIFFE IDs ([0008](/decisions/0008-boundaries-and-tenants/#federation-between-boundaries)).

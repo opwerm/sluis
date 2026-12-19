@@ -1,9 +1,11 @@
 # 0003 — One model, many transports: a unit per actor, the same calls over sockets, invokes and pods, and fusion only by explicit choice
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0073
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
+
+> **Superseded (in part) by [0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/).** 0073 replaces, under "Calls between nodes", "a certificate per cluster": each node has its own certificate, and its peers accept only the certificates of the declared peers. The rest of this record stands.
 
 ## Context
 

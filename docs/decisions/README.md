@@ -58,7 +58,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0001](0001-v1-and-v2-lines.md) | v1 and v2 are two lines, releases of one major version work with the one before, and v2 replaces v1 by a parallel switch | core | Accepted |
 | [0044](0044-sluis-is-a-core-and-add-ons.md) | sluis is a core and add-ons, and no core actor calls an add-on | core | Accepted; partly superseded by 0048 |
 | [0002](0002-families-of-actors.md) | Actors form three families: work actors hold no credential at rest, and only the data and keys families hold credentials | core | Accepted |
-| [0003](0003-units-transports-and-fusion.md) | One model, many transports: a unit per actor, the same calls over sockets, invokes and pods, and fusion only by explicit choice | core | Accepted |
+| [0003](0003-units-transports-and-fusion.md) | One model, many transports: a unit per actor, the same calls over sockets, invokes and pods, and fusion only by explicit choice | core | Accepted; partly superseded by 0073 |
+| [0073](0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones.md) | Each node presents its own certificate on the Raft port, and its peers accept only the certificates of the declared peers | core | Accepted |
 
 ### Data, keys, policy and boundaries
 
@@ -133,7 +134,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted; partly superseded by 0071 |
+| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted; partly superseded by 0072 |
+| [0072](0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set.md) | A bare-metal installation declares its edge, may be private, and may publish only the discovery document and the key set | core | Accepted |
 | [0012](0012-the-language-follows-the-executable.md) | The language follows the executable: Go by default, Rust at the edge, in the trusted base and on the smallest boards, and the AWS-backed drivers are Go | core | Accepted |
 | [0013](0013-release-train-packaging-and-distribution.md) | One repository, one version, one release train, and packaging follows the runtime | core | Accepted |
 | [0016](0016-telemetry.md) | Telemetry is OpenTelemetry with fixed conventions, and a log level is raised at run time only with an expiry | core | Accepted |

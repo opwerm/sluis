@@ -40,7 +40,7 @@ catalogue:
     UX: {title: "Pages and user experience", file: ux.yaml}
     A11Y: {title: "Accessibility", file: a11y.yaml}
     PERF: {title: "Scale and performance", file: perf.yaml}
-    DEPLOY: {title: "Deployment and packaging", file: deploy.yaml}
+    DEPLOY: {title: "Deployment and packaging", file: deploy.yaml, archive: archive/deploy.yaml}
     SUPPLY: {title: "Release and supply chain", file: supply.yaml}
     TEST: {title: "Conformance and test strategy", file: test.yaml, archive: archive/test.yaml}
     CIAM: {title: "Customer account hosting: scope and boundaries", file: ciam.yaml}

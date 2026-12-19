@@ -1,0 +1,19 @@
+# DEPLOY: Deployment and packaging
+# Withdrawn rows of the area DEPLOY. The id stays reserved.
+schema: 1
+area: DEPLOY
+requirements:
+  - id: REQ-DEPLOY-059
+    area: DEPLOY
+    statement: "The scripts of the boards installation MUST deploy `cloudflared` as the edge of the installation."
+    rationale: "Every production shape sits behind the Cloudflare edge, and on the boards it is `cloudflared` (ADR 0011, the amendment of 2026-11-18, decision E1)."
+    level: MUST
+    source: design-decision
+    status: withdrawn
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [1838]
+    superseded_by: [REQ-DEPLOY-061]
+    verification:
+      - {kind: integration-test, ref: "the three-board test installation runs cloudflared and serves a token request through it"}
