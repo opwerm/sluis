@@ -10,8 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/integration/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
 )
 
 // setClaims changes the claims that the fake upstream puts in its next ID tokens.

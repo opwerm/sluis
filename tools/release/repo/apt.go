@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/tools/release/pkgs"
+	"github.com/opwerm/sluis/v2/tools/release/pkgs"
 )
 
 // aptArches are the architectures of the Release file and the directories of dists, in the order apt prints them.

@@ -18,13 +18,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 	"github.com/truvity/atoom/common/refusal"
-	storev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
 // fake is an in-memory StoreServiceHandler. It checks nothing but the verbs' conditions; the rules of store@ are

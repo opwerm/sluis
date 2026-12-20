@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // withTestCaller lets a test of another package run this binary as an ordinary user: SLUIS_TEST_CALLER names the

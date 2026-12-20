@@ -9,8 +9,8 @@
 package storev2alpha1
 
 import (
+	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	v1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
-	v2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -1203,9 +1203,9 @@ const file_sluis_store_v2alpha1_store_proto_rawDesc = "" +
 	"\x04List\x12!.sluis.store.v2alpha1.ListRequest\x1a\".sluis.store.v2alpha1.ListResponse\x12P\n" +
 	"\x05Write\x12\".sluis.store.v2alpha1.WriteRequest\x1a#.sluis.store.v2alpha1.WriteResponse\x12R\n" +
 	"\x05Watch\x12\".sluis.store.v2alpha1.WatchRequest\x1a#.sluis.store.v2alpha1.WatchResponse0\x01\x12n\n" +
-	"\x0fGetSignedConfig\x12,.sluis.store.v2alpha1.GetSignedConfigRequest\x1a-.sluis.store.v2alpha1.GetSignedConfigResponseB\xdf\x01\n" +
+	"\x0fGetSignedConfig\x12,.sluis.store.v2alpha1.GetSignedConfigRequest\x1a-.sluis.store.v2alpha1.GetSignedConfigResponseB\xde\x01\n" +
 	"\x18com.sluis.store.v2alpha1B\n" +
-	"StoreProtoP\x01ZEgithub.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1;storev2alpha1\xa2\x02\x03SSX\xaa\x02\x14Sluis.Store.V2alpha1\xca\x02\x14Sluis\\Store\\V2alpha1\xe2\x02 Sluis\\Store\\V2alpha1\\GPBMetadata\xea\x02\x16Sluis::Store::V2alpha1b\x06proto3"
+	"StoreProtoP\x01ZDgithub.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1;storev2alpha1\xa2\x02\x03SSX\xaa\x02\x14Sluis.Store.V2alpha1\xca\x02\x14Sluis\\Store\\V2alpha1\xe2\x02 Sluis\\Store\\V2alpha1\\GPBMetadata\xea\x02\x16Sluis::Store::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_store_v2alpha1_store_proto_rawDescOnce sync.Once

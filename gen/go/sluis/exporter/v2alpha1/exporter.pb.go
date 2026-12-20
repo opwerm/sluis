@@ -390,8 +390,8 @@ const file_sluis_exporter_v2alpha1_exporter_proto_rawDesc = "" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x1a\n" +
 	"\bdocument\x18\x02 \x01(\tR\bdocument\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x16\n" +
-	"\x06public\x18\x04 \x01(\bR\x06publicB\xf7\x01\n" +
-	"\x1bcom.sluis.exporter.v2alpha1B\rExporterProtoP\x01ZKgithub.com/truvity/sluis/v2/gen/go/sluis/exporter/v2alpha1;exporterv2alpha1\xa2\x02\x03SEX\xaa\x02\x17Sluis.Exporter.V2alpha1\xca\x02\x17Sluis\\Exporter\\V2alpha1\xe2\x02#Sluis\\Exporter\\V2alpha1\\GPBMetadata\xea\x02\x19Sluis::Exporter::V2alpha1b\x06proto3"
+	"\x06public\x18\x04 \x01(\bR\x06publicB\xf6\x01\n" +
+	"\x1bcom.sluis.exporter.v2alpha1B\rExporterProtoP\x01ZJgithub.com/opwerm/sluis/v2/gen/go/sluis/exporter/v2alpha1;exporterv2alpha1\xa2\x02\x03SEX\xaa\x02\x17Sluis.Exporter.V2alpha1\xca\x02\x17Sluis\\Exporter\\V2alpha1\xe2\x02#Sluis\\Exporter\\V2alpha1\\GPBMetadata\xea\x02\x19Sluis::Exporter::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_exporter_v2alpha1_exporter_proto_rawDescOnce sync.Once

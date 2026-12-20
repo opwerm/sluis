@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/truvity/sluis/v2/kits/go/audit"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 // OCSF class 3002 is Authentication; a token grant, refresh or exchange is activity 99, which names itself (0030

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 )
 
 // The tables of kits/conformance/token/client-vectors.json that session is held to: how a client's declaration decides what

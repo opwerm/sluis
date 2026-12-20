@@ -11,7 +11,7 @@ import (
 	"text/tabwriter"
 	"unicode"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // configField is one setting of `sluis config explain`: the `fields` member of cli.md "JSON output". Value is the

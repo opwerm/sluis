@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/gen/go/buf/validate"
+	"github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"

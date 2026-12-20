@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // The entry actor's containers (the identity front and the audit front) have no network at all: network_mode none, so no

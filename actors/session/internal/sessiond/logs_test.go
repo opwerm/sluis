@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/sluis/v2/actors/session/internal/sessiond"
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
+	"github.com/opwerm/sluis/v2/actors/session/internal/sessiond"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 )
 
 // lockedBuffer is written by the server goroutines of the test and read by the test.

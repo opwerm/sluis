@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/lifetime"
+	"github.com/opwerm/sluis/v2/kits/go/lifetime"
 )
 
 // The vector file is shared (kits/conformance/token): session and exchange are held to the same rule through this

@@ -21,9 +21,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/envelope"
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/actors/key/internal/envelope"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // syncBuffer is a log sink that tests read while servers may still write.

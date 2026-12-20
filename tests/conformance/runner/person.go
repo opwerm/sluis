@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/tools/harness/kclogin"
+	"github.com/opwerm/sluis/v2/tools/harness/kclogin"
 )
 
 // The names the runner knows, none of them a real host: the installation's issuer, which the harness reaches through the

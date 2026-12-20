@@ -16,8 +16,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
 )
 
 // The admin socket of key@ is where an operator delivers a key revocation declaration on a node (ADR 0041, "A person

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // socketName is the socket in a caller's directory.

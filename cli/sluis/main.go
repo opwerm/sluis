@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // app holds what a command needs from its surroundings. Tests replace the fields; main uses the defaults.

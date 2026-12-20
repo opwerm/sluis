@@ -24,9 +24,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/tests/deny/internal/spec"
 	"github.com/truvity/atoom/common/refusal"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/tests/deny/internal/spec"
 )
 
 const callTimeout = 8 * time.Second

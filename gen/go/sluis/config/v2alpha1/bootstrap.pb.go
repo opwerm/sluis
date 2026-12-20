@@ -15,7 +15,7 @@
 package configv2alpha1
 
 import (
-	_ "github.com/truvity/sluis/v2/gen/go/buf/validate"
+	_ "github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -295,8 +295,8 @@ const file_sluis_config_v2alpha1_bootstrap_proto_rawDesc = "" +
 	"\bco_signs\x18\x04 \x03(\tR\acoSigns:\x02\x18\x01\"v\n" +
 	"\x14BootstrapDestination\x128\n" +
 	"\x06driver\x18\x01 \x01(\tB \xbaH\x1d\xc8\x01\x01r\x182\x16^[a-z][a-z0-9-]{0,31}$R\x06driver\x12$\n" +
-	"\x06socket\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x042\x02^/R\x06socketB\xea\x01\n" +
-	"\x19com.sluis.config.v2alpha1B\x0eBootstrapProtoP\x01ZGgithub.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
+	"\x06socket\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x042\x02^/R\x06socketB\xe9\x01\n" +
+	"\x19com.sluis.config.v2alpha1B\x0eBootstrapProtoP\x01ZFgithub.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_config_v2alpha1_bootstrap_proto_rawDescOnce sync.Once

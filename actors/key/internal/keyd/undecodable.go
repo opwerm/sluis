@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // undecodable wraps the handler of KeyService to see the one refusal that no handler makes: a request of an allowed caller

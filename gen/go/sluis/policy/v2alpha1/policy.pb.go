@@ -714,8 +714,8 @@ const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
 	"\x05ALLOW\x10\x01\x12\b\n" +
 	"\x04DENY\x10\x022f\n" +
 	"\rPolicyService\x12U\n" +
-	"\x06Decide\x12$.sluis.policy.v2alpha1.DecideRequest\x1a%.sluis.policy.v2alpha1.DecideResponseB\xe7\x01\n" +
-	"\x19com.sluis.policy.v2alpha1B\vPolicyProtoP\x01ZGgithub.com/truvity/sluis/v2/gen/go/sluis/policy/v2alpha1;policyv2alpha1\xa2\x02\x03SPX\xaa\x02\x15Sluis.Policy.V2alpha1\xca\x02\x15Sluis\\Policy\\V2alpha1\xe2\x02!Sluis\\Policy\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Policy::V2alpha1b\x06proto3"
+	"\x06Decide\x12$.sluis.policy.v2alpha1.DecideRequest\x1a%.sluis.policy.v2alpha1.DecideResponseB\xe6\x01\n" +
+	"\x19com.sluis.policy.v2alpha1B\vPolicyProtoP\x01ZFgithub.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1;policyv2alpha1\xa2\x02\x03SPX\xaa\x02\x15Sluis.Policy.V2alpha1\xca\x02\x15Sluis\\Policy\\V2alpha1\xe2\x02!Sluis\\Policy\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Policy::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_policy_v2alpha1_policy_proto_rawDescOnce sync.Once

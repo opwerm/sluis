@@ -23,8 +23,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/integration/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
 )
 
 // The tests of this file run against the development Keycloak of the build (run.env: SLUIS_UPSTREAM_ISSUER, the client

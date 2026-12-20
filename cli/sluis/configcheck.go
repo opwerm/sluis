@@ -15,8 +15,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
-	"github.com/truvity/sluis/v2/kits/go/version"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/version"
 )
 
 // configCheck is one line of `sluis config check`: the `checks` member of cli.md "JSON output". path names the kind a

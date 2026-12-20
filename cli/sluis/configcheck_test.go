@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
-	"github.com/truvity/sluis/v2/kits/go/version"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/version"
 )
 
 // fakeHelper writes an executable that stands for the store helper: it prints out and exits with code. It checks

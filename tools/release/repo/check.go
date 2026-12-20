@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/truvity/sluis/v2/tools/release/pkgs"
+	"github.com/opwerm/sluis/v2/tools/release/pkgs"
 )
 
 // Check reads the trees below root back and returns every disagreement between the metadata and the files, empty for a good tree.

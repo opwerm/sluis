@@ -12,11 +12,11 @@ import (
 	"errors"
 	"time"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/exchange/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	lifetimekit "github.com/truvity/sluis/v2/kits/go/lifetime"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/exchange/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	lifetimekit "github.com/opwerm/sluis/v2/kits/go/lifetime"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 const (

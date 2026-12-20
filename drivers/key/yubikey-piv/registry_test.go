@@ -12,7 +12,7 @@ import (
 	"github.com/truvity/atoom/key/slotplan"
 	"github.com/truvity/atoom/key/yubikeypiv"
 
-	"github.com/truvity/sluis/v2/kits/go/pinrelease"
+	"github.com/opwerm/sluis/v2/kits/go/pinrelease"
 )
 
 // The slot plan is atoom's (github.com/truvity/atoom/key/slotplan is the check and the reference map, yubikeypiv.SlotPlan is the table the

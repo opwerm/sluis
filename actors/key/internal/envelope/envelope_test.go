@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/envelope"
+	"github.com/opwerm/sluis/v2/actors/key/internal/envelope"
 )
 
 // The vector of store-api.md, "The sealed envelope" (checked there 2026-11-03).

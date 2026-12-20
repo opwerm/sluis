@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 // singletonID is the id of a singleton config item (decision D-17).

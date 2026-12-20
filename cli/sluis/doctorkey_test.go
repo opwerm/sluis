@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // runDoctorKey runs `sluis doctor --boundary dev --socket S --output json` on a good host, with key@ answering as f.

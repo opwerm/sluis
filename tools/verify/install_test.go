@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/truvity/sluis/v2/tools/verify/evidence"
+	"github.com/opwerm/sluis/v2/tools/verify/evidence"
 )
 
 // The install tier (deploy/verify) boots systemd containers and runs the scripts of the packages in them, so it runs in GitHub CI

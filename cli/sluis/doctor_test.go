@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // goodHost is a host on which every check passes: Linux 6.18 under systemd 257, a ready generator and a clock that the

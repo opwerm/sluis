@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 
+	"github.com/opwerm/sluis/v2/actors/key/internal/keyd"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/version"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	"github.com/truvity/sluis/v2/actors/key/internal/keyd"
-	"github.com/truvity/sluis/v2/kits/go/audit"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/version"
 )
 
 // The action table of key@ is a part of the table of sluis (docs/architecture/audit-actions.yaml, 0030 "The action

@@ -18,10 +18,10 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
-	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
 // Only a person declares a revocation, and key@ writes KeyRevocation only for a declaration (ADR 0041, "A person

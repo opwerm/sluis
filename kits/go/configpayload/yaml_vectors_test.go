@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/configschema"
+	"github.com/opwerm/sluis/v2/kits/go/configschema"
 )
 
 // verifies: REQ-DATA-038, REQ-OPS-002, REQ-DATA-044

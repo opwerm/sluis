@@ -31,7 +31,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-ca
     builder: go
@@ -41,7 +41,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-entry
     builder: rust
@@ -62,7 +62,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-exporter
     builder: rust
@@ -94,7 +94,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-policy
     builder: rust
@@ -126,7 +126,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-signer
     builder: rust
@@ -158,7 +158,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: sluis
     builder: go
@@ -168,7 +168,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-exporter-dir
     builder: rust
@@ -211,7 +211,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-store-credential
     builder: rust

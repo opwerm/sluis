@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // directives are the lines of a unit that set something (not comments and not section headers), by key. A key set twice

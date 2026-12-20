@@ -9,7 +9,7 @@
 package keyv2alpha1
 
 import (
-	v2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
+	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -1834,8 +1834,8 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x0ePutCertificate\x12).sluis.key.v2alpha1.PutCertificateRequest\x1a*.sluis.key.v2alpha1.PutCertificateResponse\x12U\n" +
 	"\bTokenKey\x12#.sluis.key.v2alpha1.TokenKeyRequest\x1a$.sluis.key.v2alpha1.TokenKeyResponse2b\n" +
 	"\x0fKeyAdminService\x12O\n" +
-	"\x06Revoke\x12!.sluis.key.v2alpha1.RevokeRequest\x1a\".sluis.key.v2alpha1.RevokeResponseB\xcf\x01\n" +
-	"\x16com.sluis.key.v2alpha1B\bKeyProtoP\x01ZAgithub.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
+	"\x06Revoke\x12!.sluis.key.v2alpha1.RevokeRequest\x1a\".sluis.key.v2alpha1.RevokeResponseB\xce\x01\n" +
+	"\x16com.sluis.key.v2alpha1B\bKeyProtoP\x01Z@github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_key_v2alpha1_key_proto_rawDescOnce sync.Once

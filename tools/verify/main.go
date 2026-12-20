@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/tools/verify/evidence"
+	"github.com/opwerm/sluis/v2/tools/verify/evidence"
 )
 
 func main() {

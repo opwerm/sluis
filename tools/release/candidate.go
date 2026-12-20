@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/truvity/sluis/v2/tools/verify/evidence"
+	"github.com/opwerm/sluis/v2/tools/verify/evidence"
 )
 
 // CandidateCheck says what the tag run holds to the evidence of the candidate it promotes.

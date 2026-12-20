@@ -253,8 +253,8 @@ const file_sluis_key_v2alpha1_status_proto_rawDesc = "" +
 	"\x05chain\x18\x06 \x03(\fR\x05chain\x12#\n" +
 	"\rchain_problem\x18\a \x01(\tR\fchainProblem2c\n" +
 	"\x10KeyStatusService\x12O\n" +
-	"\x06Status\x12!.sluis.key.v2alpha1.StatusRequest\x1a\".sluis.key.v2alpha1.StatusResponseB\xd2\x01\n" +
-	"\x16com.sluis.key.v2alpha1B\vStatusProtoP\x01ZAgithub.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
+	"\x06Status\x12!.sluis.key.v2alpha1.StatusRequest\x1a\".sluis.key.v2alpha1.StatusResponseB\xd1\x01\n" +
+	"\x16com.sluis.key.v2alpha1B\vStatusProtoP\x01Z@github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_key_v2alpha1_status_proto_rawDescOnce sync.Once

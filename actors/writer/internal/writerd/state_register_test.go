@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
 )
 
 // stateWrites counts the conditional puts of the writer's state that the fakes saw.

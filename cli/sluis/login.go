@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // defaultClientID is the client the CLI signs in as unless --client-id names another. The installation declares the

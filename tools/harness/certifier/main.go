@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/handoff"
+	"github.com/opwerm/sluis/v2/kits/go/handoff"
 )
 
 func main() {

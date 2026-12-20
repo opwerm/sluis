@@ -9,14 +9,14 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"github.com/opwerm/sluis/v2/actors/adapter-upstream-oidc/internal/upstreamd"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/version"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	"github.com/truvity/sluis/v2/actors/adapter-upstream-oidc/internal/upstreamd"
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/audit"
-	"github.com/truvity/sluis/v2/kits/go/cli"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
-	"github.com/truvity/sluis/v2/kits/go/version"
 )
 
 // flags holds the flags beyond the common ones. A flag left empty takes the socket layout of the plan: the sockets

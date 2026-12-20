@@ -8,7 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/truvity/sluis/v2/kits/go/configschema"
+	"github.com/opwerm/sluis/v2/kits/go/configschema"
 )
 
 // kindOf turns the name of a file, key-plan, into the name of its kind, KeyPlan.

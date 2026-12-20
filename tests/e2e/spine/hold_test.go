@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // The hold step is session's own work, done under session's uid with the sockets it reaches: the registry gives session the kinds it

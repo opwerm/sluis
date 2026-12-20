@@ -13,9 +13,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/envelope"
-	"github.com/truvity/sluis/v2/actors/key/internal/wrap"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/actors/key/internal/envelope"
+	"github.com/opwerm/sluis/v2/actors/key/internal/wrap"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
 )
 
 // verifies: REQ-KEYS-056

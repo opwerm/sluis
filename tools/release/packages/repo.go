@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/truvity/sluis/v2/tools/release/repo"
+	"github.com/opwerm/sluis/v2/tools/release/repo"
 )
 
 // runRepo is `packages repo`: the throwaway apt and dnf trees of the packages in -packages, written into -out. See the package repo:

@@ -16,9 +16,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
 )
 
 // The real software key driver, as a process. A fake driver that signs "correctly" hides what the real one does with a
@@ -40,7 +40,7 @@ func softwareDriverBinary(t *testing.T) string {
 			return
 		}
 		softwareBin = filepath.Join(dir, "software")
-		out, err := exec.Command("go", "build", "-tags", "sluis_test", "-o", softwareBin, "github.com/truvity/sluis/v2/drivers/key/software").CombinedOutput() //nolint:gosec // a fixed command
+		out, err := exec.Command("go", "build", "-tags", "sluis_test", "-o", softwareBin, "github.com/opwerm/sluis/v2/drivers/key/software").CombinedOutput() //nolint:gosec // a fixed command
 		if err != nil {
 			softwareErr = &buildError{err: err, out: out}
 		}

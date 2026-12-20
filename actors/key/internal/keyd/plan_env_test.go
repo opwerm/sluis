@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
 )
 
 // writeSource puts a document into a config directory as a delivery path does: a file of its own, replaced by a rename, so a

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/tests/deny/internal/spec"
+	"github.com/opwerm/sluis/v2/tests/deny/internal/spec"
 )
 
 // entry drops a peer it refuses right after accept, without reading the request. The client sees that as EOF, a

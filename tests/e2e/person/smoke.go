@@ -16,7 +16,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/truvity/sluis/v2/kits/go/subject"
+	"github.com/opwerm/sluis/v2/kits/go/subject"
 )
 
 // services the smoke needs healthy before it starts.
