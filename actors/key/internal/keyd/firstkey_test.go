@@ -13,9 +13,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // verifies: REQ-KEYS-260, REQ-KEYS-263

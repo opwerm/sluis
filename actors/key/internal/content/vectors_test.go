@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/content"
-	"github.com/truvity/sluis/v2/kits/go/handoff"
+	"github.com/opwerm/sluis/v2/actors/key/internal/content"
+	"github.com/opwerm/sluis/v2/kits/go/handoff"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // serve needs the name-resolver seam of the rpc kit, which only a build with the tag sluis_test contains: the echo

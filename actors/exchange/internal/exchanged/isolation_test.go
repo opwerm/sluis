@@ -12,9 +12,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/go-jose/go-jose/v4"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/exchange/v2alpha1"
-	signerv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/signer/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/exchange/v2alpha1"
+	signerv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/signer/v2alpha1"
 )
 
 // drop removes an item, as a withdrawal of the signed config document or of the secret source entry would.

@@ -1,4 +1,4 @@
-module github.com/truvity/sluis/v2/tools/release/packages
+module github.com/opwerm/sluis/v2/tools/release/packages
 
 go 1.27.0
 
@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/goreleaser/nfpm/v2 v2.48.0
-	github.com/truvity/sluis/v2 v2.0.0
+	github.com/opwerm/sluis/v2 v2.0.0
 )
 
 require (
@@ -52,4 +52,4 @@ require (
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
 
-replace github.com/truvity/sluis/v2 => ../../..
+replace github.com/opwerm/sluis/v2 => ../../..

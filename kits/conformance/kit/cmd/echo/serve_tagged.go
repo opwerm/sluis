@@ -7,9 +7,9 @@ import (
 	"errors"
 	"os"
 
-	"github.com/truvity/sluis/v2/kits/conformance/kit/echo"
-	"github.com/truvity/sluis/v2/kits/go/cli"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/conformance/kit/echo"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 func serve(ctx context.Context, f cli.Flags) error {

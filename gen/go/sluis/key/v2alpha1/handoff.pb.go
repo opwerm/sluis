@@ -411,8 +411,8 @@ const file_sluis_key_v2alpha1_handoff_proto_rawDesc = "" +
 	"\x11KeyHandoffService\x12R\n" +
 	"\aPrepare\x12\".sluis.key.v2alpha1.PrepareRequest\x1a#.sluis.key.v2alpha1.PrepareResponse\x12^\n" +
 	"\vSignRequest\x12&.sluis.key.v2alpha1.SignRequestRequest\x1a'.sluis.key.v2alpha1.SignRequestResponse\x12R\n" +
-	"\aInstall\x12\".sluis.key.v2alpha1.InstallRequest\x1a#.sluis.key.v2alpha1.InstallResponseB\xd3\x01\n" +
-	"\x16com.sluis.key.v2alpha1B\fHandoffProtoP\x01ZAgithub.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
+	"\aInstall\x12\".sluis.key.v2alpha1.InstallRequest\x1a#.sluis.key.v2alpha1.InstallResponseB\xd2\x01\n" +
+	"\x16com.sluis.key.v2alpha1B\fHandoffProtoP\x01Z@github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_key_v2alpha1_handoff_proto_rawDescOnce sync.Once

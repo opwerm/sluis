@@ -12,7 +12,7 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
+	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
 	http "net/http"
 	strings "strings"
 )

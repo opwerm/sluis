@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
-	"github.com/truvity/sluis/v2/gen/go/buf/validate"
+	"github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	"google.golang.org/protobuf/proto"
 )
 

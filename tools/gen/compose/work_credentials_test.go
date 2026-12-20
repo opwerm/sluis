@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // A work container holds no storage, key or audit credential at rest: it mounts no volume of state, credentials, the

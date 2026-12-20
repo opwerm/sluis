@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/truvity/sluis/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
-	"github.com/truvity/sluis/v2/tools/release/repo"
+	. "github.com/opwerm/sluis/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	"github.com/opwerm/sluis/v2/tools/release/repo"
 )
 
 // The throwaway repository (tools/release/repo) is tested here, and not in its own package, because here are the packages the

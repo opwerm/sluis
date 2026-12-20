@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
 )
 
 // dropClient removes a client from the signed config, as a revocation or a deletion would.

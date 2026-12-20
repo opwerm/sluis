@@ -19,11 +19,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/opwerm/sluis/v2/actors/key/internal/content"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	"github.com/truvity/sluis/v2/actors/key/internal/content"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
 )
 
 // planned returns the key of a purpose that the KeyPlan enables. A purpose the plan does not list has no key.

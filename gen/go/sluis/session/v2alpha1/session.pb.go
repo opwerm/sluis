@@ -9,7 +9,7 @@
 package sessionv2alpha1
 
 import (
-	v2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
+	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -1882,8 +1882,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x06Revoke\x12%.sluis.session.v2alpha1.RevokeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12W\n" +
 	"\n" +
 	"PasskeyAdd\x12).sluis.session.v2alpha1.PasskeyAddRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12a\n" +
-	"\x0fPasskeyRegister\x12..sluis.session.v2alpha1.PasskeyRegisterRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xef\x01\n" +
-	"\x1acom.sluis.session.v2alpha1B\fSessionProtoP\x01ZIgithub.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1;sessionv2alpha1\xa2\x02\x03SSX\xaa\x02\x16Sluis.Session.V2alpha1\xca\x02\x16Sluis\\Session\\V2alpha1\xe2\x02\"Sluis\\Session\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Session::V2alpha1b\x06proto3"
+	"\x0fPasskeyRegister\x12..sluis.session.v2alpha1.PasskeyRegisterRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xee\x01\n" +
+	"\x1acom.sluis.session.v2alpha1B\fSessionProtoP\x01ZHgithub.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1;sessionv2alpha1\xa2\x02\x03SSX\xaa\x02\x16Sluis.Session.V2alpha1\xca\x02\x16Sluis\\Session\\V2alpha1\xe2\x02\"Sluis\\Session\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Session::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_session_v2alpha1_session_proto_rawDescOnce sync.Once

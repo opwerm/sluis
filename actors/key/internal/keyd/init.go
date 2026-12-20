@@ -20,12 +20,12 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/pinrelease"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/slotplan"
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/pinrelease"
-	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
 // The algorithms the key store is asked for. The KeyPlan may spell the key-agreement one with the curve's

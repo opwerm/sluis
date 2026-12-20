@@ -20,7 +20,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/truvity/sluis/v2/tools/harness/kclogin"
+	"github.com/opwerm/sluis/v2/tools/harness/kclogin"
 )
 
 // session is one run's browser, CLI home and proxy.

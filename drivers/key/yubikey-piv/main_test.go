@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {

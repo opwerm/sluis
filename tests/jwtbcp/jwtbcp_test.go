@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/truvity/sluis/v2/tests/jwtbcp"
+	"github.com/opwerm/sluis/v2/tests/jwtbcp"
 )
 
 func profile(t *testing.T, alg jose.SignatureAlgorithm, curve elliptic.Curve, typ string) jwtbcp.Profile {

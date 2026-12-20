@@ -9,15 +9,15 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 
+	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 	commonv1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
 	"github.com/truvity/atoom/common/refusal"
-	storev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/store"
 )
 
 // sealedStore reads and writes the sealed kinds session owns (Person, UpstreamLink) and asks whether a PersonHold

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opwerm/sluis/v2/kits/go/audit"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
-	"github.com/truvity/sluis/v2/kits/go/audit"
 )
 
 // The tests in this file read the seal entry that ends every batch and the bounds that close a batch. Most of them

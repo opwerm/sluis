@@ -21,7 +21,7 @@ aarch64 | arm64) goarch=arm64 target=aarch64-unknown-linux-musl want="ARM aarch6
 esac
 
 out=dist/local/bin
-version_pkg=github.com/truvity/sluis/v2/kits/go/version
+version_pkg=github.com/opwerm/sluis/v2/kits/go/version
 version=${SLUIS_VERSION:-0.0.0-dev}
 
 rm -rf "$out"

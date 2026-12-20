@@ -13,7 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // transportFacts adds up the refusals that the guard's facts account for: one for each fact of a single refusal, and the

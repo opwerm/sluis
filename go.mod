@@ -1,4 +1,4 @@
-module github.com/truvity/sluis/v2
+module github.com/opwerm/sluis/v2
 
 go 1.27.0
 

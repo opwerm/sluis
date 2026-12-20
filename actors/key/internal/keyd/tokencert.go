@@ -13,10 +13,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/content"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	"github.com/opwerm/sluis/v2/actors/key/internal/content"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 // The token certificate, on key@'s side (ADR 0023, "Leaf profiles"; ADR 0006, "The token-signing key"). `ca` builds the

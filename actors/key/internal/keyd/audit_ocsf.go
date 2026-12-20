@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"strconv"
 
-	"github.com/truvity/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
 )
 
 // ToAudit is the event of the emitter library for a fact of key@: the action of the table, the outcome, and what OCSF requires of

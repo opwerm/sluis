@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // A build without the tag atoom_card has no C code: it has the same commands and refuses to open a card.

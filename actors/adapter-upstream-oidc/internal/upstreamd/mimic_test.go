@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/integration/v2alpha1"
-	"github.com/truvity/sluis/v2/tools/mimic/mimictest"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
+	"github.com/opwerm/sluis/v2/tools/mimic/mimictest"
 )
 
 // The adapter federates to a mimic issuer (ADR 0054) as it does to a company's Google Workspace or Entra ID tenant:

@@ -10,9 +10,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/envelope"
-	"github.com/truvity/sluis/v2/actors/key/internal/wrap"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/actors/key/internal/envelope"
+	"github.com/opwerm/sluis/v2/actors/key/internal/wrap"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
 )
 
 // wrapsSnapshot is every DataKeyWrap in the store, by store key, as the bytes that are stored.

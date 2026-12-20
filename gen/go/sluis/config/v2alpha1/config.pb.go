@@ -17,7 +17,7 @@
 package configv2alpha1
 
 import (
-	_ "github.com/truvity/sluis/v2/gen/go/buf/validate"
+	_ "github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
@@ -1857,8 +1857,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x10recovery_address\x18\x05 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0frecoveryAddress\"d\n" +
 	"\tRateLimit\x12\x1c\n" +
 	"\x05limit\x18\x01 \x01(\rB\x06\xbaH\x03\xc8\x01\x01R\x05limit\x129\n" +
-	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06windowB\xe7\x01\n" +
-	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01ZGgithub.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
+	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06windowB\xe6\x01\n" +
+	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01ZFgithub.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_config_v2alpha1_config_proto_rawDescOnce sync.Once

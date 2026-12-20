@@ -352,8 +352,8 @@ const file_sluis_conformance_v2alpha1_echo_proto_rawDesc = "" +
 	"\vEchoService\x12Y\n" +
 	"\x04Echo\x12'.sluis.conformance.v2alpha1.EchoRequest\x1a(.sluis.conformance.v2alpha1.EchoResponse\x12^\n" +
 	"\x05Count\x12(.sluis.conformance.v2alpha1.CountRequest\x1a).sluis.conformance.v2alpha1.CountResponse0\x01\x12_\n" +
-	"\x06Refuse\x12).sluis.conformance.v2alpha1.RefuseRequest\x1a*.sluis.conformance.v2alpha1.RefuseResponseB\x9d\x02\n" +
-	"\x1ecom.sluis.conformance.v2alpha1B\tEchoProtoP\x01Zfgithub.com/truvity/sluis/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1;conformancev2alpha1\xa2\x02\x03SCX\xaa\x02\x1aSluis.Conformance.V2alpha1\xca\x02\x1aSluis\\Conformance\\V2alpha1\xe2\x02&Sluis\\Conformance\\V2alpha1\\GPBMetadata\xea\x02\x1cSluis::Conformance::V2alpha1b\x06proto3"
+	"\x06Refuse\x12).sluis.conformance.v2alpha1.RefuseRequest\x1a*.sluis.conformance.v2alpha1.RefuseResponseB\x9c\x02\n" +
+	"\x1ecom.sluis.conformance.v2alpha1B\tEchoProtoP\x01Zegithub.com/opwerm/sluis/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1;conformancev2alpha1\xa2\x02\x03SCX\xaa\x02\x1aSluis.Conformance.V2alpha1\xca\x02\x1aSluis\\Conformance\\V2alpha1\xe2\x02&Sluis\\Conformance\\V2alpha1\\GPBMetadata\xea\x02\x1cSluis::Conformance::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_conformance_v2alpha1_echo_proto_rawDescOnce sync.Once

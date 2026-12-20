@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/truvity/sluis/v2/actors/key/internal/content"
-	"github.com/truvity/sluis/v2/kits/go/handoff"
-	"github.com/truvity/sluis/v2/kits/go/tokencert"
+	"github.com/opwerm/sluis/v2/actors/key/internal/content"
+	"github.com/opwerm/sluis/v2/kits/go/handoff"
+	"github.com/opwerm/sluis/v2/kits/go/tokencert"
 )
 
 // A throwaway intermediate and token key, and the rules key@ would hold for them. The boundary and the dates are random,

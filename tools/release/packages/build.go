@@ -16,7 +16,7 @@ import (
 
 	// The tool and the library are one program in two modules: the library (stdlib and yaml) is what tools/release links to check
 	// packages, and nothing in it knows nfpm.
-	. "github.com/truvity/sluis/v2/tools/release/pkgs" //nolint:revive,staticcheck
+	. "github.com/opwerm/sluis/v2/tools/release/pkgs" //nolint:revive,staticcheck
 
 	// The two packagers register themselves.
 	_ "github.com/goreleaser/nfpm/v2/deb"

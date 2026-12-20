@@ -50,7 +50,7 @@ func TestThePackageCheckImportsTheStandardLibraryAndYAMLAlone(t *testing.T) {
 		t.Fatalf("%d imports found: the scan looks empty", seen)
 	}
 	dir := t.TempDir()
-	src := "package x\nimport (\n\t_ \"os\"\n\t_ \"go.yaml.in/yaml/v3\"\n\t_ \"github.com/goreleaser/nfpm/v2\"\n\t_ \"github.com/truvity/sluis/v2/kits/go/registry\"\n)\n"
+	src := "package x\nimport (\n\t_ \"os\"\n\t_ \"go.yaml.in/yaml/v3\"\n\t_ \"github.com/goreleaser/nfpm/v2\"\n\t_ \"github.com/opwerm/sluis/v2/kits/go/registry\"\n)\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

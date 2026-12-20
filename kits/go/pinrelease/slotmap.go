@@ -12,9 +12,9 @@ import (
 
 	atoompin "github.com/truvity/atoom/key/pinrelease"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 // The slot map of the KeyPlan (ADR 0006, "Touch and PIN"; D20b) is read by key@, as part of the whole KeyPlan, and by

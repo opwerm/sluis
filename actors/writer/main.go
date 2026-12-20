@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/truvity/sluis/v2/actors/writer/internal/writerd"
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/actors/writer/internal/writerd"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 // flags holds the flags of the writer beyond the common ones. A socket not named is the default of the socket layout

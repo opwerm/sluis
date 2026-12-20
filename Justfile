@@ -320,13 +320,13 @@ go-build:
 # version; without it the build says 0.0.0-dev, as the release build does.
 build-cli:
     mkdir -p bin
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis ./cli/sluis
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis ./cli/sluis
 
 # Build mimic, the test identity provider of development (ADR 0054), into bin/sluis-mimic. It is a test tool and is not
 # part of a release.
 build-mimic:
     mkdir -p bin
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/truvity/sluis/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis-mimic ./tools/mimic/cmd/sluis-mimic
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/opwerm/sluis/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis-mimic ./tools/mimic/cmd/sluis-mimic
 
 # Test every Go package with the race detector, uncached. The tag sluis_test adds the test seams (the name
 # resolver of kits/go/rpc) that a normal build does not contain.

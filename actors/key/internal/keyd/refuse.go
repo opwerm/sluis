@@ -11,10 +11,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
 )
 
 // The reasons key@ refuses with. The list is closed; a reason names the rule and never a value

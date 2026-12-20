@@ -15,10 +15,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
-const module = "github.com/truvity/sluis/v2"
+const module = "github.com/opwerm/sluis/v2"
 
 // root is the repository, from this package's directory.
 const root = "../.."

@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
-	"github.com/truvity/sluis/v2/kits/go/registry"
-	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/tools/internal/jsondoc"
 )
 
 // Options say what to seed and where to put it.

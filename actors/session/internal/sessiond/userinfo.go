@@ -7,8 +7,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/type/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 )
 
 // UserInfo serves the UserInfo endpoint (OpenID Connect Core section 5.3): the claims of the person whose session an

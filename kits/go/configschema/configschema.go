@@ -22,7 +22,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"github.com/truvity/sluis/v2/schema"
+	"github.com/opwerm/sluis/v2/schema"
 )
 
 // The identifiers of the schemas this package knows (the path below https://sluis.id/schema/).

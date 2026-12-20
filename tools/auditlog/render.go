@@ -18,7 +18,7 @@ import (
 
 	configv1alpha1 "github.com/truvity/audit/config/gen/audit/config/v1alpha1"
 
-	"github.com/truvity/sluis/v2/kits/go/configpayload"
+	"github.com/opwerm/sluis/v2/kits/go/configpayload"
 )
 
 // The files of the local installation, from the repository's root.

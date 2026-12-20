@@ -29,7 +29,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/truvity/sluis/v2/tools/mimic"
+	"github.com/opwerm/sluis/v2/tools/mimic"
 )
 
 // The names of the fake stable sluis and of the test config.

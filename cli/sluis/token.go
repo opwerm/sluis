@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 //nolint:gosec // G101: these are the registered names of RFC 8693, not credentials

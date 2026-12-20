@@ -37,11 +37,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/truvity/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"github.com/truvity/sluis/v2/kits/go/store"
-	"github.com/truvity/sluis/v2/kits/go/tokencert"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"github.com/opwerm/sluis/v2/kits/go/store"
+	"github.com/opwerm/sluis/v2/kits/go/tokencert"
 )
 
 // Actor is the name of this actor in the registry.

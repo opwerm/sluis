@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/truvity/sluis/v2/kits/conformance/kit/echo"
-	"github.com/truvity/sluis/v2/kits/go/cli"
+	"github.com/opwerm/sluis/v2/kits/conformance/kit/echo"
+	"github.com/opwerm/sluis/v2/kits/go/cli"
 )
 
 func main() {

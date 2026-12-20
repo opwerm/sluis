@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
 )
 
 func testChecker() checker {

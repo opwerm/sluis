@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 )
 
 // The `pkce` setting of a client (ADR 0021; RFC 9700 sections 2.1.1 and 4.8.2): a confidential client that is set to `nonce` may

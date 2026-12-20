@@ -15,10 +15,10 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	integrationv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/integration/v2alpha1"
-	policyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/policy/v2alpha1"
-	sessionv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/session/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
+	policyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 func refreshRequest(rt string) *sessionv2alpha1.TokenRequest {

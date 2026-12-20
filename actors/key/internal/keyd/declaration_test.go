@@ -23,10 +23,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	signerv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/signer/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/rpc"
+	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
+	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	signerv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/signer/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/rpc"
 )
 
 // declarationPayload is the payload of a declaration, as the ceremony publishes it.

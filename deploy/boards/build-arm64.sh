@@ -19,7 +19,7 @@ done
 
 target=aarch64-unknown-linux-musl
 out=dist/arm64
-version_pkg=github.com/truvity/sluis/v2/kits/go/version
+version_pkg=github.com/opwerm/sluis/v2/kits/go/version
 version=${SLUIS_VERSION:-0.0.0-dev}
 
 rm -rf "$out"

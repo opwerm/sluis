@@ -17,7 +17,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/truvity/sluis/v2/kits/go/registry"
+	"github.com/opwerm/sluis/v2/kits/go/registry"
 )
 
 // The boards' installation (docs/runtimes/bare-metal.md, "Deploy and prove on three boards"). These are the public names of the harness, not of any host.

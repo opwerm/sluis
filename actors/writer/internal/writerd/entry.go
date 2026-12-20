@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"sort"
 
-	"github.com/truvity/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
 )
 
 // An entry of the log is RFC 8785 canonical JSON of one of two kinds (0029, "Sealing" and "Encryption").

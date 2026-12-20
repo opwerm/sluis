@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/truvity/sluis/v2/kits/go/store"
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
 // errPasskeysOff says the installation has no passkey configuration: no FrontHost named default, or no SignInMethods.
