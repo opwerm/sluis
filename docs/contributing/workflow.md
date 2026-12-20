@@ -8,7 +8,7 @@ sidebar:
 
 ## Two lines, two branches
 
-v2 is developed on `main` of a repository of its own, which is not public for now; the last public v2 source is the tag [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1). v1 lives on `master` of [truvity/sluis](https://github.com/truvity/sluis), where the issues and the project board also are. A v2 change never targets v1. The two lines are in [ADR 0001](/decisions/0001-v1-and-v2-lines/). Treat v1 only as the yardstick for parity. A v1 change branches from `master` and opens its pull request against `master`; [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md) says which v1 changes are taken.
+v1 lives on `master` of [truvity/sluis](https://github.com/truvity/sluis), where the issues and the project board also are. A v2 change never targets v1. The two lines are in [ADR 0001](/decisions/0001-v1-and-v2-lines/). Treat v1 only as the yardstick for parity. A v1 change branches from `master` and opens its pull request against `master`; [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md) says which v1 changes are taken.
 
 ## One change, one worktree, one branch
 
