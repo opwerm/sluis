@@ -71,11 +71,12 @@ jobs:
         id: v1
         run: |
           set -euo pipefail
-          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
           echo "v1 documentation: $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: truvity/sluis
           ref: ${{ steps.v1.outputs.tag }}
           path: v1-src
           lfs: true
@@ -101,11 +102,12 @@ jobs:
         id: v1
         run: |
           set -euo pipefail
-          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
           echo "v1 documentation: $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: truvity/sluis
           ref: ${{ steps.v1.outputs.tag }}
           path: v1-src
           lfs: true
