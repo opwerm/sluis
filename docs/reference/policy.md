@@ -22,7 +22,7 @@ A **grant name** is an entry of the vocabulary, `<scope>:<thing>:<role>`, or `<s
 - **One schema, version 1, fixed by sluis and embedded in `policy`.** An operator writes policy against it and cannot add a type, an action or an attribute. This keeps every request checkable: `policy` validates each request against the schema and refuses one that does not fit, and every policy document against it at load and at every reload ([0007](/decisions/0007-policy-and-sealed-grants/#cedar-in-a-rust-actor)).
 - **No namespace.** The names below are the whole vocabulary; nothing an operator writes can collide with them.
 - **Adding is compatible.** A type, an action, an optional attribute or a new optional context name may be added in a release; removing or changing one is a new schema version beside this one, as for every schema ([0013](/decisions/0013-release-train-packaging-and-distribution/#compatibility-between-releases)).
-- **The file is** [`policy-schema.cedarschema`](https://github.com/truvity/sluis/blob/main/docs/reference/policy-schema.cedarschema), in the Cedar schema syntax of Cedar 4.14.0 (language version 4.6, checked on 2026-11-01). This copy is checked against that file (`just check-examples`).
+- **The file is** [`policy-schema.cedarschema`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/reference/policy-schema.cedarschema), in the Cedar schema syntax of Cedar 4.14.0 (language version 4.6, checked on 2026-11-01). This copy is checked against that file (`just check-examples`).
 
 <!-- example: docs/reference/policy-schema.cedarschema -->
 ```text
@@ -411,7 +411,7 @@ An error names the path in the document and never the value. The repository chec
 
 ### The example vocabulary
 
-The local installation's vocabulary is [`tests/installations/local/policy/vocabulary.yaml`](https://github.com/truvity/sluis/blob/main/tests/installations/local/policy/vocabulary.yaml). It declares one thing, `example-app`, with a ladder of three roles in three scopes, one of them sensitive; the test vectors below run against it. This copy is checked against that file (`just check-examples`).
+The local installation's vocabulary is [`tests/installations/local/policy/vocabulary.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/vocabulary.yaml). It declares one thing, `example-app`, with a ladder of three roles in three scopes, one of them sensitive; the test vectors below run against it. This copy is checked against that file (`just check-examples`).
 
 <!-- example: tests/installations/local/policy/vocabulary.yaml -->
 ```yaml
@@ -438,7 +438,7 @@ things:
 
 ## A worked example
 
-The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/main/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has one client, `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for `example-app` carries those of `dev` alone. The vocabulary has one thing, `example-app`, with a ladder of three roles, and three scopes, one of them sensitive.
+The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has one client, `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for `example-app` carries those of `dev` alone. The vocabulary has one thing, `example-app`, with a ladder of three roles, and three scopes, one of them sensitive.
 
 A binding names an account by the value of the upstream's subject claim, `sub` in the local installation, never by a user name or an e-mail address ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)). The identity provider of the local installation makes the `sub` of its test user `alice` when it imports its realm, so the file names her `{{sub:alice}}` and the harness fills in the value it reads from the realm before it signs the document ([Sign-in](/runtimes/local/#sign-in)).
 
@@ -641,7 +641,7 @@ Two links are in force in the vectors: an account of the company `acme` is bound
 
 ### Test vectors
 
-The vectors are in [`tests/installations/local/policy/`](https://github.com/truvity/sluis/tree/main/tests/installations/local/policy): `vectors.json` runs with the two links above, and `vectors-unlinked.json` runs the same questions with no link. Each vector is a request, the entities it needs, the decision and the ids of the determining policies, in the format of `cedar run-tests`. The people are stand-ins for opaque subjects, and `p-analyst` is linked by the account `workforce/u-1001`. Run with Cedar 4.14.0 (language version 4.6) on 2026-11-01, all 31 pass:
+The vectors are in [`tests/installations/local/policy/`](https://github.com/truvity/sluis/tree/v2.0.0-alpha.1/tests/installations/local/policy): `vectors.json` runs with the two links above, and `vectors-unlinked.json` runs the same questions with no link. Each vector is a request, the entities it needs, the decision and the ids of the determining policies, in the format of `cedar run-tests`. The people are stand-ins for opaque subjects, and `p-analyst` is linked by the account `workforce/u-1001`. Run with Cedar 4.14.0 (language version 4.6) on 2026-11-01, all 31 pass:
 
 ```sh
 cedar run-tests --policies local.cedar --schema policy-schema.cedarschema \

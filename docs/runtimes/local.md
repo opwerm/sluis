@@ -21,7 +21,7 @@ You finish with a running installation, a sign-in through a real identity provid
 ### Prerequisites
 
 - A Linux workstation with Docker, devbox and `git`. Every command runs as `devbox run -- just <recipe>` from the root of the checkout. The first run installs the toolchain and builds every executable and image, which takes a while.
-- A checkout of `truvity/sluis` on `main`, the v2 line (a fresh clone starts on `master`, which is v1). The installation's files are `tests/installations/local/` (the bootstrap file, the config documents, the policy and the identity provider's realm) and `deploy/local/` (the Compose project, generated from the registries, and its scripts).
+- A checkout of the v2 source. The last public one is the tag [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1) of `truvity/sluis` (a fresh clone starts on `master`, which is v1); this page follows newer source, so a step may differ there. The installation's files are `tests/installations/local/` (the bootstrap file, the config documents, the policy and the identity provider's realm) and `deploy/local/` (the Compose project, generated from the registries, and its scripts).
 - A free `/24` subnet for the project's network, and the address of the identity provider that this subnet reaches. `local-up` picks a free `/24` of `10.99.0.0/16` from the project name when `SLUIS_LOCAL_SUBNET` is not set. A host firewall may drop the subnet Docker picks on the way to the identity provider, so set `SLUIS_LOCAL_SUBNET` where only some subnets are let through. The steps below set one.
 - No hosts file, browser or certificate import is needed for the recipes. They are needed only to sign in with your own browser and CLI ([Trust the harness CA](#trust-the-harness-ca)).
 

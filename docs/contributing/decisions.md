@@ -6,7 +6,7 @@ sidebar:
   order: 4
 ---
 
-A decision record (ADR) says why sluis is shaped the way it is, a requirement says what sluis v2 must do, and a spike or research result is the evidence a decision is made on. Who decides is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md) ("How a decision is made"); this page is the order of work, and [How we design](/contributing/design/) is the order of thinking before it.
+A decision record (ADR) says why sluis is shaped the way it is, a requirement says what sluis v2 must do, and a spike or research result is the evidence a decision is made on. Who decides is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md) ("How a decision is made"); this page is the order of work, and [How we design](/contributing/design/) is the order of thinking before it.
 
 A decision lives in one repository. [atoom](https://github.com/truvity/atoom/tree/master/docs/decisions) (ports, drivers and blocks), [audit](https://github.com/truvity/audit/tree/master/docs/decisions) and [session](https://github.com/truvity/session/tree/master/docs/decisions) have their own records. Write a decision where the thing it decides lives, and link it from the others; do not restate it.
 
@@ -16,12 +16,12 @@ A contributor or an agent presents the options, each with its pros and cons, and
 
 ## Decision records
 
-The format (status, an optional `Layer` line, date, context, decision, consequences, roads not taken, follow-ups), the numbering, the status values and the archive are in [docs/decisions/README.md](https://github.com/truvity/sluis/blob/main/docs/decisions/README.md).
+The format (status, an optional `Layer` line, date, context, decision, consequences, roads not taken, follow-ups), the numbering, the status values and the archive are in [docs/decisions/README.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/decisions/README.md).
 
 ### From proposal to record
 
 1. **Proposal.** Open an issue with the *Decision proposal* form: the question, the context, the options with pros and cons, and the options you would not take. The form labels it `type:decision`; give it a `Product milestone` on the project board, which places the planned record on the [project status](/status/) page.
-2. **Record.** When the direction is clear, copy [the template](https://github.com/truvity/sluis/blob/main/docs/decisions/0000-template.md) to `docs/decisions/NNNN-short-title-in-kebab-case.md`, with the next free number (archived records count). Add a `Layer` line when the decision belongs to an add-on; a record with none is core ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). Link the proposal issue under the date.
+2. **Record.** When the direction is clear, copy [the template](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/decisions/0000-template.md) to `docs/decisions/NNNN-short-title-in-kebab-case.md`, with the next free number (archived records count). Add a `Layer` line when the decision belongs to an add-on; a record with none is core ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). Link the proposal issue under the date.
 3. **Index.** Add the record to the index table in `docs/decisions/README.md`, in reading order, with its layer and status. Every record has a row, and every row has a record.
 4. **Requirements.** A decision that creates an obligation adds a requirement or cites an existing one ([Requirements](#requirements)).
 5. **Pages.** The pages that the decision changes follow in the same pull request, or in the next one ([Pages and writing style](/contributing/pages/)).
@@ -45,7 +45,7 @@ The records were rewritten once, cleanly, so that each states the current design
 
 - **A changed mind is a new record** that supersedes the old one. The old record's status line points at the new one, and the record moves to `docs/decisions/archive/` under its own number. Its body is not edited again.
 - **A record is fixed in place** only for a typo, a link, or a built-or-planned mark: when something is built, the mark changes and nothing else.
-- **A subject that moves to another repository** keeps its number here as a short note that says where it went (the "moved to" records of [the index](https://github.com/truvity/sluis/blob/main/docs/decisions/README.md)). The decision itself lives in the other repository.
+- **A subject that moves to another repository** keeps its number here as a short note that says where it went (the "moved to" records of [the index](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/decisions/README.md)). The decision itself lives in the other repository.
 - **An address that stops being a file** is recorded in `docs/decisions/renumbered.json`, which the site turns into a 301 to the record that took the content over. `just check-decisions` fails when an old slug is still a file or a new one is missing.
 
 v1 records stay on `master`. Refer to one as "v1 ADR NNNN" with a link to `master`; never copy or renumber it.
@@ -56,7 +56,7 @@ CI checks the file name, the required sections, the status value, the one-line r
 
 ## Requirements
 
-The catalogue in `docs/requirements/*.yaml` is the source of truth for what sluis v2 must do, and the site's [requirements pages](/requirements/) are generated from it. Its fields, its vocabularies and the steps to add a record are in [docs/requirements/README.md](https://github.com/truvity/sluis/blob/main/docs/requirements/README.md); follow that file for every edit.
+The catalogue in `docs/requirements/*.yaml` is the source of truth for what sluis v2 must do, and the site's [requirements pages](/requirements/) are generated from it. Its fields, its vocabularies and the steps to add a record are in [docs/requirements/README.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/requirements/README.md); follow that file for every edit.
 
 ### When a requirement is needed
 
@@ -64,7 +64,7 @@ A decision that creates an obligation adds a requirement or cites an existing on
 
 ### Ids
 
-An id is `REQ-<AREA>-NNN`, for example `REQ-AUTHN-002`. It is never reused and never renumbered, not even for a withdrawn record, so a link or a test name keeps working. A record that no longer applies is withdrawn, not deleted. A row whose subject moved to another product (the audit rows, for example) is withdrawn with `moved_to`, and an area whose rows are all withdrawn is retired; [the requirements README](https://github.com/truvity/sluis/blob/main/docs/requirements/README.md) says how, and this page does not repeat it.
+An id is `REQ-<AREA>-NNN`, for example `REQ-AUTHN-002`. It is never reused and never renumbered, not even for a withdrawn record, so a link or a test name keeps working. A record that no longer applies is withdrawn, not deleted. A row whose subject moved to another product (the audit rows, for example) is withdrawn with `moved_to`, and an area whose rows are all withdrawn is retired; [the requirements README](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/requirements/README.md) says how, and this page does not repeat it.
 
 ### Fields
 
