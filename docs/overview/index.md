@@ -75,7 +75,7 @@ sluis shares its design with three products, each with a repository and records 
 
 ## v1 and v2
 
-v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch. v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08, and for now it is developed outside the public repository. v2 is delivered in this order: the core, the exchange for resource clients, parity with v1 (the [features page](/features/) lists what that means), and the PKI, SSH and database add-on. The two lines coexist until v2 covers every required parity row and the relying parties have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The milestones and their exit tests are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
+v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch. v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08. v2 is delivered in this order: the core, the exchange for resource clients, parity with v1 (the [features page](/features/) lists what that means), and the PKI, SSH and database add-on. The two lines coexist until v2 covers every required parity row and the relying parties have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The milestones and their exit tests are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
 
 ## Map of the documentation
 
