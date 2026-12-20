@@ -37,7 +37,7 @@ Each milestone opens when the one before it is done, except where it says otherw
 3. **Parity with v1,** with the console.
 4. **The PKI, SSH and database add-on,** after parity.
 
-The cutover from v1 runs in parallel with these milestones, as [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says: no relying party moves until v2 covers every required parity row.
+The cutover from v1 runs in parallel with these milestones, as [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says: no relying party of an installation moves until v2 covers every parity row that the installation declares as needed ([ADR 0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/)).
 
 The milestone slugs of `docs/requirements/index.yaml` are `core`, `customer-identity`, `quota`, `parity`, `pki-ssh-db` and `backlog`. A requirement record names its milestone, so that `just check-requirements` can compare a record with the milestone of its issues ([Requirements](/contributing/decisions/#requirements)).
 
@@ -68,7 +68,7 @@ Every part below is done. The proof of each part is a command or a CI job, and t
 
 The core runs without an intermediate certificate: the token certificate is off, the key set carries no `x5c` chain, and a board needs no slot 9c ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/), [0006](/decisions/0006-keys-and-sealing/#the-token-certificate)). Root custody reaches an installation through the hand-off to [ritueel](https://ritueel.id); the core does not wait for it.
 
-Out of the core, and still out: sluis KV serving External Secrets (a later option, [ADR 0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)), a key driver for a cluster without AWS, workload identity beyond the `k8s-sa-token` verifier ([#870](https://github.com/truvity/sluis/issues/870)), federation, the other proof verifiers, the signing API ([#890](https://github.com/truvity/sluis/issues/890)), the console (it is core and is built with Parity), `ca` beyond the token certificate, the Cloudflare and GitHub add-ons, and the mixed shape of [ADR 0011](/decisions/0011-runtimes-and-installations/) ([#1809](https://github.com/truvity/sluis/issues/1809)).
+Out of the core, and still out: a key driver for a cluster without AWS, workload identity beyond the `k8s-sa-token` verifier ([#870](https://github.com/truvity/sluis/issues/870)), federation, the other proof verifiers, the signing API ([#890](https://github.com/truvity/sluis/issues/890)), the console (it is core and is built with Parity), `ca` beyond the token certificate, the Cloudflare and GitHub add-ons, and the mixed shape of [ADR 0011](/decisions/0011-runtimes-and-installations/) ([#1809](https://github.com/truvity/sluis/issues/1809)).
 
 ### Customer identity and quota
 
@@ -81,7 +81,7 @@ This milestone opens when the core is done. It has two parts.
 
 ### Parity
 
-v2 covers every v1 parity row that is required. The rows are the issues labelled [`parity`](https://github.com/truvity/sluis/issues?q=is%3Aissue+label%3Aparity), listed on the [v1 parity checklist](/features/); the rest of the group is Backlog. Which rows are required is decided when parity is planned in detail, which waits until the exchange for resource clients is done. At parity the maintainer also decides whether sluis KV serves External Secrets ([0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)). Open: that list.
+v2 covers every v1 parity row that is required. The rows are the issues labelled [`parity`](https://github.com/truvity/sluis/issues?q=is%3Aissue+label%3Aparity), listed on the [v1 parity checklist](/features/); the rest of the group is Backlog. Which rows an installation needs, it declares from its inventory ([0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/)). The list for all installations is decided when parity is planned in detail, which waits until the exchange for resource clients is done. Open: that list.
 
 The console is part of the core layer and is built in this milestone ([0027](/decisions/0027-the-console/)).
 
@@ -116,7 +116,6 @@ These are not planned. Their records are superseded, and their requirement rows 
 - **A customer-facing broker:** customer pages, customer connections, the end-user lifecycle and pairwise subjects. Customers sign in through the upstream identity provider ([0032](/decisions/0032-customer-identity-installations/); the superseded records are in the [archive](/decisions/archive/0031-ciam-is-a-broker/)).
 - **A sluis sign-in session for customers.** Only staff and operators sign in to sluis, and a customer's token reaches it only as the subject of an exchange ([0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)).
 - **A sluis token for products.** A sluis token carrying a customer, an organisation and a product, and services calling each other with it. Products use the group's identity provider's tokens ([0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)).
-- **Moving External Secrets to sluis KV as planned work.** It is a later option, decided at parity ([0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)).
 - **An allowance and balance engine inside sluis.** Plans and balances live in the product; sluis keeps no quota limit either ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
 - **A signing purpose for configuration (`config-publisher`).** No configuration is signed, so the signing API has no such purpose to offer ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)).
 - **OpenBao as a secrets or PKI engine that sluis drives.** The PKI, SSH and database add-on replaces it instead. OpenBao as a key store for intermediates is deferred (see above).

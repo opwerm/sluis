@@ -55,7 +55,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0001](0001-v1-and-v2-lines.md) | v1 and v2 are two lines, releases of one major version work with the one before, and v2 replaces v1 by a parallel switch | core | Accepted |
+| [0001](0001-v1-and-v2-lines.md) | v1 and v2 are two lines, releases of one major version work with the one before, and v2 replaces v1 by a parallel switch | core | Accepted; partly superseded by 0078 |
+| [0078](0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move.md) | Each installation declares the v1 parity rows it needs before its relying parties move | core | Accepted |
 | [0044](0044-sluis-is-a-core-and-add-ons.md) | sluis is a core and add-ons, and no core actor calls an add-on | core | Accepted; partly superseded by 0048 |
 | [0002](0002-families-of-actors.md) | Actors form three families: work actors hold no credential at rest, and only the data and keys families hold credentials | core | Accepted |
 | [0003](0003-units-transports-and-fusion.md) | One model, many transports: a unit per actor, the same calls over sockets, invokes and pods, and fusion only by explicit choice | core | Accepted; partly superseded by 0073 |

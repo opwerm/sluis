@@ -1999,3 +1999,16 @@ requirements:
     issues: [1894]
     verification:
       - {kind: integration-test, ref: "two profiles keep two sign-ins, and a command uses the profile that the flag or the variable names"}
+  - id: REQ-OPS-148
+    area: OPS
+    statement: "Before a relying party of an installation moves from v1, v2 MUST cover every parity row that the installation declares as needed."
+    rationale: "A relying party that moves before what it uses is there loses it at the move (ADR 0078)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [1017]
+    verification:
+      - {kind: integration-test, ref: "the inventory's rows compared with the covered rows of an installation; a missing one stops the move"}

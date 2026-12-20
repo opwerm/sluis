@@ -1,9 +1,11 @@
 # 0001 — v1 and v2 are two lines, releases of one major version work with the one before, and v2 replaces v1 by a parallel switch
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0078
 **Date:** 2026-11-18
 
 Proposal: [issue #771](https://github.com/truvity/sluis/issues/771).
+
+> **Superseded (in part) by [0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/).** Each installation declares the parity rows that must be covered before its relying parties move.
 
 ## Context
 
