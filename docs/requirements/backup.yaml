@@ -924,3 +924,17 @@ requirements:
     features: ["design"]
     verification:
       - {kind: integration-test, ref: "restore over a target that holds a revocation the archive lacks: both are present afterwards"}
+  - id: REQ-BACKUP-066
+    area: BACKUP
+    statement: "Until the node agent exists, a self-hosted installation MUST give exporter@ its bucket credential without a local credential server."
+    rationale: "A local credential server serves every process on the node (ADR 0076)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter]
+    standards: []
+    issues: [2118]
+    verification:
+      - {kind: integration-test, ref: "a process of another unit asks for the credential; it gets none"}

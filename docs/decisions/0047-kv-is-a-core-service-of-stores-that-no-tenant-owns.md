@@ -1,9 +1,11 @@
 # 0047 — KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset
 
-**Status:** Accepted; partly superseded by 0049
+**Status:** Accepted; amended by 0075
 **Date:** 2026-11-21
 
 Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
+
+> **Amended by [0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/).** The parts that 0049 set aside, External Secrets reading KV and the generated secrets in KV, are planned again.
 
 > **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0049. 0071 replaces, under "What KV is", a store "declared in signed config": the kind `KvStore` is declared in plain config, and configuration is no longer signed.
 

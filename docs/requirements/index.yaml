@@ -23,7 +23,7 @@ catalogue:
     CLIENT: {title: "Clients and client authentication", file: client.yaml}
     WORKLOAD: {title: "Workload identity", file: workload.yaml}
     POLICY: {title: "Policy", file: policy.yaml}
-    KEYS: {title: "Keys and signing", file: keys.yaml}
+    KEYS: {title: "Keys and signing", file: keys.yaml, archive: archive/keys.yaml}
     PKI: {title: "Internal PKI: intermediates and certificates", file: pki.yaml}
     SSH: {title: "SSH certificates", file: ssh.yaml}
     DB: {title: "Database access", file: db.yaml}

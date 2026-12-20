@@ -48,12 +48,12 @@ A record's `milestone` is the milestone of the [roadmap](../roadmap.md) in which
 
 | Slug | Board option | Layer | What belongs to it |
 |---|---|---|---|
-| `core` | Core | core | What every installation needs: the actors and flows, the hosts of atoom's blocks (store, key), policy, KV, built before parity (not its External Secrets facade, which is in `backlog`, ADR 0049, ADR 0051), the security hardening, and the local, boards, Lambda and Kubernetes installations with release management. |
+| `core` | Core | core | What every installation needs: the actors and flows, the hosts of atoom's blocks (store, key), policy, KV, built before parity (with its External Secrets facade, built with the first installation that moves its secrets, ADR 0075), the security hardening, and the local, boards, Lambda and Kubernetes installations with release management. |
 | `customer-identity` | Customer identity | core | The exchange of a token of the trusted context realm, or of any other subject, for a sluis token for a resource client, with policy on the facts of the subject token (ADR 0048, ADR 0051). A sluis token never carries customer, org or product, and no customer signs in to sluis. Not the cancelled broker. |
 | `quota` | Quota | core | Usage evidence and meters (ADR 0046); sluis has no quota limit and no limit check (ADR 0067). Usage records are audit's. Not an allowance or a balance. |
 | `parity` | Parity | core | What v1 does and the core does not yet: integrations, clients, the console, backup and restore, what sluis emits to audit. Re-planned after the core and customer identity. |
 | `pki-ssh-db` | PKI, SSH and database | add-on | The certificate, SSH and database add-on: the intermediate hand-off, certificate profiles, SSH certificates, database client certificates. |
-| `backlog` | Backlog | not scheduled | Superseded designs that stay for the record, and later drivers and features, such as sluis KV serving External Secrets (a later option, ADR 0049). |
+| `backlog` | Backlog | not scheduled | Superseded designs that stay for the record, and later drivers and features. |
 
 The board may still carry earlier option names. Until it is renamed, `just check-requirements` warns, with a board at hand, that an option is missing, and the status page puts the records of a missing option under "Unassigned".
 

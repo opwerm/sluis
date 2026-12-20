@@ -1,9 +1,11 @@
 # 0064 — On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0074
 **Date:** 2026-12-04
 
 Proposal: [issue #2040](https://github.com/truvity/sluis/issues/2040).
+
+> **Superseded (in part) by [0074](/decisions/0074-on-aws-a-data-key-is-a-blob-under-one-symmetric-kms-key-and-is-also-wrapped-for-the-backup-recovery-key/).** On AWS a data key is a blob under a symmetric KMS key, and is also wrapped for the backup recovery key. Boards and the archive key are unchanged.
 
 ## Context
 

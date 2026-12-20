@@ -68,7 +68,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted; partly superseded by 0071 |
 | [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted; partly superseded by 0063 |
 | [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0064 |
-| [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Accepted |
+| [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Accepted; partly superseded by 0074 |
+| [0074](0074-on-aws-a-data-key-is-a-blob-under-one-symmetric-kms-key-and-is-also-wrapped-for-the-backup-recovery-key.md) | On AWS a data key is a blob under one symmetric KMS key per installation, and is also wrapped for the backup recovery key | core | Accepted |
 | [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted; partly superseded by 0071 |
 | [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted; partly superseded by 0063 |
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
@@ -124,9 +125,11 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
 | [0009](0009-export.md) | exporter@ publishes the kinds marked exportable to destinations outside sluis, never to a secret source | core | Accepted |
-| [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0064 |
-| [0047](0047-kv-is-a-core-service-of-stores-that-no-tenant-owns.md) | KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset | core | Accepted; partly superseded by 0049 |
-| [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0069 |
+| [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0076 |
+| [0076](0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity.md) | The backup archive is written once through the blob port, and a node signs in with IAM Roles Anywhere until it has its own identity | core | Accepted |
+| [0047](0047-kv-is-a-core-service-of-stores-that-no-tenant-owns.md) | KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset | core | Accepted; amended by 0075 |
+| [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0075 |
+| [0075](0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it.md) | sluis KV is the secret store of an installation, and External Secrets reads it | core | Accepted |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 
@@ -134,8 +137,9 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted; partly superseded by 0072 |
+| [0011](0011-runtimes-and-installations.md) | Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter | core | Accepted; partly superseded by 0077 |
 | [0072](0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set.md) | A bare-metal installation declares its edge, may be private, and may publish only the discovery document and the key set | core | Accepted |
+| [0077](0077-the-boards-installation-is-brought-up-before-the-lambda-installation.md) | The boards installation is brought up before the Lambda installation | core | Accepted |
 | [0012](0012-the-language-follows-the-executable.md) | The language follows the executable: Go by default, Rust at the edge, in the trusted base and on the smallest boards, and the AWS-backed drivers are Go | core | Accepted |
 | [0013](0013-release-train-packaging-and-distribution.md) | One repository, one version, one release train, and packaging follows the runtime | core | Accepted |
 | [0016](0016-telemetry.md) | Telemetry is OpenTelemetry with fixed conventions, and a log level is raised at run time only with an expiry | core | Accepted |

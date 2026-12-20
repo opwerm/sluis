@@ -1,9 +1,11 @@
 # 0010 — A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery
 
-**Status:** Accepted; partly superseded by 0064
+**Status:** Accepted; partly superseded by 0076
 **Date:** 2026-11-21
 
 Proposal: [issue #1015](https://github.com/truvity/sluis/issues/1015).
+
+> **Superseded (in part) by [0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/),** besides 0064. The archive is written through the `blob` port, not to a bucket destination.
 
 ## Context
 

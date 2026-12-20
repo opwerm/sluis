@@ -1,0 +1,19 @@
+# KEYS: Keys and sealing
+# Withdrawn rows of the area KEYS. The id stays reserved.
+schema: 1
+area: KEYS
+requirements:
+  - id: REQ-KEYS-051
+    area: KEYS
+    statement: "key@ MUST call GenerateDataKey under the boundary's symmetric key with the encryption context of boundary, tenant and purpose, and store only the wrapped copy."
+    rationale: "The context binds a wrap to its tenant and purpose in the key service itself (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: withdrawn
+    superseded_by: [REQ-KEYS-284]
+    runtimes: ["serverless", "kubernetes"]
+    actors: [key]
+    standards: []
+    issues: [800]
+    verification:
+      - {kind: integration-test, ref: "a wrapped data key unwrapped with another tenant in the context; refused"}

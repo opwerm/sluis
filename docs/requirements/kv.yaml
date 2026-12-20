@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity and without the External Secrets facade (ADR 0049, ADR 0051). Rows are planned: nothing is built yet.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). Rows are planned: nothing is built yet.
 schema: 1
 area: KV
 requirements:
@@ -256,8 +256,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -270,8 +269,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -284,8 +282,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -298,8 +295,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -312,8 +308,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -339,8 +334,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -353,8 +347,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -367,8 +360,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -381,8 +373,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -486,8 +477,7 @@ requirements:
     level: MUST
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]
@@ -500,8 +490,7 @@ requirements:
     level: SHOULD
     source: design-decision
     status: planned
-    # Later option, ADR 0049: SSM stays the only secret store for now; External Secrets reading sluis KV is decided at parity.
-    milestone: backlog
+    milestone: core
     runtimes: all
     standards: []
     issues: [798]

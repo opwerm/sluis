@@ -1,9 +1,11 @@
 # 0049 — SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option
 
-**Status:** Accepted; partly superseded by 0069
+**Status:** Accepted; partly superseded by 0075
 **Date:** 2026-11-21
 
 Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
+
+> **Superseded (in part) by [0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/).** KV is the secret store of an installation. 0069's change to this record stands.
 
 ## Context
 

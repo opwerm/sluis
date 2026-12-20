@@ -791,10 +791,10 @@ requirements:
     verification:
       - {kind: test-vectors, ref: "generated key policies for the symmetric key: every Allow of a use action names the key@ role, and the one other Allow names the key administrators"}
       - {kind: integration-test, ref: "the role of any other actor calls KMS; refused"}
-  - id: REQ-KEYS-051
+  - id: REQ-KEYS-284
     area: KEYS
-    statement: "key@ MUST call GenerateDataKey under the boundary's symmetric key with the encryption context of boundary, tenant and purpose, and store only the wrapped copy."
-    rationale: "The context binds a wrap to its tenant and purpose in the key service itself (ADR 0006)."
+    statement: "key@ MUST make each data key on AWS under the installation's symmetric key with the encryption context of domain, installation, scope, purpose and generation."
+    rationale: "The context binds a data key to its tenant and purpose in the key service itself (ADR 0074)."
     level: MUST
     source: design-decision
     status: planned
@@ -802,9 +802,9 @@ requirements:
     runtimes: ["serverless", "kubernetes"]
     actors: [key]
     standards: []
-    issues: [800]
+    issues: [2115]
     verification:
-      - {kind: integration-test, ref: "a wrapped data key unwrapped with another tenant in the context; refused"}
+      - {kind: integration-test, ref: "a data key opened with another tenant in the context; refused"}
   - id: REQ-KEYS-052
     area: KEYS
     statement: "On boards key@ MUST wrap each data key for the key-agreement key of each board's card and for the backup recovery key."
