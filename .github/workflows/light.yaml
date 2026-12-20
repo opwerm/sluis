@@ -1,0 +1,168 @@
+# The light half of `Checks`, for the time before this repository has runners of its own: the website
+# (lint, strict build, links), the v1 build under /v1/, the Worker build, the workflows themselves and the
+# repository rules. The jobs are those of checks.yaml, copied; the heavy ones (code, arm64, os-containers,
+# deny, smokes, release, advisories) wait for the hive runners. `Checks` stays off until then, and this file
+# goes when it is switched on. One name to require: the job `light`.
+name: Light
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: light-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: site (lint, strict build, links)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
+      # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
+      - name: Find the day for the link check cache
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lycheecache
+          key: lychee-${{ runner.os }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            lychee-${{ runner.os }}-
+      # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
+      # here. The requirements lint checks the catalogue against it; a pull request from a fork
+      # gets no secrets, and the lint then skips that part and says so.
+      # SLUIS_LINKS_MODE: a pull request and the merge queue warn on an external host that stays
+      # down (a 5xx, a network error, a timeout) and fail on a 404, a 410 and any internal link;
+      # the run on main fails on those hosts too, so that a link that rots is noticed.
+      # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
+      # anonymous requests (lychee --github-token); the token of the run only reads public content here.
+      - run: devbox run -- just site-check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
+          SLUIS_LINKS_MODE: ${{ github.event_name == 'push' && 'strict' || 'lenient' }}
+
+  v1:
+    name: v1 under /v1/
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      # The tag the Site workflow publishes under /v1/ (site/scripts/latest-v1-tag.sh).
+      - name: Find the newest stable v1 tag
+        id: v1
+        run: |
+          set -euo pipefail
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          echo "v1 documentation: $tag ($commit)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.v1.outputs.tag }}
+          path: v1-src
+          lfs: true
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - run: devbox run -- just site-build
+      - run: devbox run -- site/scripts/build-v1.sh v1-src site/dist
+      - run: devbox run -- site/scripts/check-built.sh site/dist
+
+  # The Cloudflare Workers build (ADR 0014): what the deploy job of site.yaml builds, minus
+  # the deploy. The strict build for the Worker, v1 under /v1/, the headers and redirects
+  # checks, and `wrangler deploy --dry-run` with a fake KV id. No Cloudflare credential.
+  workers:
+    name: workers (build, headers, dry-run deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Find the newest stable v1 tag
+        id: v1
+        run: |
+          set -euo pipefail
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          echo "v1 documentation: $tag ($commit)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.v1.outputs.tag }}
+          path: v1-src
+          lfs: true
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - run: devbox run -- just site-workers
+
+  workflows:
+    name: workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - run: devbox run -- actionlint
+
+  # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
+  # over the commit messages and the pull request's title and body (`just check-messages`).
+  # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
+  # here. A pull request from a fork gets no secrets, and the checks then skip that part and say
+  # so. On a push to main and in the merge queue an empty list always fails (REQ-SUPPLY-039; no variable can turn that
+  # off). On this repository's own pull requests it fails once the repository variable DENYLIST_REQUIRED is `true`.
+  rules:
+    name: rules (decisions, requirements, public content, file names, agent links)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
+      # `just atoom-check` reads atoom's CI for the pinned commit from the GitHub API (public data; the token only lifts the rate limit).
+      GH_TOKEN: ${{ github.token }}
+      REQUIRE_DENYLIST: ${{ github.event_name == 'merge_group' || github.event_name == 'push' || (vars.DENYLIST_REQUIRED == 'true' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit range origin/main..HEAD needs the history.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - run: devbox run -- just check-rules
+      - name: Commit messages and the pull request text
+        env:
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref) }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: devbox run -- just check-messages
+
+  # One name to require. A job that was skipped or cancelled is not a pass.
+  light:
+    needs: [site, v1, workers, workflows, rules]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every light check succeeded
+        env:
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }}
+        run: |
+          echo "site v1 workers workflows rules: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
+          done
