@@ -14,8 +14,11 @@
 # GitHub Pages is off (2026-11-01): the site is served by the Worker alone, and this
 # workflow has no job that publishes to Pages.
 #
-# The v1 tag is looked up on every run (site/scripts/latest-v1-tag.sh), so a run
-# started after a new v1.X.Y tag is pushed picks it up. The tag and its commit are
+# The v1 tag is looked up on every run (site/scripts/latest-v1-tag.sh). Nothing in
+# truvity/sluis starts this workflow: it pulls. A daily run compares the newest v1
+# tag with the one the deployed site holds (/build.json) and rebuilds only when they
+# differ (job `v1-changed`); a run by hand or a push to `main` always builds. The tag
+# and its commit are
 # stamped into build.json next to this branch's own commit. The build names no
 # branch of v1: when `master` is renamed `v1` at the cutover, nothing here changes.
 #
@@ -38,6 +41,8 @@ on:
       - "devbox.lock"
       - ".github/workflows/site.yaml"
   workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * *"
 
 permissions:
   contents: read
@@ -47,7 +52,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The daily run only: is there a newer v1 release than the deployed site holds?
+  # An unreadable /build.json counts as yes.
+  v1-changed:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stale: ${{ steps.compare.outputs.stale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the newest v1 tag with the deployed one
+        id: compare
+        run: |
+          set -euo pipefail
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
+          deployed=$(curl -fsS --retry 3 https://sluis.id/build.json | jq -r '.v1_commit // empty' || true)
+          stale=true
+          if [ "$commit" = "$deployed" ]; then stale=false; fi
+          echo "newest v1: $tag ($commit); deployed: ${deployed:-unknown}; rebuild: $stale"
+          echo "stale=$stale" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: v1-changed
+    if: ${{ !cancelled() && needs.v1-changed.result != 'failure' && (github.event_name != 'schedule' || needs.v1-changed.outputs.stale == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -113,7 +143,7 @@ jobs:
   # the job, so the install, the v1 build and the checks never see them.
   deploy-workers:
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

@@ -20,7 +20,7 @@ const archived = (await listArchivedDecisions()).map((e) => ({ ...decisionFacts(
 >
   <p>
     Significant choices are recorded as architecture decision records (ADRs) in
-    <a href="https://github.com/truvity/sluis/tree/main/docs/decisions"><code>docs/decisions/</code></a>
+    <code>docs/decisions/</code>
     in the repository. This index is built from that directory on every build; each status is the one the record states.
     The same facts are in <a href="/data/repo.json"><code>/data/repo.json</code></a>, and the{' '}
     <a href="/status/">project status</a> page places each record under the milestone of its proposal issue.
