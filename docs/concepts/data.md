@@ -148,7 +148,7 @@ A check that cannot run is reported as not run, never as passed ([principle 4](/
 
 Read-only secrets come from a **secret source** and are written by infrastructure code. The store fetches a value on first use and holds it in memory only, and it never appears in an audit fact, a log line or a span. A secret source holds its values in the clear for whoever may read it, so they pass through store@ in memory: a compromised store@ yields secret-source values and no sealed data.
 
-sluis is a store of static secrets and not a general secrets engine. **KV** is a core service of stores that no tenant owns: policy decides by path, each store has a data key of its own, ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). SSM stays the only secret store for now; serving External Secrets through a subset of the Vault KV v2 API is a later option, decided at parity ([ADR 0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)). KV is planned and not built. It offers no dynamic secrets, leases or transit. Where a caller needs a credential for a vendor, sluis mints a scoped credential instead of storing the caller's own ([Integrations](/integrations/)).
+sluis is a store of static secrets and not a general secrets engine. **KV** is a core service of stores that no tenant owns: policy decides by path, each store has a data key of its own, ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). KV is the secret store of an installation: the secrets its consumers read move out of SSM, and External Secrets reads them through a subset of the Vault KV v2 API ([ADR 0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/)). The secrets that sluis needs to start stay in its secret source. KV is planned and not built. It offers no dynamic secrets, leases or transit. Where a caller needs a credential for a vendor, sluis mints a scoped credential instead of storing the caller's own ([Integrations](/integrations/)).
 
 ## Export
 
@@ -161,7 +161,7 @@ sluis is a store of static secrets and not a general secrets engine. **KV** is a
 
 ## Backup and restore
 
-A **backup** is a logical archive of the authoritative kinds, read through the store, and a job of exporter@ with a write-only bucket credential ([ADR 0010](/decisions/0010-backup-and-recovery/)). Planned: only the registry marks and the `BackupPlan` kind exist.
+A **backup** is a logical archive of the authoritative kinds, read through the store, and a job of exporter@ with a write-only bucket credential ([ADR 0010](/decisions/0010-backup-and-recovery/)). The archive is written once, through atoom's `blob` port ([ADR 0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/)). Planned: only the registry marks and the `BackupPlan` kind exist.
 
 - **What the archive holds:** authoritative durable kinds, with sealed values still sealed and hashes still hashes, and the `DataKeyWrap` items. Config, secret and temp kinds are not in it, and neither is the audit log, which is protected by its lock, its witnesses and its store. Each archive is announced as the audit fact `backup.completed`.
 - **The archive key** is wrapped by key@ for the restore role and for the backup recovery key ([Keys](/concepts/keys/#datakeywrap)). exporter@ never holds a key that opens an archive.

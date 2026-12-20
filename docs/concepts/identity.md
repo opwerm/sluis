@@ -118,7 +118,7 @@ A unit that talks to a cloud, such as the exporter writing to a bucket, needs th
 
 GCP and Azure need an algorithm other than P-384; the key that signs workload tokens for that cloud is a key of its own, a named exception of [ADR 0006](/decisions/0006-keys-and-sealing/#named-exceptions). Cloudflare has no federation for R2: its adapter, part of the Cloudflare add-on, mints R2 temporary credentials from the account's sealed connection credential ([ADR 0025](/decisions/0025-integrations/#credential-minters)). The core holds no Cloudflare credential. The AWS side, the role names and the trust policy are on [AWS](/integrations/aws/).
 
-**No local credential helper.** The AWS signing helper (`aws_signing_helper serve`) exposes credentials on a local port that every process on the node can read, so sluis does not use it. IAM Roles Anywhere is AWS-only; this design serves all three clouds.
+**No local credential helper.** The AWS signing helper (`aws_signing_helper serve`) exposes credentials on a local port that every process on the node can read, so sluis does not use it. IAM Roles Anywhere is AWS-only; this design serves all three clouds. One interim exception: until the node agent exists, `exporter@` alone signs in with IAM Roles Anywhere to write backups, through the helper's `credential_process` mode, which opens no port ([ADR 0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/)).
 
 ## Joining a host
 

@@ -560,7 +560,7 @@ terms:
     avoid: ["data key per kind", "data-key record"]
 
   - term: wrapping key
-    definition: "The key in hardware or KMS that protects a boundary's data keys: the boundary's symmetric KMS key with the encryption context {boundary, tenant, purpose} on AWS, or each board's key-agreement key on its card. It never leaves its key store."
+    definition: "The key in hardware or KMS that protects a boundary's data keys: the boundary's symmetric KMS key with the encryption context {domain, installation, scope, purpose, generation} on AWS, or each board's key-agreement key on its card. It never leaves its key store."
     category: keys
     see: ["0006-keys-and-sealing#data-keys"]
     avoid: ["sealing key", "KEK (in prose)", "environment key"]

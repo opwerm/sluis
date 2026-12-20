@@ -63,7 +63,7 @@ The nonce comes from the cryptographic library. On AWS the symmetric key of the 
 
 | Purpose | Kind | Ops | AWS key | Board | Used by | Notes |
 |---|---|---|---|---|---|---|
-| <a id="wrapping"></a>`wrapping` | wrapping | `wrap`, `unwrap`, `public-key` | `SYMMETRIC_DEFAULT`, one per boundary | slot `9d`; algorithm `ECDH-P-384` | [`key`](/reference/actors/#key) | Protects the data keys. On AWS the boundary's one symmetric key, with the encryption context {boundary, tenant, purpose}. On a board the key-agreement key in slot 9d; a data key is wrapped for it and for the backup recovery key. Grants use the boundary data key `grant`, not this key. |
+| <a id="wrapping"></a>`wrapping` | wrapping | `wrap`, `unwrap`, `public-key` | `SYMMETRIC_DEFAULT`, one per boundary | slot `9d`; algorithm `ECDH-P-384` | [`key`](/reference/actors/#key) | Protects the data keys. On AWS the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}. On a board the key-agreement key in slot 9d; a data key is wrapped for it and for the backup recovery key. Grants use the boundary data key `grant`, not this key. |
 | <a id="backup-archive"></a>`backup-archive` | wrapping | `wrap`, `unwrap` | `SYMMETRIC_DEFAULT`, one per boundary | no slot; algorithm `ECDH-P-384` | [`exporter`](/reference/actors/#exporter), [`store`](/reference/actors/#store) | The key of a backup archive: the tar is encrypted as a whole with AES-256-GCM under a key made for that archive, enabled on use. On AWS key calls GenerateDataKey for exporter under a dedicated KMS key that may live in another account and whose policy lets only the restore role decrypt; exporter encrypts the tar and writes the wrapped copy in the archive header, and the restore of store opens it. On a board exporter wraps the archive key by ECDH P-384 with public keys only, for the key-agreement keys named in the plan and for the backup recovery key; the restore asks key for the card's ECDH. No card slot of its own. |
 
 ### PS256
@@ -167,7 +167,7 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 
 ### How a data key is wrapped
 
-- **AWS:** GenerateDataKey under the boundary's one symmetric key, with the encryption context {boundary, tenant, purpose}; only the wrapped copy is stored; for a tenant declared customer-account, under that account's KMS key (0006).
+- **AWS:** GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074).
 - **Board:** A software data key wrapped by ECDH P-384, HKDF-SHA384 and AES key wrap for each board's key-agreement key and for the backup recovery key; the full address is the authenticated data.
 - **Backup archive:** An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same ECDH P-384 wrap as a data key, for the key-agreement keys named in the plan and for the backup recovery key.
 
