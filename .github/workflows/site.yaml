@@ -19,6 +19,9 @@
 # stamped into build.json next to this branch's own commit. The build names no
 # branch of v1: when `master` is renamed `v1` at the cutover, nothing here changes.
 #
+# v2 is developed in this repository; v1, its tags, the issues and the project board stay in
+# truvity/sluis, so the v1 build and the status token read them there.
+#
 # The Worker, its KV namespace and the custom domains of sluis.id are managed outside
 # this repository; this workflow only uploads a new version of the Worker.
 name: Site
@@ -59,12 +62,13 @@ jobs:
         id: v1
         run: |
           set -euo pipefail
-          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
           echo "v1 documentation: $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: truvity/sluis
           ref: ${{ steps.v1.outputs.tag }}
           path: v1-src
           lfs: true
@@ -78,8 +82,8 @@ jobs:
         with:
           client-id: ${{ vars.SLUIS_STATUS_APP_CLIENT_ID }}
           private-key: ${{ secrets.SLUIS_STATUS_APP_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
+          owner: truvity
+          repositories: sluis
           permission-issues: read
           permission-organization-projects: read
       - name: Build the site (strict)
@@ -144,12 +148,13 @@ jobs:
         id: v1
         run: |
           set -euo pipefail
-          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/$GITHUB_REPOSITORY")
+          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
           echo "v1 documentation: $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: truvity/sluis
           ref: ${{ steps.v1.outputs.tag }}
           path: v1-src
           lfs: true
@@ -161,8 +166,8 @@ jobs:
         with:
           client-id: ${{ vars.SLUIS_STATUS_APP_CLIENT_ID }}
           private-key: ${{ secrets.SLUIS_STATUS_APP_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
+          owner: truvity
+          repositories: sluis
           permission-issues: read
           permission-organization-projects: read
       - name: Install the site's dependencies
