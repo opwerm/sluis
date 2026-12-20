@@ -8,7 +8,7 @@ sidebar:
 
 ## Two lines, two branches
 
-v2 lives on `main`, an orphan branch that shares no history with v1. v1 lives on `master`. A v2 change never targets `master`, and nothing from v2 is pushed to it. The two lines are in [ADR 0001](/decisions/0001-v1-and-v2-lines/). A fresh clone checks out `master`, which is v1: switch to `origin/main` before you start, and treat v1 only as the yardstick for parity. A v1 change branches from `master` and opens its pull request against `master`; [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/main/CONTRIBUTING.md) says which v1 changes are taken.
+v2 is developed on `main` of a repository of its own, which is not public for now; the last public v2 source is the tag [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1). v1 lives on `master` of [truvity/sluis](https://github.com/truvity/sluis), where the issues and the project board also are. A v2 change never targets v1. The two lines are in [ADR 0001](/decisions/0001-v1-and-v2-lines/). Treat v1 only as the yardstick for parity. A v1 change branches from `master` and opens its pull request against `master`; [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md) says which v1 changes are taken.
 
 ## One change, one worktree, one branch
 
@@ -27,7 +27,7 @@ v2 lives on `main`, an orphan branch that shares no history with v1. v1 lives on
 
 - Keep a pull request to one change.
 - Do not stack pull requests. Merging is by rebase only, so every merge changes the commits of the next pull request and forces it to be rebuilt. Put dependent work in one linear pull request, with one commit per part.
-- A change comes with its tests and its documentation in the same pull request. A change that also touches atoom, audit or session is one pull request in each repository; each links the others by absolute URL, and a decision is written only in the repository that owns it ([Decisions, requirements and research](/contributing/decisions/)). Changes to protocols and stored formats also keep the compatibility rules in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md).
+- A change comes with its tests and its documentation in the same pull request. A change that also touches atoom, audit or session is one pull request in each repository; each links the others by absolute URL, and a decision is written only in the repository that owns it ([Decisions, requirements and research](/contributing/decisions/)). Changes to protocols and stored formats also keep the compatibility rules in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md).
 - Open a draft pull request early if you want feedback. Mark it ready when the checks are green.
 - Rebase onto the current `main` before you ask for the merge. A green pull request on a stale base can still break `main`. The ruleset below requires it.
 - After someone has reviewed the branch, do not rewrite the commits they read. Add commits instead, and let the rebase merge tidy them; rebase only to catch up with `main`.
@@ -52,7 +52,7 @@ Rebase the branch locally, then replace the pull request. Do not use `gh pr upda
 
 ## Merging
 
-Merge is by rebase. The maintainer merges. An agent working for the maintainer may merge its own pull request when the checks are green and review is done; it never merges another author's pull request. The rule is in the review rules of [GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md).
+Merge is by rebase. The maintainer merges. An agent working for the maintainer may merge its own pull request when the checks are green and review is done; it never merges another author's pull request. The rule is in the review rules of [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md).
 
 1. Read the head commit of the pull request: `gh pr view <n> -R truvity/sluis --json headRefOid,mergeStateStatus,reviewDecision`.
 2. Merge that commit and no other: `gh pr merge <n> -R truvity/sluis --rebase --match-head-commit <sha>`. The flag makes the merge fail when someone pushed after you looked, so what was reviewed is what lands.
@@ -61,7 +61,7 @@ Merge is by rebase. The maintainer merges. An agent working for the maintainer m
 
 ### After the merge
 
-"Merged" is not "done". The merge starts the runs on `main`; find them with `gh run list -R truvity/sluis --branch main --limit 5`, wait for them, and report the result. For a change to the site, the `Site` workflow deploys on every push to `main`; check that its `deploy-workers` job passed and that the live site answers ([After every deploy](/contributing/tools/#after-every-deploy)). A failed run on `main` is yours to report, with its log, before you start anything else.
+"Merged" is not "done". The merge starts the runs on `main`; find them with `gh run list --branch main --limit 5`, wait for them, and report the result. For a change to the site, the `Site` workflow deploys on every push to `main`; check that its `deploy-workers` job passed and that the live site answers ([After every deploy](/contributing/tools/#after-every-deploy)). A failed run on `main` is yours to report, with its log, before you start anything else.
 
 ### Generated files
 
@@ -85,7 +85,7 @@ Green CI is the merge gate: a pull request with a red or a skipped required chec
 
 ## Review
 
-- Every pull request is reviewed by the maintainer and by the review agent ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md)).
+- Every pull request is reviewed by the maintainer and by the review agent ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md)).
 - Before you push again, read every comment on the pull request, from reviewers and from review bots, and answer or fix each one in the same push.
 - Expect questions about tests, edge cases and failure modes. Answer them in the pull request, or fix the code.
 - Reply to every comment, even if only to say "done". Resolve a thread only when the reviewer agrees.

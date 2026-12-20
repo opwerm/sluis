@@ -23,7 +23,7 @@ Nothing names a real organisation account, hostname, cluster, ticket, secret pat
 | private repository, or a record number of a private project | nothing; describe the behaviour, or link a public page |
 | how an operator's own estate is deployed (which accounts, boards or clusters run what) | nothing; say what the product does and show an example installation |
 
-Internal reasoning that needs real names stays internal; only the final, generic text is public ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md), "From internal reasoning to a public ADR").
+Internal reasoning that needs real names stays internal; only the final, generic text is public ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md), "From internal reasoning to a public ADR").
 
 CI scans every tracked text file for content that must not be public, such as account-id-shaped numbers, private key blocks and token prefixes (`just check-public`). Maintainers run additional checks before merging. A pass is not permission: the rule above is.
 
@@ -36,7 +36,7 @@ Never write a cloud or service account identifier in the repository, a commit me
 
 ## Vulnerabilities
 
-A suspected vulnerability goes through [SECURITY.md](https://github.com/truvity/sluis/blob/main/SECURITY.md), privately. Never open an issue, a pull request or a discussion for it.
+A suspected vulnerability goes through [SECURITY.md](https://github.com/truvity/sluis/blob/master/SECURITY.md), privately. Never open an issue, a pull request or a discussion for it.
 
 ## Hardware tokens
 

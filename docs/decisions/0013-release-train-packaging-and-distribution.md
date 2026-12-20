@@ -73,7 +73,7 @@ There are no build profiles: the runtime decides the packaging, and every artifa
 ### Compatibility between releases
 
 - **The rules of this section hold from v2.0.0.** Between two alphas anything may change, and the CHANGELOG says what did.
-- **Compatibility follows semantic versioning.** A breaking change ships in a major release, or in a minor release that says so in the CHANGELOG, announces it and carries an upgrade note; stored data stays readable by the next release; protocol contracts are checked for breaking changes ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md)).
+- **Compatibility follows semantic versioning.** A breaking change ships in a major release, or in a minor release that says so in the CHANGELOG, announces it and carries an upgrade note; stored data stays readable by the next release; protocol contracts are checked for breaking changes ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md)).
 - **The configuration schema and its identifiers are public contract.** A published `$id` never changes; an incompatible schema is a new version under a new path, beside the old one ([0004](/decisions/0004-the-data-model/)).
 - **Removed configuration is refused, never silently ignored.** A key that no longer means anything fails validation with a message naming its replacement, as in v1 ADR 0007.
 - **Artifacts of one release are built, tested and shipped together, and each also works with those of the previous release of the same major.** A chart and its images, a package and the atoom drivers it starts come from one tested set, and a rolling deployment runs two neighbouring releases at once ([0001](/decisions/0001-v1-and-v2-lines/)).

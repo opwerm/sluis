@@ -6,7 +6,7 @@ status: page
 
 People and AI agents work on sluis by the same rules. The rules are written once, on the pages below; the files in the repository point here instead of repeating them.
 
-Who decides what is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/main/GOVERNANCE.md). How to propose a feature is in [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/main/CONTRIBUTING.md). A suspected vulnerability goes through [SECURITY.md](https://github.com/truvity/sluis/blob/main/SECURITY.md), never through an issue or a pull request. Questions and ideas are welcome as [issues](https://github.com/truvity/sluis/issues).
+Who decides what is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md). How to propose a feature is in [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md). A suspected vulnerability goes through [SECURITY.md](https://github.com/truvity/sluis/blob/master/SECURITY.md), never through an issue or a pull request. Questions and ideas are welcome as [issues](https://github.com/truvity/sluis/issues).
 
 ## The pages
 
