@@ -2,7 +2,7 @@
 import ReqLayout from '../../components/requirements/ReqLayout.astro';
 import ReqTable from '../../components/requirements/ReqTable.astro';
 import Filter from '../../components/requirements/Filter.astro';
-import { areaPath, catalogue, count, SOURCE, STATUS_HINT } from '../../lib/requirements';
+import { areaPath, catalogue, count, STATUS_HINT } from '../../lib/requirements';
 
 const c = catalogue();
 const by = (key: 'level' | 'status' | 'source') => c.vocabulary[key].map((k) => [k, count(c.reqs, (r) => r[key]).get(k) ?? 0] as const);
@@ -19,7 +19,7 @@ const perArea = (code: string, f: (r: (typeof c.reqs)[number]) => boolean) => c.
     This catalogue holds <strong>{c.reqs.length} requirements</strong> in {c.activeAreas.length} areas. Each is one clause with one RFC 2119
     keyword and one testable behaviour, written for a role (sluis, an operator, a relying party) and not for a person. Each is traced to
     the standards it implements, the features that deliver it and the way it is verified. The files are in
-    <a href={SOURCE}><code>docs/requirements/</code></a>; this site is generated from them, and test tools read
+    <code>docs/requirements/</code>; this site is generated from them, and test tools read
     <a href="/requirements.json"><code>/requirements.json</code></a>. The <a href="/requirements/matrix/">matrix</a> relates requirements
     to standards, features and verification, and the <a href="/requirements/coverage/">coverage</a> page lists what has no test or no
     standard yet. Checked {c.checked}.

@@ -20,7 +20,6 @@ export interface Area { code: string; title: string; file: string; archive?: str
 export interface Standard { id: string; name: string; group: string; register: boolean; url?: string }
 
 export const ISSUES = 'https://github.com/truvity/sluis/issues/';
-export const SOURCE = 'https://github.com/truvity/sluis/blob/main/docs/requirements/';
 
 export const KIND_LABEL: Record<string, string> = {
   'conformance-suite': 'conformance suite',

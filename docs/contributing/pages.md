@@ -35,7 +35,7 @@ A home page, or the top of a section, starts from the reader's pain: what goes w
 
 Pages are Markdown (`.md`). A page is MDX (`.mdx`) only when it places components, which today is the home page (`docs/index.mdx`) and the identity explorer (`docs/architecture/identity-explorer.mdx`). The reasons: `.md` renders readably on GitHub and in other tools, reviews stay text-only, and a broken component in `.mdx` breaks the whole build. Starlight's Markdown already has asides, code blocks, tables and links, so a page that wants any of those stays `.md`. `just check-mdx-pages` fails an `.mdx` file that imports no component or places none ("use .md: MDX only for pages that place components").
 
-The "Edit page" link of each page opens the file in `docs/` (`docs/<page>.md`, or `.mdx`). `site/src/route-middleware.ts` builds it, because Starlight alone would use the path of the symlink under `site/src/content/docs/`; the generated decision and requirements pages set their own source file, and the other generated pages have no edit link. `check-built.sh` fails when a link does not point at a file in the repository.
+Pages have no "Edit page" link: the site publishes no link into the repository that holds these pages.
 
 ## Status
 

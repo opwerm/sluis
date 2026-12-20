@@ -1,7 +1,7 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { render } from 'astro:content';
-import { decisionDescription, decisionTitle, editUrl, listArchivedDecisions, listDecisions, sourceUrl } from '../../lib-decisions';
+import { decisionDescription, decisionTitle, listArchivedDecisions, listDecisions } from '../../lib-decisions';
 
 export async function getStaticPaths() {
   const entries = [...(await listDecisions()), ...(await listArchivedDecisions())];
@@ -18,11 +18,7 @@ const { Content } = await render(entry);
     description: decisionDescription(entry),
     status: 'page',
     badge: false,
-    editUrl: editUrl(entry),
   }}
 >
   <Content />
-  <p>
-    <a href={sourceUrl(entry)}>View this record on GitHub</a>
-  </p>
 </StarlightPage>

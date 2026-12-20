@@ -1,7 +1,7 @@
 ---
 import ReqLayout from '../../components/requirements/ReqLayout.astro';
 import ReqTable from '../../components/requirements/ReqTable.astro';
-import { areaPath, catalogue, count, SOURCE } from '../../lib/requirements';
+import { areaPath, catalogue, count } from '../../lib/requirements';
 
 export function getStaticPaths() {
   return catalogue().areas.map((a) => ({ params: { area: a.code.toLowerCase() }, props: { code: a.code } }));
@@ -21,14 +21,13 @@ const next = index >= 0 ? c.activeAreas[index + 1] : undefined;
 
 <ReqLayout
   title={`${area.code}: ${title}`}
-  editUrl={`https://github.com/truvity/sluis/edit/main/docs/requirements/${area.file}`}
   description={`The ${area.reqs.length} sluis v2 requirements of the ${title.toLowerCase()} area, with their standards, features, issues and verification.`}
 >
   <p>
     {area.reqs.length} requirements: {n((r) => r.level === 'MUST')} MUST, {n((r) => r.level === 'SHOULD')} SHOULD,
     {' '}{n((r) => r.level === 'MAY')} MAY. {n((r) => r.status === 'done')} done, {n((r) => r.status === 'planned')} planned,
     {' '}{n((r) => r.status === 'partial')} partial, {n((r) => r.status === 'open')} open.
-    Source: <a href={`${SOURCE}${area.file}`}><code>docs/requirements/{area.file}</code></a>{area.archive && <>, withdrawn rows in <a href={`${SOURCE}${area.archive}`}><code>docs/requirements/{area.archive}</code></a></>}.
+    Source: <code>docs/requirements/{area.file}</code>{area.archive && <>, withdrawn rows in <code>docs/requirements/{area.archive}</code></>}.
     A clause cut from a longer record sits under it and says "Split from".
     An accent-coloured <code>#N</code> chip links an issue that delivers the record.
   </p>
