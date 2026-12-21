@@ -1,0 +1,47 @@
+# Throwaway probe: can this repository run on the hive runner lanes, and what
+# do those runners have? Read-only; prints tool versions and sizes, no secrets.
+# Delete this file once the answer is in the runner plan.
+name: Probe hive
+on:
+  pull_request:
+    paths:
+      - .github/workflows/probe-hive.yaml
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: ${{ matrix.lane }}
+    runs-on: ${{ matrix.lane }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [hive-native-amd64, hive-native-arm64, hive-arm64-4g]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: machine
+        run: |
+          uname -srm
+          nproc
+          free -m | head -2
+          df -h / "$PWD" | cat
+          id -un
+      - name: tools
+        run: |
+          for t in git go just devbox nix docker podman node npm cargo jq curl; do
+            if command -v "$t" >/dev/null 2>&1; then echo "have  $t: $("$t" --version 2>&1 | head -1)"; else echo "MISSING $t"; fi
+          done
+      - name: docker daemon
+        continue-on-error: true
+        run: |
+          docker info --format '{{.ServerVersion}} {{.OperatingSystem}}' 2>&1 | head -2
+          ls -l /var/run/docker.sock 2>&1 | head -1
+      - name: kvm and network
+        continue-on-error: true
+        run: |
+          ls -l /dev/kvm 2>&1 | head -1
+          curl -fsS -o /dev/null -w 'github %{http_code}\n' https://github.com/ || true
+          curl -fsS -o /dev/null -w 'proxy.golang.org %{http_code}\n' https://proxy.golang.org/ || true
+          curl -fsS -o /dev/null -w 'registry.npmjs.org %{http_code}\n' https://registry.npmjs.org/ || true
