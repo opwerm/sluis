@@ -1,7 +1,7 @@
 # The light half of `Checks`, for the time before this repository has runners of its own: the website
 # (lint, strict build, links), the v1 build under /v1/, the Worker build, the workflows themselves and the
 # repository rules. The jobs are those of checks.yaml, copied; the heavy ones (code, arm64, os-containers,
-# deny, smokes, release, advisories) wait for the hive runners. `Checks` stays off until then, and this file
+# deny, smokes, release, advisories) wait for runners of their own. `Checks` stays off until then, and this file
 # goes when it is switched on. One name to require: the job `light`.
 name: Light
 
