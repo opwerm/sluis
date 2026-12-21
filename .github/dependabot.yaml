@@ -1,0 +1,44 @@
+# Dependency updates: one pull request a week per ecosystem, everything grouped, so that the
+# queue stays small. Security updates are separate and come at once.
+#
+# Go modules and crates under github.com/truvity are left alone: they are pinned on purpose
+# (the atoom pin moves with a checked change, not with a bot).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/tools/auditlog", "/tools/release/packages"]
+    schedule: {interval: weekly, day: monday}
+    ignore:
+      - dependency-name: "github.com/truvity/*"
+    groups:
+      go: {patterns: ["*"]}
+
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule: {interval: weekly, day: monday}
+    groups:
+      rust: {patterns: ["*"]}
+
+  - package-ecosystem: npm
+    directory: "/site"
+    schedule: {interval: weekly, day: monday}
+    groups:
+      site: {patterns: ["*"]}
+
+  - package-ecosystem: pip
+    directory: "/tools/ocsf"
+    schedule: {interval: weekly, day: monday}
+    groups:
+      ocsf: {patterns: ["*"]}
+
+  - package-ecosystem: docker
+    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic", "/deploy/boards"]
+    schedule: {interval: weekly, day: monday}
+    groups:
+      images: {patterns: ["*"]}
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: {interval: weekly, day: monday}
+    groups:
+      actions: {patterns: ["*"]}
