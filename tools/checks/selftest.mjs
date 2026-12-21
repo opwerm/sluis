@@ -330,6 +330,10 @@ expect('a deny-listed term', 'public-content', pub('Deployed at ExampleCorp in 2
   { env: { PUBLIC_CONTENT_DENYLIST: '# comment\n\nexamplecorp\nglobexample\n' }, has: ['README.md:3: matches a deny-listed term'], lacks: ['examplecorp', 'globexample', 'Deployed'] });
 expect('a deny-listed term in a path', 'public-content', { 'README.md': 'x\n', 'docs/examplecorp/notes.md': `${'4839'}-${'2017'}-${'4655'}\n` }, 'fail',
   { env: { PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, has: ['a tracked path matches a deny-listed term (file #2)', 'file #2:1:1'], lacks: ['examplecorp', 'notes.md'] });
+expect('the own module path is no hit while v2 lives in its own repository', 'public-content', pub('import "github.com/opwerm/sluis/v2/kits/go/version"'), 'pass',
+  { env: { PUBLIC_CONTENT_DENYLIST: 'opwerm' }, has: ['private deny-list loaded'] });
+expect('another use of the owner name beside the module path still fails', 'public-content', pub('see github.com/opwerm/sluis/v2 and opwerm/nexus'), 'fail',
+  { env: { PUBLIC_CONTENT_DENYLIST: 'opwerm' }, has: ['README.md:3: matches a deny-listed term'] });
 expect('a term inside a longer word is no match', 'public-content', pub('The examplecorpus is fine.'), 'pass',
   { env: { PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, has: ['private deny-list loaded'], lacks: ['examplecorpus'] });
 expect('a required deny-list that is empty', 'public-content', pub('Text.'), 'fail', { env: { REQUIRE_DENYLIST: 'true' }, has: ['required here'] });
