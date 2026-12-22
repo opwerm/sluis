@@ -9,7 +9,7 @@
 // browser build cannot be bundled for workerd). This integration adds `main`, and the
 // ASSETS binding through which the Worker reads /data/repo.json, after the adapter has
 // written the file; the cron (`triggers`) and `assets.run_worker_first` come through from
-// wrangler.jsonc as they are. src/cloudflare-kv-id.mjs rewrites the same file for the KV id.
+// wrangler.jsonc as they are. scripts/set-kv-id.mjs rewrites the same file for the KV id.
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';

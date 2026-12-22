@@ -33,9 +33,9 @@
   // reads the board and writes KV only when something changed (src/worker/status.ts).
   "triggers": { "crons": ["*/15 * * * *"] },
   "kv_namespaces": [
-    // The live status documents, `board` and `ci` (ADR 0014, src/worker/status.ts). The id comes from the build variable
-    // SLUIS_STATUS_KV_ID, a secret of the deploy environment (src/cloudflare-kv-id.mjs rewrites the generated
-    // configuration); this placeholder is never deployed.
+    // The live status documents, `board` and `ci` (ADR 0014, src/worker/status.ts). The id comes from the variable
+    // SLUIS_STATUS_KV_ID, a secret of the deploy environment (scripts/set-kv-id.mjs rewrites the generated
+    // configuration before the deploy); this placeholder is never deployed.
     { "binding": "STATUS", "id": "00000000000000000000000000000000" }
   ]
 }
