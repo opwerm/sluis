@@ -356,12 +356,17 @@ build-mimic:
 # The run is verbose so that a test that skips shows its `SKIP: <reason>` line in the log (a skip is not a pass).
 # The lines of passing tests (RUN, PAUSE, CONT, NAME, PASS) are dropped, which keeps the output about as long as
 # before; failures, skips, logs and the package lines stay. The exit status is that of go test.
-go-test: rust-toolchain
+go-test: go-test-main go-test-tools
+
+# The tests of the main Go module (go.mod): the first part of `go-test`.
+go-test-main: rust-toolchain
     #!/usr/bin/env bash
     set -euo pipefail
     go test -race -count=1 -v -tags sluis_test ./... 2>&1 \
       | awk '!/^=== (RUN|PAUSE|CONT|NAME)/ && !/^[[:space:]]*--- PASS/ && !/^PASS$/'
-    just check-packages check-auditlog
+
+# The tests of the packages tool and of the other Go modules: the second part of `go-test`.
+go-test-tools: check-packages check-auditlog
 
 # Run the Go fuzz targets of session's client parameters for a bounded time each (default 30 s): the authorization
 # request's strings (scope, state, nonce, challenge, redirect_uri) and the token request's (code, verifier). `just go-test`
@@ -556,17 +561,18 @@ ocsf-fetch:
 ocsf-check: ocsf-fetch
     SLUIS_REQUIRE_OCSF=1 SLUIS_OCSF_DIR="$PWD/.cache/ocsf" go test -count=1 -v ./tools/ocsf
 
-# Every code check, in the order CI runs them. An empty sweep is a failure: the Go module and
-# the Cargo workspace must each hold a package. The proto and registry steps run once their
-# recipes exist.
-check-code: rust-toolchain rqlite-fetch
+# Every code check. It is three parts, which CI runs as three jobs side by side (.github/workflows/light.yaml); a check
+# belongs to exactly one of them, so that the three together are this recipe.
+check-code: check-code-go check-code-tools check-code-rust
+
+# The first part of `check-code`: contracts and registry drift, the Go lint and the tests of the main Go module. An empty
+# sweep is a failure: the Go module must hold a package. The proto and registry steps run once their recipes exist.
+check-code-go: rust-toolchain rqlite-fetch
     #!/usr/bin/env bash
     set -euo pipefail
     go_packages=$(go list ./... | wc -l)
     [ "$go_packages" -gt 0 ] || { echo "::error::go list ./... found no package" >&2; exit 1; }
-    rust_packages=$(cargo metadata --format-version 1 --no-deps | jq '.workspace_members | length')
-    [ "$rust_packages" -gt 0 ] || { echo "::error::cargo metadata found no workspace member" >&2; exit 1; }
-    echo "$go_packages Go packages, $rust_packages Rust packages"
+    echo "$go_packages Go packages"
     for step in proto-check registry-check audit-check audit-compat config-schema-check config-schema-compat ocsf-check; do
         if just --summary | tr ' ' '\n' | grep -qx "$step"; then
             just "$step"
@@ -574,8 +580,21 @@ check-code: rust-toolchain rqlite-fetch
             echo "SKIP: $step not yet defined"
         fi
     done
+    SLUIS_REQUIRE_RQLITED=1 just go-lint go-test-main
+
+# The second part of `check-code`: the tests of the other Go modules. It needs Go and no Rust toolchain.
+check-code-tools:
+    SLUIS_REQUIRE_RQLITED=1 just go-test-tools
+
+# The third part of `check-code`: the Cargo workspace, which must hold a package.
+check-code-rust: rust-toolchain rqlite-fetch
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rust_packages=$(cargo metadata --format-version 1 --no-deps | jq '.workspace_members | length')
+    [ "$rust_packages" -gt 0 ] || { echo "::error::cargo metadata found no workspace member" >&2; exit 1; }
+    echo "$rust_packages Rust packages"
     # CI must run the rqlite driver's tests, never skip them for want of the binary (rqlite-fetch).
-    SLUIS_REQUIRE_RQLITED=1 just go-lint go-test rust-lint rust-test
+    SLUIS_REQUIRE_RQLITED=1 just rust-lint rust-test
 
 # The advisory gate (REQ-SUPPLY-030), as the job `advisories` of checks.yaml runs it: govulncheck over every Go module
 # (the default build, and the card driver with the tag atoom_card), cargo audit over every Cargo.lock and osv-scanner over

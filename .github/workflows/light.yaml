@@ -1,10 +1,10 @@
 # The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
 # under /v1/, the Worker build, the workflows themselves, the repository rules and, when Go or Rust changed, the
-# code gate. The jobs are those of checks.yaml, copied; the rest (arm64, os-containers, deny, smokes, release,
-# advisories) need Docker or a runner that ours are not. `Checks` stays off until then, and this file goes when it
-# is switched on. One name to require: the job `light`.
+# code gate. The jobs are those of checks.yaml, copied, but for its job `code`, which is three jobs here; the rest
+# (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner that ours are not. `Checks` stays
+# off until then, and this file goes when it is switched on. One name to require: the job `light`.
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
-# GitHub's. The code job installs the whole devbox.json; each other job a small part of it (.github/devbox/,
+# GitHub's. The code jobs install the whole devbox.json; each other job a small part of it (.github/devbox/,
 # `just check-devbox-envs`).
 name: Light
 
@@ -197,10 +197,12 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
-  # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests),
-  # on the larger runner.
-  code:
-    name: 'code (Go and Rust: proto, registry, lint, test)'
+  # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests), as
+  # three jobs side by side, one for each part of `check-code` (check-code-go, check-code-tools, check-code-rust). Each
+  # has a cache of its own, with the paths it uses: under one shared key the first job to finish would save a part and
+  # the others could not add theirs. A cache is saved by a run on main only; a pull request restores main's.
+  code-go:
+    name: 'code-go (contracts, registry, Go lint, main Go module tests)'
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
@@ -209,13 +211,12 @@ jobs:
       # Go stops one package's tests after 10 minutes by default, and actors/key/internal/keyd with -race needs
       # more than that on our runners (7 on GitHub's). The same tests run; only the limit is longer.
       GOFLAGS: -timeout=30m
-      # Less disk and memory for the build; the same checks run.
+      # Less disk and memory for the build; the same checks run. Some Go tests run cargo.
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The history, to list the Rust packages that a pull request changes (the last step).
           fetch-depth: 0
           persist-credentials: false
           # The compatibility checks read the last release's files with `git archive` (see checks.yaml).
@@ -223,7 +224,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
           path: |
             ~/go/pkg/mod
@@ -231,10 +233,108 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target/
-          key: code-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: code-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            code-${{ runner.os }}-${{ runner.arch }}-
-      - run: devbox run -- just check-code
+            code-go-${{ runner.os }}-${{ runner.arch }}-
+      - run: devbox run -- just check-code-go
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git target 2>/dev/null || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # Go only, so no Rust toolchain; the small runner is enough for it.
+  code-tools:
+    name: 'code-tools (tests of the other Go modules)'
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 75
+    env:
+      GOFLAGS: -timeout=30m
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: code-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum') }}
+          restore-keys: |
+            code-tools-${{ runner.os }}-${{ runner.arch }}-
+      - run: devbox run -- just check-code-tools
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build 2>/dev/null || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The Cargo workspace. Some Rust tests build and run Go programs, so the Go caches are here too.
+  code-rust:
+    name: 'code-rust (fmt, clippy, tests, atoom smokes)'
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 75
+    env:
+      GOFLAGS: -timeout=30m
+      # Less disk and memory for the build; the same checks run.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to list the Rust packages that a pull request changes (the last check).
+          fetch-depth: 0
+          persist-credentials: false
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
+      - run: devbox run -- just rust-toolchain
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: code-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            code-rust-${{ runner.os }}-${{ runner.arch }}-
+      - run: devbox run -- just check-code-rust
       # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
       - run: devbox run -- just atoom-smoke
       # Each changed Rust package checks alone, as the release builds it (see checks.yaml).
@@ -250,12 +350,22 @@ jobs:
             echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
           fi
           df -h .
-          du -sh target 2>/dev/null || true
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git target 2>/dev/null || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # One name to require. A job that was skipped or cancelled is not a pass, except the code gate when there is
   # no code to check.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code]
+    needs: [site, v1, workers, workflows, rules, changes, code-go, code-tools, code-rust]
     if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -263,13 +373,16 @@ jobs:
       - name: Every light check succeeded
         env:
           RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }} ${{ needs.code.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          CODE_RESULTS: ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }}
         run: |
-          echo "site v1 workers workflows rules changes: $RESULTS; code (to check, result): $CODE"
-          case "$CODE" in
-            'true success'|'false skipped') ;;
-            *) echo "::error::the code gate did not succeed"; exit 1 ;;
-          esac
+          echo "site v1 workers workflows rules changes: $RESULTS; code to check: $CODE; code-go code-tools code-rust: $CODE_RESULTS"
+          for r in $CODE_RESULTS; do
+            case "$CODE $r" in
+              'true success'|'false skipped') ;;
+              *) echo "::error::the code gate did not succeed"; exit 1 ;;
+            esac
+          done
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done
