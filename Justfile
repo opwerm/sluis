@@ -135,16 +135,24 @@ site-v1 tag='':
 # Everything the Site workflow builds: the site and v1 under /v1/.
 site-all: site-check site-v1
 
-# The Cloudflare Workers build (ADR 0014), as the deploy job of site.yaml makes it, and
+# The strict build for the Cloudflare Worker (ADR 0014), into site/dist/client. The KV id in it is a placeholder.
+site-build-worker: site-install
+    SLUIS_TARGET=workers site/scripts/strict-build.sh
+
+# Put the KV id of SLUIS_STATUS_KV_ID into the Worker build, before a deploy.
+site-kv-id:
+    site/scripts/set-kv-id.mjs site/dist/client
+
+# The Cloudflare Workers build (ADR 0014), as site.yaml makes it, and
 # a dry-run deploy that uploads nothing and needs no Cloudflare credential: the strict
 # build for the Worker into site/dist/client, v1 under /v1/ when v1-src holds a v1 tag
 # (see site-v1), the build checks (headers, redirects, Git LFS), the Worker's tests and
 # `wrangler deploy --dry-run` on the generated configuration, which bundles the Worker.
 # The KV id is a fake one: the real id is a secret of the deploy environment.
-site-workers: site-install site-test-worker
-    SLUIS_TARGET=workers SLUIS_STATUS_KV_ID=ffffffffffffffffffffffffffffffff site/scripts/strict-build.sh
+site-workers: site-test-worker site-build-worker
     if [ -d v1-src ]; then site/scripts/build-v1.sh v1-src site/dist/client; fi
     site/scripts/check-built.sh site/dist/client
+    SLUIS_STATUS_KV_ID=ffffffffffffffffffffffffffffffff site/scripts/set-kv-id.mjs site/dist/client
     cd site && WRANGLER_SEND_METRICS=false yarn wrangler deploy --dry-run
 
 # The v1 documentation, from the checkout in v1-src, into a built site; and the checks of a built site.
@@ -160,7 +168,7 @@ site-test-worker: site-install
     site/scripts/check-worker.mjs
 
 # Deploy the Workers build in site/dist/client to Cloudflare. Only the deploy job of
-# site.yaml runs this, on an output that was built with the real KV id in
+# site.yaml runs this, after `site-kv-id` with the real KV id in
 # SLUIS_STATUS_KV_ID. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. `secrets` is
 # a JSON file of Worker secrets to upload with the version (absolute path); the deploy job
 # writes it from GitHub secrets and deletes it afterwards.

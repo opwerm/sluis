@@ -5,7 +5,6 @@ import mermaid from 'astro-mermaid';
 import starlightLinksValidator from 'starlight-links-validator';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import cloudflare from '@astrojs/cloudflare';
-import cloudflareKvId from './src/cloudflare-kv-id.mjs';
 import cloudflareWorkerMain from './src/cloudflare-worker-main.mjs';
 import { satteri } from '@astrojs/markdown-satteri';
 import { statusPlugin } from './src/remark-status.mjs';
@@ -57,10 +56,10 @@ const naturalSize = Object.fromEntries(
 
 // Where the build is going. 'pages' is the plain static build into dist/, with the
 // renamed pages redirected by meta-refresh pages: the build of `just site-build`
-// and the pull request checks. Nothing deploys it; the name is from when GitHub
+// and most pull request checks. Nothing deploys it; the name is from when GitHub
 // Pages served the site, which is off since 2026-11-01.
-// 'workers' is Cloudflare Workers static assets (ADR 0014; the deploy job of
-// site.yaml sets SLUIS_TARGET=workers): the @astrojs/cloudflare adapter writes the site to dist/client with
+// 'workers' is Cloudflare Workers static assets (ADR 0014; `just
+// site-build-worker` sets SLUIS_TARGET=workers): the @astrojs/cloudflare adapter writes the site to dist/client with
 // its Worker configuration, and the redirects below become a `_redirects` file
 // instead of pages. Both targets build the same pages.
 const workers = (process.env.SLUIS_TARGET ?? 'pages') === 'workers';
@@ -170,7 +169,7 @@ export default defineConfig({
   // plugins (asides, heading links) to the same processor.
   markdown: { processor: satteri({ mdastPlugins: [statusPlugin, coveragePlugin] }) },
   integrations: [
-    ...(workers ? [cloudflareKvId(), cloudflareWorkerMain()] : []),
+    ...(workers ? [cloudflareWorkerMain()] : []),
     // Must come before Starlight so the ```mermaid fences are claimed first.
     mermaid({
       theme: 'neutral',

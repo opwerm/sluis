@@ -2,9 +2,9 @@
 # v1 documentation of the newest stable v1 release tag (under /v1/), and deploys it
 # to Cloudflare Workers. This workflow publishes; checks.yaml judges pull requests.
 #
-# - `build` proves the site builds strictly (checks, v1 under /v1/, the built-site
-#   checks) and gates the deploy.
-# - `deploy-workers` builds the site for Cloudflare Workers and deploys it with
+# - `build` builds the site for Cloudflare Workers, strictly, with v1 under /v1/, checks
+#   and renders it, and gates the deploy.
+# - `deploy-workers` deploys that same output to Cloudflare Workers with
 #   Wrangler, on every push to `main` (and on a manual run from `main`) after `build`
 #   has passed, in the GitHub environment `cloudflare` (ADR 0014). That environment
 #   allows only `main` and holds the secrets of the deploy. A pull request never runs
@@ -104,6 +104,8 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+        with:
+          devbox-config: .github/devbox/site
       # The status page reads the org project, which the GITHUB_TOKEN cannot. The
       # read-only sluis-status App mints a short-lived token for the build only.
       - name: Token to read the project
@@ -116,31 +118,53 @@ jobs:
           repositories: sluis
           permission-issues: read
           permission-organization-projects: read
-      - name: Build the site (strict)
+      - name: Build the site for the Worker (strict)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: devbox run -- just site-build
+        run: devbox run -c .github/devbox/site -- just site-build-worker
       # The build falls back to a page without project data when the token cannot
       # read the project; a published build must not.
       - name: The status page has the project data
         run: |
-          if grep -q "Project data not available" site/dist/status/index.html; then
+          if grep -q "Project data not available" site/dist/client/status/index.html; then
             echo "::error::the build could not read the project; see the Build step's log"
             exit 1
           fi
       - name: Render the pages in headless Chrome
-        run: devbox run -- just site-render
+        run: devbox run -c .github/devbox/site -- just site-render site/dist/client
       - name: Build v1 into /v1/
-        run: devbox run -- site/scripts/build-v1.sh v1-src site/dist
+        run: devbox run -c .github/devbox/site -- just site-build-v1 site/dist/client
       - name: Check the built site
-        run: devbox run -- site/scripts/check-built.sh site/dist
+        run: devbox run -c .github/devbox/site -- just site-check-built site/dist/client
+      - name: Stamp the build
+        env:
+          V1_TAG: ${{ steps.v1.outputs.tag }}
+          V1_COMMIT: ${{ steps.v1.outputs.commit }}
+        run: |
+          jq -nc --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg v1_tag "$V1_TAG" --arg v1_commit "$V1_COMMIT" \
+            '{commit: $commit, run: $run, v1_tag: $v1_tag, v1_commit: $v1_commit}' > site/dist/client/build.json
+          cat site/dist/client/build.json
+      # Free plan: 20,000 asset files per Worker version (ADR 0014).
+      - name: Fewer than 20,000 asset files
+        run: |
+          files=$(find site/dist/client -type f | wc -l)
+          echo "$files asset files"
+          [ "$files" -le 20000 ] || { echo "::error::$files asset files; the Free plan allows 20,000 per version"; exit 1; }
+      # One archive, because the generated Wrangler redirect is in a hidden directory (site/.wrangler), which an
+      # artifact leaves out. It holds no secret: the KV id in it is a placeholder.
+      - name: Pack the build
+        run: tar -czf "$RUNNER_TEMP/site.tar.gz" site/dist site/.wrangler/deploy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site.tar.gz
+          retention-days: 1
+          if-no-files-found: error
 
-  # The Cloudflare Workers build and deploy (ADR 0014). It repeats the build steps of
-  # `build` with SLUIS_TARGET=workers instead of passing an artifact: the KV id of the
-  # Worker's configuration is written by the build, from a secret that exists only in
-  # this job's environment, and the generated Wrangler redirect lives in a hidden
-  # directory that an artifact would drop. The secrets are given to single steps, not to
-  # the job, so the install, the v1 build and the checks never see them.
+  # The deploy to Cloudflare Workers (ADR 0014). It deploys the output of `build`, which is what was checked and
+  # rendered, and builds nothing. The KV id of the Worker's configuration is a secret that exists only in this job's
+  # environment, so it is written here, just before the deploy. The secrets are given to single steps, not to the
+  # job, so the install never sees them.
   deploy-workers:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
@@ -172,68 +196,22 @@ jobs:
           exit "$missing"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          lfs: true
-          persist-credentials: false
-      - name: Find the newest stable v1 tag
-        id: v1
-        run: |
-          set -euo pipefail
-          read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
-          echo "v1 documentation: $tag ($commit)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: truvity/sluis
-          ref: ${{ steps.v1.outputs.tag }}
-          path: v1-src
-          lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
-      - name: Token to read the project
-        id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ vars.SLUIS_STATUS_APP_CLIENT_ID }}
-          private-key: ${{ secrets.SLUIS_STATUS_APP_KEY }}
-          owner: truvity
-          repositories: sluis
-          permission-issues: read
-          permission-organization-projects: read
+          devbox-config: .github/devbox/site
       - name: Install the site's dependencies
-        run: devbox run -- just site-install
-      # The build writes the KV id into the generated Worker configuration
-      # (site/src/cloudflare-kv-id.mjs); it logs that it did, never the id.
-      - name: Build the site for the Worker (strict)
+        run: devbox run -c .github/devbox/site -- just site-install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        run: tar -xzf "$RUNNER_TEMP/site.tar.gz"
+      - name: Put the KV id into the Worker's configuration
         env:
-          SLUIS_TARGET: workers
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           SLUIS_STATUS_KV_ID: ${{ secrets.SLUIS_STATUS_KV_ID }}
-        run: devbox run -- site/scripts/strict-build.sh
-      - name: The status page has the project data
-        run: |
-          if grep -q "Project data not available" site/dist/client/status/index.html; then
-            echo "::error::the build could not read the project; see the Build step's log"
-            exit 1
-          fi
-      - name: Build v1 into /v1/
-        run: devbox run -- site/scripts/build-v1.sh v1-src site/dist/client
-      - name: Check the built site
-        run: devbox run -- site/scripts/check-built.sh site/dist/client
-      - name: Stamp the build
-        env:
-          V1_TAG: ${{ steps.v1.outputs.tag }}
-          V1_COMMIT: ${{ steps.v1.outputs.commit }}
-        run: |
-          jq -nc --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg v1_tag "$V1_TAG" --arg v1_commit "$V1_COMMIT" \
-            '{commit: $commit, run: $run, v1_tag: $v1_tag, v1_commit: $v1_commit}' > site/dist/client/build.json
-          cat site/dist/client/build.json
-      # Free plan: 20,000 asset files per Worker version (ADR 0014).
-      - name: Fewer than 20,000 asset files
-        run: |
-          files=$(find site/dist/client -type f | wc -l)
-          echo "$files asset files"
-          [ "$files" -le 20000 ] || { echo "::error::$files asset files; the Free plan allows 20,000 per version"; exit 1; }
+        run: devbox run -c .github/devbox/site -- just site-kv-id
       # Wrangler prints the bindings of the Worker, which include the KV id. GitHub
       # masks the value of every secret in the log, so it shows as ***.
       #
@@ -241,7 +219,7 @@ jobs:
       # a file in the runner's temporary directory that only this step can read and that is
       # deleted when it ends; Wrangler prints their names, never their values. The live
       # status reads GitHub as the read-only sluis-status App, with the App's client id (a
-      # repository variable) and private key (the secret the build's token step uses). The
+      # repository variable) and private key (the secret that the token step of `build` uses). The
       # webhook secret is a secret of this environment; until it is set, /api/hooks/github
       # answers 503 and the 15-minute cron alone keeps the status current (ADR 0014).
       - name: Deploy the Worker
@@ -262,4 +240,4 @@ jobs:
           trap 'rm -f "$secrets"' EXIT
           jq -n '{GITHUB_APP_CLIENT_ID: env.GITHUB_APP_CLIENT_ID, GITHUB_APP_PRIVATE_KEY: env.GITHUB_APP_PRIVATE_KEY}
             + (if (env.GITHUB_WEBHOOK_SECRET // "") != "" then {GITHUB_WEBHOOK_SECRET: env.GITHUB_WEBHOOK_SECRET} else {} end)' > "$secrets"
-          devbox run -- just site-deploy "$secrets"
+          devbox run -c .github/devbox/site -- just site-deploy "$secrets"
