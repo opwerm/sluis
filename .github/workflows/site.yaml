@@ -16,8 +16,8 @@
 #
 # The v1 tag is looked up on every run (site/scripts/latest-v1-tag.sh). Nothing in
 # truvity/sluis starts this workflow: it pulls. A daily run compares the newest v1
-# tag with the one the deployed site holds (/build.json) and rebuilds only when they
-# differ (job `v1-changed`); a run by hand or a push to `main` always builds. The tag
+# tag and the head of `main` with those the deployed site holds (/build.json) and rebuilds
+# only when one differs (job `v1-changed`); a run by hand or a push to `main` always builds. The tag
 # and its commit are
 # stamped into build.json next to this branch's own commit. The build names no
 # branch of v1: when `master` is renamed `v1` at the cutover, nothing here changes.
@@ -53,7 +53,8 @@ concurrency:
 
 jobs:
   # The daily run only: is there a newer v1 release than the deployed site holds?
-  # An unreadable /build.json counts as yes.
+  # Or is the deployed commit not this one? The workflow keeps one waiting run, so a daily run can take the place of a
+  # push that waits, and then has to deploy it. An unreadable /build.json counts as yes.
   v1-changed:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -64,15 +65,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare the newest v1 tag with the deployed one
+      - name: Compare the newest v1 tag and this commit with the deployed ones
         id: compare
         run: |
           set -euo pipefail
           read -r tag commit < <(site/scripts/latest-v1-tag.sh "https://github.com/truvity/sluis")
-          deployed=$(curl -fsS --retry 3 https://sluis.id/build.json | jq -r '.v1_commit // empty' || true)
+          build=$(curl -fsS --retry 3 https://sluis.id/build.json || true)
+          deployed_v1=$(jq -r '.v1_commit // empty' <<<"$build" || true)
+          deployed=$(jq -r '.commit // empty' <<<"$build" || true)
           stale=true
-          if [ "$commit" = "$deployed" ]; then stale=false; fi
-          echo "newest v1: $tag ($commit); deployed: ${deployed:-unknown}; rebuild: $stale"
+          if [ "$commit" = "$deployed_v1" ] && [ "$GITHUB_SHA" = "$deployed" ]; then stale=false; fi
+          echo "newest v1: $tag ($commit), deployed: ${deployed_v1:-unknown}; main: $GITHUB_SHA, deployed: ${deployed:-unknown}; rebuild: $stale"
           echo "stale=$stale" >> "$GITHUB_OUTPUT"
 
   build:
