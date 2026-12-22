@@ -40,7 +40,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The executable of each platform at <os>/<arch>/sluis-mimic, the layout the Dockerfile copies from; `check` of the
       # example config proves the amd64 build starts as far as its config.
       - name: Build

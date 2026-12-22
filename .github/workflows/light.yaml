@@ -32,7 +32,7 @@ jobs:
         with:
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/site
       # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
@@ -84,7 +84,7 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/site
       - run: devbox run -c .github/devbox/site -- just site-build
@@ -117,7 +117,7 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/site
       - run: devbox run -c .github/devbox/site -- just site-workers
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/workflows
       - run: devbox run -c .github/devbox/workflows -- actionlint
@@ -159,7 +159,7 @@ jobs:
           # The commit range origin/main..HEAD needs the history.
           fetch-depth: 0
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/rules
       - run: devbox run -c .github/devbox/rules -- just check-rules
@@ -224,7 +224,7 @@ jobs:
           persist-credentials: false
           # The compatibility checks read the last release's files with `git archive` (see checks.yaml).
           fetch-tags: true
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # actions/cache compresses with zstd when the runner's PATH has it, and else with gzip, which takes minutes here.
       # The directory of devbox's zstd alone is added, not the whole profile.
       - name: Put zstd on PATH for the caches
@@ -284,7 +284,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           fetch-tags: true
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - name: Put zstd on PATH for the caches
         run: |
           set -euo pipefail
@@ -336,7 +336,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           fetch-tags: true
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # actions/cache compresses with zstd when the runner's PATH has it, and else with gzip, which takes minutes here.
       # The directory of devbox's zstd alone is added, not the whole profile.
       - name: Put zstd on PATH for the caches
