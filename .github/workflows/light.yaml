@@ -3,6 +3,7 @@
 # repository rules. The jobs are those of checks.yaml, copied; the heavy ones (code, arm64, os-containers,
 # deny, smokes, release, advisories) wait for runners of their own. `Checks` stays off until then, and this file
 # goes when it is switched on. One name to require: the job `light`.
+# The repository variable CI_RUNNER names the runner; without it (a fork) the jobs run on GitHub's.
 # Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`), not all of it.
 name: Light
 
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   site:
     name: site (lint, strict build, links)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,7 +60,7 @@ jobs:
 
   v1:
     name: v1 under /v1/
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,7 +94,7 @@ jobs:
   # checks, and `wrangler deploy --dry-run` with a fake KV id. No Cloudflare credential.
   workers:
     name: workers (build, headers, dry-run deploy)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,7 +122,7 @@ jobs:
 
   workflows:
     name: workflows (actionlint)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,7 +141,7 @@ jobs:
   # off). On this repository's own pull requests it fails once the repository variable DENYLIST_REQUIRED is `true`.
   rules:
     name: rules (decisions, requirements, public content, file names, agent links)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
@@ -168,7 +169,7 @@ jobs:
   light:
     needs: [site, v1, workers, workflows, rules]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every light check succeeded
