@@ -2305,9 +2305,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"astro-mermaid@npm:2.2.0":
-  version: 2.2.0
-  resolution: "astro-mermaid@npm:2.2.0"
+"astro-mermaid@npm:2.2.2":
+  version: 2.2.2
+  resolution: "astro-mermaid@npm:2.2.2"
   dependencies:
     import-meta-resolve: "npm:^4.2.0"
     mdast-util-to-string: "npm:^4.0.0"
@@ -2319,7 +2319,7 @@ __metadata:
   peerDependenciesMeta:
     "@mermaid-js/layout-elk":
       optional: true
-  checksum: 10c0/ef48c0d74543d77766fb3ec50c67ea3fdf8fd833b24d218ac27119ed2d342d241ea9aa5f8ca86901c15b3fd37eb4e2d4a066e17c4712afa6288bf3fa41049185
+  checksum: 10c0/44b63ef5c07b03c7a998f439b55946d5472d08e78248a61b68be69f86a544a7435702f7f9a26f1662070254a1daab43b5c33f7f0ff51ea4240feab6f825f50cb
   languageName: node
   linkType: hard
 
@@ -5690,10 +5690,10 @@ __metadata:
     "@astrojs/markdown-satteri": "npm:0.4.6"
     "@astrojs/starlight": "npm:0.42.9"
     astro: "npm:7.4.7"
-    astro-mermaid: "npm:2.2.0"
+    astro-mermaid: "npm:2.2.2"
     mermaid: "npm:12.3.0"
     sharp: "npm:0.35.5"
-    starlight-links-validator: "npm:0.27.0"
+    starlight-links-validator: "npm:0.27.2"
     starlight-llms-txt: "npm:0.12.0"
     wrangler: "npm:4.157.0"
     yaml: "npm:2.9.1"
@@ -5728,9 +5728,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"starlight-links-validator@npm:0.27.0":
-  version: 0.27.0
-  resolution: "starlight-links-validator@npm:0.27.0"
+"starlight-links-validator@npm:0.27.2":
+  version: 0.27.2
+  resolution: "starlight-links-validator@npm:0.27.2"
   dependencies:
     "@astrojs/markdown-satteri": "npm:^0.4.0"
     github-slugger: "npm:^2.0.0"
@@ -5746,7 +5746,7 @@ __metadata:
   peerDependencies:
     "@astrojs/starlight": ">=0.42.0"
     astro: ">=7.2.10"
-  checksum: 10c0/106cdf3f84329224c6d6ada5df15cedb0c09ebaaa83167b322c299d767b439502bce683fe660c84920a18e6bf012007629c3c588cba353ea7ec6510891d00e07
+  checksum: 10c0/58543f5d48853abee09f3e6bd5678622197077310e526c1c36c80b4664a10e2ddbf6d1329e6e025e27b3f1f1d4a587a058ea0d2d3b1c547f829787b6fec966a9
   languageName: node
   linkType: hard
 
