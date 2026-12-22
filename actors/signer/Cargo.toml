@@ -30,7 +30,7 @@ base64 = "0.23"
 buffa = { version = "=0.9.2", features = ["json"] }
 buffa-types = { version = "=0.9.2", features = ["json"] }
 clap = { version = "4", features = ["derive", "string"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client", "server"] }
 serde_json = "1"
 sluis-audit = { path = "../../kits/rust/sluis-audit" }
 sluis-kit = { path = "../../kits/rust/sluis-kit" }

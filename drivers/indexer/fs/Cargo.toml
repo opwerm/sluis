@@ -28,5 +28,5 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 atoom-blob.workspace = true
 # Lets a test choose which uid is which actor; only a dev edge turns it on.
 sluis-kit = { path = "../../../kits/rust/sluis-kit", features = ["test-identities"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client", "server"] }
 tempfile = "3"

@@ -25,7 +25,7 @@ base64 = "0.23"
 buffa = { version = "=0.9.2", features = ["json"] }
 buffa-types = { version = "=0.9.2", features = ["json"] }
 clap = { version = "4", features = ["derive", "string"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client"] }
 serde_json = "1"
 # The C2SP signed-note, tlog-checkpoint and RFC 6962 code of Cloudflare's azul, at the commit of its v0.3.0 tag
 # (2026-10-15, BSD-3-Clause). The 0.2.0 release on crates.io is older than a year and has no `NoteVerifier`; the
@@ -41,7 +41,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time",
 tracing = "0.1"
 
 [dev-dependencies]
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client", "server"] }
 # The real index driver is the other end of the index port in the tests; its dev edge turns the test uid table on.
 atoom-index.workspace = true
 atoom-index-sqlite.workspace = true

@@ -30,7 +30,7 @@ atoom-store-conformance.workspace = true
 atoom-store-memory.workspace = true
 # The test-only feature of the kit is a dev edge: no product build has it.
 sluis-kit = { path = "../../../kits/rust/sluis-kit", features = ["test-identities"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client", "server"] }
 futures = "0.3"
 rustix = { version = "1", features = ["process"] }
 tempfile = "3"

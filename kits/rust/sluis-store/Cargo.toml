@@ -14,7 +14,7 @@ workspace = true
 base64 = "0.23"
 buffa = { version = "=0.9.2", features = ["json"] }
 buffa-types = { version = "=0.9.2", features = ["json"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client"] }
 sluis-kit = { path = "../sluis-kit" }
 sluis-proto = { path = "../sluis-proto" }
 sluis-registry = { path = "../sluis-registry" }

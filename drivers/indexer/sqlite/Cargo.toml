@@ -26,6 +26,6 @@ atoom-index.workspace = true
 buffa = { version = "=0.9.2", features = ["json"] }
 # Lets a test choose which uid is which actor; only a dev edge turns it on.
 sluis-kit = { path = "../../../kits/rust/sluis-kit", features = ["test-identities"] }
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "client", "server"] }
 rustix = { version = "1", features = ["process"] }
 tempfile = "3"

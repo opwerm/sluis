@@ -24,7 +24,7 @@ tracing = "0.1"
 
 [dev-dependencies]
 atoom-blob.workspace = true
-connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "server"] }
+connectrpc = { version = "=0.10.0", default-features = false, features = ["json", "gzip", "server"] }
 rustix = { version = "1", features = ["process"] }
 # Lets a test choose which uid is which actor; only a dev edge turns it on.
 sluis-kit = { path = "../../../kits/rust/sluis-kit", features = ["test-identities"] }
