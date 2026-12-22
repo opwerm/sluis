@@ -130,7 +130,7 @@ jobs:
       # that the download did may have changed a tracked file (dist/ is ignored by git).
       - name: The tree is as the tag has it
         run: git diff --quiet HEAD
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - name: Log in to ghcr.io
         env:
           GITHUB_TOKEN: ${{ github.token }}

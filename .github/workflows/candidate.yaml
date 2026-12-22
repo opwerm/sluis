@@ -112,7 +112,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - run: devbox run -- just rust-toolchain
       # A candidate builds from the sources and the locked dependencies alone, as a release does: no cache is restored. A rehearsal
       # restores one, to be quick, and its bytes are never published.
@@ -304,7 +304,7 @@ jobs:
       # have changed a tracked file (dist/ is ignored by git).
       - name: The tree is as the commit has it
         run: git diff --quiet HEAD
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - name: Join the evidence of the architectures
         run: |
           set -euo pipefail
