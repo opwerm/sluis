@@ -3,6 +3,7 @@
 # repository rules. The jobs are those of checks.yaml, copied; the heavy ones (code, arm64, os-containers,
 # deny, smokes, release, advisories) wait for runners of their own. `Checks` stays off until then, and this file
 # goes when it is switched on. One name to require: the job `light`.
+# Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`), not all of it.
 name: Light
 
 on:
@@ -29,6 +30,8 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+        with:
+          devbox-config: .github/devbox/site
       # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
       # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
       - name: Find the day for the link check cache
@@ -48,7 +51,7 @@ jobs:
       # the run on main fails on those hosts too, so that a link that rots is noticed.
       # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
       # anonymous requests (lychee --github-token); the token of the run only reads public content here.
-      - run: devbox run -- just site-check
+      - run: devbox run -c .github/devbox/site -- just site-check
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
@@ -79,9 +82,11 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
-      - run: devbox run -- just site-build
-      - run: devbox run -- site/scripts/build-v1.sh v1-src site/dist
-      - run: devbox run -- site/scripts/check-built.sh site/dist
+        with:
+          devbox-config: .github/devbox/site
+      - run: devbox run -c .github/devbox/site -- just site-build
+      - run: devbox run -c .github/devbox/site -- just site-build-v1
+      - run: devbox run -c .github/devbox/site -- just site-check-built
 
   # The Cloudflare Workers build (ADR 0014): what the deploy job of site.yaml builds, minus
   # the deploy. The strict build for the Worker, v1 under /v1/, the headers and redirects
@@ -110,7 +115,9 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
-      - run: devbox run -- just site-workers
+        with:
+          devbox-config: .github/devbox/site
+      - run: devbox run -c .github/devbox/site -- just site-workers
 
   workflows:
     name: workflows (actionlint)
@@ -121,7 +128,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
-      - run: devbox run -- actionlint
+        with:
+          devbox-config: .github/devbox/workflows
+      - run: devbox run -c .github/devbox/workflows -- actionlint
 
   # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
   # over the commit messages and the pull request's title and body (`just check-messages`).
@@ -145,13 +154,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
-      - run: devbox run -- just check-rules
+        with:
+          devbox-config: .github/devbox/rules
+      - run: devbox run -c .github/devbox/rules -- just check-rules
       - name: Commit messages and the pull request text
         env:
           BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref) }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: devbox run -- just check-messages
+        run: devbox run -c .github/devbox/rules -- just check-messages
 
   # One name to require. A job that was skipped or cancelled is not a pass.
   light:
