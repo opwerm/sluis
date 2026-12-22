@@ -15,11 +15,11 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "14.4.4",
+    "@astrojs/cloudflare": "15.0.0",
     "@astrojs/markdown-satteri": "0.4.6",
-    "@astrojs/starlight": "0.42.9",
+    "@astrojs/starlight": "0.43.3",
     "astro": "7.4.7",
-    "astro-mermaid": "2.2.0",
+    "astro-mermaid": "2.2.2",
     "mermaid": "12.3.0",
     "sharp": "0.35.5",
     "starlight-links-validator": "0.27.0",
