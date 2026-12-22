@@ -21,7 +21,7 @@
     "cargo-audit":       "0.22.2",
     "osv-scanner":       "2.7.0",
     "cargo-deny":        "0.20.2",
-    "goreleaser":        "2.20.0",
+    "goreleaser":        "2.20.1",
     "syft":              "1.55.0",
     "cargo-auditable":   "0.7.6"
   },
