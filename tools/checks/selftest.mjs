@@ -736,6 +736,8 @@ const boxes = ({ json = { packages: { jq: '1.0' } }, lock = boxLock('github:nixp
   '.github/devbox/small/devbox.lock': lock ? boxJson(lock) : undefined,
 });
 expect('a part of the full environment', 'devbox-envs', boxes(), 'pass', { has: ['1 small devbox environments, no errors'] });
+expect('a package with an option of its own', 'devbox-envs', boxes({ json: { packages: { jq: { version: '1.0', patch: 'never' } } } }), 'pass');
+expect('another version, with an option', 'devbox-envs', boxes({ json: { packages: { jq: { version: '0.9', patch: 'never' } } } }), 'fail', { has: ['jq is 0.9, and 1.0'] });
 expect('another version than the full one', 'devbox-envs', boxes({ json: { packages: { jq: '0.9' } } }), 'fail', { has: ['jq is 0.9, and 1.0'] });
 expect('a package the full one lacks', 'devbox-envs', boxes({ json: { packages: { yq: '1.0' } } }), 'fail', { has: ['yq is not in the full'] });
 expect('a lock entry that differs', 'devbox-envs', boxes({ lock: { ...boxLock('github:nixpkgs', 'jq@1.0'), packages: { ...boxLock('github:nixpkgs').packages, 'jq@1.0': { version: 'x' } } } }), 'fail', { has: ['differs from the full devbox.lock'] });
