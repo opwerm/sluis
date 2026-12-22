@@ -40,11 +40,15 @@ updates:
     groups:
       ocsf: {patterns: ["*"]}
 
-  # /deploy/boards is left out on purpose: its image is the Ubuntu 22.04 userland of the native
-  # build (deploy/boards/native-build.sh refuses any other release), chosen for its old glibc.
   - package-ecosystem: docker
-    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic"]
+    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic", "/deploy/boards"]
     schedule: {interval: weekly, day: monday}
+    ignore:
+      # No newer Ubuntu release: the image in /deploy/boards is the 22.04 userland of the native
+      # build (deploy/boards/native-build.sh refuses any other), chosen for its old glibc. The
+      # rule does not cover 22.04 itself, so it does not block a new digest of that tag.
+      - dependency-name: "ubuntu"
+        versions: ["> 22.04"]
     groups:
       images: {patterns: ["*"]}
 
