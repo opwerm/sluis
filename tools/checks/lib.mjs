@@ -90,12 +90,14 @@ export function genericHits(line) {
 // starting with # are ignored. A term matches case-insensitively when no letter or digit touches
 // it. Returns a RegExp, or null after printing that the part is skipped. When REQUIRE_DENYLIST is
 // "true" (CI on this repository's own branches, once the maintainer sets the repository variable
-// DENYLIST_REQUIRED), an empty list is an error instead.
+// DENYLIST_REQUIRED), an empty list is an error instead. DENYLIST_EXEMPT "true" (the workflows set
+// it for Dependabot's own pull request runs, which get no secrets) only changes what the skip says.
 export function denyList(name, error) {
   const terms = (process.env.PUBLIC_CONTENT_DENYLIST ?? '')
     .split(/\r?\n/).map((t) => t.trim()).filter((t) => t && !t.startsWith('#'));
   if (!terms.length) {
     if (process.env.REQUIRE_DENYLIST === 'true') error('the private deny-list is required here (REQUIRE_DENYLIST=true) but PUBLIC_CONTENT_DENYLIST is empty');
+    else if (process.env.DENYLIST_EXEMPT === 'true') console.log(`${name}: private deny-list NOT CHECKED: a Dependabot pull request run gets no Actions secrets; skipped`);
     else console.log('private deny-list not available, skipped');
     return null;
   }
