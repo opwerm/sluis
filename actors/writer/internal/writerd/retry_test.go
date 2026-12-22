@@ -100,8 +100,12 @@ func TestAWriterWhoseKeyIsLockedBacksOffFromOneSecondToThirtyAndRecoversAtTheNex
 	// After the success the next failure is a new one and waits 1 s.
 	setMode("fail")
 	n := len(waits)
-	e.push(messageAt(t, em, "acme", clk.now()))
+	// The clock moves before the record is queued: the writer is running, and a
+	// record it handled while the grant of the success was still good would be
+	// written with no decision, so nothing would fail and nothing would wait.
+	m := messageAt(t, em, "acme", clk.now())
 	clk.set(clk.now().Add(time.Minute)) // the grant of the success has expired, so the new record needs a decision
+	e.push(m)
 	wait(t, "a wait after the success", func() bool { w, _ := sim.seen(); return len(w) > n })
 	if w, _ := sim.seen(); w[n] != time.Second {
 		t.Fatalf("the first wait after a success is %v, want 1 s", w[n])
