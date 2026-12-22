@@ -42,6 +42,7 @@ func transportFacts(n *node) (singles, folded, facts int) {
 // socket's directory letting in one uid besides root, two reasons, 22 facts a window, 660 a minute at the most, and in
 // practice (one peer, one reason) 11.
 func TestAFloodOfRefusalsAtTheGuardIsCountedAndSigningGoesOn(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{refusalWindow: 2 * time.Second, refusalBurst: 10})
 	_, kid := publicKey(t, n, "signer", "token-signing")
@@ -159,6 +160,7 @@ func ruleFacts(n *node, reason string) (singles, folded, facts int) {
 // counted, and the signer's own Sign of its token goes on being signed with its blocking audit fact. The limit is per caller
 // and reason, so another caller's refusals are facts of their own.
 func TestAFloodOfRefusalsByRuleFromACallerIsCountedAndSigningGoesOn(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{refusalWindow: 2 * time.Second, refusalBurst: 10})
 	_, kid := publicKey(t, n, "signer", "token-signing")

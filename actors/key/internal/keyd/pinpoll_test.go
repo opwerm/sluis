@@ -98,6 +98,7 @@ func auditFacts(e *testEnv, ns ...*node) int {
 // request is made again every five minutes, as its life ends and the requester asks again. The loop looks at it, backs
 // off to the longest wait, and the hour costs no refusal at store@ and no audit fact of key@: far below the bound.
 func TestAnUnansweredPINRequestBacksOffAndWritesNoAuditFacts(t *testing.T) {
+	t.Parallel()
 	e, bs := boards(t, []string{"board-a", "board-b", "board-c"}, nil)
 	releaser, asker := bs[1], bs[2] // both locked: board-b cannot answer board-c
 	m, ctx := newSim(e, time.Hour)
@@ -274,6 +275,7 @@ func TestARequestDuringALongWaitIsAnsweredWithinTheLongestWait(t *testing.T) {
 // woken by the unlock, with no wait of the back-off, so a board unlocked by one peer releases to the next without a
 // wait of ten seconds.
 func TestARequestLeftOpenIsAnsweredAtOnceWhenThisNodeUnlocks(t *testing.T) {
+	t.Parallel()
 	e, bs := boards(t, []string{"board-a", "board-b", "board-c"}, nil)
 	releaser, asker := bs[1], bs[2] // both locked
 	m, ctx := newSim(e, time.Hour)

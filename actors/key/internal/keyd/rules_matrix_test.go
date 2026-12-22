@@ -202,6 +202,7 @@ func (d rulesDocs) names() []string {
 // A purpose that keys.yaml does not enable in the plan, and a Sign whose content check is its own matter, are shown to reach
 // the check after the rule. The counts are asserted.
 func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
+	t.Parallel()
 	docs := readRulesDocs(t)
 	callers := docs.callers()
 	if !slices.Equal(callers, registry.CallersOf("key")) {

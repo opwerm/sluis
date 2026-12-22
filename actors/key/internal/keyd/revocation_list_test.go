@@ -38,6 +38,7 @@ func fill(e *testEnv, n int) {
 // know, and every Sign after it makes one call. A revoked key is refused by the index at once, and a key that is not revoked
 // is signed.
 func TestASignAsksTheIndexAndTakesTheFullListingOnce(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	in := signContent(t, n, "token-signing")
@@ -129,6 +130,7 @@ func TestAnItemWithNoEntryInTheIndexIsSeenWithinTheInterval(t *testing.T) {
 // unreadable KeyRevocation and the driver does not sign. The failure is on the second page, after one page was read
 // without a revocation of the key; a listing that does not end is stopped at the page limit.
 func TestAListingThatFailsHalfWayOrDoesNotEndRefusesTheSign(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		set  func(f *fakeStore)

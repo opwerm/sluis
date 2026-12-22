@@ -194,6 +194,7 @@ func rsPublic(t *testing.T, n *node) (*rsa.PublicKey, string) {
 // thumbprint go-jose computes) names. The signature is an audit fact. It runs against the fake and the real driver, with
 // the key id of a random key and with key ids that begin with '-' and with '_'.
 func TestTheRS256PurposeSignsAnRS256IDToken(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"fake", "real"} {
 		for _, lead := range []byte{0, '-', '_'} {
 			t.Run(fmt.Sprintf("%s/%q", kind, lead), func(t *testing.T) {
@@ -551,6 +552,7 @@ func TestADriverThatAnswersAnotherKeyForRS256IsRefused(t *testing.T) {
 //
 // verifies: REQ-KEYS-269
 func TestTheRS256PurposeHasItsOwnRateLimit(t *testing.T) {
+	t.Parallel()
 	n, e := rsNode(t, "fake", 0)
 	_, kid := rsPublic(t, n)
 	tkid := n.srv.keys["token-signing"].keyID
@@ -769,6 +771,7 @@ func TestAWrongSignatureFromTheDriverIsAFactAndNoSignature(t *testing.T) {
 //
 // verifies: REQ-KEYS-269
 func TestRefusedContentDrawsNothingFromTheRateBucket(t *testing.T) {
+	t.Parallel()
 	n, _ := rsNode(t, "fake", 0)
 	_, kid := rsPublic(t, n)
 	tkid := n.srv.keys["token-signing"].keyID

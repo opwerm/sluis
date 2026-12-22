@@ -802,6 +802,7 @@ func TestOnlyRootReachesTheHandoffCalls(t *testing.T) {
 // A request signature is rate-limited like every other: past the burst, SignRequest is resource_exhausted and signs
 // nothing; the bucket refills with the clock.
 func TestSignRequestIsRateLimited(t *testing.T) {
+	t.Parallel()
 	n := handoffNode(t, nil)
 	info, _ := handoff.CertificationRequestInfo(n.srv.keys["x509-intermediate"].spki, handoffSpec())
 	call := func() error {

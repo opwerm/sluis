@@ -50,6 +50,7 @@ func floodFor(t *testing.T, d time.Duration, call func() error) int {
 // (negative in the options), a flood of a few seconds makes no more than the default hourly cap of 60 facts, and the counts
 // that the hour held back are all reported when the node stops.
 func TestTheCapsOfTheConfigReachTheHandlersAndTheGuard(t *testing.T) {
+	t.Parallel()
 	signer := func(n *node) func() error {
 		return func() error {
 			_, err := n.client("signer").Sign(context.Background(), signReq("audit-log", []byte("x")))

@@ -114,6 +114,7 @@ func useAll(t *testing.T, n *node, tenant string, boundary bool) {
 // refused make no key, so no sixth purpose appears: `pairwise`, which a tenant once had (ADR 0006, retired), is among the names asked for. The count is of purposes: the pseudonym key has a generation for
 // each month (a second epoch is a second wrap of the same purpose), which the test shows and does not count again.
 func TestATenantHasFiveDataKeysAndABoundaryFour(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	if got := wrapPurposes(t, e); len(got) != 0 {
