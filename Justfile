@@ -147,6 +147,13 @@ site-workers: site-install site-test-worker
     site/scripts/check-built.sh site/dist/client
     cd site && WRANGLER_SEND_METRICS=false yarn wrangler deploy --dry-run
 
+# The v1 documentation, from the checkout in v1-src, into a built site; and the checks of a built site.
+site-build-v1 dist='site/dist':
+    site/scripts/build-v1.sh v1-src {{ dist }}
+
+site-check-built dist='site/dist':
+    site/scripts/check-built.sh {{ dist }}
+
 # The tests of the site's Worker (site/src/worker/: the status API, the webhook and CI
 # checks, the KV write rules), in Node with GitHub and KV faked. No network, no credential.
 site-test-worker: site-install
@@ -185,6 +192,14 @@ check-messages:
 # YAML files use .yaml, except the names a tool requires (.github/ISSUE_TEMPLATE/config.yml, .yarnrc.yml).
 check-yaml-ext:
     tools/checks/yaml-ext.mjs
+
+# The small devbox environments of the CI jobs (.github/devbox/) hold a part of devbox.json at the same versions.
+check-devbox-envs:
+    tools/checks/devbox-envs.mjs
+
+# Make the small devbox environments again, after a change to devbox.json or to the packages of a small one.
+devbox-envs:
+    tools/checks/devbox-envs.mjs --write
 
 # No tracked text file holds a committed conflict marker (a line that starts with seven < or seven > and a space).
 check-conflict-markers:
@@ -304,7 +319,7 @@ check-selftest: site-install
     tools/checks/selftest.mjs
 
 # Every repository rule.
-check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-conflict-markers check-mdx-pages check-agent-links atoom-check
+check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-devbox-envs check-conflict-markers check-mdx-pages check-agent-links atoom-check
 
 # Everything a pull request must pass.
 check: check-rules site-check site-workers

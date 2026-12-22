@@ -726,6 +726,23 @@ expect('a shared word that the glossary lacks', 'shared-terms', { ...sharedFiles
 expect('a glossary word marked shared that is not', 'shared-terms', sharedFiles({ gloss: '  - {term: family, definition: "A group.", category: keys, shared: true}\n' }), 'fail', { has: ['"family" has shared: true'] });
 expect('a shared word the glossary does not mark', 'shared-terms', { ...sharedFiles(), 'docs/glossary.yaml': sharedFiles()['docs/glossary.yaml'].replace(', category: keys, shared: true}\n  - {term: operator', ', category: keys}\n  - {term: operator') }, 'fail', { has: ['must have shared: true'] });
 
+// ---- devbox-envs: the small CI environments hold a part of the full one
+const boxLock = (...keys) => ({ lockfile_version: '1', packages: Object.fromEntries(keys.map((k) => [k, { version: k, store: `/nix/${k}` }])) });
+const boxJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
+const boxes = ({ json = { packages: { jq: '1.0' } }, lock = boxLock('github:nixpkgs', 'jq@1.0'), full = boxLock('github:nixpkgs', 'go@2.0', 'jq@1.0') } = {}) => ({
+  'devbox.json': boxJson({ packages: { jq: '1.0', go: '2.0' } }),
+  'devbox.lock': boxJson(full),
+  '.github/devbox/small/devbox.json': boxJson(json),
+  '.github/devbox/small/devbox.lock': lock ? boxJson(lock) : undefined,
+});
+expect('a part of the full environment', 'devbox-envs', boxes(), 'pass', { has: ['1 small devbox environments, no errors'] });
+expect('another version than the full one', 'devbox-envs', boxes({ json: { packages: { jq: '0.9' } } }), 'fail', { has: ['jq is 0.9, and 1.0'] });
+expect('a package the full one lacks', 'devbox-envs', boxes({ json: { packages: { yq: '1.0' } } }), 'fail', { has: ['yq is not in the full'] });
+expect('a lock entry that differs', 'devbox-envs', boxes({ lock: { ...boxLock('github:nixpkgs', 'jq@1.0'), packages: { ...boxLock('github:nixpkgs').packages, 'jq@1.0': { version: 'x' } } } }), 'fail', { has: ['differs from the full devbox.lock'] });
+expect('a package too many in the lock', 'devbox-envs', boxes({ lock: boxLock('github:nixpkgs', 'go@2.0', 'jq@1.0') }), 'fail', { has: ['differs from the full devbox.lock'] });
+expect('no lock file', 'devbox-envs', boxes({ lock: null }), 'fail', { has: ['differs from the full devbox.lock'] });
+expect('--write makes the small files again', 'devbox-envs', boxes({ json: { packages: { jq: '0.9' } }, lock: null }), 'pass', { args: ['--write'] });
+
 rmSync(scratch, { recursive: true, force: true });
 if (failures) {
   console.error(`selftest: ${failures} of ${cases} cases failed`);
