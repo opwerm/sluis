@@ -31,6 +31,12 @@ updates:
   - package-ecosystem: npm
     directory: "/site"
     schedule: {interval: weekly, day: monday}
+    ignore:
+      # Held back: from version 15 the adapter reads cloudflare.config.ts instead of wrangler.jsonc
+      # and is deployed with `cf` instead of wrangler. That is a change of the deploy path, to be
+      # made and tried on its own, not in a dependency update.
+      - dependency-name: "@astrojs/cloudflare"
+        versions: [">= 15"]
     groups:
       site: {patterns: ["*"]}
 
