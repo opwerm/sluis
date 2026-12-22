@@ -1,10 +1,11 @@
-# The light half of `Checks`, for the time before this repository has runners of its own: the website
-# (lint, strict build, links), the v1 build under /v1/, the Worker build, the workflows themselves and the
-# repository rules. The jobs are those of checks.yaml, copied; the heavy ones (code, arm64, os-containers,
-# deny, smokes, release, advisories) wait for runners of their own. `Checks` stays off until then, and this file
-# goes when it is switched on. One name to require: the job `light`.
-# The repository variable CI_RUNNER names the runner; without it (a fork) the jobs run on GitHub's.
-# Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`), not all of it.
+# The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
+# under /v1/, the Worker build, the workflows themselves, the repository rules and, when Go or Rust changed, the
+# code gate. The jobs are those of checks.yaml, copied; the rest (arm64, os-containers, deny, smokes, release,
+# advisories) need Docker or a runner that ours are not. `Checks` stays off until then, and this file goes when it
+# is switched on. One name to require: the job `light`.
+# The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
+# GitHub's. The code job installs the whole devbox.json; each other job a small part of it (.github/devbox/,
+# `just check-devbox-envs`).
 name: Light
 
 on:
@@ -166,18 +167,106 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -c .github/devbox/rules -- just check-messages
 
-  # One name to require. A job that was skipped or cancelled is not a pass.
+  # Whether the change can affect the code gate. A job and not a `paths` filter on the workflow: the job `light`
+  # must report on every pull request. When the range is not known, the answer is yes.
+  changes:
+    name: changes (is there code to check)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          # A pull request is checked out as its merge commit, whose first parent is the base.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          set -euo pipefail
+          code=true
+          if [ -n "$BASE" ] && git rev-parse -q --verify "$BASE^{commit}" >/dev/null; then
+            files=$(git diff --name-only --no-renames "$BASE" HEAD)
+            printf '%s\n' "$files"
+            paths='^(actors|cli|deploy|drivers|gen|kits|proto|schema|tests|third_party|tools|docs/architecture)/'
+            names='\.(go|rs|proto)$|(^|/)(go\.(mod|sum|work)|Cargo\.(toml|lock))$'
+            root='^(Justfile|devbox\.(json|lock)|rust-toolchain\.toml|rustfmt\.toml|clippy\.toml|buf\.(yaml|gen\.yaml)|\.golangci\.yaml|\.github/workflows/)'
+            grep -qE "$paths|$names|$root" <<<"$files" || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests),
+  # on the larger runner.
+  code:
+    name: 'code (Go and Rust: proto, registry, lint, test)'
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      # Less disk and memory for the build; the same checks run.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to list the Rust packages that a pull request changes (the last step).
+          fetch-depth: 0
+          persist-credentials: false
+          # The compatibility checks read the last release's files with `git archive` (see checks.yaml).
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
+      - run: devbox run -- just rust-toolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: code-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            code-${{ runner.os }}-${{ runner.arch }}-
+      - run: devbox run -- just check-code
+      # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
+      - run: devbox run -- just atoom-smoke
+      # Each changed Rust package checks alone, as the release builds it (see checks.yaml).
+      - name: Each changed Rust package checks alone, as the release builds it
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: devbox run -- just rust-check-isolated "$BASE"
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh target 2>/dev/null || true
+
+  # One name to require. A job that was skipped or cancelled is not a pass, except the code gate when there is
+  # no code to check.
   light:
-    needs: [site, v1, workers, workflows, rules]
+    needs: [site, v1, workers, workflows, rules, changes, code]
     if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every light check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }} ${{ needs.code.result }}
         run: |
-          echo "site v1 workers workflows rules: $RESULTS"
+          echo "site v1 workers workflows rules changes: $RESULTS; code (to check, result): $CODE"
+          case "$CODE" in
+            'true success'|'false skipped') ;;
+            *) echo "::error::the code gate did not succeed"; exit 1 ;;
+          esac
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done
