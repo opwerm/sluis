@@ -173,6 +173,7 @@ func TestSignCheckpointIsNotAudited(t *testing.T) {
 }
 
 func TestSignRateLimit(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	_, kid := publicKey(t, n, "signer", "token-signing")

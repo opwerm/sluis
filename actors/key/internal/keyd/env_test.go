@@ -43,6 +43,10 @@ import (
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 )
 
+// The slow tests of this package call t.Parallel. A test may do so only when it has an environment of its own, changes
+// no package variable or process default (captureLog, slog.SetDefault, maxPinPages) and asserts nothing that a loaded
+// machine changes, such as how much is done within a real period. Go runs the parallel tests after the others have ended.
+
 // testBoundary is the boundary of the vector in store-api.md.
 const testBoundary = "prod"
 

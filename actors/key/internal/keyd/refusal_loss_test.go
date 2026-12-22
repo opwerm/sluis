@@ -71,6 +71,7 @@ func waitLost(t *testing.T, a *lostAuditor, want int64) {
 // is one, or is folded into the summary of its window, whose loss is the number it carries: the total of lost facts is the
 // number of refusals, through the producers of refuse.go and the real emitter. A summary counted as one fact would give 2 + 1.
 func TestALostSummaryOfAHandlerLimiterCountsEveryRefusal(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	tr := &downTransport{}
 	a := newLostAuditor(t, tr)
@@ -90,6 +91,7 @@ func TestALostSummaryOfAHandlerLimiterCountsEveryRefusal(t *testing.T) {
 // verifies: REQ-AUDIT-186, REQ-AUDIT-180
 // The same for the guard of a socket: a peer that is not the caller of it, refused 40 times, through auditTransportRefusal.
 func TestALostSummaryOfTheGuardCountsEveryRefusal(t *testing.T) {
+	t.Parallel()
 	e := newTestEnv(t, "development")
 	tr := &downTransport{}
 	a := newLostAuditor(t, tr)

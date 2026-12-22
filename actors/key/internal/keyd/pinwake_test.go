@@ -77,6 +77,7 @@ func TestTheRequestingLoopWakesTheReleasingLoop(t *testing.T) {
 // nothing tells key@: its releasing loop stood at a locked driver and looks again every pinLockedRecheck, not every ten
 // seconds. (The first board of a cold start is this case.)
 func TestABoardUnlockedByHandAnswersWithinTheLockedRecheck(t *testing.T) {
+	t.Parallel()
 	e, bs := boards(t, []string{"board-a", "board-b", "board-c"}, nil)
 	releaser, asker := bs[1], bs[2] // both locked
 	m, ctx := newSim(e, time.Hour)

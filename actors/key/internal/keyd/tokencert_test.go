@@ -913,6 +913,7 @@ func TestSignForTheIntermediateIsLimitedApartFromSignRequest(t *testing.T) {
 // A certificate Sign takes nothing from the bucket of SignRequest: after the burst of certificates the hand-off still has its
 // full burst of 100, and one more is refused.
 func TestSignForTheIntermediateTakesNothingFromSignRequestsBucket(t *testing.T) {
+	t.Parallel()
 	n, _, inter := certifiedNode(t)
 	for i := range int(certBurst) {
 		if _, err := signTBS(n, "ca", tokenTBS(t, n, inter)); err != nil {
