@@ -19,6 +19,12 @@ updates:
     ignore:
       - dependency-name: "atoom-*"
       - dependency-name: "audit-emitter"
+      # Held back until atoom releases on the new connectrpc version: the atoom crates still use
+      # 0.9, and two versions of connectrpc in one build do not compile together.
+      - dependency-name: "connectrpc"
+        versions: [">= 0.10"]
+      - dependency-name: "connectrpc-build"
+        versions: [">= 0.10"]
     groups:
       rust: {patterns: ["*"]}
 
@@ -34,8 +40,10 @@ updates:
     groups:
       ocsf: {patterns: ["*"]}
 
+  # /deploy/boards is left out on purpose: its image is the Ubuntu 22.04 userland of the native
+  # build (deploy/boards/native-build.sh refuses any other release), chosen for its old glibc.
   - package-ecosystem: docker
-    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic", "/deploy/boards"]
+    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic"]
     schedule: {interval: weekly, day: monday}
     groups:
       images: {patterns: ["*"]}

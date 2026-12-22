@@ -140,7 +140,9 @@ jobs:
   # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
   # here. A pull request from a fork gets no secrets, and the checks then skip that part and say
   # so. On a push to main and in the merge queue an empty list always fails (REQ-SUPPLY-039; no variable can turn that
-  # off). On this repository's own pull requests it fails once the repository variable DENYLIST_REQUIRED is `true`.
+  # off). On this repository's own pull requests it fails once the repository variable DENYLIST_REQUIRED is `true`,
+  # except on Dependabot's own runs of its own pull requests: GitHub gives them no Actions secrets, so the list is
+  # not checked there, and the log says so (DENYLIST_EXEMPT).
   rules:
     name: rules (decisions, requirements, public content, file names, agent links)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -149,7 +151,8 @@ jobs:
       PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
       # `just atoom-check` reads atoom's CI for the pinned commit from the GitHub API (public data; the token only lifts the rate limit).
       GH_TOKEN: ${{ github.token }}
-      REQUIRE_DENYLIST: ${{ github.event_name == 'merge_group' || github.event_name == 'push' || (vars.DENYLIST_REQUIRED == 'true' && github.event.pull_request.head.repo.full_name == github.repository) }}
+      REQUIRE_DENYLIST: ${{ github.event_name == 'merge_group' || github.event_name == 'push' || (vars.DENYLIST_REQUIRED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]')) }}
+      DENYLIST_EXEMPT: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

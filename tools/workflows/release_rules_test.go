@@ -685,3 +685,30 @@ func TestThePublicContentCheckIsRequiredOnAPushToMain(t *testing.T) {
 		}
 	}
 }
+
+// verifies: REQ-SUPPLY-039
+// The one exemption from the required denylist is a pull_request run that Dependabot started on its own pull request (GitHub
+// gives it no Actions secrets). Both the actor and the author must be Dependabot, and the push and merge queue terms stand
+// outside it.
+func TestOnlyDependabotsOwnPullRequestRunsAreExemptFromTheDenylist(t *testing.T) {
+	const exempt = "github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'"
+	for _, file := range []string{"checks.yaml", "light.yaml"} {
+		var raw map[string]any
+		if err := yaml.Unmarshal(workflowFiles(t)[file], &raw); err != nil {
+			t.Fatal(err)
+		}
+		jobs, _ := raw["jobs"].(map[string]any)
+		rules, _ := jobs["rules"].(map[string]any)
+		env, _ := rules["env"].(map[string]any)
+		expr, _ := env["REQUIRE_DENYLIST"].(string)
+		if p := denylistProblems(expr); len(p) != 0 {
+			t.Error(file, p)
+		}
+		if !strings.Contains(expr, "&& !("+exempt+"))") {
+			t.Errorf("%s: REQUIRE_DENYLIST does not exempt exactly Dependabot's own pull request runs: %q", file, expr)
+		}
+		if got, _ := env["DENYLIST_EXEMPT"].(string); got != "${{ "+exempt+" }}" {
+			t.Errorf("%s: DENYLIST_EXEMPT is %q", file, got)
+		}
+	}
+}
