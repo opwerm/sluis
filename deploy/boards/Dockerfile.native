@@ -4,7 +4,7 @@
 # native-build.sh in an ubuntu:22.04 container on a hosted arm64 runner.
 #
 # The base is pinned by the digest of the multi-architecture index (ubuntu:22.04, checked 2026-11-04).
-FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS build
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS build
 # The race detector (ThreadSanitizer) does not run under QEMU; the CI job runs the tests with it on a real arm64 host.
 ENV SLUIS_NATIVE_RACE=0
 WORKDIR /src
