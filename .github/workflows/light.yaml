@@ -222,6 +222,14 @@ jobs:
           # The compatibility checks read the last release's files with `git archive` (see checks.yaml).
           fetch-tags: true
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # actions/cache compresses with zstd when the runner's PATH has it, and else with gzip, which takes minutes here.
+      # The directory of devbox's zstd alone is added, not the whole profile.
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -274,6 +282,12 @@ jobs:
           persist-credentials: false
           fetch-tags: true
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
@@ -320,6 +334,14 @@ jobs:
           persist-credentials: false
           fetch-tags: true
       - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      # actions/cache compresses with zstd when the runner's PATH has it, and else with gzip, which takes minutes here.
+      # The directory of devbox's zstd alone is added, not the whole profile.
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
