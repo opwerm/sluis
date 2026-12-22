@@ -165,7 +165,8 @@ jobs:
       - run: devbox run -c .github/devbox/rules -- just check-rules
       - name: Commit messages and the pull request text
         env:
-          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref) }}
+          # A run started by hand has no base branch: a branch is compared with main, main with its previous commit.
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' && 'HEAD^' || 'origin/main') || format('origin/{0}', github.base_ref) }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -c .github/devbox/rules -- just check-messages
