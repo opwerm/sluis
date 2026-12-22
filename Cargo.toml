@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["kits/rust/*", "actors/*", "drivers/*/*"]
+# One line per port: Dependabot does not resolve a pattern with two levels ("drivers/*/*").
+members = [
+  "kits/rust/*", "actors/*",
+  "drivers/exporter/*", "drivers/indexer/*", "drivers/store/*", "drivers/writer/*",
+]
 # The Go executables live beside the Rust ones (ADR 0012 per-actor table); Cargo must skip them.
 exclude = [
   "actors/ca", "actors/key", "actors/session", "actors/exchange", "actors/writer", "actors/adapter-upstream-oidc",

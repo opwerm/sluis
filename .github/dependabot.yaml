@@ -16,6 +16,9 @@ updates:
   - package-ecosystem: cargo
     directory: "/"
     schedule: {interval: weekly, day: monday}
+    ignore:
+      - dependency-name: "atoom-*"
+      - dependency-name: "audit-emitter"
     groups:
       rust: {patterns: ["*"]}
 
