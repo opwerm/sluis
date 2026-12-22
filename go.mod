@@ -6,8 +6,8 @@ toolchain go1.27.5
 
 require (
 	connectrpc.com/connect v1.21.1
-	filippo.io/torchwood v0.10.0
-	github.com/go-jose/go-jose/v4 v4.1.7
+	filippo.io/torchwood v0.11.0
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/transparency-dev/formats v0.1.1
@@ -25,7 +25,7 @@ require (
 	github.com/truvity/atoom/transport v0.20.0
 	github.com/truvity/audit/emitter v0.21.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/mod v0.42.0
+	golang.org/x/mod v0.44.0
 	google.golang.org/protobuf v1.36.12
 )
 
