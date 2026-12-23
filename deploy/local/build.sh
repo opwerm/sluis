@@ -37,7 +37,7 @@ if ! gopkgs=$(go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./actors
 	exit 1
 fi
 rm -f "$errs"
-gopkgs=${gopkgs//github.com\/truvity\/sluis\/v2\//}
+gopkgs=${gopkgs//github.com\/opwerm\/sluis\/v2\//}
 while IFS= read -r rel; do
 	[ -n "$rel" ] || continue
 	echo "go    $rel"
