@@ -103,7 +103,7 @@ async fn the_state_block_starts_with_the_declarations_of_sluis_and_audit() {
     .temp(Binding::new(atoom_socket::in_process(
         MemoryEngine::new().router(),
     )))
-    .config(ConfigBinding::trusted_source(source.clone()))
+    .config(ConfigBinding::new(source.clone()))
     .secrets(source);
     let block = Box::pin(start(opts))
         .await

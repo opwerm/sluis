@@ -27,7 +27,7 @@ path = "src/main.rs"
 anyhow = "1"
 atoom-common.workspace = true
 # atoom's state block, which store@ hosts in process (ADR 0066): sluis's rules are its hooks (src/host.rs, src/config/rules.rs).
-# It reads the config as plain documents, trusted by their source (atoom record 0051), so no signature is verified here.
+# It reads the config as plain documents, trusted by their source (atoom record 0052), so no signature is verified here.
 atoom-blocks-state.workspace = true
 aws-lc-rs = "1"
 base64 = "0.23"

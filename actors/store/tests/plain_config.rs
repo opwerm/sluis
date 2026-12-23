@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! The config of store@ is plain documents, trusted by the path that delivers them (atoom record 0051): no document is signed
+//! The config of store@ is plain documents, trusted by the path that delivers them (atoom record 0052): no document is signed
 //! and no key is pinned. A plain document is accepted at the start, on a reload and by the offline check; a signed one (a
 //! JWS) is refused in all three as not plain; and a document that is malformed is refused on a reload while the value in force
 //! is kept. The same cases hold in Go for key@ (`actors/key/internal/keyd`).

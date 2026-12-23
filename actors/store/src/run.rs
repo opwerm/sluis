@@ -272,8 +272,8 @@ fn options(
     .durable(Binding::new(dial(&b.durable.socket)))
     .temp(Binding::new(dial(&b.temp.socket)))
     // No configuration is signed: the documents are the plain payloads of the source, trusted by who may write it and by
-    // the workload identity that reads it (atoom 0051), so there are no publishers and no sequence floor.
-    .config(ConfigBinding::trusted_source(dial(&b.config_source.socket)))
+    // the workload identity that reads it (atoom 0052), so there are no publishers and no sequence floor.
+    .config(ConfigBinding::new(dial(&b.config_source.socket)))
     .secrets(dial(&b.secret_source.socket));
     for d in host::declarations().map_err(|e| anyhow::anyhow!("declarations: {e}"))? {
         o = o.declare(d);
@@ -353,7 +353,9 @@ impl Commands for Store {
         let reloading = reloader.map(|r| tokio::spawn(async move { r.run().await }));
         // The block's own service, and the bridge onto it until ADR 0066 step S6.
         let router = Arc::clone(&block).register(Router::new());
-        let router = Arc::new(Bridge::new(block)).register(router);
+        // The bridge reports the refusals of the one call the block does not answer, so it needs no driver names (`store.start`).
+        let refusals = AuditEvents::new(b.boundary.clone(), Vec::new(), Arc::clone(&audit));
+        let router = Arc::new(Bridge::new(block, refusals)).register(router);
         let served = sluis_kit::serve(
             ServerConfig {
                 actor: "store",

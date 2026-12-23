@@ -3,9 +3,8 @@
 //!
 //! No configuration is signed: a document is the plain payload of its kind, trusted by its delivery path, and a signed one
 //! (a JWS) is refused as not plain. It reads each document from a directory with the `file` driver's own reader, then gives
-//! the directory to the state block's own offline check in the trusted-source mode
-//! ([`atoom_blocks_state::config::check_dir_with_trust`] with [`Trust::Source`]; ADR 0066): one document at a time, each with
-//! store@'s rules of one item ([`super::rules::KindRules`]), so that every document is reported, and then the whole set
+//! the directory to the state block's own offline check ([`atoom_blocks_state::config::check_dir`]; ADR 0066): one document at
+//! a time, each with store@'s rules of one item ([`super::rules::KindRules`]), so that every document is reported, and then the whole set
 //! with store@'s rules of a set ([`super::rules::SetRules`]), the hook the block runs at a start and at a reload. The check
 //! and store@ cannot disagree, because both are the block's code with the same hooks. Nothing is in force offline, so the
 //! revision of every document is 1, as at a cold start.
@@ -15,7 +14,7 @@
 use std::path::Path;
 
 use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
-use atoom_blocks_state::config::{Trust, check_dir_with_trust};
+use atoom_blocks_state::config as block;
 use sluis_registry::{Class, Kind};
 
 use super::rules::{KindRules, SetRules};
@@ -167,14 +166,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         return (out, Vec::new());
     }
     let rules = SetRules::new(b.boundary.clone());
-    match check_dir_with_trust(
-        &b.boundary,
-        &declarations,
-        Trust::Source,
-        &[],
-        path,
-        Some(&rules),
-    ) {
+    match block::check_dir(&b.boundary, &declarations, path, Some(&rules)) {
         Ok(_) => {
             // Before the set, which stays the last line.
             out.extend(lock_mode(&docs));
@@ -255,16 +247,15 @@ fn accept(
         .collect();
     // The rules of one item run here as well as in the set, so that a fault is reported against its document.
     let rules = KindRules(kind.name);
-    let loaded = check_dir_with_trust(&b.boundary, &one, Trust::Source, &[], path, Some(&rules))
-        .map_err(|e| {
-            let reason = e.reason.strip_prefix(SET_REFUSED).unwrap_or(&e.reason);
-            // The line names the kind already: "<id>: <path>: <rule>".
-            reason
-                .strip_prefix(kind.name)
-                .and_then(|r| r.strip_prefix(' '))
-                .unwrap_or(reason)
-                .to_owned()
-        })?;
+    let loaded = block::check_dir(&b.boundary, &one, path, Some(&rules)).map_err(|e| {
+        let reason = e.reason.strip_prefix(SET_REFUSED).unwrap_or(&e.reason);
+        // The line names the kind already: "<id>: <path>: <rule>".
+        reason
+            .strip_prefix(kind.name)
+            .and_then(|r| r.strip_prefix(' '))
+            .unwrap_or(reason)
+            .to_owned()
+    })?;
     // One declaration, one kind: the block reports the one document it read, with the revision it counts and the digest of
     // its bytes.
     let one = loaded
