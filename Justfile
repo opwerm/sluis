@@ -881,6 +881,11 @@ preview-packages:
     cp dist/packages/*.deb dist/packages/*.rpm dist/packages/SHA256SUMS "dist/preview/$version/"
     echo "preview-packages: $(du -sh "dist/preview/$version")"
 
+# One part of the Rust executables of a preview build, for one target, into dist/preview-rust: preview.yaml runs the parts beside each
+# other and joins them with `SLUIS_RUST_PREBUILT=1 just preview-packages`. See tools/release/preview-rust.sh.
+preview-rust target part: rust-toolchain
+    tools/release/preview-rust.sh {{ target }} {{ part }}
+
 # Install the newest build of a directory of preview builds, and upgrade to it from the older ones, in containers and from a signed
 # repository (needs Docker and gpg; about two minutes): see tools/release/preview-smoke.sh. dist/preview needs an older build beside
 # the one of this commit: an earlier run of `preview-packages`, or a copy of the packages of the last release (`install-previous`)

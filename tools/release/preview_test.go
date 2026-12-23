@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,5 +129,32 @@ esac
 				t.Errorf("fetched %v, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// The parts of a preview build together are every Rust build of .goreleaser.yaml, each once.
+func TestThePartsOfAPreviewBuildEveryRustExecutableOnce(t *testing.T) {
+	list := func(part string) []string {
+		c := exec.Command("bash", mustAbs(t, "preview-rust.sh"), "list", part) //nolint:gosec // this repository's script
+		c.Dir = mustAbs(t, "../..")
+		out, err := c.Output()
+		if err != nil {
+			t.Fatalf("preview-rust.sh list %s: %v", part, err)
+		}
+		return strings.Split(strings.TrimSpace(string(out)), "\n")
+	}
+	raw, err := os.ReadFile(mustAbs(t, "../../.goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := list("1/1")
+	if want := strings.Count(string(raw), "builder: rust\n"); len(all) != want {
+		t.Errorf("the whole is %d builds, .goreleaser.yaml has %d Rust builds", len(all), want)
+	}
+	parts := append(list("1/2"), list("2/2")...)
+	slices.Sort(all)
+	slices.Sort(parts)
+	if !slices.Equal(all, parts) {
+		t.Errorf("the parts %v are not the whole %v", parts, all)
 	}
 }
