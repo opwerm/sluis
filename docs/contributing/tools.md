@@ -164,6 +164,36 @@ Never run `go mod init`, `go get` or `cargo init` outside the repository: in the
 
 Tests that use a hardware token, a smart card or a security key use dedicated test devices only, never a device someone uses for real work. Select the test device by its serial number, never by "the first one found", and reset it to its factory state when the test is done. A serial number is not written into the repository.
 
+### The card driver against a real YubiKey
+
+`.github/workflows/hardware.yaml` runs one test, `TestRealCard` of `drivers/key/yubikey-piv`, against a YubiKey in an external test board. A person starts it, from `main`; no pull request, push or schedule can.
+
+1. Register the board's runner for one job, which gives its one-time label.
+2. `gh workflow run hardware.yaml --ref main -f runner=sluis-hw-<8 hex digits> -f serial=<serial of the test key>`
+
+GitHub's runners build the test and an archive for the board (`deploy/boards/hardware-build.sh`), and try the archive with no card. The board checks its SHA-256 and runs it (`deploy/boards/hardware-run.sh`), as an ordinary user. The card driver needs a `pcscd`, so the archive brings one, which runs for the job only and as that user. No smart-card service of the board may hold the key.
+
+**The key must be a test key.** The test makes keys in the PIV slots below, and nothing else on the key changes: no PIN, PUK or management key, no certificate, not the attestation slot `f9`.
+
+| Slot | Purpose | Algorithm |
+|---|---|---|
+| `9a` | `token-signing` | ES384 |
+| `9c` | `x509-intermediate` | ES384 |
+| `9d` | `wrapping` | ECDH-P384 |
+| `82` | `ssh-user` | ES384 |
+| `83` | `ssh-host` | ES384 |
+| `84` | `audit-log` | ES256 |
+| `85` | `release-signing` | ES384 |
+| `86` | `workload-issuer` | ES384 |
+| `87` | `pin-release` | ES384 |
+| `88` | `token-signing-rs256` | RS256 |
+
+- **What the key must be:** firmware 5.7 or later, the factory PIN and the factory management key. An empty slot gets a key; a key that an earlier run made is used again. A key of another kind in one of the slots fails the test and is not replaced.
+- **What the test refuses:** a key with another serial than the one that was named, a key with fewer than three PIN attempts left, and a key that the factory PIN does not open. The PIN is sent once, so a wrong key loses one attempt. It also refuses to run in CI unless the run was started by hand by this workflow.
+- **The keys stay on the test key.** This is the one exception to the reset above: the board has no tool for it, and the next run adopts the keys, which is a part of the test. Reset the key before you use it for anything else.
+- **What it covers:** the check of the key and its attestations, making or adopting each key, one signature or key agreement with each key, checked outside the driver, the refusal of a second user while the driver holds the key, and a restart that starts locked, adopts the same keys and signs after the unlock.
+- **What it does not cover:** a wrong PIN, a blocked PIN, a touch, a key that is unplugged while the driver holds it, the PIN release between two boards, key@ in front of the driver, the hardening of the process, and the `pcscd` and the units of a real board.
+
 ## When a result counts
 
 - Measure before you fix. Find the cause in numbers or in a log line before you change anything.

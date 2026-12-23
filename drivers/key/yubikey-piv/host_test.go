@@ -28,6 +28,18 @@ func TestTheKeySocketIsOwnerOnly(t *testing.T) {
 	}
 }
 
+// Only root delivers the PIN on the admin socket.
+func TestTheAdminSocketIsRootOnly(t *testing.T) {
+	if !adminAllowed(0) {
+		t.Error("root was refused")
+	}
+	for _, uid := range []uint32{1, 1000, 65534, 1<<32 - 1} {
+		if adminAllowed(uid) {
+			t.Errorf("uid %d was allowed", uid)
+		}
+	}
+}
+
 // The driver admits as many RSA signatures by default as key@'s bucket for the purpose lets through at once (its burst), so a burst that
 // key@ allows is signed and not refused as busy. The two trees may not import each other, so the test reads the constant of key@ from
 // its source and holds the driver's default to it; a change of one without the other fails here.

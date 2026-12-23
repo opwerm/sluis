@@ -61,7 +61,7 @@ while IFS=$'\t' read -r pkg tags; do
 	go vet -tags "$tags" "./$pkg/..."
 	# The tests of the package run with cgo and the card build both in, and with the race detector unless
 	# SLUIS_NATIVE_RACE=0 (ThreadSanitizer does not run under QEMU, which Dockerfile.native sets). They use a fake card;
-	# the hardware is exercised on a board (docs/contributing/tools.md, "Hardware tokens").
+	# the test against a real card is .github/workflows/hardware.yaml (docs/contributing/tools.md, "Hardware tokens").
 	race=-race
 	[ "${SLUIS_NATIVE_RACE:-1}" = 1 ] || race=
 	# shellcheck disable=SC2086 # race is one flag or nothing
