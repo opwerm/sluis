@@ -1,0 +1,90 @@
+name: Restore the build cache
+description: >-
+  The Go and Cargo files of an earlier run on main: from the archive on the runner's own disk (our own runners), else from
+  GitHub's cache. Without either the job starts empty and is only slower. The step needs zstd on PATH.
+
+inputs:
+  name:
+    description: The job, a cache of its own each.
+    required: true
+  lock:
+    description: >-
+      The hash of the lock files. A run on main restores only a cache of the same lock files, so that what an old dependency
+      left does not pile up; a pull request takes the newest there is.
+    required: true
+  paths:
+    description: The directories, one on each line, absolute or with a leading "~/" or relative to the checkout.
+    required: true
+
+outputs:
+  node:
+    description: The runner's node, as a hash; empty when the runner keeps no archives.
+    value: ${{ steps.node.outputs.node }}
+  digest-key:
+    description: The key under which a run on main keeps the digest of its archive.
+    value: ${{ steps.node.outputs.key }}
+  github-key:
+    description: The key of today's copy in GitHub's cache.
+    value: ${{ steps.node.outputs.github }}
+  github-hit:
+    description: Whether GitHub's cache has a copy of today.
+    value: ${{ steps.github.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # Every value that comes from an expression goes through the environment, never into the script's text.
+    - id: node
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        LOCK: ${{ inputs.lock }}
+        RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        PLATFORM: ${{ runner.os }}-${{ runner.arch }}
+        NOT_MAIN: ${{ github.ref != 'refs/heads/main' }}
+      run: |
+        set -euo pipefail
+        node=
+        if [ -n "${CI_ARCHIVE_DIR:-}" ]; then node=$(printf '%s' "${CI_ARCHIVE_NODE:-}" | sha256sum | cut -c1-12); fi
+        {
+          echo "node=$node"
+          echo "key=archive-$NAME-$node-$LOCK-$RUN"
+          echo "github=$NAME-$PLATFORM-$LOCK-$(date -u +%F)"
+          echo "keys<<END"
+          echo "archive-$NAME-$node-$LOCK-"
+          if [ "$NOT_MAIN" = true ]; then echo "archive-$NAME-$node-"; fi
+          echo "END"
+          echo "github-keys<<END"
+          echo "$NAME-$PLATFORM-$LOCK-"
+          if [ "$NOT_MAIN" = true ]; then echo "$NAME-$PLATFORM-"; fi
+          echo "END"
+        } >> "$GITHUB_OUTPUT"
+    # The digest of the newest archive that main wrote on this node. GitHub gives a pull request the caches of main and its own,
+    # and its own holds none, because only a run on main saves.
+    - if: ${{ steps.node.outputs.node != '' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/ci-archive
+        key: ${{ steps.node.outputs.key }}
+        restore-keys: ${{ steps.node.outputs.keys }}
+    - id: archive
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        PATHS: ${{ inputs.paths }}
+      run: |
+        set -euo pipefail
+        mapfile -t paths < <(sed -e '/^[[:space:]]*$/d' -e "s|^~/|$HOME/|" <<<"$PATHS")
+        tools/ci/archive.sh restore "$NAME" ~/.cache/ci-archive/digest "${paths[@]}"
+        # Go has already put its own toolchain in the module cache, read-only: tar cannot write over it, and the restore below
+        # then counts as failed.
+        if ! grep -qx hit=true "$GITHUB_OUTPUT"; then tools/ci/archive.sh clear "${paths[@]}"; fi
+    # With the archive restored, this only asks whether GitHub has a copy of today.
+    - id: github
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.paths }}
+        key: ${{ steps.node.outputs.github }}
+        restore-keys: ${{ steps.node.outputs.github-keys }}
+        lookup-only: ${{ steps.archive.outputs.hit == 'true' }}
