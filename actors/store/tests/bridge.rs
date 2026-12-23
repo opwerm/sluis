@@ -282,6 +282,7 @@ async fn state_signed_config(f: &F) -> connectrpc::ConnectError {
     .unwrap_err()
 }
 
+/// verifies: REQ-DATA-099
 /// No configuration is signed, so `GetSignedConfig` serves no document through either contract. Sluis's own still has the call: a
 /// reader of the kind is told `failed_precondition` ("unsigned"), one that is not a reader is refused, and each refusal is one
 /// audit fact that names the caller, the kind and the verb, as the block's facts do. The block's contract does not have the call,
