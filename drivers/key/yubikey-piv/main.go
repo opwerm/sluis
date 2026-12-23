@@ -157,6 +157,14 @@ const swapLossGrace = 2 * time.Second
 // does not allow the memory lock can still reach what follows.
 var hardenFn = hardenProcess
 
+// keyServerFn and adminAllowed are the seams of the two peer checks, for the test against a real card (realcard_test.go): it runs as an
+// ordinary user, which is neither the user of key@ nor root. Nothing else replaces them.
+var (
+	keyServerFn = keyServerConfig
+	// The administrator of a node is root, reached through sudo.
+	adminAllowed = func(uid uint32) bool { return uid == 0 }
+)
+
 func serve(ctx context.Context, f cli.Flags) error {
 	env := value(f, "environment")
 	if env == "" {
@@ -191,7 +199,7 @@ func serve(ctx context.Context, f cli.Flags) error {
 	if env != development && sn == 0 {
 		return cli.Usage(errors.New("--serial is required outside development"))
 	}
-	cfg := keyServerConfig(f.Boundary, f.Socket)
+	cfg := keyServerFn(f.Boundary, f.Socket)
 	// The owner is another uid: a group that only the owner joins may connect. OwnerOnly still decides who may call.
 	if gid := value(f, "socket-gid"); gid != "0" && gid != "" {
 		n, err := strconv.ParseUint(gid, 10, 32)
@@ -208,9 +216,9 @@ func serve(ctx context.Context, f cli.Flags) error {
 		return err
 	}
 	defer stop()
-	// The administrator of a node is root, reached through sudo: the socket is mode 0600 and the driver checks the
-	// peer's uid again before it reads the PIN.
-	admin := yubikeypiv.AdminConfig{Socket: adminSocket, Allow: func(uid uint32) bool { return uid == 0 }}
+	// Root alone delivers the PIN (adminAllowed): the socket is mode 0600 and the driver checks the peer's uid again before
+	// it reads the PIN.
+	admin := yubikeypiv.AdminConfig{Socket: adminSocket, Allow: adminAllowed}
 	// The KeyPlan of a PIN release is read here, from the config directory; what key@ passes is only cross-checked against it.
 	peers, err := newPlanKeys(configDir)
 	if err != nil {

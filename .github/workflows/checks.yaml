@@ -277,8 +277,8 @@ jobs:
 
   # The executables that link a C library (deploy/boards/native.list: the card driver) are built natively, on a hosted
   # arm64 runner, inside the Ubuntu 22.04 userland (ADR 0013), whose glibc is older than any supported system's and whose
-  # symbols native-build.sh holds to GLIBC_2.34, so they run on every supported glibc. The job vets and tests the package with cgo and the card build in (a fake card; the hardware is
-  # exercised on a board), builds it, and checks what it links. Its output is uploaded for the boards deploy.
+  # symbols native-build.sh holds to GLIBC_2.34, so they run on every supported glibc. The job vets and tests the package with cgo and the card build in (a fake card; hardware.yaml
+  # runs the test against a real one, by hand), builds it, and checks what it links. Its output is uploaded for the boards deploy.
   native-arm64:
     name: 'native-arm64 (card driver in Ubuntu 22.04, cgo)'
     runs-on: ubuntu-24.04-arm
