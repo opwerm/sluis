@@ -1,0 +1,179 @@
+# Preview packages (docs/distribution/packages.md, "Preview packages"): the .deb and .rpm packages, amd64 and arm64, of every green
+# commit on main, for test hosts. It is not a release: no tag, no image and nothing on GitHub Releases, and a release takes nothing from
+# here (release.yaml publishes a candidate's bytes).
+#
+# When it runs. After Light, the CI of main, has passed for a push to main: a commit whose checks are red has no packages. Light runs
+# once for a push, so a push of several commits gives one build, of the last of them. When another workflow becomes the CI of main,
+# its name goes in `workflows` below. The version comes from the commit and its tags (tools/release/preview-version.sh), so a second
+# run for one commit makes the same version. A pull request that changes the preview tools runs `build` and `smoke` as a rehearsal, and
+# the job `packages`, the only one that leaves packages for others to take, never runs for it.
+#
+# Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
+# upgraded to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
+# their SHA256SUMS. So an artifact of that name is a tested build of a green commit on main. The preview repository will be made and
+# signed from these; until it exists, an artifact is kept for one day (a build is about 370 MB).
+#
+# Safety. No job has a secret, a write permission or an id-token, and no cache is restored: like a release, a build is made from the sources
+# and the locked dependencies alone. workflow_run runs the workflow file of main, and `build` takes a push to main of this repository
+# and nothing else, because a fork can have a branch named main too.
+name: Preview
+
+on:
+  workflow_run:
+    workflows: [Light]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/preview.yaml
+      - .github/devbox/packages/**
+      - tools/release/preview-*
+      - tools/release/packages/**
+      - tools/release/pkgs/**
+      - tools/release/repo/**
+
+permissions: {}
+
+concurrency:
+  group: preview-${{ github.event_name == 'pull_request' && github.ref || github.event.workflow_run.head_sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The commit to build: the one that Light checked, or the merge commit of the pull request.
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  # The build runs the build scripts and macros of every dependency, so it has nothing but the sources.
+  build:
+    name: build (the packages of the commit and of the last release)
+    if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          # The version is made from the last release tag before the commit.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/packages
+      - run: devbox run -c .github/devbox/packages -- just rust-toolchain
+      - name: Build the packages
+        id: build
+        run: |
+          set -euo pipefail
+          echo "version=$(tools/release/preview-version.sh)" | tee -a "$GITHUB_OUTPUT"
+          devbox run -c .github/devbox/packages -- just preview-packages
+      # What the smoke needs beside them: a build to upgrade from that is always there, and the repository tool for both architectures,
+      # so that its runners need no Go.
+      - name: The packages of the last release, and the repository tool
+        run: |
+          set -euo pipefail
+          devbox run -c .github/devbox/packages -- just install-previous
+          release=$(deploy/verify/versions.sh previous)
+          mkdir -p "dist/preview/$release"
+          cp dist/previous/packages/* "dist/preview/$release/"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch devbox run -c .github/devbox/packages -- go -C tools/release/packages build -o "$PWD/dist/preview-tool/$arch/packages" .
+          done
+      - name: Summary
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          {
+            echo "### Preview packages $VERSION"
+            echo
+            echo "| Files | Number | Size |"
+            echo "|---|---|---|"
+            for kind in arm64.deb aarch64.rpm amd64.deb x86_64.rpm; do
+              echo "| $kind | $(find "dist/preview/$VERSION" -name "*_$kind" | wc -l) | $(du -ch "dist/preview/$VERSION"/*_"$kind" | tail -1 | cut -f1) |"
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-smoke-input
+          # A re-run of this job (gh run rerun --failed) uploads again; this job is the only one that writes the name.
+          overwrite: true
+          # The root of the artifact is dist/: preview/<version>/ and preview-tool/<arch>/.
+          path: |
+            dist/preview
+            dist/preview-tool
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # Always a runner of GitHub: the test runs containers, and our own runners have no Docker.
+  smoke:
+    name: 'smoke (${{ matrix.arch }}: install and upgrade from a signed repository)'
+    needs: build
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      # A push tests the architecture of the test hosts, arm64, because GitHub counts these minutes; a pull request that changes the
+      # preview tools tests both, and so does the install tier of a release (candidate.yaml).
+      matrix:
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64","amd64"]' || '["arm64"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-smoke-input
+          path: dist
+      - name: The preview build before this one
+        env:
+          # Reads the runs of this workflow and their artifacts, no more (actions: read).
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: tools/release/preview-previous.sh "$VERSION" dist/preview
+      - name: Install and upgrade
+        env:
+          SLUIS_PACKAGES_TOOL: ${{ github.workspace }}/dist/preview-tool/${{ matrix.arch }}/packages
+        run: |
+          set -euo pipefail
+          chmod +x "$SLUIS_PACKAGES_TOOL"
+          tools/release/preview-smoke.sh dist/preview
+
+  packages:
+    name: packages (keep the tested build)
+    needs: [build, smoke]
+    if: ${{ github.event_name == 'workflow_run' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-smoke-input
+          path: input
+      - name: The build under test alone, held to its sums
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          mv "input/preview/$VERSION" output/
+          cd "output/$VERSION"
+          sha256sum --check --strict --quiet SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-packages-${{ needs.build.outputs.version }}
+          overwrite: true
+          path: output
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
