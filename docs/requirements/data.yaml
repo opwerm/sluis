@@ -1906,20 +1906,19 @@ requirements:
       - {kind: conformance-suite, ref: "atoom: version conformance on every engine: create, delete, create again gives 1; through store@ on memory and rqlite, a create after a delete or a sweep is at version 1"}
   - id: REQ-DATA-099
     area: DATA
-    statement: "store@ MUST return, on request, the document in force of a config kind exactly as its config source gave it, to the readers of that kind in the registry and to no other caller, and for no self-scoped kind."
-    rationale: "A reader of the bytes that the source gave sees what store@ loaded and not a decoded item; key@ no longer asks for them and reads its own source, because no configuration is signed (ADR 0005, ADR 0006, ADR 0071)."
+    statement: "store@ MUST refuse every request for the signed document of a config kind, and tell only a reader of the whole kind that the reason is that no configuration is signed."
+    rationale: "No configuration is signed, so there is no signed document to return; the call stays in the contract until a version of it allows the removal, and a caller that may not read the kind learns no more than from a refused read (ADR 0005, ADR 0071)."
     level: MUST
     source: design-decision
-    # ADR 0066 S3: the bound of a document is atoom's signed-document crate's, which the block reads with
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1157, 1208]
-    tests: [actors/store/tests/store.rs, kits/go/store/store_test.go]
+    tests: [actors/store/tests/store.rs, actors/store/tests/bridge.rs]
     verification:
-      - {kind: integration-test, ref: "a reader gets the source's bytes; a non-reader, a non-config kind and a self-scoped kind are refused; the size is bounded by the block"}
+      - {kind: integration-test, ref: "a reader is refused with failed_precondition and the reason unsigned; a non-reader, a kind that is not a config kind and a self-scoped kind are refused as for a read; each refusal is an audit fact"}
   - id: REQ-DATA-110
     area: DATA
     statement: "The registry generator MUST fail when a Tenant-adjustable kind has a field that carries no bound in config or in the built-in layer and is not listed as unbounded with a reason."
