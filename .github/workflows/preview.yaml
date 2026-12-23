@@ -65,14 +65,9 @@ jobs:
         with:
           devbox-config: .github/devbox/packages
       - run: devbox run -c .github/devbox/packages -- just rust-toolchain
-      - name: Build the packages
-        id: build
-        run: |
-          set -euo pipefail
-          echo "version=$(tools/release/preview-version.sh)" | tee -a "$GITHUB_OUTPUT"
-          devbox run -c .github/devbox/packages -- just preview-packages
       # What the smoke needs beside them: a build to upgrade from that is always there, and the repository tool for both architectures,
-      # so that its runners need no Go.
+      # so that its runners need no Go. Before the long build, so that a mistake here shows in minutes. `devbox run -c <dir>` runs in
+      # <dir>, so a path given to a command other than just (which searches upwards) is absolute.
       - name: The packages of the last release, and the repository tool
         run: |
           set -euo pipefail
@@ -81,8 +76,14 @@ jobs:
           mkdir -p "dist/preview/$release"
           cp dist/previous/packages/* "dist/preview/$release/"
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch devbox run -c .github/devbox/packages -- go -C tools/release/packages build -o "$PWD/dist/preview-tool/$arch/packages" .
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch devbox run -c .github/devbox/packages -- go -C "$PWD/tools/release/packages" build -o "$PWD/dist/preview-tool/$arch/packages" .
           done
+      - name: Build the packages
+        id: build
+        run: |
+          set -euo pipefail
+          echo "version=$(tools/release/preview-version.sh)" | tee -a "$GITHUB_OUTPUT"
+          devbox run -c .github/devbox/packages -- just preview-packages
       - name: Summary
         env:
           VERSION: ${{ steps.build.outputs.version }}

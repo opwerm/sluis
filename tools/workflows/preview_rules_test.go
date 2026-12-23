@@ -32,6 +32,11 @@ func previewProblems(w candWF, raw string) []string {
 			out = append(out, fmt.Sprintf("the job build does not ask for %s", want))
 		}
 	}
+	for _, line := range strings.Split(stripComments(raw), "\n") {
+		if strings.Contains(line, "devbox run -c ") && strings.Contains(line, "go -C ") && !strings.Contains(line, `go -C "$PWD/`) {
+			out = append(out, "`devbox run -c` runs in the environment's directory, so go -C needs an absolute path: "+strings.TrimSpace(line))
+		}
+	}
 	keepers := 0
 	for id, j := range w.Jobs {
 		for _, s := range j.Steps {
@@ -81,6 +86,7 @@ func TestOnlyAGreenPushToMainLeavesPreviewPackages(t *testing.T) {
 		"a pull request that keeps": {"    if: ${{ github.event_name == 'workflow_run' }}\n", "", "keeps packages"},
 		"packages nobody installed": {"needs: [build, smoke]", "needs: [build]", "keeps packages"},
 		"a build that keeps":        {"name: preview-smoke-input", "name: preview-packages-x", "2 jobs keep packages"},
+		"a relative go directory":   {`go -C "$PWD/tools/release/packages"`, "go -C tools/release/packages", "absolute path"},
 		"an action that moves":      {"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "actions/download-artifact@v8", "not pinned"},
 	} {
 		t.Run(name, func(t *testing.T) {
