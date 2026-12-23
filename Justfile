@@ -741,6 +741,16 @@ proto-check: proto-gen
 build-arm64: rust-toolchain
     deploy/boards/build-arm64.sh
 
+# The musl allocator of the zig that links the Rust executables (devbox.json) must reuse memory that another thread freed: with
+# zig 0.16.0 they grew until the kernel killed them. See the head of the C file.
+musl-alloc-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    cargo-zigbuild zig cc -- -target "$(uname -m)-linux-musl" -O2 -static tools/musl-alloc/cross_thread_free.c -o "$out/check"
+    "$out/check"
+
 # The executables that link a C library (deploy/boards/native.list: the card driver, which talks to pcscd through
 # libpcsclite) for arm64, built natively inside an Ubuntu 22.04 userland with docker buildx and QEMU, into
 # dist/native/arm64/. `build-arm64` leaves them out of its cross-compile (CGO off) and picks this output up. CI builds

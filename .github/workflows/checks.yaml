@@ -232,6 +232,8 @@ jobs:
           key: arm64-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             arm64-${{ runner.os }}-
+      # Before the build: a zig whose musl malloc keeps memory for ever builds executables that pass every other check.
+      - run: devbox run -- just musl-alloc-check
       - run: devbox run -- just build-arm64
       - run: devbox run -- shellcheck deploy/boards/*.sh
       - name: The recipients, the check and the one-board-at-a-time rule, against a stand-in for ssh

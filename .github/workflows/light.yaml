@@ -363,6 +363,8 @@ jobs:
       - run: devbox run -- just check-code-rust
       # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
       - run: devbox run -- just atoom-smoke
+      # The musl malloc of the zig that links the Rust executables (see the recipe).
+      - run: devbox run -- just musl-alloc-check
       # Each changed Rust package checks alone, as the release builds it (see checks.yaml).
       - name: Each changed Rust package checks alone, as the release builds it
         if: ${{ github.event_name == 'pull_request' }}
