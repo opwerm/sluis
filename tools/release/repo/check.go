@@ -22,11 +22,14 @@ import (
 // standard library's decoder, and it compares what the metadata says with the files it names (their size, their SHA-256, the
 // count of packages). It also holds the tree to what a throwaway repository is: unsigned, and with every dependency on a package
 // of the release (a name that starts with "sluis") met inside the tree of its architecture, at the exact version it asks for.
-func Check(root string) []string {
-	c := &checker{root: root}
+func Check(root string) []string { return Throwaway.Check(root) }
+
+// Check is the function Check for a tree of this channel, before it is signed.
+func (ch Channel) Check(root string) []string {
+	c := &checker{root: root, suite: ch.Suite}
 	c.regular()
-	if _, err := os.Stat(filepath.Join(root, noticeName)); err != nil {
-		c.add("%s is missing: the tree must say it is not the publication site", noticeName)
+	if _, err := os.Stat(filepath.Join(root, ch.NoticeName)); err != nil {
+		c.add("%s is missing: the tree must say it is not the publication site", ch.NoticeName)
 	}
 	c.apt(filepath.Join(root, AptDir))
 	for _, a := range rpmArchDirs {
@@ -37,6 +40,7 @@ func Check(root string) []string {
 
 type checker struct {
 	root     string
+	suite    string // of the apt tree
 	problems []string
 }
 
@@ -133,11 +137,11 @@ func paragraphs(text string) ([]map[string]string, error) {
 
 func (c *checker) apt(root string) {
 	for _, unsigned := range []string{"InRelease", "Release.gpg"} {
-		if _, err := os.Stat(filepath.Join(root, "dists", aptSuite, unsigned)); err == nil {
-			c.add("%s: a signature file in a tree that is unsigned by design", c.rel(filepath.Join(root, "dists", aptSuite, unsigned)))
+		if _, err := os.Stat(filepath.Join(root, "dists", c.suite, unsigned)); err == nil {
+			c.add("%s: a signature file in a tree that is unsigned by design", c.rel(filepath.Join(root, "dists", c.suite, unsigned)))
 		}
 	}
-	relPath := filepath.Join(root, "dists", aptSuite, "Release")
+	relPath := filepath.Join(root, "dists", c.suite, "Release")
 	raw, err := os.ReadFile(relPath) //nolint:gosec // the tree being checked
 	if err != nil {
 		c.add("apt: %v", err)
@@ -149,8 +153,8 @@ func (c *checker) apt(root string) {
 		return
 	}
 	rel := ps[0]
-	if rel["Suite"] != aptSuite || rel["Components"] != aptComponent {
-		c.add("%s: Suite %q and Components %q, want %q and %q", c.rel(relPath), rel["Suite"], rel["Components"], aptSuite, aptComponent)
+	if rel["Suite"] != c.suite || rel["Components"] != aptComponent {
+		c.add("%s: Suite %q and Components %q, want %q and %q", c.rel(relPath), rel["Suite"], rel["Components"], c.suite, aptComponent)
 	}
 	if strings.Fields(rel["Architectures"]) == nil || strings.Join(strings.Fields(rel["Architectures"]), " ") != strings.Join(aptArches, " ") {
 		c.add("%s: Architectures %q, want %q", c.rel(relPath), rel["Architectures"], strings.Join(aptArches, " "))
@@ -167,7 +171,7 @@ func (c *checker) apt(root string) {
 			if field == "SHA256" {
 				listed[name] = true
 			}
-			body, err := os.ReadFile(filepath.Join(root, "dists", aptSuite, filepath.FromSlash(name))) //nolint:gosec // the tree being checked
+			body, err := os.ReadFile(filepath.Join(root, "dists", c.suite, filepath.FromSlash(name))) //nolint:gosec // the tree being checked
 			if err != nil {
 				c.add("%s lists %s: %v", c.rel(relPath), name, err)
 				continue
@@ -197,12 +201,12 @@ func (c *checker) apt(root string) {
 				c.add("%s does not list %s", c.rel(relPath), path.Join(dir, n))
 			}
 		}
-		plain, err := os.ReadFile(filepath.Join(root, "dists", aptSuite, filepath.FromSlash(dir), "Packages")) //nolint:gosec // the tree being checked
+		plain, err := os.ReadFile(filepath.Join(root, "dists", c.suite, filepath.FromSlash(dir), "Packages")) //nolint:gosec // the tree being checked
 		if err != nil {
 			c.add("apt: %v", err)
 			continue
 		}
-		gzRaw, err := os.ReadFile(filepath.Join(root, "dists", aptSuite, filepath.FromSlash(dir), "Packages.gz")) //nolint:gosec // the tree being checked
+		gzRaw, err := os.ReadFile(filepath.Join(root, "dists", c.suite, filepath.FromSlash(dir), "Packages.gz")) //nolint:gosec // the tree being checked
 		if err == nil {
 			zr, zerr := gzip.NewReader(bytes.NewReader(gzRaw))
 			var un []byte

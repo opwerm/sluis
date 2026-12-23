@@ -206,6 +206,45 @@ func TestTheRepositoryOfTheRealPlanHasBothTreesAndSaysItIsUnsigned(t *testing.T)
 	}
 }
 
+// The preview repository holds several builds side by side, in a suite that apt never upgrades to unasked.
+func TestThePreviewRepositoryHoldsEveryBuildAndIsNotAutomatic(t *testing.T) {
+	const newer = "2.0.0-alpha.1.20261223120000.gaaaaaaaaaaaa"
+	specs := realSpecs(t)
+	second := filepath.Join(t.TempDir(), newer)
+	if err := (&Builder{Dist: fakeDist(t, newer, specs), Out: second, Version: newer, Specs: specs}).Build(); err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(t.TempDir(), "repo")
+	s, err := repo.Build(repo.Options{Packages: sharedPackages(t), More: []string{second}, Out: tree, Date: fixedDate, Channel: repo.Preview})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Problems) > 0 {
+		t.Fatalf("the repository disagrees with itself:\n%s", repo.ProblemsText(s.Problems))
+	}
+	release := string(readFile(t, tree, "apt", "dists", "preview", "Release"))
+	for _, want := range []string{"Origin: sluis-preview\n", "Suite: preview\n", "NotAutomatic: yes\nButAutomaticUpgrades: no\n"} {
+		if !strings.Contains(release, want) {
+			t.Errorf("the Release file lacks %q:\n%s", want, release)
+		}
+	}
+	pk := string(readFile(t, tree, "apt", "dists", "preview", "main", "binary-arm64", "Packages"))
+	for _, v := range []string{testVersion, newer} {
+		pv, _ := PackageVersion(v)
+		if !strings.Contains(pk, "Version: "+pv+"\n") || !strings.Contains(primaryOf(t, tree, "aarch64"), `ver="`+pv+`" rel="1"/>`) {
+			t.Errorf("the metadata lacks the build %s", v)
+		}
+	}
+	if strings.Contains(string(readFile(t, repoTree(t), "apt", "dists", "stable", "Release")), "NotAutomatic") {
+		t.Error("the throwaway repository of a release is not automatic: its smoke would not test an ordinary install")
+	}
+	// A version is in a repository once.
+	_, err = repo.Build(repo.Options{Packages: second, More: []string{second}, Out: filepath.Join(t.TempDir(), "r"), Channel: repo.Preview})
+	if err == nil || !strings.Contains(err.Error(), "holds a version once") {
+		t.Errorf("one build given twice: %v", err)
+	}
+}
+
 func TestThePackagesFileCarriesTheDependenciesOfThePackages(t *testing.T) {
 	tree := repoTree(t)
 	pv, _ := PackageVersion(testVersion)

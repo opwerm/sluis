@@ -1,0 +1,132 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"golang.org/x/mod/semver"
+)
+
+// previewVersion runs preview-version.sh on a commit of the repository dir.
+func previewVersion(t *testing.T, dir, commit string) (string, error) {
+	t.Helper()
+	c := exec.Command("bash", mustAbs(t, "preview-version.sh"), commit) //nolint:gosec // this repository's script
+	c.Dir = dir
+	out, err := c.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// commitAt makes an empty commit with a commit time and returns its hash.
+func commitAt(t *testing.T, dir, when string) string {
+	t.Helper()
+	t.Setenv("GIT_COMMITTER_DATE", when)
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "c")
+	return git(t, dir, "rev-parse", "HEAD")
+}
+
+// The version of a preview build sorts above the last release and the builds before it, and below every release that can come next, by
+// the rules of semantic versioning. The smoke of the packages asks dpkg and rpm the same (preview-smoke.sh).
+func TestAPreviewSortsByCommitTimeBetweenTheLastReleaseAndTheNext(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main", ".")
+	version := func(commit string) string {
+		t.Helper()
+		v, err := previewVersion(t, dir, commit)
+		if err != nil {
+			t.Fatalf("%s: %v", commit, err)
+		}
+		return v
+	}
+	released := commitAt(t, dir, "2026-11-07T10:00:00Z")
+	git(t, dir, "tag", "v1.99.0")
+	if v, err := previewVersion(t, dir, "HEAD"); err == nil {
+		t.Errorf("with no v2 release it gave %q", v)
+	}
+	git(t, dir, "tag", "v2.0.0-alpha.9")
+	if v, err := previewVersion(t, dir, released); err == nil {
+		t.Errorf("a tag on the commit itself counted: %q", v)
+	}
+	// The second commit is earlier in the day by its text and later in UTC.
+	a := commitAt(t, dir, "2026-12-01T23:30:00+01:00")
+	b := commitAt(t, dir, "2026-12-01T23:00:00Z")
+	va, vb := version(a), version(b)
+	if want := "2.0.0-alpha.9.20261201223000.g" + a[:12]; va != want {
+		t.Errorf("got %s, want %s", va, want)
+	}
+	git(t, dir, "tag", "v2.0.0-alpha.10")
+	if again := version(b); again != vb {
+		t.Errorf("the release of the commit changed its version from %s to %s", vb, again)
+	}
+	c := commitAt(t, dir, "2026-12-02T08:00:00Z")
+	vc := version(c)
+	git(t, dir, "tag", "v2.0.0")
+	d := commitAt(t, dir, "2026-12-03T08:00:00Z")
+	vd := version(d)
+	if again := version(a); again != va {
+		t.Errorf("later releases changed the version of an old commit from %s to %s", va, again)
+	}
+	order := []string{"2.0.0-alpha.9", va, vb, "2.0.0-alpha.10", vc, "2.0.0-alpha.11", "2.0.0", vd, "2.0.1-alpha.1", "2.0.1", "2.1.0-alpha.1"}
+	for i := 1; i < len(order); i++ {
+		if semver.Compare("v"+order[i-1], "v"+order[i]) >= 0 {
+			t.Errorf("%s does not sort below %s", order[i-1], order[i])
+		}
+	}
+	// What the packages accept: no hyphen after the first, which a .deb would read as a revision.
+	shape := regexp.MustCompile(`^2\.0\.[01]-alpha\.[0-9]+\.[0-9]{14}\.g[0-9a-f]{12}$`)
+	for _, v := range []string{va, vb, vc, vd} {
+		if !shape.MatchString(v) {
+			t.Errorf("%s has another shape", v)
+		}
+	}
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	git(t, dir, "clone", "--quiet", "--depth=1", "file://"+dir, shallow)
+	if v, err := previewVersion(t, shallow, "HEAD"); err == nil {
+		t.Errorf("a shallow clone, which may lack a release, gave %q", v)
+	}
+}
+
+// preview-previous.sh takes the newest kept build below the version under test, and no artifact but a tested build's.
+func TestTheUpgradeStartsFromTheNewestOlderPreview(t *testing.T) {
+	const version = "2.0.0-alpha.1.20261223120000.gaaaaaaaaaaaa"
+	for _, c := range []struct{ name, workflows, artifacts, want, says string }{
+		{"the first older one", ".github/workflows/preview.yaml", "preview-packages-2.0.0-alpha.1.20261224120000.gbbbbbbbbbbbb preview-packages-" + version + " preview-packages-2.0.0-alpha.1.20261222120000.gcccccccccccc",
+			"2.0.0-alpha.1.20261222120000.gcccccccccccc", "of run 7"},
+		{"none is older", ".github/workflows/preview.yaml", "preview-packages-" + version, "", "no older preview build is kept"},
+		{"no run yet", ".github/workflows/light.yaml", "", "", "no run of preview.yaml yet"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// A stand-in for gh: the lists the script asks for, one name on a line, and a download that makes the build's directory.
+			stub := `#!/usr/bin/env bash
+case "$*" in
+*/workflows\?*) echo "$WORKFLOWS" ;;
+*preview.yaml/runs*event=workflow_run*status=success*branch=main*) echo 7 ;;
+*/runs/7/artifacts*preview-packages-*) printf '%s\n' $ARTIFACTS ;;
+"run download 7 "*) mkdir -p "$9/${7#preview-packages-}" && : >"$9/${7#preview-packages-}/SHA256SUMS" ;;
+*) echo "gh: unexpected: $*" >&2; exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(stub), 0o700); err != nil { //nolint:gosec // the test runs it
+				t.Fatal(err)
+			}
+			builds := filepath.Join(dir, "builds")
+			if err := os.Mkdir(builds, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", mustAbs(t, "preview-previous.sh"), version, builds) //nolint:gosec // this repository's script
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GITHUB_REPOSITORY=example/sluis", "WORKFLOWS="+c.workflows, "ARTIFACTS="+c.artifacts)
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), c.says) {
+				t.Fatalf("%v: %s", err, out)
+			}
+			got, _ := filepath.Glob(filepath.Join(builds, "*"))
+			if (c.want == "" && len(got) != 0) || (c.want != "" && (len(got) != 1 || filepath.Base(got[0]) != c.want)) {
+				t.Errorf("fetched %v, want %q", got, c.want)
+			}
+		})
+	}
+}

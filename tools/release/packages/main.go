@@ -13,6 +13,7 @@
 //
 //	packages build [-images F] [-actors F] [-dist D] [-out D]
 //	packages repo  [-packages D] [-out D] [-date T]
+//	packages repo  -preview [-out D] [-date T] BUILD-DIR...
 //	packages serve [-dir D] [-addr 127.0.0.1:PORT]
 //
 // `repo` and `serve` make and serve a THROWAWAY apt and dnf repository of the packages, UNSIGNED, so that a test installs the
@@ -42,6 +43,7 @@ func main() {
 	if len(os.Args) < 2 || os.Args[1] != "build" {
 		fmt.Fprintln(os.Stderr, "usage: packages build [-images deploy/release/images.yaml] [-actors docs/architecture/actors.yaml] [-dist dist/release] [-out dist/packages]")
 		fmt.Fprintln(os.Stderr, "       packages repo [-packages dist/packages] [-out dist/repo] [-date RFC3339]   (UNSIGNED throwaway apt and dnf trees, for tests)")
+		fmt.Fprintln(os.Stderr, "       packages repo -preview [-out dist/repo] [-date RFC3339] BUILD-DIR...              (the preview repository, to be signed)")
 		fmt.Fprintln(os.Stderr, "       packages serve [-dir dist/repo] [-addr 127.0.0.1:0]                       (loopback only)")
 		os.Exit(2)
 	}

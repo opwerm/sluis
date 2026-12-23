@@ -9,6 +9,10 @@
 // `repo_gpgcheck=0` for dnf). Every tree carries a file that says so (UnsignedNotice), and Serve refuses an address that is not
 // loopback, so the tool cannot publish by mistake.
 //
+// The same code makes the trees of the PREVIEW repository (Preview; docs/distribution/packages.md, "Preview packages"): several builds
+// side by side, in a suite of its own that apt never upgrades to unasked. They leave this package unsigned too, and a script that
+// holds the preview key signs them before they are served (tools/release/preview-sign.sh).
+//
 // The metadata is written in Go, from the packages themselves (the readers of tools/release/pkgs), with the standard library
 // alone: no createrepo, no dpkg-scanpackages and no apt-ftparchive. Check reads a tree back by another path (the standard
 // library's XML decoder and its own parser of the Packages and Release files) and returns every disagreement between the

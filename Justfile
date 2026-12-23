@@ -866,6 +866,28 @@ release-repo-smoke *platforms: release-repo
     # set to nothing skips that, for packages made of stand-in files.)
     SLUIS_SMOKE_EXPECT_VERSION=${SLUIS_SMOKE_EXPECT_VERSION-$(jq -r .version dist/release/metadata.json)} tools/release/repo-smoke.sh dist/repo {{ platforms }}
 
+# The preview packages of the commit that is checked out (docs/distribution/packages.md, "Preview packages"): the build and the packages
+# of a release, at the version tools/release/preview-version.sh gives the commit, into dist/preview/<version>, the directory the
+# preview repository is made from. It needs the history and the tags. preview.yaml runs it for each green commit on main.
+preview-packages:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(tools/release/preview-version.sh)
+    GORELEASER_CURRENT_TAG="v$version" just release-build
+    just release-packages
+    [ "$(jq -r .version dist/release/metadata.json)" = "$version" ] || { echo "preview-packages: the build is not of $version" >&2; exit 1; }
+    rm -rf "dist/preview/$version"
+    mkdir -p "dist/preview/$version"
+    cp dist/packages/*.deb dist/packages/*.rpm dist/packages/SHA256SUMS "dist/preview/$version/"
+    echo "preview-packages: $(du -sh "dist/preview/$version")"
+
+# Install the newest build of a directory of preview builds, and upgrade to it from the older ones, in containers and from a signed
+# repository (needs Docker and gpg; about two minutes): see tools/release/preview-smoke.sh. dist/preview needs an older build beside
+# the one of this commit: an earlier run of `preview-packages`, or a copy of the packages of the last release (`install-previous`)
+# under the name of its version.
+preview-smoke builds="dist/preview" *platforms:
+    tools/release/preview-smoke.sh {{ builds }} {{ platforms }}
+
 # The packages of the previous release, for the upgrade and the downgrade of the install tier: its published archives, packaged by this
 # tree (no release has published packages yet), into dist/previous. Fetches from GitHub, anonymously; every file is held to the sums of
 # that release. See deploy/verify/previous.sh.

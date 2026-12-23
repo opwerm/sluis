@@ -131,6 +131,31 @@ gpgkey=file:///etc/pki/rpm-gpg/sluis-release.asc
 
 `just release-repo` builds an apt and a dnf repository of `dist/packages` in `dist/repo` with Go code from the packages themselves, `just release-repo-serve` serves them on a loopback address, and `just release-repo-smoke` installs `sluis-cli` and `sluis` from them in containers on Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023. **They are not the distribution site.** The trees are unsigned and say so, and the builder refuses a package whose SHA-256 is not in the `SHA256SUMS` beside it. The code is outside the job that publishes, and nothing in it needs a token.
 
+### Preview packages
+
+A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages, amd64 and arm64, of every push to `main` whose CI is green, on our own runners, and installs them before it keeps them as the artifact `preview-packages-<version>`. A pull request that changes the preview tools runs the same build and tests and keeps nothing for others.
+
+**The version** is the last release, the commit time in UTC and the commit, and never a guess of the next release (`tools/release/preview-version.sh`):
+
+| Last release | Version of the build | Version in the `.deb` and the `.rpm` |
+|---|---|---|
+| `2.0.0-alpha.1` | `2.0.0-alpha.1.20261223153317.ga37cccb4c1cc` | `2.0.0~alpha.1.20261223153317.ga37cccb4c1cc` |
+| `2.0.0` | `2.0.1-alpha.0.20261223153317.ga37cccb4c1cc` | `2.0.1~alpha.0.20261223153317.ga37cccb4c1cc` |
+
+- **It sorts above the last release and below any next one,** and by commit time between them, for dpkg, for rpm and in semantic versioning. A host with a preview therefore moves to the next release with an ordinary upgrade once that release is in one of its repositories.
+- **A tag on the commit itself does not count,** so a commit keeps its version when it is released later.
+- **The packages are those of a release,** made by the same recipes and held to the same plan, and `sluis version` prints the version with the commit in it.
+
+**The repository** is planned; the tools that make it are built. `tools/release/preview-repo.sh` makes the apt and dnf trees of the newest 20 builds of a directory, and `tools/release/preview-sign.sh` signs their metadata with the preview key, which is not the release key. No key exists yet, and CI signs only with a key that a test makes and deletes. The apt suite is `preview` and carries `NotAutomatic: yes`, and the `.repo` file of dnf stays at `enabled=0`, so **no host moves to a preview unless somebody asks**:
+
+```sh
+# Example
+sudo apt install -t preview sluis-identity
+sudo dnf --enablerepo=sluis-preview upgrade 'sluis*'
+```
+
+`just preview-packages` makes the build of the commit you have checked out in `dist/preview/<version>`, and `just preview-smoke` tests it. The smoke (`tools/release/preview-smoke.sh`) makes a repository of the build and of older ones, signs it with a throwaway key and requires the signature. In clean containers of Debian 13, Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 it asks dpkg and rpm for the order of the versions, installs every package, and upgrades a host from the last release through the preview before this one to the new build. Debian is in this test only; it is not a [supported platform](#supported-platforms). The units are not started there: that is the install tier's part.
+
 ### The install tier
 
 `deploy/verify` installs the packages from the throwaway repository into systemd containers on Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023, on amd64 and arm64, in the job `install` of `candidate.yaml`. Its evidence is part of the release's report (REQ-TEST-017).
