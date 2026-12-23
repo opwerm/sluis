@@ -1,0 +1,46 @@
+name: Save the build cache
+description: >-
+  For a green run on main: an archive on the runner's own disk after every run (our own runners), and a copy in GitHub's cache
+  once a day. The inputs are those of the restore, and its outputs.
+
+inputs:
+  name:
+    description: The job.
+    required: true
+  paths:
+    description: The directories, as for the restore.
+    required: true
+  digest-key:
+    description: The restore's output of the same name.
+    required: true
+  github-key:
+    description: The restore's output of the same name.
+    required: true
+  github-hit:
+    description: The restore's output of the same name.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: archive
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        PATHS: ${{ inputs.paths }}
+      run: |
+        set -euo pipefail
+        mapfile -t paths < <(sed -e '/^[[:space:]]*$/d' -e "s|^~/|$HOME/|" <<<"$PATHS")
+        tools/ci/archive.sh save "$NAME" ~/.cache/ci-archive/digest "${paths[@]}"
+    - if: ${{ steps.archive.outputs.saved == 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/ci-archive
+        key: ${{ inputs.digest-key }}
+    - if: ${{ inputs.github-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ${{ inputs.paths }}
+        key: ${{ inputs.github-key }}

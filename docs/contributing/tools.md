@@ -129,6 +129,18 @@ The merge to `main` starts the `deploy-workers` job of the `Site` workflow; wait
 4. The status API answers: `curl -sS https://sluis.id/api/status` is JSON with 200, or 503 with `retry-after` until the first refresh.
 5. The webhook refuses an unsigned delivery: `curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://sluis.id/api/hooks/github` prints `401`. A `503` means the webhook secret did not reach the Worker, and is a finding.
 
+## The build cache of the code jobs
+
+The three code jobs of `.github/workflows/light.yaml` start from the Go and Cargo files of an earlier run on `main`. The cache makes a build quicker and decides nothing: every test runs on every run (`-count=1`), and a run on `main` compiles the whole Cargo workspace.
+
+- **Where it is.** On our own runners, an archive on the runner's disk, written by each green run on `main` (`tools/ci/archive.sh`). On every runner, a copy in GitHub's cache, written once a day. The steps are in `.github/actions/build-cache/`.
+- **Who may write it.** Only a run on `main`. A job of a pull request can reach the runner's disk, so the archive there is not trusted by itself: `main` keeps its SHA-256 in GitHub's cache, where a pull request cannot replace it, and a job checks the archive against it before it unpacks one file.
+- **Without a cache** a job is slower and does the same. A missing or damaged archive is a line in the log, not a failure.
+- **What Cargo compiles.** Cargo compares file times, and a checkout makes every file new. `tools/ci/source-times.sh` compares contents with the build on `main`, and gives the old time to the files that are the same. On a pull request Cargo then compiles the changed crates and the crates that use them.
+- **Releases** do not use this cache.
+
+`go test ./tools/ci` tests the two scripts.
+
 ## Local work
 
 - Work in a fresh clone, or a worktree off `origin/main`, under your own scratch area ([Branches and pull requests](/contributing/workflow/)). Never work inside someone else's checkout, and never run a command in a checkout that is not yours.

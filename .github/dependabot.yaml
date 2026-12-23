@@ -59,7 +59,8 @@ updates:
       images: {patterns: ["*"]}
 
   - package-ecosystem: github-actions
-    directory: "/"
+    # "/" is the workflows; an action of our own is a directory by itself.
+    directories: ["/", "/.github/actions/build-cache/restore", "/.github/actions/build-cache/save"]
     schedule: {interval: weekly, day: monday}
     groups:
       actions: {patterns: ["*"]}

@@ -1,0 +1,16 @@
+{
+  "packages": {
+    "just": "1.58.0",
+    "jq": "1.8.2",
+    "go": "1.27.4",
+    "rustup": "1.29.2",
+    "zig": "0.15.2",
+    "cargo-zigbuild": "0.23.4",
+    "protobuf": "36.2",
+    "zstd": "1.5.7"
+  },
+  "env": {
+    "RUSTUP_AUTO_INSTALL": "0",
+    "CARGO_ZIGBUILD_ZIG_PATH": "$DEVBOX_PROJECT_ROOT/.devbox/nix/profile/default/bin/zig"
+  }
+}
