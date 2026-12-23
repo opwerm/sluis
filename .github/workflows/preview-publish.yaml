@@ -1,0 +1,48 @@
+# Sign the repository of a preview build and hand it to the server that serves it (docs/distribution/packages.md, "Preview packages").
+#
+# When it runs. After a run of Preview for a push to main has passed: its packages are built, installed and kept, and its artifact
+# `preview-repository` holds the apt and dnf repository of the build, not signed. Without the repository variable PREVIEW_PUBLISH, which
+# says where the server and the secret store are and holds no secret, nothing runs (tools/release/preview-publish.sh reads it).
+#
+# Who can sign. The preview key is in a secret store outside GitHub. The job asks GitHub for an identity token, and the store gives the key
+# to the token of this file on main and to no other: not to a pull request, a branch, a fork or another workflow. It is a workflow of its
+# own because a pull request reaches preview.yaml, and no job that a pull request reaches may have an identity token (REQ-SUPPLY-044).
+# The job runs no program that a build made, no devbox and no dependency: this repository's scripts, as they are on main, and the tools of
+# the runner's image. What it signs is data to it.
+name: Preview publish
+
+on:
+  workflow_run:
+    workflows: [Preview]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish (sign the repository and hand it to its server)
+    # A run of preview.yaml itself, for a push to main: the rehearsal of a pull request has another event.
+    if: ${{ vars.PREVIEW_PUBLISH != '' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/preview.yaml' && github.event.workflow_run.head_repository.full_name == github.repository }}
+    # The server is reachable from our own runners only.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # The artifact is another run's.
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-repository
+          path: repository
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Sign and publish
+        env:
+          PREVIEW_PUBLISH: ${{ vars.PREVIEW_PUBLISH }}
+        run: tools/release/preview-publish.sh repository

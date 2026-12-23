@@ -10,8 +10,9 @@
 #
 # Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
 # upgraded to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
-# their SHA256SUMS. So an artifact of that name is a tested build of a green commit on main. The preview repository will be made and
-# signed from these; until it exists, an artifact is kept for one day (a build is about 370 MB).
+# their SHA256SUMS. So an artifact of that name is a tested build of a green commit on main, kept for one day (a build is about 370 MB).
+# When the repository variable PREVIEW_PUBLISH is set, `packages` also makes the apt and dnf repository of the build, not signed, as the
+# artifact `preview-repository`, and the workflow Preview publish (preview-publish.yaml) signs it and hands it to its server.
 #
 # Safety. No job has a secret, a write permission or an id-token, and no cache is restored: like a release, a build is made from the sources
 # and the locked dependencies alone. workflow_run runs the workflow file of main, and `build` takes a push to main of this repository
@@ -231,7 +232,7 @@ jobs:
           tools/release/preview-smoke.sh dist/preview
 
   packages:
-    name: packages (keep the tested build)
+    name: packages (keep the tested build, and make its repository)
     needs: [build, smoke]
     if: ${{ github.event_name == 'workflow_run' }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -239,6 +240,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: preview-smoke-input
@@ -257,6 +262,27 @@ jobs:
           name: preview-packages-${{ needs.build.outputs.version }}
           overwrite: true
           path: output
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      # Here and not beside the key, because the repository tool is a program that `build` made.
+      - name: The repository of this build, not signed yet
+        if: ${{ vars.PREVIEW_PUBLISH != '' }}
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+          export SLUIS_PACKAGES_TOOL="$PWD/input/preview-tool/$arch/packages"
+          chmod +x "$SLUIS_PACKAGES_TOOL"
+          tools/release/preview-repo.sh output repository
+          echo "$VERSION" >repository/VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ vars.PREVIEW_PUBLISH != '' }}
+        with:
+          name: preview-repository
+          overwrite: true
+          path: repository
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
