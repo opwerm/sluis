@@ -146,13 +146,26 @@ A preview build is the packages of a commit on `main` between two releases, for 
 - **A tag on the commit itself does not count,** so a commit keeps its version when it is released later.
 - **The packages are those of a release,** made by the same recipes and held to the same plan, and `sluis version` prints the version with the commit in it.
 
-**The repository** is planned; the tools that make it are built. `tools/release/preview-repo.sh` makes the apt and dnf trees of the newest 20 builds of a directory, and `tools/release/preview-sign.sh` signs their metadata with the preview key, which is not the release key. No key exists yet, and CI signs only with a key that a test makes and deletes. The apt suite is `preview` and carries `NotAutomatic: yes`, and the `.repo` file of dnf stays at `enabled=0`, so **no host moves to a preview unless somebody asks**:
+**The repository of a build** is an apt and a dnf repository of that build alone, signed with the preview key ([0080](/decisions/0080-the-preview-repository-is-signed-with-a-preview-key-of-its-own/)). A server that holds the newest 20 builds has two kinds of address:
+
+| Address | Holds |
+|---|---|
+| `/builds/<version>/apt`, `/builds/<version>/dnf` | One build. It never changes, and it is gone when 20 newer ones exist |
+| `/latest/apt`, `/latest/dnf` | The newest build |
+
+- **How it is made.** `tools/release/preview-repo.sh` makes the trees in `preview.yaml`, which has no key. A workflow of its own, `preview-publish.yaml`, runs after it for `main` only: `tools/release/preview-publish.sh` signs the metadata (`tools/release/preview-sign.sh`) and hands the build to the server as one file. The server shows a build when all of it has arrived, and never before.
+- **Where it is.** The repository variable `PREVIEW_PUBLISH` names the server and the secret store that holds the key, and holds no secret; the head of the script lists its fields. Without it nothing is signed or published. sluis hosts no public preview repository.
+- **What the signature says** is that the CI of `main` made these packages, and nothing about a release. The preview key is not the release key, and no release is signed with it. Take its public part from the people who run the server, not from the server.
+
+The apt suite is `preview` and carries `NotAutomatic: yes`, and the `.repo` file of dnf stays at `enabled=0`, so **no host moves to a preview unless somebody asks**:
 
 ```sh
 # Example
 sudo apt install -t preview sluis-identity
 sudo dnf --enablerepo=sluis-preview upgrade 'sluis*'
 ```
+
+With the address of one build a host stays on that build; with `/latest` the same commands take the newest. A host goes back to an older build with that build's address and a downgrade that names the version (`apt install --allow-downgrades sluis-identity=<version>`, `dnf downgrade 'sluis*'`).
 
 `just preview-packages` makes the build of the commit you have checked out in `dist/preview/<version>`, and `just preview-smoke` tests it. The smoke (`tools/release/preview-smoke.sh`) makes a repository of the build and of older ones, signs it with a throwaway key and requires the signature. In clean containers of Debian 13, Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 it asks dpkg and rpm for the order of the versions, installs every package, and upgrades a host from the last release through the preview before this one to the new build. Debian is in this test only; it is not a [supported platform](#supported-platforms). The units are not started there: that is the install tier's part.
 
