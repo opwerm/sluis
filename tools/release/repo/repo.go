@@ -20,10 +20,42 @@ It is UNSIGNED: there is no InRelease, no Release.gpg and no repomd.xml.asc, and
 must not be published, mirrored or used on a host that matters. It is served on the loopback address only.
 `
 
+// PreviewNotice is the text of PREVIEW-REPOSITORY.txt, at the root of a tree of preview builds.
+const PreviewNotice = `This is a repository of PREVIEW builds of sluis: packages of recent commits, made by CI for test hosts.
+
+They are not releases: nothing holds between two of them, and old ones are removed. Do not use it on a host that matters. The
+packages of the releases are at distribution.sluis.id.
+`
+
+// Channel is what a tree says about itself: the suite of the apt tree, the origin a client pins it by, and the notice at its root.
+type Channel struct {
+	Suite, Origin, Description string
+	NoticeName, Notice         string
+	// NotAutomatic makes apt never install or upgrade to a version of this repository unless it is asked for it by name (a pin
+	// priority of 1). dnf has nothing like it in the metadata: its .repo file is left disabled instead.
+	NotAutomatic bool
+}
+
+// The two kinds of tree. Neither is signed here; the preview tree is signed after it is made (tools/release/preview-sign.sh).
+var (
+	Throwaway = Channel{
+		Suite: "stable", Origin: "sluis-test", Description: "UNSIGNED throwaway repository of tools/release/repo, for tests only",
+		NoticeName: "UNSIGNED-TEST-REPOSITORY.txt", Notice: UnsignedNotice,
+	}
+	Preview = Channel{
+		Suite: "preview", Origin: "sluis-preview", Description: "Preview builds of sluis, for test hosts: not releases",
+		NoticeName: "PREVIEW-REPOSITORY.txt", Notice: PreviewNotice, NotAutomatic: true,
+	}
+)
+
 // Options is what Build reads and where it writes.
 type Options struct {
 	// Packages is the directory of `tools/release/packages build`: the .deb and .rpm files and SHA256SUMS.
 	Packages string
+	// More are directories of further builds that go into the same trees, each with its own SHA256SUMS.
+	More []string
+	// Channel is what the trees say about themselves; the zero value is Throwaway.
+	Channel Channel
 	// Out is the root of the trees. It must not exist or be empty: a stale file of an earlier build is not a file of this one.
 	Out string
 	// Date is the date of the metadata (the Date of the apt Release file, the timestamps of the repomd.xml). Zero means the newest
@@ -46,9 +78,7 @@ type Summary struct {
 const (
 	AptDir        = "apt"
 	DnfDir        = "dnf"
-	aptSuite      = "stable"
 	aptComponent  = "main"
-	noticeName    = "UNSIGNED-TEST-REPOSITORY.txt"
 	checksumsName = "SHA256SUMS"
 )
 
@@ -61,9 +91,24 @@ func Build(o Options) (*Summary, error) {
 	if entries, err := os.ReadDir(o.Out); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s is not empty: remove it, a stale file is not a file of this build", o.Out)
 	}
-	pks, err := readAll(o.Packages)
-	if err != nil {
-		return nil, err
+	if o.Channel == (Channel{}) {
+		o.Channel = Throwaway
+	}
+	var pks []*pkgs.Pkg
+	names := map[string]string{}
+	for _, dir := range append([]string{o.Packages}, o.More...) {
+		build, err := readAll(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range build {
+			base := filepath.Base(p.File)
+			if other, ok := names[base]; ok {
+				return nil, fmt.Errorf("%s is in %s and in %s: a repository holds a version once", base, other, dir)
+			}
+			names[base] = dir
+		}
+		pks = append(pks, build...)
 	}
 	if o.Date.IsZero() {
 		o.Date = BuildDate(pks, now())
@@ -75,7 +120,7 @@ func Build(o Options) (*Summary, error) {
 	if err := os.MkdirAll(o.Out, 0o750); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(o.Out, noticeName), []byte(UnsignedNotice), 0o644); err != nil { //nolint:gosec // a file for a loopback server to hand out
+	if err := os.WriteFile(filepath.Join(o.Out, o.Channel.NoticeName), []byte(o.Channel.Notice), 0o644); err != nil { //nolint:gosec // a file for a loopback server to hand out
 		return nil, err
 	}
 	var debs, rpms []*pkgs.Pkg
@@ -86,13 +131,13 @@ func Build(o Options) (*Summary, error) {
 			rpms = append(rpms, p)
 		}
 	}
-	if err := writeApt(filepath.Join(o.Out, AptDir), debs, o.Date); err != nil {
+	if err := writeApt(filepath.Join(o.Out, AptDir), debs, o.Date, o.Channel); err != nil {
 		return nil, fmt.Errorf("apt: %w", err)
 	}
 	if err := writeDnf(filepath.Join(o.Out, DnfDir), rpms, o.Date); err != nil {
 		return nil, fmt.Errorf("dnf: %w", err)
 	}
-	s := &Summary{Debs: len(debs), RPMs: len(rpms), Problems: Check(o.Out)}
+	s := &Summary{Debs: len(debs), RPMs: len(rpms), Problems: o.Channel.Check(o.Out)}
 	if len(pks) > 0 {
 		s.Version = strings.SplitN(pks[0].Version, "-", 2)[0]
 	}

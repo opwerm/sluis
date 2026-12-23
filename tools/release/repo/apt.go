@@ -26,9 +26,9 @@ func poolPath(name, file string) string {
 	return path.Join("pool", aptComponent, name[:1], name, file)
 }
 
-// writeApt writes pool/ and dists/stable/main/binary-<arch>/{Packages,Packages.gz,Release} and dists/stable/Release. The Release
+// writeApt writes pool/ and dists/<suite>/main/binary-<arch>/{Packages,Packages.gz,Release} and dists/<suite>/Release. The Release
 // file lists the hashes of the index files; there is no InRelease and no Release.gpg.
-func writeApt(root string, debs []*pkgs.Pkg, date time.Time) error {
+func writeApt(root string, debs []*pkgs.Pkg, date time.Time, ch Channel) error {
 	sort.Slice(debs, func(i, j int) bool {
 		if debs[i].Name != debs[j].Name {
 			return debs[i].Name < debs[j].Name
@@ -77,16 +77,19 @@ func writeApt(root string, debs []*pkgs.Pkg, date time.Time) error {
 		if err != nil {
 			return err
 		}
-		archRelease := fmt.Sprintf("Archive: %s\nComponent: %s\nOrigin: sluis-test\nLabel: sluis-test\nArchitecture: %s\n", aptSuite, aptComponent, a)
+		archRelease := fmt.Sprintf("Archive: %s\nComponent: %s\nOrigin: %s\nLabel: %s\nArchitecture: %s\n", ch.Suite, aptComponent, ch.Origin, ch.Origin, a)
 		index = append(index, indexFile{path.Join(dir, "Packages"), pk}, indexFile{path.Join(dir, "Packages.gz"), gz},
 			indexFile{path.Join(dir, "Release"), []byte(archRelease)})
 	}
 	var rel strings.Builder
-	rel.WriteString("Origin: sluis-test\nLabel: sluis-test\n")
-	fmt.Fprintf(&rel, "Suite: %s\nCodename: %s\n", aptSuite, aptSuite)
+	fmt.Fprintf(&rel, "Origin: %s\nLabel: %s\n", ch.Origin, ch.Origin)
+	fmt.Fprintf(&rel, "Suite: %s\nCodename: %s\n", ch.Suite, ch.Suite)
+	if ch.NotAutomatic {
+		rel.WriteString("NotAutomatic: yes\nButAutomaticUpgrades: no\n")
+	}
 	fmt.Fprintf(&rel, "Date: %s\n", date.Format("Mon, 02 Jan 2006 15:04:05 UTC"))
 	fmt.Fprintf(&rel, "Architectures: %s\nComponents: %s\n", strings.Join(aptArches, " "), aptComponent)
-	rel.WriteString("Description: UNSIGNED throwaway repository of tools/release/repo, for tests only\n")
+	fmt.Fprintf(&rel, "Description: %s\n", ch.Description)
 	for _, h := range []struct {
 		field string
 		sum   func([]byte) string
@@ -98,7 +101,7 @@ func writeApt(root string, debs []*pkgs.Pkg, date time.Time) error {
 	}
 	index = append(index, indexFile{"Release", []byte(rel.String())})
 	for _, f := range index {
-		p := filepath.Join(root, "dists", aptSuite, filepath.FromSlash(f.rel))
+		p := filepath.Join(root, "dists", ch.Suite, filepath.FromSlash(f.rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			return err
 		}
