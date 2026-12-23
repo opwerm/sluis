@@ -94,7 +94,8 @@ jobs:
   rust:
     name: 'rust (${{ matrix.target }}, part ${{ matrix.part }})'
     if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    # A part needs about 2 GB, so the small runners do, and the large ones stay free for the checks of a pull request.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -125,7 +126,7 @@ jobs:
 
   # The build runs the build scripts and macros of every dependency, so it has nothing but the sources.
   build:
-    name: build (the packages of the commit and of the last release)
+    name: build (the packages of the commit)
     needs: [previous, rust]
     if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
