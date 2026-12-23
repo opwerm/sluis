@@ -63,7 +63,8 @@ impl Commands for Fsd {
         // The root is checked before the socket exists: no socket, no service.
         let fs = open(&root(&f)?)?;
         let gid = socket_gid(&f)?;
-        // A crash can leave temporary files; serve is the one command that may remove them.
+        // A crash can leave temporary files; serve is the one command that may remove them. A file written within the last hour
+        // stays until a later start, because it may be a live write of another driver on the same root (atoom 0.21.0).
         let swept = fs.sweep()?;
         tracing::info!(swept, "temporary files of an earlier run removed");
         let cfg = ServerConfig {

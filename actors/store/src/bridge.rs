@@ -8,6 +8,10 @@
 //! values the block serves in their raw form back into the messages sluis's readers decode: a secret of `UpstreamSecret` or
 //! `InstallationClientSecret` (atoom 0032 serves its bytes), and a `Policy` or a `GrantVocabulary` (an opaque document's
 //! payload).
+//!
+//! The one exception is `GetSignedConfig`, which the block has no longer (atoom 0052) and sluis's contract keeps until a version of
+//! it allows the removal (ADR 0071, "Follow-ups"). It serves nothing: the bridge refuses every call itself, with the answers the
+//! block gave, in the same order, and tells the events hook each refusal, as the block does.
 
 use std::sync::Arc;
 
@@ -15,6 +19,7 @@ use atoom_blocks_state::StateBlock;
 use atoom_blocks_state::atoom::common::v1alpha1::IndexEntry as StateIndexEntry;
 use atoom_blocks_state::atoom::state::v1alpha1 as st;
 use atoom_blocks_state::atoom::state::v1alpha1::StateService as _;
+use atoom_blocks_state::hooks::{Event, Events, Verb};
 use buffa::Message as _;
 use bytes::Bytes;
 use connectrpc::error::ErrorCode;
@@ -27,16 +32,75 @@ use sluis_proto::atoom::common::v1alpha1::IndexEntry;
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_proto::sluis::store::v2alpha1 as sv;
 use sluis_proto::sluis::r#type::v2alpha1::Address;
+use sluis_registry::Class;
+
+use crate::host;
 
 /// `sluis.store.v2alpha1.StoreService` over the block.
 pub struct Bridge {
     block: Arc<StateBlock>,
+    events: Box<dyn Events>,
 }
 
 impl Bridge {
+    /// The bridge onto `block`. `events` hears the refusals of `GetSignedConfig`, the one call the block does not answer; the
+    /// block tells its own hook every other one.
     #[must_use]
-    pub fn new(block: Arc<StateBlock>) -> Self {
-        Self { block }
+    pub fn new(block: Arc<StateBlock>, events: impl Events) -> Self {
+        Self {
+            block,
+            events: Box::new(events),
+        }
+    }
+
+    /// The refusal of a `GetSignedConfig`: told to the events hook, then answered with its `Refusal` detail.
+    async fn refuse_signed_config(&self, caller: &str, r: SignedConfigRefusal) -> ConnectError {
+        self.events
+            .emit(Event::Refused {
+                caller: caller.to_owned(),
+                verb: r.kind.map(|_| Verb::Get),
+                kind: r.kind.map(str::to_owned),
+                code: r.code,
+                reason: r.reason.to_owned(),
+            })
+            .await;
+        atoom_common::refusal::new(r.code, r.reason, r.path)
+    }
+}
+
+/// Why a `GetSignedConfig` is refused: the Connect code, the reason, the path of the field at fault and the name of the kind, when
+/// the call names one.
+struct SignedConfigRefusal {
+    code: ErrorCode,
+    reason: &'static str,
+    path: &'static str,
+    kind: Option<&'static str>,
+}
+
+/// The refusal of a `GetSignedConfig` by `caller` for the kind `segment`. It is a read of the kind first: an unknown kind and one that
+/// is not a config kind are refused at the kind, then a caller that may not read the whole document ([`host::reads_document`]), and
+/// only a reader learns that no configuration is signed, so there is no signed document to give (`unsigned`; ADR 0071).
+fn signed_config_refusal(caller: &str, segment: &str) -> SignedConfigRefusal {
+    let Some(kind) = sluis_registry::kind_by_segment(segment) else {
+        return SignedConfigRefusal {
+            code: ErrorCode::InvalidArgument,
+            reason: "address",
+            path: "kind",
+            kind: None,
+        };
+    };
+    let (code, reason, path) = if kind.class != Class::Config {
+        (ErrorCode::InvalidArgument, "address", "kind")
+    } else if !host::reads_document(caller, kind) {
+        (ErrorCode::PermissionDenied, "rule", "")
+    } else {
+        (ErrorCode::FailedPrecondition, "unsigned", "kind")
+    };
+    SignedConfigRefusal {
+        code,
+        reason,
+        path,
+        kind: Some(kind.name),
     }
 }
 
@@ -284,20 +348,22 @@ impl sv::StoreService for Bridge {
         ctx: RequestContext,
         request: ServiceRequest<'_, sv::GetSignedConfigRequest>,
     ) -> ServiceResult<sv::GetSignedConfigResponse> {
-        let req = st::GetSignedConfigRequest {
-            kind: request.to_owned_message().kind,
-            ..st::GetSignedConfigRequest::default()
+        // The caller is named from the transport, as the block names it; a call with no caller is refused.
+        let (caller, refusal) = match host::identify(&ctx) {
+            Some(caller) => {
+                let r = signed_config_refusal(&caller, &request.to_owned_message().kind);
+                (caller, r)
+            }
+            None => (
+                "unknown".to_owned(),
+                SignedConfigRefusal {
+                    code: ErrorCode::PermissionDenied,
+                    reason: "rule",
+                    path: "",
+                    kind: None,
+                },
+            ),
         };
-        let body = wire(&req);
-        let view = view_of::<st::GetSignedConfigRequest>(&body)?;
-        let got = self
-            .block
-            .get_signed_config(ctx, ServiceRequest::from_parts(&view, &body))
-            .await?
-            .body;
-        Response::ok(sv::GetSignedConfigResponse {
-            document: got.document,
-            ..sv::GetSignedConfigResponse::default()
-        })
+        Err(self.refuse_signed_config(&caller, refusal).await)
     }
 }

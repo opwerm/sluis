@@ -1,7 +1,7 @@
 //! store@ as the host of atoom's state block (ADR 0066): sluis's rules in the block's hooks.
 //!
 //! The block holds the mechanics: the address, the class, the TTL, the version, the index and the envelope checks, `List`,
-//! `Watch`, the config trusted by its source and the secrets (atoom 0028, 0031, 0032, 0051). store@ plugs in what is sluis's own (ADR 0005, "Rules"):
+//! `Watch`, the plain config documents and the secrets (atoom 0028, 0031, 0032, 0052). store@ plugs in what is sluis's own (ADR 0005, "Rules"):
 //!
 //! - [`SluisRules`], the rules hook: the generated matrix of actor, kind and verb, the one writer, the self-scoped ids, the
 //!   `create_only` rules of `Lease` and `KeyRevocation`, the purposes of a `DataKeyWrap` id and the sealed grant opened by key@.
@@ -40,6 +40,15 @@ const WRAP_PURPOSES_BOUNDARY: &[&str] = &["grant", "cookie", "mac", "data"];
 #[must_use]
 pub fn identify(ctx: &RequestContext) -> Option<String> {
     sluis_kit::peer(ctx.extensions()).map(|p| p.name.to_owned())
+}
+
+/// Whether the caller may read the whole document of a config kind (`GetSignedConfig`, [`crate::bridge`]): it may read the kind, and
+/// its rule is not bound to its own ids, because a document holds every actor's items.
+#[must_use]
+pub fn reads_document(caller: &str, kind: &sluis_registry::Kind) -> bool {
+    sluis_registry::store_allows(caller, kind.segment, "get")
+        && !kind.self_scoped
+        && !sluis_registry::store_self_scoped_for(caller, kind.segment, "get")
 }
 
 /// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`).
@@ -131,9 +140,8 @@ impl<G: GrantOpener> SluisRules<G> {
         if write && !sluis_registry::is_writer(caller, kind.segment) {
             return Err(Refusal::denied("writer"));
         }
-        // A rule bound to the caller's own ids: an id must be the caller's, a listing or a watch sees only those (atoom 0031), and
-        // a whole document (`GetSignedConfig`, which names no id and which a config trusted by its source answers with a refusal) is
-        // not the caller's, because it holds every actor's items.
+        // A rule bound to the caller's own ids: an id must be the caller's, and a listing or a watch sees only those (atoom 0031). The
+        // block names an id in every `Get`; one with none would read every actor's items, so it is refused.
         let own = sluis_registry::store_self_scoped_for(caller, kind.segment, verb);
         let allow = match (own, call.id) {
             (false, _) => Allow::Any,

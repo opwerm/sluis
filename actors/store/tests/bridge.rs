@@ -13,7 +13,7 @@ use buffa::Message as _;
 use common::*;
 use connectrpc::error::ErrorCode;
 use sluis_proto::sluis::config::v2alpha1 as pb;
-use sluis_proto::sluis::store::v2alpha1::Verb;
+use sluis_proto::sluis::store::v2alpha1::{self as sv, Verb};
 
 const WRITES: [&str; 4] = ["create", "update", "delete", "apply"];
 
@@ -260,42 +260,76 @@ async fn a_watch_of_either_contract_sees_a_write_of_the_other() {
     assert_eq!(direct_change!(direct), want);
 }
 
-/// No configuration is signed, so `GetSignedConfig` is not served: through either contract a reader of the kind is told
-/// `failed_precondition` ("unsigned"), and one that is not a reader is refused alike.
+/// `GetSignedConfig` by the name it had in the block's own contract, which no longer has it (atoom 0052): the call is made without a
+/// generated client, with the messages of sluis's contract, which are the same on the wire.
+async fn state_signed_config(f: &F) -> connectrpc::ConnectError {
+    use connectrpc::client::{CallOptions, call_unary};
+    call_unary::<_, _, <sv::GetSignedConfigResponse as connectrpc::HasMessageView>::View<'static>>(
+        &f.kit.transport(),
+        &f.kit.config(),
+        connectrpc::Spec::client(
+            "/atoom.state.v1alpha1.StateService/GetSignedConfig",
+            connectrpc::StreamType::Unary,
+        ),
+        sv::GetSignedConfigRequest {
+            kind: "key-plan".into(),
+            ..sv::GetSignedConfigRequest::default()
+        },
+        CallOptions::default(),
+    )
+    .await
+    .map(|_| ())
+    .unwrap_err()
+}
+
+/// No configuration is signed, so `GetSignedConfig` serves no document through either contract. Sluis's own still has the call: a
+/// reader of the kind is told `failed_precondition` ("unsigned"), one that is not a reader is refused, and each refusal is one
+/// audit fact that names the caller, the kind and the verb, as the block's facts do. The block's contract does not have the call,
+/// for a reader or for anyone else.
 #[tokio::test]
 async fn the_signed_document_is_not_served_through_either_contract() {
     let f = F::new().await;
     f.as_("key");
     let e = f.get_signed_config("key-plan").await.unwrap_err();
     assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
-    assert!(reason(&e).contains("unsigned"), "{e:?}");
-    let e = f
-        .state
-        .get_signed_config(st::GetSignedConfigRequest {
-            kind: "key-plan".into(),
-            ..st::GetSignedConfigRequest::default()
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(e.code, ErrorCode::FailedPrecondition, "{e:?}");
-    assert!(reason(&e).contains("unsigned"), "{e:?}");
+    assert_eq!(
+        (reason(&e), refusal_path(&e)),
+        ("unsigned".to_owned(), "kind".to_owned())
+    );
+    let e = state_signed_config(&f).await;
+    assert_eq!(e.code, ErrorCode::Unimplemented, "{e:?}");
     f.as_("session");
     refused(
         f.get_signed_config("key-plan").await,
         ErrorCode::PermissionDenied,
         "rule",
     );
-    let e = f
-        .state
-        .get_signed_config(st::GetSignedConfigRequest {
-            kind: "key-plan".into(),
-            ..st::GetSignedConfigRequest::default()
-        })
-        .await
-        .unwrap_err();
+    let e = state_signed_config(&f).await;
+    assert_eq!(e.code, ErrorCode::Unimplemented, "{e:?}");
+
+    let facts: Vec<_> = f
+        .audit()
+        .into_iter()
+        .filter(|e| e.action == "store.refused")
+        .map(|e| (e.reason, e.fields))
+        .collect();
+    let fact = |reason: &str, caller: &str, code: &str| {
+        (
+            reason.to_owned(),
+            vec![
+                ("caller", caller.to_owned()),
+                ("kind", "KeyPlan".to_owned()),
+                ("verb", "get".to_owned()),
+                ("code", code.to_owned()),
+            ],
+        )
+    };
     assert_eq!(
-        (e.code, reason(&e)),
-        (ErrorCode::PermissionDenied, "rule".to_owned())
+        facts,
+        [
+            fact("unsigned", "key", "failed_precondition"),
+            fact("rule", "session", "permission_denied"),
+        ]
     );
 }
 

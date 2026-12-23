@@ -393,7 +393,7 @@ fn options(
     .temp(Binding::new(atoom_socket::in_process(
         p.temp.clone().router(),
     )))
-    .config(ConfigBinding::trusted_source(source))
+    .config(ConfigBinding::new(source))
     .secrets(atoom_socket::in_process(
         Arc::clone(&p.secrets).register(Router::new()),
     ));
@@ -453,7 +453,8 @@ impl F {
         let block = Arc::new(block);
         // The block's own service, and the bridge onto it, as `serve` registers them.
         let router = Arc::clone(&block).register(Router::new());
-        let router = Arc::new(Bridge::new(Arc::clone(&block))).register(router);
+        let refusals = AuditEvents::new(BOUNDARY, Vec::new(), Arc::clone(&auditor));
+        let router = Arc::new(Bridge::new(Arc::clone(&block), refusals)).register(router);
 
         // store@, called as whichever actor the test says.
         let caller: Arc<Mutex<&'static str>> = Arc::new(Mutex::new("session"));
