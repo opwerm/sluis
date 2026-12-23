@@ -34,6 +34,7 @@ The `Justfile` holds the recipes, and CI runs the same recipes. Run the recipe, 
 | `just check-requirements` | The requirements catalogue: schema, ids, statement and traceability rules |
 | `just check-public` | Content that must not be public, in every tracked text file |
 | `just check-yaml-ext` | YAML files use `.yaml` |
+| `just units-check` | The systemd units: the committed files are what the generator makes, each keeps the sandbox baseline and its exposure score, and the page shows their memory limits ([The sandbox and the memory of a unit](/runtimes/bare-metal/#the-sandbox-and-the-memory-of-a-unit)). Part of `just check-code-go` |
 | `just check-devbox-envs` | The small devbox environments of the CI jobs, in `.github/devbox/`, hold a part of `devbox.json` at the same versions. `just devbox-envs` makes them again |
 | `just check-conflict-markers` | no tracked text file holds a committed conflict marker (a line that starts with seven `<` or seven `>` and a space) |
 | `just check-licenses` | The licence rule for Rust: `cargo deny check licenses` over `Cargo.lock`, with the allow list in `deny.toml`. The `advisories` job runs it ([Advisories](#advisories)) |

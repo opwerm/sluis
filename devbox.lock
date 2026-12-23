@@ -1071,6 +1071,60 @@
         }
       }
     },
+    "systemd@259.3": {
+      "last_modified": "2026-03-21T07:29:51Z",
+      "resolved": "github:NixOS/nixpkgs/09061f748ee21f68a089cd5d91ec1859cd93d0be#systemd",
+      "source": "devbox-search",
+      "version": "259.3",
+      "systems": {
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1hagk4pyg485bg5c3pyb4y4bap3bd30z-systemd-259.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/izsrfxrdb6snirv74q4aykl2fc9wp1wq-systemd-259.3-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/ds1yyyy7wvz9n4dzqimb6bc2rm6k8pka-systemd-259.3-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/vybcxg253zfz3cqnxlac5agii4s0bazb-systemd-259.3-dev"
+            }
+          ],
+          "store_path": "/nix/store/1hagk4pyg485bg5c3pyb4y4bap3bd30z-systemd-259.3"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/ik8a7b32nqv2q5p4g86hmp65jklmrp3g-systemd-259.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/3npai99kabc18kyrv15xcf181fzin6pp-systemd-259.3-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/rv0ppj1vapgrz5dr6x71qcl9nrib5j77-systemd-259.3-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/v38m4px5x7b39fsbcnxbi1l7n5k8a23k-systemd-259.3-dev"
+            }
+          ],
+          "store_path": "/nix/store/ik8a7b32nqv2q5p4g86hmp65jklmrp3g-systemd-259.3"
+        }
+      }
+    },
     "yarn-berry@4.18.1": {
       "last_modified": "2026-10-24T03:22:33Z",
       "resolved": "github:NixOS/nixpkgs/674a2028661e550a97400c1cc992b9cca9a668a1#yarn-berry",

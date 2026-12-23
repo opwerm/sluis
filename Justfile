@@ -580,7 +580,7 @@ check-code-go: rust-toolchain rqlite-fetch
             echo "SKIP: $step not yet defined"
         fi
     done
-    SLUIS_REQUIRE_RQLITED=1 just go-lint go-test-main
+    SLUIS_REQUIRE_RQLITED=1 SLUIS_REQUIRE_SYSTEMD_ANALYZE=1 just go-lint go-test-main
 
 # The second part of `check-code`: the tests of the other Go modules. It needs Go and no Rust toolchain.
 check-code-tools:
@@ -762,6 +762,12 @@ build-arm64-native:
 # `go test ./tools/gen/units` (part of go-test) fails while the committed files differ from what this makes.
 units-gen:
     go run ./tools/gen/units
+
+# The sandbox and the memory limits of the systemd units: the committed files are what the generator makes, each unit keeps
+# every line of the baseline, none scores above its limit in `systemd-analyze security` (systemd comes from devbox.json), and
+# docs/runtimes/bare-metal.md shows their memory limits. A missing systemd-analyze fails it. `check-code-go` runs the same tests.
+units-check:
+    SLUIS_REQUIRE_SYSTEMD_ANALYZE=1 go test -count=1 -v -run '^(TestGolden|TestThePageShowsTheMemoryLimits)$|Baseline|Expos|Hardening' ./tools/gen/units
 
 # The release train (ADR 0013, docs/distribution/packages.md). .goreleaser.yaml is generated from the tree: one build and
 # one archive per executable, for amd64 and arm64. `go test ./tools/gen/release` (part of go-test) fails while the committed

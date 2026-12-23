@@ -129,9 +129,8 @@ requirements:
     rationale: "Least privilege on the host."
     level: MUST
     source: design-decision
-    status: partial
+    status: done
     milestone: core
-    gap: no-proving-test
     runtimes: ["bare-metal"]
     standards:
       - {id: ST-88, section: "1", depth: Partial}
