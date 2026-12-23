@@ -25,6 +25,10 @@ Environment=GOMEMLIMIT=24MiB
 EnvironmentFile=/etc/sluis/yubikey-piv-%i.env
 LimitMEMLOCK=infinity
 
+# Memory (docs/runtimes/bare-metal.md, "The memory limits")
+MemoryMax=128M
+MemorySwapMax=0
+
 # Hardening (ADR 0003)
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -50,8 +54,11 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+KeyringMode=private
+RemoveIPC=yes
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
 SocketBindDeny=any
 ReadWritePaths=/run/sluis/key/%i/driver
 ReadOnlyPaths=/etc/sluis/config/%i

@@ -115,7 +115,7 @@ The firewall is default-closed and keyed on the owner of the socket:
 - **Egress** is an allow-list per uid (`meta skuid`) from the egress classes of the actor registry: an adapter reaches its vendor's hosts, store@ reaches its engine and its sources, key@ reaches a cloud key service where the installation has one. `entry`, `policy`, `signer` and every other actor with no egress class have no network at all.
 - **Inbound** is closed except for the [named flows between nodes](#traffic-between-nodes), each admitted from the declared peers only.
 
-The per-unit `IPAddressAllow=` and `IPAddressDeny=` directives are a second layer, tested so that no unit lacks them.
+`IPAddressDeny=any` is a second layer in every unit that has no network, tested so that none of them lacks it. A unit with an egress class has no `IPAddressAllow=` or `IPAddressDeny=` yet, because its addresses are the installation's and not the template's.
 
 ### Landlock
 

@@ -16,6 +16,10 @@ RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/adapter-upstream-oidc/restarts-sluis-adapter-upstream-oidc-%i
 Environment=GOMEMLIMIT=24MiB
 
+# Memory (docs/runtimes/bare-metal.md, "The memory limits")
+MemoryMax=128M
+MemorySwapMax=0
+
 # Hardening (ADR 0003)
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -41,6 +45,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+KeyringMode=private
+RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/adapter-upstream-oidc -/tmp -/var/tmp -/dev/shm

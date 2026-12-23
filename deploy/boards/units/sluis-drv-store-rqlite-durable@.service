@@ -19,6 +19,10 @@ EnvironmentFile=/etc/sluis/uids-%i.env
 Environment=SLUIS_RQLITE_URL=http://127.0.0.1:4001
 EnvironmentFile=-/etc/sluis/rqlite-%i.env
 
+# Memory (docs/runtimes/bare-metal.md, "The memory limits")
+MemoryMax=64M
+MemorySwapMax=0
+
 # Hardening (ADR 0003)
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -44,6 +48,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+KeyringMode=private
+RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
 ReadWritePaths=/run/sluis/store/%i

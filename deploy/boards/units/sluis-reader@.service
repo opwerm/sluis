@@ -15,6 +15,10 @@ Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/reader/restarts-sluis-reader-%i
 
+# Memory (docs/runtimes/bare-metal.md, "The memory limits")
+MemoryMax=96M
+MemorySwapMax=0
+
 # Hardening (ADR 0003)
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -40,6 +44,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+KeyringMode=private
+RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/reader -/tmp -/var/tmp -/dev/shm
