@@ -1109,67 +1109,67 @@
         }
       }
     },
-    "zig@0.16.0": {
-      "last_modified": "2026-10-20T09:20:32Z",
-      "resolved": "github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944#zig",
+    "zig@0.15.2": {
+      "last_modified": "2026-04-16T08:46:55Z",
+      "resolved": "github:NixOS/nixpkgs/b86751bc4085f48661017fa226dee99fab6c651b#zig",
       "source": "devbox-search",
-      "version": "0.16.0",
+      "version": "0.15.2",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/mskva5g8bqz7mym9a70ablndnl1ag8jm-zig-0.16.0",
+              "path": "/nix/store/wz6i6vmk28c2cj8zala9dsdg5lcdx3ab-zig-0.15.2",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/l33p9d6iywsqws8ghjp7p2ldfs99g82h-zig-0.16.0-doc"
+              "path": "/nix/store/raxxz0knpay5hyv06d64sg4i01l51f91-zig-0.15.2-doc"
             }
           ],
-          "store_path": "/nix/store/mskva5g8bqz7mym9a70ablndnl1ag8jm-zig-0.16.0"
+          "store_path": "/nix/store/wz6i6vmk28c2cj8zala9dsdg5lcdx3ab-zig-0.15.2"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/awl7xs3vk4x21a661rmmwfbrxn70zgzj-zig-0.16.0",
+              "path": "/nix/store/wwym7yrjgxi9d6fv8w4nph4n27jjyay3-zig-0.15.2",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/wvpwpl0kwym9m9vpva36dhxglwxah0n0-zig-0.16.0-doc"
+              "path": "/nix/store/w4kgvgkqzld3x1lkl2rjsyg9d9g97mv7-zig-0.15.2-doc"
             }
           ],
-          "store_path": "/nix/store/awl7xs3vk4x21a661rmmwfbrxn70zgzj-zig-0.16.0"
+          "store_path": "/nix/store/wwym7yrjgxi9d6fv8w4nph4n27jjyay3-zig-0.15.2"
         },
         "x86_64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/7wsm80i713618s84j1hw2nk2v58zf081-zig-0.16.0",
+              "path": "/nix/store/n36a2k2dvjwaix33xc31l97ci11my8la-zig-0.15.2",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/6h4nc1xc8kr3wfn7f4f6ma4my48mn9qk-zig-0.16.0-doc"
+              "path": "/nix/store/k3pnyflmxirwc9jf2wc6y3f4nl2fl80w-zig-0.15.2-doc"
             }
           ],
-          "store_path": "/nix/store/7wsm80i713618s84j1hw2nk2v58zf081-zig-0.16.0"
+          "store_path": "/nix/store/n36a2k2dvjwaix33xc31l97ci11my8la-zig-0.15.2"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/1lrz2a4z36ywhcf3jyxaxv8lw7mzmslh-zig-0.16.0",
+              "path": "/nix/store/9ljn49hx3a2lhha1anl3agivwb3z0ga1-zig-0.15.2",
               "default": true
             },
             {
               "name": "doc",
-              "path": "/nix/store/yj2bgalir0ifgks0xb115gnx493c6bwq-zig-0.16.0-doc"
+              "path": "/nix/store/kfwsd42yms807bfj6ni3fgrs1zwqp3l7-zig-0.15.2-doc"
             }
           ],
-          "store_path": "/nix/store/1lrz2a4z36ywhcf3jyxaxv8lw7mzmslh-zig-0.16.0"
+          "store_path": "/nix/store/9ljn49hx3a2lhha1anl3agivwb3z0ga1-zig-0.15.2"
         }
       }
     },
