@@ -27,9 +27,12 @@ func previewProblems(w candWF, raw string) []string {
 			out = append(out, fmt.Sprintf("the workflow mentions %q", bad))
 		}
 	}
-	for _, want := range []string{"workflow_run.conclusion == 'success'", "workflow_run.event == 'push'", "workflow_run.head_repository.full_name == github.repository"} {
-		if !strings.Contains(w.Jobs["build"].If, want) {
-			out = append(out, fmt.Sprintf("the job build does not ask for %s", want))
+	// These jobs run the code of the commit, so each asks for the same.
+	for _, id := range []string{"previous", "rust", "build"} {
+		for _, want := range []string{"workflow_run.conclusion == 'success'", "workflow_run.event == 'push'", "workflow_run.head_repository.full_name == github.repository"} {
+			if !strings.Contains(w.Jobs[id].If, want) {
+				out = append(out, fmt.Sprintf("the job %s does not ask for %s", id, want))
+			}
 		}
 	}
 	for _, line := range strings.Split(stripComments(raw), "\n") {
@@ -80,7 +83,7 @@ func TestOnlyAGreenPushToMainLeavesPreviewPackages(t *testing.T) {
 		"a permission at the top":   {"permissions: {}\n", "permissions: {contents: read}\n", "empty `permissions: {}`"},
 		"a secret":                  {"${{ github.token }}", "${{ secrets.KEY }}", "secrets."},
 		"a job that writes":         {"      actions: read", "      actions: write", ": write"},
-		"a red run":                 {"github.event.workflow_run.conclusion == 'success' && ", "", "conclusion"},
+		"a red run":                 {"github.event.workflow_run.conclusion == 'success' && ", "", "job previous does not ask for workflow_run.conclusion"},
 		"a run of a pull request":   {"github.event.workflow_run.event == 'push' && ", "", "event == 'push'"},
 		"a fork's main":             {" && github.event.workflow_run.head_repository.full_name == github.repository", "", "head_repository"},
 		"a pull request that keeps": {"    if: ${{ github.event_name == 'workflow_run' }}\n", "", "keeps packages"},
@@ -98,5 +101,14 @@ func TestOnlyAGreenPushToMainLeavesPreviewPackages(t *testing.T) {
 				t.Errorf("problems %v do not say %q", p, c.want)
 			}
 		})
+	}
+}
+
+// SLUIS_RUST_PREBUILT makes a build take executables it did not build (tools/release/cargo-auditable.sh): a release never sets it.
+func TestOnlyThePreviewTakesPrebuiltExecutables(t *testing.T) {
+	for name, raw := range workflowFiles(t) {
+		if name != "preview.yaml" && strings.Contains(string(raw), "SLUIS_RUST_PREBUILT") {
+			t.Errorf("%s sets SLUIS_RUST_PREBUILT", name)
+		}
 	}
 }

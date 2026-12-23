@@ -156,6 +156,8 @@ sudo dnf --enablerepo=sluis-preview upgrade 'sluis*'
 
 `just preview-packages` makes the build of the commit you have checked out in `dist/preview/<version>`, and `just preview-smoke` tests it. The smoke (`tools/release/preview-smoke.sh`) makes a repository of the build and of older ones, signs it with a throwaway key and requires the signature. In clean containers of Debian 13, Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 it asks dpkg and rpm for the order of the versions, installs every package, and upgrades a host from the last release through the preview before this one to the new build. Debian is in this test only; it is not a [supported platform](#supported-platforms). The units are not started there: that is the install tier's part.
 
+In CI the Rust executables are built in parts that run beside each other, one target and half of the executables each (`tools/release/preview-rust.sh`), because cargo lets one build at a time use a target directory. Each executable is still built alone, by GoReleaser from the same `.goreleaser.yaml`, so its features are those of a release. A release builds them in one job.
+
 ### The install tier
 
 `deploy/verify` installs the packages from the throwaway repository into systemd containers on Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023, on amd64 and arm64, in the job `install` of `candidate.yaml`. Its evidence is part of the release's report (REQ-TEST-017).
