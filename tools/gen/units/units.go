@@ -881,6 +881,10 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	if spec.State {
 		noExec = append(noExec, fmt.Sprintf("%s/%%i/%s", StateRoot, a.Name))
 	}
+	if err := b.memory(u.Name); err != nil {
+		return "", "", "", err
+	}
+	b.blank()
 	b.harden(len(a.Egress) == 0, noExec, a.Name == "writer")
 	b.line("ReadWritePaths=/run/sluis/%s", a.Name)
 	for _, p := range spec.ReadOnly {
@@ -1085,6 +1089,10 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		b.line("LimitMEMLOCK=infinity")
 	}
 	b.blank()
+	if err := b.memory(u.Name); err != nil {
+		return "", "", "", err
+	}
+	b.blank()
 	b.harden(!spec.Network, nil, false)
 	b.line("ReadWritePaths=%s", socketDir)
 	for _, p := range du.ReadOnly {
@@ -1109,6 +1117,12 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 // platform are not affected, and neither is a connection out, so an adapter with egress still connects. noExec are the
 // paths the unit may not execute anything from (REQ-ISO-104). The leading "-" makes a path that does not exist on a
 // board no error. A driver's own unit names none: it is the one the platform starts.
+//
+// KeyringMode=private is what systemd does for a system service that says nothing; the unit says it so that the baseline is all in
+// the file. RemoveIPC=yes removes what a user left in System V and POSIX IPC when the last unit of that user stops: nothing of the
+// platform uses either. IPAddressDeny=any is a second lock on a unit that has no network; a unit with egress has none yet, because
+// what it may reach differs per installation. The baseline that a unit must keep, and the exposure score it may not pass, are in
+// exposure_test.go, written down apart from this function so that a line dropped here fails there.
 func (b *unitText) harden(noNetwork bool, noExec []string, readsClock bool) {
 	b.line("# Hardening (ADR 0003)")
 	b.line("NoNewPrivileges=yes")
@@ -1147,9 +1161,12 @@ func (b *unitText) harden(noNetwork bool, noExec []string, readsClock bool) {
 	}
 	b.line("SystemCallErrorNumber=EPERM")
 	b.line("UMask=0077")
+	b.line("KeyringMode=private")
+	b.line("RemoveIPC=yes")
 	if noNetwork {
 		b.line("PrivateNetwork=yes")
 		b.line("RestrictAddressFamilies=AF_UNIX")
+		b.line("IPAddressDeny=any")
 	} else {
 		b.line("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6")
 	}

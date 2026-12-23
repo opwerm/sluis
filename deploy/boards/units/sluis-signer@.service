@@ -15,6 +15,10 @@ Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/signer/restarts-sluis-signer-%i
 
+# Memory (docs/runtimes/bare-metal.md, "The memory limits")
+MemoryMax=96M
+MemorySwapMax=0
+
 # Hardening (ADR 0003)
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -40,8 +44,11 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 UMask=0077
+KeyringMode=private
+RemoveIPC=yes
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
 SocketBindDeny=any
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/signer -/tmp -/var/tmp -/dev/shm
 ReadWritePaths=/run/sluis/signer

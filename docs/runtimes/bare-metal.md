@@ -232,6 +232,58 @@ The card driver reads the `KeyPlan` of a PIN release itself, from the same direc
 
 The record is [0037](/decisions/0037-capacity-is-measured-before-it-is-promised/#board-capacity); its numbers are not copied here. Measured on three boards of 2 GB with one rqlite cluster over the three, a YubiKey 5 Nano on firmware 5.8.0 in each, and 30 Go stand-ins for the units that run on a board (2026-10-31 to 2026-11-03): a typical loaded board uses 1,056 MiB of proportional memory, 53% of the board, and the worst board measured 58%. One rqlite cluster saturates at about 275 commits a second, with the leader's CPU 85% busy, against a design need of 7 to 73 estimated from the flows. A card signs about 7 times a second and opens a data key in about 143 ms, so the cards limit token signing before the store limits writes ([0012](/decisions/0012-the-language-follows-the-executable/) follows from it).
 
+## The sandbox and the memory of a unit
+
+Every unit is generated (`just units-gen`) with the same sandbox: no capability and no new privilege, a read-only system, no devices, no home directories, a system-call filter, a keyring and a `/tmp` of its own, and no network at all unless the actor registry gives it an egress class. `just units-check` holds the units to it, and CI runs the same tests:
+
+- **The baseline.** Each directive of the sandbox stands in each unit exactly once with its value. A unit that drops, changes or overrides one fails the check. The list is `baseline` in `tools/gen/units/exposure_test.go`.
+- **The score.** `systemd-analyze security --offline=yes` of the systemd that `devbox.json` pins gives each unit an exposure score, lower is better. A unit with no network may score 0.6, a unit with network egress 1.5, and the audit writer, which reads the state of the kernel clock, 1.7. The exceptions stand in the same file with their reasons.
+
+The variant of key@ that a card board runs is checked like any other unit.
+
+### The memory limits
+
+Each unit has a `MemoryMax=` and `MemorySwapMax=0`. The limit is a fuse, not a reservation: a unit that leaks is ended alone and starts again, and its neighbours keep their memory. No unit may swap, so that a unit at its limit does not grow on into swap, and no secret in memory is swapped to a disk.
+
+The rule is three times the highest resident memory that was measured, rounded up to a multiple of 32 MiB, and never less than 64 MiB. Measured on 2026-12-23 on an x86-64 workstation with the local installation, `GOMEMLIMIT=24MiB` as in the units: idle, during sign-ins, under about 24 parallel requests for two minutes, and while the audit writer caught up after 90 seconds of absence. These are not figures of a board. An estimate is marked, with its reason.
+
+| Unit | Limit (MiB) | Highest resident (MiB) |
+|---|---|---|
+| `sluis-adapter-github@.service` | 128 | estimate: as the upstream OIDC adapter |
+| `sluis-adapter-slack@.service` | 128 | estimate: as the upstream OIDC adapter |
+| `sluis-adapter-upstream-oidc@.service` | 128 | 32.4 |
+| `sluis-ca@.service` | 64 | 12.8 |
+| `sluis-console@.service` | 96 | estimate: as the signer |
+| `sluis-drv-exporter-dir@.service` | 64 | 3.4 |
+| `sluis-drv-indexer-fs@.service` | 64 | 4.4 |
+| `sluis-drv-indexer-sqlite@.service` | 64 | 8.7 |
+| `sluis-drv-key-software@.service` | 96 | 26.9 |
+| `sluis-drv-key-yubikey-piv@.service` | 128 | estimate: the software driver and a margin, because its pages are locked in memory and a restart locks the board |
+| `sluis-drv-store-credential@.service` | 64 | 3.4 |
+| `sluis-drv-store-file@.service` | 64 | 5.9 |
+| `sluis-drv-store-rqlite-durable@.service` | 64 | 5.4 |
+| `sluis-drv-store-rqlite-temp@.service` | 64 | 5.6 |
+| `sluis-drv-writer-fs@.service` | 64 | 5.0 |
+| `sluis-drv-writer-spool@.service` | 64 | 9.8 |
+| `sluis-entry-audit@.service` | 96 | 25.8 |
+| `sluis-entry@.service` | 96 | 30.6 |
+| `sluis-exchange@.service` | 96 | 28.6 |
+| `sluis-exporter@.service` | 96 | 27.4 |
+| `sluis-indexer@.service` | 64 | 13.9 |
+| `sluis-key@.service` | 128 | 33.1 |
+| `sluis-policy@.service` | 128 | 32.4 |
+| `sluis-reader@.service` | 96 | 26.9 |
+| `sluis-session@.service` | 128 | 33.1 |
+| `sluis-signer@.service` | 96 | 28.6 |
+| `sluis-ssh-ca@.service` | 96 | estimate: as the signer |
+| `sluis-store@.service` | 256 | 82.3 |
+| `sluis-witness@.service` | 224 | estimate: as the audit writer |
+| `sluis-writer@.service` | 224 | 69.9 |
+
+**The sum of the limits does not fit on a 2 GB board, and is not meant to.** The 14 units of the smallest boards profile (`m1`) have limits of 1,504 MiB together, 1,536 MiB with the card driver. A board of 1,978 MiB that also runs another service with a limit of 1 GiB has about 895 MiB left beside rqlite (58 MiB measured), and about 695 MiB if 200 MiB must stay available. The operating system takes its share of that too, which was not measured here.
+
+What the 14 units use is far less: the sum of their highest values is about 365 MiB. So one unit can run to its limit (the store adds the most, about 175 MiB) and the units stay under 695 MiB with about 155 MiB left for the operating system; several units that leak at once are not covered. Only a limit over all units together, a common slice, would hold the total, and there is none.
+
 ## Virtual machines (EC2)
 
 An EC2 instance or an Auto Scaling group is a possible bare-metal installation, with the same units as on a board and the packages from the dnf repository on Amazon Linux 2023. EC2 is not a delivery target and is not tested.
