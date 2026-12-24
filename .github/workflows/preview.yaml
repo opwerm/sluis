@@ -163,7 +163,9 @@ jobs:
   build:
     name: build (the packages of the commit)
     needs: [previous, rust]
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    # The Rust executables come from the jobs `rust`, so a build for one architecture fits on the small runner and does not wait for a
+    # large one, which the checks of the pull requests hold. The nightly build makes the packages of both architectures.
+    runs-on: ${{ (github.event_name == 'schedule' && vars.CI_RUNNER_LARGE) || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
       contents: read
