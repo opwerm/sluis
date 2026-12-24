@@ -20,7 +20,7 @@ The sign-in actor is `signin`. Its executable is still called `session`: the pro
 - the explorer draws a role that is not an actor;
 - the label of an actor is not `actor:<name>`, or the tables below are stale (`just actors-write` rewrites them).
 
-It warns, and fails with `--strict-adrs`, when a listed record does not name the actor, a record names an instance (`<actor>@<boundary>`) that is not an actor, the table of actors in [record 0002](/decisions/0002-families-of-actors/#the-families) disagrees with the registry on a family, a layer or whether the actor is built, or the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) disagrees on a language, the spikes that gate it or whether it is built. Planned actors of the records that the registry does not list yet (`kv`) are not an error. `just check-registries` checks the actors' key purposes against the key registry and the kinds each actor writes and reads against the kind registry.
+It warns, and fails with `--strict-adrs`, when a listed record does not name the actor, a record names an instance (`<actor>@<boundary>`) that is not an actor, the table of actors in [record 0002](/decisions/0002-families-of-actors/#the-families) disagrees with the registry on a family, a layer or whether the actor is built, or the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) disagrees on a language, the spikes that gate it or whether it is built. Planned actors of the records that the registry does not list yet are not an error. `just check-registries` checks the actors' key purposes against the key registry and the kinds each actor writes and reads against the kind registry.
 
 Each actor has a GitHub label, `actor:<name>`, on the open issues that build it; the registry's `issues` field lists them. The "Runs" column is the actor's scope: how many instances an installation has of it.
 
@@ -40,6 +40,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 | [`exchange`](#exchange) | work | core | yes | no | Go | one per boundary | `actor:exchange` |
 | [`signer`](#signer) | work | core | yes | no | Rust | one per boundary | `actor:signer` |
 | [`policy`](#policy) | work | core | yes | no | Rust | one per boundary | `actor:policy` |
+| [`kv`](#kv) | work | core | planned | no | Rust | one per boundary | `actor:kv` |
 | [`ca`](#ca) | work | add-on | yes | no | Go | one per boundary | `actor:ca` |
 | [`ssh-ca`](#ssh-ca) | work | add-on | planned | no | Rust | one per boundary | `actor:ssh-ca` |
 | [`adapter-upstream-oidc`](#adapter-upstream-oidc) | work | core | yes | no | Go | one per boundary | `actor:adapter-upstream-oidc` |
@@ -152,6 +153,23 @@ The decision point: a declared Cedar policy maps facts to grants; it keeps no st
 - **Requirement areas:** [POLICY](/requirements/policy/).
 - **Standards:** NC-12 Cedar policy language.
 - **Issues:** [#892](https://github.com/truvity/sluis/issues/892), [#786](https://github.com/truvity/sluis/issues/786), [#787](https://github.com/truvity/sluis/issues/787), [#852](https://github.com/truvity/sluis/issues/852), [#1008](https://github.com/truvity/sluis/issues/1008); label `actor:policy`.
+
+### `kv`
+
+Versioned static secrets in stores that no tenant owns: it applies policy by path, the version rules and the limits, and leaves an audit record of every access.
+
+- **Family:** work; holds no credential at rest.
+- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); planned.
+- **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S10. Rust unless its design names a serious trade-off.
+- **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes.
+- **Ports:** `data`, `keys`, `audit-emit`.
+- **Calls:** `policy`.
+- **Egress:** none.
+- **Key purposes:** `mac` (mac), `pseudonym` (mac).
+- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/), [ADR 0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/).
+- **Requirement areas:** [KV](/requirements/kv/).
+- **Standards:** none.
+- **Issues:** [#798](https://github.com/truvity/sluis/issues/798); label `actor:kv`.
 
 ### `ca`
 

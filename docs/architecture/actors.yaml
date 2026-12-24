@@ -274,6 +274,28 @@ actors:
     label: actor:policy
     issues: [892, 786, 787, 852, 1008]
 
+  - name: kv
+    family: work
+    layer: core
+    built: false
+    holder: false
+    purpose: "Versioned static secrets in stores that no tenant owns: it applies policy by path, the version rules and the limits, and leaves an audit record of every access."
+    language: Rust
+    language_gate: [S1, S10]
+    language_note: "Rust unless its design names a serious trade-off."
+    placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
+    ports: [data, keys, audit-emit]
+    calls: [policy]
+    egress: []
+    key_purposes:
+      - { purpose: mac, ops: [mac] }
+      - { purpose: pseudonym, ops: [mac] }
+    adrs: ['0002', '0012', '0047', '0081']
+    requirement_areas: [KV]
+    standards: []
+    label: actor:kv
+    issues: [798]
+
   - name: ca
     family: work
     layer: add-on

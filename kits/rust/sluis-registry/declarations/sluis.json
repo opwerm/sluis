@@ -254,6 +254,16 @@
       "message": "sluis.config.v2alpha1.RateBound"
     },
     {
+      "name": "KvStore",
+      "segment": "kv-store",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.KvStore"
+    },
+    {
       "name": "ExportDestination",
       "segment": "export-destination",
       "class": "CLASS_CONFIG",

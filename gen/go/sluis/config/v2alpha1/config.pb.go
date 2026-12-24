@@ -1778,6 +1778,84 @@ func (x *RateLimit) GetWindow() *durationpb.Duration {
 	return nil
 }
 
+// KvStore is the kind KvStore (0047 "What KV is"): one key-value store, keyed by its name, which is 1 to 32 characters of a-z,
+// 0-9, "-" and "_" (the loader). No tenant owns a store, and policy decides who reaches which path. No document means that the
+// installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule
+// asks for a fresh sign-in is policy and not a field here (REQ-KV-036).
+type KvStore struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the groups the store belongs to, so that one rule of policy covers several stores: labels that own nothing
+	Groups []string `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	// the versions kept of a secret that does not say so itself; the write that goes past it removes the oldest. 0 or absent is 10,
+	// and the loader refuses more than 100
+	MaxVersions uint32 `protobuf:"varint,2,opt,name=max_versions,json=maxVersions,proto3" json:"max_versions,omitempty"`
+	// whether every write must say which version it replaces (`cas`)
+	CasRequired bool `protobuf:"varint,3,opt,name=cas_required,json=casRequired,proto3" json:"cas_required,omitempty"`
+	// how long the sealed value of a deleted version is kept, during which it can be brought back. Absent is 30 days; the loader
+	// holds it between 1 hour and 365 days
+	SoftDeleteRetention *durationpb.Duration `protobuf:"bytes,4,opt,name=soft_delete_retention,json=softDeleteRetention,proto3" json:"soft_delete_retention,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *KvStore) Reset() {
+	*x = KvStore{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KvStore) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KvStore) ProtoMessage() {}
+
+func (x *KvStore) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KvStore.ProtoReflect.Descriptor instead.
+func (*KvStore) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *KvStore) GetGroups() []string {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *KvStore) GetMaxVersions() uint32 {
+	if x != nil {
+		return x.MaxVersions
+	}
+	return 0
+}
+
+func (x *KvStore) GetCasRequired() bool {
+	if x != nil {
+		return x.CasRequired
+	}
+	return false
+}
+
+func (x *KvStore) GetSoftDeleteRetention() *durationpb.Duration {
+	if x != nil {
+		return x.SoftDeleteRetention
+	}
+	return nil
+}
+
 var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
@@ -1913,7 +1991,12 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x10device_user_code\x18\b \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0edeviceUserCode\"d\n" +
 	"\tRateLimit\x12\x1c\n" +
 	"\x05limit\x18\x01 \x01(\rB\x06\xbaH\x03\xc8\x01\x01R\x05limit\x129\n" +
-	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06windowB\xd7\x01\n" +
+	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06window\"\xda\x01\n" +
+	"\aKvStore\x12:\n" +
+	"\x06groups\x18\x01 \x03(\tB\"\xbaH\x1f\x92\x01\x1c\x10\x10\x18\x01\"\x16r\x142\x12^[a-z0-9_-]{1,32}$R\x06groups\x12!\n" +
+	"\fmax_versions\x18\x02 \x01(\rR\vmaxVersions\x12!\n" +
+	"\fcas_required\x18\x03 \x01(\bR\vcasRequired\x12M\n" +
+	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetentionB\xd7\x01\n" +
 	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01Z7sluis.id/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
@@ -1928,7 +2011,7 @@ func file_sluis_config_v2alpha1_config_proto_rawDescGZIP() []byte {
 	return file_sluis_config_v2alpha1_config_proto_rawDescData
 }
 
-var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*Boundary)(nil),                 // 0: sluis.config.v2alpha1.Boundary
 	(*KeyPlan)(nil),                  // 1: sluis.config.v2alpha1.KeyPlan
@@ -1954,24 +2037,25 @@ var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*SignInMethods)(nil),            // 21: sluis.config.v2alpha1.SignInMethods
 	(*RateBound)(nil),                // 22: sluis.config.v2alpha1.RateBound
 	(*RateLimit)(nil),                // 23: sluis.config.v2alpha1.RateLimit
-	(*durationpb.Duration)(nil),      // 24: google.protobuf.Duration
+	(*KvStore)(nil),                  // 24: sluis.config.v2alpha1.KvStore
+	(*durationpb.Duration)(nil),      // 25: google.protobuf.Duration
 }
 var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	4,  // 0: sluis.config.v2alpha1.KeyPlan.purposes:type_name -> sluis.config.v2alpha1.KeyPurposePlan
-	24, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
+	25, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
 	2,  // 2: sluis.config.v2alpha1.KeyPlan.slot_map:type_name -> sluis.config.v2alpha1.NodeSlotMap
 	3,  // 3: sluis.config.v2alpha1.NodeSlotMap.slots:type_name -> sluis.config.v2alpha1.SlotKey
-	24, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
-	24, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
-	24, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
-	24, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
-	24, // 8: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
+	25, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
+	25, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
+	25, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
+	25, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
+	25, // 8: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
 	13, // 9: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
 	15, // 10: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
 	17, // 11: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
 	19, // 12: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
-	24, // 13: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
-	24, // 14: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
+	25, // 13: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
+	25, // 14: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
 	23, // 15: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 16: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 17: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
@@ -1980,12 +2064,13 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	23, // 20: sluis.config.v2alpha1.RateBound.device_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 21: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 22: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
-	24, // 23: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	25, // 23: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	25, // 24: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }
@@ -1999,7 +2084,7 @@ func file_sluis_config_v2alpha1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_config_v2alpha1_config_proto_rawDesc), len(file_sluis_config_v2alpha1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

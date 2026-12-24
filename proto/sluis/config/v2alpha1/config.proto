@@ -309,3 +309,20 @@ message RateLimit {
   uint32 limit = 1 [(buf.validate.field).required = true];                  // the requests a bucket admits in a burst, and in each window
   google.protobuf.Duration window = 2 [(buf.validate.field).required = true]; // the time in which a bucket that is empty fills again
 }
+
+// KvStore is the kind KvStore (0047 "What KV is"): one key-value store, keyed by its name, which is 1 to 32 characters of a-z,
+// 0-9, "-" and "_" (the loader). No tenant owns a store, and policy decides who reaches which path. No document means that the
+// installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule
+// asks for a fresh sign-in is policy and not a field here (REQ-KV-036).
+message KvStore {
+  // the groups the store belongs to, so that one rule of policy covers several stores: labels that own nothing
+  repeated string groups = 1 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {pattern: "^[a-z0-9_-]{1,32}$"}}}];
+  // the versions kept of a secret that does not say so itself; the write that goes past it removes the oldest. 0 or absent is 10,
+  // and the loader refuses more than 100
+  uint32 max_versions = 2;
+  // whether every write must say which version it replaces (`cas`)
+  bool cas_required = 3;
+  // how long the sealed value of a deleted version is kept, during which it can be brought back. Absent is 30 days; the loader
+  // holds it between 1 hour and 365 days
+  google.protobuf.Duration soft_delete_retention = 4;
+}

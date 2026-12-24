@@ -42,7 +42,7 @@ pub const SESSION_CAP: Duration = Duration::from_secs(24 * 3600);
 pub const KEY_CACHE_TTL_MAX: Duration = Duration::from_secs(3600);
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
-pub const CHECKED: [&str; 13] = [
+pub const CHECKED: [&str; 14] = [
     "Boundary",
     "KeyPlan",
     "TokenLifetime",
@@ -56,10 +56,11 @@ pub const CHECKED: [&str; 13] = [
     "FrontHost",
     "SignInMethods",
     "RateBound",
+    "KvStore",
 ];
 
 /// The kinds keyed by name; every other kind of [`CHECKED`] has one item, [`SINGLETON_ID`].
-const KEYED: [&str; 3] = ["Upstream", "InstallationClient", "FrontHost"];
+const KEYED: [&str; 4] = ["Upstream", "InstallationClient", "FrontHost", "KvStore"];
 
 /// The opaque kinds of [`CHECKED`]: one item `default`, the payload as it is.
 const OPAQUE: [&str; 2] = ["Policy", "GrantVocabulary"];
@@ -330,6 +331,7 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "FrontHost" => front_host(&decode(bytes)?),
         "SignInMethods" => sign_in_methods(&decode(bytes)?),
         "RateBound" => rate_bound(&decode(bytes)?),
+        "KvStore" => kv_store(id, &decode(bytes)?),
         // Cedar text (signed-config.md "The payload"): policy parses it and refuses what is not Cedar.
         "Policy" => std::str::from_utf8(bytes)
             .map(|_| ())
@@ -964,6 +966,58 @@ fn rate_bound(r: &pb::RateBound) -> F {
     Ok(())
 }
 
+/// The versions a KV store may keep of a secret.
+const KV_VERSIONS_MAX: u32 = 100;
+/// The groups a KV store may name.
+const KV_GROUPS_MAX: usize = 16;
+/// The shortest and longest time a deleted value is kept.
+const KV_RETENTION_MIN: Duration = Duration::from_secs(3600);
+const KV_RETENTION_MAX: Duration = Duration::from_secs(365 * 86400);
+
+/// The name of a KV store or of a group of stores: 1 to 32 characters of a-z, 0-9, `-` and `_` (ADR 0047 "What KV is").
+fn kv_name(s: &str) -> bool {
+    (1..=32).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+}
+
+/// KvStore (ADR 0047): the store's name, its groups, the versions it keeps and how long a deleted value stays.
+fn kv_store(id: &str, k: &pb::KvStore) -> F {
+    if !kv_name(id) {
+        return no(
+            "",
+            "the name of a store is 1 to 32 characters of a-z, 0-9, - and _",
+        );
+    }
+    if k.groups.len() > KV_GROUPS_MAX {
+        return no("groups", "too many items");
+    }
+    for (i, g) in k.groups.iter().enumerate() {
+        if !kv_name(g) {
+            return no(
+                format!("groups[{i}]"),
+                "is not a group name: 1 to 32 characters of a-z, 0-9, - and _",
+            );
+        }
+        if k.groups[..i].contains(g) {
+            return no(format!("groups[{i}]"), "is listed twice");
+        }
+    }
+    if k.max_versions > KV_VERSIONS_MAX {
+        return no("max_versions", "must be at most 100");
+    }
+    if let Some(d) = k.soft_delete_retention.as_option() {
+        let d = duration(Some(d), "soft_delete_retention")?;
+        if !(KV_RETENTION_MIN..=KV_RETENTION_MAX).contains(&d) {
+            return no(
+                "soft_delete_retention",
+                "must be between 1 hour and 365 days",
+            );
+        }
+    }
+    Ok(())
+}
+
 // ---- The rules of the set -------------------------------------------------------------------------------------------
 
 /// The checks that span documents (signed-config.md "The snapshot", step 3 of the set).
@@ -1342,6 +1396,10 @@ mod tests {
         s.insert(
             "rate-bound".into(),
             typed::<pb::RateBound>(local!("rate-bound.json")),
+        );
+        s.insert(
+            "kv-store".into(),
+            typed::<pb::KvStore>(local!("kv-store.json")),
         );
         s.insert("policy".into(), opaque_doc(local!("policy.cedar")));
         s.insert(
@@ -2422,6 +2480,84 @@ mod tests {
             window: secs(window),
             ..pb::RateLimit::default()
         })
+    }
+
+    /// verifies: REQ-KV-001
+    #[test]
+    fn a_kv_store_has_a_short_name_and_settings_within_the_bounds_of_the_release() {
+        let stores = |id: &str, f: &dyn Fn(&mut pb::KvStore)| {
+            let mut s = local();
+            let mut k = pb::KvStore::default();
+            f(&mut k);
+            s.insert(
+                "kv-store".into(),
+                BTreeMap::from([(id.to_owned(), k.encode_to_vec())]),
+            );
+            s
+        };
+        // No store, a store that keeps every default, and one at each bound.
+        passes(&local());
+        passes(&stores("infra", &|_| {}));
+        passes(&stores(&"a_-9".repeat(8), &|k| {
+            k.groups = (0..16).map(|i| format!("g{i}")).collect();
+            k.max_versions = 100;
+            k.cas_required = true;
+            k.soft_delete_retention = secs(365 * 86400);
+        }));
+        passes(&stores("infra", &|k| k.soft_delete_retention = secs(3600)));
+
+        for id in ["in.fra", &"a".repeat(33)] {
+            refused(
+                &stores(id, &|_| {}),
+                &format!("KvStore {id}: "),
+                "the name of a store",
+            );
+        }
+        type Edit = fn(&mut pb::KvStore);
+        let cases: [(Edit, &str, &str); 7] = [
+            (
+                |k| k.groups = vec!["Infra".into()],
+                "groups[0]: ",
+                "is not a group name",
+            ),
+            (
+                |k| k.groups = vec!["a".into(), "b".into(), "a".into()],
+                "groups[2]: ",
+                "is listed twice",
+            ),
+            (
+                |k| k.groups = (0..17).map(|i| format!("g{i}")).collect(),
+                "groups: ",
+                "too many items",
+            ),
+            (
+                |k| k.max_versions = 101,
+                "max_versions: ",
+                "must be at most 100",
+            ),
+            (
+                |k| k.soft_delete_retention = secs(3599),
+                "soft_delete_retention: ",
+                "between 1 hour and 365 days",
+            ),
+            (
+                |k| k.soft_delete_retention = secs(365 * 86400 + 1),
+                "soft_delete_retention: ",
+                "between 1 hour and 365 days",
+            ),
+            (
+                |k| k.soft_delete_retention = secs(0),
+                "soft_delete_retention: ",
+                "must be above zero",
+            ),
+        ];
+        for (edit, path, rule) in cases {
+            refused(
+                &stores("infra", &edit),
+                &format!("KvStore infra: {path}"),
+                rule,
+            );
+        }
     }
 
     /// verifies: REQ-SEC-046

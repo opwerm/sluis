@@ -162,7 +162,7 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 |---|---|---|---|---|
 | <a id="boundary-data-key-grant"></a>`grant` | `seal`, `open` | [`policy`](/reference/actors/#policy), [`store`](/reference/actors/#store), [`ca`](/reference/actors/#ca), [`signer`](/reference/actors/#signer), [`key`](/reference/actors/#key), [`adapter-github`](/reference/actors/#adapter-github) | never | Seals the grants policy mints; the actors that carry a grant out open it. A grant is in flight only. |
 | <a id="boundary-data-key-cookie"></a>`cookie` | `seal`, `open` | [`signin`](/reference/actors/#signin) | never | Seals and opens the session cookie and the sign-in cookie, per request, batched. |
-| <a id="boundary-data-key-mac"></a>`mac` | `mac` | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`ca`](/reference/actors/#ca), [`adapter-github`](/reference/actors/#adapter-github) | never | The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes. |
+| <a id="boundary-data-key-mac"></a>`mac` | `mac` | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`kv`](/reference/actors/#kv), [`ca`](/reference/actors/#ca), [`adapter-github`](/reference/actors/#adapter-github) | never | The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV (planned). |
 | <a id="boundary-data-key-data"></a>`data` | `seal`, `open` | [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console) | never | Seals a sealed kind that has no tenant in its address (tenant `-`). Every other sealed kind is sealed under its tenant's `data` key, so after the tenant-scoped connections and directory kinds these are EnrolmentToken and PendingEnrolment. The wrap has the same purpose name as the tenant's `data` key and a different address. |
 
 ### How a data key is wrapped
@@ -213,6 +213,7 @@ From the actor registry; the key registry names the same pairs from the other si
 | [`exchange`](/reference/actors/#exchange) | `chain` (open), `enrolment` (open, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`signer`](/reference/actors/#signer) | `token-signing` (sign, public-key), `token-signing-ps256` (sign, public-key), `token-signing-es256` (sign, public-key), `token-signing-eddsa` (sign, public-key), `token-signing-rs256` (sign, public-key), `release-signing` (sign, public-key), `grant` (open), `data` (open), `pseudonym` (mac) |
 | [`policy`](/reference/actors/#policy) | `grant` (seal), `data` (open), `pseudonym` (mac) |
+| [`kv`](/reference/actors/#kv) | `mac` (mac), `pseudonym` (mac) |
 | [`ca`](/reference/actors/#ca) | `x509-intermediate` (sign, certify), `grant` (open), `data` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | `ssh-user` (sign, public-key), `ssh-host` (sign, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | `data` (seal, open), `pseudonym` (mac) |
