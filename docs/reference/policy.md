@@ -95,6 +95,19 @@ entity AuditLog in [Boundary] = {
   kind: String,
 };
 
+// A group of KV stores: a label that a `KvStore` document names, so that one rule covers several stores
+// (ADR 0047). It owns nothing.
+entity KvGroup;
+
+// A KV store, named as in its `KvStore` document. No tenant owns it. It is in its boundary and in the groups
+// that its document names.
+entity KvStore in [KvGroup, Boundary];
+
+// A path in a KV store, `<store>/<path>`: a secret or a folder. Each prefix of a path is a node of its own, and a
+// node is in the node above it, up to the store. So a rule on `infra/apps` holds for everything below that
+// folder, and not for `infra/apps2`.
+entity KvNode in [KvNode, KvStore];
+
 // What the asking actor knows about how the person signed in. A name that the upstream did not
 // send is absent, which a policy reads as unknown.
 type Authentication = {
@@ -105,6 +118,28 @@ type Authentication = {
   // For `token.exchange`: the client that asks for the exchange. A confidential client that authenticated, or the
   // public client that exchanges its own token (ADR 0022). Absent for `token.issue`.
   requester?: Client,
+};
+
+// A person asks `kv` for something in a KV store. There is one action for each kind of access, and a
+// rule that names one of them says nothing about the others.
+action "kv.read", "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" appliesTo {
+  principal: Person,
+  resource: KvNode,
+  context: Authentication,
+};
+
+// A list is asked on the folder whose names it returns, or on the store for the names at its top.
+action "kv.list" appliesTo {
+  principal: Person,
+  resource: [KvNode, KvStore],
+  context: Authentication,
+};
+
+// A rewrap seals a whole store under its newest key, so it is asked on the store.
+action "kv.rewrap" appliesTo {
+  principal: Person,
+  resource: KvStore,
+  context: Authentication,
 };
 
 // Whether a person holds a grant. The policy files bind accounts to grant names with this action.
@@ -165,6 +200,9 @@ The types follow the [actor registry](/reference/actors/) and the [kinds](/refer
 | `Boundary` | A boundary, and the place a link is made in | The asker, from the `Boundary` config kind | The boundary's name |
 | `Workload` | A workload that proved its identity: in the core a Kubernetes ServiceAccount token (the `k8s-sa-token` verifier, [0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)), and with the GitHub add-on a GitHub Actions job, checked by the `github-oidc` verifier | `exchange`, from the verified proof | `<verifier>/<proof subject>` |
 | `SigningKey` | A signing key of a boundary | `exchange` | The key's purpose, `release-signing` ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)) |
+| `KvGroup` | A group of KV stores, a label that owns nothing ([below](#kv-stores-and-paths)) | `policy`, from the `KvStore` config kind | The group's name, such as `local` |
+| `KvStore` | A KV store, `in` the `Boundary` and the groups its document names | The asker names it; `policy` adds the groups from the `KvStore` config kind | The store's name, such as `dev` |
+| `KvNode` | A path in a KV store, a secret or a folder, `in` the node above it and at the top `in` the store | `kv`, from the request | `<store>/<path>`, such as `dev/team/db` |
 | `AuditLog` | One log of a project of the boundary, `in` the `Boundary`, with its `project` and its `kind` (`audit` or `usage`). Built today for the audit reader of this repository; it leaves sluis's schema when the reader moves ([below](#the-audit-reader)) | `reader`, from the `AuditLog` config kind | `<project>/<kind>`, such as `sluis/audit` |
 
 - **A person is named by an account, because an operator cannot know a subject.** The subject is 128 random bits assigned at the first sign-in, so a binding or a link written before it names the account that will be linked. A binding never names an e-mail address, which does not identify ([0019](/decisions/0019-person-and-upstream-link/#what-policy-sees)).
@@ -175,6 +213,17 @@ The types follow the [actor registry](/reference/actors/) and the [kinds](/refer
 - **A pull request, and the events that can run its code, cannot sign, whatever the policy says.** The built-in layer has a `forbid` of `artifact.sign` (`builtin-workload-pull-request-no-sign`) that no operator policy can lift. It refuses a workload whose `ref` begins `refs/pull/`, whose `event` begins `pull_request` (`pull_request`, `pull_request_review`, `pull_request_review_comment` and `pull_request_target`), whose `event` is `issue_comment`, `workflow_run` or `merge_group`, or that comes from the `github-oidc` verifier with no `event`. A pull request runs the files it proposes, so a rule that names only the repository would let its author sign (REQ-WORKLOAD-007). `pull_request_target` runs in the base repository with its secrets and its ref is the base branch, but it checks out and runs what the author controls, so it is refused too. A workload that another verifier proves, with neither a `ref` nor an `event`, is not caught: its permit is the operator's.
 - **Three more events are refused (decided 2026-11-06), and a pin on a branch protects nothing.** An `issue_comment` or `workflow_run` run executes on the default branch and can still run code that a pull request proposes (a comment, or a workflow that a pull request triggered). A `merge_group` run holds the changes of the pull requests in the queue. The guard refuses all three by default, by exact match, so a release signs from a `push` to a tag. The guard looks at the `ref` and the `event` and at nothing else, so a permit of `artifact.sign` should still name the `event` it accepts (for a release, `push`). A pin of `ref like "refs/heads/*"` protects nothing against a person with write access to the repository: they can push a branch of that name, so a permit that is meant to stop them pins a tag, an `environment` with required reviewers and one reviewed workflow.
 
+### KV stores and paths
+
+The key-value stores of an installation ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)) are decided by path:
+
+- **A rule on a folder holds for everything below it.** Every prefix of a path is a node, so `dev/team/db` is in `dev/team`, and that is in the store `dev`. A rule with `resource in KvNode::"dev/team"` covers the paths that exist and those that come later. It goes by whole segments: `dev/team2` is not in `dev/team`. A path is case-sensitive.
+- **A rule on a group holds for every store whose `KvStore` document names the group.** `policy` reads those documents itself, as it reads the vocabulary, so the asker cannot say which groups a store is in. The stores and their groups are part of the digest.
+- **With no KV rule, nothing is allowed.** The built-in layer opens no store.
+- **A store that no `KvStore` document declares is denied,** also when a rule covers every store. The answer is the one that a store without a rule gets. Only the audit record tells the two apart, with the status code `unknown_store`.
+- **A KV name in a rule must be one a request can have.** `KvNode::"dev/team/"` would never match, and a `forbid` that never matches forbids nothing, so `policy` refuses the set and names the rule. It does not refuse a rule for a store or a group that no document declares.
+- **No tenant owns a store.** The tenant of the question is the tenant of the person who asks, and another one is refused.
+
 ### What comes with parity
 
 Each of these is added by the record or pull request that first asks about it, and is compatible with version 1:
@@ -184,6 +233,7 @@ Each of these is added by the record or pull request that first asks about it, a
 | `Group`, and a binding that names a directory group | Directory sync ([#805](https://github.com/truvity/sluis/issues/805)) | The core reads no directory; internal groups are accounts ([0019](/decisions/0019-person-and-upstream-link/#what-policy-sees)) |
 | `Target`, and the batch membership method | Reconcilers ([#1220](https://github.com/truvity/sluis/issues/1220)) | A directory adapter asks which people a connection's groups put in a target ([0026](/decisions/0026-reconcilers/#the-desired-state)) |
 | `Host` and the action `cert.issue` | Host enrolment ([0022](/decisions/0022-workload-identity-and-host-enrolment/)) | Their first asker is `exchange` with a host proof |
+| `Workload` as the principal of the KV actions, with `cluster`, `namespace`, `serviceaccount` and `tenant` | Workloads reading KV ([#798](https://github.com/truvity/sluis/issues/798)) | The first step of KV is for staff and has no workload login ([0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/)) |
 | `Resource` | Declared resources ([#979](https://github.com/truvity/sluis/issues/979)) | A resource is a declared URL with its own `requires` ([0021](/decisions/0021-clients/#resources)) |
 | Attributes for the claims of a token | The per-audience claim override ([#788](https://github.com/truvity/sluis/issues/788)) | The first version issues the fixed set of [0020](/decisions/0020-grant-vocabulary-and-token-claims/#the-claims-of-a-token) |
 
@@ -196,6 +246,9 @@ Each of these is added by the record or pull request that first asks about it, a
 | `token.exchange` | `Person` | `Client` | `exchange` | Whether this person's token may become a token for this client, as when `sluis login` exchanges the token of the front issuer at a boundary |
 | `artifact.sign` | `Workload` | `SigningKey` | `exchange` | Whether this workload may have this key sign this content ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)) |
 | `audit.read` | `Actor` or `Person` | `AuditLog` | `reader` | Whether this reader may have a grant to open this tenant's evidence in this log of this project. Built today; see [the audit reader](#the-audit-reader) |
+| `kv.read`, `kv.metadata.read`, `kv.write`, `kv.metadata.write`, `kv.delete`, `kv.undelete`, `kv.destroy` | `Person` | `KvNode` | `kv` (planned) | Whether this person may do this with this secret ([above](#kv-stores-and-paths)) |
+| `kv.list` | `Person` | `KvNode` or `KvStore` | `kv` (planned) | Whether this person may see the names in this folder, or at the top of this store |
+| `kv.rewrap` | `Person` | `KvStore` | `kv` (planned) | Whether this person may have a whole store sealed again under its newest key |
 | `policy.link` | `Person` (the one who asks) | `Boundary` | `exchange`, for a write that `console` routed | Whether this person may link this template, with these slot values, in this boundary |
 
 There is no separate action for step-up. A request that needs a fresher or stronger authentication is denied by a policy that says so ([below](#step-up)), which keeps the one question "may this person have this token" in one place.
@@ -206,7 +259,7 @@ audit decides who may read its logs with the shared Cedar library and its own sc
 
 ## Context
 
-The context of `token.issue` and `token.exchange` is the same record, `Authentication`:
+The context of `token.issue`, `token.exchange` and the KV actions is the same record, `Authentication`:
 
 | Name | Type | Meaning |
 |---|---|---|
@@ -240,7 +293,7 @@ The context of `token.issue` and `token.exchange` is the same record, `Authentic
 
 | In the request | |
 |---|---|
-| The question | The principal, action and resource as entity ids, the tenant the question is about, and the context |
+| The question | The principal, action and resource as entity ids, the tenant the question is about, and the context. For a KV action the store and the path take the place of the resource |
 | The facts | The slice of entities the question needs: the person with the account, the client with its `requires`, the boundary, or the workload and the key |
 
 | In the answer | |
@@ -248,8 +301,9 @@ The context of `token.issue` and `token.exchange` is the same record, `Authentic
 | The decision | `allow` or `deny`. A policy that errors counts as no permit; a request that does not fit the schema is refused, not decided |
 | The reasons | The ids of the determining policies, each with its annotations and the layer it came from |
 | The grant names | For a person: the full set of held grant names, after the ladder |
-| The digest | The digest of the effective policy set, the vocabulary and the schema version, for the audit record |
-| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)) |
+| The digest | The digest of the effective policy set, the vocabulary, the KV stores with their groups and the schema version, for the audit record |
+| The store and the path | For a KV action: what was decided on, for the audit record of `kv` |
+| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). A KV action gets none yet: its grant must name the store, and that field is planned ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#storage-and-encryption)) |
 
 The `proto/` file is written with the first code. Every decision is audited with its reasons and the digest.
 
@@ -286,6 +340,7 @@ A directory adapter asks for the members of the targets its directory feeds, onc
 - **A `forbid` that expresses a step-up rule carries `@step_up("acr_values=<values> max_age=<seconds>")`,** the values RFC 9470 puts in `insufficient_user_authentication`. The values must also be listed in the Boundary document's `acr_values_supported`: `signin` enforces `acr_values` against that list alone and ignores a value it does not list, Discovery shows the list the `entry` instance has read, which can lag the `signin` that enforces it by the 5 seconds of its cache. A step-up rule for an unlisted value would send the client back with a request that nothing holds to its level, so store@ and `sluis config check` refuse the set ([REQ-AUTHN-009](/requirements/authn/#REQ-AUTHN-009); [Signed config](/reference/signed-config/#the-snapshot)).
 - **When the determining policies of a `deny` include one with `@step_up`,** `signin` answers `insufficient_user_authentication` with those values and the person signs in again. When there is none, the answer is a plain refusal, and it looks the same for an unknown and a refused client ([Contracts and errors](/reference/contracts/#oauth-and-openid-connect-endpoints)).
 - **A rule is written with `unless`:** the `forbid` applies unless the context shows what is asked for. Unknown context therefore forbids, and the person is asked to step up.
+- **A KV path or folder can need a recent sign-in** in the same way ([REQ-KV-036](/requirements/kv/#REQ-KV-036)): a `forbid` on the `KvNode`, `unless { context has auth_age && context.auth_age <= 300 }`, as `kv-restricted-fresh` in the example. A store has no setting for it. The annotation is in the answer, for `kv` to say what is missing.
 
 
 ## Template links
@@ -411,7 +466,7 @@ An error names the path in the document and never the value. The repository chec
 
 ### The example vocabulary
 
-The local installation's vocabulary is [`tests/installations/local/policy/vocabulary.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/vocabulary.yaml). It declares one thing, `example-app`, with a ladder of three roles in three scopes, one of them sensitive; the test vectors below run against it. This copy is checked against that file (`just check-examples`).
+The local installation's vocabulary is [`tests/installations/local/policy/vocabulary.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/vocabulary.yaml). It declares two things, each with a ladder of three roles: `example-app`, in three scopes, one of them sensitive, and `kv`, the key-value stores, in the scope `dev` only. The test vectors below run against it. This copy is checked against that file (`just check-examples`).
 
 <!-- example: tests/installations/local/policy/vocabulary.yaml -->
 ```yaml
@@ -434,15 +489,20 @@ things:
       user: []
       operator: [user]
       admin: [operator]
+  kv:                       # the key-value stores of the group `local`, in the scope `dev` only
+    roles:
+      reader: { scopes: [dev] }
+      writer: { implies: [reader], scopes: [dev] }
+      operator: { implies: [writer], scopes: [dev] }
 ```
 
 ## A worked example
 
-The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has the client `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, its database `example-db`, a [resource client](/concepts/identity/#two-kinds-of-client) that requires the same, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for either carries those of `dev` alone. The vocabulary has one thing, `example-app`, with a ladder of three roles, and three scopes, one of them sensitive.
+The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has the client `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, its database `example-db`, a [resource client](/concepts/identity/#two-kinds-of-client) that requires the same, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for either carries those of `dev` alone. The vocabulary has the thing `example-app` with a ladder of three roles, the thing `kv` with another, and three scopes, one of them sensitive.
 
 A binding names an account by the value of the upstream's subject claim, `sub` in the local installation, never by a user name or an e-mail address ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)). The identity provider of the local installation makes the `sub` of its test user `alice` when it imports its realm, so the file names her `{{sub:alice}}` and the harness fills in the value it reads from the realm before it signs the document ([Sign-in](/runtimes/local/#sign-in)).
 
-The policy has the held-person rule, six bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself or for a resource named for it, one step-up rule, the signing rule, two templates and two delegation policies.
+The policy has the held-person rule, nine bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself or for a resource named for it, one step-up rule for a client and one for a KV folder, three rules for the KV store `dev`, the signing rule, two templates and two delegation policies.
 
 <!-- example: tests/installations/local/policy/local.cedar -->
 ```text
@@ -555,6 +615,55 @@ unless {
   context has auth_age && context.auth_age <= 900
 };
 
+// ---- KV --------------------------------------------------------------------------------
+
+// The key-value stores of the installation (ADR 0047): `config/kv-store.json` declares the store `dev` in the group `local`.
+// With no rule here, nobody reaches a store. The roles are those of the thing `kv` in the vocabulary, and each one holds the
+// one before it. The account `u-6001` reads, `u-6002` writes, and the test user `alice` may do everything.
+@id("bind-kv-reader")
+permit (principal in Account::"workforce/u-6001", action == Action::"grant.hold", resource == Grant::"dev:kv:reader");
+
+@id("bind-kv-writer")
+permit (principal in Account::"workforce/u-6002", action == Action::"grant.hold", resource == Grant::"dev:kv:writer");
+
+@id("bind-alice-kv-operator")
+permit (principal in Account::"workforce/{{sub:alice}}", action == Action::"grant.hold", resource == Grant::"dev:kv:operator");
+
+// A reader reads every store of the group `local`: a store that joins the group needs no rule of its own.
+@id("kv-read")
+permit (
+  principal is Person,
+  action in [Action::"kv.read", Action::"kv.list", Action::"kv.metadata.read"],
+  resource in KvGroup::"local"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:reader") };
+
+// A writer writes the store `dev`, and hides versions and brings them back.
+@id("kv-write")
+permit (
+  principal is Person,
+  action in [Action::"kv.write", Action::"kv.metadata.write", Action::"kv.delete", Action::"kv.undelete"],
+  resource in KvStore::"dev"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:writer") };
+
+// What cannot be undone, and the work on the whole store.
+@id("kv-operate")
+permit (
+  principal is Person,
+  action in [Action::"kv.destroy", Action::"kv.rewrap"],
+  resource in KvStore::"dev"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:operator") };
+
+// Everything below `restricted` in the store `dev` needs a sign-in of the last five minutes, whoever asks and whatever for. A
+// request that does not say how old the sign-in is, is refused too: a rule about age is a `forbid` with `unless`, never a
+// `when` that tests for an old one.
+@id("kv-restricted-fresh")
+@step_up("max_age=300")
+forbid (principal is Person, action, resource in KvNode::"dev/restricted")
+unless { context has auth_age && context.auth_age <= 300 };
+
 // ---- Signing a release ------------------------------------------------------------------
 
 // The release workflow of one repository, on a version tag, in the `release` environment, may
@@ -661,7 +770,7 @@ The 31 vectors cover these groups, each with the decision and the ids of the det
 - **Signing (20 to 23).** The release workflow on a version tag signs; the same workflow on a branch, another repository, or a proof with no environment does not.
 - **Delegation (24 to 29).** A company administrator binds their company's account to a grant of their company's scope; another company's account, a grant of another scope, and a revocation are refused; the security account links a revocation; a person who is no delegate links nothing.
 
-The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
+The rules for KV have no vectors here; the tests of `policy` ask them (`actors/policy/tests/kv.rs`). The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
 
 
 ## What `sluis config check` checks

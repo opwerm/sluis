@@ -60,8 +60,8 @@ pub struct Outcome<'a> {
     pub reasons: &'a [Reason],
     pub grant_count: usize,
     pub errors: usize,
-    /// Empty for Cedar's answer; `evaluation` for an allow past an erroring policy; the reason of
-    /// the refusal for a question that was not one.
+    /// Empty for Cedar's answer; `evaluation` for an allow past an erroring policy; `unknown_store` for a KV store
+    /// that is not declared; the reason of the refusal for a question that was not one.
     pub status_code: &'a str,
     /// The path of the field a refusal names.
     pub path: &'a str,

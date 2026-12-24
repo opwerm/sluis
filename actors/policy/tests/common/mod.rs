@@ -6,6 +6,7 @@
 //! kit's transport. The test process is every actor in turn: each server has its own table that
 //! names the process's uid.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -29,7 +30,7 @@ use sluis_proto::sluis::key::v2alpha1::{
     SealGrantRequest, SealGrantResponse, SealRequest, SealResponse, SignRequest, SignResponse,
 };
 use sluis_proto::sluis::policy::v2alpha1::{
-    ActorFacts, Authentication, ClientFacts, DecideRequest, EntityRef, PersonFacts,
+    ActorFacts, Authentication, ClientFacts, DecideRequest, EntityRef, KvTarget, PersonFacts,
     PolicyServiceClient, PolicyServiceExt as _,
 };
 use sluis_proto::sluis::store::v2alpha1::{
@@ -61,7 +62,23 @@ pub fn local_inputs() -> Inputs {
         }],
         vocabulary: local("vocabulary.yaml").into_bytes(),
         links: Vec::new(),
+        stores: local_stores(),
     }
+}
+
+/// The KV stores of the local installation (`config/kv-store.json`), with their groups.
+pub fn local_stores() -> policy::kv::Stores {
+    let docs: BTreeMap<String, Value> =
+        serde_json::from_str(&local("../config/kv-store.json")).unwrap();
+    docs.into_iter()
+        .map(|(name, d)| {
+            let groups = d["groups"].as_array().unwrap().iter();
+            (
+                name,
+                groups.map(|g| g.as_str().unwrap().to_owned()).collect(),
+            )
+        })
+        .collect()
 }
 
 // ---- the audit transport ----------------------------------------------------------------
@@ -229,12 +246,13 @@ impl KeyService for Keys {
 
 // ---- store@ -----------------------------------------------------------------------------
 
-/// A fake store@ that serves the two config kinds `policy` reads.
+/// A fake store@ that serves the three config kinds `policy` reads.
 #[derive(Default)]
 pub struct Store {
     pub vocabulary: Mutex<Vec<u8>>,
     /// `(file id, Cedar text)`.
     pub policies: Mutex<Vec<(String, String)>>,
+    pub stores: Mutex<policy::kv::Stores>,
     pub down: Mutex<bool>,
 }
 
@@ -246,6 +264,7 @@ impl Store {
             .iter()
             .map(|d| (d.file.clone(), d.cedar.clone()))
             .collect();
+        *self.stores.lock().unwrap() = inputs.stores.clone();
     }
 }
 
@@ -295,6 +314,20 @@ impl StoreService for Store {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
         let req = request.to_owned_message();
+        if req.kind == "kv-store" {
+            let stores = self.stores.lock().unwrap();
+            let items = stores.iter().map(|(name, groups)| {
+                let v = cfg::KvStore {
+                    groups: groups.iter().cloned().collect(),
+                    ..cfg::KvStore::default()
+                };
+                item("kv-store", name, v.encode_to_vec())
+            });
+            return Response::ok(ListResponse {
+                items: items.collect(),
+                ..ListResponse::default()
+            });
+        }
         if req.kind != "policy" {
             return Err(refusal(ErrorCode::NotFound, "absent", ""));
         }
@@ -568,6 +601,35 @@ pub fn token(
     }
 }
 
+/// The person of an account asks `kv` for something in the store `dev`, a minute after they signed in.
+pub fn kv(action: &str, account: &str, path: &str) -> DecideRequest {
+    DecideRequest {
+        action: action.into(),
+        principal: entity("Person", "p-1").into(),
+        tenant: "acme".into(),
+        context: Authentication {
+            auth_age: Some(60),
+            ..Authentication::default()
+        }
+        .into(),
+        person: PersonFacts {
+            subject: "p-1".into(),
+            accounts: vec![account.into()],
+            state: "live".into(),
+            org: "acme".into(),
+            ..PersonFacts::default()
+        }
+        .into(),
+        kv: KvTarget {
+            store: "dev".into(),
+            path: path.into(),
+            ..KvTarget::default()
+        }
+        .into(),
+        ..DecideRequest::default()
+    }
+}
+
 /// An actor asks for a grant for itself.
 pub fn audit(action: &str, actor: &str, tenant: &str) -> DecideRequest {
     DecideRequest {
@@ -618,6 +680,13 @@ pub fn auth_age(mut r: DecideRequest, age: i64) -> DecideRequest {
     let mut c = r.context.as_option().unwrap().clone();
     c.auth_age = Some(age);
     r.context = c.into();
+    r
+}
+
+pub fn store(mut r: DecideRequest, s: &str) -> DecideRequest {
+    let mut t = r.kv.as_option().unwrap().clone();
+    t.store = s.into();
+    r.kv = t.into();
     r
 }
 
