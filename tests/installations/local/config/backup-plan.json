@@ -1,1 +1,16 @@
-{}
+{
+  "default": {
+    "interval": "86400s",
+    "retention": "2592000s",
+    "recipients": [
+      {
+        "role": "restore",
+        "public_key": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEjiax6WhvI20YXpfPPu051E9FPNl2iOXPLmr5d1Q0-Xsnp5oAIpk3OwbhKozCnj-Yi_UmMhwXWiVYUGff6TemMO8n9NrAnh3Zt0_HsLjY7cnhCWeecqjOhMSOPbe1BMyR"
+      },
+      {
+        "role": "recovery",
+        "public_key": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEEgy_5_ODzJMHdy7aOokrpBCmiIgdoyKnmpaxnxfVHxL1qOublN88_NIDZC2d2TpQ6bfPVsh4-psT7FZ9Sw_fkedCFJJpCdvAiqiWCqnuQKUEIxbCCZbvLbLihoGKUshB"
+      }
+    ]
+  }
+}

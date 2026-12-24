@@ -146,7 +146,7 @@ func TestTheSharedVectors(t *testing.T) {
 								t.Fatalf("the error shows %q, which the case hides: %v", h, err)
 							}
 						}
-						for _, secret := range []string{"secret-name", "startTimeout", "role", "extra", "Workforce", "Example", "other"} {
+						for _, secret := range []string{"secret-name", "startTimeout", "extra", "Workforce", "Example", "other"} {
 							if strings.Contains(err.Error(), secret) {
 								t.Fatalf("the error shows a key the schema does not declare: %v", err)
 							}

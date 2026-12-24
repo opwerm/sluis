@@ -87,7 +87,6 @@ fn the_shared_vectors() {
                 for secret in [
                     "secret-name",
                     "startTimeout",
-                    "role",
                     "extra",
                     "Workforce",
                     "Example",

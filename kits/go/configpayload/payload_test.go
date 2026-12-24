@@ -55,8 +55,8 @@ func TestTheLocalConfigSatisfiesTheSchemaOfEachKind(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != 12 {
-		t.Fatalf("%d documents checked, want the 12 kinds that have a schema", checked)
+	if checked != 13 {
+		t.Fatalf("%d documents checked, want the 13 kinds that have a schema", checked)
 	}
 	// The opaque kinds have none: GrantVocabulary is policy's YAML document, with a schema of its own, and Policy is Cedar text;
 	// a new kind of items without a schema fails here and in store@'s test of the same list (actors/store/tests/schema_vectors.rs).

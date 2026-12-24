@@ -84,6 +84,10 @@ const SCHEMAS: &[(&str, &str)] = &[
         "kv-store/v1/kv-store.schema.json",
         include_str!("../../../../schema/kv-store/v1/kv-store.schema.json"),
     ),
+    (
+        "backup-plan/v1/backup-plan.schema.json",
+        include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
+    ),
 ];
 
 /// The identifier of the newest schema of the payload of a signed config document of the kind, if the kind has one: the kind
