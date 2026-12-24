@@ -8,7 +8,7 @@ sidebar:
 
 A backup archive is one file: a tar of a manifest and one file for each backed-up kind, encrypted as a whole under a key made for that archive ([0010](/decisions/0010-backup-and-recovery/)). This page is the format, version 1. It is written so that a tool outside sluis can open an archive once it has one recipient's private key ([REQ-BACKUP-006](/requirements/backup/#REQ-BACKUP-006)).
 
-**Built:** the format as a library, [`kits/rust/sluis-backup`](https://github.com/truvity/sluis/tree/master/kits/rust/sluis-backup), which writes, reads and checks an archive, and [the vectors](#vectors). **Planned:** the backup job of exporter@, the restore, and the wrap for the keys of a cloud or a card.
+**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, and [the vectors](#vectors). **Planned:** the backup job of exporter@, the restore, and the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
 
 ## At a glance
 
@@ -131,11 +131,11 @@ Each line of a kind's file is one item and a newline, at most 4 MiB. The lines a
 4. Open the chunks in order and write the pieces to a file. Stop at the first one that does not open, and check that the last one says so.
 5. Read the file with `tar`, and compare `sha384sum` of each `.jsonl` with the manifest.
 
-[`archive_test.go`](https://github.com/truvity/sluis/blob/master/kits/conformance/backup/archive_test.go) does this in Go with nothing of sluis: the standard library and one function for the AES key wrap.
+`kits/conformance/backup/archive_test.go` does this in Go with nothing of sluis: the standard library and one function for the AES key wrap.
 
 ## Vectors
 
-[`kits/conformance/backup/`](https://github.com/truvity/sluis/tree/master/kits/conformance/backup) has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has one archive of its own among them, which Go opens. Each refusal has a name, and each of these faults has a vector:
+`kits/conformance/backup/` has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has one archive of its own among them, which Go opens. Each refusal has a name, and each of these faults has a vector:
 
 - cut off before, between and inside chunks; chunks missing, swapped or repeated; a chunk or all the chunks of another archive; a changed nonce, byte or tag; bytes after the end;
 - a changed salt, boundary, recipient, wrap, ephemeral key or MAC; another key; a header that is not canonical or is outside its bounds; another version;

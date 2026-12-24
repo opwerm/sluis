@@ -1,7 +1,7 @@
 ---
 title: Conformance
 description: "What sluis proves in its own CI: the OpenID test plans v2 targets, the deny matrix, isolation vectors, driver host smoke tests and catalogue coverage."
-status: target
+status: partial
 sidebar:
   order: 1
 ---
