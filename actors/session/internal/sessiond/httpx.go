@@ -21,13 +21,27 @@ import (
 // Domain (RFC 6265bis section 4.1.3.2).
 const SigninCookie = "__Host-sluis_signin"
 
-// CeremonyCookie is the name of the cookie that holds the sealed ceremony of a passkey registration between the registration page
-// and its answer. It is not the sign-in cookie, so the ceremony does not replace a pending sign-in and the answer of the finish does
-// not clear one; the cookie is SameSite=Strict, because the only request that needs it is the page's own post to this origin. entry
-// reads this name for /passkeys/register and no other route; /callback reads the sign-in cookie. The request that starts a
-// registration does set the sign-in cookie, as every sign-in does, and the callback spends it: a registration and a sign-in begun
-// at the same moment in two tabs of one browser share that one cookie, which is a limit of every sign-in.
+// CeremonyCookie is the name of the cookie that holds the sealed ceremony of a passkey between a page and its answer: the
+// registration page and the sign-in page. It is not the sign-in cookie, so the ceremony does not replace a pending sign-in and a
+// refused answer does not clear one; the cookie is SameSite=Strict, because the only request that needs it is the page's own post to
+// this origin. entry reads this name for /passkeys/register and /passkeys/signin and no other route; /callback reads the sign-in
+// cookie. The two ceremonies share the name, and the word inside the envelope (PasskeyCeremony.ceremony) keeps them apart. The
+// request that starts a registration does set the sign-in cookie, as every sign-in does, and the callback spends it: a registration
+// and a sign-in begun at the same moment in two tabs of one browser share that one cookie, which is a limit of every sign-in.
 const CeremonyCookie = "__Host-sluis_ceremony"
+
+// PasskeyCookie is the name of the marker that a passkey was registered or used in this browser. /authorize offers the passkey
+// only to a browser that has it (or to a request whose acr_values asks for a passkey), so that a person with no passkey never meets
+// a page that has no use for them. Its value is a constant: it names no person, proves nothing and is not sealed, and whoever forges
+// it is shown a page. entry hands the value to Authorize (AuthorizeRequest.passkey_marker).
+const PasskeyCookie = "__Host-sluis_passkey" //nolint:gosec // the name of a cookie, not a credential
+
+// passkeyMark is the value of the marker, and passkeyMarkAge how long a browser keeps it: 90 days, the longest upstream_recheck, so
+// that a browser whose passkey is not used for that long is a browser like any other again. Each use sets it anew.
+const (
+	passkeyMark    = "1"
+	passkeyMarkAge = 90 * 24 * 60 * 60
+)
 
 // cookieMaxAge is how long the browser keeps the sign-in cookie: as long as a pending sign-in lives.
 const cookieMaxAge = 10 * 60
@@ -64,6 +78,12 @@ func setCeremonyCookie(value string, maxAge int) *typev2alpha1.Header {
 // clearCeremonyCookie ends the ceremony cookie.
 func clearCeremonyCookie() *typev2alpha1.Header { return setCeremonyCookie("", 0) }
 
+// setPasskeyCookie is the Set-Cookie of the marker: Secure, HttpOnly, Path=/ and no Domain, and SameSite=Lax, because /authorize is
+// a top-level navigation that the client's site starts.
+func setPasskeyCookie() *typev2alpha1.Header {
+	return header("Set-Cookie", PasskeyCookie+"="+passkeyMark+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+strconv.Itoa(passkeyMarkAge))
+}
+
 // clearCookie ends the sign-in cookie.
 func clearCookie() *typev2alpha1.Header { return setCookie("", 0) }
 
@@ -71,6 +91,31 @@ func clearCookie() *typev2alpha1.Header { return setCookie("", 0) }
 func redirect(location string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
 	hs := append([]*typev2alpha1.Header{header("Location", location)}, noStore()...)
 	return reply(http.StatusFound, nil, append(hs, h...)...)
+}
+
+// afterPost makes an answer fit for a request that was a form post. A browser holds every redirect that follows a form post to the
+// form-action of the page that posted ('self'; measured in Chromium, ADR 0017), so a 302 to a client or to the upstream would not
+// be followed. A redirect becomes a page of status 200 that goes on to the same address by itself (a meta refresh, which is the new
+// page's own navigation and needs no script) and has a link to it; the page keeps the other headers, the cookies among them. Any
+// other answer is returned as it is: the form_post page posts under a policy of its own.
+func afterPost(r *connect.Response[typev2alpha1.HttpReply]) *connect.Response[typev2alpha1.HttpReply] {
+	if r.Msg.GetStatus() != http.StatusFound {
+		return r
+	}
+	hs := []*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}
+	to := ""
+	for _, h := range r.Msg.GetHeaders() {
+		if h.GetName() == "Location" {
+			to = html.EscapeString(h.GetValue())
+			continue
+		}
+		hs = append(hs, h)
+	}
+	return reply(http.StatusOK, []byte(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=`+to+`"><title>Continue</title></head>
+<body data-sluis-page="continue"><p><a href="`+to+`">Continue</a></p>
+</body></html>
+`), hs...)
 }
 
 // errorPage is the answer to an authorize or callback request that cannot be redirected to a client (an unknown

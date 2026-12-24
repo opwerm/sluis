@@ -411,7 +411,8 @@ func (s *Service) PasskeyRegister(ctx context.Context, req *connect.Request[sess
 	if aerr := s.record(ctx, audited{action: actionPasskeyRegister, tenant: tenant, subject: person, policy: v.ref(), sluis: sluis}); aerr != nil {
 		return nil, aerr
 	}
-	return passkeyDonePage(ctx, rec.GetClass(), clearCeremonyCookie()), nil
+	// The marker makes the next sign-in in this browser offer the passkey.
+	return passkeyDonePage(ctx, rec.GetClass(), clearCeremonyCookie(), setPasskeyCookie()), nil
 }
 
 // passkeyScript is the one inline script of the registration page, byte for byte, and it holds no data: the options are in an
@@ -421,8 +422,11 @@ func (s *Service) PasskeyRegister(ctx context.Context, req *connect.Request[sess
 // credential and puts its JSON in the hidden field.
 const passkeyScript = `(function(){var f=document.forms[0],m=document.getElementById("message");f.addEventListener("submit",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseCreationOptionsFromJSON){m.textContent="This browser cannot make a passkey.";return}var o;try{o=PublicKeyCredential.parseCreationOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent="The passkey could not be started.";return}navigator.credentials.create({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent="The passkey was not made. You can try again."})})})();` //nolint:gosec // a script, not a credential
 
-// pagePasskey is the page word of HttpReply.page for the registration page.
-const pagePasskey = "passkey"
+// The page words of HttpReply.page: the registration page and the sign-in page (passkey_signin.go).
+const (
+	pagePasskey       = "passkey"
+	pagePasskeySignin = "passkey-signin"
+)
 
 // passkeyRegisterPage is the registration page. The options are the JSON of PublicKeyCredentialCreationOptions in a data
 // attribute (escaped, so it is text and not markup); the script is constant. It holds nothing else of the request.

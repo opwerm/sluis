@@ -145,6 +145,12 @@ func (f *fakeStore) putRaw(kind, tenant, id string, b []byte) {
 	f.items[key(kind, tenant, id)] = &storedItem{value: b, version: 1}
 }
 
+func (f *fakeStore) remove(kind, tenant, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.items, key(kind, tenant, id))
+}
+
 func (f *fakeStore) live(k string) (*storedItem, bool) {
 	it, ok := f.items[k]
 	if !ok {

@@ -471,7 +471,7 @@ func TestTheCounterRuleFollowsTheClass(t *testing.T) {
 // The backup eligible flag is fixed for the life of a credential, and backup state without eligibility is invalid
 // (ADR 0017; the library refuses both, and this holds it to that).
 //
-// verifies: REQ-AUTHN-080
+// verifies: REQ-AUTHN-080, REQ-AUTHN-089
 func TestTheBackupFlagsAreHeldToTheRegisteredClass(t *testing.T) {
 	e := passkeyEnv(t)
 	k := newSoftKey(t, 32, false)
@@ -535,13 +535,13 @@ func TestAnUnknownCredentialIsRefusedQuietly(t *testing.T) {
 	e.mustRegister(good, "alice")
 	stranger := newSoftKey(t, 32, false)
 	stranger.handle = good.handle
-	if _, err := e.assert(stranger); !errors.Is(err, sessiond.ErrPasskeyResp) {
+	if _, err := e.assert(stranger); !errors.Is(err, sessiond.ErrPasskeyUnknown) {
 		t.Errorf("an unknown credential: %v", err)
 	}
 	other := newSoftKey(t, 32, false)
 	other.id, other.priv = good.id, good.priv
 	other.handle = bytes.Repeat([]byte{7}, 32)
-	if _, err := e.assert(other); !errors.Is(err, sessiond.ErrPasskeyResp) {
+	if _, err := e.assert(other); !errors.Is(err, sessiond.ErrPasskeyUnknown) {
 		t.Errorf("a known credential with another user handle: %v", err)
 	}
 	if len(e.store.absentGets) != 0 {

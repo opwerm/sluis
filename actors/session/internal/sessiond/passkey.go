@@ -74,6 +74,8 @@ var (
 	errPasskeyReplay = errors.New("sessiond: the challenge was used before")
 	// errPasskeyExpired: the ceremony is past its end or is not the one asked for.
 	errPasskeyExpired = errors.New("sessiond: the passkey ceremony is not valid")
+	// errPasskeyOther: the ceremony is of another authorization request than the pending sign-in it came with.
+	errPasskeyOther = errors.New("sessiond: the passkey ceremony is of another request")
 	// errPasskeyUnknown: no credential of this id, or its user handle is not the one in the response.
 	errPasskeyUnknown = errors.New("sessiond: no such passkey")
 	// errPasskeyClone: a counter that did not rise on a credential that is not synced.
@@ -255,7 +257,7 @@ func (s *Service) spendChallenge(ctx context.Context, challenge, ceremony string
 	return unavailable("store", err)
 }
 
-// sealCeremony seals a ceremony into the value of the sign-in cookie.
+// sealCeremony seals a ceremony into the value of the ceremony cookie.
 func (s *Service) sealCeremony(ctx context.Context, c *sessionv2alpha1.PasskeyCeremony) ([]byte, error) {
 	id, err := randomID()
 	if err != nil {
@@ -476,7 +478,8 @@ type passkeyLogin struct {
 // challenge, the origin allow-list, the relying-party ID hash, user presence and verification, the flags and the signature.
 // The counter of a credential that is not synced must rise (a counter that was 0 and stays 0 is "no counter"); a synced
 // credential's is stored and not judged (ADR 0017, REQ-AUTHN-052). Nothing is written and nobody is signed in: policy decides
-// next, and the caller writes login.next (touchPasskey).
+// next, and the caller writes login.next (touchPasskey). errPasskeyClone comes with the login it is about, for the audit record;
+// every other error comes with none.
 func (s *Service) finishAssertion(ctx context.Context, pk *PasskeyConfig, tenant string, c *sessionv2alpha1.PasskeyCeremony, body []byte, now time.Time) (*passkeyLogin, error) {
 	if c.GetCeremony() != ceremonyAssert {
 		return nil, errPasskeyExpired
@@ -503,14 +506,16 @@ func (s *Service) finishAssertion(ctx context.Context, pk *PasskeyConfig, tenant
 		return nil, internal("passkey", err)
 	}
 	var found *stored
-	var dep error // the first failure of key@ or store@ in the lookup
+	// The library wraps what the lookup returns in an error of its own, so the lookup keeps why it ended: a failure of key@ or
+	// store@, or errPasskeyUnknown.
+	var ended error
 	fail := func(err error) (webauthn.User, error) {
-		dep = err
+		ended = err
 		return nil, err
 	}
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
 		if len(rawID) == 0 || len(rawID) > maxCredentialID {
-			return nil, errPasskeyUnknown
+			return fail(errPasskeyUnknown)
 		}
 		id, err := s.keys.passkeyID(ctx, rawID)
 		if err != nil {
@@ -526,22 +531,22 @@ func (s *Service) finishAssertion(ctx context.Context, pk *PasskeyConfig, tenant
 			}
 			r, err := s.openPasskey(ctx, tenant, id, it.GetValue())
 			if errors.Is(err, errNotOurs) {
-				return nil, errPasskeyUnknown
+				return fail(errPasskeyUnknown)
 			}
 			if err != nil {
 				return fail(unavailable("key", err))
 			}
 			if subtle.ConstantTimeCompare(r.GetCredentialId(), rawID) != 1 || subtle.ConstantTimeCompare(r.GetUserHandle(), userHandle) != 1 {
-				return nil, errPasskeyUnknown
+				return fail(errPasskeyUnknown)
 			}
 			found = &stored{rec: r, id: id, version: it.GetVersion()}
 			return &passkeyUser{handle: r.GetUserHandle(), name: r.GetSubject(), creds: []webauthn.Credential{credentialOf(r)}}, nil
 		}
-		return nil, errPasskeyUnknown
+		return fail(errPasskeyUnknown)
 	}
 	_, cred, err := wa.ValidatePasskeyLogin(handler, sd, parsed)
-	if dep != nil {
-		return nil, dep // a dependency failed inside the lookup: unavailable, and not a refused response
+	if ended != nil {
+		return nil, ended // a dependency failed inside the lookup (unavailable, and not a refused response), or nothing was found
 	}
 	if err != nil {
 		return nil, refuseResponse("assert", err)
@@ -550,7 +555,8 @@ func (s *Service) finishAssertion(ctx context.Context, pk *PasskeyConfig, tenant
 		return nil, errPasskeyUnknown
 	}
 	if cred.Authenticator.CloneWarning && found.rec.GetClass() != classSynced {
-		return nil, errPasskeyClone
+		// The signature is good, so the audit record may name the person whose passkey this is or was copied from.
+		return &passkeyLogin{stored: *found}, errPasskeyClone
 	}
 	next := proto.Clone(found.rec).(*sessionv2alpha1.StaffPasskey)
 	if cred.Authenticator.SignCount > next.GetSignCount() {
@@ -724,42 +730,37 @@ func (s *Service) registerFinish(ctx context.Context, tenant string, sealed, bod
 	return rec, nil
 }
 
-// assertBegin is the first step of a sign-in with a passkey: the options and the sealed ceremony. Nothing is written.
-func (s *Service) assertBegin(ctx context.Context) (options, sealed []byte, err error) {
-	pk, err := s.opts.Config.Passkeys(ctx)
-	if err != nil {
-		return nil, nil, passkeysConfigError(err)
-	}
+// assertBegin is the first step of a sign-in with a passkey: the options and the sealed ceremony, which names the pending
+// sign-in it is for by the id of its cookie. Nothing is written.
+func (s *Service) assertBegin(ctx context.Context, pk *PasskeyConfig, pendingID string) (options, sealed []byte, err error) {
 	options, c, err := s.beginAssertion(pk, s.now())
 	if err != nil {
 		return nil, nil, err
 	}
+	c.PendingId = pendingID
 	if sealed, err = s.sealCeremony(ctx, c); err != nil {
 		return nil, nil, err
 	}
 	return options, sealed, nil
 }
 
-// assertFinish is the second step: it opens the ceremony and verifies the response. The caller decides, checks that the
-// person is not held and that the upstream was seen lately enough, and then writes the counter with touchPasskey.
-func (s *Service) assertFinish(ctx context.Context, tenant string, sealed, body []byte) (*passkeyLogin, error) {
-	pk, err := s.opts.Config.Passkeys(ctx)
-	if err != nil {
-		return nil, passkeysConfigError(err)
-	}
-	now := s.now()
+// assertFinish is the second step: it opens the ceremony, holds it to the pending sign-in it was made for, verifies the response
+// and refuses a held person. The caller checks that the upstream was seen lately enough, decides, and then writes the counter with
+// touchPasskey. errPasskeyClone and errPasskeyHeld come with the login they are about, for the audit record.
+func (s *Service) assertFinish(ctx context.Context, pk *PasskeyConfig, tenant, pendingID string, sealed, body []byte, now time.Time) (*passkeyLogin, error) {
 	c, err := s.openCeremony(ctx, sealed, ceremonyAssert, now)
 	if err != nil {
 		return nil, err
 	}
+	// The challenge of a ceremony that belongs to another request is not spent: it is still good for the request it is of.
+	if !equal(c.GetPendingId(), pendingID) {
+		return nil, errPasskeyOther
+	}
 	l, err := s.finishAssertion(ctx, pk, tenant, c, body, now)
 	if err != nil {
-		return nil, err
+		return l, err
 	}
-	if err := s.passkeyNotHeld(ctx, tenant, l.rec.GetSubject()); err != nil {
-		return nil, err
-	}
-	return l, nil
+	return l, s.passkeyNotHeld(ctx, tenant, l.rec.GetSubject())
 }
 
 // passkeyNotHeld refuses a person under an operator's hold. A held person registers no passkey and signs in with none,
