@@ -6,6 +6,7 @@ u sluis-adapter-upstream-oidc-dev 61009 "sluis adapter-upstream-oidc (dev)" - /u
 u sluis-ca-dev 61006 "sluis ca (dev)" - /usr/sbin/nologin
 u sluis-console-dev 61002 "sluis console (dev)" - /usr/sbin/nologin
 u sluis-exchange-dev 61003 "sluis exchange (dev)" - /usr/sbin/nologin
+u sluis-kv-dev 61032 "sluis kv (dev)" - /usr/sbin/nologin
 u sluis-session-dev 61001 "sluis session (dev)" - /usr/sbin/nologin
 u sluis-signer-dev 61004 "sluis signer (dev)" - /usr/sbin/nologin
 u sluis-ssh-ca-dev 61007 "sluis ssh-ca (dev)" - /usr/sbin/nologin
@@ -21,6 +22,7 @@ g sluis-keyc-006-dev 61706
 g sluis-reader-dev 61018
 g sluis-keyc-002-dev 61702
 g sluis-keyc-003-dev 61703
+g sluis-keyc-032-dev 61732
 g sluis-keyc-001-dev 61701
 g sluis-keyc-004-dev 61704
 g sluis-keyc-007-dev 61707

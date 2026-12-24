@@ -304,9 +304,9 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 		t.Fatalf("the local set: exit %d: %s %s", got, ta.out, ta.err)
 	}
 	checks := ta.object(t)["checks"].([]any)
-	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 33
+	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 34
 	// config kinds (the state block loads every config kind, ADR 0066), the lock mode of the audit log and the set.
-	if len(checks) != 37 {
+	if len(checks) != 38 {
 		t.Fatalf("checks = %v", checks)
 	}
 	if c := checks[1].(map[string]any); c["name"] != "installation" || c["result"] != "not-run" {
