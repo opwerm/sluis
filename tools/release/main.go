@@ -138,6 +138,7 @@ func main() {
 		actors := fs.String("actors", "docs/architecture/actors.yaml", "the actor registry")
 		units := fs.String("units", pkgs.UnitsDir, "the units, users and directories tools/gen/units wrote, which the packages ship")
 		arch := fs.String("arch", "", "for a preview build, a comma list of its architectures (default: every architecture of the release)")
+		absent := fs.String("absent", "", "for an older release alone, a comma list of the archives it did not publish: their packages are left out")
 		_ = fs.Parse(os.Args[2:])
 		version, err := pkgs.DistVersion(*dist)
 		if err != nil {
@@ -149,6 +150,9 @@ func main() {
 		}
 		specs, acts, err := pkgs.PlanFiles(*imgs, *actors, *units)
 		if err != nil {
+			finish("", []string{err.Error()})
+		}
+		if specs, err = pkgs.WithoutArchives(specs, *absent); err != nil {
 			finish("", []string{err.Error()})
 		}
 		finish("check-packages: every package is as the plan says: exact versions, modes, static executables of the archives, no script the plan does not list, deb and rpm alike",

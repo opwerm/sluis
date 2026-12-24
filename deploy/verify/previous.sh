@@ -9,6 +9,8 @@
 # for byte; the units, users, directories and maintainer scripts are this tree's. So the upgrade tests what an upgrade of the
 # executables does under this packaging, and not a change between two packagings, which no release has made yet. From the first
 # release with packages on, fetch its packages instead (docs/distribution/packages.md, "The install tier").
+# An executable that this tree has and the previous release did not have is in no line of its sums. Its package is left out and named, so
+# the upgrade starts from the packages that release had. A package that holds old and new executables is refused.
 # The URL is https only (TLS 1.2 or later), and the SHA256SUMS of the release is held to the hash committed in previous.sums, which is
 # bumped when a release becomes the previous one. Leaves <out-dir>/release (the archives, SHA256SUMS and metadata.json) and <out-dir>/packages.
 set -euo pipefail
@@ -32,6 +34,19 @@ got=$(sha256sum "$out/release/SHA256SUMS.published" | awk '{ print $1 }')
 # The archives the plan needs: the package of every image built from an archive, and the command-line tool.
 mapfile -t names < <({ sed -n 's/^    package: \(sluis-[a-z0-9-]*\)$/\1/p' "$root/deploy/release/images.yaml"; echo sluis; } | LC_ALL=C sort -u)
 [ "${#names[@]}" -ge 20 ] || { echo "previous: the list of images gave only ${#names[@]} archives" >&2; exit 1; }
+# The sums are pinned, so what they do not list is new since that release and was not lost.
+new=()
+kept=()
+for n in "${names[@]}"; do
+    case $(awk -v a="${n}_${version}_linux_amd64.tar.gz" -v b="${n}_${version}_linux_arm64.tar.gz" '$2 == a || $2 == b' "$out/release/SHA256SUMS.published" | wc -l) in
+    2) kept+=("$n") ;;
+    0) new+=("$n"); echo "previous: $version has no $n: it is new since" ;;
+    *) echo "previous: the sums of $version list $n for one architecture alone" >&2; exit 1 ;;
+    esac
+done
+names=("${kept[@]}")
+[ "${#names[@]}" -ge 20 ] || { echo "previous: $version has only ${#names[@]} of the archives" >&2; exit 1; }
+absent=$(IFS=,; echo "${new[*]}")
 for n in "${names[@]}"; do
     for arch in amd64 arm64; do
         f="${n}_${version}_linux_${arch}.tar.gz"
@@ -45,5 +60,5 @@ done
 printf '{"version":"%s"}\n' "$version" >"$out/release/metadata.json"
 echo "previous: ${#names[@]} archives of $version, each held to the published sums"
 
-go -C "$root/tools/release/packages" run . build -dist "$out/release" -out "$out/packages" -images "$root/deploy/release/images.yaml" -actors "$root/docs/architecture/actors.yaml" -units "$root/deploy/boards/units"
-(cd "$root" && go run ./tools/release check-packages -dist "$out/release" -packages "$out/packages" -images deploy/release/images.yaml)
+go -C "$root/tools/release/packages" run . build -dist "$out/release" -out "$out/packages" -images "$root/deploy/release/images.yaml" -actors "$root/docs/architecture/actors.yaml" -units "$root/deploy/boards/units" -absent "$absent"
+(cd "$root" && go run ./tools/release check-packages -dist "$out/release" -packages "$out/packages" -images deploy/release/images.yaml -absent "$absent")
