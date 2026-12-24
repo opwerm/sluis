@@ -463,6 +463,11 @@ func TestADeviceGetsTheTokensOfASignInAtTheBrowser(t *testing.T) {
 	}
 	lc, lfacts, lttl := chainOf(loop)
 	dchain, dfacts, dttl := chainOf(dev)
+	// The one difference: the sign-in at the browser has a browser session, which its chain names, and a device has none.
+	if lc.GetBrowserSession() == "" || dchain.GetBrowserSession() != "" {
+		t.Errorf("browser session %q at the browser, %q at the device", lc.GetBrowserSession(), dchain.GetBrowserSession())
+	}
+	lc.BrowserSession = ""
 	if !proto.Equal(lc, dchain) || !proto.Equal(lfacts, dfacts) || lttl != dttl {
 		t.Errorf("chains differ:\n%v %v %s\n%v %v %s", lc, lfacts, lttl, dchain, dfacts, dttl)
 	}
