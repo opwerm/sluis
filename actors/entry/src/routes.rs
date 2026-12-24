@@ -126,9 +126,12 @@ pub(crate) const PASSKEYS_ADD: &[&str] = &[];
 /// no `Authorization` and no other credential (REQ-REG-051).
 pub(crate) const PASSKEYS_REGISTER: &[&str] = &["response"];
 
-/// The longest `response` of `/passkeys/register`, in bytes after decoding: the answer of a registration page is the JSON of a
-/// credential, and the attestation statement of a TPM or a security key carries a certificate chain, which can pass the
-/// [`crate::params`] bound of one value. It is `session`'s `maxPasskeyResponse` (a test reads that file), and it fits the form
+/// `PasskeySignInRequest` without `cookie` and `signin_cookie`, which are headers: the browser's answer to the sign-in page.
+pub(crate) const PASSKEYS_SIGNIN: &[&str] = &["response"];
+
+/// The longest `response` of `/passkeys/register` and `/passkeys/signin`, in bytes after decoding: the answer of a registration
+/// page is the JSON of a credential, and the attestation statement of a TPM or a security key carries a certificate chain, which
+/// can pass the [`crate::params`] bound of one value. It is `session`'s `maxPasskeyResponse` (a test reads that file), and it fits the form
 /// bound of 32 KiB with room for the percent-encoding of the JSON's punctuation. Every other value keeps its bound.
 pub(crate) const PASSKEY_RESPONSE_MAX: usize = 24 * 1024;
 
@@ -181,7 +184,11 @@ mod tests {
 
     #[test]
     fn the_lists_are_the_fields_of_the_contracts() {
-        assert_eq!(fields(SESSION, "AuthorizeRequest"), set(AUTHORIZE, &[]));
+        // `passkey_marker` is a cookie: a parameter of that name is ignored and counted like any other.
+        assert_eq!(
+            fields(SESSION, "AuthorizeRequest"),
+            set(AUTHORIZE, &["passkey_marker"])
+        );
         // `cookie` and `authorization` are headers; every other field is a parameter.
         // `error_uri` is recognised and dropped: no contract field carries it.
         assert_eq!(
@@ -209,6 +216,10 @@ mod tests {
         assert_eq!(
             fields(SESSION, "PasskeyRegisterRequest"),
             set(PASSKEYS_REGISTER, &["cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "PasskeySignInRequest"),
+            set(PASSKEYS_SIGNIN, &["cookie", "signin_cookie"])
         );
         assert_eq!(fields(READER, "SearchRequest"), set(SEARCH, &[]));
     }

@@ -17,8 +17,8 @@ use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest, RevokeRequest,
-    SessionServiceClient, TokenRequest, UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest,
+    PasskeySignInRequest, RevokeRequest, SessionServiceClient, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
@@ -46,10 +46,14 @@ const REPLY_MAX: usize = 1 << 20;
 /// `CallbackRequest` says "the sluis sign-in cookie" and no record names it: session sets it
 /// through `Set-Cookie` of its reply, so session must use this name (a `__Host-` cookie).
 const SIGNIN_COOKIE: &str = "__Host-sluis_signin";
-/// The name of the cookie that holds the sealed ceremony of a passkey registration, from the registration page to its answer.
-/// `session` sets it (`CeremonyCookie`, SameSite=Strict) and `/passkeys/register` hands it to session in
-/// `PasskeyRegisterRequest.cookie`; the sign-in cookie is `/callback`'s, and neither route reads the other's.
+/// The name of the cookie that holds the sealed ceremony of a passkey, from the registration page or the sign-in page to its
+/// answer. `session` sets it (`CeremonyCookie`, SameSite=Strict); `/passkeys/register` and `/passkeys/signin` hand it to session,
+/// the second together with the sign-in cookie, whose pending sign-in the ceremony is for. `/callback` reads the sign-in cookie
+/// alone.
 const CEREMONY_COOKIE: &str = "__Host-sluis_ceremony";
+/// The name of the marker that a passkey was registered or used in this browser (`PasskeyCookie` of `session`). `/authorize` hands
+/// its value to session in `AuthorizeRequest.passkey_marker`.
+const PASSKEY_COOKIE: &str = "__Host-sluis_passkey";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
 
@@ -232,7 +236,7 @@ fn finish(done: Done) -> Result<(Reply, crate::headers::Relax), Refuse> {
             let page = if r.page.is_empty() {
                 None
             } else {
-                Some(crate::pages::policy_of(&r.page).ok_or(Refuse::new(500, "reply"))?)
+                Some(crate::pages::page_of(&r.page).ok_or(Refuse::new(500, "reply"))?)
             };
             if page.is_some() && !origin.is_empty() {
                 return Err(Refuse::new(500, "reply"));
@@ -242,7 +246,7 @@ fn finish(done: Done) -> Result<(Reply, crate::headers::Relax), Refuse> {
                 return Err(Refuse::new(500, "reply"));
             }
             let relax = match (page, origin.is_empty()) {
-                (Some(policy), _) => crate::headers::Relax::Page(policy),
+                (Some(page), _) => crate::headers::Relax::Page(page),
                 (None, false) => crate::headers::Relax::FormPost(origin),
                 (None, true) => crate::headers::Relax::None,
             };
@@ -377,6 +381,9 @@ async fn route(
                 request_uri: p.get("request_uri"),
                 registration: p.get("registration"),
                 id_token_hint: p.get("id_token_hint"),
+                // A hint and nothing more, so a cookie header that cannot be read is no marker, and not a refusal: /authorize
+                // has served such a request always.
+                passkey_marker: cookie_named(&parts.headers, PASSKEY_COOKIE).unwrap_or_default(),
                 ..AuthorizeRequest::default()
             };
             let reply = state
@@ -463,6 +470,42 @@ async fn route(
             let reply = state
                 .session
                 .passkey_register_with_options(r, opts())
+                .await
+                .map_err(|e| rpc(&e))?;
+            Ok(Done::Relay(reply.into_owned()))
+        }
+        (Front::Identity, "/passkeys/signin") => {
+            trace.route = "passkeys_signin";
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            // A step of the sign-in that `/authorize` began, so it is counted with `/authorize` and not with the recovery routes,
+            // whose bound is for something a person does once.
+            state
+                .limiter
+                .address(Limit::AuthorizeAddress, &parts.headers)
+                .await?;
+            // Only the page's own form posts here. The ceremony cookie is SameSite=Strict, so a post from another site has none;
+            // this refuses it, and one from another host of the same site, before the body is read. The page's `Origin` is `null`
+            // (Referrer-Policy: no-referrer), so it is Fetch Metadata that is read; a client that sends none is not refused.
+            if other_origin(&parts.headers) {
+                return Err(Refuse::new(403, "fetch_site"));
+            }
+            if !query.is_empty() {
+                return Err(Refuse::new(400, "unknown_parameter"));
+            }
+            let raw = read_form(&parts.headers, body).await?;
+            let p =
+                Params::parse_with_long(&raw, FORM_MAX, "response", routes::PASSKEY_RESPONSE_MAX)
+                    .and_then(|p| p.only(routes::PASSKEYS_SIGNIN))
+                    .map_err(bad)?;
+            let r = PasskeySignInRequest {
+                response: p.get("response"),
+                cookie: cookie_named(&parts.headers, CEREMONY_COOKIE)?,
+                signin_cookie: cookie_named(&parts.headers, SIGNIN_COOKIE)?,
+                ..PasskeySignInRequest::default()
+            };
+            let reply = state
+                .session
+                .passkey_sign_in_with_options(r, opts())
                 .await
                 .map_err(|e| rpc(&e))?;
             Ok(Done::Relay(reply.into_owned()))
@@ -665,6 +708,12 @@ async fn public_document(
 fn cross_site_subresource(h: &HeaderMap) -> bool {
     let get = |n: &str| h.get(n).and_then(|v| v.to_str().ok());
     get("sec-fetch-site") == Some("cross-site") && get("sec-fetch-mode") != Some("navigate")
+}
+
+/// Whether the browser says that a page of another origin made the request: a `Sec-Fetch-Site` that is anything but `same-origin`.
+fn other_origin(h: &HeaderMap) -> bool {
+    h.get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes() != b"same-origin")
 }
 
 /// The value of the cookie `name`, if the browser sent it. Other cookies are not ours, and a repeat of the name is refused.
