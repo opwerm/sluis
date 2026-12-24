@@ -16,6 +16,7 @@ const classAuthentication = 3002
 
 // The actions of session: metadata.event_code. The table is code (0030 "The action table is code").
 const (
+	ActionSignout   = "session.signout"
 	ActionAuthorize = "session.authorize"
 	ActionSignin    = "session.signin"
 	ActionToken     = "session.token"
@@ -44,6 +45,7 @@ const (
 )
 
 var (
+	actionSignout   = audit.Action{Name: ActionSignout, ClassUID: classAuthentication, ActivityID: 2}
 	actionAuthorize = audit.Action{Name: ActionAuthorize, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Authorize"}
 	actionSignin    = audit.Action{Name: ActionSignin, ClassUID: classAuthentication, ActivityID: 1}
 	actionToken     = audit.Action{Name: ActionToken, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Token Grant"}
@@ -105,6 +107,7 @@ const (
 	reasonNoPerson      = "no_person"      // the account has no person yet: a passkey is added to a person who has signed in before
 	reasonPasskey       = "passkey"        // the browser's answer is not an answer to this ceremony, or the credential is taken
 	reasonDeviceOff     = "device_off"     // the client is not set to the device authorization grant
+	reasonSignedOut     = "signed_out"     // the browser session the sign-in was made under has ended
 	reasonDeviceDenied  = "device_denied"  // a person denied the device authorization
 
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
@@ -120,7 +123,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
-	reasonDeviceOff, reasonDeviceDenied,
+	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

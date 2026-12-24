@@ -260,6 +260,7 @@ func (s *Service) writeSession(ctx context.Context, tenant, id string, version u
 // authenticated is an authentication that sluis has just accepted, as a session keeps it.
 type authenticated struct {
 	subject, account string
+	client           string
 	assure           assurance
 	// upstreamChecked is set for a passkey: when the person last authenticated at the upstream (StaffPasskey.upstream_checked_at).
 	upstreamChecked *timestamppb.Timestamp
@@ -268,7 +269,7 @@ type authenticated struct {
 // authenticate puts the authentication in the session as its latest. An auth_time in the future is the skew of a clock and is kept
 // as now, or the authentication would seem fresher later than it is; one too far ahead to be skew is no time.
 func authenticate(rec *sessionv2alpha1.BrowserSession, a authenticated, now time.Time) {
-	rec.Account = a.account
+	rec.Account, rec.ClientId = a.account, a.client
 	rec.AuthenticatedAt = timestamppb.New(now)
 	rec.AuthTime = nil
 	if _, ok := a.assure.authAge(now); ok {

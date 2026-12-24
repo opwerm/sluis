@@ -139,6 +139,21 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
 	}
 
+	// The sign-out of the browser ends the chains under its session. One that the sign-out did not reach ends here. Only a
+	// human chain is here: the refresh of any other class was refused above.
+	if id := chain.GetBrowserSession(); id != "" {
+		alive, err := s.sessionAlive(ctx, tc.tenant, id)
+		if err != nil {
+			return nil, err
+		}
+		if !alive {
+			if err := s.deleteChain(ctx, tc, sid, v.grant, reasonSignedOut); err != nil {
+				return nil, err
+			}
+			return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
+		}
+	}
+
 	ends := chain.GetEndsAt().AsTime()
 	// The idle limit counts from the stamp of the last rotation as it is. A stamp from the future (a replica that runs ahead)
 	// leaves the end after now whether or not it is cut back to now, so there is nothing to clamp: the chain is not ended for
@@ -157,7 +172,12 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		rotated.Generation, rotated.RefreshHash, rotated.RefreshedAt = chain.GetGeneration()+1, secretHash(next), timestamppb.New(tc.now)
 		// The chain keeps its absolute end: every write passes what is left of it as the lifetime, so a rotation never
 		// extends the session (0018: "an absolute limit from the start of the session, never reset by use").
-		_, err := s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(tc.now)))
+		// The index goes with every write: store@ keeps none from the one before.
+		ix, err := s.chainIndex(ctx, rotated.GetSubject())
+		if err != nil {
+			return nil, unavailable("key", err)
+		}
+		_, err = s.chains.Update(ctx, tc.tenant, sid, rotated, it.Version, store.WithGrant(v.grant), store.WithTTL(ends.Sub(tc.now)), store.WithIndex(indexBySubject, ix))
 		switch {
 		case errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound):
 			// Another request moved the chain first. If it was this token's twin, this one is answered as the twin was.

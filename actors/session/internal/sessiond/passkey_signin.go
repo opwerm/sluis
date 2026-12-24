@@ -196,7 +196,7 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 		// The session is held to upstream_recheck from the same moment as the passkey (sessionMeets).
 		session: func(ctx context.Context, subject string, grant []byte) (string, time.Time, []*typev2alpha1.Header, error) {
 			return s.keepSession(ctx, tenant, sessions, authenticated{
-				subject: subject, account: l.rec.GetAccount(), assure: assure, upstreamChecked: l.rec.GetUpstreamCheckedAt(),
+				subject: subject, account: l.rec.GetAccount(), client: pending.GetClientId(), assure: assure, upstreamChecked: l.rec.GetUpstreamCheckedAt(),
 			}, now, grant)
 		},
 		recorded: func(bool) map[string]any { return map[string]any{"passkey_class": l.rec.GetClass()} },
