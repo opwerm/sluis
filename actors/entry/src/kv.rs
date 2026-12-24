@@ -326,6 +326,25 @@ mod tests {
         );
     }
 
+    /// `sluis kv metadata` sends zero, false and no pair to change a setting, and leaves out what stays as it is.
+    #[test]
+    fn a_setting_that_is_given_empty_is_not_one_that_is_left_out() {
+        let read = |body: &str| match request(Method::PutMetadata, body.as_bytes(), None) {
+            Ok(Request::PutMetadata(q)) => q,
+            _ => panic!("{body}"),
+        };
+        let q = read(
+            r#"{"max_versions":0,"cas_required":false,"delete_version_after":"0s","custom_metadata":{}}"#,
+        );
+        assert_eq!((q.max_versions, q.cas_required), (Some(0), Some(false)));
+        assert!(q.delete_version_after.as_option().is_some());
+        assert!(q.custom_metadata.as_option().is_some());
+        let q = read(r#"{"if_match":"e"}"#);
+        assert_eq!((q.max_versions, q.cas_required), (None, None));
+        assert!(q.delete_version_after.as_option().is_none());
+        assert!(q.custom_metadata.as_option().is_none());
+    }
+
     #[test]
     fn the_idempotency_key_becomes_the_request_id_and_may_not_differ_from_it() {
         let id = |body: &str, key| match request(Method::Put, body.as_bytes(), key) {
