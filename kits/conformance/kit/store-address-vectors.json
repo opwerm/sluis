@@ -11,7 +11,9 @@
     "prod/acme/data-key-wrap/data/1/board-a",
     "prod/-/lease/adapter-github/sync",
     "dev/example/person/a.b_c-d",
-    "prod/acme/person/0"
+    "prod/acme/person/0",
+    "prod/-/installation-client/aws:reports:admin",
+    "prod/-/rate-window/token_client/c/cluster:main"
   ],
   "invalid": [
     { "address": "prod/Acme/person/x", "why": "an upper-case letter" },
@@ -25,6 +27,13 @@
     { "address": "prod//person/x", "why": "an empty tenant" },
     { "address": "/acme/person/x", "why": "an empty boundary" },
     { "address": "prod/acme//x", "why": "an empty kind" },
-    { "address": "prod/acme/Person/x", "why": "an upper-case kind" }
+    { "address": "prod/acme/Person/x", "why": "an upper-case kind" },
+    { "address": "prod/acme/person/:x", "why": "a colon at the start of a part" },
+    { "address": "prod/acme/person/x:/y", "why": "a colon at the end of a part" },
+    { "address": "prod/acme/person/x::y", "why": "two colons in a row" },
+    { "address": "prod/acme/person/x:..", "why": "a piece that is .." },
+    { "address": "prod/a:b/person/x", "why": "a colon in the tenant" },
+    { "address": "a:b/acme/person/x", "why": "a colon in the boundary" },
+    { "address": "prod/acme/a:b/x", "why": "a colon in the kind" }
   ]
 }

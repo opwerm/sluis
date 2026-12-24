@@ -37,6 +37,9 @@ type root struct {
 	// Nullable lets every field that is not required, and is a string, bytes or a list, be null in the file: the loaders of the
 	// signed documents read a null as absent, as proto3 JSON does. The bootstrap file's loaders do not, so its schema does not.
 	Nullable bool
+	// IDs is the pattern of the ids of a "keyed" document when it is not storeIDPattern. Their length, which that pattern bounds
+	// itself, is then held by maxLength.
+	IDs string
 }
 
 // payload is the root of one kind of signed config document.
@@ -49,6 +52,13 @@ func payload(message, name, title, shape string) root {
 func payloadV(message, name, version, title, shape string) root {
 	r := payload(message, name, title, shape)
 	r.Version = version
+	return r
+}
+
+// payloadIDs is [payloadV] of a keyed document whose ids have a form of their own.
+func payloadIDs(message, name, version, title, ids string) root {
+	r := payloadV(message, name, version, title, "keyed")
+	r.IDs = ids
 	return r
 }
 
@@ -65,6 +75,10 @@ var frozen = []string{
 // "..", which the loaders do: a schema is never stricter than its loaders.
 const storeIDPattern = "^[a-z0-9._-]{1,128}$"
 
+// clientIDPattern is the id of an InstallationClient, the one kind whose id may hold ":" between two other characters: a client
+// id is the audience that other systems are configured with. Its length is bounded beside it.
+const clientIDPattern = "^[a-z0-9._-]+(:[a-z0-9._-]+)*$"
+
 // roots lists every published schema. A configuration joins it with the message that reads it ([principle 8]).
 var roots = []root{
 	{Message: "sluis.config.v2alpha1.Bootstrap", Name: "bootstrap", Version: "v1", Title: "The bootstrap file of store@"},
@@ -75,7 +89,7 @@ var roots = []root{
 	payload("AuditCatalogue", "audit-catalogue", "The payload of a signed AuditCatalogue document", "single"),
 	payload("ExchangeTrust", "exchange-trust", "The payload of a signed ExchangeTrust document", "single"),
 	payloadV("Upstream", "upstream", "v2", "The payload of a signed Upstream document", "keyed"),
-	payloadV("InstallationClient", "installation-client", "v2", "The payload of a signed InstallationClient document", "keyed"),
+	payloadIDs("InstallationClient", "installation-client", "v2", "The payload of a signed InstallationClient document", clientIDPattern),
 	payload("FrontHost", "front-host", "The payload of a signed FrontHost document", "keyed"),
 	payload("SignInMethods", "sign-in-methods", "The payload of a signed SignInMethods document", "single"),
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),
@@ -222,7 +236,11 @@ func (g *generator) payloadSchema(r root, md protoreflect.MessageDescriptor) ([]
 	case "keyed":
 		// One item or more, each named by its id.
 		doc.set("minProperties", 1)
-		doc.set("propertyNames", obj{{"pattern", storeIDPattern}})
+		ids := obj{{"pattern", storeIDPattern}}
+		if r.IDs != "" {
+			ids = obj{{"pattern", r.IDs}, {"maxLength", 128}}
+		}
+		doc.set("propertyNames", ids)
 		doc.set("additionalProperties", ref)
 	default:
 		return nil, fmt.Errorf("%s: the shape %q is neither single nor keyed", r.Message, r.Shape)

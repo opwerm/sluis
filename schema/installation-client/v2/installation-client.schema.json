@@ -5,7 +5,8 @@
   "type": "object",
   "minProperties": 1,
   "propertyNames": {
-    "pattern": "^[a-z0-9._-]{1,128}$"
+    "pattern": "^[a-z0-9._-]+(:[a-z0-9._-]+)*$",
+    "maxLength": 128
   },
   "additionalProperties": {
     "$ref": "#/$defs/InstallationClient"

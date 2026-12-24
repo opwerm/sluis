@@ -35,9 +35,9 @@ var Domains = atoompin.Domains{Request: "sluis-pin-release-v1", Answer: "sluis-p
 const MaxNodeChars = 64
 
 // ValidNode is a node name: an address part of at most MaxNodeChars characters (docs/reference/store-api.md, "Address
-// encoding"), since the node is the first part of the id of a request.
+// encoding"), since the node is the first part of the id of a request. It holds no ":", which only an id may.
 func ValidNode(node string) bool {
-	return len(node) <= MaxNodeChars && store.ValidateID(node) == nil && !strings.Contains(node, "/")
+	return len(node) <= MaxNodeChars && store.ValidateID(node) == nil && !strings.ContainsAny(node, "/:")
 }
 
 // SlotMapOf reads the slot map of a KeyPlan payload, the bytes whose signature the caller verified: the item

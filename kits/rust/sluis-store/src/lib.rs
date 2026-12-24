@@ -199,15 +199,22 @@ fn valid_part(p: &str) -> bool {
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'))
 }
 
+/// A part of an id: a part of an address that may also hold `:` between two other characters, one at
+/// a time, as the id of the client `aws:reports:admin` does (atoom's record 0060).
+fn valid_id_part(p: &str) -> bool {
+    p.len() <= PART_MAX && p.split(':').all(valid_part)
+}
+
 /// Checks an id: one or more parts separated by `/`, each 1 to 128 characters of lower-case
-/// letters, digits, `-`, `_` and `.`, never `.` or `..` (store-api.md "Address encoding").
+/// letters, digits, `-`, `_` and `.`, never `.` or `..`, with `:` allowed between two such pieces
+/// (store-api.md "Address encoding").
 ///
 /// # Errors
 ///
 /// [`Error::Address`] with the path of the part at fault; never the value.
 pub fn validate_id(id: &str) -> Result<(), Error> {
     for (i, part) in id.split('/').enumerate() {
-        if !valid_part(part) {
+        if !valid_id_part(part) {
             return Err(Error::Address(format!("id[{i}]")));
         }
     }

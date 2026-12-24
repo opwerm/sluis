@@ -36,11 +36,25 @@ func validPart(s string) bool {
 	return true
 }
 
+// validIDPart reports whether s is a part of an id: a part of an address that may also hold ":" between two other
+// characters, one at a time, as the id of the client aws:reports:admin does (atoom's record 0060).
+func validIDPart(s string) bool {
+	if len(s) > maxPart {
+		return false
+	}
+	for piece := range strings.SplitSeq(s, ":") {
+		if !validPart(piece) {
+			return false
+		}
+	}
+	return true
+}
+
 func badAddress(path string) error {
 	return refusal.New(connect.CodeInvalidArgument, "address", path)
 }
 
-// ValidateID checks the id of an address: one or more parts separated by "/", each a valid part
+// ValidateID checks the id of an address: one or more parts separated by "/", each a valid part of an id
 // (store-api.md, "Address encoding"). The error is a Connect error, invalid_argument with the reason "address",
 // as the store would refuse it.
 func ValidateID(id string) error {
@@ -48,7 +62,7 @@ func ValidateID(id string) error {
 		return badAddress("id")
 	}
 	for _, part := range strings.Split(id, "/") {
-		if !validPart(part) {
+		if !validIDPart(part) {
 			return badAddress("id")
 		}
 	}

@@ -240,6 +240,10 @@ func TestThePayloadShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clients, err := schemaForRoot(t, payloadIDs("M", "m", "v2", "M", clientIDPattern), m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	for _, c := range []struct {
 		name string
@@ -253,6 +257,7 @@ func TestThePayloadShapes(t *testing.T) {
 		{"keyed: one or more items", get(t, keyed, "minProperties"), `1`},
 		{"keyed: every item is the message", get(t, keyed, "additionalProperties", "$ref"), `"#/$defs/M"`},
 		{"keyed: ids are store parts", get(t, keyed, "propertyNames", "pattern"), `"` + storeIDPattern + `"`},
+		{"keyed: the ids of a client may hold colons", get(t, clients, "propertyNames"), `{"maxLength":128,"pattern":"` + clientIDPattern + `"}`},
 		{"a string that is not required may be null", get(t, single, "$defs", "M", "properties", "s", "type"), `["string","null"]`},
 		{"a required string is not null and not empty", get(t, single, "$defs", "M", "properties", "r"), `{"minLength":1,"type":"string"}`},
 		{"bytes that are not required may be empty or null", get(t, single, "$defs", "M", "properties", "b"), `{"pattern":"^[A-Za-z0-9_-]*$","type":["string","null"]}`},

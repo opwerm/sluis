@@ -68,7 +68,7 @@ store@ plugs sluis's rules into the block's rules hook. It checks them on every 
 
 The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/kits/conformance/kit/store-address-vectors.json)):
 
-- a part is 1 to 128 characters of lower-case letters, digits, `-`, `_` and `.`, never `.` or `..`, and the whole address is at most 300 bytes;
+- a part is 1 to 128 characters of lower-case letters, digits, `-`, `_` and `.`, never `.` or `..`, and the whole address is at most 300 bytes; a part of an id, and no other part, may also hold `:` between two such pieces, one at a time, as in `aws:reports:admin`;
 - the tenant is `-` when the kind has none; the kind is the kebab-case form of its PascalCase name;
 - an id has one or more parts separated by `/`, and never holds personal data: it is a random value (128 bits, base32) or a keyed hash that key@'s `Mac` makes ([0006](/decisions/0006-keys-and-sealing/#sign-and-mac)).
 
