@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sluis.id/schema/backup-plan/v1/backup-plan.schema.json",
+  "title": "The payload of a signed BackupPlan document",
+  "type": "object",
+  "properties": {
+    "default": {
+      "$ref": "#/$defs/BackupPlan"
+    }
+  },
+  "required": [
+    "default"
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "BackupPlan": {
+      "type": "object",
+      "description": "BackupPlan is the kind BackupPlan (0010 \"What the archive holds\", \"The archive key\"; 0082); id \"default\". No document means that the installation makes no backup, which the loader refuses in production. The bucket is not here: it is a setting of the driver behind the blob port (0076). What the loader adds: the bounds below, that a retention is no shorter than the interval, that the recovery key is always a recipient, and in production the interval, the retention and a recipient of each role.",
+      "properties": {
+        "interval": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "the time between two archives; the loader holds it between 5 minutes and 31 days. Absent, no archive is made on a schedule. There is no default, and production needs one (REQ-BACKUP-053)"
+        },
+        "retention": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "how long an archive is kept: the longest time an erased value can exist in a copy. At most 10 years. There is no default, and production needs one (REQ-BACKUP-039)"
+        },
+        "recipients": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/BackupRecipient"
+          },
+          "description": "the keys that each archive key is wrapped for: anyone who holds one of them can read every archive made while it is listed"
+        },
+        "audit_log_copy_interval": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "the time between two copies of the audit log to the blob store (0082); bounds as for `interval`. Absent, the log is not copied"
+        }
+      },
+      "required": [
+        "recipients"
+      ],
+      "unevaluatedProperties": false
+    },
+    "BackupRecipient": {
+      "type": "object",
+      "description": "BackupRecipient is one key that opens an archive: an ECDH P-384 public key whose private key stays in its key store.",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "restore",
+            "recovery"
+          ],
+          "description": "what the key is for: \"restore\", the key of the restore role (a cloud key, or the card of a board), or \"recovery\", the backup recovery key, which is held apart from the installation (0006)"
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "the public key, SubjectPublicKeyInfo in DER; the loader refuses one that is not a P-384 key, and one that is listed twice"
+        }
+      },
+      "required": [
+        "role",
+        "public_key"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

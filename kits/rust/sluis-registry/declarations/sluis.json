@@ -297,7 +297,8 @@
       "scope": "SCOPE_SCOPE",
       "treatment": "TREATMENT_PLAIN",
       "watchable": true,
-      "payload": "PAYLOAD_FORM_ITEMS"
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.BackupPlan"
     },
     {
       "name": "UpstreamSecret",

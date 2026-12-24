@@ -7501,6 +7501,260 @@
      "want": "infra.max_versions: too low"
     }
    ]
+  },
+  {
+   "schema": "backup-plan/v1/backup-plan.schema.json",
+   "kind": "BackupPlan",
+   "base": {
+    "default": {
+     "interval": "24h",
+     "retention": "30d",
+     "recipients": [
+      {
+       "role": "restore",
+       "public_key": "AAAA"
+      },
+      {
+       "role": "recovery",
+       "public_key": "BBBB"
+      }
+     ],
+     "audit_log_copy_interval": "1h"
+    }
+   },
+   "cases": [
+    {
+     "name": "the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "a plan of the recovery key alone, which production refuses and the form allows",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default",
+       "value": {
+        "recipients": [
+         {
+          "role": "recovery",
+          "public_key": "BBBB"
+         }
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a second item",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/weekly",
+       "value": {
+        "interval": "24h",
+        "retention": "30d",
+        "recipients": [
+         {
+          "role": "restore",
+          "public_key": "AAAA"
+         },
+         {
+          "role": "recovery",
+          "public_key": "BBBB"
+         }
+        ],
+        "audit_log_copy_interval": "1h"
+       }
+      }
+     ],
+     "want": "<key>: unknown key"
+    },
+    {
+     "name": "no recipients",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default",
+       "value": {
+        "interval": "24h"
+       }
+      }
+     ],
+     "want": "default.recipients: required"
+    },
+    {
+     "name": "an empty list of recipients",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/recipients",
+       "value": []
+      }
+     ],
+     "want": "default.recipients: too few items"
+    },
+    {
+     "name": "seventeen recipients",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/recipients",
+       "value": [
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        },
+        {
+         "role": "recovery",
+         "public_key": "BBBB"
+        }
+       ]
+      }
+     ],
+     "want": "default.recipients: too many items"
+    },
+    {
+     "name": "a recipient of another role",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/recipients/0/role",
+       "value": "owner"
+      }
+     ],
+     "want": "default.recipients[0].role: not one of the values the schema allows"
+    },
+    {
+     "name": "a recipient without its key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/recipients/0",
+       "value": {
+        "role": "restore"
+       }
+      }
+     ],
+     "want": "default.recipients[0].public_key: required"
+    },
+    {
+     "name": "a key that is not base64url",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/recipients/0/public_key",
+       "value": "a b"
+      }
+     ],
+     "want": "default.recipients[0].public_key: not in the form the schema requires"
+    },
+    {
+     "name": "an interval with two units",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/interval",
+       "value": "1d12h"
+      }
+     ],
+     "want": "default.interval: not in the form the schema requires"
+    },
+    {
+     "name": "an interval the loader refuses, which the form allows",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/interval",
+       "value": "1s"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a retention as a number",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/retention",
+       "value": 30
+      }
+     ],
+     "want": "default.retention: must be a string"
+    },
+    {
+     "name": "a bucket, which is a setting of the driver",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/bucket",
+       "value": "x"
+      }
+     ],
+     "want": "default.<key>: unknown key"
+    }
+   ]
   }
  ]
 }

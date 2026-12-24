@@ -1856,6 +1856,140 @@ func (x *KvStore) GetSoftDeleteRetention() *durationpb.Duration {
 	return nil
 }
 
+// BackupPlan is the kind BackupPlan (0010 "What the archive holds", "The archive key"; 0082); id "default". No document means that
+// the installation makes no backup, which the loader refuses in production. The bucket is not here: it is a setting of the driver
+// behind the blob port (0076). What the loader adds: the bounds below, that a retention is no shorter than the interval, that the
+// recovery key is always a recipient, and in production the interval, the retention and a recipient of each role.
+type BackupPlan struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the time between two archives; the loader holds it between 5 minutes and 31 days. Absent, no archive is made on a schedule.
+	// There is no default, and production needs one (REQ-BACKUP-053)
+	Interval *durationpb.Duration `protobuf:"bytes,1,opt,name=interval,proto3" json:"interval,omitempty"`
+	// how long an archive is kept: the longest time an erased value can exist in a copy. At most 10 years. There is no default, and
+	// production needs one (REQ-BACKUP-039)
+	Retention *durationpb.Duration `protobuf:"bytes,2,opt,name=retention,proto3" json:"retention,omitempty"`
+	// the keys that each archive key is wrapped for: anyone who holds one of them can read every archive made while it is listed
+	Recipients []*BackupRecipient `protobuf:"bytes,3,rep,name=recipients,proto3" json:"recipients,omitempty"`
+	// the time between two copies of the audit log to the blob store (0082); bounds as for `interval`. Absent, the log is not copied
+	AuditLogCopyInterval *durationpb.Duration `protobuf:"bytes,4,opt,name=audit_log_copy_interval,json=auditLogCopyInterval,proto3" json:"audit_log_copy_interval,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *BackupPlan) Reset() {
+	*x = BackupPlan{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupPlan) ProtoMessage() {}
+
+func (x *BackupPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupPlan.ProtoReflect.Descriptor instead.
+func (*BackupPlan) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *BackupPlan) GetInterval() *durationpb.Duration {
+	if x != nil {
+		return x.Interval
+	}
+	return nil
+}
+
+func (x *BackupPlan) GetRetention() *durationpb.Duration {
+	if x != nil {
+		return x.Retention
+	}
+	return nil
+}
+
+func (x *BackupPlan) GetRecipients() []*BackupRecipient {
+	if x != nil {
+		return x.Recipients
+	}
+	return nil
+}
+
+func (x *BackupPlan) GetAuditLogCopyInterval() *durationpb.Duration {
+	if x != nil {
+		return x.AuditLogCopyInterval
+	}
+	return nil
+}
+
+// BackupRecipient is one key that opens an archive: an ECDH P-384 public key whose private key stays in its key store.
+type BackupRecipient struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// what the key is for: "restore", the key of the restore role (a cloud key, or the card of a board), or "recovery", the backup
+	// recovery key, which is held apart from the installation (0006)
+	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	// the public key, SubjectPublicKeyInfo in DER; the loader refuses one that is not a P-384 key, and one that is listed twice
+	PublicKey     []byte `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupRecipient) Reset() {
+	*x = BackupRecipient{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupRecipient) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupRecipient) ProtoMessage() {}
+
+func (x *BackupRecipient) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupRecipient.ProtoReflect.Descriptor instead.
+func (*BackupRecipient) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *BackupRecipient) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *BackupRecipient) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
+}
+
 var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
@@ -1996,7 +2130,20 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x06groups\x18\x01 \x03(\tB\"\xbaH\x1f\x92\x01\x1c\x10\x10\x18\x01\"\x16r\x142\x12^[a-z0-9_-]{1,32}$R\x06groups\x12!\n" +
 	"\fmax_versions\x18\x02 \x01(\rR\vmaxVersions\x12!\n" +
 	"\fcas_required\x18\x03 \x01(\bR\vcasRequired\x12M\n" +
-	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetentionB\xd7\x01\n" +
+	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"\xa5\x02\n" +
+	"\n" +
+	"BackupPlan\x125\n" +
+	"\binterval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\binterval\x127\n" +
+	"\tretention\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\tretention\x12U\n" +
+	"\n" +
+	"recipients\x18\x03 \x03(\v2&.sluis.config.v2alpha1.BackupRecipientB\r\xbaH\n" +
+	"\xc8\x01\x01\x92\x01\x04\b\x01\x10\x10R\n" +
+	"recipients\x12P\n" +
+	"\x17audit_log_copy_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x14auditLogCopyInterval\"i\n" +
+	"\x0fBackupRecipient\x12/\n" +
+	"\x04role\x18\x01 \x01(\tB\x1b\xbaH\x18\xc8\x01\x01r\x13R\arestoreR\brecoveryR\x04role\x12%\n" +
+	"\n" +
+	"public_key\x18\x02 \x01(\fB\x06\xbaH\x03\xc8\x01\x01R\tpublicKeyB\xd7\x01\n" +
 	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01Z7sluis.id/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
@@ -2011,7 +2158,7 @@ func file_sluis_config_v2alpha1_config_proto_rawDescGZIP() []byte {
 	return file_sluis_config_v2alpha1_config_proto_rawDescData
 }
 
-var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*Boundary)(nil),                 // 0: sluis.config.v2alpha1.Boundary
 	(*KeyPlan)(nil),                  // 1: sluis.config.v2alpha1.KeyPlan
@@ -2038,24 +2185,26 @@ var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*RateBound)(nil),                // 22: sluis.config.v2alpha1.RateBound
 	(*RateLimit)(nil),                // 23: sluis.config.v2alpha1.RateLimit
 	(*KvStore)(nil),                  // 24: sluis.config.v2alpha1.KvStore
-	(*durationpb.Duration)(nil),      // 25: google.protobuf.Duration
+	(*BackupPlan)(nil),               // 25: sluis.config.v2alpha1.BackupPlan
+	(*BackupRecipient)(nil),          // 26: sluis.config.v2alpha1.BackupRecipient
+	(*durationpb.Duration)(nil),      // 27: google.protobuf.Duration
 }
 var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	4,  // 0: sluis.config.v2alpha1.KeyPlan.purposes:type_name -> sluis.config.v2alpha1.KeyPurposePlan
-	25, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
+	27, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
 	2,  // 2: sluis.config.v2alpha1.KeyPlan.slot_map:type_name -> sluis.config.v2alpha1.NodeSlotMap
 	3,  // 3: sluis.config.v2alpha1.NodeSlotMap.slots:type_name -> sluis.config.v2alpha1.SlotKey
-	25, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
-	25, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
-	25, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
-	25, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
-	25, // 8: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
+	27, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
+	27, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
+	27, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
+	27, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
+	27, // 8: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
 	13, // 9: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
 	15, // 10: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
 	17, // 11: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
 	19, // 12: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
-	25, // 13: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
-	25, // 14: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
+	27, // 13: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
+	27, // 14: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
 	23, // 15: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 16: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 17: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
@@ -2064,13 +2213,17 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	23, // 20: sluis.config.v2alpha1.RateBound.device_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 21: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 22: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
-	25, // 23: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	25, // 24: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	27, // 23: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	27, // 24: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	27, // 25: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
+	27, // 26: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
+	26, // 27: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
+	27, // 28: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }
@@ -2084,7 +2237,7 @@ func file_sluis_config_v2alpha1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_config_v2alpha1_config_proto_rawDesc), len(file_sluis_config_v2alpha1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

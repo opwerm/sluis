@@ -97,6 +97,7 @@ var roots = []root{
 	payload("SignInMethods", "sign-in-methods", "The payload of a signed SignInMethods document", "single"),
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),
 	payloadIDs("KvStore", "kv-store", "v1", "The payload of a signed KvStore document", kvStoreIDPattern),
+	payload("BackupPlan", "backup-plan", "The payload of a signed BackupPlan document", "single"),
 }
 
 const idBase = "https://sluis.id/schema/"

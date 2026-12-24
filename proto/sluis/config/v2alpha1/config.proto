@@ -326,3 +326,29 @@ message KvStore {
   // holds it between 1 hour and 365 days
   google.protobuf.Duration soft_delete_retention = 4;
 }
+
+// BackupPlan is the kind BackupPlan (0010 "What the archive holds", "The archive key"; 0082); id "default". No document means that
+// the installation makes no backup, which the loader refuses in production. The bucket is not here: it is a setting of the driver
+// behind the blob port (0076). What the loader adds: the bounds below, that a retention is no shorter than the interval, that the
+// recovery key is always a recipient, and in production the interval, the retention and a recipient of each role.
+message BackupPlan {
+  // the time between two archives; the loader holds it between 5 minutes and 31 days. Absent, no archive is made on a schedule.
+  // There is no default, and production needs one (REQ-BACKUP-053)
+  google.protobuf.Duration interval = 1;
+  // how long an archive is kept: the longest time an erased value can exist in a copy. At most 10 years. There is no default, and
+  // production needs one (REQ-BACKUP-039)
+  google.protobuf.Duration retention = 2;
+  // the keys that each archive key is wrapped for: anyone who holds one of them can read every archive made while it is listed
+  repeated BackupRecipient recipients = 3 [(buf.validate.field).required = true, (buf.validate.field).repeated = {min_items: 1, max_items: 16}];
+  // the time between two copies of the audit log to the blob store (0082); bounds as for `interval`. Absent, the log is not copied
+  google.protobuf.Duration audit_log_copy_interval = 4;
+}
+
+// BackupRecipient is one key that opens an archive: an ECDH P-384 public key whose private key stays in its key store.
+message BackupRecipient {
+  // what the key is for: "restore", the key of the restore role (a cloud key, or the card of a board), or "recovery", the backup
+  // recovery key, which is held apart from the installation (0006)
+  string role = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["restore", "recovery"]}];
+  // the public key, SubjectPublicKeyInfo in DER; the loader refuses one that is not a P-384 key, and one that is listed twice
+  bytes public_key = 2 [(buf.validate.field).required = true];
+}
