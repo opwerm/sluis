@@ -51,11 +51,18 @@ if [ -z "$tool" ]; then
 fi
 
 # The builds in the order of their versions, as the packages write them (a tilde for the first dash).
-mapfile -t chain < <(find "$builds" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sed 's/-/~/' | LC_ALL=C sort -V)
-[ "${#chain[@]}" -ge 2 ] || { echo "preview-smoke: $builds holds ${#chain[@]} build(s): there is nothing to upgrade from" >&2; exit 2; }
-new=${chain[-1]}
-mapfile -t all < <(find "$builds/${new/\~/-}" -name "*_$arch.deb" -printf '%f\n' | sed 's/_.*//' | LC_ALL=C sort)
+mapfile -t found < <(find "$builds" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sed 's/-/~/' | LC_ALL=C sort -V)
+[ "${#found[@]}" -gt 0 ] || { echo "preview-smoke: $builds holds no build" >&2; exit 2; }
+packages_of() { find "$builds/${1/\~/-}" -name "*_$arch.deb" -printf '%f\n' | sed 's/_.*//' | LC_ALL=C sort; }
+new=${found[-1]}
+mapfile -t all < <(packages_of "$new")
 [ "${#all[@]}" -gt 0 ] || { echo "preview-smoke: no $arch package in $new" >&2; exit 2; }
+# An older build may be for the other architecture alone, as the builds of main are for arm64: a host of this one never had it.
+chain=()
+for v in "${found[@]}"; do
+    if [ -n "$(packages_of "$v")" ]; then chain+=("$v"); else echo "preview-smoke: $v has no $arch package: the upgrade leaves it out"; fi
+done
+[ "${#chain[@]}" -ge 2 ] || { echo "preview-smoke: $builds holds ${#chain[@]} build(s) for $arch: there is nothing to upgrade from" >&2; exit 2; }
 # The last release and the ones that can come next, from the version under test (preview-version.sh).
 [[ "$new" =~ ^(([0-9]+\.[0-9]+)\.([0-9]+))~([A-Za-z]+)\.([0-9]+)\.[0-9]{14}\.g[0-9a-f]{12}$ ]] || { echo "preview-smoke: the newest build, $new, is not a preview" >&2; exit 2; }
 final=${BASH_REMATCH[1]} word=${BASH_REMATCH[4]} n=${BASH_REMATCH[5]}
