@@ -39,6 +39,8 @@ const (
 	ActionDeviceApprove = "session.device_approve"
 	ActionDeviceDeny    = "session.device_deny"
 	ActionDeviceExpire  = "session.device_expire"
+	// ActionDeviceShow is the approval page showing a person the request behind a code, or refusing to.
+	ActionDeviceShow = "session.device_show"
 )
 
 var (
@@ -59,6 +61,7 @@ var (
 	actionDeviceApprove = audit.Action{Name: ActionDeviceApprove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Approve"}
 	actionDeviceDeny    = audit.Action{Name: ActionDeviceDeny, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Deny"}
 	actionDeviceExpire  = audit.Action{Name: ActionDeviceExpire, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Expire"}
+	actionDeviceShow    = audit.Action{Name: ActionDeviceShow, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Show"}
 )
 
 // The kinds of identity session names in a record (0029 "Pseudonyms": the kind is part of the pseudonym's input). A
