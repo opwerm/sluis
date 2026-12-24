@@ -93,7 +93,7 @@ The conformance run, the person smoke and the passkey rig can run against an ins
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `SLUIS_E2E_HOST` | its host name; another name than the default makes the run "remote" | `sluis.dev.local.test` |
-| `SLUIS_E2E_FRONT` | `address:port` of its HTTPS forwarder; a remote conformance run needs an IP address on port 443 | `127.0.0.1:8443` (`SLUIS_LOCAL_PORT`) |
+| `SLUIS_E2E_FRONT` | `address:port` of its HTTPS forwarder; a remote conformance run and a remote run of the kube smoke need an IP address on port 443 | `127.0.0.1:8443` (`SLUIS_LOCAL_PORT`) |
 | `SLUIS_E2E_CA` | PEM file of its CA | the local run's CA |
 | `SLUIS_E2E_RP_ID` | the passkey relying party id | `local.test` |
 | `SLUIS_E2E_CLIENT_SECRET` | the secret of the confidential client `example-app` | the local run's file |
@@ -109,7 +109,7 @@ The installation needs the clients and test users of `tests/installations/local/
 
 The suite's exports of a run hold the two client secrets: keep them as you keep the secrets.
 
-The person smoke also needs the CLI at `dist/local/bin/cli/sluis`. Steps that read containers or local files print `skipped (remote): ...` and are not passes. The passkey rig cannot delete passkeys remotely, so they stay on the test user, who may have ten.
+The person smoke and the kube smoke also need the CLI at `dist/local/bin/cli/sluis`, and the kube smoke needs the clients `k8s:local` and `aws:local:deployer`. Steps that read containers or local files print `skipped (remote): ...` and are not passes. The passkey rig cannot delete passkeys remotely, so they stay on the test user, who may have ten.
 
 ## What certification means, and when
 

@@ -7,6 +7,9 @@
 // verifies the token. `sluis aws` is run against a fake STS inside this process, which verifies the token against the
 // issuer's /jwks. Nothing here touches another cluster: every kubectl call names the run's own kubeconfig.
 //
+// Against another installation: SLUIS_E2E_HOST, SLUIS_E2E_FRONT (its HTTPS forwarder, an IP address on port 443) and
+// SLUIS_E2E_CA (PEM). It needs the clients k8s:local and aws:local:deployer of the local installation.
+//
 // It prints no token and no secret. It removes the containers and the temporary directory it made, also after a failure
 // or Ctrl-C. It is test code, not product code.
 package main

@@ -19,17 +19,24 @@ import (
 // The public names of the local installation (docs/runtimes/local.md), and the two audiences of this smoke, which
 // tests/installations/local/config/installation-client.json declares.
 const (
-	host         = "sluis.dev.local.test"
-	issuer       = "https://" + host
+	localHost    = "sluis.dev.local.test"
 	kubeAudience = "k8s:local"
 	awsAudience  = "aws:local:deployer"
+)
+
+// Another installation is named as for the person smoke (docs/standards/conformance.md, "Another installation"):
+// SLUIS_E2E_HOST, SLUIS_E2E_FRONT and SLUIS_E2E_CA. It is "remote" when the host is not the local one.
+var (
+	host   = envOr("SLUIS_E2E_HOST", localHost)
+	issuer = "https://" + host
+	remote = host != localHost
 )
 
 // config is what the run takes from its surroundings. None of it is in the repository.
 type config struct {
 	root    string // the repository
 	project string // the Compose project (COMPOSE_PROJECT_NAME, default sluis-local)
-	port    string // the loopback port of the forwarder (SLUIS_LOCAL_PORT, default 8443)
+	front   string // the address and port of the forwarder: the local one's loopback port (SLUIS_LOCAL_PORT, default 8443)
 	caFile  string // the harness CA
 	caPEM   []byte
 	pool    *x509.CertPool
@@ -50,8 +57,9 @@ func loadConfig() (*config, error) {
 		return nil, err
 	}
 	c := &config{
-		root: root, project: envOr("COMPOSE_PROJECT_NAME", "sluis-local"), port: envOr("SLUIS_LOCAL_PORT", "8443"),
-		caFile: envOr("SSL_CERT_FILE", filepath.Join(root, ".cache", "local", "ca", "ca.pem")),
+		root: root, project: envOr("COMPOSE_PROJECT_NAME", "sluis-local"),
+		front:  envOr("SLUIS_E2E_FRONT", net.JoinHostPort("127.0.0.1", envOr("SLUIS_LOCAL_PORT", "8443"))),
+		caFile: envOr("SLUIS_E2E_CA", envOr("SSL_CERT_FILE", filepath.Join(root, ".cache", "local", "ca", "ca.pem"))),
 		cli:    filepath.Join(root, "dist", "local", "bin", "cli", "sluis"),
 	}
 	c.caFile, err = filepath.Abs(c.caFile)
@@ -95,10 +103,7 @@ func repoRoot() (string, error) {
 	}
 }
 
-// front is the forwarder's published loopback address.
-func (c *config) front() string { return net.JoinHostPort("127.0.0.1", c.port) }
-
-// httpClient sends the installation's host name to the forwarder's loopback port, as `curl --resolve` would, and checks
+// httpClient sends the installation's host name to the forwarder's address, as `curl --resolve` would, and checks
 // the certificate against the name and the harness CA alone.
 func (c *config) httpClient() *http.Client {
 	return &http.Client{
@@ -108,7 +113,7 @@ func (c *config) httpClient() *http.Client {
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				var d net.Dialer
 				if h, _, err := net.SplitHostPort(addr); err == nil && h == host {
-					addr = c.front()
+					addr = c.front
 				}
 				return d.DialContext(ctx, network, addr)
 			},

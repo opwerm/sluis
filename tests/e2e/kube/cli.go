@@ -36,7 +36,7 @@ type run struct {
 }
 
 func newRun(cfg *config) (*run, error) {
-	px, err := startProxy(cfg.front())
+	px, err := startProxy(cfg.front)
 	if err != nil {
 		return nil, err
 	}
