@@ -31,6 +31,8 @@ type app struct {
 	hc             *http.Client
 	openBrowser    func(url string) error
 	now            func() time.Time
+	// sleep is the wait between two polls of a device sign-in; nil is a timer.
+	sleep func(ctx context.Context, d time.Duration) error
 	// stdin is where a PIN is read from when no descriptor is named.
 	stdin io.Reader
 	// secretFd opens the descriptor named by --secret-fd (cli.md, "Conventions").
@@ -81,6 +83,7 @@ const usageText = `usage: sluis <command> [flags]
 
 commands:
   login                    sign in at an OpenID Connect issuer
+  login --device           sign in from a machine with no browser: print an address and a code to enter there
   token --audience ID      print an access token for an audience
   logout                   end the session at the issuer and remove its tokens from the cache (--local: only remove them)
   kube --audience ID       print the token of an audience as a Kubernetes ExecCredential (the kubeconfig runs this)

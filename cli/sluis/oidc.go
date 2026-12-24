@@ -64,8 +64,10 @@ type provider struct {
 	TokenEndpoint         string `json:"token_endpoint"`
 	JWKSURI               string `json:"jwks_uri"`
 	// RevocationEndpoint is optional (RFC 8414 section 2); only logout needs it, and checks it.
-	RevocationEndpoint   string   `json:"revocation_endpoint"`
-	CodeChallengeMethods []string `json:"code_challenge_methods_supported"`
+	RevocationEndpoint string `json:"revocation_endpoint"`
+	// DeviceAuthorizationEndpoint is named by an issuer that serves the device authorization grant (RFC 8628 section 4).
+	DeviceAuthorizationEndpoint string   `json:"device_authorization_endpoint"`
+	CodeChallengeMethods        []string `json:"code_challenge_methods_supported"`
 }
 
 // discover reads the issuer's metadata. The issuer in the document must equal the one asked for (OpenID Connect
