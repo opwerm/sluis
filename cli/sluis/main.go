@@ -1,5 +1,5 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, kv get, put, list and metadata, audit verify, config check and explain, doctor, node unlock and status, key request, install,
+// kube, kubeconfig, aws, the kv commands, audit verify, config check and explain, doctor, node unlock and status, key request, install,
 // status, revoke and rotate and version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
@@ -93,7 +93,12 @@ commands:
   kv get STORE PATH        print a secret of a key-value store (--version N)
   kv put STORE PATH        write the next version from standard input or --file, one JSON object (--cas N)
   kv list STORE [FOLDER]   print the names directly below a folder
-  kv metadata STORE PATH   print the version table and the settings of a secret
+  kv metadata STORE PATH   print the version table and the settings of a secret; change a setting with --if-match ETAG (--max-versions N,
+                           --cas-required true|false, --delete-version-after DURATION, --custom NAME=VALUE, --no-custom)
+  kv delete STORE PATH     hide versions (--versions N,N); their values are kept and can be brought back
+  kv undelete STORE PATH   bring hidden versions back (--versions N,N)
+  kv destroy STORE PATH    remove versions for good (--versions N,N), or the whole secret (--secret --if-match ETAG)
+  kv rewrap STORE          seal every value of a store under the newest generation of its key (--generation N)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -156,9 +161,17 @@ func (a *app) run(ctx context.Context, args []string) int {
 				return a.exec(ctx, a.kvListCommand(), args[2:])
 			case "metadata":
 				return a.exec(ctx, a.kvMetadataCommand(), args[2:])
+			case "delete":
+				return a.exec(ctx, a.kvDeleteCommand(), args[2:])
+			case "undelete":
+				return a.exec(ctx, a.kvUndeleteCommand(), args[2:])
+			case "destroy":
+				return a.exec(ctx, a.kvDestroyCommand(), args[2:])
+			case "rewrap":
+				return a.exec(ctx, a.kvRewrapCommand(), args[2:])
 			}
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: kv: expected the command get, put, list or metadata\n\n%s", usageText)
+		_, _ = fmt.Fprintf(a.stderr, "sluis: kv: expected the command get, put, list, metadata, delete, undelete, destroy or rewrap\n\n%s", usageText)
 		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {
