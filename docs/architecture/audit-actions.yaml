@@ -654,6 +654,22 @@ actions:
       subject: true
       sluis: {sid: s1}
 
+  # The person ends the sign-in of a browser (ADR 0018); each chain it ends is a session.chain.end of its own.
+  - name: session.signout
+    actor: session
+    class: 3002
+    activity: {id: 2}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      chains_ended: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      sluis: {chains_ended: 2}
+
   - name: session.revoke
     actor: session
     class: 3002
@@ -946,6 +962,7 @@ actions:
   - {<<: *entry, name: entry.device_authorization, example: {caller: harness-forwarder, operation: device_authorization, activity: {id: 1}, sluis: {route: device_authorization, http_status: 200}}}
   - {<<: *entry, name: entry.device, example: {caller: harness-forwarder, operation: device, activity: {id: 2}, sluis: {route: device, http_status: 200}}}
   - {<<: *entry, name: entry.device_decision, example: {caller: harness-forwarder, operation: device_decision, activity: {id: 1}, sluis: {route: device_decision, http_status: 200}}}
+  - {<<: *entry, name: entry.signout, example: {caller: harness-forwarder, operation: signout, activity: {id: 1}, sluis: {route: signout, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}

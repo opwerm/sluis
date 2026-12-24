@@ -20,6 +20,13 @@ service SessionService {
   rpc DevicePage(DevicePageRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc DeviceLookup(DeviceLookupRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc DeviceDecision(DeviceDecisionRequest) returns (sluis.type.v2alpha1.HttpReply);
+  // SignOutPage serves GET /signout: what signing out of this browser ends, and the button that does it. A browser with
+  // no live session gets a page that says so, and no form.
+  rpc SignOutPage(SignOutPageRequest) returns (sluis.type.v2alpha1.HttpReply);
+  // SignOut serves POST /signout (0018): the browser session of the cookie is deleted, every human session chain that
+  // names it is ended, and the tenant's entry leaves the cookie. It is believed only with the form cookie and token of
+  // the page. Agent sessions stay.
+  rpc SignOut(SignOutRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // AuthorizeRequest is the authorization request (RFC 6749 section 4.1.1, RFC 7636, OpenID Connect Core).
@@ -245,6 +252,18 @@ message DeviceCode {
   string browser_session = 18;                     // the id of the BrowserSession the approval was made in; the chain names it, so that the end of that session ends the chain
 }
 
+// SignOutPageRequest is a GET of the sign-out page.
+message SignOutPageRequest {
+  string session_cookie = 1;  // the value of __Host-sluis_session, empty when the browser has none
+}
+
+// SignOutRequest is the post of the sign-out page.
+message SignOutRequest {
+  string csrf = 1;            // the token field of the form
+  string form_cookie = 2;     // the value of __Host-sluis_form
+  string session_cookie = 3;  // the value of __Host-sluis_session
+}
+
 // FormBinding is what the form cookie of a page of sluis holds: what ties the next post to the page that was shown. It never
 // leaves session unsealed (sealed at key@ under the boundary's cookie key).
 message FormBinding {
@@ -303,6 +322,7 @@ message BrowserSession {
   repeated string amr = 8;                            // its methods
   bool amr_present = 9;                               // true when the upstream said anything about amr
   google.protobuf.Timestamp upstream_checked_at = 10; // set when the latest authentication was a passkey: when the person last authenticated at the upstream (StaffPasskey.upstream_checked_at). Past SignInMethods.upstream_recheck the session is not enough, as the passkey is not
+  string client_id = 11;                              // the client of the latest sign-in, for which sign-out asks policy for its grant first
 }
 
 // SessionCookie is what the session cookie holds (0059 "The cookie"): the browser's sessions, one entry for each tenant. It never
