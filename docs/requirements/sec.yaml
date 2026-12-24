@@ -735,3 +735,16 @@ requirements:
     issues: [1857]
     verification:
       - {kind: integration-test, ref: "a store that fails and a key service that fails each refuse the request with 503 and no call to signin"}
+  - id: REQ-SEC-051
+    area: SEC
+    statement: "The entry actor MUST bound the requests of the key-value service of each source address with a token bucket."
+    rationale: "Each call of the service costs a bucket write and an audit record, and entry reads no token to count by (ADR 0036)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [entry]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "a flood from one address on the key-value service is refused after its limit, without a call to kv"}

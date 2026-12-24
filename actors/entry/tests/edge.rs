@@ -5629,3 +5629,81 @@ async fn the_audit_front_has_no_route_to_kv() {
     assert_eq!(r.status, 404);
     assert!(up.fake.calls.lock().unwrap().kv.is_empty());
 }
+
+async fn kv_from(up: &Up, addr: &str, method: &str) -> Resp {
+    let h = [JSON, (XFF, addr)];
+    http(up, "POST", &kv_path(method), &h, br#"{"store":"dev"}"#).await
+}
+
+/// verifies: REQ-SEC-051, REQ-SEC-045, REQ-SEC-048
+///
+/// Every method of the service is one bucket for a source address. A request past it is refused without a call to `kv`,
+/// with the answer of every other limit, and another address is not refused for it.
+#[tokio::test]
+async fn a_flood_on_kv_from_one_address_is_refused_after_its_limit() {
+    let up = up_with(|b| {
+        b.kv_address = lim(3, 3600);
+        b.token_address = lim(1, 3600);
+    })
+    .await;
+    let mut got = Vec::new();
+    for method in ["Get", "List", "GetMetadata", "Get", "List"] {
+        got.push(kv_from(&up, A, method).await);
+    }
+    assert_eq!(statuses(&got), [200, 200, 200, 429, 429]);
+    assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 3);
+    assert_eq!(got[3].h("retry-after"), Some("5"));
+    assert_eq!(got[3].h("content-type"), Some("application/problem+json"));
+    let rec = last_record(&up);
+    assert_eq!(rec["status_code"], "rate_kv_address");
+    assert_eq!(rec["api"]["operation"], "kv");
+    assert!(!rec.to_string().contains("203.0.113"), "{rec}");
+    assert_eq!(kv_from(&up, B, "Get").await.status, 200);
+    assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 4);
+    // `/token` has a bucket of its own, and its refusal is the same answer.
+    assert_eq!(token_from(&up, A, "app-a").await.status, 200);
+    let other = token_from(&up, A, "app-a").await;
+    assert_eq!(other.status, 429);
+    assert_eq!(other.body, got[3].body);
+}
+
+/// verifies: REQ-SEC-051
+///
+/// With no document an address has 600 calls a minute; a `RateBound` that names a lower limit is applied, as the other
+/// tests of the limit do. A path the service does not have, and a method it does not take, are not counted.
+#[tokio::test]
+async fn only_a_call_of_kv_is_counted() {
+    let up = up_with(|b| b.kv_address = lim(1, 3600)).await;
+    for _ in 0..3 {
+        assert_eq!(kv_from(&up, A, "Export").await.status, 404);
+        let r = http(&up, "GET", &kv_path("Get"), &[(XFF, A)], b"").await;
+        assert_eq!(r.status, 405);
+    }
+    assert!(up.fake.windows.lock().unwrap().is_empty());
+    assert_eq!(kv_from(&up, A, "Get").await.status, 200);
+    assert_eq!(kv_from(&up, A, "Get").await.status, 429);
+}
+
+/// verifies: REQ-SEC-051, REQ-SEC-021
+///
+/// The address is counted before the body is read: a request past the bound that declares a body and sends none of it is
+/// answered at once.
+#[tokio::test]
+async fn a_refused_kv_call_is_answered_before_its_body_is_read() {
+    let up = up_with(|b| b.kv_address = lim(1, 3600)).await;
+    assert_eq!(kv_from(&up, A, "Get").await.status, 200);
+    let mut s = tokio::net::UnixStream::connect(&up.socket).await.unwrap();
+    let head = format!(
+        "POST {} HTTP/1.1\r\nHost: sluis.dev.local.test\r\nConnection: close\r\n\
+         Content-Type: application/json\r\n{XFF}: {A}\r\nContent-Length: 100\r\n\r\n",
+        kv_path("Put")
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    let mut first = [0; 12];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut first))
+        .await
+        .expect("an answer before the body")
+        .unwrap();
+    assert_eq!(&first, b"HTTP/1.1 429");
+    assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 1);
+}

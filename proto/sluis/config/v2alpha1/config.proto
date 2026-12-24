@@ -300,6 +300,9 @@ message RateBound {
   // The entries of one user code on `/device`, whoever makes them (REQ-AUTHN-118). The bucket is keyed by a keyed hash of
   // the code as typed, so a code that exists and one that does not are counted alike.
   RateLimit device_user_code = 8;
+  // The key-value service (`/sluis.kv.v2alpha1.KvService/<Method>`) per source address, every method in one bucket. `entry`
+  // reads nothing of the token, so there is no limit by client.
+  RateLimit kv_address = 9;
 }
 
 // RateLimit is one limit: `limit` requests in `window`. A bucket holds at most `limit` tokens, and refills at `limit` tokens in

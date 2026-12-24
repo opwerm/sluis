@@ -628,6 +628,12 @@ async fn route(
                 .and_then(kv::Method::of)
                 .ok_or(Refuse::new(404, "route"))?;
             method_ok(&parts.method, &[Method::POST], "POST")?;
+            // Counted before a byte of the body is read and before `kv` is asked. `entry` reads nothing of the token, so the
+            // address is all there is to count by, and one bucket holds every method (REQ-SEC-051).
+            state
+                .limiter
+                .address(Limit::KvAddress, &parts.headers)
+                .await?;
             kv_call(state, method, &parts.headers, query, body).await
         }
         (Front::Audit, search::PATH) => {
