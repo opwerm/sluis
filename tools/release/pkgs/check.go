@@ -18,6 +18,7 @@ import (
 // packages, the version of the release and the plan.
 type CheckInput struct {
 	Dist, Out, Version string
+	Arches             []string // of the build, from BuildArches(); none is every architecture of the release
 	Specs              []Spec
 	Actors             []Actor // the actor registry: which executables are identity actors
 }
@@ -82,10 +83,14 @@ func Check(in CheckInput) []string {
 		return []string{err.Error()}
 	}
 
-	// The set: exactly the packages of the plan, in both Formats and for both architectures, and nothing else.
+	if len(in.Arches) == 0 {
+		in.Arches = ArchList()
+	}
+
+	// The set: exactly the packages of the plan, in both Formats and for each architecture of the build, and nothing else.
 	want := map[string]bool{"SHA256SUMS": true}
 	for _, s := range in.Specs {
-		for _, arch := range ArchList() {
+		for _, arch := range in.Arches {
 			for _, f := range Formats {
 				want[FileName(s.Name, in.Version, f, arch)] = true
 			}
@@ -133,7 +138,7 @@ func Check(in CheckInput) []string {
 		release[s.Name] = true
 	}
 	for _, s := range in.Specs {
-		for _, arch := range ArchList() {
+		for _, arch := range in.Arches {
 			for _, f := range Formats {
 				file := filepath.Join(in.Out, FileName(s.Name, in.Version, f, arch))
 				if !have[filepath.Base(file)] {
@@ -165,7 +170,7 @@ func Check(in CheckInput) []string {
 
 	// A .deb and an .rpm of one package and architecture hold the same files, the same scripts and the same dependencies.
 	for _, s := range in.Specs {
-		for _, arch := range ArchList() {
+		for _, arch := range in.Arches {
 			d, r := pkgs[key{Deb, arch, s.Name}], pkgs[key{RPM, arch, s.Name}]
 			if d == nil || r == nil {
 				continue
@@ -177,7 +182,7 @@ func Check(in CheckInput) []string {
 	}
 
 	// The users and groups of the packages (decision 25-D): every declaration of a group is the same, a user is one package's.
-	for _, arch := range ArchList() {
+	for _, arch := range in.Arches {
 		var all []*Pkg
 		for _, s := range in.Specs {
 			if pk := pkgs[key{Deb, arch, s.Name}]; pk != nil {
@@ -190,7 +195,7 @@ func Check(in CheckInput) []string {
 	}
 
 	// The layering of ADR 0013, over the dependencies as the packages state them.
-	for _, arch := range ArchList() {
+	for _, arch := range in.Arches {
 		for _, f := range Formats {
 			g, gw := map[string][]string{}, map[string][]string{}
 			for _, s := range in.Specs {

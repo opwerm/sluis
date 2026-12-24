@@ -79,7 +79,7 @@ func TestSumsRequireTheCatalogue(t *testing.T) {
 	if p := CheckSums(c.ImagesPath, c.Dist, false); len(p) != 0 {
 		t.Fatalf("after: %v", p)
 	}
-	if p := checkDist(filepath.Join(filepath.Dir(c.Dist), ".goreleaser.yaml"), c.Dist, true); len(p) != 0 {
+	if p := checkDist(filepath.Join(filepath.Dir(c.Dist), ".goreleaser.yaml"), c.Dist, true, ""); len(p) != 0 {
 		t.Errorf("check-dist with the catalogue in SHA256SUMS: %v", p)
 	}
 }
@@ -180,7 +180,7 @@ func TestCheckDistRefusesTheReleaseJobsFilesInTheBuildsSums(t *testing.T) {
 		if p := CheckDist(cfg, dist); !strings.Contains(strings.Join(p, "\n"), "SHA256SUMS lists "+name) {
 			t.Errorf("%s: the build's sums with a file of the release job passed: %v", name, p)
 		}
-		if p := checkDist(cfg, dist, true); len(p) != 0 {
+		if p := checkDist(cfg, dist, true, ""); len(p) != 0 {
 			t.Errorf("%s: after sums-add it is refused: %v", name, p)
 		}
 	}

@@ -1,12 +1,14 @@
-# Preview packages (docs/distribution/packages.md, "Preview packages"): the .deb and .rpm packages, amd64 and arm64, of every green
-# commit on main, for test hosts. It is not a release: no tag, no image and nothing on GitHub Releases, and a release takes nothing from
+# Preview packages (docs/distribution/packages.md, "Preview packages"): the .deb and .rpm packages for arm64, the architecture
+# of the test hosts, of the green commits on main. It is not a release: no tag, no image and nothing on GitHub Releases, and a release takes nothing from
 # here (release.yaml publishes a candidate's bytes).
 #
 # When it runs. After Light, the CI of main, has passed for a push to main: a commit whose checks are red has no packages. Light runs
-# once for a push, so a push of several commits gives one build, of the last of them. When another workflow becomes the CI of main,
+# once for a push, so a push of several commits gives one build, of the last of them. Commits that turn green while a build runs wait,
+# and only the newest of them is built, so not every green commit has packages. When another workflow becomes the CI of main,
 # its name goes in `workflows` below. The version comes from the commit and its tags (tools/release/preview-version.sh), so a second
-# run for one commit makes the same version. A pull request that changes the preview tools runs `build` and `smoke` as a rehearsal, and
-# the job `packages`, the only one that leaves packages for others to take, never runs for it.
+# run for one commit makes the same version. A pull request that changes the preview tools runs `build` and `smoke` as a rehearsal, for
+# amd64 and arm64, and so does main every night, without the cache. The job `packages`, the only one that leaves packages for others to
+# take, never runs for these two.
 #
 # Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
 # upgraded to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
@@ -14,8 +16,11 @@
 # When the repository variable PREVIEW_PUBLISH is set, `packages` also makes the apt and dnf repository of the build, not signed, as the
 # artifact `preview-repository`, and the workflow Preview publish (preview-publish.yaml) signs it and hands it to its server.
 #
-# Safety. No job has a secret, a write permission or an id-token, and no cache is restored: like a release, a build is made from the sources
-# and the locked dependencies alone. workflow_run runs the workflow file of main, and `build` takes a push to main of this repository
+# The cache. A push restores the compiled third-party code of an earlier push with the same lock files: the crates of Cargo.lock, from which
+# tools/release/preview-cache.sh has removed the packages of this repository, and Go's build cache. Only a push to main saves it; a pull
+# request reads it, and a branch cannot write what main reads. A release and its candidate restore none, and they are what a person installs.
+#
+# Safety. No job has a secret, a write permission or an id-token. workflow_run runs the workflow file of main, and `build` takes a push to main of this repository
 # and nothing else, because a fork can have a branch named main too.
 name: Preview
 
@@ -24,6 +29,8 @@ on:
     workflows: [Light]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: '23 1 * * *'
   pull_request:
     paths:
       - .github/workflows/preview.yaml
@@ -36,8 +43,11 @@ on:
 
 permissions: {}
 
+# The builds of main are one group: one runs to its end, and of the commits that wait only the newest is built, because GitHub keeps one
+# waiting run of a group and drops the one before it. A commit whose build is skipped (its checks are not green, or it is not a push to
+# main) has a group of its own, so it takes no place from a green commit that waits.
 concurrency:
-  group: preview-${{ github.event_name == 'pull_request' && github.ref || github.event.workflow_run.head_sha }}
+  group: preview-${{ github.event_name == 'pull_request' && github.ref || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) && 'main' || github.event.workflow_run.head_sha || 'nightly' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -49,7 +59,7 @@ jobs:
   # minutes. It runs the code of the commit, so it asks for what they ask for.
   previous:
     name: previous (the packages of the last release, and the repository tool)
-    if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
@@ -94,7 +104,7 @@ jobs:
   # these jobs run the build scripts and macros of every dependency, so they have nothing but the sources.
   rust:
     name: 'rust (${{ matrix.target }}, part ${{ matrix.part }})'
-    if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     # A part needs about 2 GB, so the small runners do, and the large ones stay free for the checks of a pull request.
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
@@ -102,7 +112,8 @@ jobs:
       contents: read
     strategy:
       matrix:
-        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+        # A push builds for the test hosts alone: see `build`.
+        target: ${{ fromJSON(github.event_name == 'workflow_run' && '["aarch64-unknown-linux-musl"]' || '["x86_64-unknown-linux-musl","aarch64-unknown-linux-musl"]') }}
         part: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,6 +126,25 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/packages
+      # The cache is compressed with zstd: actions/cache takes gzip, which needs minutes here, when PATH has no zstd. The directory of
+      # devbox's zstd alone is added, not the whole profile.
+      - name: Put zstd on PATH for the cache
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/packages/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        if: ${{ github.event_name != 'schedule' }}
+        with:
+          key: preview-rust-${{ matrix.target }}-${{ strategy.job-index }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.goreleaser.yaml', '.github/devbox/packages/devbox.lock', 'tools/release/preview-rust.sh', 'tools/release/preview-cache.sh') }}
+          path: &rust-paths |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/cargo-zigbuild
+            ~/.cache/zig
+            target
       - run: devbox run -c .github/devbox/packages -- just preview-rust '${{ matrix.target }}' '${{ matrix.part }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -124,12 +154,21 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
+      - name: Keep the third-party crates alone
+        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        run: devbox run -c .github/devbox/packages -- "$PWD/tools/release/preview-cache.sh" '${{ matrix.target }}'
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+          path: *rust-paths
 
   # The build runs the build scripts and macros of every dependency, so it has nothing but the sources.
   build:
     name: build (the packages of the commit)
     needs: [previous, rust]
-    if: ${{ github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
@@ -147,6 +186,21 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/packages
+      # The cache is compressed with zstd: actions/cache takes gzip, which needs minutes here, when PATH has no zstd. The directory of
+      # devbox's zstd alone is added, not the whole profile.
+      - name: Put zstd on PATH for the cache
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/packages/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        if: ${{ github.event_name != 'schedule' }}
+        with:
+          key: preview-go-${{ hashFiles('go.sum', 'tools/release/packages/go.sum', '.github/devbox/packages/devbox.lock') }}
+          path: &go-paths |
+            ~/.cache/go-build
       - run: devbox run -c .github/devbox/packages -- just rust-toolchain
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -162,11 +216,19 @@ jobs:
         env:
           # The Rust executables are those of the jobs `rust`, unpacked into target/ here; GoReleaser builds the rest.
           SLUIS_RUST_PREBUILT: '1'
+          # A push builds for the test hosts alone, because every package is compiled again on each push. The other runs build both.
+          ARCH: ${{ github.event_name == 'workflow_run' && 'arm64' || '' }}
         run: |
           set -euo pipefail
           for part in dist/preview-rust/*.tar; do tar -xf "$part"; done
           echo "version=$(tools/release/preview-version.sh)" | tee -a "$GITHUB_OUTPUT"
-          devbox run -c .github/devbox/packages -- just preview-packages
+          devbox run -c .github/devbox/packages -- just preview-packages "$ARCH"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+          path: *go-paths
       - name: Summary
         env:
           VERSION: ${{ steps.build.outputs.version }}
@@ -177,7 +239,8 @@ jobs:
             echo "| Files | Number | Size |"
             echo "|---|---|---|"
             for kind in arm64.deb aarch64.rpm amd64.deb x86_64.rpm; do
-              echo "| $kind | $(find "dist/preview/$VERSION" -name "*_$kind" | wc -l) | $(du -ch "dist/preview/$VERSION"/*_"$kind" | tail -1 | cut -f1) |"
+              n=$(find "dist/preview/$VERSION" -name "*_$kind" | wc -l)
+              [ "$n" = 0 ] || echo "| $kind | $n | $(du -ch "dist/preview/$VERSION"/*_"$kind" | tail -1 | cut -f1) |"
             done
           } >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -204,10 +267,10 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      # A push tests the architecture of the test hosts, arm64, because GitHub counts these minutes; a pull request that changes the
-      # preview tools tests both, and so does the install tier of a release (candidate.yaml).
+      # What was built: arm64 for a push, and both for a pull request and at night. The install tier of a release tests both too
+      # (candidate.yaml).
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64","amd64"]' || '["arm64"]') }}
+        arch: ${{ fromJSON(github.event_name == 'workflow_run' && '["arm64"]' || '["arm64","amd64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

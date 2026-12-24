@@ -13,16 +13,19 @@ import (
 // previewKept is the start of the name of the artifact that others take the packages from.
 const previewKept = "preview-packages-"
 
+// previewCondition is what each job that runs the code of a commit asks for. The first of them is the job `previous`.
+const previewCondition = "github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)"
+
 func previewProblems(w candWF, raw string) []string {
 	var out []string
 	run, _ := w.On["workflow_run"].(map[string]any)
-	if fmt.Sprint(run["workflows"]) != "[Light]" || fmt.Sprint(run["branches"]) != "[main]" || len(w.On) != 2 || w.On["pull_request"] == nil {
-		out = append(out, fmt.Sprintf("triggers %v: want the CI of main (workflow_run) and the rehearsal of a pull request", w.On))
+	if fmt.Sprint(run["workflows"]) != "[Light]" || fmt.Sprint(run["branches"]) != "[main]" || len(w.On) != 3 || w.On["pull_request"] == nil || w.On["schedule"] == nil {
+		out = append(out, fmt.Sprintf("triggers %v: want the CI of main (workflow_run), the rehearsal of a pull request and the one of the night", w.On))
 	}
 	if p, ok := w.Permissions.(map[string]any); !ok || len(p) != 0 {
 		out = append(out, "the workflow does not declare an empty `permissions: {}` at its top level")
 	}
-	for _, bad := range []string{"secrets.", "id-token", ": write", "actions/cache"} {
+	for _, bad := range []string{"secrets.", "id-token", ": write", "build-cache"} {
 		if strings.Contains(stripComments(raw), bad) {
 			out = append(out, fmt.Sprintf("the workflow mentions %q", bad))
 		}
@@ -48,6 +51,15 @@ func previewProblems(w candWF, raw string) []string {
 				out = append(out, fmt.Sprintf("job %s uses %q, which is not pinned by a commit", id, uses))
 			}
 			with, _ := s["with"].(map[string]any)
+			// The cache holds compiled third-party code, so main alone writes it, and the run of the night proves the build without it.
+			if action, _, _ := strings.Cut(uses, "@"); strings.HasPrefix(action, "actions/cache") {
+				cond := fmt.Sprint(s["if"])
+				reads := action == "actions/cache/restore" && cond == "${{ github.event_name != 'schedule' }}" && with["restore-keys"] == nil
+				saves := action == "actions/cache/save" && strings.HasPrefix(cond, "${{ github.event_name == 'workflow_run' && ") && !strings.Contains(cond, "||")
+				if (id != "rust" && id != "build") || (!reads && !saves) {
+					out = append(out, fmt.Sprintf("job %s: the cache step %s with the condition %q is not one of those allowed", id, action, cond))
+				}
+			}
 			if strings.HasPrefix(uses, "actions/checkout@") && with["persist-credentials"] != false {
 				out = append(out, fmt.Sprintf("job %s: a checkout does not set persist-credentials: false", id))
 			}
@@ -162,13 +174,16 @@ func TestOnlyAGreenPushToMainLeavesPreviewPackages(t *testing.T) {
 		"a permission at the top":   {"permissions: {}\n", "permissions: {contents: read}\n", "empty `permissions: {}`"},
 		"a secret":                  {"${{ github.token }}", "${{ secrets.KEY }}", "secrets."},
 		"a job that writes":         {"      actions: read", "      actions: write", ": write"},
-		"a red run":                 {"github.event.workflow_run.conclusion == 'success' && ", "", "job previous does not ask for workflow_run.conclusion"},
-		"a run of a pull request":   {"github.event.workflow_run.event == 'push' && ", "", "event == 'push'"},
-		"a fork's main":             {" && github.event.workflow_run.head_repository.full_name == github.repository", "", "head_repository"},
+		"a red run":                 {previewCondition, "github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)", "job previous does not ask for workflow_run.conclusion"},
+		"a run of a pull request":   {previewCondition, "github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)", "event == 'push'"},
+		"a fork's main":             {previewCondition, "github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')", "head_repository"},
 		"a pull request that keeps": {"    if: ${{ github.event_name == 'workflow_run' }}\n", "", "keeps packages"},
 		"packages nobody installed": {"needs: [build, smoke]", "needs: [build]", "keeps packages"},
 		"a build that keeps":        {"name: preview-smoke-input", "name: preview-packages-x", "2 jobs keep packages"},
 		"a relative go directory":   {`go -C "$PWD/tools/release/packages"`, "go -C tools/release/packages", "absolute path"},
+		"a night with the cache":    {"        if: ${{ github.event_name != 'schedule' }}\n", "", "the cache step"},
+		"a rehearsal that saves":    {"if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}\n        continue-on-error", "if: ${{ steps.cache.outputs.cache-hit != 'true' }}\n        continue-on-error", "the cache step"},
+		"a cache of anything":       {"          key: preview-go-", "          restore-keys: preview-\n          key: preview-go-", "the cache step"},
 		"an action that moves":      {"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "actions/download-artifact@v8", "not pinned"},
 	} {
 		t.Run(name, func(t *testing.T) {

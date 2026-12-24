@@ -37,6 +37,7 @@ type Builder struct {
 	Out     string
 	Version string // 2.0.0-alpha.1
 	Specs   []Spec
+	Arches  []string // from BuildArches(); none is every architecture of the release
 	// Tweak lets a test change what is handed to nfpm for one package and format. A release never sets it.
 	Tweak func(s Spec, f Format, info *nfpm.Info)
 }
@@ -60,8 +61,12 @@ func (b *Builder) Build() error {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
+	arches := b.Arches
+	if len(arches) == 0 {
+		arches = ArchList()
+	}
 	sums := map[string]string{}
-	for _, arch := range ArchList() {
+	for _, arch := range arches {
 		for _, s := range b.Specs {
 			src, mtime, err := b.stage(work, arch, s)
 			if err != nil {

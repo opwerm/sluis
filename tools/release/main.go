@@ -45,11 +45,15 @@ func main() {
 	case "check-dist":
 		late := fs.Bool("late", false, "after sums-add: SHA256SUMS may also list release-images.txt, the audit catalogue and the SBOMs of the images")
 		exact := fs.Bool("exact", false, "dist holds exactly the files of the release, regular files all (the job that publishes sets it: the build's files are not trusted)")
+		arch := fs.String("arch", "", "for a preview build, a comma list of its architectures (default: every architecture of the release)")
 		_ = fs.Parse(os.Args[2:])
+		if *exact && *arch != "" {
+			finish("", []string{"check-dist: -exact is for a release, which has every architecture"})
+		}
 		if *exact {
 			finish("check-dist: dist holds exactly the files of the release, and every archive, checksum and executable is as the configuration says", CheckDistExact(*cfg, *imgs, *dist, *late))
 		}
-		finish("check-dist: every archive, checksum and executable is as the configuration says", checkDist(*cfg, *dist, *late))
+		finish("check-dist: every archive, checksum and executable is as the configuration says", checkDist(*cfg, *dist, *late, *arch))
 	case "preflight":
 		recorded := fs.String("recorded", "", "the digests that earlier attempts of this run recorded (see `recorded`): a tag in the registry is kept only if it is there")
 		_ = fs.Parse(os.Args[2:])
@@ -133,8 +137,13 @@ func main() {
 		pkgDir := fs.String("packages", "dist/packages", "the directory of the packages tools/release/packages built")
 		actors := fs.String("actors", "docs/architecture/actors.yaml", "the actor registry")
 		units := fs.String("units", pkgs.UnitsDir, "the units, users and directories tools/gen/units wrote, which the packages ship")
+		arch := fs.String("arch", "", "for a preview build, a comma list of its architectures (default: every architecture of the release)")
 		_ = fs.Parse(os.Args[2:])
 		version, err := pkgs.DistVersion(*dist)
+		if err != nil {
+			finish("", []string{err.Error()})
+		}
+		arches, err := pkgs.BuildArches(*arch, version)
 		if err != nil {
 			finish("", []string{err.Error()})
 		}
@@ -143,7 +152,7 @@ func main() {
 			finish("", []string{err.Error()})
 		}
 		finish("check-packages: every package is as the plan says: exact versions, modes, static executables of the archives, no script the plan does not list, deb and rpm alike",
-			pkgs.Check(pkgs.CheckInput{Dist: *dist, Out: *pkgDir, Version: version, Specs: specs, Actors: acts}))
+			pkgs.Check(pkgs.CheckInput{Dist: *dist, Out: *pkgDir, Version: version, Specs: specs, Actors: acts, Arches: arches}))
 	case "check-candidate":
 		pkgDir := fs.String("packages", "dist/packages", "the packages of the candidate")
 		ev := fs.String("evidence", "dist/candidate/evidence.json", "the evidence of the candidate")
