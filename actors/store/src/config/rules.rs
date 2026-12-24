@@ -815,7 +815,12 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     if !c.pkce.is_empty() && c.kind == "exchange" {
         return no("pkce", "an exchange client is given no code to bind");
     }
-    // An exchange client signs no person in, on another device either (RFC 8628; REQ-AUTHN-120).
+    // An exchange client signs no person in, so no address is ever sent a code of its own. A redirect would also make it a
+    // sign-in client, which no exchange gives a token (ADR 0051; REQ-EXCH-030).
+    if !c.redirects.is_empty() && c.kind == "exchange" {
+        return no("redirects", "an exchange client signs no person in");
+    }
+    // Nor on another device (RFC 8628; REQ-AUTHN-120).
     if c.device_authorization && c.kind == "exchange" {
         return no(
             "device_authorization",
@@ -2235,6 +2240,11 @@ mod tests {
             &exchange(|c| c.pkce = "required".into()),
             "InstallationClient ci: pkce: ",
             "an exchange client is given no code to bind",
+        );
+        refused(
+            &exchange(|c| c.redirects = strings(&["https://ci.example.com/callback"])),
+            "InstallationClient ci: redirects: ",
+            "an exchange client signs no person in",
         );
     }
 

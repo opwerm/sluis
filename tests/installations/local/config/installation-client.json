@@ -26,6 +26,13 @@
       "dev:example-app:user"
     ]
   },
+  "example-db": {
+    "id": "example-db",
+    "kind": "exchange",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
   "example-app": {
     "id": "example-app",
     "kind": "confidential",

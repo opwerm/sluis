@@ -22,7 +22,8 @@ const (
 	tenant    = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.json)
 	localHost = "sluis.dev.local.test"
 	cliID     = "sluis-cli"   // the client the CLI signs in as
-	audience  = "example-app" // the audience of `sluis token`
+	audience  = "example-db"  // the audience of `sluis token`: a resource client
+	signInApp = "example-app" // a sign-in client, which no exchange gives a token (ADR 0051)
 )
 
 // Another installation is named by SLUIS_E2E_HOST (docs/standards/conformance.md, "Another installation"); SLUIS_E2E_FRONT is

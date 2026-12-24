@@ -198,7 +198,7 @@ func exchangeRuns() bool { return !remote || os.Getenv("SLUIS_E2E_EXCHANGE") == 
 
 // exchangeSteps are steps 2 and 2b: the CLI's exchange, and the same exchange as a confidential client.
 func (s *session) exchangeSteps(ctx context.Context, jwks *jose.JSONWebKeySet, idClaims, atClaims map[string]any, loginAT string) error {
-	// --- 2. The exchange: sluis token --audience example-app.
+	// --- 2. The exchange: sluis token --audience example-db.
 	fmt.Println("\n== 2. sluis token --audience " + audience + " (exchange, RFC 8693)")
 	tok, err := s.token(ctx, audience)
 	if err != nil {
@@ -218,6 +218,9 @@ func (s *session) exchangeSteps(ctx context.Context, jwks *jose.JSONWebKeySet, i
 	kid, err := verifyToken(tok, jwks)
 	if err != nil {
 		return fmt.Errorf("the exchanged token: %w", err)
+	}
+	if other, err := s.token(ctx, signInApp); err == nil || other != "" {
+		return fmt.Errorf("sluis token gave a token for %s, a sign-in client", signInApp)
 	}
 	fmt.Println("exchanged token (the claims; the signature is not shown)")
 	printToken(xHdr, xClaims)

@@ -133,7 +133,7 @@ The subject is an opaque random id of 26 base32 characters that sluis assigned a
 devbox run -- just local-person-smoke
 ```
 
-The recipe signs `alice` in, runs `sluis token --audience example-app`, which has `exchange` do the token exchange of RFC 8693, prints the claims of the ID token and of the exchanged token, and checks both against `/jwks`. `example-app` asks for multi-factor authentication no older than 900 seconds, so a later run asks for a new sign-in.
+The recipe signs `alice` in, runs `sluis token --audience example-db`, which has `exchange` do the token exchange of RFC 8693, prints the claims of the ID token and of the exchanged token, and checks both against `/jwks`. `example-db`, the database of the example application, is a resource client and asks for multi-factor authentication no older than 900 seconds, so a later run asks for a new sign-in.
 
 A sluis token is a standard JWS. Any JOSE library verifies it against the key set of the boundary's issuer, which exporter@ publishes as a static document; sluis needs no client library. Save the key set that the discovery document points to, then verify a token you made with `sluis token`:
 
@@ -147,7 +147,7 @@ keys = jwt.PyJWKSet.from_json(open("jwks.json").read())  # saved from the jwks_u
 token = open("token.jwt").read().strip()
 kid = jwt.get_unverified_header(token)["kid"]
 key = next(k for k in keys.keys if k.key_id == kid)
-claims = jwt.decode(token, key.key, algorithms=["ES384"], issuer=issuer, audience="example-app")
+claims = jwt.decode(token, key.key, algorithms=["ES384"], issuer=issuer, audience="example-db")
 print(claims["sub"], claims["groups"])
 ```
 
@@ -212,7 +212,7 @@ Run each as `devbox run -- just <recipe>`. The project needs Docker, and `SLUIS_
 | `local-status`, `local-logs` | Each service with its uid, state and health; the logs of the services named |
 | `local-down` | Stops the project and deletes its volumes and the state of the run |
 | `local-smoke` | The proof of the spine: a client under the uid of `exchange` asks `policy` for a `token.exchange` decision and `signer` for a token; the token is checked against `/jwks` through the forwarder, trusting only the harness CA; the records are found in the audit log and `sluis audit verify` checks it |
-| `local-person-smoke` | The proof of the person: `sluis login` signs a person in through the forwarder, `entry`, `signin`, the upstream adapter and Keycloak, and `sluis token` exchanges the token for an audience, also as the confidential client `example-app` (after a wrong secret is refused with `invalid_client`). It checks that the ID token and the exchanged token have one `sub`, asks for `prompt=none` and `max_age`, which the browser session answers, and for `prompt=login`, which Keycloak answers, signs the CLI out with `sluis logout` and sees its refresh token refused, finds the audit record of every step and runs `sluis audit verify` |
+| `local-person-smoke` | The proof of the person: `sluis login` signs a person in through the forwarder, `entry`, `signin`, the upstream adapter and Keycloak, and `sluis token` exchanges the token for a resource client, also as the confidential client `example-app` (after a wrong secret is refused with `invalid_client`), and is refused one for `example-app` itself, a sign-in client. It checks that the ID token and the exchanged token have one `sub`, asks for `prompt=none` and `max_age`, which the browser session answers, and for `prompt=login`, which Keycloak answers, signs the CLI out with `sluis logout` and sees its refresh token refused, finds the audit record of every step and runs `sluis audit verify` |
 | `local-login-headless` | The sign-in of `sluis login` for one user, headless ([Start here](#sign-in-as-alice)) |
 | `local-passkey-smoke` | The browser proof of adding a passkey and of signing in with it ([Sign-in](#sign-in)): a headless Chromium, a virtual authenticator and the run's CA in an NSS database of its own (`tests/e2e/passkey/rig.mjs`). About 4 minutes; needs Chrome or Chromium and `certutil` (`libnss3-tools`) |
 | `local-cli-smoke` | The commands of the first version of the CLI against the running installation ([Check the configuration](#check-the-configuration)) |

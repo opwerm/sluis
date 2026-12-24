@@ -438,11 +438,11 @@ things:
 
 ## A worked example
 
-The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has one client, `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for `example-app` carries those of `dev` alone. The vocabulary has one thing, `example-app`, with a ladder of three roles, and three scopes, one of them sensitive.
+The local installation's boundary `dev` has a `Policy` document, [`policy/local.cedar`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/tests/installations/local/policy/local.cedar), and the vocabulary above. It also has the client `example-app` in the boundary `dev`, which requires the grant name `dev:example-app:user`, its database `example-db`, a [resource client](/concepts/identity/#two-kinds-of-client) that requires the same, and the command-line client `sluis-cli`, which requires that or the same role in the scope of the company `acme`, so that its tokens carry the groups of both scopes and a token for either carries those of `dev` alone. The vocabulary has one thing, `example-app`, with a ladder of three roles, and three scopes, one of them sensitive.
 
 A binding names an account by the value of the upstream's subject claim, `sub` in the local installation, never by a user name or an e-mail address ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)). The identity provider of the local installation makes the `sub` of its test user `alice` when it imports its realm, so the file names her `{{sub:alice}}` and the harness fills in the value it reads from the realm before it signs the document ([Sign-in](/runtimes/local/#sign-in)).
 
-The policy has the held-person rule, six bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself only, one step-up rule, the signing rule, two templates and two delegation policies.
+The policy has the held-person rule, six bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself or for a resource named for it, one step-up rule, the signing rule, two templates and two delegation policies.
 
 <!-- example: tests/installations/local/policy/local.cedar -->
 ```text
@@ -518,8 +518,9 @@ permit (
 )
 when { principal has grants && resource.requires.containsAny(principal.grants) };
 
-// A confidential client that exchanges a person's token gets a token for itself and for no other client. The
-// public client that exchanges its own token (`sluis token`) is not held to this: it is the person's own tool.
+// A confidential client that exchanges a person's token gets a token for itself or for a resource that this rule names
+// for it: `example-app` signs people in, so it is no target of an exchange itself (ADR 0051), and asks for its database.
+// The public client that exchanges its own token (`sluis token`) is not held to this: it is the person's own tool.
 // Without a requester in the context (an exchange asked for by an older caller) the rule does not apply.
 @id("exchange-confidential-for-itself")
 forbid (
@@ -529,12 +530,15 @@ forbid (
 )
 when {
   context has requester && context.requester.kind == "confidential" && context.requester != resource
+}
+unless {
+  context.requester == Client::"dev/example-app" && resource == Client::"dev/example-db"
 };
 
 // ---- Step-up ---------------------------------------------------------------------------
 
-// `example-app` of the `dev` boundary wants multi-factor authentication no older than 15
-// minutes. When a request carries no `amr` or no `auth_age`, as with an upstream that sends
+// `example-app` of the `dev` boundary and its database want multi-factor authentication no older
+// than 15 minutes. When a request carries no `amr` or no `auth_age`, as with an upstream that sends
 // none, the answer is "not shown", so the person is asked to step up. The annotation tells
 // `signin` what to ask for (RFC 9470): the values of `acr_values` and `max_age` that it puts
 // in `insufficient_user_authentication`.
@@ -543,8 +547,9 @@ when {
 forbid (
   principal is Person,
   action in [Action::"token.issue", Action::"token.exchange"],
-  resource == Client::"dev/example-app"
+  resource is Client
 )
+when { resource == Client::"dev/example-app" || resource == Client::"dev/example-db" }
 unless {
   context has amr && context.amr.contains("mfa") &&
   context has auth_age && context.auth_age <= 900

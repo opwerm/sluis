@@ -5,7 +5,7 @@
 // It runs the real `sluis` executable of the build: `sluis login --issuer https://sluis.dev.local.test` goes through the
 // forwarder to entry, session, the upstream adapter and the identity provider, and a harness fills in the identity
 // provider's form for alice (password and TOTP, tools/harness/kclogin) where a browser would. `sluis token --audience
-// example-app` then has exchange do the RFC 8693 exchange. The smoke prints the claims of both tokens, and runs `sluis
+// example-db` then has exchange do the RFC 8693 exchange. The smoke prints the claims of both tokens, and runs `sluis
 // audit verify` on the audit log of the run. It is test code, not product code.
 //
 // The `.test` names of the installation are not in any hosts file: the CLI reaches the forwarder through a small CONNECT

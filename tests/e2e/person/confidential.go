@@ -60,7 +60,7 @@ func tokenCall(ctx context.Context, hc *http.Client, form url.Values, authorizat
 }
 
 // confidentialExchange proves client authentication on the exchange (ADR 0022, REQ-EXCH-018, REQ-EXCH-019): the
-// confidential client exchanges the person's sign-in token, which was issued to sluis-cli, for a token for itself.
+// confidential client exchanges the person's sign-in token, which was issued to sluis-cli, for a token for its database.
 // A wrong secret is refused first; the right one, by HTTP Basic, is served. It returns the claims of the new token.
 func (s *session) confidentialExchange(ctx context.Context, subjectToken string) (map[string]any, map[string]any, error) {
 	secret, err := s.cfg.clientSecret()
@@ -94,6 +94,19 @@ func (s *session) confidentialExchange(ctx context.Context, subjectToken string)
 	if status != http.StatusOK || at == "" {
 		return nil, nil, fmt.Errorf("the confidential client's exchange gave status %d error %v, want 200", status, body["error"])
 	}
+	// The client signs people in, so it is no target of an exchange, its own included: the answer is the one of an audience
+	// that nobody declared (REQ-EXCH-003, REQ-EXCH-030).
+	for _, aud := range []string{signInApp, "no-such-client"} {
+		form.Set("audience", aud)
+		st, _, b, err := tokenCall(ctx, s.hc, form, basic(confidentialClient, secret))
+		if err != nil {
+			return nil, nil, err
+		}
+		if st != http.StatusBadRequest || b["error"] != "invalid_target" || b["access_token"] != nil {
+			return nil, nil, fmt.Errorf("the exchange for %s gave status %d error %v, want 400 invalid_target", aud, st, b["error"])
+		}
+	}
+	fmt.Println("sign-in client: 400 invalid_target for " + signInApp + " (the same for an unknown client)")
 	hdr, claims, err := parseToken(at)
 	return hdr, claims, err
 }

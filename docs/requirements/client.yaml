@@ -188,7 +188,7 @@ requirements:
     issues: [789, 1819]
     tests: [actors/store/src/config/rules.rs]
     verification:
-      - {kind: integration-test, ref: "store@'s rules of a set: a profile on a confidential client, the nonce on a public or exchange client, and a PKCE setting or ID token algorithm on an exchange client are refused at the field"}
+      - {kind: integration-test, ref: "store@'s rules of a set: a profile on a confidential client, the nonce on a public or exchange client, and a redirect, PKCE setting or ID token algorithm on an exchange client are refused at the field"}
   - id: REQ-CLIENT-006
     area: CLIENT
     statement: "A revoked or deleted client MUST receive invalid_client on its next request."
