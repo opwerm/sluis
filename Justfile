@@ -1524,6 +1524,15 @@ local-cli-smoke:
     CGO_ENABLED=0 go build -o dist/local/cli-smoke ./tests/e2e/cli
     dist/local/cli-smoke
 
+# The smoke of `sluis kube`, `sluis kubeconfig` and `sluis aws` against the running local installation (`just local-up` first,
+# with the identity provider of `just local-idp`): etcd and a Kubernetes API server in containers on the project's network, images
+# pinned by digest, which trust the installation's issuer; alice signs in, kubectl (from its pinned image) runs with the file
+# `sluis kubeconfig` prints, and `sluis aws` is checked against a fake STS. It removes what it made. Exits non-zero on any
+# failure. Needs Docker. The job `smokes` of CI runs it.
+local-kube-smoke:
+    CGO_ENABLED=0 go build -o dist/local/kube-smoke ./tests/e2e/kube
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/kube-smoke
+
 # The OpenID Foundation conformance suite against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): the suite in containers, every image pinned by digest, alice signing in where it asks a person to,
 # each module judged against tests/conformance/expected.yaml, then the gate of requirement tests. The plans are the certification

@@ -451,6 +451,9 @@ jobs:
       - run: devbox run -- just rqlite-fetch local-up
       - run: devbox run -- just local-smoke
       - run: devbox run -- just local-person-smoke
+      # A real Kubernetes API server and a fake STS take the tokens of a person's sign-in (tests/e2e/kube). About a minute, most of
+      # it the three images.
+      - run: devbox run -- just local-kube-smoke
       # The browser proof of adding a passkey (tests/e2e/passkey/rig.mjs): Chrome is on the runner, and its NSS database needs certutil.
       - name: The passkey registration in a real browser
         run: |
