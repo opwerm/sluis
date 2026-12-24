@@ -43,6 +43,11 @@ const (
 	passkeyMarkAge = 90 * 24 * 60 * 60
 )
 
+// SessionCookie is the name of the cookie that names the browser's sessions, one for each tenant (0059). Its value is sealed at key@,
+// and it proves nothing without the items it names (browser_session.go). entry reads this name for /authorize, /callback and
+// /passkeys/signin and no other route.
+const SessionCookie = "__Host-sluis_session"
+
 // cookieMaxAge is how long the browser keeps the sign-in cookie: as long as a pending sign-in lives.
 const cookieMaxAge = 10 * 60
 
@@ -83,6 +88,15 @@ func clearCeremonyCookie() *typev2alpha1.Header { return setCeremonyCookie("", 0
 func setPasskeyCookie() *typev2alpha1.Header {
 	return header("Set-Cookie", PasskeyCookie+"="+passkeyMark+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+strconv.Itoa(passkeyMarkAge))
 }
+
+// setSessionCookie is the Set-Cookie of the session cookie: Secure, HttpOnly, Path=/ and no Domain, and SameSite=Lax, because
+// /authorize is a top-level navigation that the client's site starts.
+func setSessionCookie(value string, maxAge int) *typev2alpha1.Header {
+	return header("Set-Cookie", SessionCookie+"="+value+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+strconv.Itoa(maxAge))
+}
+
+// clearSessionCookie ends the session cookie.
+func clearSessionCookie() *typev2alpha1.Header { return setSessionCookie("", 0) }
 
 // clearCookie ends the sign-in cookie.
 func clearCookie() *typev2alpha1.Header { return setCookie("", 0) }

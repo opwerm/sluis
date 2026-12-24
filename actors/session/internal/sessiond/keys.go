@@ -137,6 +137,41 @@ func (k keys) openFlow(ctx context.Context, kind, id string, envelope []byte, m 
 	return k.open(ctx, "cookie", flowAddress(kind, id), envelope, m)
 }
 
+// flowItem is an envelope made by sealFlow, and the message to open it into.
+type flowItem struct {
+	kind, id string
+	envelope []byte
+	m        proto.Message
+}
+
+// openFlows opens several envelopes made by sealFlow in one call. key@ opens all or none, and errNotOurs does not say which of them
+// is not ours.
+func (k keys) openFlows(ctx context.Context, items ...flowItem) error {
+	req := &keyv2alpha1.OpenRequest{}
+	for _, it := range items {
+		req.Items = append(req.Items, &keyv2alpha1.OpenItem{Purpose: "cookie", Address: flowAddress(it.kind, it.id), Envelope: it.envelope})
+	}
+	res, err := k.c.Open(ctx, connect.NewRequest(req))
+	if err != nil {
+		return openError(err)
+	}
+	pts := res.Msg.GetPlaintexts()
+	defer func() {
+		for _, pt := range pts {
+			clear(pt)
+		}
+	}()
+	if len(pts) != len(items) {
+		return errNotOurs
+	}
+	for i, it := range items {
+		if err := proto.Unmarshal(pts[i], it.m); err != nil {
+			return errNotOurs
+		}
+	}
+	return nil
+}
+
 // open opens an envelope of a purpose that key@ checks by rule only into m.
 func (k keys) open(ctx context.Context, purpose string, a *typev2alpha1.Address, envelope []byte, m proto.Message) error {
 	res, err := k.c.Open(ctx, connect.NewRequest(&keyv2alpha1.OpenRequest{Items: []*keyv2alpha1.OpenItem{{

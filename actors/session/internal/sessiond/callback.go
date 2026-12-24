@@ -2,7 +2,6 @@ package sessiond
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"time"
@@ -54,7 +53,7 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 		return errorPage(ctx, clearCookie()), nil
 	}
 
-	pending, err := s.openPending(ctx, r.GetCookie(), now)
+	pending, sessions, err := s.openSignin(ctx, r.GetCookie(), r.GetSessionCookie(), now)
 	switch {
 	case errors.Is(err, errNotOurs):
 		return page(reasonCookie, "")
@@ -87,12 +86,7 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 	}
 	// The upstream says the sign-in failed or the person refused (RFC 6749 section 4.1.2.1): pass the refusal on.
 	if r.GetError() != "" {
-		code, silent := upstreamErrorCode(r.GetError(), pending.GetPrompt() == "none")
-		if silent {
-			// The reason is the code itself, one of the four: which of them the upstream sent is what an operator reads.
-			return deny(code, "the person must take part", code)
-		}
-		return deny(code, "the upstream did not sign the person in", reasonUpstream)
+		return deny(upstreamErrorCode(r.GetError()), "the upstream did not sign the person in", reasonUpstream)
 	}
 	if r.GetCode() == "" {
 		return deny("invalid_request", "the upstream sent no code", reasonRequest)
@@ -125,11 +119,11 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 	a.person = func(ctx context.Context, grant []byte, create bool) (string, bool, error) {
 		return s.linkPerson(ctx, tenant, a.subject, assertion, grant, now, create)
 	}
-	// The grant of a sign-in may create, and with passkeys on it may also update: the person's passkeys keep the time of this
-	// sign-in (sawUpstream). A boundary with passkeys off asks for no more than it did without them.
+	// The grant of a sign-in may create, and it may update only where there is something to update: with passkeys on, the person's
+	// passkeys keep the time of this sign-in (sawUpstream), and a browser that has a session of this tenant keeps the sign-in in it.
 	a.verbs = []string{"create"}
 	passkeys := s.passkeysOn(ctx)
-	if passkeys {
+	if passkeys || entryOf(sessions, tenant) != nil {
 		a.verbs = append(a.verbs, "update")
 	}
 	a.settle = func(ctx context.Context, subject string, created bool, grant []byte) error {
@@ -138,6 +132,9 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 		}
 		return nil
 	}
+	a.session = func(ctx context.Context, subject string, grant []byte) (string, time.Time, []*typev2alpha1.Header, error) {
+		return s.keepSession(ctx, tenant, sessions, authenticated{subject: subject, account: a.account, assure: a.assure}, now, grant)
+	}
 	a.recorded = func(created bool) map[string]any { return map[string]any{"new_person": created} }
 	return s.admit(ctx, a)
 }
@@ -145,21 +142,8 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 // authCodeKind is the address segment of the kind AuthCode.
 const authCodeKind = "auth-code"
 
-// openPending opens the sign-in cookie. errNotOurs says it is missing, malformed, altered, from another boundary or
-// kind, or past its end; any other error is key@ failing.
-func (s *Service) openPending(ctx context.Context, cookie string, now time.Time) (*sessionv2alpha1.PendingSignIn, error) {
-	id, enc, ok := strings.Cut(cookie, ".")
-	if !ok || len(id) != cookieIDLen || store.ValidateID(id) != nil {
-		return nil, errNotOurs
-	}
-	envelope, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil || len(envelope) == 0 {
-		return nil, errNotOurs
-	}
-	p := &sessionv2alpha1.PendingSignIn{}
-	if err := s.keys.openFlow(ctx, pendingKind, id, envelope, p); err != nil {
-		return nil, err
-	}
+// checkPending holds an opened sign-in cookie to its end. errNotOurs says it is past it, or is not a pending sign-in.
+func checkPending(p *sessionv2alpha1.PendingSignIn, now time.Time) (*sessionv2alpha1.PendingSignIn, error) {
 	if p.GetExpiresAt() == nil || !now.Before(p.GetExpiresAt().AsTime()) || p.GetTenant() == "" || p.GetUpstreamState() == "" {
 		return nil, errNotOurs
 	}
@@ -167,21 +151,13 @@ func (s *Service) openPending(ctx context.Context, cookie string, now time.Time)
 }
 
 // upstreamErrorCode is the error session reports to the client when the upstream reported one. The upstream's own
-// code is not repeated: only a refusal by the person is told apart from the rest. The exception is a request for no
-// interaction (prompt=none): the client asked precisely so that it would be told what the person must do, and the four
-// errors of OpenID Connect Core section 3.1.2.6 are the answer it can read (silent is true for these).
-func upstreamErrorCode(c string, promptNone bool) (code string, silent bool) {
-	switch c {
-	case "access_denied":
-		return "access_denied", false
-	case "temporarily_unavailable":
-		return "temporarily_unavailable", false
-	case reasonLoginRequired, reasonInteractionRequired, reasonConsentRequired, reasonAccountSelectionRequired:
-		if promptNone {
-			return c, true
-		}
+// code is not repeated: only an upstream that is down for now is told apart from the rest. The errors that an upstream has for a
+// request for no interaction are among the rest, because session never makes one: it answers prompt=none itself (Authorize).
+func upstreamErrorCode(c string) string {
+	if c == "temporarily_unavailable" {
+		return c
 	}
-	return "access_denied", false
+	return "access_denied"
 }
 
 // errNoPerson says the account has no person yet and the caller asked not to make one.

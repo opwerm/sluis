@@ -270,19 +270,22 @@ func TestABoundaryThatListsNoACRValueEnforcesNone(t *testing.T) {
 	}
 }
 
-// The refusal does not depend on prompt=none: a request for no interaction that the upstream answers with a lower class is
-// still unmet.
+// The refusal does not depend on prompt=none: a request for no interaction from a browser whose session has a lower class is not
+// answered from it, and one whose session has the class is.
 //
 // verifies: REQ-AUTHN-034
-func TestACRValuesAreRefusedUnderPromptNone(t *testing.T) {
-	e := acrEnv(t)
-	p := newAuthorize()
-	p.req.AcrValues, p.req.Prompt = acrMFA, "none"
-	a := e.authorize(p.req)
-	upstreamSays(e, strp(acrLower))
-	cb := e.callback(&sessionv2alpha1.CallbackRequest{Code: "c-1234567890", State: location(t, a).Query().Get("state"), Cookie: cookieValue(t, a)})
-	if q := location(t, cb).Query(); q.Get("error") != "unmet_authentication_requirements" || q.Get("code") != "" {
-		t.Fatalf("redirect = %v", q)
+func TestACRValuesAreHeldUnderPromptNone(t *testing.T) {
+	for acr, admitted := range map[string]bool{acrLower: false, acrMFA: true} {
+		e := acrEnv(t)
+		upstreamSays(e, strp(acr))
+		br := &browser{e: e}
+		br.signIn()
+		p := newAuthorize()
+		p.req.AcrValues, p.req.Prompt = acrMFA, "none"
+		q := location(t, br.authorize(p.req)).Query()
+		if admitted != (q.Get("code") != "") || !admitted && q.Get("error") != "login_required" {
+			t.Errorf("a session of %s: redirect = %v", acr, q)
+		}
 	}
 }
 

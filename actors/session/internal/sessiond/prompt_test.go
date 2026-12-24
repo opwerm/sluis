@@ -25,7 +25,6 @@ func TestAuthorizePassesPromptAndMaxAgeToTheUpstream(t *testing.T) {
 		wantMaxAge           string // "" is none
 	}{
 		{"neither", "", "", "", ""},
-		{"prompt none", "none", "", "none", ""},
 		{"prompt login", "login", "", "login", ""},
 		{"max_age", "", "900", "", "900"},
 		{"max_age zero is a forced login and reaches the upstream as zero", "", "0", "", "0"},
@@ -112,9 +111,8 @@ func TestPromptNoneWithAnotherValueIsRefused(t *testing.T) {
 }
 
 // A request for no interaction that names a registered client and redirect_uri is answered with a redirect and nothing
-// else: no page, whether the sign-in goes on to the upstream or the request is refused, and the upstream's answer at the
-// callback is a redirect too. An address that cannot be redirected to is a page (RFC 6749 section 10.15), and so is a callback
-// that arrives without its cookie (ADR 0025 says when that can happen to a silent request).
+// else: no page, whether the browser's session answers it, there is none, or the request is refused. An address that cannot be
+// redirected to is a page (RFC 6749 section 10.15).
 //
 // verifies: REQ-AUTHN-031
 func TestPromptNoneRendersNoPage(t *testing.T) {
@@ -125,51 +123,75 @@ func TestPromptNoneRendersNoPage(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(*sessionv2alpha1.AuthorizeRequest){
-		"goes on to the upstream": func(*sessionv2alpha1.AuthorizeRequest) {},
-		"with max_age":            func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "60" },
-		"a bad scope":             func(r *sessionv2alpha1.AuthorizeRequest) { r.Scope = "profile" },
-		"no PKCE":                 func(r *sessionv2alpha1.AuthorizeRequest) { r.CodeChallenge = "" },
-		"a bad response type":     func(r *sessionv2alpha1.AuthorizeRequest) { r.ResponseType = "token" },
-		"a bad max_age":           func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "soon" },
+		"a good request":      func(*sessionv2alpha1.AuthorizeRequest) {},
+		"with max_age":        func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "60" },
+		"a bad scope":         func(r *sessionv2alpha1.AuthorizeRequest) { r.Scope = "profile" },
+		"no PKCE":             func(r *sessionv2alpha1.AuthorizeRequest) { r.CodeChallenge = "" },
+		"a bad response type": func(r *sessionv2alpha1.AuthorizeRequest) { r.ResponseType = "token" },
+		"a bad max_age":       func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = "soon" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, nil)
-			p := newAuthorize()
-			p.req.Prompt = "none"
-			edit(p.req)
-			noPage(t, e.authorize(p.req))
-		})
-	}
-	// The silent answer of the upstream is a redirect too, whatever the upstream says.
-	for _, code := range []string{"login_required", "interaction_required", "consent_required", "account_selection_required", "access_denied", "server_error", "nonsense"} {
-		t.Run("upstream "+code, func(t *testing.T) {
-			e := newEnv(t, nil)
-			p := newAuthorize()
-			p.req.Prompt = "none"
-			a := e.authorize(p.req)
-			cb := e.callback(&sessionv2alpha1.CallbackRequest{State: location(t, a).Query().Get("state"), Error: code, Cookie: cookieValue(t, a)})
-			noPage(t, cb)
+			br := &browser{e: e}
+			for range 2 { // with no session, and with one
+				p := newAuthorize()
+				p.req.Prompt = "none"
+				edit(p.req)
+				noPage(t, br.authorize(p.req))
+				if br.session == "" {
+					br.signIn()
+				}
+			}
 		})
 	}
 }
 
-// A request for no interaction hears why the upstream could not answer without it: the four errors of OpenID Connect
-// Core section 3.1.2.6 go back to the client as they are. Without prompt=none the same words from the upstream are an
-// access_denied, as every other error of the upstream is, and nothing else the upstream says is repeated.
+// A request for no interaction is answered by sluis alone (0059): with a code from the browser's session, and with login_required when
+// the browser has none that meets the request. The upstream is not asked, so its own single sign-on session never answers for sluis.
 //
 // verifies: REQ-AUTHN-007, REQ-AUTHN-031
-func TestPromptNoneReportsWhatTheUpstreamNeeds(t *testing.T) {
+func TestPromptNoneIsAnsweredFromTheSessionAlone(t *testing.T) {
+	e := newEnv(t, nil)
+	br := &browser{e: e}
+	silent := func(maxAge string) string {
+		t.Helper()
+		p := newAuthorize()
+		p.req.Prompt, p.req.MaxAge = "none", maxAge
+		q := location(t, br.authorize(p.req)).Query()
+		if q.Get("state") != p.req.GetState() || q.Get("iss") != testIssuer || (q.Get("code") == "") == (q.Get("error") == "") {
+			t.Errorf("redirect = %v", q)
+		}
+		return q.Get("error")
+	}
+	if got := silent(""); got != "login_required" {
+		t.Errorf("with no session: error %q", got)
+	}
+	if recs := e.records(); len(recs) != 1 || recs[0]["status_code"] != "no_session" {
+		t.Errorf("records = %v, want one with status_code no_session", recs)
+	}
+	br.signIn() // the upstream says it authenticated the person 30 seconds ago
+	for maxAge, want := range map[string]string{"": "", "60": "", "10": "login_required", "0": "login_required"} {
+		if got := silent(maxAge); got != want {
+			t.Errorf("max_age %q: error %q, want %q", maxAge, got, want)
+		}
+	}
+	if n := len(e.upstream.begins); n != 1 {
+		t.Errorf("the upstream was asked %d times, want once, for the sign-in", n)
+	}
+}
+
+// The words of the upstream's refusal are not repeated: an error it has for a request for no interaction is an access_denied, as
+// every other error of the upstream is, because sluis never asks it for one.
+//
+// verifies: REQ-AUTHN-007
+func TestTheUpstreamsErrorIsNotRepeated(t *testing.T) {
 	for _, c := range []struct {
 		prompt, upstream, want, reason string
 	}{
-		{"none", "login_required", "login_required", "login_required"},
-		{"none", "interaction_required", "interaction_required", "interaction_required"},
-		{"none", "consent_required", "consent_required", "consent_required"},
-		{"none", "account_selection_required", "account_selection_required", "account_selection_required"},
-		{"none", "access_denied", "access_denied", "upstream"},
-		{"none", "temporarily_unavailable", "temporarily_unavailable", "upstream"},
-		{"none", "server_error", "access_denied", "upstream"},
-		{"none", "evil\nerror", "access_denied", "upstream"},
+		{"", "access_denied", "access_denied", "upstream"},
+		{"", "temporarily_unavailable", "temporarily_unavailable", "upstream"},
+		{"", "server_error", "access_denied", "upstream"},
+		{"", "evil\nerror", "access_denied", "upstream"},
 		{"", "login_required", "access_denied", "upstream"},
 		{"login", "login_required", "access_denied", "upstream"},
 		{"", "interaction_required", "access_denied", "upstream"},

@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/opwerm/sluis/v2/actors/session/internal/sessiond"
 	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
 	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
@@ -91,8 +93,8 @@ func TestFormPostAnswersTheCodeAsAForm(t *testing.T) {
 	if pr := headerOf(cb, "Pragma"); len(pr) != 1 || pr[0] != "no-cache" {
 		t.Errorf("Pragma = %v", pr)
 	}
-	if set := headerOf(cb, "Set-Cookie"); len(set) != 1 || !strings.Contains(set[0], "Max-Age=0") {
-		t.Errorf("the sign-in cookie is not spent: %v", set)
+	if set, cleared := cookiesOf(cb); !slices.Equal(set, []string{sessiond.SessionCookie}) || !slices.Equal(cleared, []string{sessiond.SigninCookie}) {
+		t.Errorf("the answer sets %v and clears %v", set, cleared)
 	}
 	if cb.GetFormPostOrigin() != "http://127.0.0.1:43210" {
 		t.Errorf("form_post_origin = %q, want the scheme, host and port of %s", cb.GetFormPostOrigin(), testRedirect)

@@ -211,7 +211,7 @@ func TestAPasskeySignsInWithoutTheUpstream(t *testing.T) {
 				t.Fatalf("the client gets %v", q)
 			}
 			set, cleared := cookiesOf(r)
-			if !slices.Equal(set, []string{sessiond.PasskeyCookie}) || !slices.Equal(cleared, []string{sessiond.CeremonyCookie, sessiond.SigninCookie}) {
+			if !slices.Equal(set, []string{sessiond.PasskeyCookie, sessiond.SessionCookie}) || !slices.Equal(cleared, []string{sessiond.CeremonyCookie, sessiond.SigninCookie}) {
 				t.Errorf("the answer sets %v and clears %v", set, cleared)
 			}
 			if n := len(e.upstream.completes); n != completes {
@@ -303,11 +303,9 @@ func TestThePageIsShownOnlyWhereAPasskeyHasAUse(t *testing.T) {
 		"another value of the marker":       {changes: []change{marker("2")}},
 		"the marker":                        {changes: []change{marker("1")}, page: true},
 		"the marker, passkeys off":          {off: true, changes: []change{marker("1")}},
-		"the marker and prompt=none":        {changes: []change{marker("1"), prompt("none")}},
 		"the marker and prompt=login":       {changes: []change{marker("1"), prompt("login")}, page: true},
 		"acr_values asks for a passkey":     {changes: []change{acr(passkeyACR)}, page: true},
 		"acr_values asks for one of two":    {changes: []change{acr(otherACR + " " + passkeyACR)}, page: true},
-		"acr_values and prompt=none":        {changes: []change{acr(passkeyACR), prompt("none")}},
 		"acr_values, passkeys off":          {off: true, changes: []change{acr(passkeyACR)}},
 		"acr_values asks for another":       {changes: []change{acr(otherACR)}},
 		"the marker, and another acr":       {changes: []change{marker("1"), acr(otherACR)}},
@@ -909,12 +907,17 @@ func TestAPasskeySignInIsHeldToWhatTheClientAsked(t *testing.T) {
 			t.Errorf("the client gets %v", q)
 		}
 	})
-	t.Run("prompt=none goes to the upstream and comes back as login_required", func(t *testing.T) {
+	t.Run("prompt=none is login_required and never the page", func(t *testing.T) {
 		e, _, _ := passkeyPerson(t, false)
-		a := e.authorize(marked(func(r *sessionv2alpha1.AuthorizeRequest) { r.Prompt = "none" }).req)
-		cb := e.callback(&sessionv2alpha1.CallbackRequest{Error: "login_required", State: location(t, a).Query().Get("state"), Cookie: cookieValue(t, a)})
-		if q := location(t, cb).Query(); q.Get("error") != "login_required" {
-			t.Errorf("the client gets %v", q)
+		begins := len(e.upstream.begins)
+		for _, acr := range []string{"", passkeyACR} {
+			a := e.authorize(marked(func(r *sessionv2alpha1.AuthorizeRequest) { r.Prompt, r.AcrValues = "none", acr }).req)
+			if q := location(t, a).Query(); q.Get("error") != "login_required" || q.Get("state") != "client-state-1" {
+				t.Errorf("the client gets %v", q)
+			}
+		}
+		if len(e.upstream.begins) != begins {
+			t.Error("the upstream was asked")
 		}
 	})
 	t.Run("prompt=consent is refused before the page", func(t *testing.T) {

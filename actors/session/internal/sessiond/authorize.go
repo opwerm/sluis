@@ -47,10 +47,11 @@ const (
 var knownScopes = map[string]bool{"openid": true, "profile": true, "email": true}
 
 // Authorize starts a sign-in: it checks the request against the client's declaration (RFC 6749 section 4.1.1, RFC
-// 7636, OpenID Connect Core section 3.1.2), makes the upstream request with a state, a nonce and a PKCE challenge of
-// its own, seals what it must remember in the sign-in cookie and redirects the browser to the upstream. A browser in which a
-// passkey was registered or used, and a request whose acr_values asks for a passkey, get a page in place of the redirect, with
-// the passkey and the way to the upstream on it (passkeyOffered).
+// 7636, OpenID Connect Core section 3.1.2), and answers a returning browser from its session when that is enough (sessionFor).
+// Otherwise it makes the upstream request with a state, a nonce and a PKCE challenge of its own, seals what it must remember in the
+// sign-in cookie and redirects the browser to the upstream. A browser in which a passkey was registered or used, and a request
+// whose acr_values asks for a passkey, get a page in place of the redirect, with the passkey and the way to the upstream on it
+// (passkeyOffered).
 //
 // An error that cannot go to the client's redirect_uri (an unknown client, a redirect_uri that is not registered)
 // gets a fixed page, because redirecting to an address the client did not register is an open redirect (RFC 6749
@@ -95,10 +96,11 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		return page("invalid_request", reasonRedirectURI, cl.GetId(), true)
 	}
 
-	// From here the redirect_uri is the client's own.
+	// From here the redirect_uri is the client's own. kept is what the answer does to the session cookie, once that is read.
+	var kept []*typev2alpha1.Header
 	fail := func(code, desc, reason string) (*connect.Response[typev2alpha1.HttpReply], error) {
 		logRefusal(actionAuthorize, code, reason, cl.GetId())
-		out, rerr := clientRedirect(answerMode(r.GetResponseMode()), r.GetRedirectUri(), safeState(r.GetState()), b.GetIssuer(), url.Values{"error": {code}, "error_description": {desc}})
+		out, rerr := clientRedirect(answerMode(r.GetResponseMode()), r.GetRedirectUri(), safeState(r.GetState()), b.GetIssuer(), url.Values{"error": {code}, "error_description": {desc}}, kept...)
 		if rerr != nil {
 			return nil, internal("redirect", rerr)
 		}
@@ -164,10 +166,9 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	case err != nil:
 		return fail("invalid_scope", "the openid scope is required", reasonRequest)
 	}
-	// What the client asks of the person's authentication (OpenID Connect Core section 3.1.2.1) is the upstream's to
-	// do: session keeps no sign-in session of its own for a returning browser (0018), so prompt=none asks the upstream
-	// to answer without interaction, and prompt=login and max_age=0 ask it to authenticate the person again. Each is
-	// passed on in BeginRequest, and the callback holds the upstream to it.
+	// What the client asks of the person's authentication (OpenID Connect Core section 3.1.2.1). prompt=none is answered from the
+	// browser's session alone. prompt=login and max_age=0 are the upstream's to do, and never the session's: they ask it to
+	// authenticate the person again, are passed on in BeginRequest, and the callback holds the upstream to them.
 	pr, perr := parsePrompt(r.GetPrompt())
 	switch {
 	case errors.Is(perr, errPromptMalformed), errors.Is(perr, errPromptNoneAndOther):
@@ -177,8 +178,8 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	case errors.Is(perr, errPromptAccount):
 		return fail("account_selection_required", "an account is not chosen here", reasonPrompt)
 	}
-	// acr_values (OpenID Connect Core section 3.1.2.1, RFC 9470): the client names the authentication it needs, and the
-	// callback holds the upstream to it. The list goes to the upstream as given, so that the upstream can meet it.
+	// acr_values (OpenID Connect Core section 3.1.2.1, RFC 9470): the client names the authentication it needs, and admit holds
+	// the session, the passkey or the upstream to it. The list goes to the upstream as given, so that the upstream can meet it.
 	// The whole request is held to the limits first; then only the values this boundary lists are enforced (OpenID Connect
 	// Core makes acr_values voluntary, and a client that asks for a level this boundary does not know is served, not refused),
 	// and the others are ignored and counted.
@@ -209,6 +210,37 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		}
 	}
 
+	now := s.now()
+	pending := &sessionv2alpha1.PendingSignIn{
+		ClientId: cl.GetId(), RedirectUri: r.GetRedirectUri(), Scope: scope, State: r.GetState(), Nonce: r.GetNonce(),
+		CodeChallenge: r.GetCodeChallenge(), Tenant: tenant, CreatedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(pendingLife)),
+		MaxAge: maxAge, Prompt: pr, HintSubject: hintSub, ResponseMode: answerMode(r.GetResponseMode()), AcrValues: acrValues,
+	}
+	facts := map[string]any{"pkce": pkce}
+	if ignoredACR > 0 {
+		// A count, never the values: the client chose them.
+		facts["ignored_acr_values"] = int64(ignoredACR)
+	}
+
+	// A returning browser is answered from its session when that is enough for the request (0059). When policy asks for another
+	// authentication, the person goes to the upstream like one with no session, once: the callback's answer is final.
+	bs, set, err := s.sessionFor(ctx, r.GetSessionCookie(), pending, now)
+	if err != nil {
+		return nil, err
+	}
+	kept = set
+	if bs != nil {
+		out, err := s.admitReturning(ctx, b, cl, pending, bs, facts, now)
+		if !errors.Is(err, errStepUpNeeded) {
+			return out, err
+		}
+	}
+	// prompt=none asks for an answer without the person, and only the session can give one: the upstream is not asked, because its
+	// single sign-on session is not sluis's to answer from (0059).
+	if pr == "none" {
+		return fail("login_required", "the person must sign in", reasonNoSession)
+	}
+
 	up, err := s.opts.Config.Upstream(ctx, s.opts.UpstreamName)
 	if err != nil {
 		return nil, unavailable("upstream", err)
@@ -229,14 +261,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	if err != nil {
 		return nil, internal("random", err)
 	}
-	now := s.now()
-	pending := &sessionv2alpha1.PendingSignIn{
-		ClientId: cl.GetId(), RedirectUri: r.GetRedirectUri(), Scope: scope, State: r.GetState(), Nonce: r.GetNonce(),
-		CodeChallenge: r.GetCodeChallenge(), Tenant: tenant, Upstream: up.GetName(),
-		UpstreamState: upState, UpstreamNonce: upNonce, UpstreamVerifier: verifier,
-		CreatedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(pendingLife)), MaxAge: maxAge, Prompt: pr,
-		HintSubject: hintSub, ResponseMode: answerMode(r.GetResponseMode()), AcrValues: acrValues,
-	}
+	pending.Upstream, pending.UpstreamState, pending.UpstreamNonce, pending.UpstreamVerifier = up.GetName(), upState, upNonce, verifier
 	location, err := s.beginUpstream(ctx, b, pending)
 	switch {
 	case errors.Is(err, errUpstreamRefused):
@@ -256,22 +281,18 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	}
 	// The answer is the redirect to the upstream, or the page that offers a passkey first when this browser or this request has a
 	// use for one. The page is the same sign-in: its link is this redirect, and the pending sign-in is in the same cookie.
-	out := redirect(location, setCookie(cookie, cookieMaxAge))
-	pk, err := s.passkeyOffered(ctx, r.GetPasskeyMarker(), pr, acrValues)
+	hs := append([]*typev2alpha1.Header{setCookie(cookie, cookieMaxAge)}, kept...)
+	out := redirect(location, hs...)
+	pk, err := s.passkeyOffered(ctx, r.GetPasskeyMarker(), acrValues)
 	if err != nil {
 		return nil, err
 	}
 	if pk != nil {
-		if out, err = s.passkeySignInPage(ctx, pk, pid, location, setCookie(cookie, cookieMaxAge)); err != nil {
+		if out, err = s.passkeySignInPage(ctx, pk, pid, location, hs...); err != nil {
 			return nil, err
 		}
 	}
-	rec := audited{action: actionAuthorize, tenant: tenant, subject: clientSubject(tenant, cl.GetId()), sluis: map[string]any{"pkce": pkce}}
-	if ignoredACR > 0 {
-		// A count, never the values: the client chose them.
-		rec.sluis["ignored_acr_values"] = int64(ignoredACR)
-	}
-	if aerr := s.record(ctx, rec); aerr != nil {
+	if aerr := s.record(ctx, audited{action: actionAuthorize, tenant: tenant, subject: clientSubject(tenant, cl.GetId()), sluis: facts}); aerr != nil {
 		return nil, aerr
 	}
 	return out, nil
@@ -375,7 +396,7 @@ var (
 	errPromptAccount      = errors.New("prompt: no account chooser")
 )
 
-// parsePrompt reads the space-delimited prompt of an authorization request and returns what the upstream is asked for:
+// parsePrompt reads the space-delimited prompt of an authorization request and returns what session acts on:
 // "none", "login", or "" when the client sent none. A value session cannot honour is an error, and is answered before
 // any other value is acted on, so a client never gets a login in place of the consent it asked for.
 func parsePrompt(raw string) (string, error) {
