@@ -34,8 +34,9 @@ use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest, RevokeRequest,
-    SessionService, SessionServiceExt, TokenRequest, UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest,
+    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, TokenRequest,
+    UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -59,6 +60,7 @@ struct Calls {
     revoke: Vec<RevokeRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
     passkey_register: Vec<PasskeyRegisterRequest>,
+    passkey_signin: Vec<PasskeySignInRequest>,
     exchange: Vec<TokenExchangeRequest>,
     search: Vec<SearchRequest>,
 }
@@ -217,6 +219,19 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .passkey_register
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn passkey_sign_in(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, PasskeySignInRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .passkey_signin
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -3679,12 +3694,213 @@ async fn passkeys_register_takes_one_field_and_the_cookie_and_reads_no_authoriza
     assert_eq!(up.fake.calls.lock().unwrap().passkey_register.len(), 4);
 }
 
-/// Each of the two routes is one audit action named after it, with the status and no value of the request.
+/// The sign-in page gets the policy of its word on `/authorize` and nowhere else, and the two words do not stand in for each
+/// other: each page's script is allowed on the route that serves the page.
+///
+/// verifies: REQ-AUTHN-020
+#[tokio::test]
+async fn the_sign_in_page_gets_the_policy_of_its_word_on_authorize_alone() {
+    let up = up().await;
+    let csp = |r: &Resp| r.h("content-security-policy").unwrap().to_owned();
+    let authorize = format!("/authorize?{AUTHORIZE_Q}");
+
+    *up.fake.reply.lock().unwrap() = Some(passkey_page("passkey-signin"));
+    let r = http(&up, "GET", &authorize, &[], b"").await;
+    assert_eq!(r.status, 200);
+    let signin = csp(&r);
+    assert!(
+        signin.starts_with("default-src 'none'; script-src 'sha256-"),
+        "{signin}"
+    );
+    assert!(signin.ends_with("form-action 'self'"), "{signin}");
+    assert!(
+        !signin.contains("unsafe-inline") && !signin.contains("connect-src"),
+        "{signin}"
+    );
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    assert_eq!(r.h("x-frame-options"), Some("DENY"));
+    assert_eq!(r.h("referrer-policy"), Some("no-referrer"));
+
+    // On every other route the reply has the strict policy, and so has the registration page on this one.
+    let r = http(&up, "GET", "/callback?code=c&state=s", &[], b"").await;
+    assert!(!csp(&r).contains("script-src"), "{}", csp(&r));
+    let r = http(&up, "POST", "/passkeys/signin", &[FORM], b"response=x").await;
+    assert!(!csp(&r).contains("script-src"), "{}", csp(&r));
+    *up.fake.reply.lock().unwrap() = Some(passkey_page("passkey"));
+    let r = http(&up, "GET", &authorize, &[], b"").await;
+    assert!(!csp(&r).contains("script-src"), "{}", csp(&r));
+    let r = http(&up, "GET", "/callback?code=c&state=s", &[], b"").await;
+    assert_ne!(csp(&r), signin, "each page has the hash of its own script");
+}
+
+/// A sign-in with a passkey can end in a form_post page, as `/callback` can: the page gets the policy with the origin it posts to.
+///
+/// verifies: REQ-AUTHN-079
+#[tokio::test]
+async fn passkeys_signin_may_answer_with_a_form_post_page() {
+    let up = up().await;
+    *up.fake.reply.lock().unwrap() = Some(HttpReply {
+        form_post_origin: "https://app.example.test".into(),
+        ..reply(200, &[("Content-Type", "text/html; charset=utf-8")])
+    });
+    let r = http(&up, "POST", "/passkeys/signin", &[FORM], b"response=x").await;
+    assert_eq!(r.status, 200);
+    let csp = r.h("content-security-policy").unwrap();
+    assert!(
+        csp.ends_with("form-action https://app.example.test"),
+        "{csp}"
+    );
+}
+
+/// `/authorize` hands the marker cookie to session, and only the cookie: a parameter of that name is one entry does not know. A
+/// cookie header that cannot be read is no marker and refuses nothing.
+///
+/// verifies: REQ-AUTHN-020
+#[tokio::test]
+async fn authorize_hands_the_passkey_marker_to_session() {
+    let up = up().await;
+    let last = || {
+        let c = up.fake.calls.lock().unwrap();
+        c.authorize.last().unwrap().passkey_marker.clone()
+    };
+    let authorize = format!("/authorize?{AUTHORIZE_Q}");
+    for (cookie, want) in [
+        ("a=b; __Host-sluis_passkey=1; c=d", "1"),
+        ("__Host-sluis_signin=1; __Host-sluis_ceremony=1", ""),
+        ("__Host-sluis_passkey=1; __Host-sluis_passkey=1", ""),
+        ("__Host-sluis_passkey=caf\u{e9}", ""),
+        ("sluis_passkey=1", ""),
+    ] {
+        let r = http(&up, "GET", &authorize, &[("Cookie", cookie)], b"").await;
+        assert_eq!(r.status, 200, "{cookie}");
+        assert_eq!(last(), want, "{cookie}");
+    }
+    let r = http(&up, "GET", &authorize, &[], b"").await;
+    assert_eq!((r.status, last().as_str()), (200, ""));
+    let named = format!("{authorize}&passkey_marker=1");
+    let r = http(&up, "GET", &named, &[], b"").await;
+    assert_eq!((r.status, last().as_str()), (200, ""));
+}
+
+/// `/passkeys/signin` takes a POST of a form with the one field and the two cookies, from a page of this origin, and reads no
+/// `Authorization`.
+///
+/// verifies: REQ-AUTHN-020, REQ-AUTHN-024
+#[tokio::test]
+async fn passkeys_signin_takes_one_field_and_two_cookies_from_this_origin() {
+    let up = up().await;
+    let calls = || up.fake.calls.lock().unwrap().passkey_signin.len();
+    let cookie = (
+        "Cookie",
+        "other=1; __Host-sluis_ceremony=ceremony-1; __Host-sluis_signin=pending-1; __Host-sluis_passkey=1",
+    );
+    let r = http(
+        &up,
+        "POST",
+        "/passkeys/signin",
+        &[
+            FORM,
+            cookie,
+            ("Authorization", "Bearer an.access.token"),
+            ("Origin", "null"),
+            ("Sec-Fetch-Site", "same-origin"),
+        ],
+        b"response=%7B%22id%22%3A%22a-b_c%22%7D",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    {
+        let c = up.fake.calls.lock().unwrap();
+        assert_eq!(c.passkey_signin.len(), 1);
+        let m = &c.passkey_signin[0];
+        assert_eq!(
+            (
+                m.response.as_str(),
+                m.cookie.as_str(),
+                m.signin_cookie.as_str()
+            ),
+            ("{\"id\":\"a-b_c\"}", "ceremony-1", "pending-1")
+        );
+        assert!(!format!("{m:?}").contains("access.token"));
+    }
+    // The cookies may be missing: session refuses the request with its page, the same for every reason.
+    let r = http(&up, "POST", "/passkeys/signin", &[FORM], b"response=x").await;
+    assert_eq!((r.status, calls()), (200, 2));
+
+    let post = "/passkeys/signin";
+    let twice = "__Host-sluis_signin=a; __Host-sluis_signin=b";
+    for (method, target, headers, body, status) in [
+        ("GET", post, vec![], "", 405),
+        ("PUT", post, vec![FORM], "response=x", 405),
+        (
+            "POST",
+            "/passkeys/signin?response=x",
+            vec![FORM],
+            "response=x",
+            400,
+        ),
+        ("POST", "/passkeys/signin/", vec![FORM], "response=x", 404),
+        ("POST", post, vec![], "response=x", 415),
+        ("POST", post, vec![FORM], "response=x&response=y", 400),
+        ("POST", post, vec![FORM], "response=x&signin_cookie=y", 400),
+        ("POST", post, vec![FORM], "response=x&client_id=c", 400),
+        ("POST", post, vec![FORM], "response=%zz", 400),
+        (
+            "POST",
+            post,
+            vec![FORM, ("Cookie", twice)],
+            "response=x",
+            400,
+        ),
+        // A page of another origin: another site, another host of this site, and a request that no page made.
+        (
+            "POST",
+            post,
+            vec![FORM, ("Sec-Fetch-Site", "cross-site")],
+            "response=x",
+            403,
+        ),
+        (
+            "POST",
+            post,
+            vec![FORM, ("Sec-Fetch-Site", "same-site")],
+            "response=x",
+            403,
+        ),
+        (
+            "POST",
+            post,
+            vec![FORM, ("Sec-Fetch-Site", "none")],
+            "response=x",
+            403,
+        ),
+    ] {
+        let r = http(&up, method, target, &headers, body.as_bytes()).await;
+        assert_eq!(r.status, status, "{method} {target} {headers:?} {body}");
+    }
+    assert_eq!(calls(), 2, "a refused request reached session");
+    // The bounds are those of the registration's answer.
+    for (len, status) in [(24 * 1024, 200), (24 * 1024 + 1, 400), (40 * 1024, 413)] {
+        let body = format!("response={}", "a".repeat(len));
+        let r = http(&up, "POST", post, &[FORM], body.as_bytes()).await;
+        assert_eq!(r.status, status, "{len}");
+    }
+}
+
+/// Each of the passkey routes is one audit action named after it, with the status and no value of the request.
 ///
 /// verifies: REQ-AUDIT-114
 #[tokio::test]
 async fn the_passkey_routes_are_audited_as_their_own_actions() {
     let up = up().await;
+    http(
+        &up,
+        "POST",
+        "/passkeys/signin",
+        &[FORM, ("Cookie", "__Host-sluis_signin=cookie-secret")],
+        b"response=answer-secret",
+    )
+    .await;
     http(&up, "GET", "/passkeys/add?secret-client=1", &[], b"").await;
     http(
         &up,
@@ -3718,6 +3934,7 @@ async fn the_passkey_routes_are_audited_as_their_own_actions() {
             .copied()
             .collect::<Vec<_>>(),
         [
+            "entry.passkeys_signin",
             "entry.passkeys_add",
             "entry.passkeys_register",
             "entry.passkeys_add"
@@ -4012,6 +4229,19 @@ async fn a_flood_on_authorize_from_one_address_is_refused_after_its_limit() {
     )
     .await;
     assert_eq!(r.status, 429);
+    // The answer of the sign-in page is a step of the same sign-in, and is counted with it.
+    let signin = |addr| {
+        let up = &up;
+        async move {
+            let form = [FORM, (XFF, addr)];
+            http(up, "POST", "/passkeys/signin", &form, b"response=x").await
+        }
+    };
+    assert_eq!(signin(A).await.status, 429);
+    assert_eq!(up.fake.calls.lock().unwrap().passkey_signin.len(), 0);
+    // B has sent one request of its two.
+    assert_eq!(signin(B).await.status, 200);
+    assert_eq!(authorize_from(&up, B, "app-a").await.status, 429);
 }
 
 /// verifies: REQ-SEC-044

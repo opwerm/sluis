@@ -76,10 +76,10 @@ pub(crate) fn form_post_policy(origin: &str) -> Option<String> {
     (host_ok && port_ok && !bare_colon).then(|| format!("{CSP_FORM_POST}; form-action {origin}"))
 }
 
-/// Whether a response is a form_post page: an HTML 200 of `/authorize` or `/callback`, which are the
-/// routes that end in the client's `redirect_uri`.
+/// Whether a response is a form_post page: an HTML 200 of `/authorize`, `/callback` or `/passkeys/signin`, which are
+/// the routes that end in the client's `redirect_uri`.
 fn is_form_post(resp: &Reply, route: &str) -> bool {
-    matches!(route, "authorize" | "callback")
+    matches!(route, "authorize" | "callback" | "passkeys_signin")
         && resp.status() == http::StatusCode::OK
         && resp
             .headers()
@@ -89,14 +89,14 @@ fn is_form_post(resp: &Reply, route: &str) -> bool {
 }
 
 /// The policy a reply asks for beyond the strict one (see [`crate::handler`] `finish`): none, the form_post page of a client's
-/// redirect, or the registration page of a passkey.
+/// redirect, or a page of [`crate::pages`].
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Relax {
     None,
     /// The web origin that `session` names for a form_post page.
     FormPost(String),
-    /// The policy of a page word of [`crate::pages`].
-    Page(&'static str),
+    /// The page of a page word of [`crate::pages`].
+    Page(&'static crate::pages::Page),
 }
 
 /// Puts the security headers and the correlation id on a response. A header the response already
@@ -104,7 +104,7 @@ pub(crate) enum Relax {
 /// response is `no-store`.
 ///
 /// The page gets a policy of its own only with one asked for in `relax`, and only on the route that serves it: a form_post
-/// page on an HTML 200 of `/authorize` or `/callback`, the registration page on `/callback`. Any other response, and a request
+/// page on an HTML 200 of the routes of [`is_form_post`], a page of [`crate::pages`] on its own route. Any other response, and a request
 /// for a policy on another route, gets the strict policy, under which the page's script does not run and nothing is posted.
 pub(crate) fn secure(mut resp: Reply, correlation: &str, route: &str, relax: &Relax) -> Reply {
     let relaxed = match relax {
@@ -112,8 +112,8 @@ pub(crate) fn secure(mut resp: Reply, correlation: &str, route: &str, relax: &Re
         Relax::FormPost(origin) => is_form_post(&resp, route)
             .then_some(origin.as_str())
             .and_then(form_post_policy),
-        Relax::Page(policy) => {
-            (route == "callback" && crate::pages::is_html_ok(&resp)).then(|| (*policy).to_owned())
+        Relax::Page(page) => {
+            (route == page.route && crate::pages::is_html_ok(&resp)).then(|| page.policy.to_owned())
         }
     }
     .and_then(|p| HeaderValue::from_str(&p).ok());
