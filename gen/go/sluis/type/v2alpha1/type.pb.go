@@ -217,6 +217,7 @@ func (x *HttpReply) GetPage() string {
 }
 
 // Grant is a decision of policy. It only ever travels sealed (purpose grant) and is never stored (0007 "Sealed grants").
+// It is for tenants or for KV stores, and never for both: key@ seals no grant that names both or neither.
 type Grant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Boundary      string                 `protobuf:"bytes,1,opt,name=boundary,proto3" json:"boundary,omitempty"`                       // the boundary the grant is valid in
@@ -228,6 +229,7 @@ type Grant struct {
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`    // at most 60 s after issued_at
 	DecisionId    string                 `protobuf:"bytes,8,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"` // UUIDv7, also in the audit record of the decision
 	Action        string                 `protobuf:"bytes,9,opt,name=action,proto3" json:"action,omitempty"`                           // the Cedar action that allowed it, e.g. "token.issue"
+	Stores        []string               `protobuf:"bytes,10,rep,name=stores,proto3" json:"stores,omitempty"`                          // KV store names (0047), each once: 1 to 16, each 1 to 32 characters of a-z, 0-9, "-" and "_". No name means every store. key_ops is then "seal" and "open" only
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,6 +327,13 @@ func (x *Grant) GetAction() string {
 	return ""
 }
 
+func (x *Grant) GetStores() []string {
+	if x != nil {
+		return x.Stores
+	}
+	return nil
+}
+
 var File_sluis_type_v2alpha1_type_proto protoreflect.FileDescriptor
 
 const file_sluis_type_v2alpha1_type_proto_rawDesc = "" +
@@ -342,7 +351,7 @@ const file_sluis_type_v2alpha1_type_proto_rawDesc = "" +
 	"\aheaders\x18\x02 \x03(\v2\x1b.sluis.type.v2alpha1.HeaderR\aheaders\x12\x12\n" +
 	"\x04body\x18\x03 \x01(\fR\x04body\x12(\n" +
 	"\x10form_post_origin\x18\x04 \x01(\tR\x0eformPostOrigin\x12\x12\n" +
-	"\x04page\x18\x05 \x01(\tR\x04page\"\xbc\x02\n" +
+	"\x04page\x18\x05 \x01(\tR\x04page\"\xd4\x02\n" +
 	"\x05Grant\x12\x1a\n" +
 	"\bboundary\x18\x01 \x01(\tR\bboundary\x12\x18\n" +
 	"\atenants\x18\x02 \x03(\tR\atenants\x12\x16\n" +
@@ -355,7 +364,9 @@ const file_sluis_type_v2alpha1_type_proto_rawDesc = "" +
 	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1f\n" +
 	"\vdecision_id\x18\b \x01(\tR\n" +
 	"decisionId\x12\x16\n" +
-	"\x06action\x18\t \x01(\tR\x06actionB\xc7\x01\n" +
+	"\x06action\x18\t \x01(\tR\x06action\x12\x16\n" +
+	"\x06stores\x18\n" +
+	" \x03(\tR\x06storesB\xc7\x01\n" +
 	"\x17com.sluis.type.v2alpha1B\tTypeProtoP\x01Z3sluis.id/v2/gen/go/sluis/type/v2alpha1;typev2alpha1\xa2\x02\x03STX\xaa\x02\x13Sluis.Type.V2alpha1\xca\x02\x13Sluis\\Type\\V2alpha1\xe2\x02\x1fSluis\\Type\\V2alpha1\\GPBMetadata\xea\x02\x15Sluis::Type::V2alpha1b\x06proto3"
 
 var (

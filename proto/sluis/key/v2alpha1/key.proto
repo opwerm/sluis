@@ -72,7 +72,7 @@ message SealRequest {
   string purpose = 1;                        // a purpose name from the key registry (keys.yaml), not an enum
   sluis.type.v2alpha1.Address address = 2;   // the address the value is bound to (the envelope's additional authenticated data)
   bytes plaintext = 3;                       // the value to seal
-  bytes grant = 4;                           // the sealed grant; required for a tenant purpose of a tenant address
+  bytes grant = 4;                           // the sealed grant; required for a tenant purpose of a tenant address, and for purpose secret (it names the KV store of the address)
 }
 
 // SealResponse carries the envelope.
@@ -90,7 +90,7 @@ message OpenItem {
 // OpenRequest opens a batch of envelopes.
 message OpenRequest {
   repeated OpenItem items = 1;  // at most 64
-  bytes grant = 2;              // the sealed grant; required for a tenant purpose of a tenant address
+  bytes grant = 2;              // the sealed grant; required for a tenant purpose of a tenant address, and for purpose secret (it names every KV store of the items)
 }
 
 // OpenResponse carries the plaintexts.
@@ -206,7 +206,7 @@ message PublicKeyResponse {
 }
 
 // DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <purpose>/<generation>/<recipient>,
-// durable, plain (already ciphertext).
+// and secret/<store>/<generation>/<recipient> for the key of a KV store; durable, plain (already ciphertext).
 message DataKeyWrap {
   string purpose = 1;            // the purpose the data key belongs to
   uint32 generation = 2;         // the data key's generation

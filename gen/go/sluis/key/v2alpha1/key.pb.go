@@ -283,7 +283,7 @@ type SealRequest struct {
 	Purpose       string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`     // a purpose name from the key registry (keys.yaml), not an enum
 	Address       *v2alpha1.Address      `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`     // the address the value is bound to (the envelope's additional authenticated data)
 	Plaintext     []byte                 `protobuf:"bytes,3,opt,name=plaintext,proto3" json:"plaintext,omitempty"` // the value to seal
-	Grant         []byte                 `protobuf:"bytes,4,opt,name=grant,proto3" json:"grant,omitempty"`         // the sealed grant; required for a tenant purpose of a tenant address
+	Grant         []byte                 `protobuf:"bytes,4,opt,name=grant,proto3" json:"grant,omitempty"`         // the sealed grant; required for a tenant purpose of a tenant address, and for purpose secret (it names the KV store of the address)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -456,7 +456,7 @@ func (x *OpenItem) GetEnvelope() []byte {
 type OpenRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*OpenItem            `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"` // at most 64
-	Grant         []byte                 `protobuf:"bytes,2,opt,name=grant,proto3" json:"grant,omitempty"` // the sealed grant; required for a tenant purpose of a tenant address
+	Grant         []byte                 `protobuf:"bytes,2,opt,name=grant,proto3" json:"grant,omitempty"` // the sealed grant; required for a tenant purpose of a tenant address, and for purpose secret (it names every KV store of the items)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1350,7 +1350,7 @@ func (x *PublicKeyResponse) GetX5CWithdrawn() bool {
 }
 
 // DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <purpose>/<generation>/<recipient>,
-// durable, plain (already ciphertext).
+// and secret/<store>/<generation>/<recipient> for the key of a KV store; durable, plain (already ciphertext).
 type DataKeyWrap struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Purpose         string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`                                        // the purpose the data key belongs to

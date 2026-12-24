@@ -29,6 +29,7 @@ message HttpReply {
 }
 
 // Grant is a decision of policy. It only ever travels sealed (purpose grant) and is never stored (0007 "Sealed grants").
+// It is for tenants or for KV stores, and never for both: key@ seals no grant that names both or neither.
 message Grant {
   string boundary = 1;                        // the boundary the grant is valid in
   repeated string tenants = 2;                // tenant ids; "*" = every tenant of the boundary (audit reads only)
@@ -39,4 +40,5 @@ message Grant {
   google.protobuf.Timestamp expires_at = 7;   // at most 60 s after issued_at
   string decision_id = 8;                     // UUIDv7, also in the audit record of the decision
   string action = 9;                          // the Cedar action that allowed it, e.g. "token.issue"
+  repeated string stores = 10;                // KV store names (0047), each once: 1 to 16, each 1 to 32 characters of a-z, 0-9, "-" and "_". No name means every store. key_ops is then "seal" and "open" only
 }
