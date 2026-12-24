@@ -29,7 +29,7 @@ func (f *fakeStore) eraseWrapsExcept(tenant, keep string) int {
 		if a.GetKind() != "data-key-wrap" || a.GetTenant() != tenant {
 			continue
 		}
-		if p, _, _, ok := parseWrapID(a.GetId()); ok && p != keep {
+		if ref, _, ok := parseWrapID(a.GetId()); ok && ref.purpose != keep {
 			delete(f.items, k)
 			n++
 		}

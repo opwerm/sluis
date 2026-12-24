@@ -26,7 +26,7 @@ import (
 // keys.yaml lists it as a user of the key in that scope with that operation.
 type rulesDocs struct {
 	actors []actorEntry
-	// keys.yaml: purposes (boundary keys of a key store) and data keys of the tenant and of the boundary.
+	// keys.yaml: purposes (boundary keys of a key store) and data keys of the tenant, of the boundary and of a KV store.
 	purposes []purposeEntry
 	data     map[string]map[string]dataKeyEntry // scope -> name -> entry
 }
@@ -167,10 +167,7 @@ func (d rulesDocs) allows(actor, scope, purpose, op string) bool {
 			}
 		}
 	}
-	name := "boundary"
-	if scope == registry.ScopeTenant {
-		name = "tenant"
-	}
+	name := map[string]string{registry.ScopeBoundary: "boundary", registry.ScopeTenant: "tenant", registry.ScopeKvStore: "kv_store"}[scope]
 	e, ok := d.data[name][purpose]
 	return ok && slices.Contains(e.Ops, op) && d.listedUser(actor, e.Users)
 }
@@ -194,7 +191,7 @@ func (d rulesDocs) names() []string {
 // verifies: REQ-KEYS-029
 // The rules matrix, with an expectation that does not come from the code that enforces it. The expected matrix is built
 // from docs/architecture/actors.yaml (the operations an actor is given on a purpose) and docs/architecture/keys.yaml (the
-// users and operations of each key, in the scope of its tenant or boundary), read as YAML by this test. First the generated
+// users and operations of each key, in the scope of its tenant, boundary or KV store), read as YAML by this test. First the generated
 // registry is compared with it for every caller, purpose, scope and operation. Then key@ is called for each of those
 // cells, over its socket, as that caller: a cell the files do not give is refused as permission_denied/rule with one audit
 // fact that names the caller, the operation and the purpose; a cell they give is not refused by the rule, and where the call
@@ -209,7 +206,7 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 		t.Fatalf("callers of key@: actors.yaml says %v, the registry %v", callers, registry.CallersOf("key"))
 	}
 	names := docs.names()
-	scopes := []string{registry.ScopeBoundary, registry.ScopeTenant}
+	scopes := []string{registry.ScopeBoundary, registry.ScopeTenant, registry.ScopeKvStore}
 	ops := []string{"seal", "open", "sign", "mac", "public-key", "wrap", "unwrap", "certify"}
 
 	// 1. The generated registry is the files' answer, cell by cell.
@@ -276,14 +273,14 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 		}
 		return ""
 	}
-	grantFor := func(actor, tenant string, ops ...string) []byte {
-		if tenant == "" {
-			return nil
+	grantFor := func(actor, scope string) []byte {
+		switch scope {
+		case registry.ScopeTenant:
+			return n.grant(actor, []string{"acme"}, []string{"seal", "open"}, time.Minute)
+		case registry.ScopeKvStore:
+			return n.storeGrant(actor, []string{"team"}, []string{"seal", "open"}, time.Minute)
 		}
-		if len(ops) == 0 {
-			ops = []string{"seal", "open"}
-		}
-		return n.grant(actor, []string{tenant}, ops, time.Minute)
+		return nil
 	}
 	kindOf := func(purpose string) string {
 		switch purpose {
@@ -291,8 +288,17 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 			return "cookie"
 		case "credential":
 			return "staff-passkey" // the one kind the purpose seals
+		case "secret":
+			return "kv-secret"
 		}
 		return "person"
+	}
+	// idOf is the id of the call: the address of a KV kind names its store.
+	idOf := func(purpose string) string {
+		if purpose == "secret" {
+			return "team.abc234"
+		}
+		return vecID
 	}
 	refusedByRule := func(err error) bool {
 		reason, _ := refusal.Reason(err)
@@ -311,8 +317,8 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 					switch op {
 					case "seal":
 						call = func() error {
-							g := grantFor(actor, tenant) // before the client: making a grant speaks as policy
-							_, err := seal1(n.client(actor), p, kindOf(p), tenant, vecID, []byte("x"), g)
+							g := grantFor(actor, scope) // before the client: making a grant speaks as policy
+							_, err := seal1(n.client(actor), p, kindOf(p), tenant, idOf(p), []byte("x"), g)
 							return err
 						}
 						mustSucceed = true
@@ -321,13 +327,13 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 							env := make([]byte, 64)
 							if s := sealer(scope, p); s != "" {
 								var err error
-								sg := grantFor(s, tenant)
-								if env, err = seal1(n.client(s), p, kindOf(p), tenant, vecID, []byte("x"), sg); err != nil {
+								sg := grantFor(s, scope)
+								if env, err = seal1(n.client(s), p, kindOf(p), tenant, idOf(p), []byte("x"), sg); err != nil {
 									return fmt.Errorf("the sealer %s: %w", s, err)
 								}
 							}
-							og := grantFor(actor, tenant)
-							_, err := open1(n.client(actor), p, kindOf(p), tenant, vecID, env, og)
+							og := grantFor(actor, scope)
+							_, err := open1(n.client(actor), p, kindOf(p), tenant, idOf(p), env, og)
 							return err
 						}
 						mustSucceed = sealer(scope, p) != ""
@@ -375,7 +381,7 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 						continue // wrap and unwrap are no call of KeyService
 					}
 					// A purpose is called in the scope its calls have: cookie, grant and mac the boundary's, evidence, chain,
-					// pseudonym a tenant's; data either. A cell in another scope is no call of that scope.
+					// pseudonym a tenant's, secret a KV store's; data the boundary's or a tenant's. A cell in another scope is no call of that scope.
 					if (op == "seal" || op == "open" || op == "mac") && !scopeFitsPurpose(p, scope) {
 						continue
 					}
@@ -433,22 +439,25 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 	t.Logf("%d cells given by the files; key@ called %d refused cells, %d succeeded and %d reached the check after the rule", expectedAllowed, refusedCells, succeeded, reached)
 	// The counts are the registry's today. A change to the files changes them, in the same pull request: the numbers are
 	// the sweep's evidence that it called what it says, and not a smaller set.
-	if expectedAllowed != 86 || succeeded != 62 || reached != 17 || refusedCells != 3911 {
-		t.Fatalf("cells given by the files %d (want 86), succeeded %d (62), reached the check %d (17), refused %d (3911): "+
+	if expectedAllowed != 88 || succeeded != 64 || reached != 17 || refusedCells != 4004 {
+		t.Fatalf("cells given by the files %d (want 88), succeeded %d (64), reached the check %d (17), refused %d (4004): "+
 			"if the registry changed on purpose, change these numbers with it", expectedAllowed, succeeded, reached, refusedCells)
 	}
 }
 
 // scopeFitsPurpose says whether a Seal, Open or Mac of the purpose is a call in the scope: cookie, grant and mac are the
-// boundary's, evidence, chain, credential and pseudonym a tenant's, data either, and a name that is none either.
+// boundary's, evidence, chain, credential and pseudonym a tenant's, secret a KV store's, and data, like a name that is none,
+// the boundary's or a tenant's.
 func scopeFitsPurpose(purpose, scope string) bool {
 	switch purpose {
 	case "cookie", "grant", "mac":
 		return scope == registry.ScopeBoundary
 	case "evidence", "chain", "credential", "pseudonym":
 		return scope == registry.ScopeTenant
+	case "secret":
+		return scope == registry.ScopeKvStore
 	}
-	return true
+	return scope != registry.ScopeKvStore
 }
 
 // epochOf is a valid epoch for a pseudonym and none for the other Mac purposes.

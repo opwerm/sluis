@@ -20,22 +20,41 @@ const (
 	indexByRecipient = "by_recipient"
 )
 
-// wrapID is <purpose>/<generation>/<recipient>.
-func wrapID(purpose string, generation uint32, recipient string) string {
-	return purpose + "/" + strconv.FormatUint(uint64(generation), 10) + "/" + recipient
+// wrapID is <purpose>/<generation>/<recipient>, and secret/<store>/<generation>/<recipient> for the key of a KV store
+// (ADR 0006, "DataKeyWrap"). The tenant of the ref is not in it: it is a part of the address.
+func wrapID(ref keyRef, recipient string) string {
+	return keyName(ref) + "/" + strconv.FormatUint(uint64(ref.generation), 10) + "/" + recipient
 }
 
-// parseWrapID splits a wrap id into its purpose, generation and recipient.
-func parseWrapID(id string) (purpose string, generation uint32, recipient string, ok bool) {
+// keyName is the purpose of a data key, and for the key of a KV store the purpose and the store: what a wrap id starts with,
+// and what the wrap is bound to. No purpose holds a slash, so the two forms never meet.
+func keyName(ref keyRef) string {
+	if ref.store != "" {
+		return ref.purpose + "/" + ref.store
+	}
+	return ref.purpose
+}
+
+// parseWrapID splits a wrap id into the key it is a wrap of and its recipient. The ref has no tenant. The purpose `secret` has
+// a store in its id and no other purpose has one.
+func parseWrapID(id string) (ref keyRef, recipient string, ok bool) {
 	parts := strings.Split(id, "/")
+	if parts[0] == secretPurpose {
+		if len(parts) != 4 || !validStore(parts[1]) {
+			return keyRef{}, "", false
+		}
+		ref.store = parts[1]
+		parts = append(parts[:1], parts[2:]...)
+	}
 	if len(parts) != 3 {
-		return "", 0, "", false
+		return keyRef{}, "", false
 	}
 	g, err := strconv.ParseUint(parts[1], 10, 32)
 	if err != nil {
-		return "", 0, "", false
+		return keyRef{}, "", false
 	}
-	return parts[0], uint32(g), parts[2], true
+	ref.purpose, ref.generation = parts[0], uint32(g)
+	return ref, parts[2], true
 }
 
 // validTenant reports whether t is a tenant id: one address part, and never "-" (store-api.md, "Address

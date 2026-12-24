@@ -71,8 +71,8 @@ func TestEnvelopeVector(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	key := unhex(t, vecKey)
-	n.srv.cache.put(keyRef{"acme", "data", 1}, bytes.Clone(key))
-	n.srv.cache.put(keyRef{"globex", "data", 1}, bytes.Clone(key))
+	n.srv.cache.put(keyRef{tenant: "acme", purpose: "data", generation: 1}, bytes.Clone(key))
+	n.srv.cache.put(keyRef{tenant: "globex", purpose: "data", generation: 1}, bytes.Clone(key))
 	grant := n.grant("session", []string{"acme", "globex"}, []string{"open", "seal"}, time.Minute)
 	env := unhex(t, vecEnv)
 
@@ -151,7 +151,7 @@ func TestOlderGenerationStillOpens(t *testing.T) {
 	n := e.startedNode(nodeOpts{})
 	// A cookie sealed under generation 3, whose key is in the cache, opens: the generation comes from the envelope.
 	key := unhex(t, vecKey)
-	n.srv.cache.put(keyRef{"", "cookie", 3}, bytes.Clone(key))
+	n.srv.cache.put(keyRef{purpose: "cookie", generation: 3}, bytes.Clone(key))
 	env, err := sealAt(key, 3, "cookie", testBoundary, "-", "cookie", "s1", []byte("c"))
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +406,7 @@ func sealGrantUnchecked(t *testing.T, n *node, g *typev2alpha1.Grant) []byte {
 	}
 	id := g.GetDecisionId()
 	var env []byte
-	err = n.srv.withKey(context.Background(), keyRef{"", "grant", 1}, true, func(key []byte) error {
+	err = n.srv.withKey(context.Background(), keyRef{purpose: "grant", generation: 1}, true, func(key []byte) error {
 		var e error
 		env, e = envelope.Seal(key, envelope.CodeGrant, 1, envelope.Address{Boundary: testBoundary, Tenant: "-", Kind: "grant", ID: id}, pt)
 		return e
@@ -787,7 +787,7 @@ func TestGrantIsSealedUnderTheGrantKeyWithThePurposeInTheContext(t *testing.T) {
 	// The grant key is the boundary's key of the purpose grant: the envelope opens under it at the grant address, and
 	// the plaintext is the grant policy decided.
 	var key []byte
-	if err := n.srv.withKey(context.Background(), keyRef{"", "grant", sealGeneration}, false, func(k []byte) error {
+	if err := n.srv.withKey(context.Background(), keyRef{purpose: "grant", generation: sealGeneration}, false, func(k []byte) error {
 		key = bytes.Clone(k)
 		return nil
 	}); err != nil {

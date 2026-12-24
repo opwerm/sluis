@@ -72,7 +72,7 @@ const derivedLabelLen = 52
 func legacyLabels(items []wrapItem) []string {
 	var out []string
 	for _, it := range items {
-		if _, _, l, ok := parseWrapID(it.ID); ok && len(l) != derivedLabelLen && !slices.Contains(out, l) {
+		if _, l, ok := parseWrapID(it.ID); ok && len(l) != derivedLabelLen && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
 	}

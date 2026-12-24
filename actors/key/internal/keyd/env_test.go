@@ -879,6 +879,18 @@ func (n *node) grant(holder string, tenants, ops []string, life time.Duration) [
 	return res.Msg.GetSealedGrant()
 }
 
+// storeGrant has policy seal a grant for KV stores and returns it sealed.
+func (n *node) storeGrant(holder string, stores, ops []string, life time.Duration) []byte {
+	n.e.t.Helper()
+	g := grantProto(holder, nil, n.e.clock.now(), life)
+	g.Stores, g.KeyOps = stores, ops
+	res, err := n.client("policy").SealGrant(context.Background(), connect.NewRequest(&keyv2alpha1.SealGrantRequest{Grant: g}))
+	if err != nil {
+		n.e.t.Fatalf("SealGrant for the KV stores %v: %v", stores, err)
+	}
+	return res.Msg.GetSealedGrant()
+}
+
 func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)

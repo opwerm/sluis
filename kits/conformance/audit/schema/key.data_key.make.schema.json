@@ -139,6 +139,9 @@
       "generation": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
+      "kv_store": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
