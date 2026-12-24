@@ -33,6 +33,7 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 				Issuer        string   `json:"issuer"`
 				UIDBlock      uint32   `json:"uid_block"`
 				DefaultTenant string   `json:"default_tenant"`
+				DeviceClient  string   `json:"device_verification_client"`
 				DeclaredKinds []string `json:"declared_kinds"`
 				ACRValues     []string `json:"acr_values_supported"`
 				TokenCert     bool     `json:"token_certificate"`
@@ -67,6 +68,9 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 			}
 			if !slices.Equal(b.GetAcrValuesSupported(), w.ACRValues) && (len(b.GetAcrValuesSupported()) != 0 || len(w.ACRValues) != 0) {
 				t.Errorf("acr_values_supported = %v, want %v", b.GetAcrValuesSupported(), w.ACRValues)
+			}
+			if b.GetDeviceVerificationClient() != w.DeviceClient {
+				t.Errorf("device_verification_client = %q, want %q", b.GetDeviceVerificationClient(), w.DeviceClient)
 			}
 			if b.GetTokenCertificate() != w.TokenCert {
 				t.Errorf("token_certificate = %v, want %v", b.GetTokenCertificate(), w.TokenCert)

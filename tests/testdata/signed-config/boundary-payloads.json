@@ -32,6 +32,26 @@
    }
   },
   {
+   "name": "the client of the device approval page",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  device_verification_client: sluis-cli\n",
+   "read": {
+    "name": "dev",
+    "kind": "environment",
+    "level": "L2",
+    "environment": "production",
+    "issuer": "https://sluis.example.test",
+    "uid_block": 0,
+    "default_tenant": "",
+    "device_verification_client": "sluis-cli",
+    "declared_kinds": []
+   }
+  },
+  {
+   "name": "a device verification client that is no client id",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  device_verification_client: \"Sluis CLI\"\n",
+   "refused_path": "device_verification_client"
+  },
+  {
    "name": "production, the least",
    "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n",
    "read": {

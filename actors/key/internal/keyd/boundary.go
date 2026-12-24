@@ -42,7 +42,8 @@ func validPart(p string) bool {
 
 // decodeBoundary reads the payload of a Boundary document as store@ reads it (payload.rs `boundary`; the vectors in
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,
-// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, acr_values_supported and token_certificate, and no other key.
+// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client, acr_values_supported and
+// token_certificate, and no other key.
 func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
@@ -128,6 +129,13 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	}
 	if b.DefaultTenant != "" && !validPart(b.DefaultTenant) {
 		return nil, fmt.Errorf("%s: not a valid tenant id", o.at("default_tenant"))
+	}
+	// The client of the device approval page: key@ does nothing with it, and reads it because it refuses a key it does not know.
+	if b.DeviceVerificationClient, err = o.str("device_verification_client"); err != nil {
+		return nil, err
+	}
+	if b.DeviceVerificationClient != "" && !validPart(b.DeviceVerificationClient) {
+		return nil, fmt.Errorf("%s: is not a client id", o.at("device_verification_client"))
 	}
 	if n := o.take("acr_values_supported"); !isNull(n) {
 		if n.Kind != yaml.SequenceNode {
