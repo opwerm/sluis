@@ -36,8 +36,8 @@ use sluis_proto::sluis::reader::v2alpha1::{
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
     DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, TokenRequest,
-    UserInfoRequest,
+    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, SignOutPageRequest,
+    SignOutRequest, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -61,6 +61,8 @@ struct Calls {
     revoke: Vec<RevokeRequest>,
     device: Vec<DeviceAuthorizationRequest>,
     device_page: Vec<DevicePageRequest>,
+    sign_out_page: Vec<SignOutPageRequest>,
+    sign_out: Vec<SignOutRequest>,
     device_lookup: Vec<DeviceLookupRequest>,
     device_decision: Vec<DeviceDecisionRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
@@ -252,6 +254,32 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .device_decision
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn sign_out_page(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, SignOutPageRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .sign_out_page
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn sign_out(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, SignOutRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .sign_out
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -5285,4 +5313,54 @@ async fn a_limiter_that_cannot_reach_its_store_or_its_key_fails_closed() {
     assert_eq!(r.status, 200);
     // The routes that are not limited do not need the limiter at all.
     assert_eq!(http(&up, "GET", "/jwks", &[], b"").await.status, 200);
+}
+
+/// The sign-out page takes nothing from its link, and its post hands session the token of the form and the two cookies and
+/// nothing else.
+///
+/// verifies: REQ-SESS-057
+#[tokio::test]
+async fn sign_out_is_a_page_and_a_post_of_its_own_form() {
+    let up = up().await;
+    let cookies = (
+        "Cookie",
+        "__Host-sluis_session=sess; __Host-sluis_form=form; other=x",
+    );
+    assert_eq!(
+        http(&up, "GET", "/signout", &[cookies], b"").await.status,
+        200
+    );
+    for target in ["/signout?csrf=t", "/signout?x"] {
+        assert_eq!(
+            http(&up, "GET", target, &[], b"").await.status,
+            400,
+            "{target}"
+        );
+    }
+    let r = http(&up, "POST", "/signout", &[FORM, cookies], b"csrf=t").await;
+    assert_eq!(r.status, 200);
+    for (target, body) in [
+        ("/signout", "csrf=t&session_id=another"),
+        ("/signout?csrf=t", "csrf=t"),
+    ] {
+        let r = http(&up, "POST", target, &[FORM, cookies], body.as_bytes()).await;
+        assert_eq!(r.status, 400, "{target} {body}");
+    }
+    for site in ["cross-site", "same-site", "none"] {
+        let headers = [FORM, cookies, ("Sec-Fetch-Site", site)];
+        let r = http(&up, "POST", "/signout", &headers, b"csrf=t").await;
+        assert_eq!(r.status, 403, "{site}");
+    }
+    let c = up.fake.calls.lock().unwrap();
+    assert_eq!((c.sign_out_page.len(), c.sign_out.len()), (1, 1));
+    assert_eq!(c.sign_out_page[0].session_cookie, "sess");
+    let p = &c.sign_out[0];
+    assert_eq!(
+        (
+            p.csrf.as_str(),
+            p.form_cookie.as_str(),
+            p.session_cookie.as_str()
+        ),
+        ("t", "form", "sess")
+    );
 }
