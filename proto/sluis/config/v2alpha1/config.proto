@@ -118,6 +118,9 @@ message InstallationClient {
   // what replaces each ":" of a grant name in the groups of this audience's tokens, for a verifier that splits a group on
   // ":"; one to eight printable ASCII characters outside letters, digits, "-", "_", ":", a quote and a comma; empty keeps ":"
   string groups_delimiter = 11 [(buf.validate.field).string.pattern = "^[!#-+./;-@\\[-^`{-~]{0,8}$"];
+  // whether the client may use the device authorization grant (RFC 8628), for a sign-in on a machine without a browser; off
+  // unless it is set, and never for an exchange client
+  bool device_authorization = 12;
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers
@@ -285,6 +288,8 @@ message RateBound {
   RateLimit authorize_address = 4;
   // The recovery routes (`/passkeys/add` and `/passkeys/register`) per source address. These routes name no client.
   RateLimit recovery_address = 5;
+  // `/device_authorization` per source address. The polls of a device are requests to `/token` and count there.
+  RateLimit device_address = 6;
 }
 
 // RateLimit is one limit: `limit` requests in `window`. A bucket holds at most `limit` tokens, and refills at `limit` tokens in

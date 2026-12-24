@@ -895,7 +895,7 @@ State with a time to live, kept in the temp engine.
 | Kind | Scope | Treatment | Profile | Writer |
 |---|---|---|---|---|
 | [`AuthCode`](#authcode) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
-| [`DeviceCode`](#devicecode) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
+| [`DeviceCode`](#devicecode) | boundary | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`SessionChain`](#sessionchain) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`BrowserSession`](#browsersession) | boundary+tenant | sealed | none | [`signin`](/reference/actors/#signin) |
 | [`WebAuthnChallenge`](#webauthnchallenge) | boundary | hashed | none | [`signin`](/reference/actors/#signin) |
@@ -938,11 +938,13 @@ With its PKCE challenge; spent by a conditional update, so it works once.
 
 ### `DeviceCode`
 
-- **Class:** temp; scope boundary+tenant; hashed; profile none; product layer core; serves the work family.
+One device authorization (RFC 8628): the id is a keyed hash of the user code, and the secret of the device code is held as its hash. Every change is a conditional update, so it is approved once and redeemed once. Boundary-scoped, with its tenant as a field: it is written before any person is known, when no grant can exist. The address and the user-agent of the request, and the facts of the person who approved, are sealed inside it.
+
+- **Class:** temp; scope boundary; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin).
 - **Exportable:** no; **backed up:** no.
-- **Lifetime:** default 10m; maximum 15m.
+- **Lifetime:** default 10m; maximum 10m.
 
 ### `SessionChain`
 

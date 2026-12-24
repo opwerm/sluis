@@ -69,7 +69,7 @@ const BACKUP_READER = 'exporter';
 // The decided maxima of temp kinds, in seconds. The tunables may shorten a lifetime, never lengthen it past these.
 const SECONDS = { s: 1, m: 60, h: 3600, d: 86400 };
 const TTL_CEILING = {
-  AuthCode: '10m', DeviceCode: '15m', WebAuthnChallenge: '10m', Lease: '10m', SpentGrant: '5m',
+  AuthCode: '10m', DeviceCode: '10m', WebAuthnChallenge: '10m', Lease: '10m', SpentGrant: '5m',
   LogLevelOverride: '24h', PredefinedPolicyLinkTemporary: '24h', PendingEnrolment: '30d',
   UpstreamMetadata: '24h', VerifierKeyCache: '24h', DirectoryUser: '7d', DirectoryGroup: '7d',
   DirectoryMembership: '7d', GitHubManifestState: '1h', PinReleaseRequest: '15m', PinRelease: '15m',

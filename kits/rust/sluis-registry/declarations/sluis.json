@@ -640,10 +640,10 @@
       "name": "DeviceCode",
       "segment": "device-code",
       "class": "CLASS_TEMP",
-      "scope": "SCOPE_TENANT",
+      "scope": "SCOPE_SCOPE",
       "treatment": "TREATMENT_HASHED",
       "ttlDefault": "600s",
-      "ttlMax": "900s"
+      "ttlMax": "600s"
     },
     {
       "name": "SessionChain",

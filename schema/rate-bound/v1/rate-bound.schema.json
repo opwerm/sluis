@@ -36,6 +36,10 @@
         "recovery_address": {
           "$ref": "#/$defs/RateLimit",
           "description": "The recovery routes (`/passkeys/add` and `/passkeys/register`) per source address. These routes name no client."
+        },
+        "device_address": {
+          "$ref": "#/$defs/RateLimit",
+          "description": "`/device_authorization` per source address. The polls of a device are requests to `/token` and count there."
         }
       },
       "unevaluatedProperties": false

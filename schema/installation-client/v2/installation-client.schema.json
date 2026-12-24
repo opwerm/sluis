@@ -98,6 +98,10 @@
           "pattern": "^[!#-+./;-@\\[-^`{-~]{0,8}$",
           "description": "what replaces each \":\" of a grant name in the groups of this audience's tokens, for a verifier that splits a group on \":\"; one to eight printable ASCII characters outside letters, digits, \"-\", \"_\", \":\", a quote and a comma; empty keeps \":\""
         },
+        "device_authorization": {
+          "type": "boolean",
+          "description": "whether the client may use the device authorization grant (RFC 8628), for a sign-in on a machine without a browser; off unless it is set, and never for an exchange client"
+        },
         "secret": false
       },
       "required": [
