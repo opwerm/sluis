@@ -20,6 +20,7 @@ type result struct {
 	Error    string     `json:"error,omitempty"`
 	Token    *tokenOut  `json:"token,omitempty"`
 	Login    *loginOut  `json:"login,omitempty"`
+	Logout   *logoutOut `json:"logout,omitempty"`
 	Audit    *auditOut  `json:"audit,omitempty"`
 	Node     *nodeOut   `json:"node,omitempty"`
 	Revoke   *revokeOut `json:"revoke,omitempty"`
@@ -50,6 +51,14 @@ type loginOut struct {
 	ClientID  string `json:"client_id"`
 	Subject   string `json:"subject,omitempty"`
 	ExpiresAt string `json:"expires_at"`
+}
+
+// logoutOut is what `sluis logout` reports. Revoked is true when the issuer took the refresh token, and removed when the
+// cache held a sign-in and no longer does. Issuer is empty when none was named and none was read.
+type logoutOut struct {
+	Issuer  string `json:"issuer,omitempty"`
+	Revoked bool   `json:"revoked"`
+	Removed bool   `json:"removed"`
 }
 
 // The exit codes of `doctor` and `key status` beyond the common ones (cli.md, "Exit codes"): a notice, an alert and a

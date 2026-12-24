@@ -1,7 +1,7 @@
 package main
 
 // The command table of the first working version (docs/reference/cli.md, "The first working version's commands") has
-// fifteen rows. This file says, for each row, which test runs it in CI against the local installation, and
+// sixteen rows. This file says, for each row, which test runs it in CI against the local installation, and
 // commands_test.go holds the table against that list, so a row without a test, and a test of a row that is gone, fail
 // `just go-test`.
 //
@@ -91,6 +91,9 @@ var firstVersion = map[string]coverage{
 	}},
 	"token": {Elsewhere: []proof{
 		{File: personSmoke, Needle: "sluis token", Recipe: "local-person-smoke", Ref: "./tests/e2e/person"},
+	}},
+	"logout": {Elsewhere: []proof{
+		{File: personSmoke, Needle: "sluis logout", Recipe: "local-person-smoke", Ref: "./tests/e2e/person"},
 	}},
 	"audit verify": {Elsewhere: []proof{
 		{File: spineSmoke, Needle: `"audit", "verify"`, Recipe: "local-smoke", Ref: "./tests/e2e/spine"},

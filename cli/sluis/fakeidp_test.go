@@ -35,6 +35,11 @@ type fakeIDP struct {
 	version   int
 	// refuseRefresh makes the refresh grant fail with invalid_grant.
 	refuseRefresh bool
+	// revokeReqs are the requests of the revocation endpoint, and revokeStatus, when set, is its answer to each.
+	revokeReqs   []url.Values
+	revokeStatus int
+	// revocation replaces revocation_endpoint in the metadata; "-" leaves it out.
+	revocation string
 	// idTokenNonce, when set, replaces the nonce of the identity token.
 	idTokenNonce string
 	expiresIn    int64
@@ -74,19 +79,29 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 		if f.issuerOverride != "" {
 			iss = f.issuerOverride
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		doc := map[string]any{
 			"issuer":                           iss,
 			"authorization_endpoint":           f.srv.URL + "/auth",
 			"token_endpoint":                   f.srv.URL + "/token",
 			"jwks_uri":                         f.srv.URL + "/jwks",
 			"code_challenge_methods_supported": []string{"S256"},
-		})
+			"revocation_endpoint":              f.srv.URL + "/revoke",
+		}
+		switch f.revocation {
+		case "":
+		case "-":
+			delete(doc, "revocation_endpoint")
+		default:
+			doc["revocation_endpoint"] = f.revocation
+		}
+		_ = json.NewEncoder(w).Encode(doc)
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{f.pub}})
 	})
 	mux.HandleFunc("/auth", f.auth)
 	mux.HandleFunc("/token", f.token)
+	mux.HandleFunc("/revoke", f.revoke)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -178,6 +193,24 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(answer)
 	default:
 		jsonError(w, http.StatusBadRequest, "unsupported_grant_type")
+	}
+}
+
+// revoke is the revocation endpoint (RFC 7009): it ends the refresh token, and answers 200 for any other.
+func (f *fakeIDP) revoke(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revokeReqs = append(f.revokeReqs, r.PostForm)
+	if f.revokeStatus != 0 {
+		jsonError(w, f.revokeStatus, "invalid_client")
+		return
+	}
+	if r.PostForm.Get("token") == f.refresh {
+		f.refuseRefresh = true
 	}
 }
 
