@@ -1,33 +1,31 @@
 # Preview packages (docs/distribution/packages.md, "Preview packages"): the .deb and .rpm packages for arm64, the architecture
-# of the test hosts, of the green commits on main. It is not a release: no tag, no image and nothing on GitHub Releases, and a release takes nothing from
+# of the test hosts, of the commits on main. It is not a release: no tag, no image and nothing on GitHub Releases, and a release takes nothing from
 # here (release.yaml publishes a candidate's bytes).
 #
-# When it runs. After Light, the CI of main, has passed for a push to main: a commit whose checks are red has no packages. Light runs
-# once for a push, so a push of several commits gives one build, of the last of them. Commits that turn green while a build runs wait,
-# and only the newest of them is built, so not every green commit has packages. When another workflow becomes the CI of main,
-# its name goes in `workflows` below. The version comes from the commit and its tags (tools/release/preview-version.sh), so a second
-# run for one commit makes the same version. A pull request that changes the preview tools runs `build` and `smoke` as a rehearsal, for
-# arm64 too. Main does the same every night for amd64 and arm64, without the cache. The job `packages`, the only one that leaves packages for others to
-# take, never runs for these two.
+# When it runs. For a push to main, beside Light, the CI of main, and not after it: the build takes as long as the checks, so the packages
+# are ready when the checks are. A build is therefore not a word about the checks. Preview publish (preview-publish.yaml) asks for both, and a
+# commit whose checks are red is never signed or served. A push of several commits gives one build, of the last of them. Commits that arrive
+# while a build runs wait, and only the newest of them is built, so not every commit has packages. The version comes from the commit and its
+# tags (tools/release/preview-version.sh), so a second run for one commit makes the same version. A pull request that changes the preview
+# tools runs `build` and `smoke` as a rehearsal, for arm64 too. Main does the same every night for amd64 and arm64, without the cache. The
+# job `packages`, the only one that leaves packages for others to take, never runs for these two.
 #
 # Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
 # upgraded to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
-# their SHA256SUMS. So an artifact of that name is a tested build of a green commit on main, kept for one day (a build is about 370 MB).
+# their SHA256SUMS. So an artifact of that name is a build of a commit on main that was installed and upgraded to, kept for one day (a build
+# is about 370 MB); its checks may be red.
 # When the repository variable PREVIEW_PUBLISH is set, `packages` also makes the apt and dnf repository of the build, not signed, as the
-# artifact `preview-repository`, and the workflow Preview publish (preview-publish.yaml) signs it and hands it to its server.
+# artifact `preview-repository`, and Preview publish signs it and hands it to its server when the checks of the commit have passed too.
 #
 # The cache. A push restores the compiled third-party code of an earlier push with the same lock files: the crates of Cargo.lock, from which
 # tools/release/preview-cache.sh has removed the packages of this repository, and Go's build cache. Only a push to main saves it; a pull
 # request reads it, and a branch cannot write what main reads. A release and its candidate restore none, and they are what a person installs.
 #
-# Safety. No job has a secret, a write permission or an id-token. workflow_run runs the workflow file of main, and `build` takes a push to main of this repository
-# and nothing else, because a fork can have a branch named main too.
+# Safety. No job has a secret, a write permission or an id-token.
 name: Preview
 
 on:
-  workflow_run:
-    workflows: [Light]
-    types: [completed]
+  push:
     branches: [main]
   schedule:
     - cron: '23 1 * * *'
@@ -44,22 +42,20 @@ on:
 permissions: {}
 
 # The builds of main are one group: one runs to its end, and of the commits that wait only the newest is built, because GitHub keeps one
-# waiting run of a group and drops the one before it. A commit whose build is skipped (its checks are not green, or it is not a push to
-# main) has a group of its own, so it takes no place from a green commit that waits.
+# waiting run of a group and drops the one before it.
 concurrency:
-  group: preview-${{ github.event_name == 'pull_request' && github.ref || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) && 'main' || github.event.workflow_run.head_sha || 'nightly' }}
+  group: preview-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The commit to build: the one that Light checked, or the merge commit of the pull request.
-  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  # The commit to build: the one that was pushed, or the merge commit of the pull request.
+  COMMIT: ${{ github.sha }}
 
 jobs:
   # What the smoke needs beside the build under test. Its own job, so that it runs beside the long ones and a mistake here shows in
   # minutes. It runs the code of the commit, so it asks for what they ask for.
   previous:
     name: previous (the packages of the last release, and the repository tool)
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
@@ -104,7 +100,6 @@ jobs:
   # these jobs run the build scripts and macros of every dependency, so they have nothing but the sources.
   rust:
     name: 'rust (${{ matrix.target }}, part ${{ matrix.part }})'
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     # A part needs about 2 GB, so the small runners do, and the large ones stay free for the checks of a pull request.
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
@@ -155,10 +150,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Keep the third-party crates alone
-        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         run: devbox run -c .github/devbox/packages -- "$PWD/tools/release/preview-cache.sh" '${{ matrix.target }}'
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
         with:
           key: ${{ steps.cache.outputs.cache-primary-key }}
@@ -168,7 +163,6 @@ jobs:
   build:
     name: build (the packages of the commit)
     needs: [previous, rust]
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
@@ -225,7 +219,7 @@ jobs:
           echo "version=$(tools/release/preview-version.sh)" | tee -a "$GITHUB_OUTPUT"
           devbox run -c .github/devbox/packages -- just preview-packages "$ARCH"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name == 'workflow_run' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
         with:
           key: ${{ steps.cache.outputs.cache-primary-key }}
@@ -298,7 +292,7 @@ jobs:
   packages:
     name: packages (keep the tested build, and make its repository)
     needs: [build, smoke]
-    if: ${{ github.event_name == 'workflow_run' }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
