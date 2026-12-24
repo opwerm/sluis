@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -153,5 +156,41 @@ func (s *session) deviceLogin(ctx context.Context) error {
 		return fmt.Errorf("%w: %s", err, firstLine(stderr.String()))
 	}
 	fmt.Println("cli:           " + strings.TrimSpace(stdout.String()))
+	return nil
+}
+
+// signOut signs the browser out on the page, and holds the CLI's session, which the device login made in that browser
+// session, to be over: the refresh token in the CLI's cache is refused.
+func (s *session) signOut(ctx context.Context) error {
+	files, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*.json"))
+	if len(files) != 1 {
+		return fmt.Errorf("the CLI's token cache holds %d files, want 1", len(files))
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		return err
+	}
+	var set struct {
+		RefreshToken  string `json:"refresh_token"`
+		TokenEndpoint string `json:"token_endpoint"`
+	}
+	if json.Unmarshal(b, &set) != nil || set.RefreshToken == "" {
+		return errors.New("the CLI's token cache holds no refresh token")
+	}
+	page, err := s.page(ctx, issuer+"/signout")
+	if err != nil {
+		return fmt.Errorf("the sign-out page: %w", err)
+	}
+	if _, err := s.submit(ctx, page, issuer+"/signout", url.Values{}, "signed-out"); err != nil {
+		return err
+	}
+	st, body, err := s.post(ctx, set.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.RefreshToken}, "client_id": {cliID}})
+	if err != nil {
+		return err
+	}
+	if st != http.StatusBadRequest || !strings.Contains(string(body), "invalid_grant") {
+		return fmt.Errorf("the refresh token answered %d after the sign-out of the browser, want 400 invalid_grant", st)
+	}
+	fmt.Println("the browser is signed out, and the device's refresh token is refused")
 	return nil
 }

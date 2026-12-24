@@ -28,7 +28,7 @@ var services = []string{"policy", "signer", "key", "store", "writer", "entry", "
 var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
 	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
-	"session.device_show", "session.device_approve", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
+	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -176,6 +176,12 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	fmt.Println("\n== 2f. sluis login --device")
 	if err := s.deviceLogin(ctx); err != nil {
 		return fmt.Errorf("sluis login --device: %w", err)
+	}
+
+	// --- 2g. The person signs the browser out: the device's refresh token ends with it.
+	fmt.Println("\n== 2g. sign-out of the browser (/signout)")
+	if err := s.signOut(ctx); err != nil {
+		return fmt.Errorf("sign-out: %w", err)
 	}
 
 	if remote {
