@@ -27,7 +27,8 @@ var services = []string{"policy", "signer", "key", "store", "writer", "entry", "
 // every step is audited). An event is its action name in the audit catalogue.
 var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
-	"entry.token", "session.token", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
+	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
+	"session.device_show", "session.device_approve", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -169,6 +170,12 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	fmt.Println("\n== 2e. sluis logout")
 	if err := s.logout(ctx); err != nil {
 		return err
+	}
+
+	// --- 2f. A device signs in: sluis login --device, approved on the page in the person's browser (RFC 8628).
+	fmt.Println("\n== 2f. sluis login --device")
+	if err := s.deviceLogin(ctx); err != nil {
+		return fmt.Errorf("sluis login --device: %w", err)
 	}
 
 	if remote {

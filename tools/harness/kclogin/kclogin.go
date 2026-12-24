@@ -188,6 +188,15 @@ func (d *Driver) Authorize(ctx context.Context, authURL string, c Credentials) (
 	return nil, errors.New("kclogin: too many redirects and forms")
 }
 
+// Jar is the cookie jar of the browser this driver is: a caller that goes on as the same browser, to a page the sign-in
+// ended at, sends its requests with it.
+func (d *Driver) Jar() http.CookieJar {
+	if d.jar == nil {
+		d.jar = &jar{m: map[string]map[string]string{}}
+	}
+	return d.jar
+}
+
 // ForgetCookies drops the cookies of one host from the driver's jar: the browser is a stranger to that host again, and a
 // session it held there is gone. The one-time-password steps already used are kept, so the next code is a new one.
 func (d *Driver) ForgetCookies(host string) {
