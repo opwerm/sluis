@@ -42,12 +42,14 @@ func TestLoginStoresTokensPrivately(t *testing.T) {
 		t.Fatalf("token directory: %v, %v", st, err)
 	}
 	files, _ := os.ReadDir(dir)
-	if len(files) != 1 {
-		t.Fatalf("%d cache files, want 1 (and no temporary file)", len(files))
+	if len(files) != 2 {
+		t.Fatalf("%d files, want the cache file and its lock file (and no temporary file)", len(files))
 	}
-	fi, _ := files[0].Info()
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("cache file mode = %v, want 0600", fi.Mode().Perm())
+	for _, file := range files {
+		fi, _ := file.Info()
+		if fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: mode = %v, want 0600", file.Name(), fi.Mode().Perm())
+		}
 	}
 	// The code exchange carried the PKCE verifier, and the redirect was the loopback IP literal on a port.
 	req := f.lastRequests()[0]
