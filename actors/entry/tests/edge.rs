@@ -3782,6 +3782,68 @@ async fn authorize_hands_the_passkey_marker_to_session() {
     assert_eq!((r.status, last().as_str()), (200, ""));
 }
 
+/// The three routes of a sign-in hand the session cookie to session as it is, and no other cookie in its place. One that cannot be
+/// read is no session and refuses nothing: the person signs in. A parameter of that name is not the cookie. What session sets or
+/// clears goes to the browser as session wrote it.
+#[tokio::test]
+async fn the_session_cookie_goes_to_session_and_back() {
+    let up = up().await;
+    let last = || {
+        let c = up.fake.calls.lock().unwrap();
+        [
+            c.authorize.last().map(|r| r.session_cookie.clone()),
+            c.callback.last().map(|r| r.session_cookie.clone()),
+            c.passkey_signin.last().map(|r| r.session_cookie.clone()),
+        ]
+    };
+    let set = "__Host-sluis_session=id.new; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=43200";
+    *up.fake.reply.lock().unwrap() = Some(reply(200, &[("Set-Cookie", set)]));
+    let authorize = format!("/authorize?{AUTHORIZE_Q}");
+    let long = format!("__Host-sluis_session={}", "a".repeat(4097));
+    for (cookie, want) in [
+        ("a=b; __Host-sluis_session=id.env-1_x; c=d", "id.env-1_x"),
+        (
+            "__Host-sluis_signin=p.1; __Host-sluis_ceremony=c.1; __Host-sluis_passkey=1",
+            "",
+        ),
+        ("__Host-sluis_session=a; __Host-sluis_session=b", ""),
+        ("sluis_session=a; __Host-sluis_sessions=b", ""),
+        ("__Host-sluis_session=a b", ""),
+        (long.as_str(), ""),
+        ("", ""),
+    ] {
+        for (method, target, headers, body) in [
+            ("GET", authorize.as_str(), vec![("Cookie", cookie)], ""),
+            (
+                "GET",
+                "/callback?code=c&state=s",
+                vec![("Cookie", cookie)],
+                "",
+            ),
+            (
+                "POST",
+                "/passkeys/signin",
+                vec![FORM, ("Cookie", cookie)],
+                "response=x",
+            ),
+        ] {
+            let r = http(&up, method, target, &headers, body.as_bytes()).await;
+            assert_eq!(r.status, 200, "{target} {cookie}");
+            assert_eq!(r.h("set-cookie"), Some(set), "{target}");
+        }
+        let want = Some(want.to_owned());
+        assert_eq!(last(), [want.clone(), want.clone(), want], "{cookie}");
+    }
+    let named = format!("{authorize}&session_cookie=forged");
+    assert_eq!(http(&up, "GET", &named, &[], b"").await.status, 200);
+    let named = "/callback?code=c&state=s&session_cookie=forged";
+    assert_eq!(http(&up, "GET", named, &[], b"").await.status, 200);
+    let form = b"response=x&session_cookie=forged";
+    let r = http(&up, "POST", "/passkeys/signin", &[FORM], form).await;
+    assert_eq!(r.status, 400);
+    assert_eq!(last(), [const { Some(String::new()) }; 3]);
+}
+
 /// `/passkeys/signin` takes a POST of a form with the one field and the two cookies, from a page of this origin, and reads no
 /// `Authorization`.
 ///
