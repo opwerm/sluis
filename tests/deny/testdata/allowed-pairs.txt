@@ -37,6 +37,10 @@ indexer -> store
 key -> drv-key
 key -> spool-emit
 key -> store
+kv -> key/kv
+kv -> policy
+kv -> spool-emit
+kv -> store
 policy -> key/policy
 policy -> spool-emit
 policy -> store
