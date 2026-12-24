@@ -938,7 +938,7 @@ With its PKCE challenge; spent by a conditional update, so it works once.
 
 ### `DeviceCode`
 
-One device authorization (RFC 8628): the id is a keyed hash of the user code, and the secret of the device code is held as its hash. Every change is a conditional update, so it is approved once and redeemed once. Boundary-scoped, with its tenant as a field: it is written before any person is known, when no grant can exist. The address and the user-agent of the request, and the facts of the person who approved, are sealed inside it.
+One device authorization (RFC 8628): the id is a keyed hash of the user code, and the secret of the device code is held as its hash. Every change is a conditional update, so it is approved once and redeemed once. Boundary-scoped, with its tenant as a field: it is written before any person is known, when no grant can exist. The address and the user-agent of the request, and the facts of the person who approved, are sealed inside it. An approved item names the BrowserSession it was approved in.
 
 - **Class:** temp; scope boundary; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
