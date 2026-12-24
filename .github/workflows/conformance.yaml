@@ -6,16 +6,16 @@
 #
 # The job fails on any difference from tests/conformance/expected.yaml, in either direction: a module that passed and does not
 # any more, one that was expected to fail and passes, or fails for another reason, a skip that was not expected, a module that
-# does not end. See tests/conformance/run.sh. The first version runs the suite as a public client, which is not the certification
-# profile, so a green run is not a claim of OpenID certification.
+# does not end. See tests/conformance/run.sh. The plans are the certification plans for Config, Basic and Form Post OP, with
+# confidential clients; some modules still fail or wait for a person, so a green run is not a claim of OpenID certification.
 #
 # When it runs: on a push to main, and on a pull request that touches anything the installation is built from (actors, drivers,
 # kits, schemas, tools, the installation's configuration, the toolchain files) or the runner. It is a separate workflow and not a job of Checks because a job
 # of Checks cannot be path-filtered and stay a required check, and the run costs more than the other jobs of Checks (the cost is in
-# docs/standards/conformance.md, "What runs today"). It is NOT a required check (owner decision of 2026-11-07, until the
-# confidential client lands and it joins the shared `checks` gate), so a red run cannot stop a merge: the maintainer who merged
-# reads a red run on main. The results artifact holds the suite's logs of this run's throwaway installation, with the codes and
-# tokens of alice, the test user, and the clients' ids; kept 14 days. It reads the repository only: no secret, no write, no id-token, no
+# docs/standards/conformance.md, "What runs today"). It is NOT a required check (owner decision of 2026-11-07, until it joins the
+# shared `checks` gate, which was to follow the confidential clients and is not done), so a red run cannot stop a merge: the
+# maintainer who merged reads a red run on main. The results artifact holds the suite's logs of this run's throwaway installation, with the codes and
+# tokens of alice, the test user, and the clients' ids and throwaway secrets; kept 14 days. It reads the repository only: no secret, no write, no id-token, no
 # pull_request_target, and a pull request from a fork runs the code of its own head with the same read-only token.
 name: Conformance
 
@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   conformance:
-    name: 'conformance (OIDF suite v5.3.4, Config OP, Basic and Form Post as a public client)'
+    name: 'conformance (OIDF suite v5.3.4, Config, Basic and Form Post OP certification plans)'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -93,8 +93,9 @@ jobs:
       - run: devbox run -- just rqlite-fetch local-up
       - name: The suite, the plans, the table and the gate
         run: devbox run -- just local-conformance
-      # The results hold the suite's log of every module: the test clients' ids, the codes and tokens of alice, the test user, for
-      # this run's throwaway installation. No secret of the repository or of an account is in them.
+      # The results hold the suite's log of every module: the test clients' ids, the codes and tokens of alice, the test user, and,
+      # in the exports of the plans, the secrets of the two confidential test clients, all made for this run's throwaway
+      # installation. No secret of the repository or of an account is in them.
       - name: The results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

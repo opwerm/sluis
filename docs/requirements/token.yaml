@@ -121,7 +121,7 @@ requirements:
     issues: [774, 788, 800]
     verification:
       - {kind: test-vectors, ref: "tests/testdata/key/keyset-vectors.json: the key set lists a pre-published, an active and a retiring key, each with a kid, and no other state; entry and signer both hold their key set to it"}
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: key set conditions pass; Config OP is red for one condition, RS256; public client, not the certification profile (docs/standards/conformance.md)"}
+      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, key set conditions included. Conformance workflow, not a required check; not a certification"}
   - id: REQ-TOKEN-003
     area: TOKEN
     statement: "An access token MUST name exactly one audience."
@@ -346,7 +346,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4 reads the token response as JSON; runner probes check application/json and no-store on success and 3 refusals. Conformance workflow, not a required check; public client"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4 reads the token response as JSON; runner probes check application/json and no-store on success and 3 refusals. Conformance workflow, not a required check"}
   - id: REQ-TOKEN-027
     area: TOKEN
     split_from: REQ-TOKEN-010
@@ -448,7 +448,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: code-flow ID token has iss, sub, aud equal to the client (a string), exp, iat, valid signature. Conformance workflow, not a required check; public client, not certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: code-flow ID token has iss, sub, aud equal to the client (a string), exp, iat, valid signature. Conformance workflow, not a required check; not a certification"}
   - id: REQ-TOKEN-030
     area: TOKEN
     split_from: REQ-TOKEN-013
@@ -466,7 +466,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: ValidateIdTokenNonce, the request's nonce in the code-flow ID token. Conformance workflow, not a required check; public client, not the certification profile"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: ValidateIdTokenNonce, the request's nonce in the code-flow ID token. Conformance workflow, not a required check; not a certification"}
   - id: REQ-TOKEN-031
     area: TOKEN
     split_from: REQ-TOKEN-013
@@ -484,7 +484,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: the max-age modules send no PKCE challenge and are refused, until a confidential client may skip PKCE; public client, not the certification profile (docs/standards/conformance.md)"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Conformance workflow, not a required check"}
   - id: REQ-TOKEN-014
     area: TOKEN
     statement: "sluis MAY serve token introspection to explicitly permitted confidential clients, reporting active=false once the session has ended."

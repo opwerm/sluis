@@ -57,6 +57,10 @@ type Driver struct {
 	// authorization server shows, from a failure of the network. It is nil when no page was read.
 	Last *Page
 
+	// Asked says whether the last Authorize met a form that asks for the password: the person was asked to sign in, and not
+	// answered silently by a session the identity provider already had.
+	Asked bool
+
 	jar *jar
 
 	mu       sync.Mutex
@@ -90,6 +94,7 @@ func (d *Driver) Authorize(ctx context.Context, authURL string, c Credentials) (
 	}
 	d.Posted = nil
 	d.Last = nil
+	d.Asked = false
 	if d.jar == nil {
 		d.jar = &jar{m: map[string]map[string]string{}}
 	}
@@ -159,6 +164,7 @@ func (d *Driver) Authorize(ctx context.Context, authURL string, c Credentials) (
 			d.Posted = fields
 			return target, nil
 		}
+		d.Asked = d.Asked || hasInput(page, "password")
 		switch {
 		case hasInput(page, "username"):
 			fields.Set("username", c.Username)

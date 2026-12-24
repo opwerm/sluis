@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,8 +14,9 @@ import (
 	"time"
 )
 
-// The aliases of the plans in the table are the redirect URIs that the suite's clients are registered with: a plan whose
-// alias is not registered would send every sign-in to an address sluis refuses, and every module would fail for that.
+// The aliases of the plans in the table are the redirect URIs that the plan's two clients are registered with: a plan whose
+// alias is not registered would send every sign-in to an address sluis refuses, and every module would fail for that. A plan
+// that names a secret names a confidential client that may hold its code by the nonce, and the other plans public ones.
 func TestEveryAliasOfTheTableIsARegisteredRedirectOfBothClients(t *testing.T) {
 	tb, err := loadTable("../expected.yaml")
 	if err != nil {
@@ -25,27 +27,41 @@ func TestEveryAliasOfTheTableIsARegisteredRedirectOfBothClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	var clients map[string]struct {
+		Kind      string   `json:"kind"`
+		PKCE      string   `json:"pkce"`
 		Redirects []string `json:"redirects"`
 	}
 	if err := json.Unmarshal(b, &clients); err != nil {
 		t.Fatal(err)
 	}
-	for _, client := range []string{clientID, client2ID} {
-		c, ok := clients[client]
-		if !ok {
-			t.Fatalf("the installation registers no client %s", client)
+	for _, p := range tb.Plans {
+		aliases := []string{p.Alias}
+		for _, e := range p.Modules {
+			if e.Mode == "errorpage" {
+				aliases = append(aliases, p.Alias+"-pages")
+				break
+			}
 		}
-		for _, p := range tb.Plans {
-			aliases := []string{p.Alias}
-			for _, e := range p.Modules {
-				if e.Mode == "errorpage" {
-					aliases = append(aliases, p.Alias+"-pages")
-					break
-				}
+		refs := map[string]clientRef{clientID: p.Client, client2ID: p.Client2}
+		if p.ClientPost.ID != "" {
+			refs[p.ClientPost.ID] = p.ClientPost
+		}
+		for def, ref := range refs {
+			client := cmp.Or(ref.ID, def)
+			c, ok := clients[client]
+			if !ok {
+				t.Fatalf("plan %s: the installation registers no client %s", p.Name, client)
+			}
+			want := [2]string{"public", ""}
+			if ref.SecretEnv != "" {
+				want = [2]string{"confidential", "nonce"}
+			}
+			if got := [2]string{c.Kind, c.PKCE}; got != want {
+				t.Errorf("plan %s: client %s is %q with pkce %q, want %q with pkce %q", p.Name, client, got[0], got[1], want[0], want[1])
 			}
 			for _, a := range aliases {
 				if want := "https://" + suiteHost + ":8443/test/a/" + a + "/callback"; !slices.Contains(c.Redirects, want) {
-					t.Errorf("client %s does not register %s", client, want)
+					t.Errorf("plan %s: client %s does not register %s", p.Name, client, want)
 				}
 			}
 		}
@@ -173,5 +189,14 @@ func TestPlanConfigurationTakesAClientSecretFromTheEnvironmentOnly(t *testing.T)
 	}
 	if _, err := planConfig(p, "a", false, func(string) string { return "" }); err == nil {
 		t.Error("a plan was made without the secret of its client")
+	}
+
+	p.Config, p.ClientPost = nil, clientRef{ID: "oidf-post", SecretEnv: "SECRET_ONE"}
+	cfg, err = planConfig(p, "a", false, func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := cfg["client_secret_post"].(map[string]any); c["client_id"] != "oidf-post" || c["client_secret"] != "s3cret" {
+		t.Errorf("client_secret_post: %v", c)
 	}
 }

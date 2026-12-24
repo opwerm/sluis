@@ -164,6 +164,26 @@ type entry struct {
 	ErrorDesc string `json:"error_description"`
 	// What a condition found, where it says: the value of a field it judged ("actual").
 	Actual any `json:"actual"`
+	// The name of an image the module waits for, where a line asks a person to upload one (a screenshot); empty once it is in.
+	Upload string `json:"upload"`
+}
+
+// upload fills an image placeholder of a test, as the suite's page does: the body is the image as a data URL.
+func (s *suite) upload(ctx context.Context, id, placeholder, dataURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"/api/log/"+url.PathEscape(id)+"/images/"+url.PathEscape(placeholder), strings.NewReader(dataURL))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "text/plain")
+	res, err := s.hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("upload of an image: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode/100 != 2 {
+		return fmt.Errorf("upload of an image: status %d", res.StatusCode)
+	}
+	return nil
 }
 
 func (s *suite) log(ctx context.Context, id string) ([]entry, error) {
