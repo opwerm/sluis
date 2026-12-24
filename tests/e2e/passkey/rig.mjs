@@ -358,6 +358,8 @@ async function toRegistrationPage(tab, s, { stripFresh } = {}) {
   await go(tab, `${BASE}/passkeys/add`);
   await keycloak(tab, s);
   await waitFor(tab, `(() => document.body && document.body.dataset.sluisPage)()`, 'a page of sluis');
+  const page = await ev(tab, `({ kind: document.body.dataset.sluisPage, text: document.body.innerText })`);
+  if (page.kind !== 'passkey-register') console.log(`     the page is ${page.kind}: ${page.text.split('\n').filter(Boolean).join(' | ')}`);
 }
 
 async function authenticator(tab, { synced }) {
