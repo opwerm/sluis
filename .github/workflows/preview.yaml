@@ -7,7 +7,7 @@
 # and only the newest of them is built, so not every green commit has packages. When another workflow becomes the CI of main,
 # its name goes in `workflows` below. The version comes from the commit and its tags (tools/release/preview-version.sh), so a second
 # run for one commit makes the same version. A pull request that changes the preview tools runs `build` and `smoke` as a rehearsal, for
-# amd64 and arm64, and so does main every night, without the cache. The job `packages`, the only one that leaves packages for others to
+# arm64 too. Main does the same every night for amd64 and arm64, without the cache. The job `packages`, the only one that leaves packages for others to
 # take, never runs for these two.
 #
 # Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
@@ -112,8 +112,8 @@ jobs:
       contents: read
     strategy:
       matrix:
-        # A push builds for the test hosts alone: see `build`.
-        target: ${{ fromJSON(github.event_name == 'workflow_run' && '["aarch64-unknown-linux-musl"]' || '["x86_64-unknown-linux-musl","aarch64-unknown-linux-musl"]') }}
+        # A push and a pull request build for the test hosts alone: see `build`.
+        target: ${{ fromJSON(github.event_name != 'schedule' && '["aarch64-unknown-linux-musl"]' || '["x86_64-unknown-linux-musl","aarch64-unknown-linux-musl"]') }}
         part: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,8 +216,9 @@ jobs:
         env:
           # The Rust executables are those of the jobs `rust`, unpacked into target/ here; GoReleaser builds the rest.
           SLUIS_RUST_PREBUILT: '1'
-          # A push builds for the test hosts alone, because every package is compiled again on each push. The other runs build both.
-          ARCH: ${{ github.event_name == 'workflow_run' && 'arm64' || '' }}
+          # A push and a pull request build for the test hosts alone, because every package is compiled again on each. The nightly run
+          # builds both, so a fault of amd64 alone shows the next morning.
+          ARCH: ${{ github.event_name != 'schedule' && 'arm64' || '' }}
         run: |
           set -euo pipefail
           for part in dist/preview-rust/*.tar; do tar -xf "$part"; done
@@ -267,10 +268,10 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      # What was built: arm64 for a push, and both for a pull request and at night. The install tier of a release tests both too
+      # What was built: arm64 for a push and a pull request, and both at night. The install tier of a release tests both too
       # (candidate.yaml).
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'workflow_run' && '["arm64"]' || '["arm64","amd64"]') }}
+        arch: ${{ fromJSON(github.event_name != 'schedule' && '["arm64"]' || '["arm64","amd64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
