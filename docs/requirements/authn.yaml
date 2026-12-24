@@ -648,7 +648,8 @@ requirements:
     rationale: "Headless command-line tools need an interactive sign-in path."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
@@ -665,13 +666,14 @@ requirements:
     rationale: "A short guessable code can be brute-forced, and 8 characters of 20 give about 34 bits, which the rate limits of REQ-AUTHN-118 keep out of reach within the code's lifetime."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "5.1, 6.1", depth: Full}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_code_test.go]
     verification:
       - {kind: integration-test, ref: "user-code length and alphabet test: 8 characters, none outside the alphabet, no repeat over a large sample"}
   - id: REQ-AUTHN-048
@@ -681,13 +683,14 @@ requirements:
     rationale: "Polling must not become a denial of service."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3", depth: Full}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_test.go]
     verification:
       - {kind: integration-test, ref: "slow_down test"}
   - id: REQ-AUTHN-049
@@ -697,7 +700,8 @@ requirements:
     rationale: "An unbounded code is a standing credential, and ten minutes is enough to walk to a browser and sign in."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
@@ -746,7 +750,8 @@ requirements:
     rationale: "A user code is short enough to type, so only a limit on attempts keeps a guess from succeeding within its lifetime."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
@@ -761,7 +766,8 @@ requirements:
     rationale: "The device grant is another way to the same sign-in, not a way to a broader or longer-lived token."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
@@ -777,13 +783,14 @@ requirements:
     rationale: "Each client that takes device approvals widens the room for remote phishing, so a client opts in and none has it by default."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3.1", depth: Partial}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_test.go, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a client without the setting is refused at the device authorization endpoint with unauthorized_client, and the same client with it passes the flow"}
   - id: REQ-AUTHN-121
@@ -793,7 +800,8 @@ requirements:
     rationale: "An approval on another machine is what a phishing attempt leaves behind, so every step of a device authorization needs a trail."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
