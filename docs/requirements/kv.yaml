@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` reads, writes and lists. Its delete, undelete, destroy, change of settings and rewrap are not built; `entry` routes the service and `sluis kv` has get, put, list and metadata.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` serves every method of its contract. `entry` routes the service and `sluis kv` has get, put, list and metadata. The sweep of deleted values and the erase of a store are not built.
 schema: 1
 area: KV
 requirements:
@@ -128,11 +128,13 @@ requirements:
     rationale: "A delete by mistake can be undone until the retention ends (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/change.rs]
     verification:
       - {kind: integration-test, ref: "a soft-deleted version is not returned as data, and after an undelete it is"}
   - id: REQ-KV-010
@@ -141,11 +143,13 @@ requirements:
     rationale: "A secret that must be gone is gone, not hidden (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/change.rs]
     verification:
       - {kind: integration-test, ref: "after a destroy the item of the version is absent from the store and the metadata says destroyed"}
   - id: REQ-KV-011
@@ -204,8 +208,9 @@ requirements:
     actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/change.rs]
     verification:
-      - {kind: integration-test, ref: "a read after a destroy on another node never returns the value; kv asks store@ for linearizable reads, and the destroy that the test needs is not built"}
+      - {kind: integration-test, ref: "a read after a destroy on another node never returns the value; kv asks store@ for linearizable reads; today two kv over one store@ are tested, and no two nodes of a replicated one"}
   - id: REQ-KV-015
     area: KV
     statement: "A successful KV access (login, read, list, metadata read, write, delete, undelete, destroy, rewrap and sweep) MUST fail when its audit record is not durable in the transport."
@@ -219,9 +224,9 @@ requirements:
     actors: [kv]
     standards: []
     issues: [798]
-    tests: [actors/kv/tests/e2e.rs]
+    tests: [actors/kv/tests/change.rs, actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "with the spool full each successful operation answers 503, and a destroy leaves the version in place; today read, list, metadata read and write, the operations that are built"}
+      - {kind: integration-test, ref: "with the spool full each successful operation answers 503, and a destroy leaves the version in place; today every operation but the login and the sweep, which are not built"}
   - id: REQ-KV-016
     area: KV
     statement: "A denied KV request SHOULD be a best-effort audit fact whose loss is counted."
@@ -250,9 +255,9 @@ requirements:
     actors: [kv]
     standards: []
     issues: [798]
-    tests: [actors/kv/tests/e2e.rs]
+    tests: [actors/kv/tests/change.rs, actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "after a full run every audit record is searched for the values that were written and none is found; today the records of read, list, metadata read, write and denial, the ones that are built"}
+      - {kind: integration-test, ref: "after a full run every audit record is searched for the values that were written and none is found; today every action but the login and the sweep, which are not built"}
   - id: REQ-KV-018
     area: KV
     statement: "A KV audit record MUST name the store, the path, the versions touched, the caller, the token identifier and the policy decision."
@@ -266,9 +271,9 @@ requirements:
     actors: [kv]
     standards: []
     issues: [798]
-    tests: [actors/kv/tests/e2e.rs]
+    tests: [actors/kv/tests/change.rs, actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "each KV action leaves a record with these fields; today read, list, metadata read, write and denial, the ones that are built"}
+      - {kind: integration-test, ref: "each KV action leaves a record with these fields; today every action but the login and the sweep, which are not built"}
   - id: REQ-KV-019
     area: KV
     statement: "A KV audit record MUST belong to the tenant of the caller, and to the operator's own bucket when the caller has none."
@@ -476,11 +481,13 @@ requirements:
     rationale: "An old generation can be retired only when nothing is sealed under it (ADR 0047, ADR 0006)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [key, kv]
     standards: []
     issues: [798]
+    tests: [actors/key/internal/keyd/rotate_test.go, actors/kv/tests/change.rs]
     verification:
       - {kind: integration-test, ref: "after a rewrap all versions open under the newest generation, a second run changes nothing, and an interrupted run resumes"}
   - id: REQ-KV-035
