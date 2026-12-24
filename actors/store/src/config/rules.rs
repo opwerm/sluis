@@ -42,7 +42,7 @@ pub const SESSION_CAP: Duration = Duration::from_secs(24 * 3600);
 pub const KEY_CACHE_TTL_MAX: Duration = Duration::from_secs(3600);
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
-pub const CHECKED: [&str; 14] = [
+pub const CHECKED: [&str; 15] = [
     "Boundary",
     "KeyPlan",
     "TokenLifetime",
@@ -57,6 +57,7 @@ pub const CHECKED: [&str; 14] = [
     "SignInMethods",
     "RateBound",
     "KvStore",
+    "BackupPlan",
 ];
 
 /// The kinds keyed by name; every other kind of [`CHECKED`] has one item, [`SINGLETON_ID`].
@@ -332,6 +333,7 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "SignInMethods" => sign_in_methods(&decode(bytes)?),
         "RateBound" => rate_bound(&decode(bytes)?),
         "KvStore" => kv_store(id, &decode(bytes)?),
+        "BackupPlan" => backup_plan(&decode(bytes)?),
         // Cedar text (signed-config.md "The payload"): policy parses it and refuses what is not Cedar.
         "Policy" => std::str::from_utf8(bytes)
             .map(|_| ())
@@ -1018,6 +1020,90 @@ fn kv_store(id: &str, k: &pb::KvStore) -> F {
     Ok(())
 }
 
+/// The shortest and longest time between two archives, and between two copies of the audit log.
+const BACKUP_INTERVAL_MIN: Duration = Duration::from_secs(5 * 60);
+const BACKUP_INTERVAL_MAX: Duration = Duration::from_secs(31 * 86400);
+/// The longest time an archive is kept: ten years of 366 days.
+const BACKUP_RETENTION_MAX: Duration = Duration::from_secs(3660 * 86400);
+/// The recipients of an archive key, as the archive format bounds them (docs/reference/backup-archive.md).
+const BACKUP_RECIPIENTS_MAX: usize = 16;
+/// The two roles of a recipient: the key of the restore role, and the backup recovery key (ADR 0010 "The archive key").
+const BACKUP_RESTORE: &str = "restore";
+const BACKUP_RECOVERY: &str = "recovery";
+/// The length of the SubjectPublicKeyInfo of a P-384 key with its point uncompressed, the one encoding that is taken: a key has
+/// one spelling, so a key that is listed twice is seen.
+const P384_SPKI_LEN: usize = 120;
+
+/// Whether `der` is the SubjectPublicKeyInfo of a P-384 public key whose point is on the curve.
+fn is_p384_spki(der: &[u8]) -> bool {
+    use aws_lc_rs::agreement::{
+        ECDH_P384, ParsedPublicKey, ParsedPublicKeyFormat, UnparsedPublicKey,
+    };
+    der.len() == P384_SPKI_LEN
+        && ParsedPublicKey::try_from(UnparsedPublicKey::new(&ECDH_P384, der))
+            .is_ok_and(|k| k.format() == ParsedPublicKeyFormat::X509)
+}
+
+/// BackupPlan (ADR 0010, ADR 0082): the bounds of its times, and recipients that can receive an archive key, the recovery key always
+/// among them (REQ-BACKUP-007): an archive that only the installation's own keys open is lost with them.
+fn backup_plan(p: &pb::BackupPlan) -> F {
+    let between = |d: Option<&PbDuration>, path: &str| -> F<Option<Duration>> {
+        let Some(d) = d else {
+            return Ok(None);
+        };
+        let d = duration(Some(d), path)?;
+        if !(BACKUP_INTERVAL_MIN..=BACKUP_INTERVAL_MAX).contains(&d) {
+            return no(path, "must be between 5 minutes and 31 days");
+        }
+        Ok(Some(d))
+    };
+    let interval = between(p.interval.as_option(), "interval")?;
+    between(
+        p.audit_log_copy_interval.as_option(),
+        "audit_log_copy_interval",
+    )?;
+    if let Some(d) = p.retention.as_option() {
+        let retention = duration(Some(d), "retention")?;
+        if retention > BACKUP_RETENTION_MAX {
+            return no("retention", "must be at most 10 years");
+        }
+        if interval.is_some_and(|i| retention < i) {
+            return no(
+                "retention",
+                "is shorter than the interval: there would be times with no archive",
+            );
+        }
+    }
+    if p.recipients.len() > BACKUP_RECIPIENTS_MAX {
+        return no("recipients", "too many items");
+    }
+    for (i, r) in p.recipients.iter().enumerate() {
+        if r.role != BACKUP_RESTORE && r.role != BACKUP_RECOVERY {
+            return no(
+                format!("recipients[{i}].role"),
+                "must be restore or recovery",
+            );
+        }
+        if !is_p384_spki(&r.public_key) {
+            return no(
+                format!("recipients[{i}].public_key"),
+                "is not the SubjectPublicKeyInfo of a P-384 public key",
+            );
+        }
+        // One key in both roles is one key to lose.
+        if p.recipients[..i]
+            .iter()
+            .any(|o| o.public_key == r.public_key)
+        {
+            return no(format!("recipients[{i}].public_key"), "is listed twice");
+        }
+    }
+    if !p.recipients.iter().any(|r| r.role == BACKUP_RECOVERY) {
+        return no("recipients", "must have a recovery key");
+    }
+    Ok(())
+}
+
 // ---- The rules of the set -------------------------------------------------------------------------------------------
 
 /// The checks that span documents (signed-config.md "The snapshot", step 3 of the set).
@@ -1048,7 +1134,37 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     device_verification_client(&b, v)?;
     acr_values(&b, v)?;
     kv_names(v)?;
+    backup_plans(&b, v)?;
     key_plans(&b, v)
+}
+
+/// Production has a backup plan, with an interval, a retention and a recipient of each role (REQ-BACKUP-053, 039, 007): the release
+/// has no default for them, and an installation nobody can restore must not run as if it had a backup. The other environments may
+/// have none.
+fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    if b.environment != "production" {
+        return Ok(());
+    }
+    let Some((id, p)) = messages::<pb::BackupPlan>(v, "BackupPlan")?
+        .into_iter()
+        .next()
+    else {
+        return Err("BackupPlan: production needs a backup plan, and the set has none".into());
+    };
+    let broken = |path: &str, rule: &str| Err(at("BackupPlan", id, path, rule));
+    if p.interval.as_option().is_none() {
+        return broken("interval", "production needs one, and there is no default");
+    }
+    if p.retention.as_option().is_none() {
+        return broken("retention", "production needs one, and there is no default");
+    }
+    if !p.recipients.iter().any(|r| r.role == BACKUP_RESTORE) {
+        return broken(
+            "recipients",
+            "production needs a restore key beside the recovery key",
+        );
+    }
+    Ok(())
 }
 
 /// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040): a rule for another one
@@ -1435,6 +1551,10 @@ mod tests {
         s.insert(
             "kv-store".into(),
             typed::<pb::KvStore>(local!("kv-store.json")),
+        );
+        s.insert(
+            "backup-plan".into(),
+            typed::<pb::BackupPlan>(local!("backup-plan.json")),
         );
         s.insert("policy".into(), opaque_doc(local!("policy.cedar")));
         s.insert(
@@ -2593,6 +2713,185 @@ mod tests {
                 rule,
             );
         }
+    }
+
+    fn plan(f: impl FnOnce(&mut pb::BackupPlan)) -> Set {
+        with("BackupPlan", SINGLETON_ID, f)
+    }
+
+    /// verifies: REQ-BACKUP-007, REQ-BACKUP-039, REQ-BACKUP-053
+    #[test]
+    fn a_backup_plan_has_times_within_their_bounds() {
+        passes(&plan(|p| p.interval = secs(300)));
+        passes(&plan(|p| {
+            p.interval = secs(31 * 86400);
+            p.retention = secs(31 * 86400);
+            p.audit_log_copy_interval = secs(300);
+        }));
+        passes(&plan(|p| p.retention = secs(3660 * 86400)));
+        type Edit = fn(&mut pb::BackupPlan);
+        let cases: [(Edit, &str, &str); 8] = [
+            (
+                |p| p.interval = secs(299),
+                "interval",
+                "between 5 minutes and 31 days",
+            ),
+            (
+                |p| p.interval = secs(31 * 86400 + 1),
+                "interval",
+                "between 5 minutes and 31 days",
+            ),
+            (|p| p.interval = secs(0), "interval", "must be above zero"),
+            (
+                |p| p.audit_log_copy_interval = secs(299),
+                "audit_log_copy_interval",
+                "between 5 minutes and 31 days",
+            ),
+            (
+                |p| p.audit_log_copy_interval = secs(31 * 86400 + 1),
+                "audit_log_copy_interval",
+                "between 5 minutes and 31 days",
+            ),
+            (
+                |p| p.retention = secs(3660 * 86400 + 1),
+                "retention",
+                "at most 10 years",
+            ),
+            (
+                |p| p.retention = secs(86399),
+                "retention",
+                "is shorter than the interval",
+            ),
+            (
+                |p| p.retention = secs(-1),
+                "retention",
+                "must be above zero",
+            ),
+        ];
+        for (edit, path, rule) in cases {
+            refused(&plan(edit), &format!("BackupPlan default: {path}: "), rule);
+        }
+    }
+
+    /// verifies: REQ-BACKUP-007
+    #[test]
+    fn a_backup_plan_always_wraps_for_a_recovery_key_and_for_each_key_once() {
+        type Edit = fn(&mut pb::BackupPlan);
+        // The local plan: a restore key, then a recovery key.
+        let cases: [(Edit, &str, &str); 9] = [
+            (
+                |p| {
+                    p.recipients.pop();
+                },
+                "recipients",
+                "must have a recovery key",
+            ),
+            (
+                |p| p.recipients.clear(),
+                "recipients",
+                "must have a recovery key",
+            ),
+            (
+                |p| p.recipients[0].role = "owner".into(),
+                "recipients[0].role",
+                "must be restore or recovery",
+            ),
+            (
+                |p| p.recipients[1].public_key = p.recipients[0].public_key.clone(),
+                "recipients[1].public_key",
+                "is listed twice",
+            ),
+            (
+                |p| p.recipients[1].public_key.clear(),
+                "recipients[1].public_key",
+                "P-384 public key",
+            ),
+            (
+                // The bare point, without the SubjectPublicKeyInfo around it.
+                |p| {
+                    p.recipients[1].public_key.drain(..23);
+                },
+                "recipients[1].public_key",
+                "P-384 public key",
+            ),
+            (
+                // A point that is not on the curve.
+                |p| {
+                    if let Some(b) = p.recipients[1].public_key.last_mut() {
+                        *b ^= 1;
+                    }
+                },
+                "recipients[1].public_key",
+                "P-384 public key",
+            ),
+            (
+                |p| p.recipients[1].public_key.push(0),
+                "recipients[1].public_key",
+                "P-384 public key",
+            ),
+            (
+                |p| {
+                    let r = p.recipients[0].clone();
+                    p.recipients.extend(std::iter::repeat_n(r, 15));
+                },
+                "recipients",
+                "too many items",
+            ),
+        ];
+        for (edit, path, rule) in cases {
+            refused(&plan(edit), &format!("BackupPlan default: {path}: "), rule);
+        }
+    }
+
+    /// verifies: REQ-BACKUP-007, REQ-BACKUP-020, REQ-BACKUP-039, REQ-BACKUP-053
+    #[test]
+    fn production_needs_a_whole_backup_plan_and_another_environment_may_have_none() {
+        let environment = |s: &mut Set, name: &str| {
+            edit(s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.environment = name.into();
+            });
+            // Its other floors: https outside development.
+            edit(s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.issuer = "https://idp.example.com".into();
+            });
+        };
+        // Whole, it passes in production; the restore key, the interval and the retention may be left out elsewhere.
+        let mut s = local();
+        environment(&mut s, "production");
+        passes(&s);
+        type Edit = fn(&mut pb::BackupPlan);
+        let cases: [(Edit, &str, &str); 3] = [
+            (
+                |p| p.interval = buffa::MessageField::none(),
+                "interval",
+                "production needs one",
+            ),
+            (
+                |p| p.retention = buffa::MessageField::none(),
+                "retention",
+                "production needs one",
+            ),
+            (
+                |p| {
+                    p.recipients.remove(0);
+                },
+                "recipients",
+                "production needs a restore key",
+            ),
+        ];
+        for (edit, path, rule) in cases {
+            let mut s = plan(edit);
+            passes(&s);
+            environment(&mut s, "staging");
+            passes(&s);
+            environment(&mut s, "production");
+            refused(&s, &format!("BackupPlan default: {path}: "), rule);
+        }
+        let mut s = local();
+        s.get_mut("backup-plan").unwrap().clear();
+        passes(&s);
+        environment(&mut s, "production");
+        refused(&s, "BackupPlan: ", "production needs a backup plan");
     }
 
     /// verifies: REQ-KV-040

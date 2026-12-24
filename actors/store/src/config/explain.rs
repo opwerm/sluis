@@ -146,6 +146,11 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("KvStore", "max_versions", Show),
     ("KvStore", "cas_required", Show),
     ("KvStore", "soft_delete_retention", Duration),
+    ("BackupPlan", "interval", Duration),
+    ("BackupPlan", "retention", Duration),
+    ("BackupPlan", "recipients[].role", Show),
+    ("BackupPlan", "recipients[].public_key", Pin),
+    ("BackupPlan", "audit_log_copy_interval", Duration),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),
@@ -803,6 +808,10 @@ mod tests {
                 "KvStore",
                 include_str!("../../../../schema/kv-store/v1/kv-store.schema.json"),
             ),
+            (
+                "BackupPlan",
+                include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
+            ),
         ];
         SCHEMAS
             .iter()
@@ -832,7 +841,7 @@ mod tests {
             swept >= 40,
             "the sweep found {swept} keys: have the schemas changed shape?"
         );
-        assert_eq!(keys.len(), 12, "{:?}", keys.keys().collect::<Vec<_>>());
+        assert_eq!(keys.len(), 13, "{:?}", keys.keys().collect::<Vec<_>>());
 
         let readable: Vec<_> = sluis_registry::kinds()
             .iter()

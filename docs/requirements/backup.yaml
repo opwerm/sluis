@@ -38,12 +38,13 @@ requirements:
     rationale: "One recipient is a single point of loss."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Full}
     issues: [834]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "recipient-count test"}
   - id: REQ-BACKUP-002
@@ -570,11 +571,12 @@ requirements:
     rationale: "An erasure reaches the copies in archives only when they expire (ADR 0029)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [834]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a production installation without an archive retention is refused"}
   - id: REQ-BACKUP-040
@@ -765,11 +767,12 @@ requirements:
     rationale: "A default would be a number that no principle can justify (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [834, 864]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a production installation without a schedule is refused"}
   - id: REQ-BACKUP-054
