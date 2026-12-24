@@ -700,14 +700,14 @@ requirements:
     rationale: "An unbounded code is a standing credential, and ten minutes is enough to walk to a browser and sign in."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3.2, 3.5, 5.2", depth: Full}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_test.go, actors/session/internal/sessiond/device_page_test.go]
     verification:
       - {kind: integration-test, ref: "expiry test: expires_in is at most 600, a poll after it gets expired_token, and the user code is refused at the verification page"}
   - id: REQ-AUTHN-116
@@ -717,13 +717,14 @@ requirements:
     rationale: "An approval hands a token to another machine, so it needs the same assurance as a sign-in in the browser."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3.3", depth: Full}
       - {id: ST-06, section: "5.3", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_page_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "the verification page without a session redirects to the normal sign-in, and a session without multi-factor authentication is sent to step-up before the code is accepted"}
   - id: REQ-AUTHN-117
@@ -733,13 +734,14 @@ requirements:
     rationale: "Remote phishing is the main threat to the device grant, and the facts of the request let the person see that the request is not their own."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3.3", depth: Full}
       - {id: ST-06, section: "5.3-5.4", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_page_test.go]
     verification:
       - {kind: integration-test, ref: "the page names the client, the IP address, the time and the user-agent of the device authorization request; deny ends it with access_denied and approve issues the token"}
       - {kind: manual, ref: "review of the page against RFC 8628 section 5.3"}
@@ -750,13 +752,13 @@ requirements:
     rationale: "A user code is short enough to type, so only a limit on attempts keeps a guess from succeeding within its lifetime."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "5.1-5.2", depth: Full}
     issues: [855]
+    tests: [actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "rate-limit test: requests over the limit from one address are refused, and entries over the limit from one address or for one user code are refused without approving the code"}
   - id: REQ-AUTHN-119
@@ -766,14 +768,14 @@ requirements:
     rationale: "The device grant is another way to the same sign-in, not a way to a broader or longer-lived token."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-06, section: "3.5", depth: Partial}
       - {id: ST-14, section: "2.3", depth: Partial}
     issues: [855]
+    tests: [actors/session/internal/sessiond/device_test.go]
     verification:
       - {kind: integration-test, ref: "one person signs in to one client by the loopback sign-in and by the device grant; the two tokens have the same lifetime, scopes and claims apart from their identifiers and times"}
   - id: REQ-AUTHN-120

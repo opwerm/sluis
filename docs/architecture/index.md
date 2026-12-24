@@ -133,7 +133,8 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Sign-in | `GET /login`, `GET /login/<provider>/start`, `GET /callback` | A browser, bound to the request by the `__Host-sluis_signin` cookie ([0025](/decisions/0025-integrations/#the-upstream-contract)). A returning browser needs no sign-in while its session lives ([Browser session](#browser-session)) |
 | Passkeys | `GET /passkeys/add`, `POST /passkeys/register`, `POST /passkeys/signin` | A browser: to add a passkey, and to sign in with one ([Second factor](#second-factor)) |
 | Token | `POST /token` with `authorization_code` or `refresh_token` | A client, public with PKCE or confidential with a secret. Refresh tokens are single use |
-| Device authorization | `POST /device_authorization`, and `POST /token` with the `device_code` grant (RFC 8628). Not in discovery, because nobody can approve a device yet ([Device login](#device-login)) | A client whose `InstallationClient` sets `device_authorization` |
+| Device authorization | `POST /device_authorization`, and `POST /token` with the `device_code` grant (RFC 8628). In discovery when the `Boundary` names a `device_verification_client` ([Device login](#device-login)) | A client whose `InstallationClient` sets `device_authorization` |
+| Device approval | `GET /device`, `POST /device`, `POST /device/decision` ([Device login](#device-login)) | A browser with a sign-in session with MFA |
 | UserInfo | `GET\|POST /userinfo` | A bearer of a live sign-in |
 | Revocation | `POST /revoke` (RFC 7009) | The client the token was issued to |
 | Sign-out | `GET\|POST /end_session`, `GET /signed-out`; back-channel logout to relying parties | A browser; the relying party |
@@ -197,7 +198,9 @@ How a person signs in with a passkey:
 
 #### Device login
 
-A person signs in on a machine that has no browser (RFC 8628). The machine shows a short code, and the person types it on a page in a browser elsewhere and approves. **The page is not built yet** ([#855](https://github.com/truvity/sluis/issues/855)), so every device authorization ends without a token, and discovery names neither the endpoint nor the grant. What is built is the part of the machine:
+A person signs in on a machine that has no browser (RFC 8628). The machine shows a short code, and the person types it on a page in a browser elsewhere and approves. `sluis login --device` is such a machine: it prints the address and the code, polls at the interval it is told, and keeps the tokens as `sluis login` does.
+
+The page is on when the `Boundary` names a `device_verification_client`: the client that the sign-in of the page is decided on, because `policy` decides on a client and a person who opens the page names none. Without it discovery names neither the endpoint nor the grant, and the page answers with a fixed refusal.
 
 1. **The codes.** The machine posts its `client_id` and a `scope` to `/device_authorization`, and a confidential client its secret, as at `/token`. The client needs `device_authorization: true` in its `InstallationClient`; any other gets `unauthorized_client`. The answer holds a `device_code`, a `user_code` such as `WDJB-MJHT` (8 random letters of the 20 consonants of RFC 8628 section 6.1), the `verification_uri` (`<issuer>/device`), `expires_in` and `interval`.
 2. **No link with the code in it.** The answer leaves out `verification_uri_complete`, which RFC 8628 makes optional. Remote phishing is the main threat to this grant: an attacker starts it on a machine of their own and sends the victim a link. With the code in the link one click is left to do. A person who has to type the code has a reason to ask which machine shows it.
@@ -206,11 +209,20 @@ A person signs in on a machine that has no browser (RFC 8628). The machine shows
 5. **The end.** The codes end after 9 minutes and the item after 10 ([REQ-AUTHN-049](/requirements/authn/#REQ-AUTHN-049)). In the minute between them a machine that still polls is told `expired_token`, and the end is recorded. A machine that has stopped polling leaves no record of the end.
 6. **The tokens.** An approved code is redeemed once, by the code that redeems an authorization code: `policy` decides at that moment, and the lifetimes, the scopes, the claims and the session chain are those of a sign-in in a browser ([REQ-AUTHN-119](/requirements/authn/#REQ-AUTHN-119)). A code that is used a second time ends the session that it began, as an authorization code does.
 
+##### The page
+
+1. **A signed-in person.** `GET /device` takes no parameter, so no link carries a code. It needs a [browser session](#browser-session) whose latest authentication has `mfa` in its `amr` and is at most 15 minutes old, of a person who is not held and whom `policy` admits to the verification client. Without one the person signs in at the upstream as for any client, and the callback sends the browser back to the page. A session that is there and is not enough asks the upstream with `prompt=login`. A sign-in that still has no `mfa` is refused, and nothing is kept of it ([REQ-AUTHN-116](/requirements/authn/#REQ-AUTHN-116)).
+2. **The code.** The person types it. A code that is malformed, unknown, over, decided or used gets one and the same page. The entries are limited per source address and per code ([REQ-AUTHN-118](/requirements/authn/#REQ-AUTHN-118)).
+3. **What asks.** The page shows the client, the scope, the IP address, the time and the user-agent of the machine's request, and the code, with a warning not to approve a sign-in that someone else started ([REQ-AUTHN-117](/requirements/authn/#REQ-AUTHN-117)). Deny and Approve are two buttons, and nothing happens without one.
+4. **The answer.** A post is believed only with the sealed form cookie (`__Host-sluis_form`, `SameSite=Strict`, 5 minutes), the token of the form, which the cookie holds too, the browser session that the page was shown to, and a Fetch Metadata of the same origin. The code that is decided is the one in the cookie, not a field. Each page has a new token, so of two tabs only the later one can be answered. The page may not be framed.
+5. **The record.** The request shown, the approval, the denial and each refusal are in the audit log, with the person once there is one.
+
+A chain that an approval began names the browser session that it was approved in.
+
 #### Added in v2
 
 These operations are new in v2; their paths and RPC names are fixed when each is built:
 
-- the page of [device login](#device-login), `GET /device`, planned in the core ([#855](https://github.com/truvity/sluis/issues/855)), which needs a session with upstream MFA;
 - certificates for workloads, people and hosts, in the PKI, SSH and database add-on after parity: a Connect call for cert-manager's external-issuer library, and `sluis pki` and `sluis ssh` ([0023](/decisions/0023-certificate-authorities/));
 - static publication: public `GET` of CA certificates, CRLs, trust bundles, SSH CA keys and the key revocation list, exported by exporter@ with the directory driver in the core, and with the bucket driver and the edge purge in the Cloudflare add-on ([0009](/decisions/0009-export/#what-is-exportable));
 - limits: sluis has no quota limits, no limit check and no limit that a product writes ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)); usage records go to audit ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)); there is no allowance or balance in sluis;
@@ -231,7 +243,7 @@ Every use case also emits an audit fact through the emit port, which the matrix 
 | Use case | Keys at key@ | Config, secret | Durable | Temp | External |
 | -------- | ------------ | -------------- | ------- | ---- | -------- |
 | Sign in through an upstream | open r, seal r, sign r | get r | get, create, update r | get, create, update, delete r | fetch r |
-| Device login (its page is planned) | open r, seal r, sign r, mac r | get r | get r | get, create, update r | fetch r |
+| Device login and its approval page | open r, seal r, sign r, mac r | get r | get r | get, create, update r | fetch r |
 | Refresh, UserInfo, revoke, sign out, sign-in sessions | open r, sign r, mac r | get r | get r | get, list, update, delete r | call b |
 | Agent sessions and resources | open r, sign r | get r | get r | create, get r | fetch r |
 | Recovery sign-in | open r, sign r | get r | get r | create, get r | call r |
