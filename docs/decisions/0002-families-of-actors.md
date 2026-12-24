@@ -30,7 +30,7 @@ Audit is not part of sluis. It is the product of [truvity/audit](https://github.
   | work | `exchange` | core | yes | Token exchange (RFC 8693), enrolment, the front of the signing API, and the verifiers of proofs. |
   | work | `policy` | core | yes | The decision point. A declared Cedar policy maps facts to grants, and `policy` asks `key@` to seal them ([0007](/decisions/0007-policy-and-sealed-grants/)). It has no outbound network. |
   | work | `signer` | core | yes | Signs tokens under a signing policy, and artifacts for a grant that `policy` sealed ([0024](/decisions/0024-root-custody-and-the-signing-api/)). It asks `key@` to sign and is not a pure signing oracle. |
-  | work | `kv` | core | planned | Versioned static secrets in stores that no tenant owns, with no credential at rest ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). |
+  | work | `kv` | core | yes | Versioned static secrets in stores that no tenant owns, with no credential at rest ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). |
   | work | `ca` | add-on | v0, off in the core | The X.509 certificate authority ([0023](/decisions/0023-certificate-authorities/)). |
   | work | `ssh-ca` | add-on | planned | The SSH certificate authority, for user and host certificates ([0023](/decisions/0023-certificate-authorities/)). |
   | work | `adapter-<vendor>` | core | `adapter-upstream-oidc`; the others planned | The work actor of an integration, for example `adapter-upstream-oidc`, `adapter-slack` and `adapter-github` ([0025](/decisions/0025-integrations/)). `adapter-github` belongs to the GitHub add-on. |

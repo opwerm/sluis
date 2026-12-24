@@ -139,7 +139,7 @@ actors:
     language_note: "The fallback candidate, if a gate fails, is Go first."
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes], note: "The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless." }
     ports: [data, keys, audit-emit, listener]
-    calls: [signin, exchange, console, ssh-ca, adapter-<vendor>]
+    calls: [signin, exchange, console, kv, ssh-ca, adapter-<vendor>]
     call_owners: { ssh-ca: 'addon:pki' }
     egress: []
     key_purposes:
@@ -277,7 +277,7 @@ actors:
   - name: kv
     family: work
     layer: core
-    built: false
+    built: true
     holder: false
     purpose: "Versioned static secrets in stores that no tenant owns: it applies policy by path, the version rules and the limits, and leaves an audit record of every access."
     language: Rust
@@ -291,7 +291,7 @@ actors:
       - { purpose: secret, ops: [seal, open] }
       - { purpose: mac, ops: [mac] }
       - { purpose: pseudonym, ops: [mac] }
-    adrs: ['0002', '0012', '0047', '0081']
+    adrs: ['0002', '0012', '0047', '0081', '0085']
     requirement_areas: [KV]
     standards: []
     label: actor:kv

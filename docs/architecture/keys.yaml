@@ -358,7 +358,7 @@ data_keys:
       ops: [mac]
       users: [entry, signin, kv, ca, adapter-github]
       erased: never
-      notes: "The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV (planned)."
+      notes: "The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV, their folder index and the page tokens of its listings."
     data:
       ops: [seal, open]
       users: [exchange, console]

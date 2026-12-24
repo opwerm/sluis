@@ -577,7 +577,7 @@ kinds:
     readers: [kv, policy]
     exportable: no
     backed_up: no
-    notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups. The store has a data key of its own, purpose `secret`. Planned: the actor `kv` that serves it."
+    notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups, and kv the rest. The store has a data key of its own, purpose `secret`."
 
   - name: KvSecret
     serves: work
@@ -592,7 +592,7 @@ kinds:
     exportable: no
     backed_up: yes
     indexes: [by_ancestor]
-    notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store. Planned: the actor `kv` that writes it."
+    notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store."
 
   - name: KvVersion
     serves: work
@@ -606,7 +606,7 @@ kinds:
     readers: [kv]
     exportable: no
     backed_up: yes
-    notes: "The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id <store>.<h>.<n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version. Planned: the actor `kv` that writes it."
+    notes: "The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id <store>.<h>.<n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version."
 
   - name: ExportDestination
     serves: data
@@ -723,7 +723,7 @@ kinds:
     profile: Operable
     writer: key@
     create_only: true
-    readers: [key@, signer, entry, exporter@, ca]
+    readers: [key@, signer, entry, exporter@, ca, kv]
     watched_by: [key@, signer, entry, exporter@, ca]
     exportable: no
     backed_up: yes
@@ -855,10 +855,10 @@ kinds:
     treatment: plain
     profile: "-"
     writer: signer
-    readers: [signer, entry, exporter@, key@]
+    readers: [signer, entry, exporter@, key@, kv]
     exportable: yes
     backed_up: yes
-    notes: "The token keys the key set publishes, each ES384 key with its x5c chain when the installation turns the token certificate on (the Boundary's `token_certificate`, off in the core) and without one otherwise, and each RS256 key (the per-audience exception, an RSA-2048 key of the purpose token-signing-rs256) without one; each algorithm has its own life, so a rotation, revocation or retention of one never changes the other; exported as the static key set. key@ reads it to know the token keys of every node, so that a revocation declaration may name another node's key (ADR 0041). A key that has left the key set stays as a tombstone, state dropped, with its kid and times and no key, for the 1024 dropped last, so that a key which key@ presents again is not taken for a new one (REQ-KEYS-079); no key set lists it. A key dropped before the tombstones, or more than 1024 drops ago, is a new key again, and a key blocked this way stays blocked (a restored key included: make a new one at key@); an earlier signer counts a tombstone as a key that signs."
+    notes: "The token keys the key set publishes, each ES384 key with its x5c chain when the installation turns the token certificate on (the Boundary's `token_certificate`, off in the core) and without one otherwise, and each RS256 key (the per-audience exception, an RSA-2048 key of the purpose token-signing-rs256) without one; each algorithm has its own life, so a rotation, revocation or retention of one never changes the other; exported as the static key set. key@ reads it to know the token keys of every node, so that a revocation declaration may name another node's key (ADR 0041). kv reads it, with KeyRevocation, to check the access tokens it is called with. A key that has left the key set stays as a tombstone, state dropped, with its kid and times and no key, for the 1024 dropped last, so that a key which key@ presents again is not taken for a new one (REQ-KEYS-079); no key set lists it. A key dropped before the tombstones, or more than 1024 drops ago, is a new key again, and a key blocked this way stays blocked (a restored key included: make a new one at key@); an earlier signer counts a tombstone as a key that signs."
 
   - name: OpenPgpBinding
     serves: work

@@ -924,6 +924,7 @@ var storeRules = map[string]map[string]uint16{
 	},
 	"kv": {
 		"boundary":           0x0043, // get list watch
+		"key-revocation":     0x0003, // get list
 		"kv-secret":          0x003f, // get list create update delete apply
 		"kv-store":           0x0043, // get list watch
 		"kv-version":         0x003f, // get list create update delete apply
@@ -933,6 +934,7 @@ var storeRules = map[string]map[string]uint16{
 		"maintenance-mode":   0x0003, // get list
 		"meter":              0x0043, // get list watch
 		"replay-guard":       0x1fbf, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"signing-ring":       0x0003, // get list
 		"spent-grant":        0x1fbf, // get(self) list(self) create(self) update(self) delete(self) apply(self)
 		"switch":             0x0183, // get(self) list(self)
 		"tenant":             0x0003, // get list
@@ -1252,7 +1254,7 @@ var callees = map[string][]string{
 	"adapter-upstream-oidc": []string{"key", "policy", "store", "transport"},
 	"ca":                    []string{"key", "store", "transport"},
 	"console":               []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "exchange", "key", "policy", "reader", "session", "store", "transport"},
-	"entry":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "session", "ssh-ca", "store", "transport"},
+	"entry":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
 	"exchange":              []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"},
 	"exporter":              []string{"key", "policy", "store", "transport"},
 	"indexer":               []string{"key", "policy", "store", "transport"},
@@ -1278,6 +1280,7 @@ var callers = map[string][]string{
 	"console":               []string{"entry"},
 	"exchange":              []string{"console", "entry", "session"},
 	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
+	"kv":                    []string{"entry"},
 	"policy":                []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "reader", "session", "ssh-ca", "writer"},
 	"reader":                []string{"console"},
 	"session":               []string{"console", "entry"},
@@ -1305,7 +1308,7 @@ var driverOwners = map[string]string{
 }
 
 var actors = []Actor{
-	{Name: "entry", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit", "listener"}, Calls: []string{"session", "exchange", "console", "ssh-ca", "adapter-<vendor>"}, Egress: nil},
+	{Name: "entry", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit", "listener"}, Calls: []string{"session", "exchange", "console", "kv", "ssh-ca", "adapter-<vendor>"}, Egress: nil},
 	{Name: "session", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "exchange", "adapter-upstream-oidc"}, Egress: []string{"client-document-hosts"}},
 	{Name: "console", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"session", "exchange", "policy", "reader", "adapter-<vendor>"}, Egress: nil},
 	{Name: "exchange", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "ca", "adapter-<vendor>"}, Egress: []string{"proof-issuer-keys"}},
