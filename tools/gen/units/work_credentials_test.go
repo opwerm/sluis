@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // A work unit holds no storage, key or audit credential at rest: nothing in its unit hands it a credential file, an

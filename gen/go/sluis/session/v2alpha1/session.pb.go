@@ -9,11 +9,11 @@
 package sessionv2alpha1
 
 import (
-	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
+	v2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -3061,8 +3061,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\fDeviceLookup\x12+.sluis.session.v2alpha1.DeviceLookupRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12_\n" +
 	"\x0eDeviceDecision\x12-.sluis.session.v2alpha1.DeviceDecisionRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12Y\n" +
 	"\vSignOutPage\x12*.sluis.session.v2alpha1.SignOutPageRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12Q\n" +
-	"\aSignOut\x12&.sluis.session.v2alpha1.SignOutRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xee\x01\n" +
-	"\x1acom.sluis.session.v2alpha1B\fSessionProtoP\x01ZHgithub.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1;sessionv2alpha1\xa2\x02\x03SSX\xaa\x02\x16Sluis.Session.V2alpha1\xca\x02\x16Sluis\\Session\\V2alpha1\xe2\x02\"Sluis\\Session\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Session::V2alpha1b\x06proto3"
+	"\aSignOut\x12&.sluis.session.v2alpha1.SignOutRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xdf\x01\n" +
+	"\x1acom.sluis.session.v2alpha1B\fSessionProtoP\x01Z9sluis.id/v2/gen/go/sluis/session/v2alpha1;sessionv2alpha1\xa2\x02\x03SSX\xaa\x02\x16Sluis.Session.V2alpha1\xca\x02\x16Sluis\\Session\\V2alpha1\xe2\x02\"Sluis\\Session\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Session::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_session_v2alpha1_session_proto_rawDescOnce sync.Once

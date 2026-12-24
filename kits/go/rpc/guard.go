@@ -8,9 +8,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
 	"github.com/truvity/atoom/common/refusal"
 	"github.com/truvity/atoom/socket"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // The reasons of the two refusals the guard makes (docs/reference/contracts.md, "Errors").

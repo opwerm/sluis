@@ -12,9 +12,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	conformancev2alpha1 "github.com/opwerm/sluis/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1/conformancev2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	conformancev2alpha1 "sluis.id/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
+	"sluis.id/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1/conformancev2alpha1connect"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // asSelf resolves the uid of the test process to the given name and uid block. The registry's pinned uids do not

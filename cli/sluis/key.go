@@ -13,12 +13,12 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/configpayload"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
 	krefusal "github.com/truvity/atoom/common/refusal"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/configpayload"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // `sluis key revoke` is the operator's side of a revocation (ADR 0041, "A person declares, and a suspicion counts";

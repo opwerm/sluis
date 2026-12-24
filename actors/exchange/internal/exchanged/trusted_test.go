@@ -22,8 +22,8 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/opwerm/sluis/v2/actors/exchange/internal/exchanged"
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	"sluis.id/v2/actors/exchange/internal/exchanged"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
 )
 
 // idp is a trusted issuer: it publishes a key set and counts the fetches.

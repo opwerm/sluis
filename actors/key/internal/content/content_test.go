@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/actors/key/internal/content"
+	"sluis.id/v2/actors/key/internal/content"
 )
 
 func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }

@@ -10,8 +10,8 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
 )
 
 // Each audience gets the lifetime of its own client: the issuer's lifetime of the type, shortened by the client's

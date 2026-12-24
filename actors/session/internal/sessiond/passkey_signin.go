@@ -14,9 +14,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/audit"
 )
 
 // The sign-in with a passkey (0017 "Passkeys").

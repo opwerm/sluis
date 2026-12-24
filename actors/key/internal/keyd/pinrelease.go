@@ -20,14 +20,14 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	spin "github.com/opwerm/sluis/v2/kits/go/pinrelease"
-	"github.com/opwerm/sluis/v2/kits/go/registry"
-	"github.com/opwerm/sluis/v2/kits/go/store"
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/pinrelease"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	spin "sluis.id/v2/kits/go/pinrelease"
+	"sluis.id/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/store"
 )
 
 // The PIN release between boards (ADR 0006, "Touch and PIN"; the wire format of kits/go/pinrelease). A locked key@

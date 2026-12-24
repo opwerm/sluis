@@ -13,8 +13,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 )
 
 // The forms of the pages of sluis that act for a signed-in person: the approval of a device and the sign-out. A post is

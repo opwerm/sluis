@@ -16,7 +16,7 @@ import (
 )
 
 // modulePath is the main Go module (ADR 0013: the path ends in /v2).
-const modulePath = "github.com/opwerm/sluis/v2"
+const modulePath = "sluis.id/v2"
 
 // versionVar is the Go variable the release build stamps (kits/go/version).
 const versionVar = modulePath + "/kits/go/version.Version"

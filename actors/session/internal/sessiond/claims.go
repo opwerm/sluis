@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"time"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/groupsclaim"
-	lifetimekit "github.com/opwerm/sluis/v2/kits/go/lifetime"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	"sluis.id/v2/kits/go/groupsclaim"
+	lifetimekit "sluis.id/v2/kits/go/lifetime"
 )
 
 // claims is the input of a token's claim set (0020 "The claims of a token"). The set is fixed: signer refuses a claim

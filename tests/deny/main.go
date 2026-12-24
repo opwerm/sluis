@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opwerm/sluis/v2/tests/deny/internal/spec"
+	"sluis.id/v2/tests/deny/internal/spec"
 )
 
 func main() {

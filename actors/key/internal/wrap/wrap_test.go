@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/actors/key/internal/wrap"
+	"sluis.id/v2/actors/key/internal/wrap"
 )
 
 func ctx() wrap.Context {

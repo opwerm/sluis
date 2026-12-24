@@ -1,6 +1,6 @@
 # 0013 — One repository, one version, one release train, and packaging follows the runtime
 
-**Status:** Accepted; partly superseded by 0080
+**Status:** Accepted; partly superseded by 0084
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).

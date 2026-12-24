@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking** for a program that imports the Go module: its path is `sluis.id/v2` ([ADR 0084](docs/decisions/0084-the-go-module-path-is-on-the-projects-own-domain.md)).
 - **Breaking** for alpha testers: `exchange` issues a token only for a resource client ([ADR 0051](docs/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md)). A client that can sign a person in (a public client, or one with a redirect or the device grant) is a sign-in client, and an exchange for it is answered as one for an unknown client, `invalid_target`, whatever policy says.
   - For operators: `sluis token --audience` and an application's own exchange need a client of kind `exchange`, or a confidential one with no redirect, as the audience. The audit record of a refusal has the new reason `sign_in_client`.
   - The loader refuses a redirect on a client of kind `exchange`.

@@ -10,10 +10,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
-	"github.com/opwerm/sluis/v2/kits/go/store"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/store"
 )
 
 // refreshGrace is how long after a rotation the token it replaced is still answered, with the same successor. A

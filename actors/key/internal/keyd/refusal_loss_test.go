@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/audit"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"sluis.id/v2/kits/go/audit"
 )
 
 // downTransport is a spool that refuses every emit, and counts them.

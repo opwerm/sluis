@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
 )
 
 // An access token and an ID token of a person end no later than the session chain they name. The chain here lasts

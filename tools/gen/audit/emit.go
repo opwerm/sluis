@@ -7,7 +7,7 @@ import (
 	"go/format"
 	"strings"
 
-	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/audit"
 )
 
 const header = "Generated from docs/architecture/audit-actions.yaml by tools/gen/audit (`just audit-gen`). Do not edit."

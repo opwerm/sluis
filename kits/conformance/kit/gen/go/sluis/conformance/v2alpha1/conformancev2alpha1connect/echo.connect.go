@@ -11,8 +11,8 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v2alpha1 "github.com/opwerm/sluis/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
 	http "net/http"
+	v2alpha1 "sluis.id/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
 	strings "strings"
 )
 

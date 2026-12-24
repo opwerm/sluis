@@ -22,8 +22,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/version"
-	"github.com/opwerm/sluis/v2/tools/mimic"
+	"sluis.id/v2/kits/go/version"
+	"sluis.id/v2/tools/mimic"
 )
 
 func main() {

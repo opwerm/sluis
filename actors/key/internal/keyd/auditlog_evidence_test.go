@@ -11,9 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/actors/key/internal/envelope"
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"sluis.id/v2/actors/key/internal/envelope"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // eraseWrapsExcept deletes the wraps of the tenant whose purpose is not keep, as a tenant's exit does to the data,

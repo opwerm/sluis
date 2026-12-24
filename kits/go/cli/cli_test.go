@@ -14,7 +14,7 @@ import (
 
 	"github.com/truvity/atoom/socket/restart"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 type result struct {

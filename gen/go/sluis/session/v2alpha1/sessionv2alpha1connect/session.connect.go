@@ -10,9 +10,9 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	v2alpha11 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	http "net/http"
+	v2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	v2alpha11 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 	strings "strings"
 )
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/handoff/handofftest"
+	"sluis.id/v2/kits/go/handoff/handofftest"
 )
 
 // These tests run check 7 of the contract (the evidence of a PIV key) on ritueel's vectors: the made-up "Example Test"

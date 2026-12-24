@@ -8,10 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/store"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/slotplan"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/kits/go/store"
 )
 
 // Status answers `sluis key status` and `sluis doctor` on the admin socket (ADR 0024, "Lifetimes and the warning"): which

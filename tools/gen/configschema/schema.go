@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
-	"github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	"google.golang.org/protobuf/proto"
+	"sluis.id/v2/gen/go/buf/validate"
 )
 
 // draft is the dialect of every schema (ADR 0004, "Schemas are Protobuf").

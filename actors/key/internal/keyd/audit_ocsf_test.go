@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/audit"
 )
 
 // verifies: REQ-AUDIT-188

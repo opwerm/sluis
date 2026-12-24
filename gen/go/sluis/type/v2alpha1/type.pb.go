@@ -355,8 +355,8 @@ const file_sluis_type_v2alpha1_type_proto_rawDesc = "" +
 	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1f\n" +
 	"\vdecision_id\x18\b \x01(\tR\n" +
 	"decisionId\x12\x16\n" +
-	"\x06action\x18\t \x01(\tR\x06actionB\xd6\x01\n" +
-	"\x17com.sluis.type.v2alpha1B\tTypeProtoP\x01ZBgithub.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1;typev2alpha1\xa2\x02\x03STX\xaa\x02\x13Sluis.Type.V2alpha1\xca\x02\x13Sluis\\Type\\V2alpha1\xe2\x02\x1fSluis\\Type\\V2alpha1\\GPBMetadata\xea\x02\x15Sluis::Type::V2alpha1b\x06proto3"
+	"\x06action\x18\t \x01(\tR\x06actionB\xc7\x01\n" +
+	"\x17com.sluis.type.v2alpha1B\tTypeProtoP\x01Z3sluis.id/v2/gen/go/sluis/type/v2alpha1;typev2alpha1\xa2\x02\x03STX\xaa\x02\x13Sluis.Type.V2alpha1\xca\x02\x13Sluis\\Type\\V2alpha1\xe2\x02\x1fSluis\\Type\\V2alpha1\\GPBMetadata\xea\x02\x15Sluis::Type::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_type_v2alpha1_type_proto_rawDescOnce sync.Once

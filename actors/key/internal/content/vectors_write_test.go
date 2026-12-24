@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/handoff"
-	"github.com/opwerm/sluis/v2/kits/go/tokencert"
+	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/v2/kits/go/tokencert"
 )
 
 // TestWriteVectors makes new vector files: go test -tags sluis_vectors ./actors/key/internal/content -run WriteVectors. It is

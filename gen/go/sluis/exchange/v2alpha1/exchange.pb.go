@@ -9,11 +9,11 @@
 package exchangev2alpha1
 
 import (
-	v2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
+	v2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -297,8 +297,8 @@ const file_sluis_exchange_v2alpha1_exchange_proto_rawDesc = "" +
 	"\vReplayGuard\x123\n" +
 	"\aseen_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt2i\n" +
 	"\x0fExchangeService\x12V\n" +
-	"\x05Token\x12-.sluis.exchange.v2alpha1.TokenExchangeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xf6\x01\n" +
-	"\x1bcom.sluis.exchange.v2alpha1B\rExchangeProtoP\x01ZJgithub.com/opwerm/sluis/v2/gen/go/sluis/exchange/v2alpha1;exchangev2alpha1\xa2\x02\x03SEX\xaa\x02\x17Sluis.Exchange.V2alpha1\xca\x02\x17Sluis\\Exchange\\V2alpha1\xe2\x02#Sluis\\Exchange\\V2alpha1\\GPBMetadata\xea\x02\x19Sluis::Exchange::V2alpha1b\x06proto3"
+	"\x05Token\x12-.sluis.exchange.v2alpha1.TokenExchangeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xe7\x01\n" +
+	"\x1bcom.sluis.exchange.v2alpha1B\rExchangeProtoP\x01Z;sluis.id/v2/gen/go/sluis/exchange/v2alpha1;exchangev2alpha1\xa2\x02\x03SEX\xaa\x02\x17Sluis.Exchange.V2alpha1\xca\x02\x17Sluis\\Exchange\\V2alpha1\xe2\x02#Sluis\\Exchange\\V2alpha1\\GPBMetadata\xea\x02\x19Sluis::Exchange::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_exchange_v2alpha1_exchange_proto_rawDescOnce sync.Once

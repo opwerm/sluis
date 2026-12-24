@@ -18,8 +18,8 @@ import (
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // The driver itself, its handler and its logic, is tested in atoom (github.com/truvity/atoom/key/software). What is sluis's is the host
