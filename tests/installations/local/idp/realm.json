@@ -14,6 +14,9 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": ["https://sluis.dev.local.test/callback"],
+      "attributes": {
+        "acr.loa.map": "{\"urn:example:acr:mfa\":\"1\"}"
+      },
       "protocolMappers": [
         {
           "name": "amr",

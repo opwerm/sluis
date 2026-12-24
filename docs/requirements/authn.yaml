@@ -19,7 +19,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [775]
     verification:
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: code works, a missing response_type is refused; no module refuses other types; public client, not the certification profile (docs/standards/conformance.md)"}
+      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: code works, a missing response_type is refused; no module refuses other types; not a certification (docs/standards/conformance.md)"}
   - id: REQ-AUTHN-025
     area: AUTHN
     split_from: REQ-AUTHN-001
@@ -54,7 +54,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [775]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: PKCE module passes; runner probes: no challenge, plain, wrong or no verifier refused. Conformance workflow, not a required check; public client, not certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: PKCE module passes; public-client probes: no challenge, plain, wrong or no verifier refused. Conformance workflow, not a required check"}
       - {kind: integration-test, ref: "a public client, and a confidential client not set to the nonce, with and without a nonce, are refused without PKCE"}
       - {kind: test-vectors, ref: "client-vectors.json (kits/conformance/token), authorize and token: S256 for every client, the nonce for a confidential client that says so, a sent challenge always checked, the verifier held to it"}
   - id: REQ-AUTHN-026
@@ -121,7 +121,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774, 775]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: iss on one code response and five error responses (4 probes, 1 module); other errors not sampled. Conformance workflow, not a required check; public client, not certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: iss on one code response and five error responses (4 probes, 1 module); other errors not sampled. Conformance workflow, not a required check; not a certification"}
       - {kind: integration-test, ref: "response check"}
   - id: REQ-AUTHN-027
     area: AUTHN
@@ -173,7 +173,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774]
     verification:
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP is red for one condition, RS256 (ADR 0006); public client, not the certification profile (docs/standards/conformance.md)"}
+      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, with RS256 listed (ADR 0006). Conformance workflow, not a required check; not a certification"}
       - {kind: test-vectors, ref: "own golden (actors/entry/tests/testdata/discovery.json): no request_uri, iss on every redirect, the public subject type; entry, signin and signer tests read it"}
   - id: REQ-AUTHN-029
     area: AUTHN
@@ -211,7 +211,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: discovery issuer equals iss of the code-flow ID token and of the response (CheckDiscEndpointIssuer, ValidateIdToken). Conformance workflow, not a required check; public client"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: discovery issuer equals iss of the code-flow ID token and of the response (CheckDiscEndpointIssuer, ValidateIdToken). Conformance workflow, not a required check"}
       - {kind: integration-test, ref: "byte-equality test"}
   - id: REQ-AUTHN-007
     area: AUTHN
@@ -297,7 +297,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [775, 776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: the max-age modules send no PKCE challenge and are refused, until a confidential client may skip PKCE; public client, not the certification profile (docs/standards/conformance.md)"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Conformance workflow, not a required check"}
       - {kind: integration-test, ref: "federated auth_time test"}
   - id: REQ-AUTHN-009
     area: AUTHN

@@ -178,39 +178,21 @@ func TestAuthorizationResponsesCarryTheIssuer(t *testing.T) {
 // The issuer of the discovery document is the one in the ID token's iss and in the authorization response's iss, and the
 // document is served at the address its issuer names: ValidateIdToken compares the token's iss with the discovered issuer,
 // ValidateIssIfPresentInAuthorizationResponse the response's, and CheckDiscEndpointIssuer and CheckDiscEndpointDiscoveryUrl
-// the issuer with the address of the document (Config OP, whose other condition, RS256, is in the table as a failure).
+// the issuer with the address of the document (Config OP).
 //
 // verifies: REQ-AUTHN-030
 func TestTheIssuerOfDiscoveryIsTheIssuerOfTheTokenAndTheResponse(t *testing.T) {
 	r := loadRunResults(t)
 	r.passed(t, "basic", pkceModule, "ValidateIdToken", "ValidateIssIfPresentInAuthorizationResponse")
-	r.passedConditionsOfAFailedModule(t, "config", "oidcc-discovery-endpoint-verification",
+	r.passed(t, "config", "oidcc-discovery-endpoint-verification",
 		"CheckDiscEndpointIssuer", "CheckDiscEndpointDiscoveryUrl", "CheckDiscEndpointIssuerIsValidUrl")
-}
-
-// passedConditionsOfAFailedModule is for a module the table expects to fail on other conditions: the named conditions are
-// judged successes, and the failing ones are exactly those of the table (the run is also held to the table by the runner).
-func (r runResults) passedConditionsOfAFailedModule(t *testing.T, plan, module string, conditions ...string) {
-	t.Helper()
-	o, ok := r[plan+"/"+module]
-	if !ok {
-		t.Errorf("%s/%s: the module did not run", plan, module)
-		return
-	}
-	if o.Result != "PASSED" && o.Result != "WARNING" && o.Result != "FAILED" {
-		t.Errorf("%s/%s: the module ended %s", plan, module, o.Result)
-	}
-	for _, c := range conditions {
-		if slices.Contains(o.Failures, c) || !slices.Contains(o.Passed, c) {
-			t.Errorf("%s/%s: %s was not judged a success", plan, module, c)
-		}
-	}
 }
 
 // A request with a valid S256 challenge is served (the module that sends one passes the whole flow, and the runner's probe redeems
 // a code with its verifier), and every other request is refused, by the runner's probes with a public client, which always needs
-// PKCE and so survives any client that may skip it: no challenge and the method plain are refused at the authorization endpoint with
-// the PKCE error, and at the token endpoint a wrong verifier, none, and the challenge used as the verifier are refused.
+// PKCE, unlike the plans' own clients, which are confidential and may hold a code by the nonce: no challenge and the method
+// plain are refused at the authorization endpoint with the PKCE error, and at the token endpoint a wrong verifier, none, and
+// the challenge used as the verifier are refused.
 //
 // verifies: REQ-AUTHN-002
 func TestPKCEIsRequiredAndAValidChallengeIsServed(t *testing.T) {

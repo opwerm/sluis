@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -17,7 +21,8 @@ import (
 // issuer is the discovery address of the installation's issuer: the suite fetches it by the name, through the relay.
 var discoveryURL = "https://" + issuerHost + "/.well-known/openid-configuration"
 
-// The two clients of the plans (tests/installations/local/config/installation-client.json).
+// The two public clients of tests/installations/local/config/installation-client.json: the default of a plan that names no
+// client (the Config plan uses none), and the client of the probes.
 const (
 	clientID  = "oidf-suite"
 	client2ID = "oidf-suite-2"
@@ -72,10 +77,17 @@ func planConfig(p planExpectation, alias string, scripted bool, getenv func(stri
 	for k, v := range p.Config {
 		cfg[k] = v
 	}
-	for name, c := range map[string]struct {
+	clients := map[string]struct {
 		ref clientRef
 		def string
-	}{"client": {p.Client, clientID}, "client2": {p.Client2, client2ID}} {
+	}{"client": {p.Client, clientID}, "client2": {p.Client2, client2ID}}
+	if p.ClientPost.ID != "" {
+		clients["client_secret_post"] = struct {
+			ref clientRef
+			def string
+		}{ref: p.ClientPost}
+	}
+	for name, c := range clients {
 		m, _ := cfg[name].(map[string]any)
 		if m == nil {
 			m = map[string]any{}
@@ -164,6 +176,7 @@ func (r *runner) runModule(ctx context.Context, p planExpectation, planID string
 	}
 	o := &outcome{Plan: p.Name, Module: m.Name, TestID: id}
 	visited := map[string]bool{}
+	askedAgain := false // a visit after the module's first one met the sign-in form
 	deadline := time.After(r.timeout)
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
@@ -207,6 +220,9 @@ loop:
 			}
 			visited[u] = true
 			seen, err := r.who.visit(ctx, u)
+			if err == nil && len(visited) > 1 && r.who.drv.Asked {
+				askedAgain = true
+			}
 			switch {
 			case seen != "":
 				o.Note = join(o.Note, "the person saw: "+seen)
@@ -214,6 +230,25 @@ loop:
 				o.Note = join(o.Note, "the person could not follow the address: "+err.Error())
 			}
 			_ = r.s.markVisited(ctx, id, u)
+		}
+		// oidcc-prompt-login and oidcc-max-age-1 wait for a screenshot of the second sign-in. The runner has no screen: it
+		// hands the suite a blank stand-in, and only when the person was asked to sign in again. A module that asks for an
+		// image in any other case is left to time out.
+		if askedAgain {
+			entries, err := r.s.log(ctx, id)
+			if err != nil {
+				return o, fmt.Errorf("module %s: %w", m.Name, err)
+			}
+			for _, e := range entries {
+				if e.Upload == "" {
+					continue
+				}
+				if err := r.s.upload(ctx, id, e.Upload, standIn()); err != nil {
+					return o, fmt.Errorf("module %s: %w", m.Name, err)
+				}
+				o.Note = join(o.Note, "the person was asked to sign in again; the image is a blank stand-in, not a screenshot")
+				askedAgain = false
+			}
 		}
 	}
 	o.Seconds = time.Since(start).Seconds()
@@ -223,6 +258,18 @@ loop:
 	}
 	o.Failures, o.Warnings, o.Passed, o.Details, o.Skipped = summarise(entries)
 	return o, nil
+}
+
+// standIn is the image the runner uploads where the suite asks for a screenshot: a plain grey rectangle, which no one can
+// read as a picture of a page. A certification submission needs a person's own screenshot in its place.
+func standIn() string {
+	img := image.NewGray(image.Rect(0, 0, 320, 80))
+	for i := range img.Pix {
+		img.Pix[i] = 0x80
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, img) // a buffer takes every write
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
 func join(a, b string) string {

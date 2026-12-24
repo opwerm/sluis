@@ -150,6 +150,13 @@ func TestAuthorizeAnswersTheReauthenticationForm(t *testing.T) {
 	if err != nil || u.Query().Get("code") != "again" {
 		t.Fatalf("redirect = %v, %v", u, err)
 	}
+	if !d.Asked {
+		t.Error("the re-authentication form did not count as asking the person")
+	}
+	// The next visit is answered without a form: the person is not asked, and the last visit's answer is not inherited.
+	if _, err := d.Authorize(context.Background(), "http://127.0.0.1:1/callback?code=silent", Credentials{}); err != nil || d.Asked {
+		t.Errorf("a silent visit: asked = %v, %v", d.Asked, err)
+	}
 }
 
 // A second code for the same user is the code of the next step and is sent at once; a third waits for that step to begin

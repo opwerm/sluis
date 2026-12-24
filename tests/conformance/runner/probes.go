@@ -14,11 +14,11 @@ import (
 	"strings"
 )
 
-// A probe is a request of the runner's own, made as the public client of the plans, for what the suite does not ask: the
+// A probe is a request of the runner's own, made as the public client oidf-suite, for what the suite does not ask: the
 // suite sends a valid PKCE request or none at all, so it cannot show that a wrong or missing verifier, or the method plain,
 // is refused; and it reads a token response as JSON without looking at the content type or at an error response. The probes
-// are the proof of those parts of REQ-AUTHN-002, REQ-AUTHN-005 and REQ-TOKEN-010. They stay true when a confidential client
-// that may skip PKCE joins the plans, because they use a public client, which always needs PKCE.
+// are the proof of those parts of REQ-AUTHN-002, REQ-AUTHN-005 and REQ-TOKEN-010. The certification plans run as
+// confidential clients that may skip PKCE, so the probes use a public client, which always needs it.
 //
 // A probe that fails fails the run (results.json holds every probe, with what it saw).
 type probeResult struct {

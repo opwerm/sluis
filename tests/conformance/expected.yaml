@@ -7,10 +7,10 @@
 #   - conditions that warn which did not before, or that stopped warning;
 #   - a skip for another reason than the stated one;
 #   - a module the suite has and this table has not, or the reverse (a new suite release shows up here first).
-# A change that moves a result edits this file in the same pull request, with the reason. The first version of sluis runs the
-# suite as a public client (client_auth_type=none), through the comprehensive plan `oidcc-test-plan`, because the Basic and
-# Form Post certification plans fix a confidential client; so this is not the certification profile and the first version
-# makes no claim of OIDF certification.
+# A change that moves a result edits this file in the same pull request, with the reason. The plans are the suite's
+# certification plans for Config OP, Basic OP and Form Post OP, the last two with confidential clients that may skip PKCE when
+# the request carries a nonce (tests/installations/local/config). A run is not a certification: some modules below do not pass,
+# and the ones in REVIEW wait for a person.
 schema: 1
 suite: { release: release-v5.3.4 }
 plans:
@@ -19,63 +19,36 @@ plans:
     alias: sluis-config
     modules:
       oidcc-discovery-endpoint-verification:
-        result: FAILED
-        failures: [OIDCCCheckDiscEndpointIdTokenSigningAlgValuesSupported]
-        detail: "RS256 support is required"
-        because: "OpenID Connect Discovery 1.0 section 3 requires RS256 among id_token_signing_alg_values_supported, and sluis lists ES384 only (ADR 0006); the per-audience RS256 exception of the ADR is not built. The 26 other conditions of the module succeed. No certification claim is made."
-        cleared_by: "RS256 ID tokens: the owner decision of 2026-11-07 (the first version lists RS256 and signs with an RSA key)."
+        result: PASSED
   - name: basic
-    plan: oidcc-test-plan
+    plan: oidcc-basic-certification-test-plan
     alias: sluis-basic
-    variant: { client_auth_type: none, response_type: code, response_mode: default, client_registration: static_client }
+    variant: { server_metadata: discovery, client_registration: static_client }
+    client: { id: oidf-confidential, secret_env: SLUIS_E2E_OIDF_CLIENT_SECRET }
+    client2: { id: oidf-confidential-2, secret_env: SLUIS_E2E_OIDF_CLIENT2_SECRET }
+    client_secret_post: { id: oidf-confidential, secret_env: SLUIS_E2E_OIDF_CLIENT_SECRET }
     modules:
       oidcc-alternate-happy-flow:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-claims-essential:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. It is then expected to end in a WARNING (EnsureUserInfoContainsName) until the upstream's claims allow-list (REQ-TOKEN-006) gives UserInfo a name; claims is ignored by design."
+        result: WARNING
+        warnings: [EnsureUserInfoContainsName]
+        because: "The module asks for name as an essential claim. sluis ignores the claims parameter by design, and UserInfo gives no name until the upstream's claims allow-list (REQ-TOKEN-006); the suite warns."
       oidcc-claims-locales:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-codereuse:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-codereuse-30seconds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-discovery-endpoint-verification:
-        result: FAILED
-        failures: [OIDCCCheckDiscEndpointIdTokenSigningAlgValuesSupported]
-        detail: "RS256 support is required"
-        because: "OpenID Connect Discovery 1.0 section 3 requires RS256 among id_token_signing_alg_values_supported, and sluis lists ES384 only (ADR 0006); the per-audience RS256 exception of the ADR is not built. The 26 other conditions of the module succeed. No certification claim is made."
-        cleared_by: "RS256 ID tokens: the owner decision of 2026-11-07 (the first version lists RS256 and signs with an RSA key)."
+        result: PASSED
       oidcc-display-page:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-display-popup:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
+      oidcc-ensure-post-request-succeeds:
+        result: PASSED
       oidcc-ensure-registered-redirect-uri:
         result: REVIEW
         mode: errorpage
@@ -85,199 +58,113 @@ plans:
         mode: errorpage
         because: "sluis shows its own error page and does not redirect (the redirect_uri is not the client's registered one, so it must not be redirected to). The suite asks a person for a screenshot; the suite's scripted browser reads the page for the heading 'Sign-in could not continue' and files the page in the log. REVIEW is the best result the suite gives a page; the heading is the machine check."
       oidcc-ensure-request-with-acr-values-succeeds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. The module sends acr_values=1 2 and expects a code (an acr that does not match is only a warning): owner decision of 2026-11-07, sluis enforces only values listed in acr_values_supported and ignores unlisted ones with a count in the audit record (#1655), so the conformance installation must list only values its Keycloak can meet (none today); measure it once #1655 lands."
+        result: PASSED
       oidcc-ensure-request-with-unknown-parameter-succeeds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-ensure-request-with-valid-pkce-succeeds:
         result: PASSED
       oidcc-ensure-request-without-nonce-succeeds-for-code-flow:
         result: FAILED
         failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "Never: RFC 9700 section 2.1.1 requires PKCE or a nonce, and this module sends neither, so sluis refuses it in both plans by design (design note of the RS256 and confidential client work, section 5)."
+        detail: "a nonce is required"
+        because: "The module sends neither a nonce nor a code_challenge, and the plan's client may skip PKCE only when the request carries a nonce (RFC 9700 section 2.1.1), so sluis answers invalid_request by design. A certification of Basic OP or Form Post OP counts this module, so it is a limit of what sluis can submit."
+        cleared_by: "Never while sluis holds to RFC 9700 section 2.1.1, which requires PKCE or a nonce; changing that is a decision of the maintainer."
       oidcc-id-token-hint:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-login-hint:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-max-age-1:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-max-age-10000:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-login:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-none-logged-in:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-none-not-logged-in:
-        result: FAILED
-        fresh: true
-        failures: [CheckErrorFromAuthorizationEndpointIsOneThatRequiredAUserInterface]
-        detail: "[actual: invalid_request]"
-        because: "The module expects login_required for a browser with no session; the request carries no PKCE challenge, so sluis answers invalid_request first (REQ-AUTHN-002). With a confidential client that may skip PKCE it is the module that shows what sluis answers to prompt=none (the person smoke shows login_required)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-redirect-uri-query-added:
         result: REVIEW
-        mode: errorpage
-        because: "sluis shows its own error page and does not redirect (the redirect_uri is not the client's registered one, so it must not be redirected to). The suite asks a person for a screenshot; the suite's scripted browser reads the page for the heading 'Sign-in could not continue' and files the page in the log. REVIEW is the best result the suite gives a page; the heading is the machine check."
+        because: "The module asks for a screenshot of the second sign-in, which a person reviews. The runner has none: it uploads a blank stand-in, and only after the identity provider asked alice for the password again, so REVIEW says the person was asked again and nothing about a page. A certification submission needs a person's own screenshot."
+      oidcc-max-age-10000:
+        result: PASSED
+      oidcc-prompt-login:
+        result: REVIEW
+        because: "The module asks for a screenshot of the second sign-in, which a person reviews. The runner has none: it uploads a blank stand-in, and only after the identity provider asked alice for the password again, so REVIEW says the person was asked again and nothing about a page. A certification submission needs a person's own screenshot."
+      oidcc-prompt-none-logged-in:
+        result: PASSED
+      oidcc-prompt-none-not-logged-in:
+        result: PASSED
+        fresh: true
       oidcc-refresh-token:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-response-type-missing:
         result: PASSED
       oidcc-scope-address:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-all:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-email:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-phone:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-profile:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-server:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-server-rotate-keys:
-        result: FAILED
-        manual: true
-        failures: [VerifyNewJwksHasNewSigningKey]
-        detail: "No new keys with 'use':'sig'"
-        because: "The module waits for the operator to rotate the signing keys and then looks for a new key in the key set. The runner starts it at once and rotates nothing, as the suite's own CI does; the module can fail only. Key rotation is proved by the signer's tests."
-        cleared_by: "Not planned: a scripted rotation of the signing key between the module's start and its check, in the runner; until then the module is expected to fail."
+        result: WARNING
+        warnings: [EnsureIdTokenDoesNotContainNonRequestedClaims]
+        because: "The ID token carries groups, which sluis puts in every person's ID token (ADR 0020, \"The claims of a token\") and the request did not ask for; the suite warns and judges the rest of the module a pass."
+      oidcc-server-client-secret-post:
+        result: PASSED
       oidcc-ui-locales:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported:
         result: SKIPPED
         skip: "request_not_supported"
+        because: "sluis serves no request objects and answers request_not_supported, which OpenID Connect Core 3.1.2.6 allows; the module skips."
         cleared_by: "Nothing: the skip is the module's own permitted outcome for an OP that answers request_not_supported (OpenID Connect Core 3.1.2.6). It changes only if request objects are served."
-        because: "discovery says request_parameter_supported is absent (false) and /authorize answers request_not_supported (OpenID Connect Core 3.1.2.6); the module skips on that error, which is the permitted outcome."
       oidcc-userinfo-get:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-userinfo-post-body:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. It is then expected to end in a WARNING, not a pass: /userinfo takes the access token in the header only, by design (RFC 6750 section 2.2 is not served)."
+        result: WARNING
+        warnings: [UserInfoEndpointWithAccessTokenInBodyNotSupported]
+        because: "UserInfo takes the access token in the Authorization header and not in a form body, which RFC 6750 section 2.2 leaves optional; the suite warns."
       oidcc-userinfo-post-header:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
   - name: formpost
-    plan: oidcc-test-plan
+    plan: oidcc-formpost-basic-certification-test-plan
     alias: sluis-formpost
-    variant: { client_auth_type: none, response_type: code, response_mode: form_post, client_registration: static_client }
+    variant: { server_metadata: discovery, client_registration: static_client }
+    client: { id: oidf-confidential, secret_env: SLUIS_E2E_OIDF_CLIENT_SECRET }
+    client2: { id: oidf-confidential-2, secret_env: SLUIS_E2E_OIDF_CLIENT2_SECRET }
+    client_secret_post: { id: oidf-confidential, secret_env: SLUIS_E2E_OIDF_CLIENT_SECRET }
     modules:
       oidcc-alternate-happy-flow:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-claims-essential:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. It is then expected to end in a WARNING (EnsureUserInfoContainsName) until the upstream's claims allow-list (REQ-TOKEN-006) gives UserInfo a name; claims is ignored by design."
+        result: WARNING
+        warnings: [EnsureUserInfoContainsName]
+        because: "The module asks for name as an essential claim. sluis ignores the claims parameter by design, and UserInfo gives no name until the upstream's claims allow-list (REQ-TOKEN-006); the suite warns."
       oidcc-claims-locales:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-codereuse:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-codereuse-30seconds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-discovery-endpoint-verification:
-        result: FAILED
-        failures: [OIDCCCheckDiscEndpointIdTokenSigningAlgValuesSupported]
-        detail: "RS256 support is required"
-        because: "OpenID Connect Discovery 1.0 section 3 requires RS256 among id_token_signing_alg_values_supported, and sluis lists ES384 only (ADR 0006); the per-audience RS256 exception of the ADR is not built. The 26 other conditions of the module succeed. No certification claim is made."
-        cleared_by: "RS256 ID tokens: the owner decision of 2026-11-07 (the first version lists RS256 and signs with an RSA key)."
+        result: PASSED
       oidcc-display-page:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-display-popup:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
+      oidcc-ensure-post-request-succeeds:
+        result: PASSED
       oidcc-ensure-registered-redirect-uri:
         result: REVIEW
         mode: errorpage
@@ -287,146 +174,83 @@ plans:
         mode: errorpage
         because: "sluis shows its own error page and does not redirect (the redirect_uri is not the client's registered one, so it must not be redirected to). The suite asks a person for a screenshot; the suite's scripted browser reads the page for the heading 'Sign-in could not continue' and files the page in the log. REVIEW is the best result the suite gives a page; the heading is the machine check."
       oidcc-ensure-request-with-acr-values-succeeds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. The module sends acr_values=1 2 and expects a code (an acr that does not match is only a warning): owner decision of 2026-11-07, sluis enforces only values listed in acr_values_supported and ignores unlisted ones with a count in the audit record (#1655), so the conformance installation must list only values its Keycloak can meet (none today); measure it once #1655 lands."
+        result: PASSED
       oidcc-ensure-request-with-unknown-parameter-succeeds:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-ensure-request-with-valid-pkce-succeeds:
         result: PASSED
       oidcc-ensure-request-without-nonce-succeeds-for-code-flow:
         result: FAILED
         failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "Never: RFC 9700 section 2.1.1 requires PKCE or a nonce, and this module sends neither, so sluis refuses it in both plans by design (design note of the RS256 and confidential client work, section 5)."
+        detail: "a nonce is required"
+        because: "The module sends neither a nonce nor a code_challenge, and the plan's client may skip PKCE only when the request carries a nonce (RFC 9700 section 2.1.1), so sluis answers invalid_request by design. A certification of Basic OP or Form Post OP counts this module, so it is a limit of what sluis can submit."
+        cleared_by: "Never while sluis holds to RFC 9700 section 2.1.1, which requires PKCE or a nonce; changing that is a decision of the maintainer."
       oidcc-id-token-hint:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-login-hint:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-max-age-1:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-max-age-10000:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-login:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-none-logged-in:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-prompt-none-not-logged-in:
-        result: FAILED
-        fresh: true
-        failures: [CheckErrorFromAuthorizationEndpointIsOneThatRequiredAUserInterface]
-        detail: "[actual: invalid_request]"
-        because: "The module expects login_required for a browser with no session; the request carries no PKCE challenge, so sluis answers invalid_request first (REQ-AUTHN-002). With a confidential client that may skip PKCE it is the module that shows what sluis answers to prompt=none (the person smoke shows login_required)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-redirect-uri-query-added:
         result: REVIEW
-        mode: errorpage
-        because: "sluis shows its own error page and does not redirect (the redirect_uri is not the client's registered one, so it must not be redirected to). The suite asks a person for a screenshot; the suite's scripted browser reads the page for the heading 'Sign-in could not continue' and files the page in the log. REVIEW is the best result the suite gives a page; the heading is the machine check."
+        because: "The module asks for a screenshot of the second sign-in, which a person reviews. The runner has none: it uploads a blank stand-in, and only after the identity provider asked alice for the password again, so REVIEW says the person was asked again and nothing about a page. A certification submission needs a person's own screenshot."
+      oidcc-max-age-10000:
+        result: PASSED
+      oidcc-prompt-login:
+        result: REVIEW
+        because: "The module asks for a screenshot of the second sign-in, which a person reviews. The runner has none: it uploads a blank stand-in, and only after the identity provider asked alice for the password again, so REVIEW says the person was asked again and nothing about a page. A certification submission needs a person's own screenshot."
+      oidcc-prompt-none-logged-in:
+        result: PASSED
+      oidcc-prompt-none-not-logged-in:
+        result: PASSED
+        fresh: true
       oidcc-refresh-token:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-response-type-missing:
         result: PASSED
       oidcc-scope-address:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-all:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-email:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-phone:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-scope-profile:
         result: SKIPPED
         skip: "scopes_supported"
-        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
         because: "scopes_supported lists openid only, because name and email claims wait for the upstream's claims allow-list (REQ-TOKEN-006, v1 parity); the module skips when its scope is not listed, which is its intended outcome for a truthful discovery document."
+        cleared_by: "The upstream's claims allow-list (REQ-TOKEN-006), which lists profile and email in scopes_supported; address and phone stay skipped unless they are listed."
       oidcc-server:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
-      oidcc-server-rotate-keys:
-        result: FAILED
-        manual: true
-        failures: [VerifyNewJwksHasNewSigningKey]
-        detail: "No new keys with 'use':'sig'"
-        because: "The module waits for the operator to rotate the signing keys and then looks for a new key in the key set. The runner starts it at once and rotates nothing, as the suite's own CI does; the module can fail only. Key rotation is proved by the signer's tests."
-        cleared_by: "Not planned: a scripted rotation of the signing key between the module's start and its check, in the runner; until then the module is expected to fail."
+        result: WARNING
+        warnings: [EnsureIdTokenDoesNotContainNonRequestedClaims]
+        because: "The ID token carries groups, which sluis puts in every person's ID token (ADR 0020, \"The claims of a token\") and the request did not ask for; the suite warns and judges the rest of the module a pass."
+      oidcc-server-client-secret-post:
+        result: PASSED
       oidcc-ui-locales:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported:
         result: FAILED
         failures: [CheckCallbackContentTypeIsFormUrlEncoded, CheckCallbackHttpMethodIsPost, RejectErrorInUrlQuery, ValidateIssIfPresentInAuthorizationResponse]
-        detail: "The HTTP method used at redirect_uri is not 'POST'"
-        because: "In the form_post plan the module's request object carries response_mode=form_post inside the object only, so the error request_not_supported that sluis answers (OpenID Connect Core 3.1.2.6) goes to the redirect_uri in the query, as for any request whose response mode is not in the URL; the module's callback checks for a form post come first and fail, before it reaches the skip it takes in the default plan. sluis does not read the request object it refuses, so it cannot know the mode. Read from the module source (AbstractOIDCCRequestObjectServerTest.onAuthorizationCallbackResponse, BuildRequestObjectByValue...): the suite's expectation is that an OP which refuses request objects still answers form_post."
-        cleared_by: "Not planned. It clears if sluis reads response_mode from the refused request object for the error only, or serves request objects; or the module is accepted as a limit of the suite for an OP that refuses request objects."
         warnings: [CheckDiscEndpointRequestParameterSupported]
+        detail: "is not 'POST'"
+        because: "The module's request object carries response_mode=form_post inside the object only, so the error request_not_supported that sluis answers (OpenID Connect Core 3.1.2.6) goes to the redirect_uri in the query, as for any request whose response mode is not in the URL; the module's checks for a form post come first and fail, before it reaches the skip it takes in the Basic plan. sluis does not read the request object it refuses, so it cannot know the mode."
+        cleared_by: "Not planned. It clears if sluis reads response_mode from the refused request object for the error only, or serves request objects."
       oidcc-userinfo-get:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED
       oidcc-userinfo-post-body:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged. It is then expected to end in a WARNING, not a pass: /userinfo takes the access token in the header only, by design (RFC 6750 section 2.2 is not served)."
+        result: WARNING
+        warnings: [UserInfoEndpointWithAccessTokenInBodyNotSupported]
+        because: "UserInfo takes the access token in the Authorization header and not in a form body, which RFC 6750 section 2.2 leaves optional; the suite warns."
       oidcc-userinfo-post-header:
-        result: FAILED
-        failures: [CheckIfAuthorizationEndpointError]
-        detail: "PKCE with S256 is required"
-        because: "The module sends no code_challenge, and sluis requires PKCE with S256 on every authorization code request (REQ-AUTHN-002), so the authorization endpoint answers invalid_request at the client's redirect. Not a suite quirk: the module's request is a valid OpenID Connect Core request without PKCE, which Core does not require. It runs again with a confidential client that may skip PKCE when the request carries a nonce (owner decision of 2026-11-07)."
-        cleared_by: "A confidential client with the per-client setting that lets it skip PKCE when the request carries a nonce (owner decision of 2026-11-07; public clients always need PKCE). The certification Basic plan then runs unmodified with that client, and the module's own subject is judged."
+        result: PASSED

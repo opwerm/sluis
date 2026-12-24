@@ -41,14 +41,18 @@ type suiteRef struct {
 // (mode driver) and the ones that end on a page of the authorization server, for which the suite's own scripted browser takes
 // the page (mode errorpage).
 type planExpectation struct {
-	Name    string               `yaml:"name"`              // ours: config, basic, formpost
-	Plan    string               `yaml:"plan"`              // the suite's plan name
-	Alias   string               `yaml:"alias"`             // the suite's alias for the plan; the redirect URIs of the client name it
-	Variant map[string]string    `yaml:"variant"`           // the variant of the plan, client_auth_type among them
-	Client  clientRef            `yaml:"client,omitempty"`  // the first client of the plan; the default is oidf-suite
-	Client2 clientRef            `yaml:"client2,omitempty"` // the second client; the default is oidf-suite-2
-	Config  map[string]any       `yaml:"config,omitempty"`  // more of the suite's plan configuration, merged in (never a secret)
-	Modules map[string]moduleExp `yaml:"modules"`
+	Name    string            `yaml:"name"`              // ours: config, basic, formpost
+	Plan    string            `yaml:"plan"`              // the suite's plan name
+	Alias   string            `yaml:"alias"`             // the suite's alias for the plan; the redirect URIs of the client name it
+	Variant map[string]string `yaml:"variant"`           // the variant of the plan
+	Client  clientRef         `yaml:"client,omitempty"`  // the first client of the plan; the default is oidf-suite
+	Client2 clientRef         `yaml:"client2,omitempty"` // the second client; the default is oidf-suite-2
+	Config  map[string]any    `yaml:"config,omitempty"`  // more of the suite's plan configuration, merged in (never a secret)
+
+	// The client of the module oidcc-server-client-secret-post, which the suite reads from a block of its own. Without it the
+	// configuration has no such block.
+	ClientPost clientRef            `yaml:"client_secret_post,omitempty"`
+	Modules    map[string]moduleExp `yaml:"modules"`
 }
 
 // clientRef names a client of the installation for a plan. The secret of a confidential client is read from the environment

@@ -229,12 +229,15 @@ need_env() {
 	[ -n "${secrets:-}" ] && [ -r "$secrets" ] || { echo "local: SLUIS_KEYCLOAK_SECRETS does not name a readable file" >&2; exit 1; }
 }
 
-# config_source copies the config sources to $state/config. Under the preset `certificate` it adds what only that preset has:
-# the key of the boundary's intermediate in the KeyPlan (the hand-off, below), and the Boundary's switch of the token
-# certificate, which the committed source leaves off as the core does (decision X1 A of 2026-11-18) and the preset turns on,
-# because it runs ca and checks the x5c chain (keyset-check). The copy is changed structurally (config-seed -edit), never the
-# committed source, which is shared with the boards' prepare (deploy/boards/prepare.sh), which seeds a plan of its own; a
-# purpose added there would make key@ on a board make a key on its card at the next start, which the board run adds deliberately.
+# config_source copies the config sources to $state/config and adds to the copy what only this run has. The core gets the
+# RS256 purpose in the KeyPlan: discovery lists RS256, which OpenID Connect Discovery requires, only while that key exists, and
+# the conformance run judges it (tests/conformance). The preset `certificate` gets instead the key of the boundary's
+# intermediate (the hand-off, below) and the Boundary's switch of the token certificate, which the committed source leaves off
+# as the core does (decision X1 A of 2026-11-18) and the preset turns on, because it runs ca and checks the x5c chain
+# (keyset-check); it gets no RS256 key, whose chain nothing here has measured. The copy is changed structurally (config-seed
+# -edit), never the committed source, which is shared with the boards' prepare (deploy/boards/prepare.sh), which seeds a plan of
+# its own; a purpose added there would make key@ on a board make a key on its card at the next start, which the board run adds
+# deliberately.
 config_source() {
 	rm -rf "$state/config"
 	mkdir -p "$state/config"
@@ -242,9 +245,13 @@ config_source() {
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
-	[ "$preset" = certificate ] || return 0
-	go run ./tools/harness/config-seed -edit -config "$state/config" \
-		-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate
+	if [ "$preset" = certificate ]; then
+		go run ./tools/harness/config-seed -edit -config "$state/config" \
+			-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate
+	else
+		go run ./tools/harness/config-seed -edit -config "$state/config" \
+			-purpose '{"purpose": "token-signing-rs256", "algorithm": "RS256", "slot": "88"}'
+	fi
 }
 
 # seed_config writes the config sources as plain documents, with the recipients of the KeyPlan when the run has learned them.
@@ -285,7 +292,7 @@ prepare() {
 		set +a
 		[ -n "${SLUIS_LOCAL_CLIENT_SECRET:-}" ] || { echo "local: the secrets file has no SLUIS_LOCAL_CLIENT_SECRET" >&2; exit 1; }
 		printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-secret--workforce"
-		for c in dev example-app; do
+		for c in dev example-app oidf-confidential oidf-confidential-2; do
 			[ -s "$state/client-$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/client-$c"
 			cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 		done

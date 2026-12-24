@@ -23,6 +23,13 @@
 #   SLUIS_E2E_FRONT         address:port of its HTTPS forwarder (default 127.0.0.1:$SLUIS_LOCAL_PORT); elsewhere an IP address
 #                           that a container reaches, on port 443
 #   SLUIS_E2E_CA            the PEM file of its CA (default .cache/local/ca/ca.pem)
+#
+# The secrets of the two confidential clients of the certification plans, never printed. For the local installation they are
+# read from the files `just local-up` keeps (.cache/local/client-oidf-confidential and -2); another installation's must be given:
+#   SLUIS_E2E_OIDF_CLIENT_SECRET   the secret of oidf-confidential
+#   SLUIS_E2E_OIDF_CLIENT2_SECRET  the secret of oidf-confidential-2
+# The suite keeps them, so its exports of the plans (the .zip files among the results) hold them: keep those as you keep the
+# secrets.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,6 +57,14 @@ if [ -n "$remote" ]; then
 	esac
 else
 	docker network inspect "${project}_default" >/dev/null 2>&1 || { echo "conformance: the network ${project}_default is missing; run \`just local-up\` first" >&2; exit 1; }
+	# A variable that is set wins over the file; a missing file is left to the runner, which names the variable it needs.
+	if [ -z "${SLUIS_E2E_OIDF_CLIENT_SECRET:-}" ] && [ -r .cache/local/client-oidf-confidential ]; then
+		SLUIS_E2E_OIDF_CLIENT_SECRET=$(<.cache/local/client-oidf-confidential)
+	fi
+	if [ -z "${SLUIS_E2E_OIDF_CLIENT2_SECRET:-}" ] && [ -r .cache/local/client-oidf-confidential-2 ]; then
+		SLUIS_E2E_OIDF_CLIENT2_SECRET=$(<.cache/local/client-oidf-confidential-2)
+	fi
+	export SLUIS_E2E_OIDF_CLIENT_SECRET SLUIS_E2E_OIDF_CLIENT2_SECRET
 fi
 
 export SLUIS_OIDF_SUITE_NETWORK=${project}-oidf
