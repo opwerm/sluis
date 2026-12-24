@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 // The serve and call commands agree with each other: the same code that a Rust peer talks to.

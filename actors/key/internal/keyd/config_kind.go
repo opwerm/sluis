@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/opwerm/sluis/v2/kits/go/configpayload"
+	"sluis.id/v2/kits/go/configpayload"
 )
 
 // key@ does not take a config kind it acts on from store@ as a decoded item. A compromised store@ could serve a KeyPlan

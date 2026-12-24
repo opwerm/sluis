@@ -1,4 +1,4 @@
-module github.com/opwerm/sluis/v2
+module sluis.id/v2
 
 go 1.27.0
 

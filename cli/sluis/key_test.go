@@ -15,10 +15,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/configpayload"
 	krefusal "github.com/truvity/atoom/common/refusal"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/v2/kits/go/configpayload"
 )
 
 const (

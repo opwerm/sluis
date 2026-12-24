@@ -9,15 +9,15 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/registry"
-	"github.com/opwerm/sluis/v2/kits/go/store"
 	"github.com/truvity/atoom/common/refusal"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/store"
 )
 
 // StoreDirectory is the Directory over the kinds of session, read through store@ and key@ (ADR 0017, "Directory

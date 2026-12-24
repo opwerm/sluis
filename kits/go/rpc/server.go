@@ -11,8 +11,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
 	"github.com/truvity/atoom/socket"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // readMaxBytes bounds a message a server reads and a message a client reads; it is far above any message of the

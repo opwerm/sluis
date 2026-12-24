@@ -13,9 +13,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
 	krefusal "github.com/truvity/atoom/common/refusal"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // The key commands of the hand-off (ADR 0024, "The hand-off"; cli.md, "sluis key request" and "sluis key install"). This

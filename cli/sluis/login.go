@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 // defaultClientID is the client the CLI signs in as unless --client-id names another. The installation declares the

@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 )
 
 // oauthError is an error of RFC 6749 section 5.2 (and 4.1.2.1): the code is from the closed list of the RFC, the

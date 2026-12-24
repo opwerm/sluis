@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 // result is the end of a command. Its JSON form is the object of cli.md "JSON output": the members every command

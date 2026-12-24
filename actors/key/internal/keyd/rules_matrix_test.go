@@ -15,10 +15,10 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/proto"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/registry"
 	"github.com/truvity/atoom/common/refusal"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // The two registries the rules come from, read here as YAML and not through the generated code under test. A rule is a

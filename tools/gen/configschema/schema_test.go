@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/gen/go/buf/validate"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"sluis.id/v2/gen/go/buf/validate"
 )
 
 const repoRoot = "../../.."

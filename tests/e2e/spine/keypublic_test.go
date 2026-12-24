@@ -12,9 +12,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"github.com/truvity/atoom/common/refusal"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 )
 
 // fakeKey answers PublicKey the way key@ does: the id of the key it signs with for a purpose it holds, a refusal otherwise.

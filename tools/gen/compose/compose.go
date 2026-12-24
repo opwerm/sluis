@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // Options say what to generate.

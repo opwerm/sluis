@@ -17,7 +17,7 @@ import (
 	"github.com/goreleaser/nfpm/v2"
 	"github.com/goreleaser/nfpm/v2/files"
 
-	. "github.com/opwerm/sluis/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	. "sluis.id/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
 )
 
 // These tests build the packages of the real plan (the images list and the actor registry of this tree) with the nfpm library from

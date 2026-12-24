@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/handoff"
 	"github.com/truvity/atoom/key/slotplan"
+	"sluis.id/v2/kits/go/handoff"
 )
 
 // What stands in for ritueel here, and what does not.

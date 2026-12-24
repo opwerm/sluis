@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // The layout the units assume. The binaries sit under BinDir exactly where `just build-arm64` puts them under dist/arm64

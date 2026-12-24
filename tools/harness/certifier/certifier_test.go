@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/handoff"
-	"github.com/opwerm/sluis/v2/kits/go/handoff/handofftest"
+	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/v2/kits/go/handoff/handofftest"
 )
 
 // The vectors are ritueel's, vendored by the kit (kits/go/handoff/testdata/ritueel/README.md).

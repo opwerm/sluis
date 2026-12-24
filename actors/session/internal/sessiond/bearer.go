@@ -12,12 +12,12 @@ import (
 	"connectrpc.com/connect"
 	"github.com/go-jose/go-jose/v4"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	signerv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/signer/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
-	"github.com/opwerm/sluis/v2/kits/go/store"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	signerv2alpha1 "sluis.id/v2/gen/go/sluis/signer/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/store"
 )
 
 // The bearer check: what an endpoint of session that takes a sluis access token as a bearer token (RFC 6750) runs

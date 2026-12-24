@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/tools/verify/evidence"
+	"sluis.id/v2/tools/verify/evidence"
 )
 
 const (

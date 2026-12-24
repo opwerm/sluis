@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/subject"
+	"sluis.id/v2/kits/go/subject"
 )
 
 const (

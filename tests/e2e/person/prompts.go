@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opwerm/sluis/v2/tools/harness/kclogin"
+	"sluis.id/v2/tools/harness/kclogin"
 )
 
 // prompts is what a client asks of the person's authentication, against the real identity provider (OpenID Connect Core
