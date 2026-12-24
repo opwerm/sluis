@@ -157,7 +157,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: partial
-    gap: partly-built
+    gap: external-suite-not-run
     milestone: core
     runtimes: all
     standards:
@@ -250,13 +250,13 @@ requirements:
     rationale: "Host-prefixed cookies cannot be set by a sibling origin."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: NC-05, section: "6265bis", depth: Full}
     issues: [796]
+    tests: [actors/session/internal/sessiond/browser_session_test.go]
     verification:
       - {kind: integration-test, ref: "cookie attribute test"}
   - id: REQ-SESS-019
@@ -720,13 +720,13 @@ requirements:
     rationale: "signin never holds the cookie key (ADR 0018)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     actors: [signin]
     standards: []
     issues: [1179]
+    tests: [actors/session/internal/sessiond/browser_session_test.go]
     verification:
       - {kind: integration-test, ref: "signin holds no cookie key; each request opens the cookie at key@"}
   - id: REQ-SESS-046
@@ -845,7 +845,8 @@ requirements:
     rationale: "Revoking every session row left v1's browser sign-in standing, and the next authorization completed silently (ADR 0027)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards: []
@@ -858,7 +859,8 @@ requirements:
     rationale: "A person who works for several vendors keeps one identity per tenant and no subject is shared across tenants (ADR 0020, the amendment of 2026-11-18, decision SB5 B)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards: []
