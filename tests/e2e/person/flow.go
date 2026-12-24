@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -178,7 +179,10 @@ func (s *session) logout(ctx context.Context) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("sluis logout: %w: %s", err, firstLine(stderr.String()))
 	}
-	if left, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*")); len(left) != 0 {
+	left, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*"))
+	// The lock file of the sign-in stays (cli/sluis/lock.go).
+	left = slices.DeleteFunc(left, func(f string) bool { return strings.HasSuffix(f, ".lock") })
+	if len(left) != 0 {
 		return fmt.Errorf("sluis logout left %d files in the token cache", len(left))
 	}
 	st, body, err := s.post(ctx, set.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.RefreshToken}, "client_id": {cliID}})
