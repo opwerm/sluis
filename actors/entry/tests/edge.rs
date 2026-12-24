@@ -34,9 +34,9 @@ use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, TokenRequest,
-    UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, PasskeyAddRequest,
+    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt,
+    TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -58,6 +58,7 @@ struct Calls {
     token: Vec<TokenRequest>,
     userinfo: Vec<UserInfoRequest>,
     revoke: Vec<RevokeRequest>,
+    device: Vec<DeviceAuthorizationRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
     passkey_register: Vec<PasskeyRegisterRequest>,
     passkey_signin: Vec<PasskeySignInRequest>,
@@ -193,6 +194,19 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .revoke
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn device_authorization(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, DeviceAuthorizationRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .device
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -1768,6 +1782,166 @@ async fn revoke_takes_a_form_post_and_hands_it_to_session() {
     assert_eq!(up.fake.calls.lock().unwrap().revoke.len(), 1);
 }
 
+/// The device authorization route takes a form post and nothing else, as `/revoke` does. What session is told of the device is
+/// what the forwarder wrote and the header of the request: the whole address, in one form, and the printable part of the
+/// user-agent, cut. A device cannot say where it is with a parameter, and no refusal holds a value of the request.
+#[tokio::test]
+async fn device_authorization_takes_a_form_post_and_hands_the_facts_of_the_request_to_session() {
+    let up = up().await;
+    const PATH: &str = "/device_authorization";
+    let long = "x".repeat(3000);
+    for (headers, address, agent) in [
+        (
+            vec![
+                (XFF, "198.51.100.1, 203.0.113.9"),
+                ("User-Agent", "example-cli/1.2 (linux)"),
+            ],
+            "203.0.113.9",
+            "example-cli/1.2 (linux)",
+        ),
+        (
+            vec![(XFF, "2001:DB8:1:2:0:0:0:7"), ("User-Agent", "a\tb\u{e9}c")],
+            "2001:db8:1:2::7",
+            "abc",
+        ),
+        (vec![("User-Agent", long.as_str())], "", &long[..256]),
+        (vec![], "", ""),
+    ] {
+        let mut headers = headers;
+        headers.extend([FORM, ("Authorization", "Basic Zm9vOmJhcg==")]);
+        let body = b"client_id=app&scope=openid+groups&client_secret=s3%2Bcret";
+        let r = http(&up, "POST", PATH, &headers, body).await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.h("cache-control"), Some("no-store"));
+        let c = up.fake.calls.lock().unwrap();
+        let want = DeviceAuthorizationRequest {
+            client_id: "app".into(),
+            scope: "openid groups".into(),
+            client_secret: "s3+cret".into(),
+            authorization: "Basic Zm9vOmJhcg==".into(),
+            address: address.into(),
+            user_agent: agent.into(),
+            ..DeviceAuthorizationRequest::default()
+        };
+        assert_eq!(c.device.last(), Some(&want));
+    }
+    let served = up.fake.calls.lock().unwrap().device.len();
+
+    let r = http(&up, "GET", PATH, &[], b"").await;
+    assert_eq!((r.status, r.h("allow")), (405, Some("POST")));
+    let json = ("Content-Type", "application/json");
+    for (what, target, kind, body, status, reason) in [
+        (
+            "a query",
+            "/device_authorization?client_id=the-client",
+            FORM,
+            "scope=openid",
+            400,
+            "unknown_parameter",
+        ),
+        (
+            "another media type",
+            PATH,
+            json,
+            "{\"client_id\":\"the-client\"}",
+            415,
+            "content_type",
+        ),
+        (
+            "an address in the form",
+            PATH,
+            FORM,
+            "client_id=the-client&address=198.51.100.1",
+            400,
+            "unknown_parameter",
+        ),
+        (
+            "a user-agent in the form",
+            PATH,
+            FORM,
+            "client_id=the-client&user_agent=x",
+            400,
+            "unknown_parameter",
+        ),
+        (
+            "a resource",
+            PATH,
+            FORM,
+            "client_id=the-client&resource=x",
+            400,
+            "unknown_parameter",
+        ),
+        (
+            "a repeated client",
+            PATH,
+            FORM,
+            "client_id=the-client&client_id=the-client",
+            400,
+            "duplicate_parameter",
+        ),
+    ] {
+        let r = http(&up, "POST", target, &[kind], body.as_bytes()).await;
+        assert_eq!(r.status, status, "{what}");
+        assert!(!r.text().contains("the-client"), "{what}");
+        let rec = last_record(&up);
+        assert_eq!(rec["status_code"], reason, "{what}");
+        assert!(!rec.to_string().contains("the-client"), "{what}: {rec}");
+    }
+    assert_eq!(up.fake.calls.lock().unwrap().device.len(), served);
+}
+
+/// A poll goes to session with the device code and the client's authentication, and with nothing that belongs to another
+/// grant. The audit record names the grant by a word and holds no part of the code, nor does the record of the request for the
+/// codes hold the address or the user-agent.
+#[tokio::test]
+async fn a_poll_of_a_device_goes_to_session_and_no_record_holds_what_the_device_sent() {
+    let up = up().await;
+    let grant = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code";
+    let body = format!("{grant}&device_code=the-item.the-secret&client_id=app&client_secret=s");
+    assert_eq!(post_token(&up, &body).await.status, 200);
+    let want = TokenRequest {
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code".into(),
+        device_code: "the-item.the-secret".into(),
+        client_id: "app".into(),
+        client_secret: "s".into(),
+        ..TokenRequest::default()
+    };
+    assert_eq!(up.fake.calls.lock().unwrap().token, [want]);
+    let rec = last_record(&up);
+    assert_eq!(rec["metadata"]["event_code"], "entry.token");
+    assert_eq!(rec["unmapped"]["sluis"]["grant_type"], "device_code");
+
+    for more in [
+        "&scope=openid",
+        "&code=c",
+        "&refresh_token=r",
+        "&user_code=u",
+    ] {
+        let r = post_token(&up, &format!("{body}{more}")).await;
+        assert_eq!(r.status, 400, "{more}");
+    }
+    let other = "grant_type=refresh_token&refresh_token=r&device_code=the-secret";
+    assert_eq!(post_token(&up, other).await.status, 400);
+    assert_eq!(up.fake.calls.lock().unwrap().token.len(), 1);
+
+    let headers = [FORM, (XFF, A), ("User-Agent", "the-agent")];
+    let r = http(
+        &up,
+        "POST",
+        "/device_authorization",
+        &headers,
+        b"client_id=app",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let rec = last_record(&up);
+    assert_eq!(rec["metadata"]["event_code"], "entry.device_authorization");
+    let all = serde_json::to_string(&*up.fake.emitted.lock().unwrap()).unwrap();
+    for sent in ["the-item", "the-secret", "the-agent", A] {
+        assert!(!all.contains(sent), "{sent} is in the audit records");
+    }
+}
+
 /// There is no introspection endpoint: a token of any installation sent to `/introspect` is answered as an unrouted
 /// path, and the refusal is audited as a route that does not exist.
 ///
@@ -2594,7 +2768,6 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
         ("introspection_endpoint", "/introspect"),
         ("registration_endpoint", "/register"),
         ("pushed_authorization_request_endpoint", "/par"),
-        ("device_authorization_endpoint", "/device_authorization"),
         ("end_session_endpoint", "/logout"),
     ] {
         assert!(doc.get(field).is_none(), "{field}");
@@ -2603,6 +2776,12 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
             assert_eq!(r.status, 404, "{method} {route}");
         }
     }
+    // The device authorization grant is the one thing that is served and not listed: there is no page yet on which a person
+    // can approve, so a client that found it here would start a sign-in that cannot end. The page adds both fields.
+    assert!(doc.get("device_authorization_endpoint").is_none());
+    let form = b"client_id=app&scope=openid";
+    let r = http(&up, "POST", "/device_authorization", &[FORM], form).await;
+    assert_eq!(r.status, 200);
 
     // Each grant the document lists reaches its actor; each that it does not list is refused before any actor.
     let before = {
@@ -2638,11 +2817,11 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
         );
     }
     assert_eq!(listed.len(), 3);
+    assert!(!listed.contains(&"urn:ietf:params:oauth:grant-type:device_code"));
     for grant in [
         "client_credentials",
         "password",
         "implicit",
-        "urn:ietf:params:oauth:grant-type:device_code",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
         "urn:ietf:params:oauth:grant-type:saml2-bearer",
     ] {
@@ -4351,6 +4530,41 @@ async fn a_flood_on_the_recovery_routes_is_refused_after_its_limit() {
     assert_eq!(authorize_from(&up, A, "app-a").await.status, 200);
 }
 
+/// verifies: REQ-AUTHN-118
+///
+/// Device authorizations have a bucket of their own for a source address: 10 a minute until `RateBound` says otherwise. A
+/// request past it is refused before session is asked, whoever the client is, and polls are counted by the limits of `/token`.
+/// It is the part of the requirement that needs no approval page: the entries of a user code are not there to be limited yet.
+#[tokio::test]
+async fn a_flood_of_device_authorizations_is_refused_after_its_limit() {
+    let device = async |up: &Up, addr: &str, client: &str| {
+        let form = [FORM, (XFF, addr)];
+        let body = format!("client_id={client}&scope=openid");
+        http(up, "POST", "/device_authorization", &form, body.as_bytes()).await
+    };
+    let up = up().await;
+    for i in 0..10 {
+        let client = ["app-a", "app-b"][i % 2];
+        assert_eq!(device(&up, A, client).await.status, 200, "request {i}");
+    }
+    assert_eq!(device(&up, A, "app-a").await.status, 429);
+    assert_eq!(last_record(&up)["status_code"], "rate_device_address");
+    assert_eq!(up.fake.calls.lock().unwrap().device.len(), 10);
+    assert_eq!(device(&up, B, "app-a").await.status, 200);
+    assert_eq!(token_from(&up, A, "app-a").await.status, 200);
+
+    let up = up_with(|b| b.device_address = lim(2, 3600)).await;
+    let got = [
+        device(&up, A, "app-a").await,
+        device(&up, A, "app-a").await,
+        device(&up, A, "app-a").await,
+    ];
+    assert_eq!(statuses(&got), [200, 200, 429]);
+    let poll = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=c&client_id=app-a";
+    let r = http(&up, "POST", "/token", &[FORM, (XFF, A)], poll.as_bytes()).await;
+    assert_eq!(r.status, 200, "a poll is not a device authorization");
+}
+
 /// verifies: REQ-SEC-021, REQ-SEC-024
 ///
 /// A client's loop is refused after its limit, and the limit of one client does not refuse another.
@@ -4479,6 +4693,7 @@ async fn a_refusal_discloses_nothing_and_is_audited_as_a_denial() {
         b.token_address = lim(1, 3600);
         b.authorize_address = lim(1, 3600);
         b.recovery_address = lim(1, 3600);
+        b.device_address = lim(1, 3600);
         b.token_client = lim(1, 3600);
         b.authorize_client = lim(1, 3600);
     })
@@ -4492,12 +4707,17 @@ async fn a_refusal_discloses_nothing_and_is_audited_as_a_denial() {
     let by_authorize_client = authorize_from(&up, B, "app-b").await;
     let _ = http(&up, "GET", "/passkeys/add", &[(XFF, A)], b"").await;
     let by_recovery = http(&up, "GET", "/passkeys/add", &[(XFF, A)], b"").await;
+    let form = [FORM, (XFF, A)];
+    let device = b"client_id=app-a";
+    let _ = http(&up, "POST", "/device_authorization", &form, device).await;
+    let by_device = http(&up, "POST", "/device_authorization", &form, device).await;
     let all = [
         &by_token_address,
         &by_token_client,
         &by_authorize_address,
         &by_authorize_client,
         &by_recovery,
+        &by_device,
     ];
     for r in all {
         assert_eq!(r.status, 429);
@@ -4547,6 +4767,7 @@ async fn a_refusal_discloses_nothing_and_is_audited_as_a_denial() {
             ("authorize", "rate_authorize_address"),
             ("authorize", "rate_authorize_client"),
             ("passkeys_add", "rate_recovery_address"),
+            ("device_authorization", "rate_device_address"),
         ]
     );
     for r in recs.iter().filter(|r| {

@@ -16,6 +16,9 @@ pub enum Front {
 /// `grant_type` of RFC 8693 section 2.1.
 pub(crate) const GRANT_EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 
+/// `grant_type` of RFC 8628 section 3.4.
+pub(crate) const GRANT_DEVICE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+
 /// `AuthorizeRequest`: RFC 6749 section 4.1.1, RFC 7636 section 4.3, OpenID Connect Core 3.1.2.1.
 pub(crate) const AUTHORIZE: &[&str] = &[
     "response_type",
@@ -92,6 +95,15 @@ pub(crate) const TOKEN_REFRESH: &[&str] = &[
     "client_id",
     "client_secret",
 ];
+
+/// `TokenRequest` for the `device_code` grant: RFC 8628 section 3.4 and `client_secret` of RFC 6749 section 2.3.1.
+pub(crate) const TOKEN_DEVICE: &[&str] =
+    &["grant_type", "device_code", "client_id", "client_secret"];
+
+/// `DeviceAuthorizationRequest`: RFC 8628 section 3.1 and `client_secret` of RFC 6749 section 2.3.1. `authorization` and
+/// `user_agent` are headers, and `address` is the one that the forwarder wrote ([`crate::limit::forwarded_ip`]): a parameter
+/// of one of these names is refused as unknown, so a device cannot say where it is.
+pub(crate) const DEVICE_AUTHORIZATION: &[&str] = &["client_id", "scope", "client_secret"];
 
 /// `TokenExchangeRequest`: RFC 8693 section 2.1, and `client_secret` of RFC 6749 section 2.3.1.
 /// `authorization` is a header.
@@ -196,10 +208,18 @@ mod tests {
             &fields(SESSION, "CallbackRequest") | &set(&["error_uri"], &[]),
             set(CALLBACK, &["cookie", "session_cookie"])
         );
-        let token: Vec<&str> = TOKEN_CODE.iter().chain(TOKEN_REFRESH).copied().collect();
+        let token = [TOKEN_CODE, TOKEN_REFRESH, TOKEN_DEVICE].concat();
         assert_eq!(
             fields(SESSION, "TokenRequest"),
             set(&token, &["authorization"])
+        );
+        // The address and the user-agent of a device are what the forwarder and the header say, never a parameter.
+        assert_eq!(
+            fields(SESSION, "DeviceAuthorizationRequest"),
+            set(
+                DEVICE_AUTHORIZATION,
+                &["authorization", "address", "user_agent"]
+            )
         );
         assert_eq!(
             fields(EXCHANGE, "TokenExchangeRequest"),

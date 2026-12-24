@@ -1,6 +1,7 @@
 //! The limits of `entry` (ADR 0036, "Inside sluis", and its amendment of 2026-11-18, decision H7): a token bucket per client and
 //! a token bucket per source address on `/token` and `/authorize`, and a token bucket per source address on the recovery
-//! routes. A bucket is an item of the temp kind `RateWindow` (`sluis_store::ratewindow`), refilled by time.
+//! routes and on `/device_authorization` (REQ-AUTHN-118). A bucket is an item of the temp kind `RateWindow`
+//! (`sluis_store::ratewindow`), refilled by time.
 //!
 //! - **What a bucket is keyed by.** A client is its id, when the installation declares the client (`InstallationClient`): every
 //!   other client id shares one bucket per limit, so a request cannot make a bucket by naming a client. A source address is a
@@ -65,6 +66,7 @@ pub(crate) enum Limit {
     AuthorizeClient,
     AuthorizeAddress,
     RecoveryAddress,
+    DeviceAddress,
 }
 
 impl Limit {
@@ -76,6 +78,7 @@ impl Limit {
             Self::AuthorizeClient => "authorize-client",
             Self::AuthorizeAddress => "authorize-address",
             Self::RecoveryAddress => "recovery-address",
+            Self::DeviceAddress => "device-address",
         }
     }
 
@@ -89,6 +92,7 @@ impl Limit {
                 Self::AuthorizeClient => "rate_authorize_client",
                 Self::AuthorizeAddress => "rate_authorize_address",
                 Self::RecoveryAddress => "rate_recovery_address",
+                Self::DeviceAddress => "rate_device_address",
             },
         )
     }
@@ -100,6 +104,7 @@ impl Limit {
             Self::AuthorizeClient => l.authorize_client,
             Self::AuthorizeAddress => l.authorize_address,
             Self::RecoveryAddress => l.recovery_address,
+            Self::DeviceAddress => l.device_address,
         }
     }
 }
@@ -409,11 +414,9 @@ impl Limiter {
     }
 }
 
-/// The bytes that stand for the source address in the keyed hash, from the last address of `X-Forwarded-For`: the one the
-/// forwarder wrote. A tag byte names the family, so no IPv4 address makes the bytes of an IPv6 one. An IPv6 address counts as
-/// its /64, which is what one subscriber is given, and an IPv4-mapped IPv6 address as the IPv4 address. `None` for a request
-/// with no such header or one that holds no address.
-pub(crate) fn forwarded_address(h: &HeaderMap) -> Option<Vec<u8>> {
+/// The source address of a request: the last address of `X-Forwarded-For`, which is the one the forwarder wrote. An
+/// IPv4-mapped IPv6 address is the IPv4 address. `None` for a request with no such header or one that holds no address.
+pub(crate) fn forwarded_ip(h: &HeaderMap) -> Option<IpAddr> {
     let last = h
         .get_all("x-forwarded-for")
         .iter()
@@ -425,12 +428,15 @@ pub(crate) fn forwarded_address(h: &HeaderMap) -> Option<Vec<u8>> {
         .strip_prefix('[')
         .and_then(|r| r.strip_suffix(']'))
         .unwrap_or(last);
-    Some(match text.parse::<IpAddr>().ok()? {
+    Some(text.parse::<IpAddr>().ok()?.to_canonical())
+}
+
+/// The bytes that stand for the source address ([`forwarded_ip`]) in the keyed hash. A tag byte names the family, so no IPv4
+/// address makes the bytes of an IPv6 one. An IPv6 address counts as its /64, which is what one subscriber is given.
+pub(crate) fn forwarded_address(h: &HeaderMap) -> Option<Vec<u8>> {
+    Some(match forwarded_ip(h)? {
         IpAddr::V4(a) => [&[4u8][..], &a.octets()].concat(),
-        IpAddr::V6(a) => match a.to_ipv4_mapped() {
-            Some(v4) => [&[4u8][..], &v4.octets()].concat(),
-            None => [&[6u8][..], &prefix64(a)].concat(),
-        },
+        IpAddr::V6(a) => [&[6u8][..], &prefix64(a)].concat(),
     })
 }
 
@@ -590,6 +596,24 @@ mod tests {
             forwarded_address(&headers(&["::ffff:203.0.113.9"])).unwrap(),
             [4, 203, 0, 113, 9]
         );
+    }
+
+    /// What a person is shown is the whole address, not the /64 that a limit counts.
+    #[test]
+    fn the_address_of_a_device_is_the_whole_one_in_one_form() {
+        for (header, want) in [
+            ("198.51.100.1, 203.0.113.9", "203.0.113.9"),
+            ("::ffff:203.0.113.9", "203.0.113.9"),
+            ("[2001:DB8:0:0::1]", "2001:db8::1"),
+            (
+                "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+                "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+            ),
+        ] {
+            let ip = forwarded_ip(&headers(&[header])).unwrap();
+            assert_eq!(ip.to_string(), want);
+        }
+        assert_eq!(forwarded_ip(&headers(&["203.0.113.9:443"])), None);
     }
 
     #[test]
