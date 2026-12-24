@@ -56,8 +56,13 @@ type Boundary struct {
 	// keeps no token certificate, and the installation needs no intermediate and no certifier. On, each ES384 entry carries its
 	// chain; it needs the intermediate in the KeyPlan (the set is refused without it). key@ reads the value when it starts.
 	TokenCertificate bool `protobuf:"varint,10,opt,name=token_certificate,json=tokenCertificate,proto3" json:"token_certificate,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The client that the sign-in of the device approval page is decided on (`GET /device`, RFC 8628, REQ-AUTHN-116): the
+	// admission policy decides on a client, and a person who opens the page names none. The operator's pin, never a request's.
+	// It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names
+	// neither the device authorization endpoint nor the grant.
+	DeviceVerificationClient string `protobuf:"bytes,11,opt,name=device_verification_client,json=deviceVerificationClient,proto3" json:"device_verification_client,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Boundary) Reset() {
@@ -158,6 +163,13 @@ func (x *Boundary) GetTokenCertificate() bool {
 		return x.TokenCertificate
 	}
 	return false
+}
+
+func (x *Boundary) GetDeviceVerificationClient() string {
+	if x != nil {
+		return x.DeviceVerificationClient
+	}
+	return ""
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".
@@ -1616,8 +1628,13 @@ type RateBound struct {
 	RecoveryAddress *RateLimit `protobuf:"bytes,5,opt,name=recovery_address,json=recoveryAddress,proto3" json:"recovery_address,omitempty"`
 	// `/device_authorization` per source address. The polls of a device are requests to `/token` and count there.
 	DeviceAddress *RateLimit `protobuf:"bytes,6,opt,name=device_address,json=deviceAddress,proto3" json:"device_address,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The posts of the device approval page (`/device`, `/device/decision`) per source address: the guesses of a user code.
+	DeviceEntryAddress *RateLimit `protobuf:"bytes,7,opt,name=device_entry_address,json=deviceEntryAddress,proto3" json:"device_entry_address,omitempty"`
+	// The entries of one user code on `/device`, whoever makes them (REQ-AUTHN-118). The bucket is keyed by a keyed hash of
+	// the code as typed, so a code that exists and one that does not are counted alike.
+	DeviceUserCode *RateLimit `protobuf:"bytes,8,opt,name=device_user_code,json=deviceUserCode,proto3" json:"device_user_code,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RateBound) Reset() {
@@ -1692,6 +1709,20 @@ func (x *RateBound) GetDeviceAddress() *RateLimit {
 	return nil
 }
 
+func (x *RateBound) GetDeviceEntryAddress() *RateLimit {
+	if x != nil {
+		return x.DeviceEntryAddress
+	}
+	return nil
+}
+
+func (x *RateBound) GetDeviceUserCode() *RateLimit {
+	if x != nil {
+		return x.DeviceUserCode
+	}
+	return nil
+}
+
 // RateLimit is one limit: `limit` requests in `window`. A bucket holds at most `limit` tokens, and refills at `limit` tokens in
 // one `window`. The loader holds the limit between 1 and 100000 and the window between 1 second and 1 hour (the longest a
 // RateWindow item lives).
@@ -1751,7 +1782,7 @@ var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\n" +
-	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xfb\x03\n" +
+	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd9\x04\n" +
 	"\bBoundary\x12\x1a\n" +
 	"\x04name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12\x1a\n" +
 	"\x04kind\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04kind\x12\x1c\n" +
@@ -1764,7 +1795,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x0edefault_tenant\x18\b \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\rdefaultTenant\x12V\n" +
 	"\x14acr_values_supported\x18\t \x03(\tB$\xbaH!\x92\x01\x1e\x10\x10\x18\x01\"\x18r\x162\x14^[!#-\\[\\]-~]{1,256}$R\x12acrValuesSupported\x12+\n" +
 	"\x11token_certificate\x18\n" +
-	" \x01(\bR\x10tokenCertificate\"\x8e\x02\n" +
+	" \x01(\bR\x10tokenCertificate\x12\\\n" +
+	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\"\x8e\x02\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12A\n" +
@@ -1869,14 +1901,16 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\vpasskey_acr\x18\x01 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[!#-\\[\\]-~]{1,256}$R\n" +
 	"passkeyAcr\x12D\n" +
 	"\x10upstream_recheck\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x0fupstreamRecheck\x12O\n" +
-	"\x13registration_client\x18\x03 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\x12registrationClient\"\xc9\x03\n" +
+	"\x13registration_client\x18\x03 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\x12registrationClient\"\xe9\x04\n" +
 	"\tRateBound\x12C\n" +
 	"\ftoken_client\x18\x01 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\vtokenClient\x12E\n" +
 	"\rtoken_address\x18\x02 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\ftokenAddress\x12K\n" +
 	"\x10authorize_client\x18\x03 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0fauthorizeClient\x12M\n" +
 	"\x11authorize_address\x18\x04 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x10authorizeAddress\x12K\n" +
 	"\x10recovery_address\x18\x05 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0frecoveryAddress\x12G\n" +
-	"\x0edevice_address\x18\x06 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\rdeviceAddress\"d\n" +
+	"\x0edevice_address\x18\x06 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\rdeviceAddress\x12R\n" +
+	"\x14device_entry_address\x18\a \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x12deviceEntryAddress\x12J\n" +
+	"\x10device_user_code\x18\b \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0edeviceUserCode\"d\n" +
 	"\tRateLimit\x12\x1c\n" +
 	"\x05limit\x18\x01 \x01(\rB\x06\xbaH\x03\xc8\x01\x01R\x05limit\x129\n" +
 	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06windowB\xe6\x01\n" +
@@ -1944,12 +1978,14 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	23, // 18: sluis.config.v2alpha1.RateBound.authorize_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 19: sluis.config.v2alpha1.RateBound.recovery_address:type_name -> sluis.config.v2alpha1.RateLimit
 	23, // 20: sluis.config.v2alpha1.RateBound.device_address:type_name -> sluis.config.v2alpha1.RateLimit
-	24, // 21: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	23, // 21: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
+	23, // 22: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
+	24, // 23: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }

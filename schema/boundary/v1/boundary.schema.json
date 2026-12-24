@@ -82,6 +82,14 @@
         "token_certificate": {
           "type": "boolean",
           "description": "Decision X1 A of 2026-11-18 (ADR 0006, \"Amendment of 2026-11-18\"): whether this installation publishes the token certificate. Off, which is the default and the state of the core, the key set carries no x5c member for any key, key@ gives no chain and keeps no token certificate, and the installation needs no intermediate and no certifier. On, each ES384 entry carries its chain; it needs the intermediate in the KeyPlan (the set is refused without it). key@ reads the value when it starts."
+        },
+        "device_verification_client": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^$|^[a-z0-9._-]{1,128}$",
+          "description": "The client that the sign-in of the device approval page is decided on (`GET /device`, RFC 8628, REQ-AUTHN-116): the admission policy decides on a client, and a person who opens the page names none. The operator's pin, never a request's. It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names neither the device authorization endpoint nor the grant."
         }
       },
       "required": [

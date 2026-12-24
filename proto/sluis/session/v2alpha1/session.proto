@@ -17,6 +17,9 @@ service SessionService {
   rpc PasskeyRegister(PasskeyRegisterRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc PasskeySignIn(PasskeySignInRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc DeviceAuthorization(DeviceAuthorizationRequest) returns (sluis.type.v2alpha1.HttpReply);
+  rpc DevicePage(DevicePageRequest) returns (sluis.type.v2alpha1.HttpReply);
+  rpc DeviceLookup(DeviceLookupRequest) returns (sluis.type.v2alpha1.HttpReply);
+  rpc DeviceDecision(DeviceDecisionRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // AuthorizeRequest is the authorization request (RFC 6749 section 4.1.1, RFC 7636, OpenID Connect Core).
@@ -76,6 +79,29 @@ message DeviceAuthorizationRequest {
   string authorization = 4;  // the HTTP Authorization header, for client_secret_basic
   string address = 5;        // the source address of the request, as text; empty when it is not known
   string user_agent = 6;     // the HTTP User-Agent header, if sent
+}
+
+// DevicePageRequest opens the page on which a person approves a device (RFC 8628 section 3.3, REQ-AUTHN-116). It has no
+// parameter: the user code is typed on the page and never travels in a link.
+message DevicePageRequest {
+  string session_cookie = 1;  // the value of the sluis session cookie, if sent (SessionCookie)
+}
+
+// DeviceLookupRequest is the user code a person typed, posted by the page. session answers with what asks and the two actions.
+message DeviceLookupRequest {
+  string user_code = 1;       // the code as typed
+  string csrf = 2;            // the token of the page's form, which the sealed cookie holds too
+  string form_cookie = 3;     // the value of the sluis form cookie (FormBinding)
+  string session_cookie = 4;  // the value of the sluis session cookie, if sent (SessionCookie)
+}
+
+// DeviceDecisionRequest is the person's answer. The user code is not a field: it is the one the sealed cookie holds, which is
+// the one the page showed.
+message DeviceDecisionRequest {
+  string decision = 1;        // "approve" or "deny"
+  string csrf = 2;            // the token of the page's form
+  string form_cookie = 3;     // the value of the sluis form cookie (FormBinding)
+  string session_cookie = 4;  // the value of the sluis session cookie, if sent (SessionCookie)
 }
 
 // UserInfoRequest is the UserInfo request (OpenID Connect Core section 5.3.1). The access token is a bearer token in the
@@ -140,6 +166,7 @@ message PendingSignIn {
   string response_mode = 17;                     // "form_post" if the client asked for it; empty is the query. The callback answers the client in this mode
   string acr_values = 18;                        // the client's acr_values, validated and kept as sent (space-separated); the callback refuses an authentication whose acr is none of them with unmet_authentication_requirements
   bool enrol = 19;                               // the sign-in is the first step of a passkey registration (PasskeyAdd): the callback answers with the registration page, not with a code, and the redirect_uri, state and nonce are empty
+  bool device_page = 20;                         // the sign-in was begun by the device approval page (DevicePage): the callback keeps the browser session and sends the browser back to that page, with no code and no redirect to a client
 }
 
 // Person is the kind Person (0019 "The records"): the id is the subject.
@@ -215,6 +242,17 @@ message DeviceCode {
   bool amr_present = 15;                           // true when the upstream said anything about amr
   bytes sealed_facts = 16;                         // SignInFacts, sealed with the cookie key
   string session_id = 17;                          // the chain the redemption made; a replay ends it
+  string browser_session = 18;                     // the id of the BrowserSession the approval was made in; the chain names it, so that the end of that session ends the chain
+}
+
+// FormBinding is what the form cookie of a page of sluis holds: what ties the next post to the page that was shown. It never
+// leaves session unsealed (sealed at key@ under the boundary's cookie key).
+message FormBinding {
+  string page = 1;                            // which page set it: a value of one form is not accepted by another
+  string session_id = 2;                      // the BrowserSession the page was shown to; empty when the page needs none
+  string csrf = 3;                            // the token the form carries too
+  string user_code = 4;                       // the normalised user code the page showed; empty before a code is typed
+  google.protobuf.Timestamp expires_at = 5;   // when the form stops working
 }
 
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes

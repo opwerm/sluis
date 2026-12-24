@@ -59,6 +59,15 @@ const (
 	// SessionServiceDeviceAuthorizationProcedure is the fully-qualified name of the SessionService's
 	// DeviceAuthorization RPC.
 	SessionServiceDeviceAuthorizationProcedure = "/sluis.session.v2alpha1.SessionService/DeviceAuthorization"
+	// SessionServiceDevicePageProcedure is the fully-qualified name of the SessionService's DevicePage
+	// RPC.
+	SessionServiceDevicePageProcedure = "/sluis.session.v2alpha1.SessionService/DevicePage"
+	// SessionServiceDeviceLookupProcedure is the fully-qualified name of the SessionService's
+	// DeviceLookup RPC.
+	SessionServiceDeviceLookupProcedure = "/sluis.session.v2alpha1.SessionService/DeviceLookup"
+	// SessionServiceDeviceDecisionProcedure is the fully-qualified name of the SessionService's
+	// DeviceDecision RPC.
+	SessionServiceDeviceDecisionProcedure = "/sluis.session.v2alpha1.SessionService/DeviceDecision"
 )
 
 // SessionServiceClient is a client for the sluis.session.v2alpha1.SessionService service.
@@ -72,6 +81,9 @@ type SessionServiceClient interface {
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DevicePage(context.Context, *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceLookup(context.Context, *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceClient constructs a client for the sluis.session.v2alpha1.SessionService
@@ -139,6 +151,24 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("DeviceAuthorization")),
 			connect.WithClientOptions(opts...),
 		),
+		devicePage: connect.NewClient[v2alpha1.DevicePageRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceDevicePageProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("DevicePage")),
+			connect.WithClientOptions(opts...),
+		),
+		deviceLookup: connect.NewClient[v2alpha1.DeviceLookupRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceDeviceLookupProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("DeviceLookup")),
+			connect.WithClientOptions(opts...),
+		),
+		deviceDecision: connect.NewClient[v2alpha1.DeviceDecisionRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceDeviceDecisionProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("DeviceDecision")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -153,6 +183,9 @@ type sessionServiceClient struct {
 	passkeyRegister     *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
 	passkeySignIn       *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
 	deviceAuthorization *connect.Client[v2alpha1.DeviceAuthorizationRequest, v2alpha11.HttpReply]
+	devicePage          *connect.Client[v2alpha1.DevicePageRequest, v2alpha11.HttpReply]
+	deviceLookup        *connect.Client[v2alpha1.DeviceLookupRequest, v2alpha11.HttpReply]
+	deviceDecision      *connect.Client[v2alpha1.DeviceDecisionRequest, v2alpha11.HttpReply]
 }
 
 // Authorize calls sluis.session.v2alpha1.SessionService.Authorize.
@@ -200,6 +233,21 @@ func (c *sessionServiceClient) DeviceAuthorization(ctx context.Context, req *con
 	return c.deviceAuthorization.CallUnary(ctx, req)
 }
 
+// DevicePage calls sluis.session.v2alpha1.SessionService.DevicePage.
+func (c *sessionServiceClient) DevicePage(ctx context.Context, req *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.devicePage.CallUnary(ctx, req)
+}
+
+// DeviceLookup calls sluis.session.v2alpha1.SessionService.DeviceLookup.
+func (c *sessionServiceClient) DeviceLookup(ctx context.Context, req *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.deviceLookup.CallUnary(ctx, req)
+}
+
+// DeviceDecision calls sluis.session.v2alpha1.SessionService.DeviceDecision.
+func (c *sessionServiceClient) DeviceDecision(ctx context.Context, req *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.deviceDecision.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the sluis.session.v2alpha1.SessionService service.
 type SessionServiceHandler interface {
 	Authorize(context.Context, *connect.Request[v2alpha1.AuthorizeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -211,6 +259,9 @@ type SessionServiceHandler interface {
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DevicePage(context.Context, *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceLookup(context.Context, *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -274,6 +325,24 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("DeviceAuthorization")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceDevicePageHandler := connect.NewUnaryHandler(
+		SessionServiceDevicePageProcedure,
+		svc.DevicePage,
+		connect.WithSchema(sessionServiceMethods.ByName("DevicePage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceDeviceLookupHandler := connect.NewUnaryHandler(
+		SessionServiceDeviceLookupProcedure,
+		svc.DeviceLookup,
+		connect.WithSchema(sessionServiceMethods.ByName("DeviceLookup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceDeviceDecisionHandler := connect.NewUnaryHandler(
+		SessionServiceDeviceDecisionProcedure,
+		svc.DeviceDecision,
+		connect.WithSchema(sessionServiceMethods.ByName("DeviceDecision")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.session.v2alpha1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceAuthorizeProcedure:
@@ -294,6 +363,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServicePasskeySignInHandler.ServeHTTP(w, r)
 		case SessionServiceDeviceAuthorizationProcedure:
 			sessionServiceDeviceAuthorizationHandler.ServeHTTP(w, r)
+		case SessionServiceDevicePageProcedure:
+			sessionServiceDevicePageHandler.ServeHTTP(w, r)
+		case SessionServiceDeviceLookupProcedure:
+			sessionServiceDeviceLookupHandler.ServeHTTP(w, r)
+		case SessionServiceDeviceDecisionProcedure:
+			sessionServiceDeviceDecisionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -337,4 +412,16 @@ func (UnimplementedSessionServiceHandler) PasskeySignIn(context.Context, *connec
 
 func (UnimplementedSessionServiceHandler) DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DeviceAuthorization is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) DevicePage(context.Context, *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DevicePage is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) DeviceLookup(context.Context, *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DeviceLookup is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DeviceDecision is not implemented"))
 }

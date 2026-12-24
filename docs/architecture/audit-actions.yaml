@@ -716,6 +716,8 @@ actions:
       sluis: {client_id: cli}
 
   - {<<: *device_decision, name: session.device_deny, activity: {id: 99, name: Device Deny}}
+  # The approval page showing the request behind a code, or refusing to: a guessed or a mistyped code is a failure here.
+  - {<<: *device_decision, name: session.device_show, activity: {id: 99, name: Device Show}}
 
   # signer (actors/signer/src/audit.rs).
   - name: signer.refused
@@ -942,6 +944,8 @@ actions:
   - {<<: *entry, name: entry.userinfo, example: {caller: harness-forwarder, operation: userinfo, activity: {id: 2}, sluis: {route: userinfo, http_status: 200}}}
   - {<<: *entry, name: entry.revoke, example: {caller: harness-forwarder, operation: revoke, activity: {id: 1}, sluis: {route: revoke, http_status: 200}}}
   - {<<: *entry, name: entry.device_authorization, example: {caller: harness-forwarder, operation: device_authorization, activity: {id: 1}, sluis: {route: device_authorization, http_status: 200}}}
+  - {<<: *entry, name: entry.device, example: {caller: harness-forwarder, operation: device, activity: {id: 2}, sluis: {route: device, http_status: 200}}}
+  - {<<: *entry, name: entry.device_decision, example: {caller: harness-forwarder, operation: device_decision, activity: {id: 1}, sluis: {route: device_decision, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}

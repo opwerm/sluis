@@ -39,6 +39,11 @@ message Boundary {
   // keeps no token certificate, and the installation needs no intermediate and no certifier. On, each ES384 entry carries its
   // chain; it needs the intermediate in the KeyPlan (the set is refused without it). key@ reads the value when it starts.
   bool token_certificate = 10;
+  // The client that the sign-in of the device approval page is decided on (`GET /device`, RFC 8628, REQ-AUTHN-116): the
+  // admission policy decides on a client, and a person who opens the page names none. The operator's pin, never a request's.
+  // It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names
+  // neither the device authorization endpoint nor the grant.
+  string device_verification_client = 11 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$"];
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".
@@ -290,6 +295,11 @@ message RateBound {
   RateLimit recovery_address = 5;
   // `/device_authorization` per source address. The polls of a device are requests to `/token` and count there.
   RateLimit device_address = 6;
+  // The posts of the device approval page (`/device`, `/device/decision`) per source address: the guesses of a user code.
+  RateLimit device_entry_address = 7;
+  // The entries of one user code on `/device`, whoever makes them (REQ-AUTHN-118). The bucket is keyed by a keyed hash of
+  // the code as typed, so a code that exists and one that does not are counted alike.
+  RateLimit device_user_code = 8;
 }
 
 // RateLimit is one limit: `limit` requests in `window`. A bucket holds at most `limit` tokens, and refills at `limit` tokens in
