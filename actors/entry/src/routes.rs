@@ -58,8 +58,8 @@ pub(crate) const AUTHORIZE: &[&str] = &[
 pub(crate) const AUTHORIZE_REFUSED: &[&str] =
     &["resource", "audience", "authorization_details", "dpop_jkt"];
 
-/// The names `/callback` recognises: the fields of `CallbackRequest` without `cookie`, which is a
-/// header, and `error_uri` (RFC 6749 section 4.1.2.1), which no contract field carries. They keep
+/// The names `/callback` recognises: the fields of `CallbackRequest` without `cookie` and `session_cookie`,
+/// which are headers, and `error_uri` (RFC 6749 section 4.1.2.1), which no contract field carries. They keep
 /// their checks (a repeat is refused). `/callback` is the route where the upstream answers sluis
 /// as a client, and a client MUST ignore any other response parameter (RFC 6749 section 4.1.2):
 /// `session_state` of Keycloak, and what Entra and Google add, are dropped. Every other route is
@@ -126,7 +126,8 @@ pub(crate) const PASSKEYS_ADD: &[&str] = &[];
 /// no `Authorization` and no other credential (REQ-REG-051).
 pub(crate) const PASSKEYS_REGISTER: &[&str] = &["response"];
 
-/// `PasskeySignInRequest` without `cookie` and `signin_cookie`, which are headers: the browser's answer to the sign-in page.
+/// `PasskeySignInRequest` without `cookie`, `signin_cookie` and `session_cookie`, which are headers: the browser's answer to the
+/// sign-in page.
 pub(crate) const PASSKEYS_SIGNIN: &[&str] = &["response"];
 
 /// The longest `response` of `/passkeys/register` and `/passkeys/signin`, in bytes after decoding: the answer of a registration
@@ -184,16 +185,16 @@ mod tests {
 
     #[test]
     fn the_lists_are_the_fields_of_the_contracts() {
-        // `passkey_marker` is a cookie: a parameter of that name is ignored and counted like any other.
+        // `passkey_marker` and `session_cookie` are cookies: a parameter of such a name is ignored and counted like any other.
         assert_eq!(
             fields(SESSION, "AuthorizeRequest"),
-            set(AUTHORIZE, &["passkey_marker"])
+            set(AUTHORIZE, &["passkey_marker", "session_cookie"])
         );
-        // `cookie` and `authorization` are headers; every other field is a parameter.
+        // `cookie`, `session_cookie` and `authorization` are headers; every other field is a parameter.
         // `error_uri` is recognised and dropped: no contract field carries it.
         assert_eq!(
             &fields(SESSION, "CallbackRequest") | &set(&["error_uri"], &[]),
-            set(CALLBACK, &["cookie"])
+            set(CALLBACK, &["cookie", "session_cookie"])
         );
         let token: Vec<&str> = TOKEN_CODE.iter().chain(TOKEN_REFRESH).copied().collect();
         assert_eq!(
@@ -219,7 +220,10 @@ mod tests {
         );
         assert_eq!(
             fields(SESSION, "PasskeySignInRequest"),
-            set(PASSKEYS_SIGNIN, &["cookie", "signin_cookie"])
+            set(
+                PASSKEYS_SIGNIN,
+                &["cookie", "signin_cookie", "session_cookie"]
+            )
         );
         assert_eq!(fields(READER, "SearchRequest"), set(SEARCH, &[]));
     }
@@ -255,7 +259,7 @@ mod tests {
     fn the_field_reader_reads_a_message() {
         let f = fields(SESSION, "CallbackRequest");
         assert!(
-            f.contains("cookie") && f.contains("iss") && f.len() == 6,
+            f.contains("cookie") && f.contains("iss") && f.len() == 7,
             "{f:?}"
         );
     }

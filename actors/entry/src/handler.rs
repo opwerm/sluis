@@ -48,12 +48,15 @@ const REPLY_MAX: usize = 1 << 20;
 const SIGNIN_COOKIE: &str = "__Host-sluis_signin";
 /// The name of the cookie that holds the sealed ceremony of a passkey, from the registration page or the sign-in page to its
 /// answer. `session` sets it (`CeremonyCookie`, SameSite=Strict); `/passkeys/register` and `/passkeys/signin` hand it to session,
-/// the second together with the sign-in cookie, whose pending sign-in the ceremony is for. `/callback` reads the sign-in cookie
-/// alone.
+/// the second together with the sign-in cookie, whose pending sign-in the ceremony is for. `/callback` does not read it.
 const CEREMONY_COOKIE: &str = "__Host-sluis_ceremony";
 /// The name of the marker that a passkey was registered or used in this browser (`PasskeyCookie` of `session`). `/authorize` hands
 /// its value to session in `AuthorizeRequest.passkey_marker`.
 const PASSKEY_COOKIE: &str = "__Host-sluis_passkey";
+/// The name of the cookie that holds the browser's sessions, sealed (`SessionCookie` of `session`, ADR 0059). `/authorize`,
+/// `/callback` and `/passkeys/signin` hand its value to session in `session_cookie`. A browser with a value that cannot be read has
+/// no session and signs in, so on the three routes it is no value and never a refusal.
+const SESSION_COOKIE: &str = "__Host-sluis_session";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
 
@@ -384,6 +387,7 @@ async fn route(
                 // A hint and nothing more, so a cookie header that cannot be read is no marker, and not a refusal: /authorize
                 // has served such a request always.
                 passkey_marker: cookie_named(&parts.headers, PASSKEY_COOKIE).unwrap_or_default(),
+                session_cookie: cookie_named(&parts.headers, SESSION_COOKIE).unwrap_or_default(),
                 ..AuthorizeRequest::default()
             };
             let reply = state
@@ -408,6 +412,7 @@ async fn route(
                 error_description: p.get("error_description"),
                 iss: p.get("iss"),
                 cookie: cookie_named(&parts.headers, SIGNIN_COOKIE)?,
+                session_cookie: cookie_named(&parts.headers, SESSION_COOKIE).unwrap_or_default(),
                 ..CallbackRequest::default()
             };
             let reply = state
@@ -501,6 +506,7 @@ async fn route(
                 response: p.get("response"),
                 cookie: cookie_named(&parts.headers, CEREMONY_COOKIE)?,
                 signin_cookie: cookie_named(&parts.headers, SIGNIN_COOKIE)?,
+                session_cookie: cookie_named(&parts.headers, SESSION_COOKIE).unwrap_or_default(),
                 ..PasskeySignInRequest::default()
             };
             let reply = state
