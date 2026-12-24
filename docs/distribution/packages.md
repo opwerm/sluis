@@ -133,7 +133,7 @@ gpgkey=file:///etc/pki/rpm-gpg/sluis-release.asc
 
 ### Preview packages
 
-A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages for arm64, the architecture of the test hosts, after a push to `main` whose CI is green, on our own runners, and installs them before it keeps them for a day as the artifact `preview-packages-<version>`. One build runs at a time, and of the commits that wait only the newest is built. A pull request that changes the preview tools, and `main` once every night, build and install the packages of both architectures and keep nothing for others.
+A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages for arm64, the architecture of the test hosts, after a push to `main` whose CI is green, on our own runners, and installs them before it keeps them for a day as the artifact `preview-packages-<version>`. One build runs at a time, and of the commits that wait only the newest is built. A pull request that changes the preview tools builds and installs the packages for arm64, `main` does it once every night for both architectures, and neither keeps anything for others.
 
 **The version** is the last release, the commit time in UTC and the commit, and never a guess of the next release (`tools/release/preview-version.sh`):
 
