@@ -80,6 +80,8 @@ resources:
     ttl_cap: 5m
 ```
 
+On a board, the secret is an encrypted credential of the secret driver, which a drop-in has to name: [the secret of one more client](/runtimes/bare-metal/#the-secret-of-one-more-client).
+
 1. Declare the client and its groups.
 2. Copy the secret when sluis generates it: it is shown once. `sluis clients show gitops-ui` lists its versions, never a value. Give the secret to the console as a secret of its own.
 3. For an MCP server, declare the resource and serve its metadata, or put the sidecar in front of a stock server.
