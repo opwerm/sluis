@@ -1,24 +1,26 @@
 //! The version table of a secret, as plain functions over the stored message: what a write makes of it, what a repeat finds in it,
 //! and how a caller sees it. Nothing here calls another actor.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use buffa_types::google::protobuf::Timestamp;
+use buffa_types::google::protobuf::{Duration as Span, Timestamp};
 use sluis_proto::sluis::config::v2alpha1::KvStore;
 use sluis_proto::sluis::kv::v2alpha1::{
-    KvSecret, KvVersionRow, Metadata, VersionInfo, VersionState,
+    KvSecret, KvVersionRow, Metadata, PutMetadataRequest, VersionInfo, VersionState,
 };
 
 /// The versions kept when neither the secret nor its store says a number, and the most that either may say (ADR 0047).
 const KEPT_DEFAULT: u32 = 10;
-const KEPT_MAX: u32 = 100;
+pub const KEPT_MAX: u32 = 100;
 /// The most versions one write removes: store@ takes 64 operations at once, and two of them are the write itself. What is left goes
 /// with the next write.
 pub const PRUNE_MAX: usize = 62;
 /// The bytes of [`KvSecret::incarnation`].
 pub const INCARNATION: usize = 16;
+/// How long the item of a destroyed secret stays: the most that the registry lets it (kinds.yaml), and longer than any call lives.
+pub const BURIED_FOR: Duration = Duration::from_secs(60 * 60);
 
 /// The versions kept of a secret: its own number, or the store's, or ten.
 #[must_use]
@@ -164,11 +166,132 @@ pub fn next(
     }
 }
 
+/// What a change of a secret that exists makes of it.
+#[derive(Clone, Debug)]
+pub struct Changed<T> {
+    pub secret: KvSecret,
+    /// What is not as it was. Nothing here is a call that changes nothing, and `secret` is then the one that was given.
+    pub what: Vec<T>,
+}
+
+impl<T> Changed<T> {
+    fn of(mut secret: KvSecret, what: Vec<T>) -> Self {
+        // Every change counts, and only a change: the etag says so.
+        secret.revision += u64::from(!what.is_empty());
+        Self { secret, what }
+    }
+}
+
+/// Edits the rows of these versions; `edit` says whether it changed one.
+fn edited(
+    secret: &KvSecret,
+    versions: &[u64],
+    mut edit: impl FnMut(&mut KvVersionRow) -> bool,
+) -> Changed<u64> {
+    let mut secret = secret.clone();
+    let mut what = Vec::new();
+    for r in &mut secret.versions {
+        if versions.contains(&r.version) && edit(r) {
+            what.push(r.version);
+        }
+    }
+    Changed::of(secret, what)
+}
+
+/// Hides the versions that can be read at `now`. One that is hidden keeps the time of its hiding.
+#[must_use]
+pub fn delete(secret: &KvSecret, versions: &[u64], now: SystemTime) -> Changed<u64> {
+    edited(secret, versions, |r| {
+        let live = state(r, now) == VersionState::VERSION_STATE_LIVE;
+        if live {
+            r.deleted_at = Timestamp::from(now).into();
+        }
+        live
+    })
+}
+
+/// Brings hidden versions back. A version that can be read stays as it is, with the time at which it will be hidden.
+#[must_use]
+pub fn undelete(secret: &KvSecret, versions: &[u64], now: SystemTime) -> Changed<u64> {
+    edited(secret, versions, |r| {
+        let hidden = state(r, now) == VersionState::VERSION_STATE_DELETED;
+        if hidden {
+            r.deleted_at = None.into();
+        }
+        hidden
+    })
+}
+
+/// Marks the versions as destroyed.
+#[must_use]
+pub fn destroy(secret: &KvSecret, versions: &[u64]) -> Changed<u64> {
+    edited(secret, versions, |r| {
+        !std::mem::replace(&mut r.destroyed, true)
+    })
+}
+
+/// What a secret that is destroyed as a whole leaves behind (stored.proto, `KvSecret`).
+#[must_use]
+pub fn buried(secret: &KvSecret, now: SystemTime) -> KvSecret {
+    KvSecret {
+        store: secret.store.clone(),
+        path: secret.path.clone(),
+        expires_at: Timestamp::from(now + BURIED_FOR).into(),
+        ..KvSecret::default()
+    }
+}
+
+/// Whether the item is what [`buried`] leaves.
+#[must_use]
+pub fn is_buried(secret: &KvSecret) -> bool {
+    secret.current_version == 0
+}
+
+fn span(d: Option<&Span>) -> (i64, i32) {
+    d.map_or((0, 0), |d| (d.seconds, d.nanos))
+}
+
+/// The settings that a caller asks for; the names of those that change are for the record.
+#[must_use]
+pub fn settings(
+    secret: &KvSecret,
+    q: &PutMetadataRequest,
+    now: SystemTime,
+) -> Changed<&'static str> {
+    let mut s = secret.clone();
+    let mut what = Vec::new();
+    if let Some(n) = q.max_versions.filter(|n| *n != s.max_versions) {
+        s.max_versions = n;
+        what.push("max_versions");
+    }
+    if let Some(cas) = q.cas_required.filter(|c| *c != s.cas_required) {
+        s.cas_required = cas;
+        what.push("cas_required");
+    }
+    // Zero seconds is never, which is kept as no time.
+    if let Some(d) = q.delete_version_after.as_option()
+        && span(Some(d)) != span(s.delete_version_after.as_option())
+    {
+        s.delete_version_after = (span(Some(d)) != (0, 0)).then(|| d.clone()).into();
+        what.push("delete_version_after");
+    }
+    if let Some(c) = q.custom_metadata.as_option()
+        && c.pairs != s.custom_metadata
+    {
+        s.custom_metadata.clone_from(&c.pairs);
+        what.push("custom_metadata");
+    }
+    if !what.is_empty() {
+        s.updated_at = Timestamp::from(now).into();
+    }
+    Changed::of(s, what)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buffa_types::google::protobuf::Duration as Span;
-    use std::time::{Duration, UNIX_EPOCH};
+    use sluis_proto::sluis::kv::v2alpha1::CustomMetadata;
+    use std::time::UNIX_EPOCH;
 
     fn at(s: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(1_800_000_000 + s)
@@ -313,6 +436,105 @@ mod tests {
         let mut most = one;
         most.revision = u64::MAX;
         assert!(etag(&most).len() <= 64);
+    }
+
+    fn states(s: &KvSecret, now: SystemTime) -> Vec<VersionState> {
+        s.versions.iter().map(|r| state(r, now)).collect()
+    }
+
+    const LIVE: VersionState = VersionState::VERSION_STATE_LIVE;
+    const DELETED: VersionState = VersionState::VERSION_STATE_DELETED;
+    const DESTROYED: VersionState = VersionState::VERSION_STATE_DESTROYED;
+
+    #[test]
+    fn a_change_of_versions_says_what_it_changed_and_a_repeat_changes_nothing() {
+        let s = written(&store(0), 3);
+        let hidden = delete(&s, &[1, 3], at(10));
+        assert_eq!(hidden.what, [1, 3]);
+        assert_eq!(states(&hidden.secret, at(10)), [DELETED, LIVE, DELETED]);
+        assert_ne!(etag(&hidden.secret), etag(&s));
+        // The time of the hiding is that of the first call.
+        let again = delete(&hidden.secret, &[1, 3], at(20));
+        assert!(again.what.is_empty() && again.secret == hidden.secret);
+        let back = undelete(&hidden.secret, &[1, 2], at(30));
+        assert_eq!(back.what, [1]);
+        assert_eq!(states(&back.secret, at(30)), [LIVE, LIVE, DELETED]);
+        assert!(back.secret.versions[0].deleted_at.as_option().is_none());
+        let gone = destroy(&back.secret, &[2, 3]);
+        assert_eq!(gone.what, [2, 3]);
+        assert_eq!(states(&gone.secret, at(30)), [LIVE, DESTROYED, DESTROYED]);
+        assert!(destroy(&gone.secret, &[2, 3]).what.is_empty());
+        // Nothing hides or brings back a version that is gone.
+        assert!(delete(&gone.secret, &[2], at(40)).what.is_empty());
+        assert!(undelete(&gone.secret, &[3], at(40)).what.is_empty());
+        // The numbers go on, and no change of a version is a write of the secret.
+        assert_eq!(
+            write(Some(&gone.secret), &store(0), 4)
+                .secret
+                .current_version,
+            4
+        );
+        assert_eq!(gone.secret.updated_at, s.updated_at);
+        assert!(is_buried(&buried(&s, at(0))) && !is_buried(&s));
+        assert_eq!(buried(&s, at(0)).path, "a/b");
+    }
+
+    #[test]
+    fn a_version_that_will_be_hidden_can_be_hidden_now_and_keeps_its_time_otherwise() {
+        let mut s = written(&store(0), 1);
+        s.delete_version_after = Span::from_secs(60).into();
+        let s = write(Some(&s), &store(0), 2).secret;
+        assert!(undelete(&s, &[2], at(10)).what.is_empty());
+        let hidden = delete(&s, &[2], at(10)).secret;
+        assert_eq!(state(&hidden.versions[1], at(10)), DELETED);
+        // Brought back, it stays: the time it had is over.
+        let back = undelete(&s, &[2], at(100)).secret;
+        assert_eq!(state(&back.versions[1], at(10_000)), LIVE);
+    }
+
+    #[test]
+    fn settings_that_are_left_out_stay_and_the_same_ones_change_nothing() {
+        let s = written(&store(0), 1);
+        let pairs: std::collections::HashMap<_, _> = [("owner".to_owned(), "a".to_owned())].into();
+        let q = PutMetadataRequest {
+            max_versions: Some(3),
+            cas_required: Some(true),
+            delete_version_after: Span::from_secs(60).into(),
+            custom_metadata: CustomMetadata {
+                pairs: pairs.clone().into_iter().collect(),
+                ..CustomMetadata::default()
+            }
+            .into(),
+            ..PutMetadataRequest::default()
+        };
+        let one = settings(&s, &q, at(5));
+        assert_eq!(
+            one.what,
+            [
+                "max_versions",
+                "cas_required",
+                "delete_version_after",
+                "custom_metadata"
+            ]
+        );
+        assert_eq!(one.secret.revision, s.revision + 1);
+        assert_ne!(one.secret.updated_at, s.updated_at);
+        assert!(settings(&one.secret, &q, at(6)).what.is_empty());
+        let nothing = settings(&one.secret, &PutMetadataRequest::default(), at(7));
+        assert!(nothing.what.is_empty() && nothing.secret == one.secret);
+        // Zero, false and no pair are asked for, not left out.
+        let q = PutMetadataRequest {
+            max_versions: Some(0),
+            cas_required: Some(false),
+            delete_version_after: Span::from_secs(0).into(),
+            custom_metadata: CustomMetadata::default().into(),
+            ..PutMetadataRequest::default()
+        };
+        let none = settings(&one.secret, &q, at(8));
+        assert_eq!(none.what.len(), 4);
+        assert!(none.secret.delete_version_after.as_option().is_none());
+        assert!(none.secret.custom_metadata.is_empty());
+        assert!(settings(&none.secret, &q, at(9)).what.is_empty());
     }
 
     #[test]

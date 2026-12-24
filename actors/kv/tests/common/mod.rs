@@ -1,4 +1,5 @@
 #![allow(refining_impl_trait)] // the generated traits return `impl Encodable`; a concrete type is fine
+#![allow(dead_code)] // each test program uses its own part of the rig
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
 //! The rig of the end-to-end tests: `kv` on a Unix socket, over the real key@ (a process, with the software key driver, another
 //! process), the real store@ (in this process, over atoom's memory store and file source) and the real policy (in this process).
@@ -41,15 +42,19 @@ use sluis_proto::atoom::transport::v1alpha1::{
     AckRequest, AckResponse, EmitRequest, EmitResponse, ReceiveRequest, ReceiveResponse,
     TransportService, TransportServiceExt as _,
 };
-use sluis_proto::sluis::key::v2alpha1::KeyServiceClient;
+use sluis_proto::sluis::key::v2alpha1::{
+    KeyAdminServiceClient, KeyServiceClient, RotateStoreKeyRequest,
+};
 use sluis_proto::sluis::kv::v2alpha1::{
-    GetMetadataRequest, GetMetadataResponse, GetRequest, GetResponse, KvServiceClient,
-    KvServiceExt as _, ListRequest, ListResponse, PutRequest, PutResponse,
+    DeleteRequest, DeleteResponse, DestroyRequest, DestroyResponse, GetMetadataRequest,
+    GetMetadataResponse, GetRequest, GetResponse, KvServiceClient, KvServiceExt as _, ListRequest,
+    ListResponse, Metadata, PutMetadataRequest, PutMetadataResponse, PutRequest, PutResponse,
+    RewrapRequest, RewrapResponse, UndeleteRequest, UndeleteResponse,
 };
 use sluis_proto::sluis::policy::v2alpha1::PolicyServiceExt as _;
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
-    Operation, StoreServiceClient, StoreServiceExt as _, Verb, WriteRequest,
+    GetRequest as StoreGet, Operation, StoreServiceClient, StoreServiceExt as _, Verb, WriteRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::Address;
 use store::audit::{AuditEvent, AuditSink, Auditor};
@@ -68,13 +73,14 @@ const KID: &str = "k1";
 /// The roles of KV in the local vocabulary.
 pub const READER: &str = "dev:kv:reader";
 pub const WRITER: &str = "dev:kv:writer";
+pub const OPERATES: &str = "dev:kv:operator";
 
 /// What every value of these tests holds, so that one search finds any that leaked.
 pub const MARK: &str = "canary-value";
 /// A member name inside a value, which is as secret as the value.
 pub const NAME_MARK: &str = "canary-name";
 
-/// The rule that this rig adds to the local policy: one person reads and writes one folder of the store `dev`, and nothing else.
+/// The rules that this rig adds to the local policy: one person reads and writes one folder of the store `dev`, and nothing else.
 const FOLDER_RULE: &str = r#"
 @id("e2e-one-folder")
 permit (
@@ -86,7 +92,7 @@ permit (
 @id("e2e-strict")
 permit (
   principal is Person,
-  action in [Action::"kv.read", Action::"kv.write", Action::"kv.metadata.read"],
+  action in [Action::"kv.read", Action::"kv.write", Action::"kv.metadata.read", Action::"kv.metadata.write"],
   resource in KvStore::"strict"
 )
 when { principal has grants && principal.grants.contains(Grant::"dev:kv:writer") };
@@ -344,8 +350,7 @@ pub struct Rig {
     signs: EcdsaKeyPair,
     pub kv: Caller,
     /// The processes, after everything that calls them.
-    _key: Process,
-    _driver: Process,
+    _processes: Vec<Process>,
 }
 
 /// A client of one `kv`.
@@ -369,14 +374,16 @@ fn thumbprint(spki: &[u8]) -> String {
     enc(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, jwk.as_bytes()).as_ref())
 }
 
-/// The documents of the local installation, with two more stores, one more rule, and the wrapping key of this run as the recipient.
-fn write_config(dir: &Path, recipient: &str) {
+/// The documents of the local installation, with two more stores, two more rules, and the wrapping keys of this run as the
+/// recipients.
+fn write_config(dir: &Path, recipients: &[String], cache_ttl: &str) {
     config_support::write_local(dir);
     let put = |segment: &str, v: &Value| {
         config_support::put(dir, segment, &serde_json::to_vec(v).unwrap());
     };
     let mut plan: Value = serde_json::from_str(config_support::local("key-plan")).unwrap();
-    plan["default"]["recipients"] = json!([recipient]);
+    plan["default"]["recipients"] = json!(recipients);
+    plan["default"]["cache_ttl"] = json!(cache_ttl);
     put("key-plan", &plan);
     let mut stores: Value = serde_json::from_str(config_support::local("kv-store")).unwrap();
     stores["other"] = json!({"groups": ["elsewhere"]});
@@ -443,8 +450,84 @@ async fn start_store(
     LocalStore { block, bridge }
 }
 
+/// What the names of the files of each node end with.
+const NODES: [&str; 2] = ["", "2"];
+
+/// Starts the key driver of a node and gives the thumbprint of its wrapping key.
+async fn start_driver(run: &Path, node: &str) -> (Process, String) {
+    let at = |p: &str| run.join(p);
+    let socket = at(&format!("driver{node}.sock"));
+    let log = at(&format!("driver{node}.log"));
+    let driver = spawn(
+        Command::new(driver_binary())
+            .args([
+                "serve",
+                "--boundary",
+                BOUNDARY,
+                "--environment",
+                "development",
+                "--socket",
+            ])
+            .arg(&socket)
+            .arg("--state-dir")
+            .arg(at(&format!("d{node}")))
+            .env("SLUIS_TEST_CALLER", "key"),
+        &log,
+    );
+    wait_for(&socket, Some(&log)).await;
+    let d = dial(&socket);
+    let wrapping = KeyStoreServiceClient::new(d.transport(), d.config())
+        .ensure(EnsureRequest {
+            purpose: "wrapping".into(),
+            algorithm: "ECDH-P384".into(),
+            ..EnsureRequest::default()
+        })
+        .await
+        .unwrap()
+        .into_owned();
+    (driver, thumbprint(&wrapping.spki_der))
+}
+
+/// Starts key@ of a node, over the driver of the node and the one store@.
+async fn start_key(run: &Path, node: &str) -> Process {
+    let at = |p: &str| run.join(p);
+    let log = at(&format!("key{node}.log"));
+    let name = if node.is_empty() { "node-1" } else { "node-2" };
+    let key = spawn(
+        Command::new(key_binary())
+            .args(["serve", "--boundary", BOUNDARY, "--node", name, "--run-dir"])
+            .arg(at(&format!("k{node}")))
+            .arg("--store-socket")
+            .arg(at("s/key.sock"))
+            .arg("--driver-socket")
+            .arg(at(&format!("driver{node}.sock")))
+            .arg("--transport-socket")
+            .arg(at("key-emit.sock"))
+            .arg("--config-dir")
+            .arg(at("docs"))
+            .arg("--state-dir")
+            .arg(at(&format!("ks{node}")))
+            .env("SLUIS_TEST_CALLER_BY_SOCKET", "1"),
+        &log,
+    );
+    for caller in ["kv", "policy", "store"] {
+        let socket = at(&format!("k{node}")).join(caller).join("key.sock");
+        wait_for(&socket, Some(&log)).await;
+    }
+    key
+}
+
 impl Rig {
     pub async fn new() -> Self {
+        Self::with(1, "900s").await
+    }
+
+    /// The rig of two nodes, each with its own key@ and driver, where a key@ forgets a key after `cache_ttl`.
+    pub async fn pair(cache_ttl: &str) -> Self {
+        Self::with(2, cache_ttl).await
+    }
+
+    async fn with(nodes: usize, cache_ttl: &str) -> Self {
         journal();
         // Short: the path of a socket holds about 108 bytes.
         let run = tempfile::Builder::new()
@@ -457,43 +540,24 @@ impl Rig {
             use std::os::unix::fs::DirBuilderExt as _;
             std::fs::DirBuilder::new().mode(0o700).create(d).unwrap();
         };
-        for d in ["docs", "none", "d", "k", "s", "ks"] {
+        for d in ["docs", "none", "s"] {
             private(at(d));
         }
-        for caller in sluis_registry::callers_of("key") {
-            private(at("k").join(caller));
-        }
 
-        // The key driver first: a KeyPlan lists the key that it makes.
-        let driver_socket = at("driver.sock");
-        let driver = spawn(
-            Command::new(driver_binary())
-                .args([
-                    "serve",
-                    "--boundary",
-                    BOUNDARY,
-                    "--environment",
-                    "development",
-                    "--socket",
-                ])
-                .arg(&driver_socket)
-                .arg("--state-dir")
-                .arg(at("d"))
-                .env("SLUIS_TEST_CALLER", "key"),
-            &at("driver.log"),
-        );
-        wait_for(&driver_socket, Some(&at("driver.log"))).await;
-        let d = dial(&driver_socket);
-        let wrapping = KeyStoreServiceClient::new(d.transport(), d.config())
-            .ensure(EnsureRequest {
-                purpose: "wrapping".into(),
-                algorithm: "ECDH-P384".into(),
-                ..EnsureRequest::default()
-            })
-            .await
-            .unwrap()
-            .into_owned();
-        write_config(&at("docs"), &thumbprint(&wrapping.spki_der));
+        // The key drivers first: a KeyPlan lists the keys that they make.
+        let (mut drivers, mut recipients) = (Vec::new(), Vec::new());
+        for node in &NODES[..nodes] {
+            for d in ["d", "k", "ks"] {
+                private(at(&format!("{d}{node}")));
+            }
+            for caller in sluis_registry::callers_of("key") {
+                private(at(&format!("k{node}")).join(caller));
+            }
+            let (driver, thumbprint) = start_driver(run.path(), node).await;
+            drivers.push(driver);
+            recipients.push(thumbprint);
+        }
+        write_config(&at("docs"), &recipients, cache_ttl);
 
         // store@, on one socket for each caller.
         let (durable, store_facts) = (MemoryEngine::new(), StoreFacts::default());
@@ -523,33 +587,11 @@ impl Rig {
             serve("transport", caller, &socket, Allow::Exact(caller), router).await;
         }
 
-        // key@.
-        let key = spawn(
-            Command::new(key_binary())
-                .args([
-                    "serve",
-                    "--boundary",
-                    BOUNDARY,
-                    "--node",
-                    "node-1",
-                    "--run-dir",
-                ])
-                .arg(at("k"))
-                .arg("--store-socket")
-                .arg(store_for("key"))
-                .arg("--driver-socket")
-                .arg(&driver_socket)
-                .arg("--transport-socket")
-                .arg(at("key-emit.sock"))
-                .arg("--config-dir")
-                .arg(at("docs"))
-                .arg("--state-dir")
-                .arg(at("ks"))
-                .env("SLUIS_TEST_CALLER_BY_SOCKET", "1"),
-            &at("key.log"),
-        );
-        for caller in ["kv", "policy", "store"] {
-            wait_for(&key_for(caller), Some(&at("key.log"))).await;
+        // key@, one for each driver.
+        let mut processes = Vec::new();
+        for (node, driver) in NODES.iter().zip(drivers) {
+            processes.push(start_key(run.path(), node).await);
+            processes.push(driver);
         }
 
         // policy.
@@ -596,12 +638,72 @@ impl Rig {
             sockets,
             signs,
             kv,
-            _key: key,
-            _driver: driver,
+            _processes: processes,
             run,
         };
         rig.others.take();
         rig
+    }
+
+    /// `kv` of the second node: its own process of key@, and the same store@, policy and audit transport.
+    pub async fn second_node(&self) -> Caller {
+        let key = self.run.path().join("k2/kv/key.sock");
+        let to = Sockets {
+            key,
+            ..self.sockets.clone()
+        };
+        serve_kv(
+            &self.run.path().join("kv2.sock"),
+            "entry",
+            &to,
+            SystemTime::now,
+        )
+        .await
+    }
+
+    /// Starts a new generation of the key of a store on the first node, as `sluis key rotate` does, and gives its number.
+    pub async fn rotate(&self, store: &str) -> u32 {
+        let c = dial(&self.run.path().join("k/admin.sock"));
+        KeyAdminServiceClient::new(c.transport(), c.config())
+            .rotate_store_key(RotateStoreKeyRequest {
+                store: store.into(),
+                ..RotateStoreKeyRequest::default()
+            })
+            .await
+            .unwrap()
+            .into_owned()
+            .generation
+    }
+
+    /// The items of a kind as store@ gives them to `kv`: the id and the sealed value. One that will end by itself is not among them.
+    pub async fn sealed(&self, segment: &str) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for id in self.ids(segment).await {
+            let address = Address {
+                kind: segment.into(),
+                id: id.clone(),
+                ..Address::default()
+            };
+            let q = StoreGet {
+                address: address.into(),
+                ..StoreGet::default()
+            };
+            let got = self.store.get(q).await.unwrap().into_owned();
+            let item = got.item.into_option().unwrap();
+            if !item.expires_at.is_set() {
+                out.push((id, item.value));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The generation in the clear head of each sealed value of a kind (ADR 0006, "The envelope").
+    pub async fn generations(&self, segment: &str) -> Vec<(String, u32)> {
+        let all = self.sealed(segment).await;
+        all.into_iter()
+            .map(|(id, v)| (id, u32::from_be_bytes(v[2..6].try_into().unwrap())))
+            .collect()
     }
 
     /// Another `kv` over the same actors, on a socket of its own, where the test process is `caller`.
@@ -634,6 +736,11 @@ impl Rig {
 
     pub fn reader(&self) -> String {
         self.token("p-reader", &[READER])
+    }
+
+    /// A person who may destroy and rewrap in the store `dev`, and all that a writer may.
+    pub fn operator(&self) -> String {
+        self.token("p-operator", &[READER, OPERATES])
     }
 
     pub fn writer(&self) -> String {
@@ -854,8 +961,90 @@ impl Caller {
             .into_owned())
     }
 
-    pub fn raw(&self) -> &KvServiceClient<Transport> {
-        &self.0
+    pub async fn delete(&self, token: &str, q: DeleteRequest) -> Answer<DeleteResponse> {
+        let r = self.0.delete_with_options(q, with_token(token)).await?;
+        Ok(r.into_owned())
+    }
+
+    pub async fn undelete(&self, token: &str, q: UndeleteRequest) -> Answer<UndeleteResponse> {
+        let r = self.0.undelete_with_options(q, with_token(token)).await?;
+        Ok(r.into_owned())
+    }
+
+    pub async fn destroy(&self, token: &str, q: DestroyRequest) -> Answer<DestroyResponse> {
+        let r = self.0.destroy_with_options(q, with_token(token)).await?;
+        Ok(r.into_owned())
+    }
+
+    pub async fn put_metadata(
+        &self,
+        token: &str,
+        q: PutMetadataRequest,
+    ) -> Answer<PutMetadataResponse> {
+        let r = self
+            .0
+            .put_metadata_with_options(q, with_token(token))
+            .await?;
+        Ok(r.into_owned())
+    }
+
+    pub async fn rewrap(&self, token: &str, q: RewrapRequest) -> Answer<RewrapResponse> {
+        let r = self.0.rewrap_with_options(q, with_token(token)).await?;
+        Ok(r.into_owned())
+    }
+
+    /// The metadata of a secret that is there.
+    pub async fn table(&self, token: &str, store: &str, path: &str) -> Metadata {
+        let m = self.metadata(token, store, path).await.unwrap();
+        m.metadata.into_option().unwrap()
+    }
+}
+
+/// Versions to hide, with no check.
+pub fn hide(store: &str, path: &str, versions: &[u64]) -> DeleteRequest {
+    DeleteRequest {
+        store: store.into(),
+        path: path.into(),
+        versions: versions.to_vec(),
+        ..DeleteRequest::default()
+    }
+}
+
+/// Versions to bring back, with no check.
+pub fn show(store: &str, path: &str, versions: &[u64]) -> UndeleteRequest {
+    UndeleteRequest {
+        store: store.into(),
+        path: path.into(),
+        versions: versions.to_vec(),
+        ..UndeleteRequest::default()
+    }
+}
+
+/// Versions to remove for good, with no check.
+pub fn erase(store: &str, path: &str, versions: &[u64]) -> DestroyRequest {
+    DestroyRequest {
+        store: store.into(),
+        path: path.into(),
+        versions: versions.to_vec(),
+        ..DestroyRequest::default()
+    }
+}
+
+/// A whole secret to remove for good.
+pub fn erase_all(store: &str, path: &str, if_match: &str) -> DestroyRequest {
+    DestroyRequest {
+        secret: true,
+        if_match: if_match.into(),
+        ..erase(store, path, &[])
+    }
+}
+
+/// The first page of a rewrap.
+pub fn page(store: &str, page_size: i32) -> RewrapRequest {
+    RewrapRequest {
+        store: store.into(),
+        page_size,
+        ..RewrapRequest::default()
     }
 }
 

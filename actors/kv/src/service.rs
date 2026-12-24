@@ -1,4 +1,4 @@
-//! `KvService`: `Get`, `Put`, `List` and `GetMetadata`. The other methods answer `unimplemented`.
+//! `KvService`.
 //!
 //! What a caller learns from a refusal: before policy allowed the call, nothing about the store, the path or the rules. A store that
 //! no document declares, a path that holds nothing and a path that a rule closes all give `permission_denied` with one word. Once
@@ -8,32 +8,46 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use connectrpc::error::ErrorCode;
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use sluis_audit::Emitter;
 use sluis_kit::{correlation, refusal, refusal_reason};
 use sluis_proto::sluis::kv::v2alpha1 as pb;
-use sluis_proto::sluis::kv::v2alpha1::KvService;
+use sluis_proto::sluis::kv::v2alpha1::{KvSecret, KvService};
 use sluis_proto::sluis::policy::v2alpha1::{
     Authentication, DecideRequest, Decision as Verdict, EntityRef, KvTarget, PersonFacts,
 };
 
-use crate::audit::{self, Call, Check, Decision, Facts, Method, Who, Write};
+use crate::audit::{self, Call, Check, Decision, Facts, Method, Versions, Who, Write};
 use crate::config::Config;
 use crate::names::{child, folder_ok, invalid, path_ok, request_id_ok, store_ok};
 use crate::page::{self, Bound};
 use crate::ports::{CALL, Ports, down, failed, integrity};
-use crate::secrets::{Refused, Secrets};
-use crate::table::{self, INCARNATION};
+use crate::secrets::{PAGE, Place, Refused, Rewrapped, Secrets, Stored};
+use crate::table::{self, Changed, INCARNATION, KEPT_MAX, PRUNE_MAX};
 use crate::{json, token};
 
-/// How often a `Put` that lost to another write reads again, and how often a read does that lost to a write.
+/// How often a change that lost to another one reads again, and how often a read does that lost to a write.
 const PUT_TRIES: u32 = 5;
 const GET_TRIES: u32 = 3;
-/// The pause before a `Put` tries again, times the number of the try.
+/// The pause before a change tries again, times the number of the try.
 const PAUSE: Duration = Duration::from_millis(10);
+/// The most versions that one call names, and the longest etag (kv.proto).
+const VERSIONS_MAX: usize = 100;
+const ETAG_MAX: usize = 64;
+/// The bounds of the settings (kv.proto): the pairs, the bytes of a name and of a value, and a hundred years in seconds.
+const PAIRS_MAX: usize = 64;
+const PAIR_NAME_MAX: usize = 128;
+const PAIR_VALUE_MAX: usize = 512;
+const HIDE_AFTER_MAX_S: i64 = 100 * 365 * 24 * 60 * 60;
+/// The secrets of a page of a rewrap: without a number, at most, and those that are read at once.
+const REWRAP_DEFAULT: usize = 50;
+const REWRAP_MAX: usize = 200;
+const REWRAP_READ: usize = 8;
+/// After this time a page of a rewrap ends with the secrets it has done, so that the answer is there before the caller's deadline.
+const REWRAP_TIME: Duration = Duration::from_secs(10);
 /// The names of a page: without a number, and at most.
 const NAMES_DEFAULT: usize = 100;
 const NAMES_MAX: usize = 500;
@@ -59,6 +73,9 @@ struct Allowed {
     /// The sealed grant, which names the one store.
     grant: Vec<u8>,
 }
+
+/// What a delete or an undelete makes of the table of a secret.
+type Change = fn(&KvSecret, &[u64], SystemTime) -> Result<Changed<u64>, ConnectError>;
 
 /// A caller whose token verified.
 struct Person {
@@ -111,6 +128,109 @@ fn secret_names(store: &str, path: &str) -> Result<(), ConnectError> {
         return Err(invalid("path"));
     }
     Ok(())
+}
+
+/// The etag that a caller has read; empty is none.
+fn etag_form(if_match: &str) -> Result<(), ConnectError> {
+    if if_match.len() > ETAG_MAX {
+        return Err(invalid("if_match"));
+    }
+    Ok(())
+}
+
+/// The versions that a call names, each once and in its order.
+fn versions_form(versions: &[u64], if_match: &str) -> Result<Vec<u64>, ConnectError> {
+    if versions.is_empty() || versions.len() > VERSIONS_MAX || versions.contains(&0) {
+        return Err(invalid("versions"));
+    }
+    etag_form(if_match)?;
+    let mut seen = BTreeSet::new();
+    Ok(versions
+        .iter()
+        .copied()
+        .filter(|v| seen.insert(*v))
+        .collect())
+}
+
+fn destroy_form(q: &pb::DestroyRequest) -> Result<Vec<u64>, ConnectError> {
+    if !q.secret {
+        return versions_form(&q.versions, &q.if_match);
+    }
+    if !q.versions.is_empty() {
+        return Err(invalid("versions"));
+    }
+    if q.if_match.is_empty() {
+        return Err(invalid("if_match"));
+    }
+    etag_form(&q.if_match).map(|()| Vec::new())
+}
+
+fn settings_form(q: &pb::PutMetadataRequest) -> Result<(), ConnectError> {
+    if q.if_match.is_empty() {
+        return Err(invalid("if_match"));
+    }
+    etag_form(&q.if_match)?;
+    if q.max_versions.is_some_and(|n| n > KEPT_MAX) {
+        return Err(invalid("max_versions"));
+    }
+    if q.delete_version_after.as_option().is_some_and(|d| {
+        !(0..=HIDE_AFTER_MAX_S).contains(&d.seconds) || !(0..1_000_000_000).contains(&d.nanos)
+    }) {
+        return Err(invalid("delete_version_after"));
+    }
+    if q.custom_metadata.as_option().is_some_and(|c| {
+        c.pairs.len() > PAIRS_MAX
+            || c.pairs
+                .iter()
+                .any(|(k, v)| k.len() > PAIR_NAME_MAX || v.len() > PAIR_VALUE_MAX)
+    }) {
+        return Err(refusal(
+            ErrorCode::InvalidArgument,
+            "bound",
+            "custom_metadata",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the secret is still the one that the caller has read; without an etag there is no check.
+fn matches(secret: &KvSecret, if_match: &str) -> Result<(), ConnectError> {
+    if if_match.is_empty() || if_match == table::etag(secret) {
+        Ok(())
+    } else {
+        Err(conflict("etag", "if_match"))
+    }
+}
+
+/// What these versions are now. One that the table does not hold any more has no value either.
+fn infos(secret: &KvSecret, versions: &[u64], now: SystemTime) -> Vec<pb::VersionInfo> {
+    let info = |v: &u64| {
+        table::row(secret, *v).map_or_else(
+            || pb::VersionInfo {
+                version: *v,
+                state: pb::VersionState::VERSION_STATE_DESTROYED.into(),
+                ..pb::VersionInfo::default()
+            },
+            |r| table::info(r, now),
+        )
+    };
+    versions.iter().map(info).collect()
+}
+
+/// A change that lost to other changes each time.
+fn contended() -> ConnectError {
+    refusal(ErrorCode::Aborted, "version", "")
+}
+
+/// Runs a change in a task of its own: a caller that hangs up ends its handler, and a change that happened would then have no record.
+async fn apart<T: Send + 'static>(
+    ctx: &RequestContext,
+    work: impl Future<Output = Result<T, ConnectError>> + Send + 'static,
+) -> Result<T, ConnectError> {
+    let id = correlation::get(ctx.extensions());
+    tokio::spawn(correlation::scope(id, work))
+        .await
+        .map_err(|_| refusal(ErrorCode::Internal, "task", ""))?
 }
 
 /// The bearer token of the call, as `entry` passed it on.
@@ -275,10 +395,22 @@ impl Inner {
         result: Result<T, ConnectError>,
     ) -> Result<T, ConnectError> {
         let code = result.as_ref().err().map(reason).unwrap_or_default();
-        journal(call, Some(&a.decision), &code);
-        let ev = audit::done(call, &a.who, &a.decision, facts, &code);
+        self.record(call, a, facts, &code).await?;
+        result
+    }
+
+    /// The durable record of a call that was allowed; `code` is empty for a success.
+    async fn record(
+        &self,
+        call: &Call,
+        a: &Allowed,
+        facts: &Facts,
+        code: &str,
+    ) -> Result<(), ConnectError> {
+        journal(call, Some(&a.decision), code);
+        let ev = audit::done(call, &a.who, &a.decision, facts, code);
         match tokio::time::timeout(CALL, self.audit.emit_blocking(ev)).await {
-            Ok(Ok(())) => result,
+            Ok(Ok(())) => Ok(()),
             Ok(Err(e)) => {
                 tracing::error!(
                     code = e.code.as_str(),
@@ -303,11 +435,11 @@ impl Inner {
         facts.version = (version > 0).then_some(version);
         let at = self.secrets.place(&call.store, &call.path).await?;
         for _ in 0..GET_TRIES {
-            let Some(s) = self.secrets.load(&at, &a.grant).await? else {
+            let Some(secret) = self.secrets.load(&at, &a.grant).await?.secret else {
                 return Err(absent("path"));
             };
             let now = (self.now)();
-            let Some(row) = table::row(&s.secret, version) else {
+            let Some(row) = table::row(&secret, version) else {
                 return Err(absent("version"));
             };
             facts.version = Some(row.version);
@@ -319,7 +451,7 @@ impl Inner {
                 return Ok(pb::GetResponse {
                     data,
                     info: table::info(row, now).into(),
-                    custom_metadata: s.secret.custom_metadata.clone(),
+                    custom_metadata: secret.custom_metadata.clone(),
                     ..pb::GetResponse::default()
                 });
             }
@@ -337,12 +469,12 @@ impl Inner {
             self.config.kv_store(&call.store),
             self.secrets.place(&call.store, &call.path),
         )?;
-        let Some(s) = self.secrets.load(&at, &a.grant).await? else {
+        let Some(secret) = self.secrets.load(&at, &a.grant).await?.secret else {
             return Err(absent("path"));
         };
-        facts.version = Some(s.secret.current_version);
+        facts.version = Some(secret.current_version);
         Ok(pb::GetMetadataResponse {
-            metadata: table::metadata(&s.secret, &store, (self.now)()).into(),
+            metadata: table::metadata(&secret, &store, (self.now)()).into(),
             ..pb::GetMetadataResponse::default()
         })
     }
@@ -371,7 +503,7 @@ impl Inner {
             .map_err(|_| refusal(ErrorCode::Internal, "random", ""))?;
         for n in 1..=PUT_TRIES {
             let before = self.secrets.load(&at, &a.grant).await?;
-            let secret = before.as_ref().map(|b| &b.secret);
+            let secret = before.secret.as_ref();
             // The repeat comes before the check: the first write moved the current version on (ADR 0085).
             if let Some(row) = secret.and_then(|s| table::made_by(s, &q.request_id)) {
                 facts.version = Some(row.version);
@@ -413,9 +545,9 @@ impl Inner {
                 .secrets
                 .write(
                     &at,
-                    before.as_ref(),
+                    &before,
                     &next.secret,
-                    &q.data,
+                    Some(&q.data),
                     &next.removed,
                     &a.grant,
                 )
@@ -431,7 +563,270 @@ impl Inner {
                 Err(Refused::Conflict) => tokio::time::sleep(PAUSE * n).await,
             }
         }
-        Err(refusal(ErrorCode::Aborted, "version", ""))
+        Err(contended())
+    }
+
+    /// Hides versions or brings them back: `change` gives the table after it, and refuses what cannot be.
+    async fn mark(
+        &self,
+        call: &Call,
+        a: &Allowed,
+        (versions, if_match): (&[u64], &str),
+        facts: &mut Facts,
+        change: Change,
+    ) -> Result<Vec<pb::VersionInfo>, ConnectError> {
+        let touched = facts.versions.insert(Versions {
+            named: versions.to_vec(),
+            ..Versions::default()
+        });
+        let at = self.secrets.place(&call.store, &call.path).await?;
+        for n in 1..=PUT_TRIES {
+            let before = self.secrets.load(&at, &a.grant).await?;
+            let now = (self.now)();
+            let secret = before.secret.as_ref().ok_or_else(|| absent("path"))?;
+            if versions.iter().any(|v| table::row(secret, *v).is_none()) {
+                return Err(absent("version"));
+            }
+            let next = change(secret, versions, now)?;
+            // The state that is asked for comes before the check, so that a repeat succeeds (kv.proto, "Safe repeats").
+            if !next.what.is_empty() {
+                matches(secret, if_match)?;
+                match self
+                    .secrets
+                    .write(&at, &before, &next.secret, None, &[], &a.grant)
+                    .await
+                {
+                    Ok(()) => touched.changed = next.what,
+                    Err(Refused::Failed(e)) => return Err(e),
+                    Err(Refused::Conflict) => {
+                        tokio::time::sleep(PAUSE * n).await;
+                        continue;
+                    }
+                }
+            }
+            return Ok(infos(&next.secret, versions, now));
+        }
+        Err(contended())
+    }
+
+    /// Destroys versions, or with `q.secret` everything there is. store@ takes so many operations at once, so a long table goes in
+    /// steps, and each step is whole: its values are gone and its rows say so. A call that ends between two steps is repeated.
+    ///
+    /// `recorded` says that the call has its record, which comes before the first step: a destroy that cannot be recorded does not
+    /// happen (ADR 0047 "Audit"). When the destroy fails after that, a second record says so.
+    async fn destroy(
+        &self,
+        call: &Call,
+        a: &Allowed,
+        (q, versions): (&pb::DestroyRequest, &[u64]),
+        facts: &mut Facts,
+        recorded: &mut bool,
+    ) -> Result<pb::DestroyResponse, ConnectError> {
+        facts.versions = Some(Versions {
+            named: versions.to_vec(),
+            changed: Vec::new(),
+            secret: Some(q.secret),
+        });
+        let at = self.secrets.place(&call.store, &call.path).await?;
+        let mut if_match = q.if_match.clone();
+        let (mut gone, mut lost) = (Vec::new(), 0);
+        loop {
+            let before = self.secrets.load(&at, &a.grant).await?;
+            let secret = before.secret.as_ref().ok_or_else(|| absent("path"))?;
+            let answer = |secret: &KvSecret| pb::DestroyResponse {
+                versions: infos(secret, versions, (self.now)()),
+                ..pb::DestroyResponse::default()
+            };
+            let all: Vec<u64> = if q.secret {
+                // Between two steps too: what another caller wrote since the etag is not destroyed.
+                matches(secret, &if_match)?;
+                secret.versions.iter().map(|r| r.version).collect()
+            } else {
+                versions.to_vec()
+            };
+            // After the first step, a version that a write dropped from the table is as gone as it was to be.
+            if gone.is_empty() && all.iter().any(|v| table::row(secret, *v).is_none()) {
+                return Err(absent("version"));
+            }
+            let held = |v: &u64| table::row(secret, *v).is_some_and(|r| !r.destroyed);
+            let left: Vec<u64> = all.iter().copied().filter(held).collect();
+            if !q.secret {
+                if left.is_empty() {
+                    return Ok(answer(secret));
+                }
+                if gone.is_empty() {
+                    matches(secret, &if_match)?;
+                }
+            }
+            if !*recorded {
+                facts.versions = Some(Versions {
+                    named: all,
+                    changed: left.clone(),
+                    secret: Some(q.secret),
+                });
+                self.record(call, a, facts, "").await?;
+                *recorded = true;
+            }
+            let step = &left[..left.len().min(PRUNE_MAX)];
+            let last = step.len() == left.len();
+            let after = if last && q.secret {
+                table::buried(secret, (self.now)())
+            } else {
+                table::destroy(secret, step).secret
+            };
+            let wrote = self
+                .secrets
+                .write(&at, &before, &after, None, step, &a.grant)
+                .await;
+            if wrote.is_ok() {
+                gone.extend_from_slice(step);
+            }
+            // For the second record, if there is one: what is gone, and not what was to go.
+            if let Some(v) = &mut facts.versions {
+                v.changed.clone_from(&gone);
+            }
+            match wrote {
+                Ok(()) if last => return Ok(answer(&after)),
+                Ok(()) => if_match = table::etag(&after),
+                Err(Refused::Failed(e)) => return Err(e),
+                Err(Refused::Conflict) => {
+                    lost += 1;
+                    if lost == PUT_TRIES {
+                        return Err(contended());
+                    }
+                    tokio::time::sleep(PAUSE * lost).await;
+                }
+            }
+        }
+    }
+
+    async fn put_metadata(
+        &self,
+        call: &Call,
+        a: &Allowed,
+        q: &pb::PutMetadataRequest,
+        facts: &mut Facts,
+    ) -> Result<pb::PutMetadataResponse, ConnectError> {
+        facts.settings = Some(Vec::new());
+        let (store, at) = tokio::try_join!(
+            self.config.kv_store(&call.store),
+            self.secrets.place(&call.store, &call.path),
+        )?;
+        if store.cas_required && q.cas_required == Some(false) {
+            return Err(conflict("cas_required", "cas_required"));
+        }
+        for n in 1..=PUT_TRIES {
+            let before = self.secrets.load(&at, &a.grant).await?;
+            let now = (self.now)();
+            let secret = before.secret.as_ref().ok_or_else(|| absent("path"))?;
+            facts.version = Some(secret.current_version);
+            let next = table::settings(secret, q, now);
+            if !next.what.is_empty() {
+                matches(secret, &q.if_match)?;
+                match self
+                    .secrets
+                    .write(&at, &before, &next.secret, None, &[], &a.grant)
+                    .await
+                {
+                    Ok(()) => facts.settings = Some(next.what),
+                    Err(Refused::Failed(e)) => return Err(e),
+                    Err(Refused::Conflict) => {
+                        tokio::time::sleep(PAUSE * n).await;
+                        continue;
+                    }
+                }
+            }
+            return Ok(pb::PutMetadataResponse {
+                metadata: table::metadata(&next.secret, &store, now).into(),
+                ..pb::PutMetadataResponse::default()
+            });
+        }
+        Err(contended())
+    }
+
+    /// One page of a rewrap: the secrets of a store in the order of the index, each with its values.
+    async fn rewrap(
+        &self,
+        call: &Call,
+        a: &Allowed,
+        q: &pb::RewrapRequest,
+        facts: &mut Facts,
+    ) -> Result<pb::RewrapResponse, ConnectError> {
+        let size = match usize::try_from(q.page_size) {
+            Ok(0) => REWRAP_DEFAULT,
+            Ok(n) => n.min(REWRAP_MAX),
+            Err(_) => return Err(invalid("page_size")),
+        };
+        let bound = Bound {
+            store: &call.store,
+            folder: page::REWRAP,
+            subject: &a.who.subject,
+        };
+        let now = seconds((self.now)());
+        let mut next = if q.page_token.is_empty() {
+            String::new()
+        } else {
+            page::read(&self.secrets, bound, &q.page_token, now).await?
+        };
+        // The top of the store is above every secret.
+        let top = self.secrets.folder(&call.store, "").await?;
+        let page = facts.rewrap.insert(audit::Rewrap::default());
+        let (began, mut secrets) = (Instant::now(), 0);
+        loop {
+            let read = (REWRAP_READ.min(size - secrets), next);
+            let (found, more) = self
+                .secrets
+                .below(&call.store, &top, read, &a.grant)
+                .await?;
+            for (at, stored) in found {
+                if page.generation == 0 {
+                    page.generation = self.secrets.newest(&at, &a.grant).await?;
+                }
+                let mut done = Rewrapped::default();
+                let r = self
+                    .rewrap_one(&at, stored, page.generation, &a.grant, &mut done)
+                    .await;
+                page.seen += done.seen;
+                page.rewrapped += done.moved;
+                r?;
+                secrets += 1;
+            }
+            next = more;
+            if next.is_empty() || secrets >= size || began.elapsed() >= REWRAP_TIME {
+                break;
+            }
+        }
+        let next_page_token = if next.is_empty() {
+            Vec::new()
+        } else {
+            page::make(&self.secrets, bound, &next, now).await?
+        };
+        Ok(pb::RewrapResponse {
+            versions_seen: page.seen,
+            versions_rewrapped: page.rewrapped,
+            next_page_token,
+            generation: page.generation,
+            ..pb::RewrapResponse::default()
+        })
+    }
+
+    async fn rewrap_one(
+        &self,
+        at: &Place,
+        mut stored: Stored,
+        newest: u32,
+        grant: &[u8],
+        done: &mut Rewrapped,
+    ) -> Result<(), ConnectError> {
+        for n in 1..=PUT_TRIES {
+            match self.secrets.rewrap(at, &stored, newest, grant, done).await {
+                Ok(()) => return Ok(()),
+                Err(Refused::Failed(e)) => return Err(e),
+                Err(Refused::Conflict) => tokio::time::sleep(PAUSE * n).await,
+            }
+            stored = self.secrets.load(at, grant).await?;
+        }
+        Err(contended())
     }
 
     async fn list(
@@ -465,12 +860,12 @@ impl Inner {
         let mut next = String::new();
         let mut whole = false;
         for _ in 0..READS_MAX {
-            let (paths, more) = self
+            let (found, more) = self
                 .secrets
-                .below(&call.store, &folder, next, &a.grant)
+                .below(&call.store, &folder, (PAGE, next), &a.grant)
                 .await?;
-            for p in &paths {
-                let name = child(&call.path, p).ok_or_else(|| integrity("kv-secret"))?;
+            for (at, _) in &found {
+                let name = child(&call.path, &at.path).ok_or_else(|| integrity("kv-secret"))?;
                 any = true;
                 if name > last {
                     names.insert(name);
@@ -524,11 +919,6 @@ fn journal(call: &Call, decision: Option<&Decision>, code: &str) {
     );
 }
 
-/// A method of a later step.
-fn later<T>() -> ServiceResult<T> {
-    Err(refusal(ErrorCode::Unimplemented, "method", ""))
-}
-
 impl KvService for Service {
     async fn get(
         &self,
@@ -565,17 +955,12 @@ impl KvService for Service {
         });
         let a = self.0.allow(&call, bearer(&ctx), form).await?;
         let inner = Arc::clone(&self.0);
-        // A task of its own: a caller that hangs up ends its handler, and a write that happened would then have no record.
         let work = async move {
             let mut facts = Facts::default();
             let r = inner.put(&call, &a, &q, &mut facts).await;
             inner.finish(&call, &a, &facts, r).await
         };
-        let id = correlation::get(ctx.extensions());
-        let done = tokio::spawn(correlation::scope(id, work))
-            .await
-            .map_err(|_| refusal(ErrorCode::Internal, "task", ""))?;
-        Response::ok(done?)
+        Response::ok(apart(&ctx, work).await?)
     }
 
     async fn list(
@@ -614,41 +999,134 @@ impl KvService for Service {
 
     async fn delete(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, pb::DeleteRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, pb::DeleteRequest>,
     ) -> ServiceResult<pb::DeleteResponse> {
-        later()
+        let q = request.to_owned_message();
+        let change = |s: &KvSecret, v: &[u64], now| Ok(table::delete(s, v, now));
+        let named = (q.store, q.path, q.versions, q.if_match);
+        Response::ok(pb::DeleteResponse {
+            versions: self
+                .mark(&ctx, audit::DELETE_VERSIONS, named, change)
+                .await?,
+            ..pb::DeleteResponse::default()
+        })
     }
 
     async fn undelete(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, pb::UndeleteRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, pb::UndeleteRequest>,
     ) -> ServiceResult<pb::UndeleteResponse> {
-        later()
+        let q = request.to_owned_message();
+        let change = |s: &KvSecret, v: &[u64], now| {
+            // One that is gone cannot come back, and half of what was asked for is not done.
+            if v.iter()
+                .any(|v| table::row(s, *v).is_some_and(|r| r.destroyed))
+            {
+                return Err(conflict("destroyed", "versions"));
+            }
+            Ok(table::undelete(s, v, now))
+        };
+        let named = (q.store, q.path, q.versions, q.if_match);
+        Response::ok(pb::UndeleteResponse {
+            versions: self.mark(&ctx, audit::UNDELETE, named, change).await?,
+            ..pb::UndeleteResponse::default()
+        })
     }
 
     async fn destroy(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, pb::DestroyRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, pb::DestroyRequest>,
     ) -> ServiceResult<pb::DestroyResponse> {
-        later()
+        let q = request.to_owned_message();
+        let names = secret_names(&q.store, &q.path);
+        let (call, named) = call(&ctx, audit::DESTROY, &q.store, &q.path, names);
+        let (versions, form) = parted(named.and_then(|()| destroy_form(&q)));
+        let a = self.0.allow(&call, bearer(&ctx), form).await?;
+        let inner = Arc::clone(&self.0);
+        let work = async move {
+            let (mut facts, mut recorded) = (Facts::default(), false);
+            let r = inner
+                .destroy(&call, &a, (&q, &versions), &mut facts, &mut recorded)
+                .await;
+            if recorded && r.is_ok() {
+                return r;
+            }
+            inner.finish(&call, &a, &facts, r).await
+        };
+        Response::ok(apart(&ctx, work).await?)
     }
 
     async fn put_metadata(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, pb::PutMetadataRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, pb::PutMetadataRequest>,
     ) -> ServiceResult<pb::PutMetadataResponse> {
-        later()
+        let q = request.to_owned_message();
+        let names = secret_names(&q.store, &q.path);
+        let (call, named) = call(&ctx, audit::PUT_METADATA, &q.store, &q.path, names);
+        let form = named.and_then(|()| settings_form(&q));
+        let a = self.0.allow(&call, bearer(&ctx), form).await?;
+        let inner = Arc::clone(&self.0);
+        let work = async move {
+            let mut facts = Facts::default();
+            let r = inner.put_metadata(&call, &a, &q, &mut facts).await;
+            inner.finish(&call, &a, &facts, r).await
+        };
+        Response::ok(apart(&ctx, work).await?)
     }
 
     async fn rewrap(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, pb::RewrapRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, pb::RewrapRequest>,
     ) -> ServiceResult<pb::RewrapResponse> {
-        later()
+        let q = request.to_owned_message();
+        let names = store_ok(&q.store)
+            .then_some(())
+            .ok_or_else(|| invalid("store"));
+        // The whole store: policy and the record have the empty path.
+        let (call, form) = call(&ctx, audit::REWRAP, &q.store, "", names);
+        let a = self.0.allow(&call, bearer(&ctx), form).await?;
+        let inner = Arc::clone(&self.0);
+        let work = async move {
+            let mut facts = Facts::default();
+            let r = inner.rewrap(&call, &a, &q, &mut facts).await;
+            inner.finish(&call, &a, &facts, r).await
+        };
+        Response::ok(apart(&ctx, work).await?)
+    }
+}
+
+impl Service {
+    /// A delete or an undelete: the names, the versions and the etag of the request, and what it makes of the table.
+    async fn mark(
+        &self,
+        ctx: &RequestContext,
+        method: Method,
+        (store, path, versions, if_match): (String, String, Vec<u64>, String),
+        change: Change,
+    ) -> Result<Vec<pb::VersionInfo>, ConnectError> {
+        let (call, named) = call(ctx, method, &store, &path, secret_names(&store, &path));
+        let (versions, form) = parted(named.and_then(|()| versions_form(&versions, &if_match)));
+        let a = self.0.allow(&call, bearer(ctx), form).await?;
+        let inner = Arc::clone(&self.0);
+        let work = async move {
+            let mut facts = Facts::default();
+            let named = (versions.as_slice(), if_match.as_str());
+            let r = inner.mark(&call, &a, named, &mut facts, change).await;
+            inner.finish(&call, &a, &facts, r).await
+        };
+        apart(ctx, work).await
+    }
+}
+
+/// The versions of a request that is in form, and the form for [`Inner::allow`], which judges it after the token.
+fn parted(versions: Result<Vec<u64>, ConnectError>) -> (Vec<u64>, Result<(), ConnectError>) {
+    match versions {
+        Ok(v) => (v, Ok(())),
+        Err(e) => (Vec::new(), Err(e)),
     }
 }

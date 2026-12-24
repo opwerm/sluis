@@ -10,10 +10,14 @@ import "google/protobuf/timestamp.proto";
 
 // KvSecret is the kind KvSecret: the settings and the version table of one path. Its id is `<store>.<h>`, with h the lower-case
 // base32 of a keyed hash of the store and the path.
+//
+// A secret that is destroyed as a whole leaves this item for one hour, with its store, its path and its end alone, and in no index.
+// store@ counts the versions of an item from 1 again once it is gone, so without it a change that was read before the destroy could
+// match a secret that was made anew at the same path. An hour is longer than any call lives.
 message KvSecret {
   string store = 1;                                   // the store, as in the id
   string path = 2;                                    // the path that the id holds a hash of
-  uint64 current_version = 3;                         // the newest version, whatever its state; a number is never used again
+  uint64 current_version = 3;                         // the newest version, whatever its state. 0: the secret was destroyed (above)
   google.protobuf.Timestamp created_at = 4;           // when the first version was written
   google.protobuf.Timestamp updated_at = 5;           // the last write of a version or of a setting
   uint32 max_versions = 6;                            // versions kept; 0 is the store's own number
@@ -24,6 +28,7 @@ message KvSecret {
   // 16 random bytes, made with the secret: the part of its etag that a secret made anew at the same path does not share.
   bytes incarnation = 11;
   uint64 revision = 12;                               // plus 1 with every change of this item: the other part of the etag
+  google.protobuf.Timestamp expires_at = 13;          // of a destroyed secret alone: when this item goes too
 }
 
 // KvVersionRow is one version in the table of its secret.
