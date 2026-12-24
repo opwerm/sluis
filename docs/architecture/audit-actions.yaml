@@ -675,6 +675,48 @@ actions:
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
       sluis: {sid: s1, ended_by: current}
 
+  # A device authorization (RFC 8628) leaves one record when its codes are issued, one when a person approves or denies it, and
+  # one when a poll finds it expired (REQ-AUTHN-121). Its redemption is a session.token whose grant_type is device_code, like
+  # that of an authorization code. A poll that is answered authorization_pending or slow_down has no record of its own: the
+  # record of entry.token names the grant. No code, address or user-agent is in a record.
+  - &device
+    name: session.device_issue
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Device Issue}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    fields:
+      client:
+        fields:
+          method: {type: word}
+          authenticated: {type: bool}
+    example:
+      tenant: acme
+      subject: true
+      sluis: {client: {method: client_secret_basic, authenticated: true}}
+
+  - {<<: *device, name: session.device_expire, activity: {id: 99, name: Device Expire}, outcomes: [failure], example: {tenant: acme, subject: true, status_code: expired}}
+
+  # The person is the subject of the record, and the client the authorization is for is a member.
+  - &device_decision
+    name: session.device_approve
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Device Approve}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    fields:
+      client_id: {type: ident}
+    example:
+      tenant: acme
+      subject: true
+      sluis: {client_id: cli}
+
+  - {<<: *device_decision, name: session.device_deny, activity: {id: 99, name: Device Deny}}
+
   # signer (actors/signer/src/audit.rs).
   - name: signer.refused
     actor: signer
@@ -899,6 +941,7 @@ actions:
   - {<<: *entry, name: entry.jwks, example: {caller: harness-forwarder, operation: jwks, activity: {id: 2}, sluis: {route: jwks, http_status: 200}}}
   - {<<: *entry, name: entry.userinfo, example: {caller: harness-forwarder, operation: userinfo, activity: {id: 2}, sluis: {route: userinfo, http_status: 200}}}
   - {<<: *entry, name: entry.revoke, example: {caller: harness-forwarder, operation: revoke, activity: {id: 1}, sluis: {route: revoke, http_status: 200}}}
+  - {<<: *entry, name: entry.device_authorization, example: {caller: harness-forwarder, operation: device_authorization, activity: {id: 1}, sluis: {route: device_authorization, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}

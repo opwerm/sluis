@@ -1206,15 +1206,17 @@ kinds:
 
   - name: DeviceCode
     serves: work
-    scope: boundary+tenant
+    scope: boundary
     class: temp
     treatment: hashed
+    personal: true
     profile: "-"
     writer: signin
     readers: [signin]
     exportable: no
     backed_up: no
-    ttl: {default: 10m, max: 15m}
+    ttl: {default: 10m, max: 10m}
+    notes: "One device authorization (RFC 8628): the id is a keyed hash of the user code, and the secret of the device code is held as its hash. Every change is a conditional update, so it is approved once and redeemed once. Boundary-scoped, with its tenant as a field: it is written before any person is known, when no grant can exist. The address and the user-agent of the request, and the facts of the person who approved, are sealed inside it."
 
   - name: SessionChain
     serves: work

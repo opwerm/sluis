@@ -16,6 +16,7 @@ service SessionService {
   rpc PasskeyAdd(PasskeyAddRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc PasskeyRegister(PasskeyRegisterRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc PasskeySignIn(PasskeySignInRequest) returns (sluis.type.v2alpha1.HttpReply);
+  rpc DeviceAuthorization(DeviceAuthorizationRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // AuthorizeRequest is the authorization request (RFC 6749 section 4.1.1, RFC 7636, OpenID Connect Core).
@@ -51,9 +52,9 @@ message CallbackRequest {
   string session_cookie = 7;     // the value of the sluis session cookie, if sent (SessionCookie)
 }
 
-// TokenRequest is the token request (RFC 6749 section 4.1.3 and 6).
+// TokenRequest is the token request (RFC 6749 section 4.1.3 and 6, RFC 8628 section 3.4).
 message TokenRequest {
-  string grant_type = 1;       // "authorization_code" or "refresh_token"
+  string grant_type = 1;       // "authorization_code", "refresh_token" or "urn:ietf:params:oauth:grant-type:device_code"
   string code = 2;             // the authorization code
   string redirect_uri = 3;     // the redirect_uri of the authorization request
   string code_verifier = 4;    // RFC 7636
@@ -62,6 +63,19 @@ message TokenRequest {
   string scope = 7;            // the requested scope, if narrowing
   string client_secret = 8;    // client_secret_post
   string authorization = 9;    // the HTTP Authorization header, for client_secret_basic
+  string device_code = 10;     // the device code
+}
+
+// DeviceAuthorizationRequest is the device authorization request (RFC 8628 section 3.1). The client authenticates as at the
+// token endpoint. The address and the user-agent are not parameters of the request: entry takes them from the connection and
+// the header, and session keeps them, sealed, for the page on which a person approves (REQ-AUTHN-117).
+message DeviceAuthorizationRequest {
+  string client_id = 1;      // the client
+  string scope = 2;          // space-separated scopes
+  string client_secret = 3;  // client_secret_post
+  string authorization = 4;  // the HTTP Authorization header, for client_secret_basic
+  string address = 5;        // the source address of the request, as text; empty when it is not known
+  string user_agent = 6;     // the HTTP User-Agent header, if sent
 }
 
 // UserInfoRequest is the UserInfo request (OpenID Connect Core section 5.3.1). The access token is a bearer token in the
@@ -150,9 +164,9 @@ message UpstreamPin {
   string subject_claim = 2;  // the name of the claim pinned by the issuer's first link
 }
 
-// SignInFacts are the facts about a person that policy needs to decide again: an AuthCode holds them sealed with the
-// cookie key, which is enough for a code that lives for minutes, and a SessionChain holds them sealed with the
-// tenant's chain key, which a tenant's exit deletes (0006, "Data keys"). Neither kind may hold the account value in
+// SignInFacts are the facts about a person that policy needs to decide again: an AuthCode and an approved DeviceCode hold them
+// sealed with the cookie key, which is enough for a code that lives for minutes, and a SessionChain holds them sealed with the
+// tenant's chain key, which a tenant's exit deletes (0006, "Data keys"). None of these kinds may hold the account value in
 // the clear, because it is personal.
 message SignInFacts {
   repeated string accounts = 1;  // "<upstream>/<subject claim value>" for each linked account
@@ -177,6 +191,37 @@ message AuthCode {
   bool spent = 13;                               // true once the code was redeemed
   string session_id = 14;                        // the chain the redemption made; a replay ends it
   string browser_session = 15;                   // the id of the BrowserSession the code was made under; the chain names it
+}
+
+// DeviceCode is the kind DeviceCode (0018): one device authorization (RFC 8628), from its request to its redemption. The id
+// is a keyed hash of the user code, which is how the person's page finds it, and the device code names the item by its id and
+// proves itself by a secret, so neither code can be read back from the item. Fields 10 to 17 are what an AuthCode holds of a
+// sign-in, set when a person approves: a token is issued from them on the same path.
+message DeviceCode {
+  string client_id = 1;                            // the client that asked
+  string scope = 2;                                // the scopes granted
+  string tenant = 3;                               // the tenant of the client: the item is the boundary's, because it is written before any person is known
+  bytes secret_hash = 4;                           // SHA-384 of the secret half of the device code
+  string state = 5;                                // "pending", "approved", "denied", "used" or "expired"
+  google.protobuf.Timestamp created_at = 6;        // when the codes were issued; their life counts from here
+  google.protobuf.Timestamp last_poll_at = 7;      // the last poll that was answered; unset before the first
+  uint32 interval_seconds = 8;                     // the shortest time between two polls; a poll that is too early raises it (RFC 8628 section 3.5)
+  bytes sealed_request = 9;                        // DeviceRequest, sealed with the cookie key
+  string subject = 10;                             // the subject of the person who approved
+  google.protobuf.Timestamp authenticated_at = 11; // when sluis accepted the sign-in the approval was made in
+  google.protobuf.Timestamp auth_time = 12;        // when the person authenticated at the upstream, if it said
+  optional string acr = 13;                        // the upstream's acr, if it said one
+  repeated string amr = 14;                        // the upstream's amr
+  bool amr_present = 15;                           // true when the upstream said anything about amr
+  bytes sealed_facts = 16;                         // SignInFacts, sealed with the cookie key
+  string session_id = 17;                          // the chain the redemption made; a replay ends it
+}
+
+// DeviceRequest is what the page on which a person approves shows about the request that asked for the codes
+// (REQ-AUTHN-117). An address and a user-agent are personal, so a DeviceCode holds them sealed.
+message DeviceRequest {
+  string address = 1;     // the source address, as text; empty when it was not known
+  string user_agent = 2;  // the User-Agent header: printable ASCII, cut to 256 characters; empty when none was sent
 }
 
 // SessionChain is the kind SessionChain (0018 "Session chains"): a human session, from the sign-in that began it to

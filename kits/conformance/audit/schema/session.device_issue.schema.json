@@ -1,0 +1,178 @@
+{
+ "$comment": "Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "properties": {
+  "activity_id": {
+   "const": 99,
+   "type": "integer"
+  },
+  "activity_name": {
+   "const": "Device Issue",
+   "type": "string"
+  },
+  "actor": {
+   "additionalProperties": false,
+   "properties": {
+    "user": {
+     "additionalProperties": false,
+     "properties": {
+      "type_id": {
+       "const": 3
+      },
+      "uid": {
+       "pattern": "^session@[A-Za-z0-9._-]{1,128}$",
+       "type": "string"
+      }
+     },
+     "required": [
+      "type_id",
+      "uid"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "user"
+   ],
+   "type": "object"
+  },
+  "category_uid": {
+   "const": 3,
+   "type": "integer"
+  },
+  "class_uid": {
+   "const": 3002,
+   "type": "integer"
+  },
+  "metadata": {
+   "additionalProperties": false,
+   "properties": {
+    "correlation_uid": {
+     "$ref": "defs.schema.json#/$defs/correlation"
+    },
+    "event_code": {
+     "const": "session.device_issue"
+    },
+    "log_name": {
+     "$ref": "defs.schema.json#/$defs/ident"
+    },
+    "product": {
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "const": "sluis"
+      },
+      "version": {
+       "$ref": "defs.schema.json#/$defs/text"
+      }
+     },
+     "required": [
+      "name",
+      "version"
+     ],
+     "type": "object"
+    },
+    "tenant_uid": {
+     "$ref": "defs.schema.json#/$defs/ident"
+    },
+    "uid": {
+     "$ref": "defs.schema.json#/$defs/uuid7"
+    },
+    "version": {
+     "const": "1.9.0"
+    }
+   },
+   "required": [
+    "event_code",
+    "log_name",
+    "product",
+    "uid",
+    "version"
+   ],
+   "type": "object"
+  },
+  "service": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "const": "session"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "severity_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "status_code": {
+   "$ref": "defs.schema.json#/$defs/reason"
+  },
+  "status_id": {
+   "enum": [
+    1,
+    2
+   ],
+   "type": "integer"
+  },
+  "time": {
+   "$ref": "defs.schema.json#/$defs/uint"
+  },
+  "type_uid": {
+   "const": 300299,
+   "type": "integer"
+  },
+  "unmapped": {
+   "additionalProperties": false,
+   "properties": {
+    "sluis": {
+     "additionalProperties": false,
+     "properties": {
+      "client": {
+       "additionalProperties": false,
+       "properties": {
+        "authenticated": {
+         "$ref": "defs.schema.json#/$defs/bool"
+        },
+        "method": {
+         "$ref": "defs.schema.json#/$defs/word"
+        }
+       },
+       "type": "object"
+      },
+      "lost": {
+       "$ref": "defs.schema.json#/$defs/lost"
+      }
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "sluis"
+   ],
+   "type": "object"
+  },
+  "user": {
+   "$ref": "defs.schema.json#/$defs/user_either"
+  }
+ },
+ "required": [
+  "activity_id",
+  "activity_name",
+  "actor",
+  "category_uid",
+  "class_uid",
+  "metadata",
+  "service",
+  "severity_id",
+  "status_id",
+  "time",
+  "type_uid",
+  "user"
+ ],
+ "title": "session.device_issue",
+ "type": "object"
+}

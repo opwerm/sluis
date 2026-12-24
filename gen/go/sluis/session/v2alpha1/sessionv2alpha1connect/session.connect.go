@@ -56,6 +56,9 @@ const (
 	// SessionServicePasskeySignInProcedure is the fully-qualified name of the SessionService's
 	// PasskeySignIn RPC.
 	SessionServicePasskeySignInProcedure = "/sluis.session.v2alpha1.SessionService/PasskeySignIn"
+	// SessionServiceDeviceAuthorizationProcedure is the fully-qualified name of the SessionService's
+	// DeviceAuthorization RPC.
+	SessionServiceDeviceAuthorizationProcedure = "/sluis.session.v2alpha1.SessionService/DeviceAuthorization"
 )
 
 // SessionServiceClient is a client for the sluis.session.v2alpha1.SessionService service.
@@ -68,6 +71,7 @@ type SessionServiceClient interface {
 	PasskeyAdd(context.Context, *connect.Request[v2alpha1.PasskeyAddRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceClient constructs a client for the sluis.session.v2alpha1.SessionService
@@ -129,19 +133,26 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("PasskeySignIn")),
 			connect.WithClientOptions(opts...),
 		),
+		deviceAuthorization: connect.NewClient[v2alpha1.DeviceAuthorizationRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceDeviceAuthorizationProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("DeviceAuthorization")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // sessionServiceClient implements SessionServiceClient.
 type sessionServiceClient struct {
-	authorize       *connect.Client[v2alpha1.AuthorizeRequest, v2alpha11.HttpReply]
-	callback        *connect.Client[v2alpha1.CallbackRequest, v2alpha11.HttpReply]
-	token           *connect.Client[v2alpha1.TokenRequest, v2alpha11.HttpReply]
-	userInfo        *connect.Client[v2alpha1.UserInfoRequest, v2alpha11.HttpReply]
-	revoke          *connect.Client[v2alpha1.RevokeRequest, v2alpha11.HttpReply]
-	passkeyAdd      *connect.Client[v2alpha1.PasskeyAddRequest, v2alpha11.HttpReply]
-	passkeyRegister *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
-	passkeySignIn   *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
+	authorize           *connect.Client[v2alpha1.AuthorizeRequest, v2alpha11.HttpReply]
+	callback            *connect.Client[v2alpha1.CallbackRequest, v2alpha11.HttpReply]
+	token               *connect.Client[v2alpha1.TokenRequest, v2alpha11.HttpReply]
+	userInfo            *connect.Client[v2alpha1.UserInfoRequest, v2alpha11.HttpReply]
+	revoke              *connect.Client[v2alpha1.RevokeRequest, v2alpha11.HttpReply]
+	passkeyAdd          *connect.Client[v2alpha1.PasskeyAddRequest, v2alpha11.HttpReply]
+	passkeyRegister     *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
+	passkeySignIn       *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
+	deviceAuthorization *connect.Client[v2alpha1.DeviceAuthorizationRequest, v2alpha11.HttpReply]
 }
 
 // Authorize calls sluis.session.v2alpha1.SessionService.Authorize.
@@ -184,6 +195,11 @@ func (c *sessionServiceClient) PasskeySignIn(ctx context.Context, req *connect.R
 	return c.passkeySignIn.CallUnary(ctx, req)
 }
 
+// DeviceAuthorization calls sluis.session.v2alpha1.SessionService.DeviceAuthorization.
+func (c *sessionServiceClient) DeviceAuthorization(ctx context.Context, req *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.deviceAuthorization.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the sluis.session.v2alpha1.SessionService service.
 type SessionServiceHandler interface {
 	Authorize(context.Context, *connect.Request[v2alpha1.AuthorizeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -194,6 +210,7 @@ type SessionServiceHandler interface {
 	PasskeyAdd(context.Context, *connect.Request[v2alpha1.PasskeyAddRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -251,6 +268,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("PasskeySignIn")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceDeviceAuthorizationHandler := connect.NewUnaryHandler(
+		SessionServiceDeviceAuthorizationProcedure,
+		svc.DeviceAuthorization,
+		connect.WithSchema(sessionServiceMethods.ByName("DeviceAuthorization")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.session.v2alpha1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceAuthorizeProcedure:
@@ -269,6 +292,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServicePasskeyRegisterHandler.ServeHTTP(w, r)
 		case SessionServicePasskeySignInProcedure:
 			sessionServicePasskeySignInHandler.ServeHTTP(w, r)
+		case SessionServiceDeviceAuthorizationProcedure:
+			sessionServiceDeviceAuthorizationHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -308,4 +333,8 @@ func (UnimplementedSessionServiceHandler) PasskeyRegister(context.Context, *conn
 
 func (UnimplementedSessionServiceHandler) PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.PasskeySignIn is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) DeviceAuthorization(context.Context, *connect.Request[v2alpha1.DeviceAuthorizationRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DeviceAuthorization is not implemented"))
 }
