@@ -734,7 +734,8 @@ requirements:
     rationale: "Remote phishing is the main threat to the device grant, and the facts of the request let the person see that the request is not their own."
     level: MUST
     source: design-decision
-    status: done
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
