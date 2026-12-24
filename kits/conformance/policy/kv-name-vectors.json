@@ -1,0 +1,127 @@
+{
+ "about": "Cedar texts and the KV stores and groups that their rules name. actors/policy/tests/kv_name_vectors.rs checks every row against cedar-policy, the parser (which is why the policy actor holds the proof); actors/store/src/config/kvnames.rs reads the same rows with its small lexer, and the two must agree. names is the set of what the entities KvStore, KvGroup and KvNode of the policies and templates name, each with the @id of its rule; of a KvNode it is the store, the part before the first slash.",
+ "cases": [
+  {
+   "name": "a store in the head",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStore::\"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a store with ==",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource == KvStore::\"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a group in the head",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvGroup::\"g\");",
+   "names": [{"rule": "r", "what": "group", "name": "g"}]
+  },
+  {
+   "name": "the store of a path",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource in KvNode::\"a/team/db\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a type test with a place",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource is KvNode in KvStore::\"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a type test names nothing",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource is KvNode);",
+   "names": []
+  },
+  {
+   "name": "a list in a condition",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource) when { resource in [KvStore::\"a\", KvGroup::\"g\", KvNode::\"b/x\"] };",
+   "names": [
+    {"rule": "r", "what": "store", "name": "a"},
+    {"rule": "r", "what": "group", "name": "g"},
+    {"rule": "r", "what": "store", "name": "b"}
+   ]
+  },
+  {
+   "name": "an unless",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource) unless { resource in KvStore::\"a\" };",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "two rules",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStore::\"a\");\n@id(\"s\")\npermit (principal, action, resource in KvStore::\"b\");",
+   "names": [
+    {"rule": "r", "what": "store", "name": "a"},
+    {"rule": "s", "what": "store", "name": "b"}
+   ]
+  },
+  {
+   "name": "a rule with no @id after one with an @id",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource);\npermit (principal, action, resource in KvStore::\"b\");",
+   "names": [{"rule": "", "what": "store", "name": "b"}]
+  },
+  {
+   "name": "another annotation before and after the @id",
+   "cedar": "@note(\"n\")\n@id(\"r\")\n@step_up(\"max_age=300\")\nforbid (principal, action, resource in KvStore::\"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a template",
+   "cedar": "@id(\"t\")\npermit (principal in ?principal, action, resource in KvStore::\"a\");",
+   "names": [{"rule": "t", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "white space and comments around the colons",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStore // c \"x\"\n :: // d\n \"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a comment that names a store",
+   "cedar": "// KvStore::\"z\"\n@id(\"r\")\npermit (principal, action, resource); // KvStore::\"y\"",
+   "names": []
+  },
+  {
+   "name": "a string that names a store",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource) when { context.x == \"KvStore::\\\"z\\\"\" };",
+   "names": []
+  },
+  {
+   "name": "a string with a semicolon",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource) when { context.x == \";\" && resource in KvStore::\"a\" };",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a pattern with an escaped star",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource) when { context.x like \"a\\*b*\" && resource in KvStore::\"a\" };",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "an escape in the name",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStore::\"\\u{61}\\x62\");",
+   "names": [{"rule": "r", "what": "store", "name": "ab"}]
+  },
+  {
+   "name": "a type of another namespace",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in Other::KvStore::\"z\");",
+   "names": []
+  },
+  {
+   "name": "a type whose name begins alike",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStores::\"z\");",
+   "names": []
+  },
+  {
+   "name": "an attribute with the name of the type",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource) when { context.KvStore == \"z\" && context has KvGroup };",
+   "names": []
+  },
+  {
+   "name": "an entity of another type",
+   "cedar": "@id(\"r\")\npermit (principal in Account::\"w/u\", action == Action::\"kv.read\", resource in KvStore::\"a\");",
+   "names": [{"rule": "r", "what": "store", "name": "a"}]
+  },
+  {
+   "name": "a method call on a place",
+   "cedar": "@id(\"r\")\npermit (principal, action, resource) when { [KvGroup::\"g\"].contains(resource) };",
+   "names": [{"rule": "r", "what": "group", "name": "g"}]
+  }
+ ]
+}

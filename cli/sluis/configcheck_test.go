@@ -412,6 +412,46 @@ func TestConfigCheckChecksTheDriversAgainstTheRuntime(t *testing.T) {
 	}
 }
 
+// TestConfigCheckRefusesARuleForAnUndeclaredKVStore runs the CLI with the real store executable on the local set in which the
+// store or the group of a policy rule is misspelt, and on one that declares no store any more: the set is refused, and the
+// refusal names the rule and the name.
+//
+// verifies: REQ-KV-040
+func TestConfigCheckRefusesARuleForAnUndeclaredKVStore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("SKIP: -short: the test builds the store executable")
+	}
+	helper := storeHelper(t)
+	for _, c := range []struct{ name, file, old, repl, want string }{
+		{
+			"a path in a store", "policy.cedar", `resource in KvNode::"dev/restricted"`, `resource in KvNode::"dve/restricted"`,
+			`the rule "kv-restricted-fresh" names the KV store "dve"`,
+		},
+		{
+			"a group", "policy.cedar", `KvGroup::"local"`, `KvGroup::"lokal"`,
+			`the rule "kv-read" names the KV group "lokal"`,
+		},
+		{
+			"the store has another name", "kv-store.json", `"dev"`, `"team"`,
+			`names the KV store "dev"`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := copyLocal(t)
+			replaceIn(t, filepath.Join(src, c.file), c.old, c.repl)
+			docs, bootstrap := seedLocal(t, src)
+			ta := newTestApp(t)
+			if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
+				t.Fatalf("exit %d: %s", got, ta.err)
+			}
+			if out := ta.err.String(); !strings.Contains(out, "fail set: Policy default: ") ||
+				!strings.Contains(out, c.want+", which no KvStore document declares") {
+				t.Errorf("stderr = %s", out)
+			}
+		})
+	}
+}
+
 // TestConfigCheckRefusesAUidBlockPastTheUidSpace runs the CLI with the real store executable on the signed local set
 // with a Boundary whose uid block gives no actor a uid: it is refused with the field path, and the number is not
 // printed.

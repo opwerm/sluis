@@ -1047,7 +1047,42 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     clients(v)?;
     device_verification_client(&b, v)?;
     acr_values(&b, v)?;
+    kv_names(v)?;
     key_plans(&b, v)
+}
+
+/// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040): a rule for another one
+/// never matches, so a `forbid` with a misspelt name would forbid nothing. The refusal names the rule and the name, which are both
+/// configuration and no secret.
+fn kv_names(v: &dyn View) -> Result<(), String> {
+    use super::kvnames::Named;
+    let Some(cedar) = opaque(v, "Policy") else {
+        return Ok(());
+    };
+    let cedar =
+        std::str::from_utf8(cedar).map_err(|_| at("Policy", SINGLETON_ID, "", "not UTF-8"))?;
+    let stores = messages::<pb::KvStore>(v, "KvStore")?;
+    for n in super::kvnames::kv_names(cedar) {
+        let (what, declared) = match n.what {
+            Named::Store => ("store", stores.iter().any(|(id, _)| *id == n.name)),
+            Named::Group => (
+                "group",
+                stores.iter().any(|(_, s)| s.groups.contains(&n.name)),
+            ),
+        };
+        if !declared {
+            return Err(at(
+                "Policy",
+                SINGLETON_ID,
+                "",
+                &format!(
+                    "the rule {:?} names the KV {what} {:?}, which no KvStore document declares",
+                    n.rule, n.name
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The kinds the Boundary declares (the loader's `declared_kinds` of old): each is a kind store@ has rules for, and has its
@@ -2489,10 +2524,10 @@ mod tests {
             let mut s = local();
             let mut k = pb::KvStore::default();
             f(&mut k);
-            s.insert(
-                "kv-store".into(),
-                BTreeMap::from([(id.to_owned(), k.encode_to_vec())]),
-            );
+            // Beside the store `dev`, which rules of the local policy name.
+            s.get_mut("kv-store")
+                .unwrap()
+                .insert(id.to_owned(), k.encode_to_vec());
             s
         };
         // No store, a store that keeps every default, and one at each bound.
@@ -2558,6 +2593,60 @@ mod tests {
                 rule,
             );
         }
+    }
+
+    /// verifies: REQ-KV-040
+    #[test]
+    fn a_rule_that_names_an_undeclared_kv_store_or_group_refuses_the_set() {
+        let rule = |text: &str| {
+            let mut s = local();
+            let policy = format!("{}\n{text}\n", local!("policy.cedar"));
+            s.insert("policy".into(), opaque_doc(&policy));
+            s
+        };
+        for resource in [
+            r#"resource in KvStore::"dev""#,
+            r#"resource in KvGroup::"local""#,
+            r#"resource in KvNode::"dev/any/path""#,
+        ] {
+            passes(&rule(&format!(
+                r#"@id("new-rule") forbid (principal, action == Action::"kv.read", {resource});"#
+            )));
+        }
+        for (resource, says) in [
+            (r#"KvStore::"dve""#, r#"the KV store "dve""#),
+            (r#"KvNode::"dve/team""#, r#"the KV store "dve""#),
+            (r#"KvGroup::"lokal""#, r#"the KV group "lokal""#),
+            // A store is not a group and a group is not a store.
+            (r#"KvStore::"local""#, r#"the KV store "local""#),
+            (r#"KvGroup::"dev""#, r#"the KV group "dev""#),
+        ] {
+            for head in [
+                "principal, action, resource in ",
+                "principal, action, resource) when { resource in ",
+            ] {
+                let end = if head.ends_with("{ resource in ") {
+                    " };"
+                } else {
+                    ");"
+                };
+                refused(
+                    &rule(&format!(r#"@id("new-rule") forbid ({head}{resource}{end}"#)),
+                    r#"Policy default: the rule "new-rule" names "#,
+                    &format!("{says}, which no KvStore document declares"),
+                );
+            }
+        }
+        // The other way round: the store goes and the rules stay.
+        let mut s = local();
+        s.insert("kv-store".into(), BTreeMap::new());
+        refused(
+            &s,
+            "Policy default: the rule \"kv-",
+            "which no KvStore document declares",
+        );
+        s.insert("policy".into(), opaque_doc("// no rule names a store\n"));
+        passes(&s);
     }
 
     /// verifies: REQ-SEC-046

@@ -14,10 +14,7 @@
 /// `acr_values` (a `max_age` alone is well-formed) gives none.
 pub fn acr_values(cedar: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut s = Lexer {
-        b: cedar.char_indices().peekable(),
-        text: cedar,
-    };
+    let mut s = Lexer::new(cedar);
     while let Some((_, c)) = s.b.next() {
         match c {
             '/' if s.b.peek().is_some_and(|&(_, n)| n == '/') => s.line(),
@@ -45,14 +42,59 @@ pub fn acr_values(cedar: &str) -> Vec<String> {
     out
 }
 
-struct Lexer<'a> {
+/// The lexer of this module and of [`super::kvnames`].
+pub(super) struct Lexer<'a> {
     b: std::iter::Peekable<std::str::CharIndices<'a>>,
     text: &'a str,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
+    pub(super) fn new(text: &'a str) -> Self {
+        Self {
+            b: text.char_indices().peekable(),
+            text,
+        }
+    }
+
+    /// The character at the cursor.
+    pub(super) fn peek(&mut self) -> Option<char> {
+        self.b.peek().map(|&(_, c)| c)
+    }
+
+    /// Steps over the character at the cursor.
+    pub(super) fn step(&mut self) {
+        self.b.next();
+    }
+
+    /// Reads the name at the cursor, `A` or `A::B`, with the string after it when it is an entity, `A::B::"id"`: the type and
+    /// the id. White space and comments may stand around the `::`. A name that is no entity is stepped over.
+    pub(super) fn entity(&mut self) -> Option<(String, String)> {
+        let mut ty = self.ident().to_owned();
+        loop {
+            self.space();
+            if self.peek() != Some(':') {
+                return None;
+            }
+            self.step();
+            if self.peek() != Some(':') {
+                return None;
+            }
+            self.step();
+            self.space();
+            if self.peek() == Some('"') {
+                self.step();
+                return self.string().map(|id| (ty, id));
+            }
+            let next = self.ident();
+            if next.is_empty() {
+                return None;
+            }
+            ty = format!("{ty}::{next}");
+        }
+    }
+
     /// Skips the rest of a `//` comment: it ends at a line feed or at a carriage return, alone or before a line feed.
-    fn line(&mut self) {
+    pub(super) fn line(&mut self) {
         for (_, c) in self.b.by_ref() {
             if c == '\n' || c == '\r' {
                 return;
@@ -61,7 +103,7 @@ impl Lexer<'_> {
     }
 
     /// Skips white space and comments.
-    fn space(&mut self) {
+    pub(super) fn space(&mut self) {
         while let Some(&(_, c)) = self.b.peek() {
             if c.is_whitespace() {
                 self.b.next();
@@ -80,7 +122,7 @@ impl Lexer<'_> {
     }
 
     /// Reads an identifier at the cursor (possibly empty).
-    fn ident(&mut self) -> &str {
+    pub(super) fn ident(&mut self) -> &'a str {
         let start = self.b.peek().map_or(self.text.len(), |&(i, _)| i);
         let mut end = start;
         while let Some(&(i, c)) = self.b.peek() {
@@ -96,7 +138,7 @@ impl Lexer<'_> {
 
     /// Reads the rest of a string whose opening quote was read; `None` when it does not end or has an escape Cedar does
     /// not have.
-    fn string(&mut self) -> Option<String> {
+    pub(super) fn string(&mut self) -> Option<String> {
         let mut out = String::new();
         while let Some((_, c)) = self.b.next() {
             match c {
@@ -109,6 +151,8 @@ impl Lexer<'_> {
                     'r' => out.push('\r'),
                     't' => out.push('\t'),
                     '0' => out.push('\0'),
+                    // The star of a `like` pattern that is meant as a star. Elsewhere `policy` refuses it.
+                    '*' => out.push('*'),
                     'x' => {
                         // Two hexadecimal digits, at most 7f (Cedar's \x escape is an ASCII character).
                         let hi = self.b.next()?.1.to_digit(16)?;
@@ -143,7 +187,7 @@ impl Lexer<'_> {
 
     /// `("value")` after an annotation name: the value, or `None` for an annotation with no value or one that is not a
     /// string in parentheses.
-    fn annotation_value(&mut self) -> Option<String> {
+    pub(super) fn annotation_value(&mut self) -> Option<String> {
         self.space();
         if self.b.peek()?.1 != '(' {
             return None;
@@ -229,6 +273,11 @@ mod tests {
                 vec!["a"],
             ),
             (r#"@id("a\\") @step_up("acr_values=a")"#, vec!["a"]),
+            // The escaped star of a `like` pattern does not end the string early.
+            (
+                r#"permit (principal, action, resource) when { context.x like "a\*" }; @step_up("acr_values=a")"#,
+                vec!["a"],
+            ),
             ("/ @step_up(\"acr_values=a\")", vec!["a"]),
             // A string that does not end hides the rest, and a bad escape ends the annotation: what is not read is `policy`'s to
             // refuse.

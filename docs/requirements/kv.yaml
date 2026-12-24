@@ -517,3 +517,19 @@ requirements:
     issues: [798]
     verification:
       - {kind: integration-test, ref: "a token for the audience kv comes from an exchange of a sluis sign-in token and of a workload token, and a sign-in request for that audience is refused"}
+  - id: REQ-KV-040
+    area: KV
+    statement: "sluis MUST refuse a config set in which a policy rule names a KV store or a KV group that no KvStore document declares, with the id of the rule and the name in the refusal."
+    rationale: "A rule with a misspelt name never matches, so a rule that should forbid would forbid nothing and nobody would see it (ADR 0047)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [798]
+    tests: [actors/store/src/config/rules.rs, actors/store/src/config/kvnames.rs, actors/policy/tests/kv_name_vectors.rs, cli/sluis/configcheck_test.go]
+    verification:
+      - {kind: integration-test, ref: "a policy that names an undeclared store, an undeclared group or a path in one is refused by store@'s loading and by sluis config check, and the refusal says the rule and the name"}
+      - {kind: test-vectors, ref: "kits/conformance/policy/kv-name-vectors.json, read by store@'s lexer and confirmed by the Cedar parser"}
