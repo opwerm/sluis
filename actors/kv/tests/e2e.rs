@@ -654,36 +654,25 @@ async fn a_call_without_a_good_token_is_refused_before_anything_else() {
     let e = other.get(&good, "dev", "k", 0).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PermissionDenied);
 
-    // What this build does not do says so.
-    let raw = r.kv.raw();
-    let codes = [
-        raw.delete(DeleteRequest::default())
-            .await
-            .map(|_| ())
-            .unwrap_err()
-            .code,
-        raw.undelete(UndeleteRequest::default())
-            .await
-            .map(|_| ())
-            .unwrap_err()
-            .code,
-        raw.destroy(DestroyRequest::default())
-            .await
-            .map(|_| ())
-            .unwrap_err()
-            .code,
-        raw.put_metadata(PutMetadataRequest::default())
-            .await
-            .map(|_| ())
-            .unwrap_err()
-            .code,
-        raw.rewrap(RewrapRequest::default())
-            .await
-            .map(|_| ())
-            .unwrap_err()
-            .code,
-    ];
-    assert_eq!(codes, [ErrorCode::Unimplemented; 5]);
+    // Every method, and before the form of the request too: each of these is empty.
+    for token in ["", "abc"] {
+        let answers = [
+            refused(r.kv.put(token, &PutRequest::default()).await),
+            refused(r.kv.list(token, ListRequest::default()).await),
+            refused(r.kv.metadata(token, "", "").await),
+            refused(r.kv.delete(token, DeleteRequest::default()).await),
+            refused(r.kv.undelete(token, UndeleteRequest::default()).await),
+            refused(r.kv.destroy(token, DestroyRequest::default()).await),
+            refused(
+                r.kv.put_metadata(token, PutMetadataRequest::default())
+                    .await,
+            ),
+            refused(r.kv.rewrap(token, RewrapRequest::default()).await),
+        ];
+        for a in answers {
+            assert_eq!(a, is(ErrorCode::Unauthenticated, "token"));
+        }
+    }
 }
 
 /// Policy's word alone does not open a store: key@ checks the grant too, and takes neither a tenant's grant nor another store's.

@@ -591,8 +591,9 @@ kinds:
     readers: [kv]
     exportable: no
     backed_up: yes
+    ttl: {field: expires_at, max: 1h}
     indexes: [by_ancestor]
-    notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store."
+    notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. It has no end of its own; the ttl is for what a destroyed secret leaves for one hour, the store and the path alone, so that a change read before the destroy matches nothing that is written after it. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store."
 
   - name: KvVersion
     serves: work

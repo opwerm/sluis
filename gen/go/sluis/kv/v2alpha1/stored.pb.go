@@ -29,11 +29,15 @@ const (
 
 // KvSecret is the kind KvSecret: the settings and the version table of one path. Its id is `<store>.<h>`, with h the lower-case
 // base32 of a keyed hash of the store and the path.
+//
+// A secret that is destroyed as a whole leaves this item for one hour, with its store, its path and its end alone, and in no index.
+// store@ counts the versions of an item from 1 again once it is gone, so without it a change that was read before the destroy could
+// match a secret that was made anew at the same path. An hour is longer than any call lives.
 type KvSecret struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Store              string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                                                                                                                   // the store, as in the id
 	Path               string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                                                                                                                     // the path that the id holds a hash of
-	CurrentVersion     uint64                 `protobuf:"varint,3,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`                                                                          // the newest version, whatever its state; a number is never used again
+	CurrentVersion     uint64                 `protobuf:"varint,3,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`                                                                          // the newest version, whatever its state. 0: the secret was destroyed (above)
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`                                                                                          // when the first version was written
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`                                                                                          // the last write of a version or of a setting
 	MaxVersions        uint32                 `protobuf:"varint,6,opt,name=max_versions,json=maxVersions,proto3" json:"max_versions,omitempty"`                                                                                   // versions kept; 0 is the store's own number
@@ -42,8 +46,9 @@ type KvSecret struct {
 	CustomMetadata     map[string]string      `protobuf:"bytes,9,rep,name=custom_metadata,json=customMetadata,proto3" json:"custom_metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // the caller's own pairs
 	Versions           []*KvVersionRow        `protobuf:"bytes,10,rep,name=versions,proto3" json:"versions,omitempty"`                                                                                                            // the versions still known, the oldest first
 	// 16 random bytes, made with the secret: the part of its etag that a secret made anew at the same path does not share.
-	Incarnation   []byte `protobuf:"bytes,11,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
-	Revision      uint64 `protobuf:"varint,12,opt,name=revision,proto3" json:"revision,omitempty"` // plus 1 with every change of this item: the other part of the etag
+	Incarnation   []byte                 `protobuf:"bytes,11,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
+	Revision      uint64                 `protobuf:"varint,12,opt,name=revision,proto3" json:"revision,omitempty"`                   // plus 1 with every change of this item: the other part of the etag
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"` // of a destroyed secret alone: when this item goes too
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -160,6 +165,13 @@ func (x *KvSecret) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *KvSecret) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
 }
 
 // KvVersionRow is one version in the table of its secret.
@@ -312,7 +324,7 @@ var File_sluis_kv_v2alpha1_stored_proto protoreflect.FileDescriptor
 
 const file_sluis_kv_v2alpha1_stored_proto_rawDesc = "" +
 	"\n" +
-	"\x1esluis/kv/v2alpha1/stored.proto\x12\x11sluis.kv.v2alpha1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfe\x04\n" +
+	"\x1esluis/kv/v2alpha1/stored.proto\x12\x11sluis.kv.v2alpha1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb9\x05\n" +
 	"\bKvSecret\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12'\n" +
@@ -328,7 +340,9 @@ const file_sluis_kv_v2alpha1_stored_proto_rawDesc = "" +
 	"\bversions\x18\n" +
 	" \x03(\v2\x1f.sluis.kv.v2alpha1.KvVersionRowR\bversions\x12 \n" +
 	"\vincarnation\x18\v \x01(\fR\vincarnation\x12\x1a\n" +
-	"\brevision\x18\f \x01(\x04R\brevision\x1aA\n" +
+	"\brevision\x18\f \x01(\x04R\brevision\x129\n" +
+	"\n" +
+	"expires_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x1aA\n" +
 	"\x13CustomMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdb\x01\n" +
@@ -375,13 +389,14 @@ var file_sluis_kv_v2alpha1_stored_proto_depIdxs = []int32{
 	5, // 2: sluis.kv.v2alpha1.KvSecret.delete_version_after:type_name -> google.protobuf.Duration
 	3, // 3: sluis.kv.v2alpha1.KvSecret.custom_metadata:type_name -> sluis.kv.v2alpha1.KvSecret.CustomMetadataEntry
 	1, // 4: sluis.kv.v2alpha1.KvSecret.versions:type_name -> sluis.kv.v2alpha1.KvVersionRow
-	4, // 5: sluis.kv.v2alpha1.KvVersionRow.created_at:type_name -> google.protobuf.Timestamp
-	4, // 6: sluis.kv.v2alpha1.KvVersionRow.deleted_at:type_name -> google.protobuf.Timestamp
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	4, // 5: sluis.kv.v2alpha1.KvSecret.expires_at:type_name -> google.protobuf.Timestamp
+	4, // 6: sluis.kv.v2alpha1.KvVersionRow.created_at:type_name -> google.protobuf.Timestamp
+	4, // 7: sluis.kv.v2alpha1.KvVersionRow.deleted_at:type_name -> google.protobuf.Timestamp
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_sluis_kv_v2alpha1_stored_proto_init() }

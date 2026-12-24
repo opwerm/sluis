@@ -506,12 +506,13 @@ Read-write state that must survive, behind the store's durable port; backed up w
 
 ### `KvSecret`
 
-The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id &lt;store>.&lt;h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store.
+The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. It has no end of its own; the ttl is for what a destroyed secret leaves for one hour, the store and the path alone, so that a change read before the destroy matches nothing that is written after it. Id &lt;store>.&lt;h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store.
 
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`kv`](/reference/actors/#kv).
 - **Readers:** [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes.
+- **Lifetime:** field `expires_at`; maximum 1h.
 - **Indexes:** `by_ancestor`, besides listing by tenant.
 - **Sealed under:** `secret`, and no other key. See [the key registry](/reference/keys/#data-keys).
 

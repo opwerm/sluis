@@ -118,7 +118,7 @@ var kinds = []Kind{
 		TTLDefault: 0, TTLMax: 0, Indexes: nil},
 	{Name: "KvSecret", Segment: "kv-secret", Class: "durable", Scope: "boundary", Treatment: "sealed", Writer: "kv",
 		SelfScoped: false, Personal: true, Exportable: false, BackedUp: true, Watched: false,
-		TTLDefault: 0, TTLMax: 0, Indexes: []string{"by_ancestor"}},
+		TTLDefault: 0, TTLMax: 1 * time.Hour, Indexes: []string{"by_ancestor"}},
 	{Name: "KvVersion", Segment: "kv-version", Class: "durable", Scope: "boundary", Treatment: "sealed", Writer: "kv",
 		SelfScoped: false, Personal: true, Exportable: false, BackedUp: true, Watched: false,
 		TTLDefault: 0, TTLMax: 0, Indexes: nil},
