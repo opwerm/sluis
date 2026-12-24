@@ -23,12 +23,13 @@ requirements:
     rationale: "An operator must be able to recover with no sluis binary (ADR 0010)."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Full}
     issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
     verification:
       - {kind: test-vectors, ref: "archive format vectors read by a stock decryption tool and tar"}
   - id: REQ-BACKUP-007
@@ -357,14 +358,16 @@ requirements:
     rationale: "A recipient that is offline survives the loss of the online key path (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [exporter]
     standards:
       - {id: ST-95, section: "age", depth: Full}
       - {id: NC-10, section: "PIV", depth: Partial}
     issues: [834]
+    tests: [actors/store/src/config/rules.rs, kits/rust/sluis-backup/src/tests.rs, actors/key/internal/wrap/archive_test.go]
     verification:
       - {kind: test-vectors, ref: "archive format vectors with the backup recovery key's wrap"}
       - {kind: integration-test, ref: "backup recovery key restore test"}
@@ -585,11 +588,12 @@ requirements:
     rationale: "A stable form can be compared byte for byte and read without sluis (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
     verification:
       - {kind: test-vectors, ref: "archive golden files"}
   - id: REQ-BACKUP-041
@@ -637,11 +641,13 @@ requirements:
     rationale: "An archive read with the wrong rules would be restored wrongly (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     standards: []
     issues: [835]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
     verification:
       - {kind: test-vectors, ref: "manifests with an unknown format version"}
 
@@ -652,12 +658,14 @@ requirements:
     rationale: "Config, secret and temp kinds and MaintenanceMode have another copy or may be lost, and a new kind appears in the next archive without a change to the job (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs]
     verification:
       - {kind: integration-test, ref: "an archive holds every durable authoritative kind and no config, secret or temp kind"}
       - {kind: integration-test, ref: "a kind added to the registry appears in the next archive with no change to the backup job"}
@@ -710,12 +718,14 @@ requirements:
     rationale: "A key for the moment of writing limits what the loss of one archive key can expose (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
     verification:
       - {kind: test-vectors, ref: "archive format vectors with the archive key unwrapped"}
       - {kind: integration-test, ref: "an archive written twice has two archive keys"}
@@ -725,12 +735,14 @@ requirements:
     rationale: "A restore decides from the manifest how to read each kind and proves what it wrote (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
     verification:
       - {kind: test-vectors, ref: "archive golden files: the manifest fields of a known state"}
   - id: REQ-BACKUP-051
