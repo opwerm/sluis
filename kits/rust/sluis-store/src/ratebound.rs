@@ -79,7 +79,7 @@ impl Rate {
     }
 }
 
-/// The five limits of `entry`.
+/// The six limits of `entry`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// `/token`, per client.
@@ -92,12 +92,16 @@ pub struct Limits {
     pub authorize_address: Rate,
     /// `/passkeys/add` and `/passkeys/register`, per source address.
     pub recovery_address: Rate,
+    /// `/device_authorization`, per source address.
+    pub device_address: Rate,
 }
 
 impl Default for Limits {
     /// The defaults of the release. They bound cost and are not quota: a source address may make five requests a second
     /// on `/token` and `/authorize`, and half a request a second on the recovery routes, for as long as it likes, and a
     /// client may make twenty a second. The conformance suites and a workforce behind one address stay well inside them.
+    /// A device authorization is one sign-in of one person at a machine, and every one of them writes an item, so an address
+    /// may begin ten a minute.
     fn default() -> Self {
         Self {
             token_client: Rate::per_minute(1200),
@@ -105,6 +109,7 @@ impl Default for Limits {
             authorize_client: Rate::per_minute(1200),
             authorize_address: Rate::per_minute(300),
             recovery_address: Rate::per_minute(30),
+            device_address: Rate::per_minute(10),
         }
     }
 }
@@ -126,6 +131,7 @@ impl Limits {
             authorize_client: pick(&b.authorize_client, d.authorize_client),
             authorize_address: pick(&b.authorize_address, d.authorize_address),
             recovery_address: pick(&b.recovery_address, d.recovery_address),
+            device_address: pick(&b.device_address, d.device_address),
         }
     }
 }
@@ -146,7 +152,7 @@ pub struct Refused {
 ///
 /// [`Refused`], naming the first field that is out of bounds.
 pub fn check(b: &RateBound) -> Result<(), Refused> {
-    let fields: [(&Field, [&'static str; 2]); 5] = [
+    let fields: [(&Field, [&'static str; 2]); 6] = [
         (
             &b.token_client,
             ["token_client.limit", "token_client.window"],
@@ -166,6 +172,10 @@ pub fn check(b: &RateBound) -> Result<(), Refused> {
         (
             &b.recovery_address,
             ["recovery_address.limit", "recovery_address.window"],
+        ),
+        (
+            &b.device_address,
+            ["device_address.limit", "device_address.window"],
         ),
     ];
     for (m, [limit, window]) in fields {
@@ -233,6 +243,7 @@ mod tests {
             d.authorize_client,
             d.authorize_address,
             d.recovery_address,
+            d.device_address,
         ] {
             assert!(r.in_bounds(), "{r:?}");
         }
@@ -269,6 +280,13 @@ mod tests {
                 },
                 "token_address.window",
             ),
+            (
+                RateBound {
+                    device_address: limit(LIMIT_MAX + 1, 60),
+                    ..RateBound::default()
+                },
+                "device_address.limit",
+            ),
         ] {
             assert_eq!(check(&b).unwrap_err().field, field);
             // The reader does not trust the loader: no field of the result is past a bound.
@@ -279,6 +297,7 @@ mod tests {
                 l.authorize_client,
                 l.authorize_address,
                 l.recovery_address,
+                l.device_address,
             ] {
                 assert!(r.in_bounds(), "{r:?}");
             }

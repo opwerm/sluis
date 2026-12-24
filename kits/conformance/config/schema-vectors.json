@@ -5025,6 +5025,28 @@
      "want": null
     },
     {
+     "name": "a client with the device authorization grant",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/device_authorization",
+       "value": true
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "the device authorization grant as a word",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/device_authorization",
+       "value": "true"
+      }
+     ],
+     "want": "example-app.device_authorization: must be a boolean"
+    },
+    {
      "name": "a public client",
      "ops": [
       {
@@ -6998,6 +7020,10 @@
       "window": "1m"
      },
      "recovery_address": {
+      "limit": 10,
+      "window": "1m"
+     },
+     "device_address": {
       "limit": 10,
       "window": "1m"
      }

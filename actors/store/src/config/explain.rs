@@ -118,6 +118,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("InstallationClient", "pkce", Show),
     ("InstallationClient", "groups[]", Show),
     ("InstallationClient", "groups_delimiter", Show),
+    ("InstallationClient", "device_authorization", Show),
     ("FrontHost", "rp_id", Show),
     ("FrontHost", "rp_name", Show),
     ("FrontHost", "origins[]", Show),
@@ -134,6 +135,8 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "authorize_address.window", Duration),
     ("RateBound", "recovery_address.limit", Show),
     ("RateBound", "recovery_address.window", Duration),
+    ("RateBound", "device_address.limit", Show),
+    ("RateBound", "device_address.window", Duration),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),

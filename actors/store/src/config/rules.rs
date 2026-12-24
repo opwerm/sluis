@@ -794,6 +794,13 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     if !c.pkce.is_empty() && c.kind == "exchange" {
         return no("pkce", "an exchange client is given no code to bind");
     }
+    // An exchange client signs no person in, on another device either (RFC 8628; REQ-AUTHN-120).
+    if c.device_authorization && c.kind == "exchange" {
+        return no(
+            "device_authorization",
+            "an exchange client signs no person in",
+        );
+    }
     // The things whose grant names the client's tokens carry in every scope and role, beyond the pairs of `requires`
     // (ADR 0020, "The claims of a token"; REQ-CLIENT-049). A thing is a name of the vocabulary, which is checked with the
     // set; a wildcard and a grant name are no thing, and a thing named twice is a slip that would read as two.
@@ -910,6 +917,7 @@ fn rate_bound(r: &pb::RateBound) -> F {
         ("authorize_client", &r.authorize_client),
         ("authorize_address", &r.authorize_address),
         ("recovery_address", &r.recovery_address),
+        ("device_address", &r.device_address),
     ] {
         let Some(l) = limit.as_option() else {
             continue;
@@ -2133,6 +2141,23 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-AUTHN-120
+    #[test]
+    fn only_a_client_that_signs_people_in_can_have_the_device_authorization_grant() {
+        for id in ["sluis-cli", "example-app"] {
+            passes(&with(
+                "InstallationClient",
+                id,
+                |c: &mut pb::InstallationClient| c.device_authorization = true,
+            ));
+        }
+        refused(
+            &exchange(|c| c.device_authorization = true),
+            "InstallationClient ci: device_authorization: ",
+            "an exchange client signs no person in",
+        );
+    }
+
     /// verifies: REQ-AUTHN-102, REQ-CLIENT-020
     #[test]
     fn only_a_confidential_client_can_take_the_nonce_in_place_of_pkce() {
@@ -2299,6 +2324,13 @@ mod tests {
             r.token_client = limit(1, 1);
             r.recovery_address = limit(100_000, 3600);
         }));
+        refused(
+            &with("RateBound", SINGLETON_ID, |r: &mut pb::RateBound| {
+                r.device_address = limit(0, 60);
+            }),
+            "RateBound default: device_address.limit: ",
+            "must be between 1 and 100000",
+        );
         for (l, head, rule) in [
             (
                 limit(0, 60),
