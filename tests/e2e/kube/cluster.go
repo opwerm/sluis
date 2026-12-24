@@ -78,8 +78,16 @@ func (c *cluster) diagnose() {
 }
 
 // forwarder returns the address of the installation's forwarder on the project's network, after checking that it serves
-// the issuer's host on port 443 there.
+// the issuer's host on port 443 there. Another installation's forwarder is the address of SLUIS_E2E_FRONT: the API server
+// asks for the issuer's URL, so it must serve port 443.
 func (c *cluster) forwarder(ctx context.Context) (string, error) {
+	if remote {
+		ip, port, err := net.SplitHostPort(c.cfg.front)
+		if err != nil || net.ParseIP(ip) == nil || port != "443" {
+			return "", errors.New("SLUIS_E2E_FRONT is not an IP address and port 443")
+		}
+		return ip, nil
+	}
 	id, err := docker(ctx, "ps", "-q", "--filter", "label=com.docker.compose.project="+c.cfg.project,
 		"--filter", "label=com.docker.compose.service=forwarder")
 	if err != nil {
@@ -255,6 +263,9 @@ func (c *cluster) start(ctx context.Context, work string) error {
 
 	c.remove() // leftovers of a run that was killed
 	network := c.cfg.project + "_default"
+	if remote {
+		network = "bridge" // Docker's own: no project runs here
+	}
 	// The API server fetches discovery from the issuer's URL itself: the name is the forwarder, inside this network
 	// namespace only. The API server's port is published on the loopback address of the machine, on a free port.
 	if _, err := docker(ctx, "run", "-d", "--name", c.etcd, "--network", network, "--add-host", host+":"+front,
