@@ -14,9 +14,9 @@ import (
 
 	"github.com/truvity/atoom/key/yubikeypiv"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/configpayload"
-	"github.com/opwerm/sluis/v2/kits/go/pinrelease"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	"sluis.id/v2/kits/go/configpayload"
+	"sluis.id/v2/kits/go/pinrelease"
 )
 
 // The card driver reads the KeyPlan of a PIN release itself (ADR 0006, "Touch and PIN"; #914): from its own read-only path of

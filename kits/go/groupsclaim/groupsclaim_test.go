@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/groupsclaim"
+	"sluis.id/v2/kits/go/groupsclaim"
 )
 
 // The vector file is shared (kits/conformance/token): the store's loader reads its delimiters, and session and exchange

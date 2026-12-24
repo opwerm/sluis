@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/registry"
 )
 
 // The units are made for the packages (ADR 0013, docs/distribution/packages.md): a unit file is the same for every boundary,

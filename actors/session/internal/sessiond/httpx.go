@@ -12,8 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // SigninCookie is the name of the sign-in cookie. entry reads this name and hands the value to Callback

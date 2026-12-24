@@ -4,7 +4,7 @@ managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: github.com/opwerm/sluis/v2/gen/go
+      value: sluis.id/v2/gen/go
     # atoom's messages are not generated here: the Go module github.com/truvity/atoom/common holds their stubs, and the vendored proto
     # file only lets our own contracts import it (third_party/atoom/README.md). The package option names that module.
     - file_option: go_package

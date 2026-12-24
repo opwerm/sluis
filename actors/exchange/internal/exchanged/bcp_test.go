@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/opwerm/sluis/v2/tests/jwtbcp"
+	"sluis.id/v2/tests/jwtbcp"
 )
 
 // The subject token is the one place where exchange reads a token that somebody else made, so the negative vectors of

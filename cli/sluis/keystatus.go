@@ -13,10 +13,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // `sluis key status` (cli.md, "The key commands"; ADR 0024, "Lifetimes and the warning") lists each key key@ holds for the

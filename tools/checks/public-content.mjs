@@ -43,12 +43,6 @@ const root = repoRoot();
 const r = reporter('check-public');
 const deny = denyList('check-public', r.error);
 
-// While v2 is developed in its own repository the Go module path carries that repository's owner.
-// That exact string is not a leak (the path goes back to the public one at cutover), so it is taken
-// out of a line before the deny-list is tried. Any other use of the owner's name still fails.
-// Remove this, and its self-test, when the module path is reversed.
-const OWN_MODULE = 'github.com/opwerm/sluis';
-
 let scanned = 0;
 trackedFiles(root).forEach((path, k) => {
   // A path with a term in it is never printed, not even for a hit in its text.
@@ -69,7 +63,7 @@ trackedFiles(root).forEach((path, k) => {
   scanned++;
   buf.toString('utf8').split('\n').forEach((line, i) => {
     for (const h of genericHits(line)) r.error(`${label}:${i + 1}:${h.col}: ${h.kind}`);
-    if (deny?.test(line.split(OWN_MODULE).join(''))) r.error(`${label}:${i + 1}: matches a deny-listed term`);
+    if (deny?.test(line)) r.error(`${label}:${i + 1}: matches a deny-listed term`);
   });
 });
 

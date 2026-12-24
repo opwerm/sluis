@@ -19,11 +19,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/actors/key/internal/keyd"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
-	"github.com/opwerm/sluis/v2/kits/go/cli"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"sluis.id/v2/actors/key/internal/keyd"
+	"sluis.id/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/cli"
 )
 
 func run(t *testing.T, args ...string) int {

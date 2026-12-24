@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/version"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/version"
 )
 
 const (

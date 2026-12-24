@@ -9,9 +9,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 )
 
 // What the client asked of the authentication is passed to the upstream as given, and a prompt that session cannot

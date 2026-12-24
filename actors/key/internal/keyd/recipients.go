@@ -13,9 +13,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/store"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	"sluis.id/v2/kits/go/store"
 )
 
 // Who may receive a wrap (ADR 0006): the recipients are the signed list in the KeyPlan, each the RFC 7638

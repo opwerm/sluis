@@ -11,13 +11,13 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/opwerm/sluis/v2/actors/adapter-upstream-oidc/internal/oidc"
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
-	"github.com/opwerm/sluis/v2/kits/go/store"
+	"sluis.id/v2/actors/adapter-upstream-oidc/internal/oidc"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
+	"sluis.id/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/v2/kits/go/store"
 )
 
 // Actor is the registry name of this actor.

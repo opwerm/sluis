@@ -13,11 +13,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
 	krefusal "github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // nodeOut is the `node` member of the JSON object of `sluis node unlock` and `sluis node status`. It holds no PIN.

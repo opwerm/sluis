@@ -9,9 +9,9 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/configpayload"
-	"github.com/opwerm/sluis/v2/kits/go/pinrelease"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	"sluis.id/v2/kits/go/configpayload"
+	"sluis.id/v2/kits/go/pinrelease"
 )
 
 // keyPlanKind is the config kind of the KeyPlan, which key@ reads itself (config_kind.go).

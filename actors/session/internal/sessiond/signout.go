@@ -9,11 +9,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/store"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/store"
 )
 
 // Sign-out of the browser (0018 "Human sessions", 0059).

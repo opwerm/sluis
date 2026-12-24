@@ -7,7 +7,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/opwerm/sluis/v2/kits/go/configschema"
+	"sluis.id/v2/kits/go/configschema"
 )
 
 // PlainData turns a node that StrictYAML returned into plain data, typing every scalar by the strict profile and never by

@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // verifies: REQ-KEYS-031

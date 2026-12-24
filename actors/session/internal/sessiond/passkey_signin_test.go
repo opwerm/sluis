@@ -17,12 +17,12 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"github.com/opwerm/sluis/v2/actors/session/internal/sessiond"
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	policyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1"
-	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/actors/session/internal/sessiond"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
+	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
 )
 
 // ---- the sign-in with a passkey, the way entry and a browser drive it --------------------------------------------------

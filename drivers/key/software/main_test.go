@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 func run(t *testing.T, args ...string) (code int, stdout, stderr string) {

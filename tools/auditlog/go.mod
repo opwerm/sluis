@@ -1,11 +1,11 @@
-module github.com/opwerm/sluis/v2/tools/auditlog
+module sluis.id/v2/tools/auditlog
 
 go 1.27.0
 
 toolchain go1.27.5
 
 require (
-	github.com/opwerm/sluis/v2 v2.0.0
+	sluis.id/v2 v2.0.0
 	// audit's config module at its release v0.27.0 (record 0023, the AuditLog of audit.config.v1alpha1; record 0041, the plain document it reads).
 	github.com/truvity/audit/config v0.27.0
 	google.golang.org/protobuf v1.36.12
@@ -28,4 +28,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/opwerm/sluis/v2 => ../..
+replace sluis.id/v2 => ../..

@@ -17,9 +17,9 @@ import (
 	"github.com/truvity/atoom/key/purpose"
 	"github.com/truvity/atoom/key/software"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
-	"github.com/opwerm/sluis/v2/kits/go/registry"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
+	"sluis.id/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/registry"
+	"sluis.id/v2/kits/go/rpc"
 )
 
 // This is the host of the software key driver: sluis's socket with peer credentials, the registry owner and the command line. The driver

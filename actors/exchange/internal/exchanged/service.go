@@ -9,19 +9,19 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/exchange/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/exchange/v2alpha1/exchangev2alpha1connect"
-	policyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
-	signerv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/signer/v2alpha1"
-	"github.com/opwerm/sluis/v2/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
-	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
-	"github.com/opwerm/sluis/v2/kits/go/audit"
-	"github.com/opwerm/sluis/v2/kits/go/clientauth"
-	"github.com/opwerm/sluis/v2/kits/go/rpc"
-	"github.com/opwerm/sluis/v2/kits/go/store"
 	"github.com/truvity/atoom/common/refusal"
+	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/exchange/v2alpha1/exchangev2alpha1connect"
+	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
+	signerv2alpha1 "sluis.id/v2/gen/go/sluis/signer/v2alpha1"
+	"sluis.id/v2/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
+	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/v2/kits/go/audit"
+	"sluis.id/v2/kits/go/clientauth"
+	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/v2/kits/go/store"
 )
 
 // Actor is the registry name of this actor.

@@ -7,7 +7,7 @@ import (
 	"flag"
 	"time"
 
-	"github.com/opwerm/sluis/v2/kits/go/cli"
+	"sluis.id/v2/kits/go/cli"
 )
 
 const (
