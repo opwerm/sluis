@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -325,6 +326,28 @@ var ArchNames = map[string]map[Format]string{
 
 // ArchList is every architecture of the release.
 func ArchList() []string { return []string{"amd64", "arm64"} }
+
+// previewVersion is the version of a preview build (tools/release/preview-version.sh): the time and the hash of its commit.
+var previewVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z]+\.[0-9]+\.[0-9]{14}\.g[0-9a-f]{12}$`)
+
+// BuildArches reads the architectures of a build from list, a comma list, and an empty one is every architecture of the release. Only a
+// preview build may have fewer than a release has, so no mistake in a workflow makes a release of one architecture.
+func BuildArches(list, semver string) ([]string, error) {
+	if list == "" {
+		return ArchList(), nil
+	}
+	if !previewVersion.MatchString(semver) {
+		return nil, fmt.Errorf("%q is not a preview build: a release has every architecture (%s)", semver, strings.Join(ArchList(), ", "))
+	}
+	var res []string
+	for _, a := range strings.Split(list, ",") {
+		if !slices.Contains(ArchList(), a) || slices.Contains(res, a) {
+			return nil, fmt.Errorf("%q is not a list of architectures of the release (%s)", list, strings.Join(ArchList(), ", "))
+		}
+		res = append(res, a)
+	}
+	return res, nil
+}
 
 // FileName is the name of a package file: <name>_<version>_<arch>.<deb|rpm>, with the version of the release as written in its
 // tag (2.0.0-alpha.1), not the package version (2.0.0~alpha.1): a ~ in the name of a release asset is a risk nobody has

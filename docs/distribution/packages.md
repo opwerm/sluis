@@ -133,7 +133,7 @@ gpgkey=file:///etc/pki/rpm-gpg/sluis-release.asc
 
 ### Preview packages
 
-A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages, amd64 and arm64, of every push to `main` whose CI is green, on our own runners, and installs those for arm64 before it keeps all of them for a day as the artifact `preview-packages-<version>`. A pull request that changes the preview tools runs the same build, installs the packages of both architectures, and keeps nothing for others.
+A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages for arm64, the architecture of the test hosts, after a push to `main` whose CI is green, on our own runners, and installs them before it keeps them for a day as the artifact `preview-packages-<version>`. One build runs at a time, and of the commits that wait only the newest is built. A pull request that changes the preview tools, and `main` once every night, build and install the packages of both architectures and keep nothing for others.
 
 **The version** is the last release, the commit time in UTC and the commit, and never a guess of the next release (`tools/release/preview-version.sh`):
 
@@ -167,9 +167,11 @@ sudo dnf --enablerepo=sluis-preview upgrade 'sluis*'
 
 With the address of one build a host stays on that build; with `/latest` the same commands take the newest. A host goes back to an older build with that build's address and a downgrade that names the version (`apt install --allow-downgrades sluis-identity=<version>`, `dnf downgrade 'sluis*'`).
 
-`just preview-packages` makes the build of the commit you have checked out in `dist/preview/<version>`, and `just preview-smoke` tests it. The smoke (`tools/release/preview-smoke.sh`) makes a repository of the build and of older ones, signs it with a throwaway key and requires the signature. In clean containers of Debian 13, Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 it asks dpkg and rpm for the order of the versions, installs every package, and upgrades a host from the last release through the preview before this one to the new build. Debian is in this test only; it is not a [supported platform](#supported-platforms). The units are not started there: that is the install tier's part.
+`just preview-packages` makes the build of the commit you have checked out in `dist/preview/<version>` (`just preview-packages arm64` for one architecture; a release cannot be cut like that), and `just preview-smoke` tests it. The smoke (`tools/release/preview-smoke.sh`) makes a repository of the build and of older ones, signs it with a throwaway key and requires the signature. In clean containers of Debian 13, Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 it asks dpkg and rpm for the order of the versions, installs every package, and upgrades a host from the last release through the preview before this one to the new build. Debian is in this test only; it is not a [supported platform](#supported-platforms). The units are not started there: that is the install tier's part.
 
 In CI the Rust executables are built in parts that run beside each other, one target and half of the executables each (`tools/release/preview-rust.sh`), because cargo lets one build at a time use a target directory. Each executable is still built alone, by GoReleaser from the same `.goreleaser.yaml`, so its features are those of a release. A release builds them in one job.
+
+A push restores the compiled third-party code of an earlier push with the same lock files: the crates of `Cargo.lock`, without anything made from this repository's own packages (`tools/release/preview-cache.sh`), and Go's build cache. Only a push to `main` writes it. The nightly run, a candidate and a release build without it.
 
 ### The install tier
 

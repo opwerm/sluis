@@ -794,15 +794,15 @@ release-snapshot: rust-toolchain
 # dependency, so the tokens are taken out of its environment (the job `build` of release.yaml gives it none, and the rehearsal has
 # none). The version is that of GORELEASER_CURRENT_TAG, v2.0.0-alpha.0 when unset; `skip` is what GoReleaser leaves out, and a
 # release leaves out `validate` only if it must not check the tag against HEAD.
-release-build skip="announce,publish,validate": rust-toolchain
+release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch="": rust-toolchain
     #!/usr/bin/env bash
     set -euo pipefail
     export GORELEASER_CURRENT_TAG=${GORELEASER_CURRENT_TAG:-v2.0.0-alpha.0}
     unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
-    goreleaser release --clean --skip={{ skip }} --config .goreleaser.yaml
-    go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release
+    goreleaser release --clean --skip={{ skip }} --config "{{ config }}"
+    go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release -arch "{{ arch }}"
     # The audit catalogue of this release, from the table of this commit: the writer of an installation refuses every record that
     # the release's emitters send without a catalogue for their version (REQ-AUDIT-146). It is made here, in the job that holds no
     # credential and already runs the third-party code of the build, and not in the job that publishes: that job checks it
@@ -816,7 +816,7 @@ release-build skip="announce,publish,validate": rust-toolchain
 # module of its own (tools/release/packages/go.mod) so nfpm and its dependencies are in no other build; the check is the library
 # tools/release/pkgs, which tools/release links and which a test keeps to the standard library and one YAML module, so the job that
 # publishes never links nfpm.
-release-packages:
+release-packages arch="":
     #!/usr/bin/env bash
     set -euo pipefail
     unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
@@ -824,8 +824,8 @@ release-packages:
     if [ -d "$root/dist/packages" ]; then
         find "$root/dist/packages" -mindepth 1 -maxdepth 1 -type f -delete
     fi
-    go -C tools/release/packages run . build -dist "$root/dist/release" -out "$root/dist/packages" -images "$root/deploy/release/images.yaml" -actors "$root/docs/architecture/actors.yaml" -units "$root/deploy/boards/units"
-    go run ./tools/release check-packages -dist dist/release -packages dist/packages
+    go -C tools/release/packages run . build -dist "$root/dist/release" -out "$root/dist/packages" -images "$root/deploy/release/images.yaml" -actors "$root/docs/architecture/actors.yaml" -units "$root/deploy/boards/units" -arch "{{ arch }}"
+    go run ./tools/release check-packages -dist dist/release -packages dist/packages -arch "{{ arch }}"
 
 # A THROWAWAY apt and dnf repository of the packages in dist/packages, into dist/repo (emptied first): the apt tree (a pool,
 # dists/stable/main/binary-<arch>/Packages and a Release file) and one dnf tree per architecture (repodata/ as createrepo makes it),
@@ -868,13 +868,20 @@ release-repo-smoke *platforms: release-repo
 
 # The preview packages of the commit that is checked out (docs/distribution/packages.md, "Preview packages"): the build and the packages
 # of a release, at the version tools/release/preview-version.sh gives the commit, into dist/preview/<version>, the directory the
-# preview repository is made from. It needs the history and the tags. preview.yaml runs it for each green commit on main.
-preview-packages:
+# preview repository is made from. It needs the history and the tags. With an architecture (amd64 or arm64) it builds that one alone:
+# preview.yaml does so for arm64, the architecture of the test hosts.
+preview-packages arch="":
     #!/usr/bin/env bash
     set -euo pipefail
     version=$(tools/release/preview-version.sh)
-    GORELEASER_CURRENT_TAG="v$version" just release-build
-    just release-packages
+    config=.goreleaser.yaml
+    if [ -n "{{ arch }}" ]; then
+        config=$(mktemp)
+        trap 'rm -f "$config"' EXIT
+        tools/release/preview-config.sh "{{ arch }}" >"$config"
+    fi
+    GORELEASER_CURRENT_TAG="v$version" just release-build "announce,publish,validate" "$config" "{{ arch }}"
+    just release-packages "{{ arch }}"
     [ "$(jq -r .version dist/release/metadata.json)" = "$version" ] || { echo "preview-packages: the build is not of $version" >&2; exit 1; }
     rm -rf "dist/preview/$version"
     mkdir -p "dist/preview/$version"

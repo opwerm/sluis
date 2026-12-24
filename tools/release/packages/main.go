@@ -41,7 +41,7 @@ func main() {
 		}
 	}
 	if len(os.Args) < 2 || os.Args[1] != "build" {
-		fmt.Fprintln(os.Stderr, "usage: packages build [-images deploy/release/images.yaml] [-actors docs/architecture/actors.yaml] [-dist dist/release] [-out dist/packages]")
+		fmt.Fprintln(os.Stderr, "usage: packages build [-images deploy/release/images.yaml] [-actors docs/architecture/actors.yaml] [-dist dist/release] [-out dist/packages] [-arch arm64]")
 		fmt.Fprintln(os.Stderr, "       packages repo [-packages dist/packages] [-out dist/repo] [-date RFC3339]   (UNSIGNED throwaway apt and dnf trees, for tests)")
 		fmt.Fprintln(os.Stderr, "       packages repo -preview [-out dist/repo] [-date RFC3339] BUILD-DIR...              (the preview repository, to be signed)")
 		fmt.Fprintln(os.Stderr, "       packages serve [-dir dist/repo] [-addr 127.0.0.1:0]                       (loopback only)")
@@ -53,8 +53,13 @@ func main() {
 	imgs := fs.String("images", "deploy/release/images.yaml", "the list of the images of the release, which lists every executable built with GoReleaser")
 	dist := fs.String("dist", "dist/release", "the dist directory of the GoReleaser run: the archives and metadata.json")
 	out := fs.String("out", "dist/packages", "where the packages go: empty or absent")
+	arch := fs.String("arch", "", "for a preview build, a comma list of its architectures (default: every architecture of the release)")
 	_ = fs.Parse(os.Args[2:])
 	version, err := DistVersion(*dist)
+	if err != nil {
+		fail(err)
+	}
+	arches, err := BuildArches(*arch, version)
 	if err != nil {
 		fail(err)
 	}
@@ -62,11 +67,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	b := Builder{Dist: *dist, Out: *out, Version: version, Specs: specs}
+	b := Builder{Dist: *dist, Out: *out, Version: version, Specs: specs, Arches: arches}
 	if err := b.Build(); err != nil {
 		fail(err)
 	}
-	fmt.Printf("packages: build: %d packages of %s in %s\n", len(specs)*len(ArchList())*len(Formats), version, *out)
+	fmt.Printf("packages: build: %d packages of %s in %s\n", len(specs)*len(arches)*len(Formats), version, *out)
 }
 
 func fail(err error) {

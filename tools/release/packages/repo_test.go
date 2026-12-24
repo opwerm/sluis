@@ -206,6 +206,40 @@ func TestTheRepositoryOfTheRealPlanHasBothTreesAndSaysItIsUnsigned(t *testing.T)
 	}
 }
 
+// A preview build of one architecture: its packages are all there, and in its repository the other architecture is there and empty, so a
+// host of either can read it.
+func TestAPreviewOfOneArchitectureMakesAWholeRepository(t *testing.T) {
+	const version = "2.0.0-alpha.1.20261223120000.gaaaaaaaaaaaa"
+	specs := realSpecs(t)
+	dist, out := fakeDist(t, version, specs), filepath.Join(t.TempDir(), version)
+	if err := (&Builder{Dist: dist, Out: out, Version: version, Specs: specs, Arches: []string{"arm64"}}).Build(); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(out, "*")); len(files) != len(specs)*len(Formats)+1 {
+		t.Errorf("%d files, want each package in both formats and SHA256SUMS", len(files))
+	}
+	_, actors := realPlan(t)
+	in := CheckInput{Dist: dist, Out: out, Version: version, Specs: specs, Actors: actors, Arches: []string{"arm64"}}
+	if p := Check(in); len(p) != 0 {
+		t.Errorf("%v", p)
+	}
+	in.Arches = nil
+	mustFindProblem(t, Check(in), FileName("sluis", version, Deb, "amd64"), "is missing")
+
+	tree := filepath.Join(t.TempDir(), "repo")
+	s, err := repo.Build(repo.Options{Packages: out, Out: tree, Date: fixedDate, Channel: repo.Preview})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Problems) > 0 {
+		t.Fatalf("the repository disagrees with itself:\n%s", repo.ProblemsText(s.Problems))
+	}
+	if pk := readFile(t, tree, "apt", "dists", "preview", "main", "binary-amd64", "Packages"); len(pk) != 0 {
+		t.Errorf("the amd64 Packages file is not empty: %s", pk)
+	}
+	readFile(t, tree, "dnf", "x86_64", "repodata", "repomd.xml") // preview-sign.sh signs both
+}
+
 // The preview repository holds several builds side by side, in a suite that apt never upgrades to unasked.
 func TestThePreviewRepositoryHoldsEveryBuildAndIsNotAutomatic(t *testing.T) {
 	const newer = "2.0.0-alpha.1.20261223120000.gaaaaaaaaaaaa"

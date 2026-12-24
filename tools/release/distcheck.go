@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"sluis.id/v2/tools/release/pkgs"
 )
 
 // arches are the architectures of every release (ADR 0013: every artifact is built for amd64 and arm64).
@@ -58,12 +60,13 @@ var nameTemplate = regexp.MustCompile(`^([a-z0-9-]+)_\{\{ \.Version \}\}_\{\{ \.
 // It proves, for each archive the configuration names and each architecture: the archive exists, SHA256SUMS and the .sha256
 // beside it carry its real hash, it holds the executable and the licence and nothing else, the executable is a static ELF
 // of the architecture, and the release version is in it. An archive nobody asked for is a problem too.
-func CheckDist(configPath, dist string) []string { return checkDist(configPath, dist, false) }
+func CheckDist(configPath, dist string) []string { return checkDist(configPath, dist, false, "") }
 
 // checkDist is CheckDist; late says that sums-add has run, so SHA256SUMS may also list what the release job adds to it. Before
 // that, a line for the audit catalogue, the list of images or an image SBOM is a build that sums what only the release job makes,
-// and it is refused here, before anything is pushed, and not by a failing sums-add after the images are.
-func checkDist(configPath, dist string, late bool) []string {
+// and it is refused here, before anything is pushed, and not by a failing sums-add after the images are. arch lists the
+// architectures of a preview build (pkgs.BuildArches); empty is every one.
+func checkDist(configPath, dist string, late bool, arch string) []string {
 	var problems []string
 	bad := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
 
@@ -83,6 +86,10 @@ func checkDist(configPath, dist string, late bool) []string {
 		return []string{err.Error()}
 	}
 	version := m.Version
+	built, err := pkgs.BuildArches(arch, version)
+	if err != nil {
+		return []string{err.Error()}
+	}
 
 	// The executables must not carry the paths of the machine that built them (Go has -trimpath, Rust --remap-path-prefix).
 	var forbidden []string
@@ -114,7 +121,8 @@ func checkDist(configPath, dist string, late bool) []string {
 			bad("archive %s: it must take the one build of the same id, which must name a binary", a.ID)
 			continue
 		}
-		for arch, machine := range arches {
+		for _, arch := range built {
+			machine := arches[arch]
 			name := fmt.Sprintf("%s_%s_linux_%s.tar.gz", m[1], version, arch)
 			expected[name] = true
 			path := filepath.Join(dist, name)
@@ -287,7 +295,7 @@ func checkExecutable(data []byte, machine elf.Machine, version string, forbidden
 // architecture the archive, its .sha256 and, with an sboms stage, its SBOM; and, once late, the list of images, the digests file and
 // the SBOM of each image of the list.
 func CheckDistExact(configPath, imagesPath, dist string, late bool) []string {
-	problems := checkDist(configPath, dist, late)
+	problems := checkDist(configPath, dist, late, "")
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return append(problems, err.Error())

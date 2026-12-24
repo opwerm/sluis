@@ -9,7 +9,8 @@
     "cargo-auditable": "0.7.6",
     "protobuf": "36.2",
     "goreleaser": "2.20.1",
-    "syft": "1.55.0"
+    "syft": "1.55.0",
+    "zstd": "1.5.7"
   },
   "env": {
     "RUSTUP_AUTO_INSTALL": "0",

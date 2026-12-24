@@ -712,7 +712,7 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	}
 	// The dist check still passes with those lines present.
 	write("release-images.txt", "x\n")
-	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, true); len(p) != 0 {
+	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, true, ""); len(p) != 0 {
 		t.Errorf("check-dist after the sums were added: %v", p)
 	}
 	// A release that promotes a candidate also lists the sums of its packages and its evidence; one that does not needs neither.
@@ -727,10 +727,10 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	if p := CheckSums(c.ImagesPath, dist, true); len(p) != 0 {
 		t.Errorf("a candidate's release with them: %v", p)
 	}
-	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, true); len(p) != 0 {
+	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, true, ""); len(p) != 0 {
 		t.Errorf("check-dist after the sums of the packages and the evidence were added: %v", p)
 	}
-	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, false); len(p) == 0 {
+	if p := checkDist(filepath.Join(filepath.Dir(dist), ".goreleaser.yaml"), dist, false, ""); len(p) == 0 {
 		t.Error("check-dist before sums-add accepted lines for the candidate's files")
 	}
 }

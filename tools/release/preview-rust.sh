@@ -25,7 +25,11 @@ if [ "$target" = list ]; then
     echo "$builds"
     exit 0
 fi
-[[ "$target" =~ ^(x86_64|aarch64)-unknown-linux-musl$ ]] || { echo "preview-rust: '$target' is not a target of the release" >&2; exit 2; }
+case "$target" in
+    x86_64-unknown-linux-musl) arch=amd64 ;;
+    aarch64-unknown-linux-musl) arch=arm64 ;;
+    *) echo "preview-rust: '$target' is not a target of the release" >&2; exit 2 ;;
+esac
 
 unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
 ids=() files=()
@@ -35,7 +39,7 @@ while read -r id binary; do
 done <<<"$builds"
 config=$(mktemp)
 trap 'rm -f "$config"' EXIT
-sed "s/^    targets: \[.*\]\$/    targets: [$target]/" .goreleaser.yaml >"$config"
+tools/release/preview-config.sh "$arch" >"$config"
 version=$(tools/release/preview-version.sh)
 GORELEASER_CURRENT_TAG="v$version" goreleaser build --config "$config" --clean --skip=validate "${ids[@]}"
 mkdir -p dist/preview-rust
