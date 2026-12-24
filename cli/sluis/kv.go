@@ -103,26 +103,27 @@ func (a *app) kvGetCommand() command {
 }
 
 func (a *app) kvPutCommand() command {
-	var issuer, file, cas string
+	var issuer, file string
+	var check *uint64
 	return command{
 		name: "kv put",
 		flags: func(fs *flag.FlagSet) {
 			kvIssuerFlag(fs, &issuer)
 			fs.StringVar(&file, "file", "-", "the file that holds the value, one JSON object; - is standard input")
-			fs.StringVar(&cas, "cas", "", "write only when the current version is this one; 0 only when there is no secret")
+			// An empty value is refused too: an unset variable of a script must not turn the check off.
+			fs.Func("cas", "write only when the current version is this `version`; 0 only when there is no secret", func(s string) error {
+				n, err := strconv.ParseUint(s, 10, 64)
+				if err != nil {
+					return errors.New("it is a whole number from 0")
+				}
+				check = &n
+				return nil
+			})
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 2 {
 				// The arguments are not named: one of them may be the value.
 				return cli.Usage(errors.New("kv put takes a store and a path, and no value: the value is read from standard input or --file"))
-			}
-			var check *uint64
-			if cas != "" {
-				n, err := strconv.ParseUint(cas, 10, 64)
-				if err != nil {
-					return cli.Usage(errors.New("--cas must be a whole number from 0"))
-				}
-				check = &n
 			}
 			return a.kvPut(ctx, issuer, positional[0], positional[1], file, check, res)
 		},

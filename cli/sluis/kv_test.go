@@ -74,6 +74,8 @@ func TestKVPutTakesTheValueFromStandardInputOrAFileAndNeverFromAnArgument(t *tes
 		{"kv", "put", "dev", "a/b", secretValue},
 		{"kv", "put", "dev", "a/b", "password=SECRET-VALUE"},
 		{"kv", "put", "dev", "a/b", "--value", secretValue},
+		{"kv", "put", "dev", "a/b", "--cas", ""},
+		{"kv", "put", "dev", "a/b", "--cas", "x"},
 	} {
 		ta.stdin = strings.NewReader(secretValue)
 		if code := ta.do(args...); code != 2 || strings.Contains(ta.err.String()+ta.out.String(), "SECRET-VALUE") {
