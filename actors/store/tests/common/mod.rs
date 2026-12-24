@@ -832,12 +832,13 @@ pub fn sealed() -> Vec<u8> {
 }
 
 /// The sealed envelope of the kind with the segment `segment`: its purpose byte is `credential` for `StaffPasskey`, `chain`
-/// for `BrowserSession` and `data` for every other kind.
+/// for `BrowserSession`, `secret` for the two kinds of a KV store and `data` for every other kind.
 pub fn sealed_for(segment: &str) -> Vec<u8> {
     let mut v = sealed();
     v[1] = match segment {
         "staff-passkey" => 6,
         "browser-session" => 5,
+        "kv-secret" | "kv-version" => 7,
         _ => 1,
     };
     v

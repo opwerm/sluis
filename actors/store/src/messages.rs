@@ -3,27 +3,33 @@
 
 /// The sealed envelope's version byte (store-api.md "The sealed envelope").
 const ENVELOPE_VERSION: u8 = 0x01;
-/// The purpose byte of a stored item: `data`, the purpose of every sealed kind but two.
+/// The purpose byte of a stored item: `data`, the purpose of every sealed kind but four.
 const PURPOSE_DATA: u8 = 0x01;
 /// The purpose byte of `chain`, the purpose of the kind `BrowserSession` (ADR 0059): it is sealed as the facts of a chain are.
 const PURPOSE_CHAIN: u8 = 0x05;
 /// The purpose byte of `credential`, the purpose of the kind `StaffPasskey` and of no other (ADR 0006, "Data keys").
 const PURPOSE_CREDENTIAL: u8 = 0x06;
+/// The purpose byte of `secret`, the purpose of the two kinds of a KV store and of no other (ADR 0047).
+const PURPOSE_SECRET: u8 = 0x07;
 /// The segment of the one kind whose value is sealed under `chain`. A `SessionChain` is a hashed kind that holds a sealed field.
 const CHAIN_KIND: &str = "browser-session";
 /// The segment of the one kind that is sealed under `credential`.
 const CREDENTIAL_KIND: &str = "staff-passkey";
+/// The segments of the kinds that are sealed under `secret`: `KvSecret` and `KvVersion`.
+const KV_SECRET_KIND: &str = "kv-secret";
+const KV_VERSION_KIND: &str = "kv-version";
 /// version (1) + purpose (1) + generation (4) + nonce (12) + tag (16).
 const ENVELOPE_MIN: usize = 34;
 
 /// Whether `value` has the header and the size of an envelope of the kind with the segment `segment`: the purpose is
-/// `credential` for `StaffPasskey`, `chain` for `BrowserSession` and `data` for every other sealed kind, so a kind is never
-/// stored under another's key. store@ never opens it.
+/// `credential` for `StaffPasskey`, `chain` for `BrowserSession`, `secret` for `KvSecret` and `KvVersion`, and `data` for every
+/// other sealed kind, so a kind is never stored under another's key. store@ never opens it.
 #[must_use]
 pub fn envelope_ok(segment: &str, value: &[u8]) -> bool {
     let purpose = match segment {
         CREDENTIAL_KIND => PURPOSE_CREDENTIAL,
         CHAIN_KIND => PURPOSE_CHAIN,
+        KV_SECRET_KIND | KV_VERSION_KIND => PURPOSE_SECRET,
         _ => PURPOSE_DATA,
     };
     value.len() >= ENVELOPE_MIN && value[0] == ENVELOPE_VERSION && value[1] == purpose
@@ -261,6 +267,36 @@ mod tests {
         assert!(envelope_ok("browser-session", &e));
         assert!(!envelope_ok("person", &e));
         assert!(!envelope_ok("staff-passkey", &e));
+    }
+
+    /// The registry says which key seals a kind (`sealed_under` in kinds.yaml); the two kinds of a KV store take `secret` and
+    /// nothing else, and no other sealed kind takes it.
+    ///
+    /// verifies: REQ-KV-002
+    #[test]
+    fn the_secret_purpose_is_of_the_kv_kinds_alone() {
+        let mut e = vec![0u8; 34];
+        e[0] = 1;
+        let mut kinds = 0;
+        for k in sluis_registry::kinds() {
+            if k.treatment != "sealed" {
+                continue;
+            }
+            let kv = k.segment == KV_SECRET_KIND || k.segment == KV_VERSION_KIND;
+            kinds += usize::from(kv);
+            for purpose in 0..=8 {
+                e[1] = purpose;
+                if kv || purpose == PURPOSE_SECRET {
+                    assert_eq!(
+                        envelope_ok(k.segment, &e),
+                        kv && purpose == PURPOSE_SECRET,
+                        "{} with the purpose {purpose}",
+                        k.segment
+                    );
+                }
+            }
+        }
+        assert_eq!(kinds, 2, "both kinds are in the registry and sealed");
     }
 
     #[test]
