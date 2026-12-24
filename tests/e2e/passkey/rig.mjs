@@ -19,7 +19,9 @@
 //      identity provider, is stored, and is sent on the page's own post; and that Strict is enforced: it is not sent on a
 //      navigation that comes from another site;
 //   4. the refusals: an authentication that is not from this request (the identity provider answers from its session),
-//      an origin that is not in the list (the page served from another host of the installation), and a held person.
+//      an origin that is not in the list (the page served from another host of the installation), and a held person;
+//   5. the sign-in with the passkey in the same browser: the page and its policy, the code for the client with no request to the
+//      identity provider, the claims of the ID token, the link to the identity provider, and a browser that has added no passkey.
 //
 // It leaves nothing behind: the browser, its profile and the home are removed, a hold is lifted, no container is started.
 //
@@ -30,6 +32,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -48,7 +51,7 @@ const BASE = `https://${FRONT}`;
 // A host under the RP ID that the FrontHost does not list as an origin.
 const OTHER = FRONT === `app.${RP_ID}` ? `rig.${RP_ID}` : `app.${RP_ID}`;
 const IDP = '127.0.0.1:8180';
-const ONLY = (process.env.SLUIS_PASSKEY_RIG_ONLY ?? '').split(',').filter(Boolean); // sections to run, for work on one: sync, csp, stale, origin, hold
+const ONLY = (process.env.SLUIS_PASSKEY_RIG_ONLY ?? '').split(',').filter(Boolean); // sections to run, for work on one: signin, sync, csp, stale, origin, hold
 const want = (name) => ONLY.length === 0 || ONLY.includes(name);
 const OUT = process.env.SLUIS_PASSKEY_RIG_REPORT; // a file for the machine-readable report, if wanted
 
@@ -205,8 +208,8 @@ async function launch(chrome, home, extra) {
   const browser = {
     child, profile, version: chrome.version,
     send,
-    async tab() { // a new tab, attached
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    async tab(context = {}) { // a new tab, attached
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...context });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const list = [];
       handlers.set(sessionId, list);
@@ -370,12 +373,138 @@ async function authenticator(tab, { synced }) {
 // ---- the scenarios ----------------------------------------------------------------------------------------------------
 
 const tabs = [];
-async function newTab(browser) {
-  const tab = await browser.tab();
+async function newTab(browser, context) {
+  const tab = await browser.tab(context);
   tabs.push(tab);
   await setup(tab);
   await tab.send('WebAuthn.enable', { enableUI: false });
   return tab;
+}
+
+// ---- the sign-in with a passkey ---------------------------------------------------------------------------------------
+
+const SIGNIN_PAGE = `(() => !!document.body && document.body.dataset.sluisPage === 'passkey-signin')()`;
+
+// A request of the client sluis-cli, with a listener for its answer: `answer` is the parameters the browser brought back.
+async function clientRequest() {
+  let back;
+  const answer = new Promise((r) => { back = r; });
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    res.writeHead(200, { 'content-type': 'text/plain' }).end('signed in');
+    if (u.pathname === '/callback') back(Object.fromEntries(u.searchParams));
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  const redirect = `http://127.0.0.1:${srv.address().port}/callback`;
+  const verifier = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const q = new URLSearchParams({
+    response_type: 'code', client_id: 'sluis-cli', redirect_uri: redirect, scope: 'openid', state: 'rig-passkey', nonce: 'rig-nonce',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  });
+  return {
+    url: `${BASE}/authorize?${q}`, redirect, verifier, close: () => srv.close(),
+    answer: () => Promise.race([answer, sleep(30000).then(() => ({ error: 'timeout' }))]),
+  };
+}
+
+// The client's own request to the token endpoint. It returns the claims of the ID token.
+async function idToken(client, code) {
+  const [host, port] = (process.env.SLUIS_E2E_FRONT || `127.0.0.1:${PORT}`).split(':');
+  const form = new URLSearchParams({ grant_type: 'authorization_code', client_id: 'sluis-cli', code, redirect_uri: client.redirect, code_verifier: client.verifier });
+  const res = await new Promise((ok, fail) => {
+    const req = httpsRequest({ host, port, servername: FRONT, ca: readFileSync(CA), method: 'POST', path: '/token', headers: { host: FRONT, 'content-type': 'application/x-www-form-urlencoded' } }, (r) => {
+      let body = '';
+      r.on('data', (d) => { body += d; });
+      r.on('end', () => ok({ status: r.statusCode, body }));
+    });
+    req.on('error', fail);
+    req.end(form.toString());
+  });
+  must(res.status === 200, 'the client redeems the code at /token', `status ${res.status}`);
+  return JSON.parse(Buffer.from(JSON.parse(res.body).id_token.split('.')[1], 'base64url').toString());
+}
+
+// The records of the sign-ins with a passkey, by reason ('' is a success).
+function signinRecords() {
+  const r = spawnSync(AUDIT, ['-ca', CA, '-addr', `127.0.0.1:${PORT}`, '-group', '-limit', '1000', `since:${WINDOW}`, 'action:session.passkey_signin'], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`audit-search: ${r.stderr || r.stdout}`);
+  const out = {};
+  for (const l of r.stdout.split('\n')) {
+    const m = l.match(/^\s*(\d+)\s+session\.passkey_signin\s+\S+\s*(\S*)\s*$/);
+    if (m) out[m[2]] = Number(m[1]);
+  }
+  return out;
+}
+
+// alice has just added a passkey in this browser, and its authenticator is still there.
+async function passkeySignIn(browser, tab, s) {
+  console.log('\n== 1a. Signing in with the passkey');
+  const audited = FRONT === 'sluis.dev.local.test'; // the audit log of another installation cannot be read here
+  const before = audited ? signinRecords() : {};
+  const jar = async () => (await tab.send('Network.getCookies', { urls: [BASE] })).cookies;
+  const marker = (await jar()).find((c) => c.name === '__Host-sluis_passkey');
+  check(marker?.value === '1' && marker.sameSite === 'Lax' && marker.secure && marker.httpOnly && !marker.domain.startsWith('.'),
+    'adding the passkey marked the browser with a cookie that holds the constant 1', marker ? `sameSite=${marker.sameSite}, ${Math.round((marker.expires - Date.now() / 1000) / 86400)} days` : 'no cookie');
+
+  // The page, and what the browser does with the passkey.
+  let client = await clientRequest();
+  tab.events.length = 0;
+  await go(tab, client.url);
+  await waitFor(tab, SIGNIN_PAGE, 'the sign-in page');
+  const page = await ev(tab, `({ scripts: [...document.scripts].map((x) => x.textContent), fields: document.querySelectorAll('input:not([type=hidden]), select, textarea').length,
+    action: document.querySelector('form').getAttribute('action'), options: JSON.parse(document.querySelector('form').dataset.options), csp: window.__csp })`);
+  check(page.fields === 0 && page.action === '/passkeys/signin', '/authorize shows the sign-in page, which asks for no name', `${page.fields} fields, action ${page.action}`);
+  check(!page.options.allowCredentials && page.options.userVerification === 'required', 'its options name no credential and ask for user verification', Object.keys(page.options).join(', '));
+  const csp = responses(tab).filter((r) => r.type === 'Document').at(-1)?.response.headers['content-security-policy'] ?? '';
+  check(page.scripts.length === 1 && csp.includes(`script-src 'sha256-${sha256b64(page.scripts[0])}'`) && csp.includes("default-src 'none'") && !/unsafe-inline|unsafe-eval|connect-src/.test(csp),
+    'its policy allows the one script of the page by its hash, and nothing else', csp);
+  check(page.csp.length === 0, 'the browser reports no policy violation for the page', `${page.csp.length}`);
+
+  tab.events.length = 0;
+  const pressed = Math.floor(Date.now() / 1000);
+  await ev(tab, `document.querySelector('button[type=submit]').click(); true`);
+  const got = await client.answer();
+  client.close();
+  must(got.code && got.state === 'rig-passkey', 'the browser used the passkey and brought the client its code and its state', got.error ?? 'code');
+  const urls = requests(tab).map((r) => r.request.url.split('?')[0]);
+  check(!urls.some((u) => u.startsWith(`http://${IDP}`)), 'nothing was asked of the identity provider', urls.join(' -> '));
+  const blocked = logs(tab).filter((l) => /Content Security Policy/i.test(l.text));
+  check(blocked.length === 0, 'the policy of the page did not stop the way back to the client', blocked[0]?.text ?? 'no violation');
+  const claims = await idToken(client, got.code);
+  check(claims.acr === 'urn:sluis:acr:passkey' && JSON.stringify(claims.amr) === '["mfa"]', 'the ID token says a passkey, device-bound and with no hardware claim', `acr ${claims.acr}, amr ${JSON.stringify(claims.amr)}`);
+  check(claims.auth_time >= pressed - 2 && claims.auth_time <= Date.now() / 1000 + 2, 'auth_time is the time at which the passkey was used', `${claims.auth_time - pressed} s after the button`);
+  const left = (await jar()).map((c) => c.name).sort();
+  check(JSON.stringify(left) === '["__Host-sluis_passkey"]', 'the sign-in cleared its two cookies and kept the mark', left.join(', '));
+
+  // The link of the page is the ordinary sign-in.
+  client = await clientRequest();
+  await go(tab, client.url);
+  await waitFor(tab, SIGNIN_PAGE, 'the sign-in page');
+  tab.events.length = 0;
+  await ev(tab, `document.querySelector('a[data-sluis-action=upstream]').click(); true`);
+  await waitFor(tab, `!location.href.startsWith('${BASE}/authorize')`, 'the way to the identity provider');
+  await keycloak(tab, s, client.redirect);
+  const linked = await client.answer();
+  client.close();
+  check(!!linked.code && requests(tab).some((r) => r.request.url.startsWith(`http://${IDP}`)), '"Continue with your organisation" signs in at the identity provider', linked.error ?? 'code');
+
+  // A browser that has added no passkey sees no page of sluis.
+  const { browserContextId } = await browser.send('Target.createBrowserContext');
+  const fresh = await newTab(browser, { browserContextId });
+  client = await clientRequest();
+  await go(fresh, client.url);
+  await waitFor(fresh, `location.href.startsWith('http://${IDP}')`, 'the identity provider');
+  const answers = extraRes(fresh).map((r) => r.statusCode);
+  check(answers[0] === 302 && await ev(fresh, `!!document.querySelector('#username')`), 'a browser without the mark is redirected to the identity provider at once', `status ${answers[0]}`);
+  client.close();
+  await fresh.close();
+  await browser.send('Target.disposeBrowserContext', { browserContextId });
+
+  if (!audited) return note('skipped: the audit records of the sign-in (another installation)');
+  const end = Date.now() + 60000; // the writer seals every 5 s and the reader follows
+  const more = () => (signinRecords()[''] ?? 0) - (before[''] ?? 0);
+  while (Date.now() < end && more() < 1) await sleep(4000);
+  check(more() === 1, 'the audit log holds one session.passkey_signin success', `${more()}`);
 }
 
 // The parts of the rig that are arithmetic, against the published vectors, before anything is started: RFC 6238 appendix B
@@ -484,6 +613,8 @@ async function main() {
     const creds = (await tab.send('WebAuthn.getCredentials', { authenticatorId: usb })).credentials;
     check(creds.length === 1 && creds[0].isResidentCredential && creds[0].rpId === RP_ID && Buffer.from(creds[0].userHandle, 'base64').length === 32,
       `the authenticator holds one discoverable credential for ${RP_ID} with a 32-byte user handle`, `${creds.length} credential, rpId ${creds[0]?.rpId}`);
+
+    if (want('signin')) await passkeySignIn(browser, tab, s);
 
     if (want('sync')) {
     // A synced passkey of the same person: a second authenticator with backup eligibility, the same user handle.
