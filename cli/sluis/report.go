@@ -24,6 +24,8 @@ type result struct {
 	Audit    *auditOut  `json:"audit,omitempty"`
 	Node     *nodeOut   `json:"node,omitempty"`
 	Revoke   *revokeOut `json:"revoke,omitempty"`
+	// KV is the member of the `kv` commands.
+	KV *kvOut `json:"kv,omitempty"`
 	// ExecCredential, Kubeconfig and AWS are the documents of `kube`, `kubeconfig` and `aws`, which text output prints
 	// alone.
 	ExecCredential *execCredential `json:"exec_credential,omitempty"`
