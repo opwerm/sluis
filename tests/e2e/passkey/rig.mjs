@@ -510,9 +510,10 @@ async function passkeySignIn(browser, tab, s) {
   const fresh = await newTab(browser, { browserContextId });
   client = await clientRequest();
   await go(fresh, client.url);
-  await waitFor(fresh, `location.href.startsWith('http://${IDP}')`, 'the identity provider');
+  // The address changes before the page is there, so the wait is for the form.
+  await waitFor(fresh, `location.href.startsWith('http://${IDP}') && !!document.querySelector('#username')`, 'the form of the identity provider');
   const answers = extraRes(fresh).map((r) => r.statusCode);
-  check(answers[0] === 302 && await ev(fresh, `!!document.querySelector('#username')`), 'a browser without the mark is redirected to the identity provider at once', `status ${answers[0]}`);
+  check(answers[0] === 302, 'a browser without the mark is redirected to the identity provider at once', `status ${answers[0]}`);
   client.close();
   await fresh.close();
   await browser.send('Target.disposeBrowserContext', { browserContextId });
