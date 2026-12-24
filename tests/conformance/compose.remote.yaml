@@ -1,0 +1,8 @@
+# Another installation (added to compose.yaml by run.sh): the suite resolves its name to the front, and asks port 443 there.
+#
+#   SLUIS_E2E_HOST       the installation's host name
+#   SLUIS_OIDF_FRONT_IP  the IP address of its HTTPS forwarder (run.sh takes it from SLUIS_E2E_FRONT)
+services:
+  server:
+    extra_hosts:
+      - "${SLUIS_E2E_HOST:?set SLUIS_E2E_HOST}:${SLUIS_OIDF_FRONT_IP:?set SLUIS_OIDF_FRONT_IP (tests/conformance/run.sh does)}"

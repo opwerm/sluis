@@ -18,13 +18,23 @@ import (
 
 // The local installation (docs/runtimes/local.md). These are the public names of the harness, not of any real host.
 const (
-	boundary = "dev"
-	tenant   = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.json)
-	host     = "sluis.dev.local.test"
-	issuer   = "https://" + host
-	cliID    = "sluis-cli"   // the client the CLI signs in as
-	audience = "example-app" // the audience of `sluis token`
+	boundary  = "dev"
+	tenant    = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.json)
+	localHost = "sluis.dev.local.test"
+	cliID     = "sluis-cli"   // the client the CLI signs in as
+	audience  = "example-app" // the audience of `sluis token`
 )
+
+// Another installation is named by SLUIS_E2E_HOST (docs/standards/conformance.md, "Another installation"); SLUIS_E2E_FRONT is
+// the address:port of its HTTPS forwarder and SLUIS_E2E_CA its CA. It is "remote" when the host is not the local one.
+var (
+	host   = envOr("SLUIS_E2E_HOST", localHost)
+	issuer = "https://" + host
+	remote = host != localHost
+)
+
+// skipped prints the one line of a step that a remote installation cannot run here. It is not a pass.
+func skipped(what, why string) { fmt.Printf("skipped (remote): %s - %s\n", what, why) }
 
 // config is what the run takes from its surroundings. None of it is in the repository.
 type config struct {
@@ -53,7 +63,7 @@ func loadConfig() (*config, error) {
 	}
 	c := &config{
 		root: root, project: envOr("COMPOSE_PROJECT_NAME", "sluis-local"), tag: envOr("SLUIS_LOCAL_TAG", "dev"),
-		port: envOr("SLUIS_LOCAL_PORT", "8443"), caFile: os.Getenv("SSL_CERT_FILE"),
+		port: envOr("SLUIS_LOCAL_PORT", "8443"), caFile: envOr("SLUIS_E2E_CA", os.Getenv("SSL_CERT_FILE")),
 		cli: filepath.Join(root, "dist", "local", "bin", "cli", "sluis"),
 	}
 	c.secrets = os.Getenv("SLUIS_KEYCLOAK_SECRETS")
@@ -77,7 +87,7 @@ func loadConfig() (*config, error) {
 	if _, err := os.Stat(c.cli); err != nil {
 		return nil, fmt.Errorf("%s is missing; run `just local-up` first", c.cli)
 	}
-	c.dialHost = net.JoinHostPort("127.0.0.1", c.port)
+	c.dialHost = envOr("SLUIS_E2E_FRONT", net.JoinHostPort("127.0.0.1", c.port))
 	return c, nil
 }
 

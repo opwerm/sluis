@@ -71,6 +71,21 @@ The core runs the suite in CI against the local installation, as a **public clie
   - **No rotation (two), a prompt module (two) and form post with request objects (one),** each for a cause the table names.
 - **When and what it costs.** The workflow `Conformance` (`.github/workflows/conformance.yaml`) runs on a push to `main` and on a pull request that touches `entry`, `signin`, `signer`, the upstream adapter, the protocol files, the installation's configuration or the runner. It is a workflow of its own, not a job of `Checks`, because a path-filtered job cannot be a required check. The run itself took 1 minute 38 seconds on a development machine with the images already pulled (2026-11-07), because almost every module ends at the authorization endpoint. **Who reads it:** the maintainer who merged the change, as for any run on `main` ([After the merge](/contributing/workflow/#after-the-merge)); a red run on `main` is looked at and reported before the next change starts. When the confidential client exists, the job joins the shared `checks` gate.
 
+### Another installation
+
+The conformance run, the person smoke and the passkey rig can run against an installation that already runs elsewhere. With the variables unset they run against the local one.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `SLUIS_E2E_HOST` | its host name; another name than the default makes the run "remote" | `sluis.dev.local.test` |
+| `SLUIS_E2E_FRONT` | `address:port` of its HTTPS forwarder; a remote conformance run needs an IP address on port 443 | `127.0.0.1:8443` (`SLUIS_LOCAL_PORT`) |
+| `SLUIS_E2E_CA` | PEM file of its CA | the local run's CA |
+| `SLUIS_E2E_RP_ID` | the passkey relying party id | `local.test` |
+| `SLUIS_E2E_CLIENT_SECRET` | the secret of the confidential client `example-app` | the local run's file |
+| `SLUIS_E2E_EXCHANGE` | `1` runs the person smoke's exchange steps remotely | off |
+
+The installation needs the clients and test users of `tests/installations/local/config`, and the identity provider stays at `http://127.0.0.1:8180/realms/sluis-test`, which whoever runs the tests makes work. The person smoke also needs the CLI at `dist/local/bin/cli/sluis`. Steps that read containers or local files print `skipped (remote): ...` and are not passes. The passkey rig cannot delete passkeys remotely, so they stay on the test user, who may have ten.
+
 ## What certification means, and when
 
 Passing the suite on your own and **certification** are different things. In the OpenID Foundation's certification programme an implementer submits the suite's results for a **specific version** and **profile**, with a statement, and the Foundation lists the implementation as certified for it. A logout submission must include RP-Initiated Logout plus one other logout profile.

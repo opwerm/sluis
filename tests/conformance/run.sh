@@ -17,6 +17,12 @@
 #   SLUIS_OIDF_SUBNET       a subnet for the suite's network, where the host's firewall lets only some through (default: Docker's)
 #   SLUIS_OIDF_OUT          where results go (default .cache/conformance): results.json, the suite's export of each plan, suite.log
 #   SLUIS_OIDF_PLANS        run these plans of the table only (a partial run; the gate then does not run)
+#
+# Against another installation that already runs (no Compose project of sluis is needed):
+#   SLUIS_E2E_HOST          its host name (default sluis.dev.local.test, the local one)
+#   SLUIS_E2E_FRONT         address:port of its HTTPS forwarder (default 127.0.0.1:$SLUIS_LOCAL_PORT); elsewhere an IP address
+#                           that a container reaches, on port 443
+#   SLUIS_E2E_CA            the PEM file of its CA (default .cache/local/ca/ca.pem)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -25,20 +31,44 @@ here=tests/conformance
 project=${COMPOSE_PROJECT_NAME:-sluis-local}
 out=${SLUIS_OIDF_OUT:-.cache/conformance}
 suite_port=${SLUIS_OIDF_PORT:-8453}
-forwarder=127.0.0.1:${SLUIS_LOCAL_PORT:-8443}
-ca=.cache/local/ca/ca.pem
+forwarder=${SLUIS_E2E_FRONT:-127.0.0.1:${SLUIS_LOCAL_PORT:-8443}}
+ca=${SLUIS_E2E_CA:-.cache/local/ca/ca.pem}
+host=${SLUIS_E2E_HOST:-sluis.dev.local.test}
+remote=
+[ "$host" = sluis.dev.local.test ] || remote=1
 [ -r "$ca" ] || { echo "conformance: $ca is missing; run \`just local-up\` first" >&2; exit 1; }
 : "${SLUIS_KEYCLOAK_SECRETS:?conformance: SLUIS_KEYCLOAK_SECRETS does not name the secrets file of the identity provider}"
-docker network inspect "${project}_default" >/dev/null 2>&1 || { echo "conformance: the network ${project}_default is missing; run \`just local-up\` first" >&2; exit 1; }
+if [ -n "$remote" ]; then
+	# The suite's container asks port 443 of the address itself: no relay, and its own loopback is not this host's.
+	front_ip=${forwarder%:*}
+	front_ip=${front_ip#[}
+	front_ip=${front_ip%]}
+	case $forwarder in
+	127.* | localhost:* | \[::1\]:*) echo "conformance: SLUIS_E2E_FRONT=$forwarder is a loopback address, which the suite's container cannot reach; give the installation's IP address, port 443" >&2; exit 1 ;;
+	*:443) ;;
+	*) echo "conformance: SLUIS_E2E_FRONT=$forwarder: with SLUIS_E2E_HOST the front must be on port 443" >&2; exit 1 ;;
+	esac
+else
+	docker network inspect "${project}_default" >/dev/null 2>&1 || { echo "conformance: the network ${project}_default is missing; run \`just local-up\` first" >&2; exit 1; }
+fi
 
-export SLUIS_OIDF_NETWORK=${project}_default
 export SLUIS_OIDF_SUITE_NETWORK=${project}-oidf
 export SLUIS_OIDF_PORT=$suite_port
-export SLUIS_OIDF_CA=$root/$ca
+case $ca in
+/*) export SLUIS_OIDF_CA=$ca ;;
+*) export SLUIS_OIDF_CA=$root/$ca ;;
+esac
 export SLUIS_OIDF_USER="$(id -u):$(id -g)"
 trust=$(mktemp -d)
 export SLUIS_OIDF_TRUSTSTORE=$trust
 compose=(docker compose -p "${project}-oidf" -f "$here/compose.yaml")
+if [ -n "$remote" ]; then
+	export SLUIS_E2E_HOST=$host SLUIS_OIDF_FRONT_IP=$front_ip
+	compose+=(-f "$here/compose.remote.yaml")
+else
+	export SLUIS_OIDF_NETWORK=${project}_default
+	compose+=(-f "$here/compose.local.yaml")
+fi
 
 mkdir -p "$out"
 cleanup() {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -22,10 +23,10 @@ import (
 
 // The names the runner knows, none of them a real host: the installation's issuer, which the harness reaches through the
 // forwarder's loopback port, and the suite's own address, which is the redirect of every client of the plans.
-const (
-	issuerHost = "sluis.dev.local.test"
-	suiteHost  = "localhost.emobix.co.uk"
-)
+const suiteHost = "localhost.emobix.co.uk"
+
+// issuerHost is SLUIS_E2E_HOST, another installation's name (tests/conformance/run.sh), else the local one's.
+var issuerHost = cmp.Or(os.Getenv("SLUIS_E2E_HOST"), "sluis.dev.local.test")
 
 // person is the one who signs in when a module asks for a visit: the harness's driver of the identity provider's forms (alice,
 // with her password and her one-time code), in a browser that keeps its cookies for as long as the runner says. A module
