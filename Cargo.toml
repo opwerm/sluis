@@ -15,33 +15,33 @@ exclude = [
 # atoom, pinned by release tag (docs/plan.md of truvity/atoom): `just atoom-sync X.Y.Z` moves these lines, go.mod and third_party/atoom
 # together, and `just atoom-check` holds them to one release and refuses it unless atoom's CI is green on the tagged commit. Cargo.lock
 # records the commit the tag names.
-atoom-common = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
+atoom-common = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
 # The state block (atoom record 0028; ADR 0066): store@ hosts it in process, and reads the config as plain documents trusted by
 # their source (atoom record 0052), offline too (`sluis config check`).
-atoom-blocks-state = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
+atoom-blocks-state = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
 # The item port: its contract, the conformance kit's library (store@'s tests and the rqlite host's tests use its rules), the two drivers' libraries and the plain socket host.
-atoom-socket = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-store = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-store-conformance = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-store-memory = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-store-rqlite = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
+atoom-socket = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-store = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-store-conformance = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-store-memory = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-store-rqlite = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
 # The source port: its contract and the two drivers' libraries. Both drivers are Linux only, as sluis's bare-metal runtime is.
-atoom-source = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-source-credential = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-source-file = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
+atoom-source = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-source-credential = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-source-file = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
 # The audit ports: the contracts and the libraries of the five drivers. The kits of the blob, source, transport and index ports are not used: atoom's CI runs them. The blob drivers are Linux only, as sluis's
 # bare-metal runtime is. `atoom-destination` is the port crate with the `Destination` trait, the rules and the client (exporter@ takes all three from it, over `atoom-socket`'s dial); the destination kit holds the service, the in-memory driver and the suite.
-atoom-blob = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-blob-fs = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-blob-fsdir = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-blob-fsreadonly = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-destination = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-destination-conformance = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-destination-dir = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-index = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-index-sqlite = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-transport = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
-atoom-transport-spool = { git = "https://github.com/truvity/atoom", tag = "v0.22.2" }
+atoom-blob = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-blob-fs = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-blob-fsdir = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-blob-fsreadonly = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-destination = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-destination-conformance = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-destination-dir = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-index = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-index-sqlite = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-transport = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
+atoom-transport-spool = { git = "https://github.com/truvity/atoom", tag = "v0.23.0" }
 # The audit emitter, pinned by release tag: kits/rust/sluis-audit is a thin wrapper over it (the table of sluis, the Mac of key@,
 # the names of sluis). v0.21.0 is the first audit release on atoom's generic transport message (atoom 0.9.0), and is on atoom v0.9.0:
 # until audit releases on the atoom above, the tree holds that second copy of atoom-common, atoom-socket and atoom-transport, used by
