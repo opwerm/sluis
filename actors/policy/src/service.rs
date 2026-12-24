@@ -248,7 +248,7 @@ impl Service {
         let g = grant::build(grant::Parts {
             boundary: &engine.boundary,
             holder: who.name,
-            tenant: &verdict.tenant,
+            subject: grant::Subject::Tenant(&verdict.tenant),
             store_verbs,
             key_ops,
             decision_id: &decision_id,
