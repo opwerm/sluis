@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@ and store@ keep the key of a store already, and the service itself is not built.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` itself is not built.
 schema: 1
 area: KV
 requirements:
@@ -52,11 +52,12 @@ requirements:
     rationale: "A subtree rule covers paths that do not exist yet (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [798]
+    tests: [actors/policy/tests/kv.rs]
     verification:
       - {kind: integration-test, ref: "a rule on infra/apps allows infra/apps/app1/db and refuses infra/prod/db"}
   - id: REQ-KV-005
@@ -65,11 +66,12 @@ requirements:
     rationale: "One rule can cover several stores without listing them (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [798]
+    tests: [actors/policy/tests/kv.rs]
     verification:
       - {kind: integration-test, ref: "a rule on a group allows two stores of the group and refuses a third"}
   - id: REQ-KV-006
@@ -468,11 +470,12 @@ requirements:
     rationale: "Step-up on a sensitive subtree is policy and not a flag of the store (ADR 0047, K5)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [798]
+    tests: [actors/policy/tests/kv.rs]
     verification:
       - {kind: integration-test, ref: "a person with an old sign-in is refused on the subtree and accepted on a fresh one, and a store has no setting that asks for it"}
   - id: REQ-KV-037
