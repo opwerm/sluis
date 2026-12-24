@@ -847,7 +847,7 @@ func TestTheRoutesThatAddAFactorTakeNoCredential(t *testing.T) {
 	}
 	// No other method takes a field that could carry the cookie of the finish: the names that carry a credential are the
 	// ones of the token routes, and the scan names them so a new method with one must be looked at.
-	creds := map[string]bool{"authorization": true, "token": true, "refresh_token": true, "client_secret": true, "id_token_hint": true, "code": true}
+	creds := map[string]bool{"authorization": true, "token": true, "refresh_token": true, "client_secret": true, "id_token_hint": true, "code": true, "device_code": true}
 	var withCreds []string
 	for i := 0; i < svc.Methods().Len(); i++ {
 		m := svc.Methods().Get(i)
@@ -859,7 +859,7 @@ func TestTheRoutesThatAddAFactorTakeNoCredential(t *testing.T) {
 		}
 	}
 	slices.Sort(withCreds)
-	if want := []string{"Authorize", "Callback", "Revoke", "Token", "UserInfo"}; !slices.Equal(withCreds, want) {
+	if want := []string{"Authorize", "Callback", "DeviceAuthorization", "Revoke", "Token", "UserInfo"}; !slices.Equal(withCreds, want) {
 		t.Errorf("methods that take a credential: %v, want %v: look at whether the new one can add a factor", withCreds, want)
 	}
 	for _, kind := range factorKinds {

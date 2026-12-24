@@ -33,6 +33,12 @@ const (
 	// ActionPasskeySignin is a sign-in with a passkey, without the upstream: a logon like ActionSignin, and an action of its own
 	// so that an operator can tell what each person was signed in by.
 	ActionPasskeySignin = "session.passkey_signin"
+
+	// The steps of a device authorization (RFC 8628) apart from its redemption, which is an ActionToken.
+	ActionDeviceIssue   = "session.device_issue"
+	ActionDeviceApprove = "session.device_approve"
+	ActionDeviceDeny    = "session.device_deny"
+	ActionDeviceExpire  = "session.device_expire"
 )
 
 var (
@@ -48,6 +54,11 @@ var (
 	actionPasskeyEnrol    = audit.Action{Name: ActionPasskeyEnrol, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Enrol"}
 	actionPasskeyRegister = audit.Action{Name: ActionPasskeyRegister, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Register"}
 	actionPasskeySignin   = audit.Action{Name: ActionPasskeySignin, ClassUID: classAuthentication, ActivityID: 1}
+
+	actionDeviceIssue   = audit.Action{Name: ActionDeviceIssue, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Issue"}
+	actionDeviceApprove = audit.Action{Name: ActionDeviceApprove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Approve"}
+	actionDeviceDeny    = audit.Action{Name: ActionDeviceDeny, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Deny"}
+	actionDeviceExpire  = audit.Action{Name: ActionDeviceExpire, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Expire"}
 )
 
 // The kinds of identity session names in a record (0029 "Pseudonyms": the kind is part of the pseudonym's input). A
@@ -76,7 +87,7 @@ const (
 	reasonCode          = "code"           // an unknown, expired or spent code
 	reasonReuse         = "reuse"          // a spent code or refresh token presented again
 	reasonRefresh       = "refresh_token"  // an unknown refresh token
-	reasonExpired       = "expired"        // the session reached its idle or absolute limit
+	reasonExpired       = "expired"        // the session reached its idle or absolute limit, or a device authorization its end
 	reasonStepUp        = "step_up"        // policy asks for a fresher authentication
 	reasonScope         = "scope"          // a scope outside the grant
 	reasonClientSecret  = "client_secret"  // a public client sent a secret
@@ -90,6 +101,8 @@ const (
 	reasonPasskeysOff   = "passkeys_off"   // the installation has no FrontHost or no SignInMethods: passkeys are off
 	reasonNoPerson      = "no_person"      // the account has no person yet: a passkey is added to a person who has signed in before
 	reasonPasskey       = "passkey"        // the browser's answer is not an answer to this ceremony, or the credential is taken
+	reasonDeviceOff     = "device_off"     // the client is not set to the device authorization grant
+	reasonDeviceDenied  = "device_denied"  // a person denied the device authorization
 
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
@@ -104,6 +117,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
+	reasonDeviceOff, reasonDeviceDenied,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

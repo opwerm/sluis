@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
@@ -22,19 +23,22 @@ import (
 // maxCredential bounds a code or a refresh token a client presents.
 const maxCredential = 512
 
-// Token serves the token endpoint: the authorization_code grant (RFC 6749 section 4.1.3) and the refresh_token grant
-// (section 6). Every other grant type is refused as unsupported; the token exchange is exchange's.
+// Token serves the token endpoint: the authorization_code grant (RFC 6749 section 4.1.3), the refresh_token grant (section
+// 6) and the device_code grant (RFC 8628 section 3.4). Every other grant type is refused as unsupported; the token exchange
+// is exchange's.
 func (s *Service) Token(ctx context.Context, req *connect.Request[sessionv2alpha1.TokenRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
 	switch req.Msg.GetGrantType() {
 	case "authorization_code":
 		return s.codeGrant(ctx, req.Msg)
 	case "refresh_token":
 		return s.refreshGrant(ctx, req.Msg)
+	case deviceGrantType:
+		return s.deviceGrant(ctx, req.Msg)
 	}
 	return tokenError(errUnsupportedGrant()), nil
 }
 
-// tokenCtx is what both grants need once the client is known.
+// tokenCtx is what every grant needs once the client is known.
 type tokenCtx struct {
 	boundary *configv2alpha1.Boundary
 	client   *configv2alpha1.InstallationClient
@@ -64,8 +68,8 @@ func (s *Service) refuse(ctx context.Context, tc *tokenCtx, subj *audit.Subject,
 	return tokenError(e)
 }
 
-// tokenContext authenticates the client of the token endpoint, for the code grant, the refresh grant and the revocation
-// (RFC 6749 section 2.3). Three kinds of client reach it:
+// tokenContext authenticates the client of the token endpoint, for every grant, for the revocation and for the device
+// authorization request (RFC 6749 section 2.3). Three kinds of client reach it:
 //
 //   - A public client is known by its id alone (RFC 6749 sections 2.1 and 3.2.1), and one that sends a secret is refused: a
 //     secret it was never given proves nothing, and accepting one would make it look like a confidential client
@@ -150,9 +154,8 @@ func (tc *tokenCtx) facts(m map[string]any) map[string]any {
 	return out
 }
 
-// codeGrant redeems an authorization code: the code is spent once, the PKCE verifier and the client are checked, policy
-// decides again with the person's own subject, a session chain begins, and signer signs the ID token and the access
-// token.
+// codeGrant redeems an authorization code: the PKCE verifier and the client are checked, and the tokens are issued from the
+// sign-in that the code holds (issue).
 func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest) (*connect.Response[typev2alpha1.HttpReply], error) {
 	tc, done, err := s.tokenContext(ctx, r, actionToken)
 	if done != nil || err != nil {
@@ -185,22 +188,64 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	if bad != nil {
 		return s.refuse(ctx, tc, clientSubj, nil, why, bad), nil
 	}
-	person := personSubject(tc.tenant, ac.GetSubject())
+	return s.issue(ctx, tc, redemption{
+		address: &typev2alpha1.Address{Kind: authCodeKind, Tenant: tc.tenant, Id: id}, version: it.Version,
+		item: ac, acr: ac.Acr, nonce: ac.GetNonce(), browserSession: ac.GetBrowserSession(),
+		spend:    func(sid string) { ac.Spent, ac.SessionId = true, sid },
+		replayed: func() (*connect.Response[typev2alpha1.HttpReply], error) { return s.replayed(ctx, tc, id, nil) },
+		record:   map[string]any{"grant_type": "authorization_code", "pkce": pkce},
+	})
+}
 
+// admitted is what a stored item holds of the sign-in it was made for: an AuthCode, and a DeviceCode that a person approved.
+type admitted interface {
+	proto.Message
+	GetSubject() string
+	GetScope() string
+	GetAuthenticatedAt() *timestamppb.Timestamp
+	GetAuthTime() *timestamppb.Timestamp
+	GetAmr() []string
+	GetAmrPresent() bool
+	GetSealedFacts() []byte
+}
+
+// redemption is a sign-in that tokens can be issued from once: the item that holds it, as it was read, and what differs
+// between the grants. The caller has checked that the request may redeem it.
+type redemption struct {
+	address *typev2alpha1.Address // the item; its facts are sealed to the kind and the id
+	version uint64
+	ttl     time.Duration // the lifetime the item is written back with; 0 is the default of its kind
+	item    admitted
+	acr     *string // the item's own, because a getter cannot say that there is none
+	nonce   string  // the nonce of the ID token
+	// browserSession is the id of the BrowserSession the sign-in was made under; a device has none, and its chain names none.
+	browserSession string
+	// spend marks the item as redeemed by the session chain sid; replayed answers a request that lost the race for it.
+	spend    func(sid string)
+	replayed func() (*connect.Response[typev2alpha1.HttpReply], error)
+	record   map[string]any // the members of the audit record, apart from the sid
+}
+
+// issue answers a grant with tokens: policy decides again with the person's own subject, the item is spent once, a session
+// chain begins, and signer signs the ID token and the access token. The authorization_code grant and the device_code grant
+// both end here, so a device gets the lifetimes, scopes, claims and session chain of a sign-in in a browser (REQ-AUTHN-119).
+func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*connect.Response[typev2alpha1.HttpReply], error) {
+	subject := a.item.GetSubject()
+	person := personSubject(tc.tenant, subject)
 	var facts sessionv2alpha1.SignInFacts
-	if err := s.keys.openFlow(ctx, authCodeKind, id, ac.GetSealedFacts(), &facts); err != nil {
+	if err := s.keys.openFlow(ctx, a.address.GetKind(), a.address.GetId(), a.item.GetSealedFacts(), &facts); err != nil {
 		if errors.Is(err, errNotOurs) {
 			return s.refuse(ctx, tc, person, nil, reasonCode, errInvalidGrant()), nil
 		}
 		return nil, unavailable("key", err)
 	}
-	assure := assuranceFrom(ac.GetAuthTime(), ac.Acr, ac.GetAmr(), ac.GetAmrPresent())
-	state, err := s.stateOf(ctx, tc.tenant, ac.GetSubject())
+	assure := assuranceFrom(a.item.GetAuthTime(), a.acr, a.item.GetAmr(), a.item.GetAmrPresent())
+	state, err := s.stateOf(ctx, tc.tenant, subject)
 	if err != nil {
 		return nil, unavailable("store", err)
 	}
 	v, err := s.decide(ctx, question{
-		tenant: tc.tenant, subject: ac.GetSubject(), accounts: facts.GetAccounts(), state: state,
+		tenant: tc.tenant, subject: subject, accounts: facts.GetAccounts(), state: state,
 		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create"}, ops: []string{"seal"},
 	})
 	if err != nil {
@@ -210,7 +255,7 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), deniedError(v)), nil
 	}
 
-	ends := ac.GetAuthenticatedAt().AsTime().Add(tc.life.SessionAbsolute)
+	ends := a.item.GetAuthenticatedAt().AsTime().Add(tc.life.SessionAbsolute)
 	if !tc.now.Before(ends) {
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
 	}
@@ -241,21 +286,21 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	// redemptions, one wins), and the chain is created with it, so a loser that finds the code spent also finds the
 	// chain to end (RFC 6749 section 4.1.2: a replayed code revokes what it issued). Apart, a replay could land between
 	// the two writes and find no chain.
-	ac.Spent, ac.SessionId = true, sid
+	a.spend(sid)
 	chain := &sessionv2alpha1.SessionChain{
-		Subject: ac.GetSubject(), ClientId: tc.client.GetId(), Class: chainClassHuman, Scope: ac.GetScope(),
-		RefreshHash: secretHash(secret), StartedAt: ac.GetAuthenticatedAt(), EndsAt: timestamppb.New(ends),
-		RefreshedAt: timestamppb.New(tc.now), AuthTime: ac.GetAuthTime(), Acr: ac.Acr, Amr: ac.GetAmr(),
-		AmrPresent: ac.GetAmrPresent(), SealedFacts: chainFacts, BrowserSession: ac.GetBrowserSession(),
+		Subject: subject, ClientId: tc.client.GetId(), Class: chainClassHuman, Scope: a.item.GetScope(),
+		RefreshHash: secretHash(secret), StartedAt: a.item.GetAuthenticatedAt(), EndsAt: timestamppb.New(ends),
+		RefreshedAt: timestamppb.New(tc.now), AuthTime: a.item.GetAuthTime(), Acr: a.acr, Amr: a.item.GetAmr(),
+		AmrPresent: a.item.GetAmrPresent(), SealedFacts: chainFacts, BrowserSession: a.browserSession,
 	}
-	if err := s.spendAndBegin(ctx, tc.tenant, id, ac, it.Version, sid, chain, ends.Sub(tc.now), v.grant); err != nil {
+	if err := s.spendAndBegin(ctx, a, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(tc.now), v.grant); err != nil {
 		if errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound) {
-			return s.replayed(ctx, tc, id, nil)
+			return a.replayed()
 		}
 		return nil, unavailable("store", err)
 	}
 	out, err := s.mint(ctx, tc, mintInput{
-		person: ac.GetSubject(), sid: sid, scope: ac.GetScope(), nonce: ac.GetNonce(), assure: assure,
+		person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
 		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret,
 	})
 	switch {
@@ -264,9 +309,9 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	case err != nil:
 		return nil, err
 	}
+	a.record["sid"] = sid
 	if aerr := s.record(ctx, audited{
-		action: tc.action, tenant: tc.tenant, subject: person, policy: v.ref(),
-		sluis: tc.facts(map[string]any{"grant_type": "authorization_code", "sid": sid, "pkce": pkce}),
+		action: tc.action, tenant: tc.tenant, subject: person, policy: v.ref(), sluis: tc.facts(a.record),
 	}); aerr != nil {
 		return nil, aerr
 	}
@@ -323,13 +368,18 @@ func (s *Service) replayed(ctx context.Context, tc *tokenCtx, id string, ac *ses
 	if !equal(ac.GetClientId(), tc.client.GetId()) {
 		return s.refuse(ctx, tc, clientSubject(tc.tenant, tc.client.GetId()), nil, reasonCode, errInvalidGrant()), nil
 	}
-	person := personSubject(tc.tenant, ac.GetSubject())
-	if sid := ac.GetSessionId(); sid != "" {
+	return s.reused(ctx, tc, ac.GetSubject(), ac.GetSessionId())
+}
+
+// reused refuses a code that its own client presents again after it was redeemed, and ends the chain sid that the redemption
+// made.
+func (s *Service) reused(ctx context.Context, tc *tokenCtx, subject, sid string) (*connect.Response[typev2alpha1.HttpReply], error) {
+	if sid != "" {
 		if err := s.endChain(ctx, tc, sid, reasonReuse); err != nil {
 			return nil, err
 		}
 	}
-	return s.refuse(ctx, tc, person, nil, reasonReuse, errInvalidGrant()), nil
+	return s.refuse(ctx, tc, personSubject(tc.tenant, subject), nil, reasonReuse, errInvalidGrant()), nil
 }
 
 // stateOf is the person's state for policy (0019 "States"): held when an operator's PersonHold exists, live otherwise.

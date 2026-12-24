@@ -62,8 +62,9 @@ type Service struct {
 	// auth checks the secret of a confidential client at the token endpoint (kits/go/clientauth).
 	auth *clientauth.Authenticator
 
-	codes  *store.Client[*sessionv2alpha1.AuthCode]
-	chains *store.Client[*sessionv2alpha1.SessionChain]
+	codes   *store.Client[*sessionv2alpha1.AuthCode]
+	chains  *store.Client[*sessionv2alpha1.SessionChain]
+	devices *store.Client[*sessionv2alpha1.DeviceCode]
 
 	// keySet and endedChains serve the bearer check (bearer.go).
 	keySet      keySet
@@ -85,6 +86,9 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	if s.chains, err = store.New(o.Store, "SessionChain", func() *sessionv2alpha1.SessionChain { return &sessionv2alpha1.SessionChain{} }); err != nil {
+		return nil, err
+	}
+	if s.devices, err = store.New(o.Store, "DeviceCode", func() *sessionv2alpha1.DeviceCode { return &sessionv2alpha1.DeviceCode{} }); err != nil {
 		return nil, err
 	}
 	return s, nil
