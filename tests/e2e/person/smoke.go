@@ -190,7 +190,7 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		fmt.Println("\nsmoke: the remote steps that ran passed; the skipped ones above did not run, so this is not the M2 proof")
 		return nil
 	}
-	return auditTrail(cfg, logCopy, *from)
+	return auditTrail(cfg, logCopy, *from, wanted, "smoke: M2 passed")
 }
 
 // exchangeRuns says whether the steps that need the exchange service run: always locally, on request elsewhere.
@@ -256,8 +256,8 @@ func (s *session) exchangeSteps(ctx context.Context, jwks *jose.JSONWebKeySet, i
 	return nil
 }
 
-// auditTrail is step 3, the local installation's alone: it reads the writer's volume and containers.
-func auditTrail(cfg *config, logCopy string, from int64) error {
+// auditTrail is the last step of a smoke, the local installation's alone: it reads the writer's volume and containers.
+func auditTrail(cfg *config, logCopy string, from int64, wanted []string, passed string) error {
 	// --- 3. The audit trail.
 	fmt.Println("\n== 3. The audit trail (emitters, spool, writer, fs blob)")
 	var ev *eventsOut
@@ -277,7 +277,7 @@ func auditTrail(cfg *config, logCopy string, from int64) error {
 		if err != nil && !strings.Contains(err.Error(), "no checkpoint yet") {
 			return fmt.Errorf("the records of this run: %w", err)
 		}
-		if err == nil && len(missing(ev)) == 0 {
+		if err == nil && len(missing(ev, wanted)) == 0 {
 			break
 		}
 		if !time.Now().Before(deadline) {
@@ -285,7 +285,7 @@ func auditTrail(cfg *config, logCopy string, from int64) error {
 				return fmt.Errorf("the log could not be read within %s: %w", batchWait, err)
 			}
 			return fmt.Errorf("the log (%d entries, %d records of this run) holds no %s record of this run within %s",
-				ev.Size, len(ev.Records), strings.Join(missing(ev), ", "), batchWait)
+				ev.Size, len(ev.Records), strings.Join(missing(ev, wanted), ", "), batchWait)
 		}
 		time.Sleep(time.Second)
 	}
@@ -314,11 +314,11 @@ func auditTrail(cfg *config, logCopy string, from int64) error {
 		return fmt.Errorf("sluis audit verify: %w", err)
 	}
 	fmt.Println("audit verify: ", res)
-	fmt.Println("\nsmoke: M2 passed")
+	fmt.Println("\n" + passed)
 	return nil
 }
 
-func missing(ev *eventsOut) []string {
+func missing(ev *eventsOut, wanted []string) []string {
 	have := map[string]bool{}
 	for _, r := range ev.Records {
 		have[r.Event] = true

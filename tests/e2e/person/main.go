@@ -1,6 +1,7 @@
 // Command person is the M2 proof of the first working version (PLAN.md §2, "M2, the person"), run against the local
 // installation that `just local-up` started: `just local-person-smoke`, and `just local-login-headless` for the
-// sign-in alone.
+// sign-in alone, and `just local-kv-smoke` for
+// the key-value store (kv.go).
 //
 // It runs the real `sluis` executable of the build: `sluis login --issuer https://sluis.dev.local.test` goes through the
 // forwarder to entry, session, the upstream adapter and the identity provider, and a harness fills in the identity
@@ -35,12 +36,14 @@ func main() {
 	switch cmd {
 	case "smoke":
 		err = smoke()
+	case "kv":
+		err = kvSmoke()
 	case "login":
 		err = loginCommand(args)
 	case "step":
 		err = runStep(args)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: person [smoke | login USER | step NAME ...]")
+		fmt.Fprintln(os.Stderr, "usage: person [smoke | kv | login USER | step NAME ...]")
 		os.Exit(2)
 	}
 	if err != nil {
