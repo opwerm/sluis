@@ -222,7 +222,7 @@ message StaffPasskey {
   string account = 15;                             // "<upstream>/<subject claim value>" of the sign-in the passkey was registered after: what policy decides a passkey sign-in on
   google.protobuf.Timestamp created_at = 16;       // when it was registered
   google.protobuf.Timestamp last_used_at = 17;     // the last assertion
-  google.protobuf.Timestamp upstream_checked_at = 18;  // the last sign-in at the upstream of this person that sluis saw; a passkey sign-in is refused past SignInMethods.upstream_recheck
+  google.protobuf.Timestamp upstream_checked_at = 18;  // when this person last authenticated at the upstream, as far as sluis saw: the upstream's auth_time, or the time of its answer when it states none; past SignInMethods.upstream_recheck a passkey is not enough
 }
 
 // WebAuthnChallenge is the kind WebAuthnChallenge (0017 "Passkeys"): the marker that a ceremony's challenge was used. The

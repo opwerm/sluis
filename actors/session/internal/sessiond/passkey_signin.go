@@ -160,9 +160,10 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 
 	// A passkey says that the person is here, and nothing about whether the organisation still knows them: past upstream_recheck the
 	// upstream is asked again. The browser goes there for the same pending sign-in, so the client gets its answer from the callback.
-	// Nothing is written: the passkey signed nobody in.
+	// Nothing is written: the passkey signed nobody in. The upstream is asked for an authentication within the window (max_age), or
+	// it could answer from a single sign-on session that is older, and the passkey would stay past it.
 	if seen := l.rec.GetUpstreamCheckedAt(); seen == nil || now.Sub(seen.AsTime()) > pk.UpstreamRecheck() {
-		location, err := s.beginUpstream(ctx, b, pending)
+		location, err := s.beginUpstream(ctx, b, within(pending, pk.UpstreamRecheck()))
 		switch {
 		case errors.Is(err, errUpstreamRefused):
 			return refuse(reasonUpstream)
@@ -214,24 +215,45 @@ func (s *Service) passkeysOn(ctx context.Context) bool {
 	return err == nil
 }
 
-// sawUpstream keeps in a person's passkeys that they signed in at the upstream now, under the grant of that sign-in: a passkey
-// signs in for upstream_recheck after it. Only the passkeys of this account are written, because each is decided on the account it
-// was registered after. The time is when sluis saw the sign-in, and not the upstream's auth_time: an upstream that answers from its
-// single sign-on session still says, now, that the account is one of its own.
+// within is the pending sign-in with a max_age of at most window, for the request to the upstream alone: the pending sign-in in the
+// cookie keeps what the client asked, and only that is held against the client's request at the callback.
+func within(p *sessionv2alpha1.PendingSignIn, window time.Duration) *sessionv2alpha1.PendingSignIn {
+	most := int64(window / time.Second)
+	if p.MaxAge != nil && p.GetMaxAge() <= most {
+		return p
+	}
+	p = proto.Clone(p).(*sessionv2alpha1.PendingSignIn)
+	p.MaxAge = &most
+	return p
+}
+
+// upstreamAuthenticatedAt is when the person authenticated at the upstream, for upstream_recheck: the upstream's auth_time, because
+// a full sign-in is what is needed again (ADR 0017), and an answer from a single sign-on session is not one. An upstream that states
+// no auth_time gives nothing better than the moment sluis saw its answer, and a time in the future is not taken.
+func upstreamAuthenticatedAt(a assurance, now time.Time) time.Time {
+	if a.hasAuthTime && a.authTime.Before(now) {
+		return a.authTime
+	}
+	return now
+}
+
+// sawUpstream keeps in a person's passkeys that they authenticated at the upstream at the time at, under the grant of that sign-in:
+// a passkey signs in for upstream_recheck after it. Only the passkeys of this account are written, because each is decided on the
+// account it was registered after, and a time never goes back.
 //
 // It never fails the sign-in, which is good without it: a failure is logged, and leaves the passkey with the earlier time, so the
 // person is sent to the upstream sooner. A passkey that was used at the same moment keeps that write; this one is dropped.
-func (s *Service) sawUpstream(ctx context.Context, tenant, subject, account string, grant []byte, now time.Time) {
+func (s *Service) sawUpstream(ctx context.Context, tenant, subject, account string, grant []byte, at time.Time) {
 	list, err := s.passkeysOf(ctx, tenant, subject)
 	if err != nil {
 		return // logged where it failed
 	}
 	for _, p := range list {
-		if p.rec.GetAccount() != account || !p.rec.GetUpstreamCheckedAt().AsTime().Before(now) {
+		if p.rec.GetAccount() != account || !p.rec.GetUpstreamCheckedAt().AsTime().Before(at) {
 			continue
 		}
 		next := proto.Clone(p.rec).(*sessionv2alpha1.StaffPasskey)
-		next.UpstreamCheckedAt = timestamppb.New(now)
+		next.UpstreamCheckedAt = timestamppb.New(at)
 		if err := s.touchPasskey(ctx, tenant, grant, &passkeyLogin{stored: p, next: next}); err != nil {
 			slog.Info("the upstream sign-in was not kept in a passkey", "code", connect.CodeOf(err).String())
 		}
