@@ -1332,6 +1332,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustix",
+ "serde",
  "serde_json",
  "sluis-audit",
  "sluis-kit",

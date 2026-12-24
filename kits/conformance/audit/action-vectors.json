@@ -222,6 +222,30 @@
    "expected": "{\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"jwks\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.jwks\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"jwks\"}}}"
   },
   {
+   "name": "entry.kv",
+   "actor": "entry",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "harness-forwarder",
+    "operation": "kv",
+    "action": {
+     "name": "entry.kv",
+     "class_uid": 6003,
+     "activity_id": 1
+    },
+    "status": 1,
+    "sluis": {
+     "http_status": 200,
+     "route": "kv"
+    }
+   },
+   "expected": "{\"activity_id\":1,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"kv\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.kv\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600301,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"kv\"}}}"
+  },
+  {
    "name": "entry.passkeys_add",
    "actor": "entry",
    "boundary": "dev",
