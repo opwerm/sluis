@@ -53,6 +53,7 @@ services:
       - run-entry:/v/run-entry
       - run-exchange:/v/run-exchange
       - run-key:/v/run-key
+      - run-kv:/v/run-kv
       - run-policy:/v/run-policy
       - run-reader:/v/run-reader
       - run-session:/v/run-session
@@ -446,6 +447,7 @@ services:
       - "61012"
       - "61024"
       - "61027"
+      - "61032"
       - "61700"
     network_mode: none
     volumes:
@@ -455,6 +457,7 @@ services:
       - audit:/run/sluis/audit/dev:ro
       - run-session:/run/sluis/session:ro
       - run-exchange:/run/sluis/exchange:ro
+      - run-kv:/run/sluis/kv:ro
       - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
     read_only: true
     cap_drop: [ALL]
@@ -719,6 +722,44 @@ services:
       store: { condition: service_started }
       drv-key-software: { condition: service_healthy }
       drv-writer-spool: { condition: service_healthy }
+
+  kv:
+    image: sluis-local/kv:${SLUIS_LOCAL_TAG:-dev}
+    build:
+      context: ../../dist/local/bin
+      dockerfile: ../../../deploy/local/Dockerfile
+      args:
+        BINARY: actors/kv
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/kv/dev.sock"]
+    user: "61032:61032"
+    group_add:
+      - "61005"
+      - "61012"
+      - "61024"
+      - "61732"
+    network_mode: none
+    volumes:
+      - run-kv:/run/sluis/kv
+      - run-store:/run/sluis/store:ro
+      - key-kv:/run/sluis/key/dev/kv:ro
+      - audit:/run/sluis/audit/dev:ro
+      - run-policy:/run/sluis/policy:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/kv/dev.sock"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      store: { condition: service_healthy }
+      key: { condition: service_healthy }
+      policy: { condition: service_healthy }
 
   policy:
     image: sluis-local/policy:${SLUIS_LOCAL_TAG:-dev}
@@ -1016,6 +1057,7 @@ volumes:
   run-entry: {}
   run-exchange: {}
   run-key: {}
+  run-kv: {}
   run-policy: {}
   run-reader: {}
   run-session: {}

@@ -33,6 +33,14 @@
       "dev:example-app:user"
     ]
   },
+  "kv": {
+    "id": "kv",
+    "kind": "exchange",
+    "requires": [
+      "dev:kv:reader"
+    ],
+    "ttl_cap": "900s"
+  },
   "example-app": {
     "id": "example-app",
     "kind": "confidential",

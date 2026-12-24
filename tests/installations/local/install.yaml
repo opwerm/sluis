@@ -24,7 +24,11 @@ boundaries:
       example-db:                   # the application's database: a resource client, whose tokens come by exchange
         kind: exchange
         requires: [dev:example-app:user]
-  example:                          # the company that owns the workforce upstream below
+      kv:                           # the key-value service: a resource client too; what a person holds of dev:kv is in the token
+        kind: exchange
+        requires: [dev:kv:reader]
+        ttl_cap: 15m
+  example:                         # the company that owns the workforce upstream below
     kind: company
     level: L2
     uid_block: 1

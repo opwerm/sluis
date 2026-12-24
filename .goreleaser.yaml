@@ -96,6 +96,17 @@ builds:
     flags: [-trimpath]
     ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: actor-kv
+    builder: rust
+    dir: .
+    binary: kv
+    tool: ./tools/release/cargo-auditable.sh
+    command: zigbuild
+    flags: [--release, --locked, --package=kv]
+    env:
+      - "SLUIS_VERSION={{ .Version }}"
+      - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
+    targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
   - id: actor-policy
     builder: rust
     dir: .
@@ -304,6 +315,11 @@ archives:
     ids: [actor-key]
     formats: [tar.gz]
     name_template: "sluis-actor-key_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: actor-kv
+    ids: [actor-kv]
+    formats: [tar.gz]
+    name_template: "sluis-actor-kv_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: actor-policy
     ids: [actor-policy]

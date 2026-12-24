@@ -130,6 +130,13 @@ services:
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/key", "check", "--boundary", "dev", "--config-dir", "/etc/sluis/config/dev", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
 
+  kv:
+    image: ${SLUIS_IMAGE_actor_kv:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-kv:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    entrypoint: ["/usr/libexec/sluis/actors/kv"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/actors/kv", "check", "--boundary", "dev", "--socket", "/run/sluis/kv/dev.sock"]
+
   policy:
     image: ${SLUIS_IMAGE_actor_policy:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-policy:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null

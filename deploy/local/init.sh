@@ -67,6 +67,7 @@ dir /v/run-key/dev/ssh-ca 61014 61014 0751
 dir /v/run-key/dev/store 61014 61014 0751
 dir /v/run-key/dev/witness 61014 61014 0751
 dir /v/run-key/dev/writer 61014 61014 0751
+dir /v/run-kv 61032 61032 0751
 dir /v/run-policy 61005 61005 0751
 dir /v/run-reader 61018 61018 0751
 dir /v/run-session 61001 61001 0751

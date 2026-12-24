@@ -67,6 +67,15 @@ images:
     licence: MIT
     layers: 1
     files: [/usr/libexec/sluis/actors/key]
+  - name: actor-kv
+    dockerfile: deploy/release/Dockerfile.actor-kv
+    title: "sluis actor kv"
+    package: sluis-actor-kv
+    source: archive
+    bin: kv
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/actors/kv]
   - name: actor-policy
     dockerfile: deploy/release/Dockerfile.actor-policy
     title: "sluis actor policy"

@@ -115,6 +115,8 @@ var actorSpecs = map[string]actorSpec{
 	"signer": {Socket: true, Check: true, Args: []string{"--node", node}},
 	// policy: the sockets of store@, key@ and the audit transport have the defaults of the plan.
 	"policy": {Socket: true, Check: true},
+	// kv: as policy. No route of entry leads to it yet, so nothing outside the project reaches it.
+	"kv": {Socket: true, Check: true},
 	// entry has no check command: its health is the forwarder's probe through it.
 	"entry": {Socket: true, Joins: []string{"harness-forwarder"}},
 	// The adapter reads its client secret through store@ (UpstreamSecret, REQ-ISO-106): it has no credential volume.
@@ -819,6 +821,7 @@ func (p *plan) deps() {
 		// through policy and signs through signer. Both read their config from store@ at start.
 		"session":        {"store", "key", "policy", "signer", "adapter-upstream-oidc"},
 		"exchange":       {"store", "key", "policy", "signer"},
+		"kv":             {"store", "key", "policy"},
 		"entry":          {"store", "key", "signer", "adapter-upstream-oidc", "session", "exchange"},
 		"drv-indexer-fs": {"drv-writer-fs"},
 		"indexer":        {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},

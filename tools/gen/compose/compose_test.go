@@ -65,7 +65,7 @@ func services(t *testing.T, compose string) map[string]string {
 func TestEveryServiceRunsAsItsPinnedUID(t *testing.T) {
 	svcs := services(t, generate(t)["compose.yaml"])
 	want := map[string]string{
-		"store": "store", "key": "key", "signer": "signer", "entry": "entry", "writer": "writer",
+		"store": "store", "key": "key", "signer": "signer", "entry": "entry", "kv": "kv", "writer": "writer",
 		"adapter-upstream-oidc": "adapter-upstream-oidc", "forwarder": "harness-forwarder",
 		"drv-key-software": "driver-key-software", "drv-writer-fs": "driver-writer-fs", "drv-writer-spool": "driver-writer-spool",
 		"drv-store-file": "driver-store-file", "drv-store-credential": "driver-store-credential",
