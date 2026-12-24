@@ -1,6 +1,6 @@
 # 0081 — `sluis kv` speaks a contract of its own, and the Vault subset is for External Secrets
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 
 Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).

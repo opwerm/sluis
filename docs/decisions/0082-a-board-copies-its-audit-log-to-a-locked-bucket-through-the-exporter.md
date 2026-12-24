@@ -1,6 +1,6 @@
 # 0082 — A board copies its audit log to a locked bucket, through the exporter
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 
 Proposal: [issue #834](https://github.com/truvity/sluis/issues/834).
