@@ -8,7 +8,7 @@ use bytes::Bytes;
 use connectrpc::client::CallOptions;
 use http::header::{
     ALLOW, AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HeaderName,
-    HeaderValue, LOCATION, PRAGMA, SET_COOKIE, WWW_AUTHENTICATE,
+    HeaderValue, LOCATION, PRAGMA, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
 };
 use http::{HeaderMap, Method, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
@@ -17,15 +17,16 @@ use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionServiceClient, TokenRequest, UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, PasskeyAddRequest,
+    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionServiceClient,
+    TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
 use crate::Sockets;
 use crate::audit::{Auditor, Request};
 use crate::discovery::Source;
-use crate::limit::{Limit, Limiter, client_of};
+use crate::limit::{Limit, Limiter, client_of, forwarded_ip};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refuse::{self, Refuse};
 use crate::routes::{self, Front};
@@ -59,6 +60,8 @@ const PASSKEY_COOKIE: &str = "__Host-sluis_passkey";
 const SESSION_COOKIE: &str = "__Host-sluis_session";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
+/// How much of the `User-Agent` of a device is handed to session (`maxUserAgent` of `session`, which cuts it again).
+const USER_AGENT_MAX: usize = 256;
 
 /// Headers of an `HttpReply` that `entry` relays (`type.proto`); any other is a refused reply.
 const RELAYED: [HeaderName; 6] = [
@@ -525,6 +528,18 @@ async fn route(
                 .await?;
             token(state, &parts.headers, query, body, trace).await
         }
+        (Front::Identity, "/device_authorization") => {
+            trace.route = "device_authorization";
+            // RFC 8628 section 3.1: POST, the parameters in a form body. Discovery does not name the route until there is a page on
+            // which a person can approve.
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            // Every request that is served writes an item, so the address is counted before the body is read (REQ-AUTHN-118).
+            state
+                .limiter
+                .address(Limit::DeviceAddress, &parts.headers)
+                .await?;
+            device_authorization(state, &parts.headers, query, body).await
+        }
         (Front::Identity, "/userinfo") => {
             trace.route = "userinfo";
             // GET or POST (OpenID Connect Core section 5.3.1). The access token is in the Authorization header and nowhere
@@ -755,6 +770,19 @@ fn is_form(h: &HeaderMap) -> bool {
     parts.next() == Some("application/x-www-form-urlencoded") && parts.all(|p| p == "charset=utf-8")
 }
 
+/// The printable ASCII of the `User-Agent` header, at most [`USER_AGENT_MAX`] of it. It is shown to a person and decides nothing,
+/// so a header that is absent, long or strange is no reason to refuse a request.
+fn user_agent(h: &HeaderMap) -> String {
+    h.get(USER_AGENT).map_or_else(String::new, |v| {
+        v.as_bytes()
+            .iter()
+            .filter(|b| matches!(b, 0x20..=0x7e))
+            .take(USER_AGENT_MAX)
+            .map(|b| char::from(*b))
+            .collect()
+    })
+}
+
 /// The client authentication methods of the token endpoint (RFC 8414 section 2). RFC 8414 has one list for the
 /// endpoint and none per grant, so the list is the union: `none` is what a public client uses for `authorization_code`
 /// and `refresh_token`, and `client_secret_basic` (from [`authorization`]) and `client_secret_post` (the `client_secret`
@@ -841,6 +869,38 @@ async fn revoke(
     Ok(Done::Relay(reply.into_owned()))
 }
 
+/// The device authorization endpoint (RFC 8628 section 3.1): the closed list of parameters and the client's authentication, as
+/// at `/revoke`, and what the approval page will show of the device, its address and its user-agent. session decides.
+async fn device_authorization(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    if !query.is_empty() {
+        return Err(Refuse::new(400, "unknown_parameter"));
+    }
+    let raw = read_form(headers, body).await?;
+    let p = Params::parse(&raw, FORM_MAX)
+        .and_then(|p| p.only(routes::DEVICE_AUTHORIZATION))
+        .map_err(bad)?;
+    let r = DeviceAuthorizationRequest {
+        client_id: p.get("client_id"),
+        scope: p.get("scope"),
+        client_secret: p.get("client_secret"),
+        authorization: authorization(headers)?,
+        address: forwarded_ip(headers).map_or_else(String::new, |a| a.to_string()),
+        user_agent: user_agent(headers),
+        ..DeviceAuthorizationRequest::default()
+    };
+    let reply = state
+        .session
+        .device_authorization_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
 async fn token(
     state: &State,
     headers: &HeaderMap,
@@ -893,6 +953,24 @@ async fn token(
                 grant_type: p.get("grant_type"),
                 refresh_token: p.get("refresh_token"),
                 scope: p.get("scope"),
+                client_id: p.get("client_id"),
+                client_secret: p.get("client_secret"),
+                authorization: authorization(headers)?,
+                ..TokenRequest::default()
+            };
+            let reply = state
+                .session
+                .token_with_options(r, opts())
+                .await
+                .map_err(|e| rpc(&e))?;
+            Ok(Done::Relay(reply.into_owned()))
+        }
+        routes::GRANT_DEVICE => {
+            trace.grant = "device_code";
+            let p = p.only(routes::TOKEN_DEVICE).map_err(bad)?;
+            let r = TokenRequest {
+                grant_type: p.get("grant_type"),
+                device_code: p.get("device_code"),
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
