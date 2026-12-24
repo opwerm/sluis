@@ -16,11 +16,12 @@ import (
 // prOnly is the one value of cancel-in-progress that cancels pull request runs and no push.
 const prOnly = "${{ github.event_name == 'pull_request' }}"
 
-// serialDeploys are the workflows that run on a push to main and are not CI: a deploy that runs one at a time and
-// lets the newest push win, because an older commit must not be deployed over a newer one.
+// serialDeploys are the workflows that run on a push to main and are not CI: one runs at a time and of those that wait the
+// newest push wins. A deploy does so because an older commit must not be deployed over a newer one.
 var serialDeploys = map[string]string{
-	"site.yaml":  "publishes the site: one deploy at a time, the newest push replaces a pending one",
-	"mimic.yaml": "publishes mimic's image: one push at a time, the newest push replaces a pending one",
+	"site.yaml":    "publishes the site: one deploy at a time, the newest push replaces a pending one",
+	"mimic.yaml":   "publishes mimic's image: one push at a time, the newest push replaces a pending one",
+	"preview.yaml": "builds the preview packages: one build at a time, the newest push replaces a pending one",
 }
 
 type workflow struct {
@@ -126,8 +127,8 @@ func TestNoPushToMainCancelsTheCIOfAnEarlierCommit(t *testing.T) {
 			continue
 		}
 		if reason, ok := serialDeploys[name]; ok {
-			if w.Concurrency.CancelInProgress != false {
-				t.Errorf("%s (%s) must set cancel-in-progress: false", name, reason)
+			if v := w.Concurrency.CancelInProgress; v != false && v != prOnly {
+				t.Errorf("%s (%s) must set cancel-in-progress to false, or to %s", name, reason, prOnly)
 			}
 			continue
 		}
