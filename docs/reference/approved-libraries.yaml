@@ -25,7 +25,7 @@ go:
   - { name: "connectrpc.com/connect", for: "The Connect protocol, client and server", needed_by: "ADR 0002" }
   - { name: "google.golang.org/protobuf", for: "Protobuf encoding and decoding", needed_by: "ADR 0002" }
   - { name: "github.com/go-jose/go-jose/v4", for: "JWS, JWK and JWT: verifying tokens and client assertions, reading and writing key sets; never JWE", needed_by: "ADR 0017", evaluated: "v4.1.7, 2026-10-30; floor v4.1.7 (five advisories against v4.1.6 and earlier, published 2026-10-30)" }
-  - { name: "github.com/go-jose/go-jose/v4/cipher", for: "AES key wrap (RFC 3394) of a data key for the key-agreement key of a board's card; the key-wrap function only", scope: "key@ only; AES-KW only; no JWE", needed_by: "ADR 0006", evaluated: "v4.1.7, 2026-10-30; floor v4.1.7, as the module" }
+  - { name: "github.com/go-jose/go-jose/v4/cipher", for: "AES key wrap (RFC 3394) of a data key for the key-agreement key of a board's card; the key-wrap function only", scope: "key@ only, and the test of the vectors of a backup archive (kits/conformance/backup); AES-KW only; no JWE", needed_by: "ADR 0006", evaluated: "v4.1.7, 2026-10-30; floor v4.1.7, as the module" }
   - { name: "github.com/zitadel/oidc/v3", for: "The OpenID Provider of signin and exchange (pkg/op) and the relying party of the oidc upstream (pkg/client/rp)", needed_by: "ADR 0012", evaluated: "v3.51.16, 2026-10-15; floor v3.47.0 (advisory of 2026-08-24)" }
   - { name: "golang.org/x/oauth2", for: "The OAuth 2.0 client under the relying party of the oidc upstream", needed_by: "ADR 0017", evaluated: "v0.37.0, 2026-08-25" }
   - { name: "golang.org/x/mod/sumdb/note", for: "C2SP signed notes in writer and witness, and in the CLI that verifies a log; the signer goes through the keys port", needed_by: "ADR 0029", evaluated: "golang.org/x/mod v0.42.0, 2026-10-09" }
@@ -38,7 +38,7 @@ go:
   - { name: "github.com/goreleaser/nfpm/v2", for: "Writing the .deb and .rpm packages of a release: the control file, the rpm header and the archives, in tools/release/packages", scope: "build tooling only, in a Go module of its own (tools/release/packages/go.mod): linked into no executable of a release and into no tool of the job that publishes", needed_by: "ADR 0013", evaluated: "v2.48.0, 2026-10-12; MIT" }
 
 rust:
-  - { name: "aws-lc-rs", for: "AES-256-GCM with RandomizedNonceKey, ECDSA P-384 (and P-256 for the audit log key), the verification of an RSA-2048 PKCS#1 v1.5 signature (RS256, in signer, which only verifies what key@ signed), HKDF, SHA-2 and the library's random generator", needed_by: "ADR 0006" }
+  - { name: "aws-lc-rs", for: "AES-256-GCM with RandomizedNonceKey, ECDSA P-384 (and P-256 for the audit log key), the verification of an RSA-2048 PKCS#1 v1.5 signature (RS256, in signer, which only verifies what key@ signed), HKDF, SHA-2 and the library's random generator; and in sluis-backup HMAC-SHA384, ECDH P-384 and AES key wrap (RFC 3394), for the key of a backup archive", needed_by: "ADR 0006" }
   - { name: "rustls", for: "TLS, with the aws-lc-rs provider and no FIPS pin", needed_by: "ADR 0012" }
   - { name: "cedar-policy", for: "Parsing, validating and evaluating Cedar policy in policy", needed_by: "ADR 0007" }
   - { name: "jsonschema", for: "Applying the generated JSON Schema to the bootstrap file before it is decoded; store@ does not apply it to a config document (ADR 0066)", needed_by: "ADR 0004" }
@@ -58,6 +58,7 @@ rust:
   - { name: "hyper", for: "The HTTP/1.1 and HTTP/2 server of entry and of the Rust kit: it parses the request head and frames the body", needed_by: "ADR 0012", evaluated: "1.9.0, locked 2026-11-04" }
   - { name: "hyper-util", for: "The connection builder, the graceful shutdown and the Tokio glue of hyper's server", needed_by: "ADR 0012", evaluated: "0.1.20, locked 2026-11-04" }
   - { name: "serde_json", for: "Reading and writing JSON: the audit records of the emitter and the indexer, and the error bodies of entry", needed_by: "ADR 0030", evaluated: "1.0.154, locked 2026-11-04" }
+  - { name: "serde_json_canonicalizer", for: "RFC 8785 canonical JSON of the header, the manifest and the items of a backup archive", scope: "sluis-backup", needed_by: "ADR 0010", evaluated: "0.4.1, locked; the library that audit's emitter links for its records" }
   - { name: "ssh-key", for: "OpenSSH keys and certificates in ssh-ca, with a signing key that signs through the keys port", needed_by: "ADR 0023", evaluated: "0.6.7, 2024-10-15 (last stable); 0.7.0-rc.11, 2026-06-29. Condition: a stable 0.7, or 0.6.7 with the certificate interop tests, or ssh-ca in Go (rule R11)" }
   - { name: "aws-sdk-* (the AWS SDK for Rust)", for: "Calls to AWS services from the AWS-backed drivers; its SigV4 and checksums are outside any FIPS module", needed_by: "ADR 0012" }
 

@@ -1,0 +1,73 @@
+use std::io;
+
+/// Why an archive was not written, or was refused. The text names a kind, a line or a rule, never a value of an item.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error("the archive cannot be read or written: {0}")]
+    Io(#[from] io::Error),
+    #[error("not a sluis backup archive")]
+    NotAnArchive,
+    /// Another version of the format, as the archive names it (REQ-BACKUP-044).
+    #[error("the archive has format version {0}, and this release supports version 1")]
+    Version(String),
+    #[error("the header of the archive: {0}")]
+    Header(&'static str),
+    #[error("no key that was given is a recipient of the archive")]
+    NoKey,
+    #[error(
+        "the archive key cannot be unwrapped: the wrap was changed, or it was made for another boundary or key"
+    )]
+    Unwrap,
+    #[error("the header of the archive was changed")]
+    HeaderMac,
+    #[error(
+        "chunk {0} of the archive cannot be opened: it was changed, moved or cut off, or it is of another archive"
+    )]
+    Chunk(u64),
+    #[error("the tar of the archive: {0}")]
+    Tar(&'static str),
+    #[error("the manifest of the archive: {0}")]
+    Manifest(&'static str),
+    #[error("the file of the kind {kind}: {rule}")]
+    File { kind: String, rule: &'static str },
+    #[error("the kind {kind}, line {line}: {rule}")]
+    Item {
+        kind: String,
+        line: u64,
+        rule: &'static str,
+    },
+    /// The cryptographic library failed, which it does for no input of an archive.
+    #[error("the cryptographic library failed")]
+    Crypto,
+}
+
+impl From<aws_lc_rs::error::Unspecified> for Error {
+    fn from(_: aws_lc_rs::error::Unspecified) -> Self {
+        Self::Crypto
+    }
+}
+
+impl Error {
+    /// The name of the refusal, as the vectors of the format use it (`kits/conformance/backup`).
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Io(_) => "io",
+            Self::NotAnArchive => "not-an-archive",
+            Self::Version(_) => "version",
+            Self::Header(_) => "header",
+            Self::NoKey => "no-key",
+            Self::Unwrap => "unwrap",
+            Self::HeaderMac => "header-mac",
+            Self::Chunk(_) => "chunk",
+            Self::Tar(_) => "tar",
+            Self::Manifest(_) => "manifest",
+            Self::File { .. } => "file",
+            Self::Item { .. } => "item",
+            Self::Crypto => "crypto",
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
