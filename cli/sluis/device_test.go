@@ -50,11 +50,13 @@ func TestDeviceLoginPollsAtTheIntervalAndSlowsDownWhenTold(t *testing.T) {
 		}
 	}
 	files, _ := os.ReadDir(filepath.Join(ta.cache, "sluis", "tokens"))
-	if len(files) != 1 {
-		t.Fatalf("%d cache files", len(files))
+	if len(files) != 2 {
+		t.Fatalf("%d files, want the cache file and its lock file", len(files))
 	}
-	if fi, _ := files[0].Info(); fi.Mode().Perm() != 0o600 {
-		t.Errorf("cache file mode = %v", fi.Mode().Perm())
+	for _, file := range files {
+		if fi, _ := file.Info(); fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode = %v, want 0600", file.Name(), fi.Mode().Perm())
+		}
 	}
 }
 
