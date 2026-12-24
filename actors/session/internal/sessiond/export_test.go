@@ -22,6 +22,7 @@ var (
 	ErrPasskeyReplay  = errPasskeyReplay
 	ErrPasskeyClone   = errPasskeyClone
 	ErrPasskeyTaken   = errPasskeyTaken
+	ErrPasskeyLimit   = errPasskeyLimit
 	ErrPasskeyBadID   = errPasskeyBadID
 	ErrPasskeyExpired = errPasskeyExpired
 	ErrPasskeyHeld    = errPasskeyHeld

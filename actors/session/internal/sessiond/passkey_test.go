@@ -698,7 +698,7 @@ func TestACredentialIsRegisteredOnceAndAPersonHasTen(t *testing.T) {
 	for i := 1; i < 10; i++ {
 		e.mustRegister(newSoftKey(t, 32, false), "alice")
 	}
-	if _, _, err := e.svc.RegisterBegin(ctx, testTenant, "alice", "workforce/alice", e.grant()); !errors.Is(err, sessiond.ErrPasskeyTaken) {
+	if _, _, err := e.svc.RegisterBegin(ctx, testTenant, "alice", "workforce/alice", e.grant()); !errors.Is(err, sessiond.ErrPasskeyLimit) {
 		t.Errorf("an eleventh passkey: %v", err)
 	}
 }
@@ -909,7 +909,7 @@ func TestThePasskeyIsStillFoundAfterASignIn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := e.svc.RegisterBegin(ctx, testTenant, "alice", "workforce/alice", e.grant()); !errors.Is(err, sessiond.ErrPasskeyTaken) {
+	if _, _, err := e.svc.RegisterBegin(ctx, testTenant, "alice", "workforce/alice", e.grant()); !errors.Is(err, sessiond.ErrPasskeyLimit) {
 		t.Errorf("an eleventh passkey after sign-ins: %v", err)
 	}
 }
@@ -957,7 +957,7 @@ func TestTwoRegistrationsThatBeganAtNineDoNotBothSucceed(t *testing.T) {
 	if _, err := e.svc.RegisterFinish(ctx, testTenant, sealedA, a.Create(optsA), e.grant()); err != nil {
 		t.Fatalf("the tenth: %v", err)
 	}
-	if _, err := e.svc.RegisterFinish(ctx, testTenant, sealedB, b.Create(optsB), e.grant()); !errors.Is(err, sessiond.ErrPasskeyTaken) {
+	if _, err := e.svc.RegisterFinish(ctx, testTenant, sealedB, b.Create(optsB), e.grant()); !errors.Is(err, sessiond.ErrPasskeyLimit) {
 		t.Fatalf("the eleventh: %v", err)
 	}
 	if n := len(e.stored("alice")); n != 10 {
