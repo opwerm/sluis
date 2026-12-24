@@ -400,6 +400,22 @@ async fn key_writes_its_wraps_without_a_grant_at_a_tenant_and_at_the_boundary() 
         ErrorCode::InvalidArgument,
         "address",
     );
+    // So is the purpose of a KV store the boundary's side: a store has no tenant (ADR 0047).
+    refused(
+        f.write(
+            vec![op(
+                Verb::CREATE,
+                "data-key-wrap",
+                "acme",
+                "secret/team/1/node-1-aaaa",
+                b"w",
+            )],
+            &[],
+        )
+        .await,
+        ErrorCode::InvalidArgument,
+        "address",
+    );
     // A batch with one taken wrap is refused whole.
     let ops = vec![
         op(
@@ -507,7 +523,7 @@ async fn a_sealed_value_is_checked_for_its_envelope_and_never_opened() {
 }
 
 /// verifies: REQ-DATA-019
-/// store@ holds no key that opens a stored value: of every data key purpose of both scopes and every operation, key@'s rules
+/// store@ holds no key that opens a stored value: of every data key purpose of every scope and every operation, key@'s rules
 /// give store@ only `open` of the boundary's `grant` key, and `unwrap` of the archive key for a restore. What it keeps is the
 /// writer's bytes as they were (`a_sealed_value_is_checked_for_its_envelope_and_never_opened`).
 #[test]
@@ -522,13 +538,14 @@ fn store_holds_no_key_that_opens_a_stored_value() {
         "wrap",
         "unwrap",
     ];
-    for scope in [KeyScope::Tenant, KeyScope::Boundary] {
+    for scope in [KeyScope::Tenant, KeyScope::Boundary, KeyScope::KvStore] {
         for purpose in [
             "data",
             "pseudonym",
             "evidence",
             "chain",
             "credential",
+            "secret",
             "cookie",
             "mac",
             "grant",
@@ -648,6 +665,91 @@ async fn a_browser_session_takes_the_chain_purpose_and_no_other_kind_does() {
             "schema",
         );
     }
+}
+
+/// The two kinds of a KV store have no tenant and take the purpose `secret` alone. `kv` writes them and nobody else does; the wraps
+/// of the store's key are at no tenant too. A grant that names a KV store lets nobody write to a tenant's address.
+///
+/// verifies: REQ-KV-002
+#[tokio::test]
+async fn the_kv_kinds_take_the_secret_purpose_and_a_store_grant_writes_no_tenant() {
+    let f = F::new().await;
+    f.as_("key");
+    f.write(
+        vec![op(
+            Verb::CREATE,
+            "data-key-wrap",
+            "",
+            "secret/team/1/node-1-aaaa",
+            b"wrap",
+        )],
+        &[],
+    )
+    .await
+    .unwrap();
+    f.as_("kv");
+    let secret = sealed_for("kv-secret");
+    assert_eq!(secret[1], 7);
+    f.write(
+        vec![
+            op(Verb::CREATE, "kv-secret", "", "team.abc234", &secret),
+            op(Verb::CREATE, "kv-version", "", "team.abc234.1", &secret),
+        ],
+        &[],
+    )
+    .await
+    .unwrap();
+    for value in [
+        sealed(),
+        sealed_for("staff-passkey"),
+        sealed_for("browser-session"),
+    ] {
+        refused(
+            f.write(
+                vec![op(Verb::CREATE, "kv-version", "", "team.abc234.2", &value)],
+                &[],
+            )
+            .await,
+            ErrorCode::InvalidArgument,
+            "schema",
+        );
+    }
+    f.as_("exchange");
+    refused(
+        f.write(
+            vec![op(Verb::CREATE, "kv-version", "", "team.abc234.2", &secret)],
+            &[],
+        )
+        .await,
+        ErrorCode::PermissionDenied,
+        "rule",
+    );
+    // The grant names the store "acme", and the address the tenant "acme".
+    f.as_("session");
+    let grant = f.grant_with(|g| {
+        g.tenants = Vec::new();
+        g.stores = vec!["acme".into()];
+    });
+    refused(
+        f.write(
+            vec![op(Verb::CREATE, "person", "acme", "p1", &sealed())],
+            &grant,
+        )
+        .await,
+        ErrorCode::PermissionDenied,
+        "grant",
+    );
+    // And a value sealed under the key of a store is no value of a tenant's kind.
+    let good = f.grant("session", &["acme"], &WRITES, 60);
+    refused(
+        f.write(
+            vec![op(Verb::CREATE, "person", "acme", "p1", &secret)],
+            &good,
+        )
+        .await,
+        ErrorCode::InvalidArgument,
+        "schema",
+    );
 }
 
 #[tokio::test]

@@ -32,9 +32,10 @@ use crate::messages;
 /// The clock of store@'s rules and of the block. Production passes `SystemTime::now`.
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
-/// The purposes of a `DataKeyWrap` id, by whether the wrap has a tenant (kinds.yaml: `purposes`).
+/// The purposes of a `DataKeyWrap` id, by whether the wrap has a tenant (kinds.yaml: `purposes`). The wraps of a KV store's key,
+/// `secret/<store>/<generation>/<recipient>`, have none, because no tenant owns a store (ADR 0047).
 const WRAP_PURPOSES_TENANT: &[&str] = &["data", "pseudonym", "evidence", "chain", "credential"];
-const WRAP_PURPOSES_BOUNDARY: &[&str] = &["grant", "cookie", "mac", "data"];
+const WRAP_PURPOSES_BOUNDARY: &[&str] = &["grant", "cookie", "mac", "data", "secret"];
 
 /// The caller of a call, as the socket guard of the kit named it from the transport. No request field says who calls.
 #[must_use]
