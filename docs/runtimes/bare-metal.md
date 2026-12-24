@@ -107,6 +107,28 @@ The recipe is idempotent, and a package upgrade is the same recipe.
 
 The units read their credentials with `LoadCredentialEncrypted=` (the systemd floor is 252). The deploy encrypts each credential on the board with `systemd-creds encrypt --with-key=host` into `/etc/sluis/credentials/<boundary>/<owner>/`, mode 0400, and removes the plain files of the stage. The key is the board's own host key, and a reflash makes a new one, so the deploy encrypts every credential again on every run, and a reflashed board needs nothing but the next deploy. A board below the floor, or without `systemd-creds`, is refused before any credential is written. How the `credential` driver reads the directory is [atoom's](https://github.com/truvity/atoom/blob/master/source/credential/docs/credential.md).
 
+### The secret of one more client
+
+The packaged unit `sluis-drv-store-credential@.service` names the credentials of the [local installation](/runtimes/local/) only. A confidential client that you add, or an upstream, needs a drop-in for that unit beside its encrypted credential. Without the drop-in the driver does not hold the secret, and the token endpoint refuses the client with `invalid_client`.
+
+1. **Encrypt the secret on the board** under its name, `installation-client-secret--<client id>` or `upstream-secret--<upstream id>` ([the names](/reference/bootstrap-file/)). The command reads the secret from standard input:
+
+   ```sh
+   systemd-creds encrypt --with-key=host --name=installation-client-secret--reports - \
+     /etc/sluis/credentials/dev/sluis-drv-store-credential/installation-client-secret--reports
+   ```
+
+2. **Name it in a drop-in**, `/etc/systemd/system/sluis-drv-store-credential@.service.d/50-clients.conf`, with one line for each secret:
+
+   ```ini
+   [Service]
+   LoadCredentialEncrypted=installation-client-secret--reports:/etc/sluis/credentials/%i/sluis-drv-store-credential/installation-client-secret--reports
+   ```
+
+3. **Load it**: `systemctl daemon-reload`, then `systemctl restart sluis-drv-store-credential@dev.service`. systemd reads credentials when a unit starts, so a changed secret needs the restart too. store@ requires the driver and restarts with it.
+
+The lines add to those of the unit. A package update keeps the drop-in, and a reflash needs both files again.
+
 ### The card driver
 
 The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/README.md)). Its pages cover the card ([slots, PIN and touch](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md)), the card service on a board ([PC/SC and cards on boards](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/pcsc-and-cards-on-boards.md)), the card session after a restart ([restart and session reset](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/restart-and-session-reset.md)) and what it needs at run time ([runtime dependencies](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/runtime-dependencies.md)). A board runs it in place of the software key driver when the deploy runs with `SLUIS_BOARDS_KEY_DRIVER=yubikey-piv`. What sluis adds as the host:
