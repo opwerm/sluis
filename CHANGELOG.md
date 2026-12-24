@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking** for alpha testers: `exchange` issues a token only for a resource client ([ADR 0051](docs/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md)). A client that can sign a person in (a public client, or one with a redirect or the device grant) is a sign-in client, and an exchange for it is answered as one for an unknown client, `invalid_target`, whatever policy says.
+  - For operators: `sluis token --audience` and an application's own exchange need a client of kind `exchange`, or a confidential one with no redirect, as the audience. The audit record of a refusal has the new reason `sign_in_client`.
+  - The loader refuses a redirect on a client of kind `exchange`.
 - **Device login (RFC 8628): sign in on a machine that has no browser.** `sluis login --device` prints an address and a code; a person opens the address in any browser, types the code, sees what asks, and approves or denies. How it works is in [Device login](docs/architecture/index.md#device-login).
   - The page is `GET /device`. It takes only a browser session with `mfa` that is at most 15 minutes old, and sends everyone else through the normal sign-in first. There is no `verification_uri_complete`: a code never travels in a link.
   - It is off until the `Boundary` names a `device_verification_client`, the client that the page's sign-in is decided on; it must be a client that signs people in. Then discovery names `device_authorization_endpoint` and the grant.

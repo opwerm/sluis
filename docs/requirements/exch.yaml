@@ -433,11 +433,14 @@ requirements:
     rationale: "A token for a sign-in client is obtained by sign-in only, so a product API or an application never receives a sluis token, and no flag marks an infrastructure audience (ADR 0051, ADR 0048)."
     level: MUST
     source: design-decision
-    status: planned
+    # The rule is built for sluis's own sign-in token, the one subject that exchange takes today; the other two subjects come with #961
+    status: partial
+    gap: partly-built
     milestone: customer-identity
     runtimes: all
     standards: []
     issues: [961]
+    tests: [actors/exchange/internal/exchanged/resource_client_test.go]
     verification:
       - {kind: integration-test, ref: "a sluis sign-in token, a token of the trusted realm and a workload token are each exchanged for a resource client and refused, with a closed reason and an audit fact, for a sign-in client"}
   - id: REQ-EXCH-031

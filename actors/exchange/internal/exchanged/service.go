@@ -130,6 +130,13 @@ func (s *Service) audit(ctx context.Context, a *attempt, err error) error {
 	return nil
 }
 
+// resourceClient says whether an exchange may issue a token for the client (ADR 0051, REQ-EXCH-030). It follows from what
+// the client declares and from nothing else: a client that can sign a person in, being public or having a redirect or the
+// device grant, is a sign-in client, and its tokens come from a sign-in only.
+func resourceClient(c *configv2alpha1.InstallationClient) bool {
+	return c.GetKind() != "public" && len(c.GetRedirects()) == 0 && !c.GetDeviceAuthorization()
+}
+
 // run carries out one exchange. It returns the reply, or an error that is a *refused (an answer), an *outage (a
 // dependency) or anything else (a bug).
 func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequest, a *attempt) (*typev2alpha1.HttpReply, error) {
@@ -204,27 +211,30 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 		return nil, invalidRequest(reasonLifetime)
 	}
 
-	// An unknown audience takes the path of a known one: policy is asked about a stand-in client, so the calls and
-	// the time are the same, and its answer is not used. Every refusal that depends on the audience is the one
-	// invalid_target.
+	// An audience that no exchange is for, an unknown one or a sign-in client, takes the path of a resource client: policy
+	// is asked about a stand-in client, so the calls and the time are the same, and its answer is not used. Every refusal
+	// that depends on the audience is the one invalid_target.
 	client, err := s.opts.Config.Client(ctx, r.GetAudience())
-	known := err == nil
+	noTarget := ""
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		client = &configv2alpha1.InstallationClient{Id: unknownAudience, Kind: "public"}
+		noTarget = reasonAudience
 	case err != nil:
 		return nil, unavailable("store", err)
+	case !resourceClient(client):
+		noTarget = reasonSignInClient
 	}
-	audience := client.GetId()
-	if known {
-		audience = r.GetAudience()
+	audience := r.GetAudience()
+	if noTarget != "" {
+		client = &configv2alpha1.InstallationClient{Id: unknownAudience, Kind: "public"}
+		audience = unknownAudience
 	}
 	verdict, err := s.decide(ctx, tenant, audience, client.GetRequires(), client.GetKind(), requester, subject, &person)
 	if err != nil {
 		return nil, err
 	}
-	if !known {
-		return nil, invalidTarget(reasonAudience)
+	if noTarget != "" {
+		return nil, invalidTarget(noTarget)
 	}
 	a.decision = &decision{
 		id: verdict.GetDecisionId(), digest: verdict.GetDigest(), allowed: verdict.GetDecision() == policyv2alpha1.Decision_ALLOW,

@@ -22,6 +22,7 @@ const (
 	reasonResource      = "resource"
 	reasonScope         = "scope"
 	reasonAudience      = "audience"
+	reasonSignInClient  = "sign_in_client"
 	reasonClient        = "client"
 	reasonClientAuth    = "client_authentication"
 	reasonClientMethods = "client_authentication_methods"

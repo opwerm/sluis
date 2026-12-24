@@ -901,7 +901,7 @@ func TestAnExchangeAsAConfidentialClientMayCarryTheTokenOfAnotherClient(t *testi
 func TestAConfidentialClientIsRefusedAnAudiencePolicyDoesNotGrantToIt(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	// The rule of the local installation (tests/installations/local/policy/local.cedar): a confidential requester
-	// gets a token for itself and no other client.
+	// gets a token for itself and for no other client that the rule does not name.
 	e.policy.decide = func(q *policyv2alpha1.DecideRequest) (*policyv2alpha1.DecideResponse, error) {
 		if q.GetRequester().GetKind() == "confidential" && q.GetRequester().GetId() != q.GetClient().GetId() {
 			return &policyv2alpha1.DecideResponse{Decision: policyv2alpha1.Decision_DENY, DecisionId: "0192a000-0000-7000-8000-000000000009",
@@ -921,7 +921,7 @@ func TestAConfidentialClientIsRefusedAnAudiencePolicyDoesNotGrantToIt(t *testing
 	})); rep.GetStatus() != 200 {
 		t.Fatalf("its own audience: %s", rep.GetBody())
 	}
-	other := refusedFor("native-app")
+	other := refusedFor("machine-app")
 	if other != refusedFor("no-such-app") || !strings.Contains(other, "invalid_target") {
 		t.Errorf("a refused audience answers %s, an unknown one %s", other, refusedFor("no-such-app"))
 	}
@@ -932,7 +932,7 @@ func TestAConfidentialClientIsRefusedAnAudiencePolicyDoesNotGrantToIt(t *testing
 	r := authed(e, func(r *exchangev2alpha1.TokenExchangeRequest) {
 		r.Authorization = basicHeader("example-app", appSecret)
 	})
-	r.Audience = "native-app"
+	r.Audience = "machine-app"
 	failure(t, e.exchange(r), "invalid_target")
 	rec := e.lastRecord()
 	auths, _ := rec["authorizations"].([]any)

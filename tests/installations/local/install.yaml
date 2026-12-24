@@ -21,6 +21,9 @@ boundaries:
         redirects: [https://app.local.test/callback]
         secret: { credential: installation-client-secret--example-app }
         requires: [dev:example-app:user]
+      example-db:                   # the application's database: a resource client, whose tokens come by exchange
+        kind: exchange
+        requires: [dev:example-app:user]
   example:                          # the company that owns the workforce upstream below
     kind: company
     level: L2

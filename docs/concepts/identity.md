@@ -86,6 +86,8 @@ The rule that decides what `exchange` may issue is a property of the client that
 | **Resource client** | An AWS role, Kubernetes, a database (including the roles used for row-level security), SSH, a vendor minter, KV | By exchange |
 | **Sign-in client** (an application) | A staff web tool, the console | By sign-in only, never by exchange |
 
+The kind follows from what the client declares, and no field names it. A public client, a client with a redirect and a client with the [device login](/architecture/#device-login) can sign a person in, so each is a sign-in client. Every other client is a resource client ([ADR 0083](/decisions/0083-a-client-that-can-sign-a-person-in-is-a-sign-in-client/)).
+
 `exchange` issues tokens only for resource clients, whatever the subject token is: sluis's own sign-in (vendor staff), a token of the group's identity provider from a customer realm (customer staff or end users), or a workload's token (robots). No subject gets a sign-in client's token by exchange, so a product API or an application never receives a sluis token. sluis makes no formal distinction between a vendor's employee, a customer's employee, an end user and a robot: an engineer can assume a robot's role for testing, and a customer's token is exchanged to give fine-grained access inside a system, such as row-level security. A Cedar policy decides who gets which resource and with what scope, on facts of the subject token: its issuer and realm, its subject, and the customer and the product. A tenant's clients are resource clients only, and a boundary stays the unit of keys, policy and audit for a customer's infrastructure ([ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)).
 
 ```mermaid

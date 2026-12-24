@@ -70,8 +70,9 @@ permit (
 )
 when { principal has grants && resource.requires.containsAny(principal.grants) };
 
-// A confidential client that exchanges a person's token gets a token for itself and for no other client. The
-// public client that exchanges its own token (`sluis token`) is not held to this: it is the person's own tool.
+// A confidential client that exchanges a person's token gets a token for itself or for a resource that this rule names
+// for it: `example-app` signs people in, so it is no target of an exchange itself (ADR 0051), and asks for its database.
+// The public client that exchanges its own token (`sluis token`) is not held to this: it is the person's own tool.
 // Without a requester in the context (an exchange asked for by an older caller) the rule does not apply.
 @id("exchange-confidential-for-itself")
 forbid (
@@ -81,12 +82,15 @@ forbid (
 )
 when {
   context has requester && context.requester.kind == "confidential" && context.requester != resource
+}
+unless {
+  context.requester == Client::"dev/example-app" && resource == Client::"dev/example-db"
 };
 
 // ---- Step-up ---------------------------------------------------------------------------
 
-// `example-app` of the `dev` boundary wants multi-factor authentication no older than 15
-// minutes. When a request carries no `amr` or no `auth_age`, as with an upstream that sends
+// `example-app` of the `dev` boundary and its database want multi-factor authentication no older
+// than 15 minutes. When a request carries no `amr` or no `auth_age`, as with an upstream that sends
 // none, the answer is "not shown", so the person is asked to step up. The annotation tells
 // `signin` what to ask for (RFC 9470): the values of `acr_values` and `max_age` that it puts
 // in `insufficient_user_authentication`.
@@ -95,8 +99,9 @@ when {
 forbid (
   principal is Person,
   action in [Action::"token.issue", Action::"token.exchange"],
-  resource == Client::"dev/example-app"
+  resource is Client
 )
+when { resource == Client::"dev/example-app" || resource == Client::"dev/example-db" }
 unless {
   context has amr && context.amr.contains("mfa") &&
   context has auth_age && context.auth_age <= 900
