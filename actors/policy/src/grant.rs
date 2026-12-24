@@ -22,11 +22,15 @@ pub const STORE_VERBS: [&str; 6] = ["get", "list", "create", "update", "delete",
 pub const KEY_OPS: [&str; 4] = ["seal", "open", "mac", "sign"];
 
 /// The purposes of the key registry a grant can reach, with the scope of each, by the operation a
-/// grant can name. The data keys are the tenant's, so the boundary `data` key is not among them:
-/// a grant never reaches it.
+/// grant can name. The data keys are the tenant's and the KV store's, so the boundary `data` key is
+/// not among them: a grant never reaches it.
 fn purposes(op: &str) -> &'static [(KeyScope, &'static str)] {
     match op {
-        "seal" | "open" => &[(KeyScope::Tenant, "data"), (KeyScope::Tenant, "evidence")],
+        "seal" | "open" => &[
+            (KeyScope::Tenant, "data"),
+            (KeyScope::Tenant, "evidence"),
+            (KeyScope::KvStore, "secret"),
+        ],
         "mac" => &[(KeyScope::Tenant, "pseudonym")],
         "sign" => &[(KeyScope::Boundary, "release-signing")],
         _ => &[],
@@ -34,7 +38,8 @@ fn purposes(op: &str) -> &'static [(KeyScope, &'static str)] {
 }
 
 /// The most a holder can do under any grant: the store verbs it has on some tenant-scoped kind, and
-/// the key operations it has on some tenant purpose (the generated tables of the registry).
+/// the key operations it has on some purpose of a tenant or of a KV store (the generated tables of
+/// the registry).
 #[must_use]
 pub fn ceiling(holder: &str) -> (Vec<&'static str>, Vec<&'static str>) {
     let verbs = STORE_VERBS
@@ -100,13 +105,22 @@ pub fn timestamp(t: SystemTime) -> Timestamp {
     }
 }
 
+/// Whom a grant is for: a tenant or KV stores, and never both. `key@` seals no grant that names both
+/// and uses no key of the one under a grant for the other (ADR 0047).
+pub enum Subject<'a> {
+    /// The tenant of the question, or `*`.
+    Tenant(&'a str),
+    /// The names of KV stores, each once and at most 16 (`type.proto`, `Grant`). No decision makes such
+    /// a grant yet.
+    Stores(Vec<String>),
+}
+
 /// What a decision puts in its grant.
 pub struct Parts<'a> {
     pub boundary: &'a str,
     /// The actor that asked and will carry the grant (from the transport).
     pub holder: &'a str,
-    /// The tenant of the question, or `*`.
-    pub tenant: &'a str,
+    pub subject: Subject<'a>,
     pub store_verbs: Vec<String>,
     pub key_ops: Vec<String>,
     pub decision_id: &'a str,
@@ -117,9 +131,14 @@ pub struct Parts<'a> {
 /// The grant of a decision. It starts now and ends [`GRANT_LIFE`] later.
 #[must_use]
 pub fn build(p: Parts<'_>) -> Grant {
+    let (tenants, stores) = match p.subject {
+        Subject::Tenant(t) => (vec![t.to_owned()], Vec::new()),
+        Subject::Stores(s) => (Vec::new(), s),
+    };
     Grant {
         boundary: p.boundary.to_owned(),
-        tenants: vec![p.tenant.to_owned()],
+        tenants,
+        stores,
         holder: p.holder.to_owned(),
         store_verbs: p.store_verbs,
         key_ops: p.key_ops,
@@ -141,7 +160,7 @@ mod tests {
         let g = build(Parts {
             boundary: "dev",
             holder: "session",
-            tenant: "acme",
+            subject: Subject::Tenant("acme"),
             store_verbs: vec!["get".into()],
             key_ops: vec![],
             decision_id: "d",
@@ -155,6 +174,32 @@ mod tests {
         assert_eq!(e.seconds - i.seconds, 60);
         assert_eq!(e.nanos, i.nanos);
         assert_eq!(g.tenants, ["acme"]);
+        assert!(g.stores.is_empty());
+    }
+
+    #[test]
+    fn a_grant_for_kv_stores_names_no_tenant() {
+        let g = build(Parts {
+            boundary: "dev",
+            holder: "kv",
+            subject: Subject::Stores(vec!["team".into()]),
+            store_verbs: vec![],
+            key_ops: vec!["open".into()],
+            decision_id: "d",
+            action: "a",
+            now: SystemTime::UNIX_EPOCH,
+        });
+        assert_eq!(g.stores, ["team"]);
+        assert!(g.tenants.is_empty());
+        // kv holds seal and open on the key of a store alone (keys.yaml), so its ceiling has the two from there.
+        let (_, ops) = ceiling("kv");
+        assert!(ops.contains(&"seal") && ops.contains(&"open"));
+        assert!(!sluis_registry::key_allows(
+            "kv",
+            KeyScope::Tenant,
+            "data",
+            "open"
+        ));
     }
 
     #[test]
