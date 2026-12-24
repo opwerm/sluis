@@ -29,6 +29,25 @@ service KeyService {
 // a person with a shell on the node, and the authority of a call is the declaration's signature, not the channel.
 service KeyAdminService {
   rpc Revoke(RevokeRequest) returns (RevokeResponse);
+  // RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047). What is sealed from then on uses it, and
+  // the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
+  rpc RotateStoreKey(RotateStoreKeyRequest) returns (RotateStoreKeyResponse);
+}
+
+// RotateStoreKeyRequest names the store. A store that has no key yet is refused: its first write makes the first generation.
+message RotateStoreKeyRequest {
+  string store = 1;                  // the name of the KV store
+  // The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
+  // with a number is safe. 0 makes the one after the newest, whatever that is.
+  uint32 generation = 2;
+}
+
+// RotateStoreKeyResponse is what the call did. The other nodes seal under the new generation at their next rewrap pass, and at the
+// latest when the lifetime of a cached key has passed.
+message RotateStoreKeyResponse {
+  uint32 generation = 1;             // the newest generation of the store's key
+  bool already = 2;                  // the generation asked for was there already; nothing was made
+  bool audited = 3;                  // the audit fact was made durable
 }
 
 // RevokeRequest delivers a signed key revocation declaration.

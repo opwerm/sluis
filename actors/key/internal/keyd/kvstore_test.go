@@ -41,7 +41,7 @@ func generationIn(t *testing.T, env []byte) uint32 {
 	return h.Generation
 }
 
-// newGeneration makes the next key of a KV store, as a rotation will.
+// newGeneration makes a generation of the key of a KV store, without the admin call (rotate_test.go has that).
 func newGeneration(t *testing.T, n *node, store string, generation uint32) {
 	t.Helper()
 	ref := keyRef{purpose: secretPurpose, generation: generation, store: store}
@@ -351,7 +351,7 @@ func TestTheSecretKeyIsKvsAloneAndSealsOnlyTheKvKinds(t *testing.T) {
 	}
 }
 
-// The key of a KV store has generations, which a rewrap needs (REQ-KV-034, whose job is not built). A seal uses the newest one that has a wrap, on the node that made it and on another after a
+// The key of a KV store has generations, which a rewrap needs (REQ-KV-034). A seal uses the newest one that has a wrap, on the node that made it and on another after a
 // rewrap pass, and an open uses the one the value names, so a value of the old generation still opens and one that is sealed
 // again is under the newest. One store's new generation changes nothing for another store.
 func TestASealUsesTheNewestGenerationOfAStoreKey(t *testing.T) {

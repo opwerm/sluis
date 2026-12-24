@@ -24,8 +24,9 @@ import (
 // declares, and a suspicion counts"): <run-dir>/admin.sock, mode 0600 in key@'s own run directory, served only to root,
 // as the card driver's admin socket is (ADR 0006, "Touch and PIN"). It is not part of the actor call graph: the caller is
 // a person with a shell on the node, whom the registry has no name for, and the peer is checked from the transport
-// (SO_PEERCRED) before the request is read. No configuration is signed: the declaration is a plain document, and its
-// authority is the path it travels, root on this node, who can tighten (a revocation is never undone) and cannot loosen.
+// (SO_PEERCRED) before the request is read. The new key of a KV store is asked for here too (rotate.go). No configuration is
+// signed: the declaration is a plain document, and its authority is the path it travels, root on this node, who can tighten (a
+// revocation is never undone) and cannot loosen.
 
 // adminSocketName is the admin socket in the run directory.
 const adminSocketName = "admin.sock"
