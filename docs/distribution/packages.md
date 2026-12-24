@@ -152,6 +152,7 @@ A preview build is the packages of a commit on `main` between two releases, for 
 | Address | Holds |
 |---|---|
 | `/builds/<version>/apt`, `/builds/<version>/dnf` | One build. It never changes, and it is gone when 20 newer ones exist |
+| `/builds/<version>/VERSION`, `/builds/<version>/audit-catalogue.json` | The version, and the audit actions the build writes: compare them with your own catalogue before an installation, because the audit writer sets aside the records of an action that yours lacks. Neither file is signed |
 | `/latest/apt`, `/latest/dnf` | The newest build |
 
 - **How it is made.** `tools/release/preview-repo.sh` makes the trees in `preview.yaml`, which has no key. A workflow of its own, `preview-publish.yaml`, runs after it for `main` only: `tools/release/preview-publish.sh` signs the metadata (`tools/release/preview-sign.sh`) and hands the build to the server as one file. The server shows a build when all of it has arrived, and never before.
