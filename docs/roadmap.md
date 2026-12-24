@@ -1,16 +1,34 @@
 ---
 title: Roadmap
-description: The order in which sluis v2 is delivered, and what each milestone is done when, from the core to parity with v1 and the PKI, SSH and database add-on.
+description: What is being built now and what comes next in sluis v2, and what each milestone is done when.
 status: page
 ---
 
-This page holds the order of delivery and what each milestone is done when, and nothing else. The reasoning is in [ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/) (the layers) and [ADR 0011](/decisions/0011-runtimes-and-installations/) (the installations). The work is tracked in the `Product milestone` field of the public [sluis v2 board](https://github.com/orgs/truvity/projects/9), and [Project status](/status/) shows how far each milestone has got.
+This page says what is being built now, what comes next, and what each milestone is done when. The reasoning is in [ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/) (the layers) and [ADR 0011](/decisions/0011-runtimes-and-installations/) (the installations). The work is tracked in the `Product milestone` field of the public [sluis v2 board](https://github.com/orgs/truvity/projects/9), and [Project status](/status/) shows how far each milestone has got.
 
 v1 keeps its own roadmap on the [sluis v1 board](https://github.com/orgs/truvity/projects/10), on `master`. New feature requests target v2 ([ADR 0001](/decisions/0001-v1-and-v2-lines/)).
 
+## Delivery order
+
+The first goal is one real installation that runs on v2 instead of v1: a self-hosted one on three boards ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). The stages below lead there. Each ends with a test on a board, and each takes from the milestones only what that installation needs. A stage has no date.
+
+| Stage | What it brings | State |
+|---|---|---|
+| **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Done |
+| **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Done |
+| **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
+| **4. Secrets and recovery** | The key-value store, backup and restore, the audit log copied off the board | **Being built** |
+| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout, listing and revoking sign-in sessions, agent sessions with consent, MCP clients | Planned |
+| **6. Console and controllers** | The console; the Google Workspace, GitHub and Cloudflare add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
+| **7. Production boards** | Keys on hardware, the network between the boards closed, and drills for a lost board and for a restore | Planned |
+| **8. Public endpoints** | The discovery document and the key set reachable from outside, sign-in with live Google accounts, live AWS roles | Planned |
+| **9. Cutover** | Every client of that installation moved, one at a time, and its v1 switched off | Planned |
+
+After that come the Lambda and Kubernetes installations, the rest of the [milestones](#the-milestones), and last the PKI, SSH and database add-on.
+
 ## The layers
 
-sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The core is what every installation runs; no core actor calls an add-on. There is no customer identity layer: customers sign in at the group's identity provider, and products use its tokens ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). The layers say what a part is. The milestones below say when it is delivered, and they are not layers.
+sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The core is what every installation runs; no core actor calls an add-on. There is no customer identity layer: customers sign in at the group's identity provider, and products use its tokens ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). The layers say what a part is. The milestones below say what a part is done when, and they are not layers.
 
 The ports, drivers and blocks that the core hosts are [atoom](https://github.com/truvity/atoom)'s, and the audit log is [audit](https://github.com/truvity/audit)'s. Their plans are theirs: [atoom's plan](https://github.com/truvity/atoom/blob/master/docs/plan.md) holds the blocks, the driver packages and the Lambda extension zips. [audit's records](https://github.com/truvity/audit/tree/master/docs/decisions) hold the log, the index and the writer.
 
@@ -28,28 +46,27 @@ The ports, drivers and blocks that the core hosts are [atoom](https://github.com
 
 The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every pull request. There is no Lambda installation and no Kubernetes installation yet.
 
-## Delivery order
+## The milestones
 
-Each milestone opens when the one before it is done, except where it says otherwise. The order is:
+A milestone says what a part of the product is done when, for every installation. The stages say what is built next. The issues and the requirements are counted by milestone, so [Project status](/status/) shows milestones and not stages.
 
-1. **Core.** Everything an installation needs, completed and polished on every installation.
-2. **Customer identity and quota.** The exchange for resource clients, for every subject alike, and the usage record. Right after the core. The name is the one the board option carries; the layer of that name is withdrawn.
+1. **Core.** Everything an installation needs.
+2. **Customer identity and quota.** The exchange for resource clients, for every subject alike, and the usage record. The name is the one the board option carries; the layer of that name is withdrawn.
 3. **Parity with v1,** with the console.
-4. **The PKI, SSH and database add-on,** after parity.
+4. **The PKI, SSH and database add-on.**
 
-The cutover from v1 runs in parallel with these milestones, as [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says: no relying party of an installation moves until v2 covers every parity row that the installation declares as needed ([ADR 0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/)).
+An installation moves from v1 as [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says: no relying party of an installation moves until v2 covers every parity row that the installation declares as needed ([ADR 0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/)).
 
 The milestone slugs of `docs/requirements/index.yaml` are `core`, `customer-identity`, `quota`, `parity`, `pki-ssh-db` and `backlog`. A requirement record names its milestone, so that `just check-requirements` can compare a record with the milestone of its issues ([Requirements](/contributing/decisions/#requirements)).
 
 ### Core
 
-The core is the first working version, completed and polished on every installation. Its steps, in order:
+The core is the first working version, completed and polished on every installation. Its parts:
 
-1. **Re-baseline the trackers.** The board gets a `Core` milestone, and the issues and requirement rows that belong to it move in. No other step starts on a stale board.
-2. **Finish the core features,** including the hardening below. Then cut `v2.0.0-alpha.2`, before KV and the installations.
-3. **Build KV** ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)), now and before parity, on the local installation first: stores, policy by path, a data key per store and a blocking audit fact ([ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)). The part that serves External Secrets is built with the first installation that moves its secrets out of SSM ([ADR 0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/)). The `k8s-sa-token` verifier is not a part of this step and does not wait for KV: it is built with the Kubernetes installation ([ADR 0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)).
-4. **Bring up the installations:** local, boards, Lambda and Kubernetes. Local comes first, because the others reuse its smoke tests. The boards come after local, then Lambda, then Kubernetes ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). The boards' deploy and smoke test are already built; their hardening is the Boards row below ([ADR 0011](/decisions/0011-runtimes-and-installations/)).
-5. **Close release management** on every installation.
+- **The core features,** including the hardening below.
+- **KV** ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)): stores, policy by path, a data key per store and a blocking audit fact ([ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)). The part that serves External Secrets is built with the first installation that moves its secrets out of SSM ([ADR 0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/)). The `k8s-sa-token` verifier is not a part of KV and does not wait for KV: it is built with the Kubernetes installation ([ADR 0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)).
+- **The installations:** local, boards, Lambda and Kubernetes. Local comes first, because the others reuse its smoke tests. The boards come after local, then Lambda, then Kubernetes ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). The boards' deploy and smoke test are already built; their hardening is the Boards row below ([ADR 0011](/decisions/0011-runtimes-and-installations/)).
+- **Release management** on every installation.
 
 #### The core is done when
 
@@ -72,7 +89,7 @@ Out of the core, and still out: a key driver for a cluster without AWS, workload
 
 ### Customer identity and quota
 
-This milestone opens when the core is done. It has two parts.
+This milestone has two parts.
 
 1. **The exchange for resource clients** ([0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/), [0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/), [0032](/decisions/0032-customer-identity-installations/)). sluis has two kinds of client. A token for a resource client (an AWS role, Kubernetes, a database, SSH, a vendor minter, KV) is obtained by exchange, and a token for a sign-in client (a staff web tool, the console) by sign-in only. `exchange` issues tokens only for resource clients, whatever the subject token is: sluis's own sign-in, a token of the installation's trusted context realm (RFC 8693), or a workload's token. Who gets which resource, and with what scope, is a Cedar policy decision on facts of the subject token: its issuer and realm, its subject, and the customer and the product. Only staff and operators sign in to sluis, and a customer's token reaches it only as the subject of an exchange. The token carries none of `customer`, `org` and `product`: products use the group's identity provider's tokens and never a sluis token. The `ExchangeTrust` config kind declares the realm, and the central realm is never trusted. Boundaries stay the unit of keys, policy and audit for a customer's infrastructure, and tenant clients are resource clients only. Issues: [#782](https://github.com/truvity/sluis/issues/782), [#785](https://github.com/truvity/sluis/issues/785), [#961](https://github.com/truvity/sluis/issues/961).
 2. **Quota,** which has no limit check: sluis has no quota limits, and the planned limit check ([#1846](https://github.com/truvity/sluis/issues/1846)) is withdrawn ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)). A sluis operation emits its usage record to [audit](https://github.com/truvity/audit/blob/master/docs/decisions/0006-the-usage-class.md), which never drops it, and the operation fails when the record is not accepted. Balances, plans and prices live in the product, and so do its quota limits. The organisation is left out of the policy facts, and sluis looks it up nowhere ([0053](/decisions/0053-the-limit-counter-is-keyed-by-customer-and-product-and-sluis-never-uses-the-organisation/)). Issue: [#841](https://github.com/truvity/sluis/issues/841).
@@ -83,9 +100,9 @@ This milestone opens when the core is done. It has two parts.
 
 v2 covers every v1 parity row that is required. The rows are the issues labelled [`parity`](https://github.com/truvity/sluis/issues?q=is%3Aissue+label%3Aparity), listed on the [v1 parity checklist](/features/); the rest of the group is Backlog. Which rows an installation needs, it declares from its inventory ([0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/)). The list for all installations is decided when parity is planned in detail, which waits until the exchange for resource clients is done. Open: that list.
 
-The console is part of the core layer and is built in this milestone ([0027](/decisions/0027-the-console/)).
+The console is part of the core layer and is counted in this milestone ([0027](/decisions/0027-the-console/)).
 
-**Done when** every required parity row is done and has its evidence, and the console is built. The cutover from v1 starts here: [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says how.
+**Done when** every required parity row is done and has its evidence, and the console is built. An installation may move from v1 earlier, once the rows it declares are done: [ADR 0001](/decisions/0001-v1-and-v2-lines/#cutover-from-v1) says how.
 
 ### The PKI, SSH and database add-on
 
@@ -100,7 +117,7 @@ The Cloudflare and GitHub add-ons have no milestone: each is built when a consum
 
 ## Keys and signing, decided on 2026-11-30
 
-These rows were decided by the maintainer on 2026-11-30. Each lands in the milestone of the part it changes, and none moves a milestone.
+These rows were decided by the maintainer on 2026-11-30. Each lands in the milestone of the part it changes.
 
 | Row | What | Depends on | Records |
 |---|---|---|---|

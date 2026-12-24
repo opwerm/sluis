@@ -632,7 +632,6 @@ html :is(h1#_top, .sluis-title h1) {
   margin: 1.5rem 0 0;
   padding: 0;
   list-style: none;
-  counter-reset: phase;
 }
 .home .phases li {
   position: relative;
@@ -641,19 +640,10 @@ html :is(h1#_top, .sluis-title h1) {
   gap: 0.15rem;
   min-width: 8.5rem;
   max-width: 13rem;
-  padding: 0.6rem 0.85rem 0.6rem 2rem;
+  padding: 0.6rem 0.85rem;
   border: 1px solid var(--h-line);
   border-radius: 0.6rem;
   background: var(--h-card);
-  counter-increment: phase;
-}
-.home .phases li::before {
-  content: counter(phase);
-  position: absolute;
-  left: 0.7rem;
-  top: 0.6rem;
-  font-family: var(--h-serif);
-  color: var(--h-mute);
 }
 .home .phases li.now {
   border-color: var(--h-amber);

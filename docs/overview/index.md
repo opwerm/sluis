@@ -35,7 +35,7 @@ flowchart TB
   addons -.-> ritueel["ritueel: roots"]
 ```
 
-The console is part of the core and is built with parity. The `ca` actor is built and stays off until the PKI add-on turns the token certificate on. The order in which the layers are built is on the [roadmap](/roadmap/).
+The console is part of the core and is not built yet. The `ca` actor is built and stays off until the PKI add-on turns the token certificate on. The order in which the layers are built is on the [roadmap](/roadmap/).
 
 An installation serves one boundary. Its staff and operators sign in with sluis's own passkeys; customers sign in at the group's identity provider, whose tokens the products use. sluis takes such a token only as the subject of an exchange for a resource client (an AWS role, Kubernetes, a database, SSH, a minter or KV), gives customers no sign-in session, and issues no token with a customer, an organisation or a product ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/), [ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)).
 
@@ -47,7 +47,7 @@ The people who work with an installation are these.
 
 ## What it does
 
-Each line says where it stands. "Built" means the code of `v2.0.0-alpha.1` runs it; "planned" names the milestone that builds it ([roadmap](/roadmap/#delivery-order)).
+Each line says where it stands. "Built" means the v2 code does it today, some of it since the release `v2.0.0-alpha.1`; "planned" names the part of the [roadmap](/roadmap/#delivery-order) that builds it.
 
 - It **federates sign-in** from upstream identity providers, so people use the accounts they already have. Built for a generic OpenID Connect provider.
 - It **issues OIDC tokens** and **exchanges tokens** (RFC 8693): a person or a client presents a token and receives a sluis token for the system it wants to reach. Built. A robot or a CI job presenting a token from the system it runs on is planned (workload exchange: the part that KV needs with the core, the rest with parity and the GitHub add-on).
@@ -75,7 +75,7 @@ sluis shares its design with three products, each with a repository and records 
 
 ## v1 and v2
 
-v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch. v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08. v2 is delivered in this order: the core, the exchange for resource clients, parity with v1 (the [features page](/features/) lists what that means), and the PKI, SSH and database add-on. The two lines coexist until v2 covers every required parity row and the relying parties have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The milestones and their exit tests are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
+v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch. v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08. The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and the PKI, SSH and database add-on come after it. The two lines coexist until v2 covers every required parity row and the relying parties have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The stages, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
 
 ## Map of the documentation
 

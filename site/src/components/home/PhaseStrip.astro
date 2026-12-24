@@ -1,17 +1,20 @@
 ---
-// The order in which v2 is delivered, as a strip on the home page and "you are here" on the first.
-// The names are the delivery milestones of the roadmap (docs/roadmap.md, "Delivery order"): the
-// core, customer identity, parity, and the PKI, SSH and database add-on.
+// The stages in which v2 is delivered, as a strip on the home page, with "being built" on the current one.
+// The names and their states are those of the table in docs/roadmap.md, "Delivery order"; a change there is
+// made here in the same pull request. The finished stages share one card, and so do the last two.
 // The class names ("phases") are those of home.css.
+const href = '/roadmap/#delivery-order';
 const milestones = [
-  { name: 'Core', note: 'alpha.2', href: '/roadmap/#core', now: true },
-  { name: 'Customer identity and quota', note: '', href: '/roadmap/#customer-identity-and-quota' },
-  { name: 'Parity with v1', note: '', href: '/roadmap/#parity' },
-  { name: 'PKI, SSH and database', note: 'add-on', href: '/roadmap/#the-pki-ssh-and-database-add-on' },
+  { name: 'Platform, sign-in, operator access', note: 'stages 1 to 3, done', href },
+  { name: 'Secrets and recovery', note: 'stage 4', href, now: true },
+  { name: 'Web apps and MCP', note: 'stage 5', href },
+  { name: 'Console and controllers', note: 'stage 6', href },
+  { name: 'Production boards', note: 'stage 7', href },
+  { name: 'Public endpoints, cutover from v1', note: 'stages 8 and 9', href },
 ];
 ---
 
-<nav class="phases" aria-label="The delivery order of v2">
+<nav class="phases" aria-label="The stages of v2">
   <ol>
     {milestones.map((p) => (
       <li class:list={[{ now: p.now }]} aria-current={p.now ? 'step' : undefined}>

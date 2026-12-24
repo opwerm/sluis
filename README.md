@@ -6,7 +6,7 @@ sluis is an open-source identity and access broker for people, robots and extern
 
 ## Where it stands
 
-v2 is the line on the `main` branch. Its core is being built in the open: `v2.0.0-alpha.1` was published on 2026-11-08. The exchange for resource clients, parity with v1, and the PKI, SSH and database add-on come after it, in that order. v1 runs in production and lives on the `master` branch.
+v2 is the line on the `main` branch. Its core is being built: `v2.0.0-alpha.1` was published on 2026-11-08. The first goal is one self-hosted installation that runs on v2 instead of v1; the [roadmap](https://sluis.id/roadmap/) shows the stages. v1 runs in production and lives on the `master` branch.
 
 ## The family
 
