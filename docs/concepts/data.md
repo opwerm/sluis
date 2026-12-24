@@ -161,7 +161,7 @@ sluis is a store of static secrets and not a general secrets engine. **KV** is a
 
 ## Backup and restore
 
-A **backup** is a logical archive of the authoritative kinds, read through the store, and a job of exporter@ with a write-only bucket credential ([ADR 0010](/decisions/0010-backup-and-recovery/)). The archive is written once, through atoom's `blob` port ([ADR 0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/)). Planned: only the registry marks and the `BackupPlan` kind exist.
+A **backup** is a logical archive of the authoritative kinds, read through the store, and a job of exporter@ with a write-only bucket credential ([ADR 0010](/decisions/0010-backup-and-recovery/)). The archive is written once, through atoom's `blob` port ([ADR 0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/)). Built so far: the registry marks with a merge rule for each kind, the `BackupPlan` kind with its rules, and the archive as a library with [a written format](/reference/backup-archive/). Planned: the job, the wrap in key@ and the restore.
 
 - **What the archive holds:** authoritative durable kinds, with sealed values still sealed and hashes still hashes, and the `DataKeyWrap` items. Config, secret and temp kinds are not in it, and neither is the audit log, which is protected by its lock, its witnesses and its store. Each archive is announced as the audit fact `backup.completed`.
 - **The archive key** is wrapped by key@ for the restore role and for the backup recovery key ([Keys](/concepts/keys/#datakeywrap)). exporter@ never holds a key that opens an archive.
