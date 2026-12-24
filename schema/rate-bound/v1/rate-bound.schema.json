@@ -40,6 +40,14 @@
         "device_address": {
           "$ref": "#/$defs/RateLimit",
           "description": "`/device_authorization` per source address. The polls of a device are requests to `/token` and count there."
+        },
+        "device_entry_address": {
+          "$ref": "#/$defs/RateLimit",
+          "description": "The posts of the device approval page (`/device`, `/device/decision`) per source address: the guesses of a user code."
+        },
+        "device_user_code": {
+          "$ref": "#/$defs/RateLimit",
+          "description": "The entries of one user code on `/device`, whoever makes them (REQ-AUTHN-118). The bucket is keyed by a keyed hash of the code as typed, so a code that exists and one that does not are counted alike."
         }
       },
       "unevaluatedProperties": false

@@ -77,6 +77,30 @@
    "expected": "{\"activity_id\":99,\"activity_name\":\"Other\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"connection\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.connection\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"unknown\"},\"status_code\":\"peer\",\"status_id\":2,\"time\":1793750400000,\"type_uid\":600399,\"unmapped\":{\"sluis\":{\"http_status\":403,\"route\":\"connection\"}}}"
   },
   {
+   "name": "entry.device",
+   "actor": "entry",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "harness-forwarder",
+    "operation": "device",
+    "action": {
+     "name": "entry.device",
+     "class_uid": 6003,
+     "activity_id": 2
+    },
+    "status": 1,
+    "sluis": {
+     "http_status": 200,
+     "route": "device"
+    }
+   },
+   "expected": "{\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"device\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.device\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"device\"}}}"
+  },
+  {
    "name": "entry.device_authorization",
    "actor": "entry",
    "boundary": "dev",
@@ -99,6 +123,30 @@
     }
    },
    "expected": "{\"activity_id\":1,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"device_authorization\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.device_authorization\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600301,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"device_authorization\"}}}"
+  },
+  {
+   "name": "entry.device_decision",
+   "actor": "entry",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "harness-forwarder",
+    "operation": "device_decision",
+    "action": {
+     "name": "entry.device_decision",
+     "class_uid": 6003,
+     "activity_id": 1
+    },
+    "status": 1,
+    "sluis": {
+     "http_status": 200,
+     "route": "device_decision"
+    }
+   },
+   "expected": "{\"activity_id\":1,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"device_decision\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.device_decision\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600301,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"device_decision\"}}}"
   },
   {
    "name": "entry.discovery",
@@ -1174,6 +1222,35 @@
     }
    },
    "expected": "{\"activity_id\":99,\"activity_name\":\"Device Issue\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"session@dev\"}},\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"session.device_issue\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"service\":{\"name\":\"session\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"client\":{\"authenticated\":true,\"method\":\"client_secret_basic\"}}},\"user\":{\"type_id\":1,\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}}"
+  },
+  {
+   "name": "session.device_show",
+   "actor": "session",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "action": {
+     "name": "session.device_show",
+     "class_uid": 3002,
+     "activity_id": 99,
+     "activity_name": "Device Show"
+    },
+    "subject": {
+     "tenant": "acme",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "acme",
+    "sluis": {
+     "client_id": "cli"
+    }
+   },
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Device Show\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"session@dev\"}},\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"session.device_show\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"service\":{\"name\":\"session\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"client_id\":\"cli\"}},\"user\":{\"type_id\":1,\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}}"
   },
   {
    "name": "session.passkey_add",
