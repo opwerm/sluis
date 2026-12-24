@@ -19,7 +19,8 @@ use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
     DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionServiceClient, TokenRequest, UserInfoRequest,
+    PasskeySignInRequest, RevokeRequest, SessionServiceClient, SignOutPageRequest, SignOutRequest,
+    TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
@@ -59,7 +60,7 @@ const PASSKEY_COOKIE: &str = "__Host-sluis_passkey";
 /// no session and signs in, so on the three routes it is no value and never a refusal.
 const SESSION_COOKIE: &str = "__Host-sluis_session";
 /// The name of the cookie that holds the sealed binding of a form of sluis (`FormCookie` of `session`, SameSite=Strict), which
-/// the posts of the device approval page hand to session.
+/// the posts of the pages of sluis hand to session.
 const FORM_COOKIE: &str = "__Host-sluis_form";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
@@ -545,6 +546,15 @@ async fn route(
             method_ok(&parts.method, &[Method::POST], "POST")?;
             device_decision(state, &parts.headers, query, body).await
         }
+        (Front::Identity, "/signout") => {
+            trace.route = "signout";
+            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            if parts.method == Method::GET {
+                sign_out_page(state, &parts.headers, query, &body).await
+            } else {
+                sign_out(state, &parts.headers, query, body).await
+            }
+        }
         (Front::Identity, "/device_authorization") => {
             trace.route = "device_authorization";
             // RFC 8628 section 3.1: POST, the parameters in a form body.
@@ -948,20 +958,78 @@ async fn device_page(
     Ok(Done::Relay(reply.into_owned()))
 }
 
-/// The form of a post of the approval page: only the page's own form posts here. The address is counted first, then a post
+/// The sign-out page: no parameter. A page of another site cannot make a browser load it as an image or a script.
+async fn sign_out_page(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: &Incoming,
+) -> Result<Done, Refuse> {
+    state
+        .limiter
+        .address(Limit::AuthorizeAddress, headers)
+        .await?;
+    no_body(body)?;
+    if cross_site_subresource(headers) {
+        return Err(Refuse::new(403, "fetch_site"));
+    }
+    Params::parse(query, QUERY_MAX)
+        .and_then(|p| p.only(routes::SIGNOUT_PAGE))
+        .map_err(bad)?;
+    let r = SignOutPageRequest {
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..SignOutPageRequest::default()
+    };
+    let reply = state
+        .session
+        .sign_out_page_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The post of the sign-out page.
+async fn sign_out(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    let p = page_post(
+        state,
+        Limit::AuthorizeAddress,
+        headers,
+        query,
+        body,
+        routes::SIGNOUT,
+    )
+    .await?;
+    let r = SignOutRequest {
+        csrf: p.get("csrf"),
+        form_cookie: cookie_named(headers, FORM_COOKIE)?,
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..SignOutRequest::default()
+    };
+    let reply = state
+        .session
+        .sign_out_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The form of a post of a page of sluis: only the page's own form posts here. The address is counted first, then a post
 /// that a page of another origin made is refused (Fetch Metadata; session holds it to the form cookie, which is
 /// SameSite=Strict, and to the token besides), and only then is the body read.
 async fn page_post(
     state: &State,
+    limit: Limit,
     headers: &HeaderMap,
     query: &str,
     body: Incoming,
     names: &[&str],
 ) -> Result<Params, Refuse> {
-    state
-        .limiter
-        .address(Limit::DeviceEntryAddress, headers)
-        .await?;
+    state.limiter.address(limit, headers).await?;
     if other_origin(headers) {
         return Err(Refuse::new(403, "fetch_site"));
     }
@@ -981,7 +1049,15 @@ async fn device_lookup(
     query: &str,
     body: Incoming,
 ) -> Result<Done, Refuse> {
-    let p = page_post(state, headers, query, body, routes::DEVICE_LOOKUP).await?;
+    let p = page_post(
+        state,
+        Limit::DeviceEntryAddress,
+        headers,
+        query,
+        body,
+        routes::DEVICE_LOOKUP,
+    )
+    .await?;
     state.limiter.user_code(&p.get("user_code")).await?;
     let r = DeviceLookupRequest {
         user_code: p.get("user_code"),
@@ -1005,7 +1081,15 @@ async fn device_decision(
     query: &str,
     body: Incoming,
 ) -> Result<Done, Refuse> {
-    let p = page_post(state, headers, query, body, routes::DEVICE_DECISION).await?;
+    let p = page_post(
+        state,
+        Limit::DeviceEntryAddress,
+        headers,
+        query,
+        body,
+        routes::DEVICE_DECISION,
+    )
+    .await?;
     let r = DeviceDecisionRequest {
         decision: p.get("decision"),
         csrf: p.get("csrf"),

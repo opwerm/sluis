@@ -115,6 +115,12 @@ pub(crate) const DEVICE_LOOKUP: &[&str] = &["user_code", "csrf"];
 /// `DeviceDecisionRequest` without the two cookies. The user code is not a parameter: session takes the one the page showed.
 pub(crate) const DEVICE_DECISION: &[&str] = &["decision", "csrf"];
 
+/// `SignOutPageRequest` without `session_cookie`, which is a header: the page takes nothing from its link.
+pub(crate) const SIGNOUT_PAGE: &[&str] = &[];
+
+/// `SignOutRequest` without the two cookies: the token of the page's form. Whose session ends is what the cookies say.
+pub(crate) const SIGNOUT: &[&str] = &["csrf"];
+
 /// `TokenExchangeRequest`: RFC 8693 section 2.1, and `client_secret` of RFC 6749 section 2.3.1.
 /// `authorization` is a header.
 pub(crate) const TOKEN_EXCHANGE: &[&str] = &[
@@ -242,6 +248,14 @@ mod tests {
         assert_eq!(
             fields(SESSION, "DeviceDecisionRequest"),
             set(DEVICE_DECISION, &["form_cookie", "session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "SignOutPageRequest"),
+            set(SIGNOUT_PAGE, &["session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "SignOutRequest"),
+            set(SIGNOUT, &["form_cookie", "session_cookie"])
         );
         assert_eq!(
             fields(EXCHANGE, "TokenExchangeRequest"),
