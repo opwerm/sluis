@@ -44,7 +44,7 @@ Each actor runs as `<actor>@<boundary>` ([0002](/decisions/0002-families-of-acto
 
 | Actor | Layer | Responsibility | Calls |
 | ----- | ----- | -------------- | ----- |
-| `entry` | core | Parses each request, validates it against closed parameter lists and routes it. Holds nothing and has no outbound network | `signin`, `exchange`, `console`, `kv` (the route is planned), `ssh-ca`; an adapter only to route a push |
+| `entry` | core | Parses each request, validates it against closed parameter lists and routes it. Holds nothing and has no outbound network | `signin`, `exchange`, `console`, `kv`, `ssh-ca`; an adapter only to route a push |
 | `signin` | core | Sign-in, sign-in sessions, the session cookie and step-up | `policy`, `signer`, `exchange`, `adapter-upstream-oidc` |
 | `console` | core | The operator API. Checks delegation and routes each write to the owner of the kind | `signin`, `exchange`, `policy`, the adapters |
 | `exchange` | core | Token exchange, enrolment, the front of the signing API, the verifiers of proofs, and the owner of what a tenant has configured | `policy`, `signer`, `ca`, the adapters |
