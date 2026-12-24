@@ -21,7 +21,7 @@ const (
 	RoleBase Role = "base"
 	// RoleFoundation is store, key and exporter: every installation runs them.
 	RoleFoundation Role = "foundation"
-	// RoleModule is identity, audit-writer, audit-search and quota: on top of the foundation, and no module needs another.
+	// RoleModule is identity, audit-writer, audit-search, kv and quota: on top of the foundation, and no module needs another.
 	RoleModule Role = "module"
 	// RoleDriver is one driver executable, private to its owner.
 	RoleDriver Role = "driver"
@@ -151,7 +151,7 @@ func PlanFiles(images, actors, units string) ([]Spec, []Actor, error) {
 }
 
 // actorPackage is the package an actor's executable belongs to. The foundation is the base package `sluis` (the CLI, policy and
-// entry) and the data and keys families, one package each; the other work actors except quota are the identity module; the audit
+// entry) and the data and keys families, one package each; kv and quota are a module each; the other work actors are the identity module; the audit
 // family splits into the writer (the writer and the witness) and the search (the indexer and the reader) (ADR 0013, "Packaging per
 // runtime"). Its names are the ones of the generated units (tools/gen/units packageOf).
 func actorPackage(a Actor) (pkg string, role Role, err error) {
@@ -162,8 +162,8 @@ func actorPackage(a Actor) (pkg string, role Role, err error) {
 	case "data", "keys":
 		return "sluis-" + a.Name, RoleFoundation, nil
 	case "work":
-		if a.Name == "quota" {
-			return "sluis-quota", RoleModule, nil
+		if a.Name == "kv" || a.Name == "quota" {
+			return "sluis-" + a.Name, RoleModule, nil
 		}
 		return "sluis-identity", RoleModule, nil
 	case "audit":
@@ -296,6 +296,8 @@ func describe(pkg string) string {
 		return "sluis audit module: the writer and the witness"
 	case "sluis-audit-search":
 		return "sluis audit module: the indexer and the reader"
+	case "sluis-kv":
+		return "sluis key-value module: versioned static secrets"
 	case "sluis-quota":
 		return "sluis quota module"
 	}

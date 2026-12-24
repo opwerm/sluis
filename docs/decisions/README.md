@@ -136,6 +136,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0075 |
 | [0075](0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it.md) | sluis KV is the secret store of an installation, and External Secrets reads it | core | Accepted |
 | [0081](0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets.md) | `sluis kv` speaks a contract of its own, and the Vault subset is for External Secrets | core | Accepted |
+| [0085](0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again.md) | KV is a package of its own, and its calls can be sent again | core | Accepted |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 

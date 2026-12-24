@@ -25,7 +25,7 @@ sluis-console@dev.service	sluis-console@.service	actor	actors/console	sluis-cons
 sluis-entry-audit@dev.service	sluis-entry-audit@.service	actor	actors/entry	sluis-entry-dev	61000	sluis	sluis-audit-search,sluis-driver-writer-spool,sluis-harness-forwarder
 sluis-entry@dev.service	sluis-entry@.service	actor	actors/entry	sluis-entry-dev	61000	sluis	sluis-driver-writer-spool,sluis-harness-forwarder,sluis-identity,sluis-key,sluis-store
 sluis-exchange@dev.service	sluis-exchange@.service	actor	actors/exchange	sluis-exchange-dev	61003	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
-sluis-kv@dev.service	sluis-kv@.service	actor	actors/kv	sluis-kv-dev	61032	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
+sluis-kv@dev.service	sluis-kv@.service	actor	actors/kv	sluis-kv-dev	61032	sluis-kv	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-policy@dev.service	sluis-policy@.service	actor	actors/policy	sluis-policy-dev	61005	sluis	sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-session@dev.service	sluis-session@.service	actor	actors/session	sluis-session-dev	61001	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-signer@dev.service	sluis-signer@.service	actor	actors/signer	sluis-signer-dev	61004	sluis-identity	sluis-driver-writer-spool,sluis-key,sluis-store

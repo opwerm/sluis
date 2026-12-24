@@ -18,7 +18,7 @@ import (
 
 // adrPackages are the packages of ADR 0013 that hold a unit. A name outside this list is a package that the ADR does not know.
 var adrPackages = []string{
-	"sluis", "sluis-store", "sluis-key", "sluis-exporter", "sluis-identity", "sluis-audit-writer", "sluis-audit-search", "sluis-quota", "sluis-node",
+	"sluis", "sluis-store", "sluis-key", "sluis-exporter", "sluis-identity", "sluis-audit-writer", "sluis-audit-search", "sluis-kv", "sluis-quota", "sluis-node",
 }
 
 // sysusersNames are the user and group names a sysusers.d file makes: "u NAME" makes the group NAME too.
@@ -101,7 +101,7 @@ func TestEveryUnitIsInAPackageOfTheADR(t *testing.T) {
 	}
 	// The foundation is a package each, and the audit module is two.
 	for name, want := range map[string]string{
-		"store": "sluis-store", "key": "sluis-key", "exporter": "sluis-exporter", "quota": "sluis-quota",
+		"store": "sluis-store", "key": "sluis-key", "exporter": "sluis-exporter", "kv": "sluis-kv", "quota": "sluis-quota",
 		"writer": "sluis-audit-writer", "witness": "sluis-audit-writer", "indexer": "sluis-audit-search", "reader": "sluis-audit-search",
 		"policy": "sluis", "entry": "sluis", "session": "sluis-identity", "console": "sluis-identity", "adapter-github": "sluis-identity", "ssh-ca": "sluis-identity",
 	} {

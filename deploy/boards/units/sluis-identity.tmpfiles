@@ -6,7 +6,6 @@ d /run/sluis/adapter-upstream-oidc 0751 sluis-adapter-upstream-oidc-dev sluis-ad
 d /run/sluis/ca 0751 sluis-ca-dev sluis-ca-dev -
 d /run/sluis/console 0751 sluis-console-dev sluis-console-dev -
 d /run/sluis/exchange 0751 sluis-exchange-dev sluis-exchange-dev -
-d /run/sluis/kv 0751 sluis-kv-dev sluis-kv-dev -
 d /run/sluis/session 0751 sluis-session-dev sluis-session-dev -
 d /run/sluis/signer 0751 sluis-signer-dev sluis-signer-dev -
 d /run/sluis/ssh-ca 0751 sluis-ssh-ca-dev sluis-ssh-ca-dev -
