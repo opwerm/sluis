@@ -105,10 +105,10 @@ flowchart LR
 
 | Party | What they do with sluis |
 | ----- | ----------------------- |
-| **People** | From a browser or a CLI, sign in through an upstream identity provider, refresh, list and revoke their sign-in sessions, and sign out. Device login for headless machines is partly built and cannot be used yet ([Device login](#device-login)) |
+| **People** | From a browser or a CLI, sign in through an upstream identity provider, refresh, and sign out. Listing and revoking their own sign-in sessions is planned. On a machine with no browser they sign in with device login, for a client whose configuration turns it on ([Device login](#device-login)) |
 | **Robots** | CI jobs, workloads and services present a platform token (a GitHub Actions token, a Kubernetes ServiceAccount token, an AWS web-identity token) and exchange it for an access token, a downstream credential, or a certificate |
 | **Relying parties** | Apps and cloud APIs read discovery and the key set, then verify tokens offline with any standard JOSE library. sluis needs no client library |
-| **Operators** | Through the console and the CLI, connect integrations, manage clients and secrets, and, once the optional token certificate is on (off in the core), request and install the certificates of the intermediates (`sluis key request`, `install`, `status`). Backup is a job of exporter@; a restore is the operator's command `sluis restore` ([0010](/decisions/0010-backup-and-recovery/#restore)) |
+| **Operators** | Through the console and the CLI, connect integrations, manage clients and secrets, and, once the optional token certificate is on (off in the core), request and install the certificates of the intermediates (`sluis key request`, `install`, `status`). Planned: backup as a job of exporter@, and restore as the operator's command `sluis restore` ([0010](/decisions/0010-backup-and-recovery/#restore)) |
 | **Auditors** | Auditors and independent verifiers query the audit trail and verify it without trusting sluis's index or data |
 | **Upstream identity providers** | Workspace directories and generic OpenID Connect authenticate people. sluis federates sign-in and never stores a password for a person |
 | **Directory and team systems** | The source of facts: who is in which group or team. sluis reads and reconciles them, and policy maps the facts to grants |
@@ -159,7 +159,7 @@ Both are `POST /token` with `grant_type=urn:ietf:params:oauth:grant-type:token-e
 
 Connect services (JSON or protobuf over HTTP) on the console's own host, under one fixed prefix ([0027](/decisions/0027-the-console/#the-browser)), package `sluis.console.v2alpha1` until v2.0.0 ([Contracts and errors](/reference/contracts/#packages-and-files)), served by the `console` actor through `entry`. Console calls use the same-origin HttpOnly session cookie, and the browser holds no token. A workload may call them with its own platform token; some services also accept a CLI bearer. The roles are `viewer` and `operator`, scoped to a tenant or to all ([0027](/decisions/0027-the-console/#roles)). The console checks the operator's delegation and routes each write to the actor that owns the kind, and the write is audited under the signed-in person's name ([0002](/decisions/0002-families-of-actors/#the-console)). The single-page application is a separate artifact on the same origin ([The console's static host](/architecture/deployment/#the-consoles-static-host)).
 
-The services are `SessionService` (list and revoke sign-in sessions; the name follows the executable of `signin`), `AccessService` (`WhoAmI`, `Explain`, the effective policy, recovery status, group search), `BackupService` (status and history, read-only), and one service per adapter (connect, reconnect, probe, refresh, disconnect; for a minter, list, rotate and revoke what it minted).
+Planned, and none of them built yet: `SessionService` (list and revoke sign-in sessions; the name follows the executable of `signin`), `AccessService` (`WhoAmI`, `Explain`, the effective policy, recovery status, group search), `BackupService` (status and history, read-only), and one service per adapter (connect, reconnect, probe, refresh, disconnect; for a minter, list, rotate and revoke what it minted).
 
 Browser redirect routes under `/connect/<integration>/`, on the console's host, complete the provider flows.
 
@@ -173,7 +173,7 @@ sluis does not serve the audit trail. Audit's own front serves it, on a host of 
 | ------- | ----------------------- |
 | `sluis` CLI, login, token, exchange, credential helpers for kubeconfig and cloud SDKs | The endpoints above, with results cached under the user's config directory |
 | `sluis config check`, `sluis config explain` | Offline by default, with no call to sluis. With `--live` they read the durable kinds through the console API, with an operator's credentials |
-| `sluis restore`, `doctor` | On the host. `restore` runs as store@ under its own restore identity ([0010](/decisions/0010-backup-and-recovery/#restore)) |
+| `sluis doctor`, and `sluis restore` (planned) | On the host. `restore` will run as store@ under its own restore identity ([0010](/decisions/0010-backup-and-recovery/#restore)) |
 | Scheduled work (directory refresh, reconcile passes, rotation, backup) | Events from a timer, a queue or a platform scheduler, not user API. A job that must run once takes a lease ([0003](/decisions/0003-units-transports-and-fusion/#units)) |
 
 #### Browser session
