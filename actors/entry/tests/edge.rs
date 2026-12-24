@@ -34,9 +34,10 @@ use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, PasskeyAddRequest,
-    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt,
-    TokenRequest, UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
+    DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
+    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, TokenRequest,
+    UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -59,6 +60,9 @@ struct Calls {
     userinfo: Vec<UserInfoRequest>,
     revoke: Vec<RevokeRequest>,
     device: Vec<DeviceAuthorizationRequest>,
+    device_page: Vec<DevicePageRequest>,
+    device_lookup: Vec<DeviceLookupRequest>,
+    device_decision: Vec<DeviceDecisionRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
     passkey_register: Vec<PasskeyRegisterRequest>,
     passkey_signin: Vec<PasskeySignInRequest>,
@@ -84,6 +88,8 @@ struct Fake {
     rsa: Mutex<Option<(String, String)>>,
     /// The issuer of the `Boundary` that store@ holds; `None` is [`ISSUER`].
     issuer: Mutex<Option<String>>,
+    /// `Boundary.device_verification_client`; empty, the default, is the approval page off.
+    device_client: Mutex<String>,
     emitted: Mutex<Vec<Value>>,
     /// The `RateBound` item that store@ holds; `None` is no document (every limit is its default).
     rate_bound: Mutex<Option<RateBound>>,
@@ -207,6 +213,45 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .device
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn device_page(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, DevicePageRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .device_page
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn device_lookup(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, DeviceLookupRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .device_lookup
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn device_decision(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, DeviceDecisionRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .device_decision
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -369,6 +414,7 @@ impl StoreService for FakeStore {
                     .unwrap()
                     .clone()
                     .unwrap_or_else(|| ISSUER.into()),
+                device_verification_client: self.0.device_client.lock().unwrap().clone(),
                 ..Boundary::default()
             }
             .encode_to_vec(),
@@ -2776,8 +2822,8 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
             assert_eq!(r.status, 404, "{method} {route}");
         }
     }
-    // The device authorization grant is the one thing that is served and not listed: there is no page yet on which a person
-    // can approve, so a client that found it here would start a sign-in that cannot end. The page adds both fields.
+    // With no verification client the approval page is off, and the device authorization grant is served and not listed: a
+    // client that found it here would start a sign-in that cannot end.
     assert!(doc.get("device_authorization_endpoint").is_none());
     let form = b"client_id=app&scope=openid";
     let r = http(&up, "POST", "/device_authorization", &[FORM], form).await;
@@ -4181,6 +4227,218 @@ async fn the_passkey_routes_are_audited_as_their_own_actions() {
             "entry.passkeys_add"
         ]
     );
+}
+
+// ---------------------------------------------------------------- the device approval page
+
+/// With a verification client the discovery document names the endpoint and the grant (RFC 8628 section 4).
+#[tokio::test]
+async fn discovery_names_the_device_grant_when_there_is_a_page_to_approve_on() {
+    let up = up().await;
+    *up.fake.device_client.lock().unwrap() = "sluis-cli".into();
+    let r = http(&up, "GET", "/.well-known/openid-configuration", &[], b"").await;
+    let doc: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(
+        doc["device_authorization_endpoint"],
+        format!("{ISSUER}/device_authorization")
+    );
+    assert!(
+        doc["grant_types_supported"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g == "urn:ietf:params:oauth:grant-type:device_code")
+    );
+}
+
+/// The page takes no parameter, so no link carries a user code; the posts take the closed list and the two cookies.
+///
+/// verifies: REQ-AUTHN-116
+#[tokio::test]
+async fn the_device_page_takes_no_parameter_and_hands_its_cookies_to_session() {
+    let up = up().await;
+    let cookies = (
+        "Cookie",
+        "__Host-sluis_session=sess; __Host-sluis_form=form; other=x",
+    );
+    assert_eq!(
+        http(&up, "GET", "/device", &[cookies], b"").await.status,
+        200
+    );
+    for target in ["/device?user_code=BBBB-BBBB", "/device?x=1", "/device?x"] {
+        assert_eq!(
+            http(&up, "GET", target, &[], b"").await.status,
+            400,
+            "{target}"
+        );
+    }
+    let r = http(
+        &up,
+        "GET",
+        "/device",
+        &[
+            ("Sec-Fetch-Site", "cross-site"),
+            ("Sec-Fetch-Mode", "no-cors"),
+        ],
+        b"",
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    let r = http(
+        &up,
+        "POST",
+        "/device",
+        &[FORM, cookies],
+        b"user_code=bbbb-bbbb&csrf=t",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let r = http(
+        &up,
+        "POST",
+        "/device/decision",
+        &[FORM, cookies],
+        b"decision=approve&csrf=t",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    for (target, body) in [
+        // The code a decision is about is the one the page showed, never a field.
+        (
+            "/device/decision",
+            "decision=approve&csrf=t&user_code=BBBB-BBBB",
+        ),
+        ("/device", "user_code=BBBB-BBBB&csrf=t&decision=approve"),
+        ("/device?csrf=t", "user_code=BBBB-BBBB"),
+    ] {
+        assert_eq!(
+            http(&up, "POST", target, &[FORM], body.as_bytes())
+                .await
+                .status,
+            400,
+            "{target} {body}"
+        );
+    }
+    assert_eq!(
+        http(&up, "GET", "/device/decision", &[], b"").await.status,
+        405
+    );
+    let c = up.fake.calls.lock().unwrap();
+    assert_eq!(
+        (
+            c.device_page.len(),
+            c.device_lookup.len(),
+            c.device_decision.len()
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!(c.device_page[0].session_cookie, "sess");
+    let l = &c.device_lookup[0];
+    assert_eq!(
+        (
+            l.user_code.as_str(),
+            l.csrf.as_str(),
+            l.form_cookie.as_str(),
+            l.session_cookie.as_str()
+        ),
+        ("bbbb-bbbb", "t", "form", "sess")
+    );
+    let d = &c.device_decision[0];
+    assert_eq!(
+        (
+            d.decision.as_str(),
+            d.csrf.as_str(),
+            d.form_cookie.as_str(),
+            d.session_cookie.as_str()
+        ),
+        ("approve", "t", "form", "sess")
+    );
+}
+
+/// A post that a page of another site or another host made never reaches session.
+///
+/// verifies: REQ-AUTHN-116
+#[tokio::test]
+async fn a_cross_site_post_of_the_device_page_is_refused() {
+    let up = up().await;
+    for site in ["cross-site", "same-site", "none"] {
+        for (target, body) in [
+            ("/device", "user_code=BBBB-BBBB&csrf=t"),
+            ("/device/decision", "decision=approve&csrf=t"),
+        ] {
+            let r = http(
+                &up,
+                "POST",
+                target,
+                &[FORM, ("Sec-Fetch-Site", site)],
+                body.as_bytes(),
+            )
+            .await;
+            assert_eq!(r.status, 403, "{site} {target}");
+        }
+    }
+    let c = up.fake.calls.lock().unwrap();
+    assert!(c.device_lookup.is_empty() && c.device_decision.is_empty());
+}
+
+/// The entries of one user code are bounded whoever makes them, and the posts of one address are too. The refusal says
+/// nothing of whether the code exists: session is not asked.
+///
+/// verifies: REQ-AUTHN-118
+#[tokio::test]
+async fn the_guesses_of_a_user_code_are_limited_per_address_and_per_code() {
+    let enter = async |up: &Up, addr: &str, code: &str| {
+        let body = format!("user_code={code}&csrf=t");
+        http(up, "POST", "/device", &[FORM, (XFF, addr)], body.as_bytes()).await
+    };
+    let up = up().await;
+    // One code, typed in several ways, from several addresses: five.
+    for (i, code) in [
+        "BCDF-GHJK",
+        "bcdf-ghjk",
+        "BCDFGHJK",
+        "bcdf+ghjk",
+        "B-C-D-F-G-H-J-K",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = enter(&up, &format!("198.51.100.{i}"), code).await;
+        assert_eq!(r.status, 200, "{code}");
+    }
+    let r = enter(&up, "198.51.100.99", "BCDFGHJK").await;
+    assert_eq!(r.status, 429);
+    assert_eq!(last_record(&up)["status_code"], "rate_device_user_code");
+    assert_eq!(enter(&up, "198.51.100.99", "BBBBBBBB").await.status, 200);
+    assert_eq!(up.fake.calls.lock().unwrap().device_lookup.len(), 6);
+    for m in up.fake.macs.lock().unwrap().iter() {
+        if m.label == "sluis-rate-user-code-v1" {
+            assert_eq!(m.purpose, "mac");
+        }
+    }
+    let ids = format!(
+        "{:?}",
+        up.fake.windows.lock().unwrap().keys().collect::<Vec<_>>()
+    );
+    assert!(!ids.contains("BCDF"), "{ids}");
+
+    // One address, many codes: ten posts a minute, the decision among them.
+    let up = up_with(|b| b.device_entry_address = lim(3, 3600)).await;
+    let got = [
+        enter(&up, A, "BBBBBBBB").await,
+        enter(&up, A, "CCCCCCCC").await,
+        http(
+            &up,
+            "POST",
+            "/device/decision",
+            &[FORM, (XFF, A)],
+            b"decision=deny&csrf=t",
+        )
+        .await,
+        enter(&up, A, "DDDDDDDD").await,
+    ];
+    assert_eq!(statuses(&got), [200, 200, 200, 429]);
+    assert_eq!(last_record(&up)["status_code"], "rate_device_entry_address");
 }
 
 // ---------------------------------------------------------------- the audit front

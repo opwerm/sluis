@@ -1,6 +1,7 @@
 //! The limits of `entry` (ADR 0036, "Inside sluis", and its amendment of 2026-11-18, decision H7): a token bucket per client and
 //! a token bucket per source address on `/token` and `/authorize`, and a token bucket per source address on the recovery
-//! routes and on `/device_authorization` (REQ-AUTHN-118). A bucket is an item of the temp kind `RateWindow`
+//! routes, on `/device_authorization` and on the posts of the device approval page, which also has a bucket per user code
+//! (REQ-AUTHN-118). A bucket is an item of the temp kind `RateWindow`
 //! (`sluis_store::ratewindow`), refilled by time.
 //!
 //! - **What a bucket is keyed by.** A client is its id, when the installation declares the client (`InstallationClient`): every
@@ -44,6 +45,11 @@ use crate::refuse::Refuse;
 /// The label of the keyed hash of a source address. key@ binds it into the input, so no other use of the `mac` key makes
 /// the same hash of the same bytes.
 const ADDRESS_LABEL: &str = "sluis-rate-address-v1";
+/// The label of the keyed hash of a user code that a person entered, so that the item holds no code.
+const USER_CODE_LABEL: &str = "sluis-rate-user-code-v1";
+/// The consonants a user code is made of (RFC 8628 section 6.1) and its length: session's `userCodeAlphabet`.
+const USER_CODE_ALPHABET: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
+const USER_CODE_LEN: usize = 8;
 
 /// How long the limits and the declared clients that were read are kept: a tightened bound takes effect within it.
 const KEEP: Duration = Duration::from_secs(5);
@@ -67,6 +73,8 @@ pub(crate) enum Limit {
     AuthorizeAddress,
     RecoveryAddress,
     DeviceAddress,
+    DeviceEntryAddress,
+    DeviceUserCode,
 }
 
 impl Limit {
@@ -79,6 +87,8 @@ impl Limit {
             Self::AuthorizeAddress => "authorize-address",
             Self::RecoveryAddress => "recovery-address",
             Self::DeviceAddress => "device-address",
+            Self::DeviceEntryAddress => "device-entry-address",
+            Self::DeviceUserCode => "device-user-code",
         }
     }
 
@@ -93,6 +103,8 @@ impl Limit {
                 Self::AuthorizeAddress => "rate_authorize_address",
                 Self::RecoveryAddress => "rate_recovery_address",
                 Self::DeviceAddress => "rate_device_address",
+                Self::DeviceEntryAddress => "rate_device_entry_address",
+                Self::DeviceUserCode => "rate_device_user_code",
             },
         )
     }
@@ -105,6 +117,8 @@ impl Limit {
             Self::AuthorizeAddress => l.authorize_address,
             Self::RecoveryAddress => l.recovery_address,
             Self::DeviceAddress => l.device_address,
+            Self::DeviceEntryAddress => l.device_entry_address,
+            Self::DeviceUserCode => l.device_user_code,
         }
     }
 }
@@ -114,6 +128,19 @@ impl Limit {
 pub(crate) struct Level {
     pub milli_tokens: u64,
     pub at_ms: i64,
+}
+
+/// A typed user code in its normal form, as session reads it (RFC 8628 section 6.1): case, a hyphen and a space do not
+/// matter. `None` for what is no user code.
+fn normal_user_code(typed: &str) -> Option<Vec<u8>> {
+    let code: Vec<u8> = typed
+        .bytes()
+        .filter(|c| !matches!(c, b'-' | b' '))
+        .map(|c| c.to_ascii_uppercase())
+        .take(USER_CODE_LEN + 1)
+        .collect();
+    (code.len() == USER_CODE_LEN && code.iter().all(|c| USER_CODE_ALPHABET.contains(c)))
+        .then_some(code)
 }
 
 /// A token, in the thousandths that a level counts.
@@ -210,7 +237,7 @@ impl Limiter {
             return Ok(());
         };
         let settings = self.settings().await?;
-        let hash = self.hash(&addr).await?;
+        let hash = self.hash(ADDRESS_LABEL, &addr).await?;
         self.admit(limit, &hash, limit.rate(&settings.limits)).await
     }
 
@@ -230,6 +257,23 @@ impl Limiter {
         };
         self.admit(limit, &subject, limit.rate(&settings.limits))
             .await
+    }
+
+    /// Counts an entry of a user code, whoever makes it (REQ-AUTHN-118), before session is asked whether the code exists, so
+    /// that the answer past the bound says nothing of it. What cannot be a user code is not counted: session finds nothing
+    /// under it, and the address bound holds its sender.
+    ///
+    /// # Errors
+    ///
+    /// As [`Limiter::address`].
+    pub(crate) async fn user_code(&self, typed: &str) -> Result<(), Denied> {
+        let Some(code) = normal_user_code(typed) else {
+            return Ok(());
+        };
+        let settings = self.settings().await?;
+        let hash = self.hash(USER_CODE_LABEL, &code).await?;
+        let limit = Limit::DeviceUserCode;
+        self.admit(limit, &hash, limit.rate(&settings.limits)).await
     }
 
     async fn settings(&self) -> Result<Settings, Denied> {
@@ -298,16 +342,16 @@ impl Limiter {
         })
     }
 
-    /// The id of the bucket of a source address: `<hex of the first 128 bits of the keyed hash>`. key@ makes it, and it holds
-    /// the address in no form.
-    async fn hash(&self, addr: &[u8]) -> Result<String, Denied> {
+    /// The id of the bucket of a source address or of a user code: `<hex of the first 128 bits of the keyed hash>`. key@ makes
+    /// it, and it holds the input in no form.
+    async fn hash(&self, label: &str, input: &[u8]) -> Result<String, Denied> {
         let down = Refuse::new(503, "rate_key");
         let resp = tokio::time::timeout(
             READ,
             self.keys.mac(MacRequest {
                 purpose: "mac".into(),
-                label: ADDRESS_LABEL.into(),
-                input: addr.to_vec(),
+                label: label.into(),
+                input: input.to_vec(),
                 ..MacRequest::default()
             }),
         )

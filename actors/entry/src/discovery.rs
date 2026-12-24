@@ -192,6 +192,14 @@ pub(crate) fn discovery(b: &Boundary, rs256: bool) -> Option<Vec<u8>> {
         "authorization_response_iss_parameter_supported": true,
     });
     let mut doc = doc;
+    // The device authorization grant (RFC 8628 section 4) is named only where a person can approve: with no verification client
+    // the approval page is off.
+    if !b.device_verification_client.is_empty() {
+        doc["device_authorization_endpoint"] = json!(format!("{iss}/device_authorization"));
+        if let Some(grants) = doc["grant_types_supported"].as_array_mut() {
+            grants.push(json!("urn:ietf:params:oauth:grant-type:device_code"));
+        }
+    }
     // The acr values this boundary enforces (OpenID Connect Discovery 1.0 section 3), from the list that `session` enforces
     // `acr_values` against: the Boundary's, and one source. An unlisted value in a request is ignored, so the list is what
     // a client can rely on; none listed, no field.
