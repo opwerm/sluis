@@ -254,3 +254,29 @@ func TestForgetCookiesMakesTheBrowserAStrangerAndLastIsThePageRead(t *testing.T)
 	}
 	d.ForgetCookies("no-such-host") // nothing to forget, nothing fails
 }
+
+// A request that names the passkey level is answered with sluis's page that offers one: the driver takes the link to the identity
+// provider, and a page without that link is an error and not a loop.
+func TestAuthorizeTakesTheWayPastThePasskeyPage(t *testing.T) {
+	const authKey = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" // the RFC 6238 key, base32
+	var fails atomic.Int32
+	idp := fakeIDP(t, func() string { return "050471" }, &fails)
+	link := `<p><a href="` + idp.URL + `/auth?x=1&amp;y=2" data-sluis-action="upstream">Continue with your organisation</a></p>`
+	sluis := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := `<body data-sluis-page="passkey-signin"><form method="post" action="/passkeys/signin"><input type="hidden" name="response" value=""></form>`
+		if r.URL.Path == "/authorize" {
+			page += link
+		}
+		_, _ = fmt.Fprint(w, page)
+	}))
+	t.Cleanup(sluis.Close)
+	d := &Driver{Client: idp.Client(), Stop: stopAtCallback, Now: func() time.Time { return time.Unix(1111111111, 0) }}
+	c := Credentials{Username: "alice", Password: "pw", TOTPSecret: authKey}
+	u, err := d.Authorize(context.Background(), sluis.URL+"/authorize", c)
+	if err != nil || u.Query().Get("code") != "c1" {
+		t.Fatalf("Authorize = %v, %v; want the code c1", u, err)
+	}
+	if _, err := d.Authorize(context.Background(), sluis.URL+"/nolink", c); err == nil || !strings.Contains(err.Error(), "no way to the identity provider") {
+		t.Fatalf("a page without the link: %v", err)
+	}
+}

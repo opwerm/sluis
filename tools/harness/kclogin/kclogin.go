@@ -8,6 +8,7 @@
 package kclogin
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // RFC 6238 sets HMAC-SHA1 as the default of TOTP, and the identity provider's authenticators use it
@@ -81,7 +82,9 @@ var (
 	formRE   = regexp.MustCompile(`(?is)<form\b[^>]*\baction="([^"]+)"`)
 	hiddenRE = regexp.MustCompile(`(?is)<input\b[^>]*>`)
 	attrRE   = regexp.MustCompile(`(?is)\b(type|name|value)\s*=\s*"([^"]*)"`)
-	errRE    = regexp.MustCompile(`(?is)kc-feedback-text[^>]*>([^<]*)`)
+	// upstreamRE is the link of sluis's passkey page to the identity provider.
+	upstreamRE = regexp.MustCompile(`(?is)<a\b[^>]*\bhref="([^"]+)"[^>]*\bdata-sluis-action="upstream"`)
+	errRE      = regexp.MustCompile(`(?is)kc-feedback-text[^>]*>([^<]*)`)
 )
 
 // Authorize follows authURL until a redirect reaches Stop, signing in with c where the identity provider asks. It
@@ -148,6 +151,20 @@ func (d *Driver) Authorize(ctx context.Context, authURL string, c Credentials) (
 		}
 		if res.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("kclogin: %s answered %d%s", u.Host, res.StatusCode, feedback(page))
+		}
+		// sluis's own page that offers a passkey (docs/decisions/0017, "Passkeys"), which a request whose acr_values name the
+		// passkey level gets: this person has none in reach and takes the page's link to the identity provider.
+		if bytes.Contains(page, []byte(`data-sluis-page="passkey-signin"`)) {
+			link := upstreamRE.FindSubmatch(page)
+			if link == nil {
+				return nil, fmt.Errorf("kclogin: %s offers a passkey and no way to the identity provider", u.Host)
+			}
+			t, err := u.Parse(html.UnescapeString(string(link[1])))
+			if err != nil {
+				return nil, errors.New("kclogin: a link to the identity provider that is not a URL")
+			}
+			next, method, form = t.String(), http.MethodGet, nil
+			continue
 		}
 		// A form of the identity provider: the user name and password, or the one-time password.
 		action := formRE.FindSubmatch(page)
