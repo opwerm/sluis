@@ -351,6 +351,55 @@ func BuildArches(list, semver string) ([]string, error) {
 	return res, nil
 }
 
+// WithoutArchives takes out of the plan the packages of executables that an older release did not have, when that release is packaged
+// with the plan of this tree (deploy/verify/previous.sh). absent is a comma list of the archives that the release did not publish, and an
+// empty one changes nothing. A package goes only as a whole and only when no other package names it: a package that gained an executable
+// is refused, because its units and its dependencies are those of the new executable too.
+func WithoutArchives(specs []Spec, absent string) ([]Spec, error) {
+	if absent == "" {
+		return specs, nil
+	}
+	left := map[string]bool{}
+	for _, a := range strings.Split(absent, ",") {
+		if a == "" || left[a] {
+			return nil, fmt.Errorf("%q is not a list of archives", absent)
+		}
+		left[a] = true
+	}
+	used, gone := map[string]bool{}, map[string]bool{}
+	var res []Spec
+	for _, s := range specs {
+		n := 0
+		for _, e := range s.Execs {
+			if left[e.Archive] {
+				used[e.Archive] = true
+				n++
+			}
+		}
+		switch n {
+		case 0:
+			res = append(res, s)
+		case len(s.Execs):
+			gone[s.Name] = true
+		default:
+			return nil, fmt.Errorf("%s holds executables the release had and executables it did not have: it cannot be built for that release with the units of this tree", s.Name)
+		}
+	}
+	for a := range left {
+		if !used[a] {
+			return nil, fmt.Errorf("no package holds an executable of the archive %s", a)
+		}
+	}
+	for _, s := range res {
+		for _, d := range slices.Concat(s.Needs, s.Weak) {
+			if gone[d] {
+				return nil, fmt.Errorf("%s depends on %s, which the release did not have", s.Name, d)
+			}
+		}
+	}
+	return res, nil
+}
+
 // FileName is the name of a package file: <name>_<version>_<arch>.<deb|rpm>, with the version of the release as written in its
 // tag (2.0.0-alpha.1), not the package version (2.0.0~alpha.1): a ~ in the name of a release asset is a risk nobody has
 // measured (UNVERIFIED), and the package manager reads the version from the metadata, not from the name.

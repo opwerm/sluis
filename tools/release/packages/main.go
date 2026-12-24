@@ -54,6 +54,7 @@ func main() {
 	dist := fs.String("dist", "dist/release", "the dist directory of the GoReleaser run: the archives and metadata.json")
 	out := fs.String("out", "dist/packages", "where the packages go: empty or absent")
 	arch := fs.String("arch", "", "for a preview build, a comma list of its architectures (default: every architecture of the release)")
+	absent := fs.String("absent", "", "for an older release alone, a comma list of the archives it did not publish: their packages are left out")
 	_ = fs.Parse(os.Args[2:])
 	version, err := DistVersion(*dist)
 	if err != nil {
@@ -65,6 +66,9 @@ func main() {
 	}
 	specs, _, err := PlanFiles(*imgs, *acts, *units)
 	if err != nil {
+		fail(err)
+	}
+	if specs, err = WithoutArchives(specs, *absent); err != nil {
 		fail(err)
 	}
 	b := Builder{Dist: *dist, Out: *out, Version: version, Specs: specs, Arches: arches}
