@@ -158,7 +158,7 @@ Every kind has exactly one writer. Others read through the store, under the rule
 | ------ | -------------------------- |
 | Infrastructure as code | Config and secret kinds of the installation: `Boundary`, `KeyPlan`, `Tunables`, `Upstream`, `BackupPlan`, `ExportDestination`, `BreakGlassPasskey`, and the secrets such as `UpstreamSecret` |
 | The publishing pipeline | Reviewed config in the source: `Policy`, `RegulatedPartyPolicy`, `GrantVocabulary`, `ExchangeTrust`, `PkiProfile` |
-| `signin` | Everything about people: `Person`, `UpstreamLink`, `StaffPasskey`; and the temp state of sign-in: `AuthCode`, `SessionChain`, `ClientDocument` |
+| `signin` | Everything about people: `Person`, `UpstreamLink`, `StaffPasskey`; and the temp state of sign-in: `AuthCode`, `BrowserSession`, `SessionChain`, `ClientDocument` |
 | `exchange` | What a tenant has configured: `Tenant`, `TenantClient`, `ClientSecret`, `PolicyLink`; and enrolment: `EnrolmentToken`, `PendingEnrolment` |
 | An adapter | What its flow makes: `GitHubApp` and `GitHubInstallation` (`adapter-github`), `SlackConnection` (`adapter-slack`), `EntraConnection` (`adapter-upstream-oidc`); the connections `DirectoryConnection`, `MinterConnection` and `MinterTarget`; and the directory facts |
 | `key@` | `DataKeyWrap`, `KeyRevocation`, `KeyCertificate`, and on boards `PinReleaseRequest` and `PinRelease` |

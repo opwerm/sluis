@@ -98,7 +98,7 @@ Each refusal is one `store.refused` audit fact.
 
 A sealed kind's `value` is the envelope that key@ made. store@ validates its header and size and never opens it ([0005](/decisions/0005-the-store/#the-store-api)).
 
-- **It checks** that the version is known and that the length reaches the minimum (the block), and that the purpose is `data` (the purpose of every sealed kind but one) or `credential` for `StaffPasskey` and no other kind (store@'s values hook). A value that fails is `invalid_argument` with the reason `schema`.
+- **It checks** that the version is known and that the length reaches the minimum (the block), and that the purpose is the kind's: `credential` for `StaffPasskey`, `chain` for `BrowserSession`, and `data` for every other sealed kind (store@'s values hook). A value that fails is `invalid_argument` with the reason `schema`.
 - **The index entries of a sealed kind are keyed hashes or dates** that the writer computes, because store@ cannot read the value.
 - **The layout of the envelope, its authenticated data and the test vector are the `seal` block's.** The purposes are sluis's: `data`, `evidence`, `cookie`, `grant`, `chain` and `credential` are declared to it ([Keys](/concepts/keys/#data-keys)).
 - **A hashed kind has no envelope,** and a plain kind is kept as it is. A value from a secret source is neither: it passes through store@ in memory.

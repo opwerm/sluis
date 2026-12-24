@@ -482,6 +482,9 @@ actions:
 
   # session (actors/session/internal/sessiond/audit.go). A sign-in is 3002 / 1 Logon and the end of a chain 3002 / 2
   # Logoff; the stages of a token name themselves (ADR 0030, "The class mapping").
+  #
+  # An authorization request that the browser's session answers, without the upstream (ADR 0059), has `browser_session: true`, the
+  # person as its subject and the decision that admitted them; every other one is about the client and asks no policy.
   - name: session.authorize
     actor: session
     class: 3002
@@ -489,13 +492,16 @@ actions:
     outcomes: [success, failure]
     tenant: optional
     subject: optional
+    policy: optional
     fields:
+      browser_session: {type: bool}
       ignored_acr_values: {type: acr_count}
       pkce: {type: word}
     example:
       tenant: acme
       subject: true
-      sluis: {ignored_acr_values: 2, pkce: s256}
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {browser_session: true, ignored_acr_values: 2, pkce: s256}
 
   - name: session.signin
     actor: session

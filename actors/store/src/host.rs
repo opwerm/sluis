@@ -201,8 +201,8 @@ impl<G: GrantOpener> Rules for SluisRules<G> {
 }
 
 /// The values hook: [`messages::decodes`] for a plain or hashed kind with a message, and the purpose of a sealed kind's envelope
-/// (`credential` for `StaffPasskey`, `data` for every other), so that a kind is never stored under the other's key. The block has
-/// checked the envelope's version and size; store@ never opens it.
+/// (`credential` for `StaffPasskey`, `chain` for `BrowserSession`, `data` for every other), so that a kind is never stored under
+/// another's key. The block has checked the envelope's version and size; store@ never opens it.
 pub struct SluisValues;
 
 impl Values for SluisValues {

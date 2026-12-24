@@ -621,6 +621,35 @@ async fn a_staff_passkey_takes_the_credential_purpose_and_no_other_kind_does() {
     );
 }
 
+/// A BrowserSession is sealed under the tenant's chain key and under no other, and no other kind is sealed under it (ADR 0059).
+#[tokio::test]
+async fn a_browser_session_takes_the_chain_purpose_and_no_other_kind_does() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &WRITES, 60);
+    let chain = sealed_for("browser-session");
+    assert_eq!(chain[1], 5);
+    let session = |id: &str, value: &[u8]| {
+        with_ttl(
+            op(Verb::CREATE, "browser-session", "acme", id, value),
+            86_400,
+        )
+    };
+    f.write(vec![session("b1", &chain)], &grant).await.unwrap();
+    for o in [
+        session("b2", &sealed()),
+        session("b2", &sealed_for("staff-passkey")),
+        op(Verb::CREATE, "person", "acme", "b2", &chain),
+        op(Verb::CREATE, "staff-passkey", "acme", "b2", &chain),
+    ] {
+        refused(
+            f.write(vec![o], &grant).await,
+            ErrorCode::InvalidArgument,
+            "schema",
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_unmapped_plain_kind_passes_its_bytes() {
     let f = F::new().await;
@@ -2168,6 +2197,9 @@ async fn the_vectors_of_what_session_meets_in_store_hold_for_the_real_service() 
                     o = with_index(o, ix, format!("v:{ix}").as_bytes());
                 }
                 o = with_version(o, w["if_version"].as_u64().unwrap());
+                if let Some(secs) = w.get("ttl") {
+                    o = with_ttl(o, secs.as_i64().unwrap());
+                }
                 let grant = if step["grant"].as_bool().unwrap() {
                     f.grant("session", &["acme"], &["create", "update"], 60)
                 } else {

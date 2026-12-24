@@ -92,7 +92,7 @@ func TestMatchesRulesPage(t *testing.T) {
 			}
 		}
 	}
-	if checked < 18*110*7 {
+	if checked < 18*111*7 {
 		t.Fatalf("only %d verb checks ran", checked)
 	}
 	// the tables name no actor or kind the page does not have

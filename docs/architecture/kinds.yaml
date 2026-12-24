@@ -1229,7 +1229,22 @@ kinds:
     backed_up: no
     ttl: {default: "human chain 24h absolute; agent chain 14d idle and 30d absolute", max: "90d (agent chain, built-in maximum)"}
     indexes: [by_subject, by_client]
-    notes: "Interactive or agent chain: the hash of the current refresh token and its generation, class, client, sid, times, freshness per boundary, and the agent's consent (recorded on the chain). Listed and revocable by the person."
+    notes: "Interactive or agent chain: the hash of the current refresh token and its generation, class, client, sid, times, freshness per boundary, and the agent's consent (recorded on the chain). A chain that a browser sign-in started names its BrowserSession. Listed and revocable by the person."
+
+  - name: BrowserSession
+    serves: work
+    scope: boundary+tenant
+    class: temp
+    treatment: sealed
+    personal: true
+    profile: "-"
+    writer: signin
+    readers: [signin]
+    exportable: no
+    backed_up: no
+    ttl: {default: "24h (the human absolute limit, from the start of the session)", max: 24h}
+    indexes: [by_subject]
+    notes: "A person's sign-in in one browser (ADR 0059): the subject and the account that policy decides on, the start and the end, and the time, `acr` and `amr` of the latest authentication. Sealed under the tenant's `chain` key and no other, as the facts of a chain are. The id is 256 random bits, which the sealed cookie `__Host-sluis_session` names, one entry for each tenant; by_subject holds a keyed hash of the subject. A new authentication of the same person updates it and never moves its start; a deleted item asks for sign-in at the next authorization."
 
   - name: WebAuthnChallenge
     serves: work
