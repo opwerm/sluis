@@ -38,6 +38,7 @@ services:
       - key-exchange:/v/key-exchange
       - key-exporter:/v/key-exporter
       - key-indexer:/v/key-indexer
+      - key-kv:/v/key-kv
       - key-policy:/v/key-policy
       - key-reader:/v/key-reader
       - key-session:/v/key-session
@@ -688,6 +689,7 @@ services:
       - key-exchange:/run/sluis/key/dev/exchange
       - key-exporter:/run/sluis/key/dev/exporter
       - key-indexer:/run/sluis/key/dev/indexer
+      - key-kv:/run/sluis/key/dev/kv
       - key-policy:/run/sluis/key/dev/policy
       - key-reader:/run/sluis/key/dev/reader
       - key-session:/run/sluis/key/dev/session
@@ -999,6 +1001,7 @@ volumes:
   key-exchange: {}
   key-exporter: {}
   key-indexer: {}
+  key-kv: {}
   key-policy: {}
   key-reader: {}
   key-session: {}

@@ -433,8 +433,8 @@ func TestEveryCallerPurposeAndOperationNotInTheFilesIsRefused(t *testing.T) {
 	t.Logf("%d cells given by the files; key@ called %d refused cells, %d succeeded and %d reached the check after the rule", expectedAllowed, refusedCells, succeeded, reached)
 	// The counts are the registry's today. A change to the files changes them, in the same pull request: the numbers are
 	// the sweep's evidence that it called what it says, and not a smaller set.
-	if expectedAllowed != 84 || succeeded != 60 || reached != 17 || refusedCells != 3703 {
-		t.Fatalf("cells given by the files %d (want 84), succeeded %d (60), reached the check %d (17), refused %d (3703): "+
+	if expectedAllowed != 86 || succeeded != 62 || reached != 17 || refusedCells != 3911 {
+		t.Fatalf("cells given by the files %d (want 86), succeeded %d (62), reached the check %d (17), refused %d (3911): "+
 			"if the registry changed on purpose, change these numbers with it", expectedAllowed, succeeded, reached, refusedCells)
 	}
 }

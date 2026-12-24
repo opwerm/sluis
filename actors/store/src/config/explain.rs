@@ -832,7 +832,7 @@ mod tests {
             swept >= 40,
             "the sweep found {swept} keys: have the schemas changed shape?"
         );
-        assert_eq!(keys.len(), 11, "{:?}", keys.keys().collect::<Vec<_>>());
+        assert_eq!(keys.len(), 12, "{:?}", keys.keys().collect::<Vec<_>>());
 
         let readable: Vec<_> = sluis_registry::kinds()
             .iter()
