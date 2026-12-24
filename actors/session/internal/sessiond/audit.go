@@ -59,43 +59,37 @@ const (
 
 // The closed reasons of a failed step. A reason names the rule that refused and never a value.
 const (
-	reasonClient      = "client"       // unknown client, or one session does not serve
-	reasonRedirectURI = "redirect_uri" // not the client's registered redirect_uri
-	reasonRequest     = "request"      // a parameter missing, repeated or malformed
-	reasonPKCE        = "pkce"         // no S256 challenge, or the verifier does not match
-	reasonACR         = "acr_values"   // the acr_values are malformed, or the authentication met none of them
-	reasonMaxAge      = "max_age"      // the upstream's authentication is older than the client allowed, or undated
-	reasonPrompt      = "prompt"       // a prompt that is malformed, or asks for what session does not show (consent, an account chooser)
-	reasonFresh       = "fresh"        // prompt=login or max_age=0, and the upstream's authentication is not from this request, or its time cannot be right
-	// The four errors of OpenID Connect Core section 3.1.2.6 that an upstream answers a request for no interaction with are
-	// reasons too, each as it was sent: reasonLoginRequired, reasonInteractionRequired, reasonConsentRequired and
-	// reasonAccountSelectionRequired.
-	reasonLoginRequired            = "login_required"
-	reasonInteractionRequired      = "interaction_required"
-	reasonConsentRequired          = "consent_required"
-	reasonAccountSelectionRequired = "account_selection_required"
-	reasonCookie                   = "cookie"         // the sign-in cookie is missing, altered or expired
-	reasonState                    = "state"          // the callback's state is not the one sent, or the passkey ceremony is of another request
-	reasonUpstream                 = "upstream"       // the upstream refused or failed the sign-in
-	reasonDenied                   = "denied"         // policy denied
-	reasonHeld                     = "held"           // the person is held
-	reasonCode                     = "code"           // an unknown, expired or spent code
-	reasonReuse                    = "reuse"          // a spent code or refresh token presented again
-	reasonRefresh                  = "refresh_token"  // an unknown refresh token
-	reasonExpired                  = "expired"        // the session reached its idle or absolute limit
-	reasonStepUp                   = "step_up"        // policy asks for a fresher authentication
-	reasonScope                    = "scope"          // a scope outside the grant
-	reasonClientSecret             = "client_secret"  // a public client sent a secret
-	reasonNonce                    = "nonce"          // a request without PKCE carries no nonce of its own
-	reasonClientAuth               = "client_auth"    // a confidential client sent no secret or the wrong one, or the credentials cannot be read
-	reasonClientMethods            = "client_methods" // the request used two client authentication methods
-	reasonHint                     = "id_token_hint"  // the hint is not an ID token of this issuer for the client, or the person who signed in is not its subject
-	reasonPin                      = "subject_claim"  // the upstream's subject claim is not the one its issuer's first link pinned
-	reasonTokenType                = "token_type"     // a token of a type the endpoint does not revoke (an access token)
-	reasonRevoked                  = "revoked"        // the client revoked a refresh token of the chain
-	reasonPasskeysOff              = "passkeys_off"   // the installation has no FrontHost or no SignInMethods: passkeys are off
-	reasonNoPerson                 = "no_person"      // the account has no person yet: a passkey is added to a person who has signed in before
-	reasonPasskey                  = "passkey"        // the browser's answer is not an answer to this ceremony, or the credential is taken
+	reasonClient        = "client"         // unknown client, or one session does not serve
+	reasonRedirectURI   = "redirect_uri"   // not the client's registered redirect_uri
+	reasonRequest       = "request"        // a parameter missing, repeated or malformed
+	reasonPKCE          = "pkce"           // no S256 challenge, or the verifier does not match
+	reasonACR           = "acr_values"     // the acr_values are malformed, or the authentication met none of them
+	reasonMaxAge        = "max_age"        // the upstream's authentication is older than the client allowed, or undated
+	reasonPrompt        = "prompt"         // a prompt that is malformed, or asks for what session does not show (consent, an account chooser)
+	reasonFresh         = "fresh"          // prompt=login or max_age=0, and the upstream's authentication is not from this request, or its time cannot be right
+	reasonNoSession     = "no_session"     // prompt=none, and the browser has no session that meets the request
+	reasonCookie        = "cookie"         // the sign-in cookie is missing, altered or expired
+	reasonState         = "state"          // the callback's state is not the one sent, or the passkey ceremony is of another request
+	reasonUpstream      = "upstream"       // the upstream refused or failed the sign-in
+	reasonDenied        = "denied"         // policy denied
+	reasonHeld          = "held"           // the person is held
+	reasonCode          = "code"           // an unknown, expired or spent code
+	reasonReuse         = "reuse"          // a spent code or refresh token presented again
+	reasonRefresh       = "refresh_token"  // an unknown refresh token
+	reasonExpired       = "expired"        // the session reached its idle or absolute limit
+	reasonStepUp        = "step_up"        // policy asks for a fresher authentication
+	reasonScope         = "scope"          // a scope outside the grant
+	reasonClientSecret  = "client_secret"  // a public client sent a secret
+	reasonNonce         = "nonce"          // a request without PKCE carries no nonce of its own
+	reasonClientAuth    = "client_auth"    // a confidential client sent no secret or the wrong one, or the credentials cannot be read
+	reasonClientMethods = "client_methods" // the request used two client authentication methods
+	reasonHint          = "id_token_hint"  // the hint is not an ID token of this issuer for the client, or the person who signed in is not its subject
+	reasonPin           = "subject_claim"  // the upstream's subject claim is not the one its issuer's first link pinned
+	reasonTokenType     = "token_type"     // a token of a type the endpoint does not revoke (an access token)
+	reasonRevoked       = "revoked"        // the client revoked a refresh token of the chain
+	reasonPasskeysOff   = "passkeys_off"   // the installation has no FrontHost or no SignInMethods: passkeys are off
+	reasonNoPerson      = "no_person"      // the account has no person yet: a passkey is added to a person who has signed in before
+	reasonPasskey       = "passkey"        // the browser's answer is not an answer to this ceremony, or the credential is taken
 
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
@@ -106,7 +100,7 @@ const (
 // reasons is the closed list of the words above: the only reasons a refusal is logged or audited with.
 var reasons = []string{
 	reasonBearer, reasonBearerType, reasonBearerClient, reasonSessionEnded,
-	reasonClient, reasonRedirectURI, reasonRequest, reasonPKCE, reasonACR, reasonMaxAge, reasonCookie, reasonState, reasonUpstream,
+	reasonClient, reasonRedirectURI, reasonRequest, reasonPKCE, reasonACR, reasonMaxAge, reasonNoSession, reasonCookie, reasonState, reasonUpstream,
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,

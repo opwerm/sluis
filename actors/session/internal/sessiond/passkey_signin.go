@@ -21,7 +21,8 @@ import (
 
 // The sign-in with a passkey (0017 "Passkeys").
 //
-//  1. GET /authorize (Authorize) checks the request and begins the upstream sign-in as for everyone. When passkeyOffered says so,
+//  1. GET /authorize (Authorize) checks the request and, when the browser has no session that answers it, begins the upstream
+//     sign-in as for everyone. When passkeyOffered says so,
 //     the browser gets a page in place of the redirect: a button for the passkey, and a link to where the redirect would have gone.
 //     The pending sign-in is in the sign-in cookie as always, and the ceremony cookie holds the ceremony, which names it.
 //  2. POST /passkeys/signin (PasskeySignIn) takes the browser's answer, verifies it and goes on with the pending sign-in where the
@@ -32,14 +33,14 @@ import (
 // passkeyOffered says whether /authorize shows the page, and gives the passkey configuration when it does. Everything else is the
 // redirect to the upstream, as if there were no passkeys:
 //
-//   - prompt=none asks for no interaction, and a passkey is one;
 //   - a browser without the marker, for a request that does not ask for a passkey, is somebody who has none here;
 //   - a request whose acr_values this boundary enforces and that does not list the passkey acr cannot be met by one;
 //   - an installation may have passkeys off.
 //
-// The configuration is read only when the first three leave a use for it, so a sign-in with no passkey costs no more than before.
-func (s *Service) passkeyOffered(ctx context.Context, marker, prompt, acrValues string) (*PasskeyConfig, error) {
-	if prompt == "none" || (marker != passkeyMark && acrValues == "") {
+// The configuration is read only when the first two leave a use for it, so a sign-in with no passkey costs no more than before. A
+// request that the browser's session answers, and prompt=none, never come here (Authorize).
+func (s *Service) passkeyOffered(ctx context.Context, marker, acrValues string) (*PasskeyConfig, error) {
+	if marker != passkeyMark && acrValues == "" {
 		return nil, nil //nolint:nilnil // nil is "no page"
 	}
 	pk, err := s.opts.Config.Passkeys(ctx)
@@ -115,7 +116,7 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 		}
 		return passkeyRefusedPage(ctx, clearCeremonyCookie()), nil
 	}
-	pending, err := s.openPending(ctx, r.GetSigninCookie(), now)
+	pending, sessions, err := s.openSignin(ctx, r.GetSigninCookie(), r.GetSessionCookie(), now)
 	switch {
 	case errors.Is(err, errNotOurs):
 		return refuse(reasonCookie)
@@ -177,20 +178,26 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 		return afterPost(redirect(location, clearCeremonyCookie())), nil
 	}
 
+	// What sluis verified itself, a moment ago: the acr the operator gave passkeys, the methods of the class, and now. The class
+	// never makes hwk, because no attestation is verified (REQ-AUTHN-085).
 	acr := pk.ACR()
+	assure := assurance{acr: &acr, amr: amrOf(l.rec.GetClass()), amrPresent: true, authTime: now, hasAuthTime: true}
 	out, err := s.admit(ctx, &admission{
 		action: actionPasskeySignin, boundary: b, pending: pending, client: cl, now: now, who: who,
-		spent: []*typev2alpha1.Header{clearCookie(), clearCeremonyCookie()},
-		// What sluis verified itself, a moment ago: the acr the operator gave passkeys, the methods of the class, and now. The class
-		// never makes hwk, because no attestation is verified (REQ-AUTHN-085).
-		assure:  assurance{acr: &acr, amr: amrOf(l.rec.GetClass()), amrPresent: true, authTime: now, hasAuthTime: true},
-		account: l.rec.GetAccount(), subject: l.rec.GetSubject(),
+		spent:  []*typev2alpha1.Header{clearCookie(), clearCeremonyCookie()},
+		assure: assure, account: l.rec.GetAccount(), subject: l.rec.GetSubject(),
 		verbs: []string{"create", "update"},
 		person: func(context.Context, []byte, bool) (string, bool, error) {
 			return l.rec.GetSubject(), false, nil
 		},
 		settle: func(ctx context.Context, _ string, _ bool, grant []byte) error {
 			return s.touchPasskey(ctx, tenant, grant, l)
+		},
+		// The session is held to upstream_recheck from the same moment as the passkey (sessionMeets).
+		session: func(ctx context.Context, subject string, grant []byte) (string, time.Time, []*typev2alpha1.Header, error) {
+			return s.keepSession(ctx, tenant, sessions, authenticated{
+				subject: subject, account: l.rec.GetAccount(), assure: assure, upstreamChecked: l.rec.GetUpstreamCheckedAt(),
+			}, now, grant)
 		},
 		recorded: func(bool) map[string]any { return map[string]any{"passkey_class": l.rec.GetClass()} },
 		extra:    []*typev2alpha1.Header{setPasskeyCookie()},

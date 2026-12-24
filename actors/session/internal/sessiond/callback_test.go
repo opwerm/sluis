@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/opwerm/sluis/v2/actors/session/internal/sessiond"
 	integrationv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/integration/v2alpha1"
 	policyv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/policy/v2alpha1"
 	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
@@ -108,9 +109,9 @@ func TestCallbackIssuesACodeForTheClient(t *testing.T) {
 	if len(code) < 43 {
 		t.Fatalf("code %q is short", code)
 	}
-	// The cookie is spent.
-	if set := headerOf(r, "Set-Cookie"); len(set) != 1 || !strings.Contains(set[0], "Max-Age=0") || cookieValue(t, r) != "" {
-		t.Errorf("Set-Cookie = %v", set)
+	// The sign-in cookie is spent, and the browser has a session.
+	if set, cleared := cookiesOf(r); !slices.Equal(set, []string{sessiond.SessionCookie}) || !slices.Equal(cleared, []string{sessiond.SigninCookie}) {
+		t.Errorf("sets %v and clears %v", set, cleared)
 	}
 
 	// The adapter got what it needs, with the verifier of the begin step, and the iss the upstream sent.
@@ -181,7 +182,7 @@ func TestCallbackIssuesACodeForTheClient(t *testing.T) {
 	// that session has no rule for.
 	for _, c := range e.key.called() {
 		switch c {
-		case "mac mac", "seal cookie", "open cookie", "seal data", "open data", "mac pseudonym":
+		case "mac mac", "seal cookie", "open cookie", "seal data", "open data", "seal chain", "mac pseudonym":
 		default:
 			t.Errorf("unexpected key call %q", c)
 		}

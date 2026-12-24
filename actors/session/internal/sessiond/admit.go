@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -16,9 +17,12 @@ import (
 	"github.com/opwerm/sluis/v2/kits/go/store"
 )
 
-// admission is a person who has authenticated, on the way to a code for the client that asked. The two ways in fill it, the
-// callback of the upstream (Callback) and the assertion of a passkey (PasskeySignIn), and admit is the one place that holds the
-// authentication to what the client asked, asks policy, and writes the code.
+// errStepUpNeeded says that policy refused the authentication of a browser session and named the one it wants (@step_up).
+var errStepUpNeeded = errors.New("sessiond: policy asks for another authentication")
+
+// admission is a person who has authenticated, on the way to a code for the client that asked. The three ways in fill it, the
+// callback of the upstream (Callback), the assertion of a passkey (PasskeySignIn) and the session of a returning browser
+// (Authorize), and admit is the one place that holds the authentication to what the client asked, asks policy, and writes the code.
 type admission struct {
 	action   audit.Action
 	boundary *configv2alpha1.Boundary
@@ -43,6 +47,14 @@ type admission struct {
 	// settle writes what the authentication changed, under the grant, before the code is made. An error of it ends the sign-in
 	// and is returned as it is.
 	settle func(ctx context.Context, subject string, created bool, grant []byte) error
+	// session is the browser session that the code is made under, and its start, with the headers that name it in the cookie. It
+	// runs under the grant, after settle: nothing keeps a session of a person who is refused.
+	session func(ctx context.Context, subject string, grant []byte) (id string, started time.Time, h []*typev2alpha1.Header, err error)
+	// returning says that the authentication is the one a browser session holds, so the person has not been asked anything yet: a
+	// policy that asks for a stronger or a fresher one is errStepUpNeeded, and the caller sends the person to the upstream.
+	returning bool
+	// refused is what the audit record of a refusal adds.
+	refused map[string]any
 	// recorded is what the audit record of a success adds.
 	recorded func(created bool) map[string]any
 	// extra are headers of a success, after spent.
@@ -78,7 +90,7 @@ func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason str
 	if err != nil {
 		return nil, internal("redirect", err)
 	}
-	rec := audited{action: a.action, tenant: p.GetTenant(), subject: a.who, reason: reason}
+	rec := audited{action: a.action, tenant: p.GetTenant(), subject: a.who, reason: reason, sluis: a.refused}
 	if pol != nil {
 		rec.policy = pol.ref()
 	}
@@ -129,6 +141,9 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	if err != nil {
 		return nil, unavailable("policy", err)
 	}
+	if !v.allow && a.returning && len(v.stepUp) > 0 {
+		return nil, errStepUpNeeded
+	}
 	if !v.allow {
 		return s.deny(ctx, a, "access_denied", "the person may not sign in to this client", reasonDenied, &v)
 	}
@@ -167,9 +182,13 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	if err := a.settle(ctx, subject, created, v.grant); err != nil {
 		return nil, err
 	}
+	session, started, kept, err := a.session(ctx, subject, v.grant)
+	if err != nil {
+		return nil, err
+	}
 
 	// The code is a secret the client holds: the item is found by its hash. The facts policy will need again at the
-	// token endpoint are sealed into it.
+	// token endpoint are sealed into it. It counts from the start of the browser session, so no chain outlives the session's limit.
 	code, err := randomToken()
 	if err != nil {
 		return nil, internal("random", err)
@@ -181,8 +200,8 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	}
 	item := &sessionv2alpha1.AuthCode{
 		ClientId: a.client.GetId(), RedirectUri: pending.GetRedirectUri(), Scope: pending.GetScope(), Nonce: pending.GetNonce(),
-		CodeChallenge: pending.GetCodeChallenge(), Subject: subject, AuthenticatedAt: timestamppb.New(now),
-		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts,
+		CodeChallenge: pending.GetCodeChallenge(), Subject: subject, AuthenticatedAt: timestamppb.New(started),
+		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts, BrowserSession: session,
 	}
 	if assure.hasAuthTime {
 		item.AuthTime = timestamppb.New(assure.authTime)
@@ -190,7 +209,7 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	if _, err := s.codes.Create(ctx, tenant, id, item, store.WithGrant(v.grant)); err != nil {
 		return nil, unavailable("store", err)
 	}
-	hs := append(append([]*typev2alpha1.Header{}, a.spent...), a.extra...)
+	hs := slices.Concat(a.spent, a.extra, kept)
 	out, err := clientRedirect(pending.GetResponseMode(), pending.GetRedirectUri(), pending.GetState(), a.boundary.GetIssuer(), url.Values{"code": {code}}, hs...)
 	if err != nil {
 		return nil, internal("redirect", err)
