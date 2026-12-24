@@ -1,7 +1,7 @@
 ---
 title: AWS
 description: "How AWS accounts trust sluis as an OIDC issuer, how AWS roles prove themselves to sluis, and how sluis's own actors reach AWS, with no stored key."
-status: target
+status: partial
 sidebar:
   order: 5
 ---
@@ -16,7 +16,7 @@ AWS appears in three directions, and it helps to keep them apart.
 | **AWS roles prove themselves to sluis** | A Lambda function, container task or instance running as an IAM role calls a service that trusts sluis. | AWS outbound identity federation; a workload verifier in `exchange` checks the token. |
 | **sluis's own actors reach AWS** | A sluis actor writes to its bucket or uses its key. | The boundary's workload issuer and `AssumeRoleWithWebIdentity` ([Identity](/concepts/identity/#how-an-actor-reaches-a-cloud)). |
 
-Nothing of this page is built; it rests on the issuer, the clients and the token exchange of the core. The second row is a v1 parity item ([#784](https://github.com/truvity/sluis/issues/784)). Open: [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange) lists `aws-iid` (the instance identity document) as the AWS proof and no record names the outbound-federation verifier of the second row.
+Of this page the command [`sluis aws`](/reference/cli/#credentials-for-kubectl-and-the-aws-tools) is built, tested against a fake STS and not yet against AWS. The rest is not built; it rests on the issuer, the clients and the token exchange of the core. The second row is a v1 parity item ([#784](https://github.com/truvity/sluis/issues/784)). Open: [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange) lists `aws-iid` (the instance identity document) as the AWS proof and no record names the outbound-federation verifier of the second row.
 
 ## What AWS is for
 
@@ -60,8 +60,8 @@ For the verifier, sluis reads each account's public key set over outbound access
 The provider and the role trust policies are rendered from the configuration, so trust cannot drift from the clients ([the AWS pattern](/integrations/connecting/#aws-oidc-provider-and-role-trust)). Names and keys are [illustrative](/integrations/#examples-are-illustrative).
 
 1. Run `sluis integrations render aws --account acme-prod`, apply the template with your infrastructure tool, and declare the roles as clients with `requires`.
-2. A person runs `sluis login`, then `sluis aws-config`, which writes a profile `<role>@<account>` per role they are granted.
-3. A CI job uses the exchange action with `audiences: aws:<account>:<role>`, where `<account>` is the account's declared name, never its number ([0017](/decisions/0017-identity-and-sign-in/#audiences)).
+2. A person runs `sluis login`, and adds a profile for each role to `~/.aws/config`, with [`sluis aws`](/reference/cli/#credentials-for-kubectl-and-the-aws-tools) as its `credential_process`. A command that writes the profiles of the granted roles is planned; the issuer has no endpoint that lists them yet.
+3. A CI job uses the exchange action (planned) with `audiences: aws:<account>:<role>`, where `<account>` is the account's declared name, never its number ([0017](/decisions/0017-identity-and-sign-in/#audiences)).
 
 ```yaml
 # ExchangeTrust and InstallationClient, config kinds (example)
@@ -77,8 +77,8 @@ clients:
 ```
 
 ```ini
-# ~/.aws/config written by the command (example)
+# ~/.aws/config (example); sluis is on PATH
 [profile deployer@acme-prod]
-credential_process = sluis aws --audience aws:acme-prod:deployer
+credential_process = sluis aws --audience aws:acme-prod:deployer --role-arn arn:aws:iam::123456789012:role/deployer --region eu-example-1
 region = eu-example-1
 ```

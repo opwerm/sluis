@@ -201,7 +201,7 @@ Accounts trust sluis as a web identity provider. Each account needs two kinds of
 1. Declare the account and its roles as clients, with their `requires` groups.
 2. Run `sluis integrations render aws --account acme-prod`; it writes the provider and the trust policies as a template.
 3. Apply the template with your infrastructure tool.
-4. Check with `aws sts get-caller-identity` on a profile that `sluis aws-config` wrote. A mismatched `aud` fails as access denied on the assume call.
+4. Check with `aws sts get-caller-identity` on a profile whose `credential_process` is [`sluis aws`](/integrations/aws/#setup). A mismatched `aud` fails as access denied on the assume call.
 
 For sluis's own actors the provider is the boundary's workload issuer ([Identity](/concepts/identity/)). AWS allows 100 providers per account and 100 EC keys in a key set. The reverse direction, AWS roles that prove themselves to sluis, is on [AWS](/integrations/aws/). AWS needs no connection: nothing of AWS is stored in sluis.
 
