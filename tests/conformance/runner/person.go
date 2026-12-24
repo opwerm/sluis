@@ -31,7 +31,8 @@ var issuerHost = cmp.Or(os.Getenv("SLUIS_E2E_HOST"), "sluis.dev.local.test")
 // person is the one who signs in when a module asks for a visit: the harness's driver of the identity provider's forms (alice,
 // with her password and her one-time code), in a browser that keeps its cookies for as long as the runner says. A module
 // that must meet an installation that has never seen the browser asks for a stranger (forget); the others share one browser,
-// as one person does who runs a plan, so the identity provider's own session answers the forms again.
+// as one person does who runs a plan, so the browser session of sluis answers the later modules, and the identity provider's
+// own session answers what sluis sends on.
 type person struct {
 	hc    *http.Client // the browser's own client: the issuer by way of the forwarder, the suite by way of its port
 	plain *http.Client // the same without cookies, for what the browser delivers to the suite
@@ -96,8 +97,12 @@ func newPerson(caFile, secrets, forwarder, suiteAddr string, trace func(string))
 	return p, nil
 }
 
-// forget makes the browser a stranger to the installation: no cookie of the identity provider's remains.
-func (p *person) forget() { p.drv.ForgetCookies("127.0.0.1") }
+// forget makes the browser a stranger to the installation: no cookie of the identity provider's remains, and none of sluis's,
+// whose session cookie would admit the browser without the identity provider.
+func (p *person) forget() {
+	p.drv.ForgetCookies("127.0.0.1")
+	p.drv.ForgetCookies(issuerHost)
+}
 
 // visit follows an address the suite asked a person to visit, signing in where the forms ask, and delivers the answer
 // to the suite as the browser would: a request to the redirect, or the post of the form when the response mode is form_post.

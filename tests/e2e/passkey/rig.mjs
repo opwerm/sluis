@@ -21,7 +21,8 @@
 //   4. the refusals: an authentication that is not from this request (the identity provider answers from its session),
 //      an origin that is not in the list (the page served from another host of the installation), and a held person;
 //   5. the sign-in with the passkey in the same browser: the page and its policy, the code for the client with no request to the
-//      identity provider, the claims of the ID token, the link to the identity provider, and a browser that has added no passkey.
+//      identity provider, the claims of the ID token, the next request answered from the browser session, the link to the
+//      identity provider, and a browser that has added no passkey.
 //
 // It leaves nothing behind: the browser, its profile and the home are removed, a hold is lifted, no container is started.
 //
@@ -445,8 +446,11 @@ async function passkeySignIn(browser, tab, s) {
   const marker = (await jar()).find((c) => c.name === '__Host-sluis_passkey');
   check(marker?.value === '1' && marker.sameSite === 'Lax' && marker.secure && marker.httpOnly && !marker.domain.startsWith('.'),
     'adding the passkey marked the browser with a cookie that holds the constant 1', marker ? `sameSite=${marker.sameSite}, ${Math.round((marker.expires - Date.now() / 1000) / 86400)} days` : 'no cookie');
+  // The browser session of the sign-in before would answer the request with a code and no page.
+  const endSession = () => tab.send('Network.deleteCookies', { name: '__Host-sluis_session', url: BASE });
 
   // The page, and what the browser does with the passkey.
+  await endSession();
   let client = await clientRequest();
   tab.events.length = 0;
   await go(tab, client.url);
@@ -474,9 +478,22 @@ async function passkeySignIn(browser, tab, s) {
   check(claims.acr === 'urn:sluis:acr:passkey' && JSON.stringify(claims.amr) === '["mfa"]', 'the ID token says a passkey, device-bound and with no hardware claim', `acr ${claims.acr}, amr ${JSON.stringify(claims.amr)}`);
   check(claims.auth_time >= pressed - 2 && claims.auth_time <= Date.now() / 1000 + 2, 'auth_time is the time at which the passkey was used', `${claims.auth_time - pressed} s after the button`);
   const left = (await jar()).map((c) => c.name).sort();
-  check(JSON.stringify(left) === '["__Host-sluis_passkey"]', 'the sign-in cleared its two cookies and kept the mark', left.join(', '));
+  check(JSON.stringify(left) === '["__Host-sluis_passkey","__Host-sluis_session"]', 'the sign-in cleared its two cookies, kept the mark and set the session', left.join(', '));
+
+  // The next request of this browser is answered from its session.
+  client = await clientRequest();
+  tab.events.length = 0;
+  await go(tab, client.url);
+  const again = await client.answer();
+  client.close();
+  check(!!again.code && !requests(tab).some((r) => r.request.url.startsWith(`http://${IDP}`)), 'the browser session answers the next request with a code, and nothing is asked of the identity provider', again.error ?? 'code');
+  if (again.code) {
+    const same = await idToken(client, again.code);
+    check(same.auth_time === claims.auth_time && same.acr === claims.acr && same.sub === claims.sub, 'its ID token carries the time and the acr of the passkey sign-in', `acr ${same.acr}, auth_time ${same.auth_time - claims.auth_time} s later`);
+  }
 
   // The link of the page is the ordinary sign-in.
+  await endSession();
   client = await clientRequest();
   await go(tab, client.url);
   await waitFor(tab, SIGNIN_PAGE, 'the sign-in page');

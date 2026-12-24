@@ -12,9 +12,10 @@ import (
 )
 
 // prompts is what a client asks of the person's authentication, against the real identity provider (OpenID Connect Core
-// section 3.1.2.1; REQ-AUTHN-007, 008, 031, 032). sluis keeps no sign-in session of a returning browser, so prompt=none is a
-// silent request to the identity provider and prompt=login is a request to it to ask again. Each case is a browser that
-// follows the redirects by hand (the harness driver), counting the forms it had to submit.
+// section 3.1.2.1; REQ-AUTHN-007, 008, 031, 032). The browser that signed in has a session at sluis (ADR 0059), which answers
+// prompt=none and a max_age it is young enough for; prompt=login never uses it and is a request to the identity provider to
+// ask again. Each case is a browser that follows the redirects by hand (the harness driver), counting the forms it had to
+// submit.
 //
 //	signed in, prompt=none        a code, with no form shown
 //	not signed in, prompt=none    login_required at the client's redirect, no code, no form
