@@ -2382,6 +2382,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("key", "tunables", 0x21c3), // get(self) list(self) watch(self)
     ("key", "usage-emitter", 0x0043), // get list watch
     ("kv", "boundary", 0x0043), // get list watch
+    ("kv", "key-revocation", 0x0003), // get list
     ("kv", "kv-secret", 0x003f), // get list create update delete apply
     ("kv", "kv-store", 0x0043), // get list watch
     ("kv", "kv-version", 0x003f), // get list create update delete apply
@@ -2391,6 +2392,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("kv", "maintenance-mode", 0x0003), // get list
     ("kv", "meter", 0x0043), // get list watch
     ("kv", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("kv", "signing-ring", 0x0003), // get list
     ("kv", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("kv", "switch", 0x0183), // get(self) list(self)
     ("kv", "tenant", 0x0003), // get list
@@ -2650,7 +2652,7 @@ pub(crate) static CALLEES: &[(&str, &[&str])] = &[
     ("adapter-upstream-oidc", &["key", "policy", "store", "transport"]),
     ("ca", &["key", "store", "transport"]),
     ("console", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "exchange", "key", "policy", "reader", "session", "store", "transport"]),
-    ("entry", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "session", "ssh-ca", "store", "transport"]),
+    ("entry", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"]),
     ("exchange", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"]),
     ("exporter", &["key", "policy", "store", "transport"]),
     ("indexer", &["key", "policy", "store", "transport"]),
@@ -2676,6 +2678,7 @@ pub(crate) static CALLERS: &[(&str, &[&str])] = &[
     ("console", &["entry"]),
     ("exchange", &["console", "entry", "session"]),
     ("key", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"]),
+    ("kv", &["entry"]),
     ("policy", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "reader", "session", "ssh-ca", "writer"]),
     ("reader", &["console"]),
     ("session", &["console", "entry"]),
@@ -2709,7 +2712,7 @@ pub(crate) static ACTORS: &[Actor] = &[
         language: "Rust",
         holder: false,
         ports: &["data", "keys", "audit-emit", "listener"],
-        calls: &["session", "exchange", "console", "ssh-ca", "adapter-<vendor>"],
+        calls: &["session", "exchange", "console", "kv", "ssh-ca", "adapter-<vendor>"],
         egress: &[],
     },
     Actor {

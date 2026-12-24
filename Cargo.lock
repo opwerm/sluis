@@ -2109,6 +2109,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "kv"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "atoom-blocks-state",
+ "atoom-socket 0.23.0",
+ "atoom-source-file",
+ "atoom-store-memory",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "buffa",
+ "buffa-types",
+ "clap",
+ "connectrpc",
+ "policy",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sluis-audit",
+ "sluis-kit",
+ "sluis-proto",
+ "sluis-store",
+ "sluis-version",
+ "store",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "lalrpop"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

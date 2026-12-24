@@ -993,3 +993,118 @@ actions:
       operation: Search
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
       sluis: {tenants: [acme], hits: 4, decisions: [dec-1]}
+
+  # kv (actors/kv/src/audit.rs; ADR 0047, "Audit"). One record for each call: the action of the call once policy allowed it, with
+  # the outcome, and kv.deny for a call that was refused before. A record never holds a value, a name inside a value, its length or a hash of it,
+  # nor a token: the token is named by its jti. policy's own record of the decision has the same decision id and no path.
+  - name: kv.read
+    actor: kv
+    class: 6003
+    activity: {id: 2}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: required
+    policy: required
+    fields: &kv
+      kv_store: {type: ident, required: true}
+      # The secret or, for kv.list, the folder; empty is the top of the store.
+      path: {type: text, required: true}
+      # The client the token was issued to, and the id of the token.
+      client: {type: ident, required: true}
+      jti: {type: ident, required: true}
+      # The version that was read or written; absent when there was none.
+      version: {type: uint}
+    example:
+      caller: entry
+      operation: Get
+      tenant: operator
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 3}
+
+  - name: kv.metadata.read
+    actor: kv
+    class: 6003
+    activity: {id: 2}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: required
+    policy: required
+    fields: *kv
+    example:
+      caller: entry
+      operation: GetMetadata
+      tenant: operator
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 3}
+
+  - name: kv.list
+    actor: kv
+    class: 6003
+    activity: {id: 2}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: required
+    policy: required
+    fields:
+      <<: *kv
+      # How many names the page has.
+      names: {type: uint}
+    example:
+      caller: entry
+      operation: List
+      tenant: operator
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {kv_store: dev, path: team, client: sluis-cli, jti: j-1, names: 2}
+
+  - name: kv.write
+    actor: kv
+    class: 6003
+    activity: {id: 1}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: required
+    policy: required
+    fields:
+      <<: *kv
+      # The check the caller asked for and what came of it: none (not asked), matched, mismatch, or unchecked when the call
+      # ended before the check.
+      cas: {type: uint}
+      cas_outcome: {type: word, required: true}
+      # A repeat of an earlier Put, answered with the version that one made; nothing was written.
+      replay: {type: bool, required: true}
+      # The versions this write removed, because the secret keeps no more.
+      pruned: {items: decimal, max: 64}
+    example:
+      caller: entry
+      operation: Put
+      tenant: operator
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 11, cas: 10, cas_outcome: matched, replay: false, pruned: ["1"]}
+
+  # Best effort: a flood of refusals does not stop the calls that are allowed. The store and the path are there once they have the
+  # form of the contract, and the client, the jti, the tenant and the subject once the token has verified.
+  - name: kv.deny
+    actor: kv
+    class: 6003
+    activity: {id: 99, name: Deny}
+    outcomes: [failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      kv_store: {type: ident}
+      path: {type: text}
+      client: {type: ident}
+      jti: {type: ident}
+    example:
+      caller: entry
+      operation: Get
+      status_code: rule
+      tenant: operator
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [], decision: denied}
+      sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1}

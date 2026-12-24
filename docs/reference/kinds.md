@@ -370,7 +370,7 @@ The limits of entry's token buckets (ADR 0036): per client and per source addres
 
 ### `KvStore`
 
-One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups. The store has a data key of its own, purpose `secret`. Planned: the actor `kv` that serves it.
+One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups, and kv the rest. The store has a data key of its own, purpose `secret`.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
@@ -506,7 +506,7 @@ Read-write state that must survive, behind the store's durable port; backed up w
 
 ### `KvSecret`
 
-The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id &lt;store>.&lt;h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store. Planned: the actor `kv` that writes it.
+The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id &lt;store>.&lt;h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store.
 
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`kv`](/reference/actors/#kv).
@@ -517,7 +517,7 @@ The metadata of one path of a KV store (ADR 0047): the path, the current and the
 
 ### `KvVersion`
 
-The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id &lt;store>.&lt;h>.&lt;n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version. Planned: the actor `kv` that writes it.
+The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id &lt;store>.&lt;h>.&lt;n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version.
 
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`kv`](/reference/actors/#kv).
@@ -542,7 +542,7 @@ Create only (ADR 0041): for every caller, key@ included, store@ refuses an updat
 
 - **Class:** durable; scope boundary+tenant; plain; profile Operable; product layer core; serves the keys family.
 - **Writer:** [`key@`](/reference/actors/#key), create only (the kind only grows: no update, delete or apply).
-- **Readers:** [`key@`](/reference/actors/#key), [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`ca`](/reference/actors/#ca); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`key@`](/reference/actors/#key), [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`ca`](/reference/actors/#ca), [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** no; **backed up:** yes.
 - **Indexes:** `by_target`, besides listing by tenant.
 
@@ -632,11 +632,11 @@ Sealed under the tenant's `credential` key (the only kind that is: signin opens 
 
 ### `SigningRing`
 
-The token keys the key set publishes, each ES384 key with its x5c chain when the installation turns the token certificate on (the Boundary's `token_certificate`, off in the core) and without one otherwise, and each RS256 key (the per-audience exception, an RSA-2048 key of the purpose token-signing-rs256) without one; each algorithm has its own life, so a rotation, revocation or retention of one never changes the other; exported as the static key set. key@ reads it to know the token keys of every node, so that a revocation declaration may name another node's key (ADR 0041). A key that has left the key set stays as a tombstone, state dropped, with its kid and times and no key, for the 1024 dropped last, so that a key which key@ presents again is not taken for a new one (REQ-KEYS-079); no key set lists it. A key dropped before the tombstones, or more than 1024 drops ago, is a new key again, and a key blocked this way stays blocked (a restored key included: make a new one at key@); an earlier signer counts a tombstone as a key that signs.
+The token keys the key set publishes, each ES384 key with its x5c chain when the installation turns the token certificate on (the Boundary's `token_certificate`, off in the core) and without one otherwise, and each RS256 key (the per-audience exception, an RSA-2048 key of the purpose token-signing-rs256) without one; each algorithm has its own life, so a rotation, revocation or retention of one never changes the other; exported as the static key set. key@ reads it to know the token keys of every node, so that a revocation declaration may name another node's key (ADR 0041). kv reads it, with KeyRevocation, to check the access tokens it is called with. A key that has left the key set stays as a tombstone, state dropped, with its kid and times and no key, for the 1024 dropped last, so that a key which key@ presents again is not taken for a new one (REQ-KEYS-079); no key set lists it. A key dropped before the tombstones, or more than 1024 drops ago, is a new key again, and a key blocked this way stays blocked (a restored key included: make a new one at key@); an earlier signer counts a tombstone as a key that signs.
 
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`signer`](/reference/actors/#signer).
-- **Readers:** [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`key@`](/reference/actors/#key); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
+- **Readers:** [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`key@`](/reference/actors/#key), [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
 - **Exportable:** yes; **backed up:** yes.
 
 ### `OpenPgpBinding`

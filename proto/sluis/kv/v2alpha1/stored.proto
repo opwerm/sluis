@@ -1,0 +1,44 @@
+// What `kv` keeps in store@: the messages of the kinds KvSecret and KvVersion (0047 "Storage and encryption"). No call carries
+// them. Both are sealed under the data key of their KV store, so store@ sees an envelope and never a path or a value. Each one
+// repeats what it is about, and `kv` compares that with what it asked for each time it opens one.
+syntax = "proto3";
+
+package sluis.kv.v2alpha1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// KvSecret is the kind KvSecret: the settings and the version table of one path. Its id is `<store>.<h>`, with h the lower-case
+// base32 of a keyed hash of the store and the path.
+message KvSecret {
+  string store = 1;                                   // the store, as in the id
+  string path = 2;                                    // the path that the id holds a hash of
+  uint64 current_version = 3;                         // the newest version, whatever its state; a number is never used again
+  google.protobuf.Timestamp created_at = 4;           // when the first version was written
+  google.protobuf.Timestamp updated_at = 5;           // the last write of a version or of a setting
+  uint32 max_versions = 6;                            // versions kept; 0 is the store's own number
+  bool cas_required = 7;                              // whether every write must carry `cas`, also where the store does not ask for it
+  google.protobuf.Duration delete_version_after = 8;  // a new version is hidden this long after it was written; unset is never
+  map<string, string> custom_metadata = 9;            // the caller's own pairs
+  repeated KvVersionRow versions = 10;                // the versions still known, the oldest first
+  // 16 random bytes, made with the secret: the part of its etag that a secret made anew at the same path does not share.
+  bytes incarnation = 11;
+  uint64 revision = 12;                               // plus 1 with every change of this item: the other part of the etag
+}
+
+// KvVersionRow is one version in the table of its secret.
+message KvVersionRow {
+  uint64 version = 1;                         // the number, from 1
+  google.protobuf.Timestamp created_at = 2;   // when it was written
+  google.protobuf.Timestamp deleted_at = 3;   // when it was hidden or, with delete_version_after, will be
+  bool destroyed = 4;                         // the item KvVersion is gone for good
+  string request_id = 5;                      // the id of the Put that made it, so that a repeat finds it (0085)
+}
+
+// KvVersion is the kind KvVersion: the value of one version. Its id is the id of its KvSecret, a dot and the number.
+message KvVersion {
+  string store = 1;    // the store, as in the id
+  string path = 2;     // the path that the id holds a hash of
+  uint64 version = 3;  // the number, as in the id
+  bytes data = 4;      // the JSON object, byte for byte as it was written
+}

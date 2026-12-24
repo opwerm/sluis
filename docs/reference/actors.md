@@ -40,7 +40,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 | [`exchange`](#exchange) | work | core | yes | no | Go | one per boundary | `actor:exchange` |
 | [`signer`](#signer) | work | core | yes | no | Rust | one per boundary | `actor:signer` |
 | [`policy`](#policy) | work | core | yes | no | Rust | one per boundary | `actor:policy` |
-| [`kv`](#kv) | work | core | planned | no | Rust | one per boundary | `actor:kv` |
+| [`kv`](#kv) | work | core | yes | no | Rust | one per boundary | `actor:kv` |
 | [`ca`](#ca) | work | add-on | yes | no | Go | one per boundary | `actor:ca` |
 | [`ssh-ca`](#ssh-ca) | work | add-on | planned | no | Rust | one per boundary | `actor:ssh-ca` |
 | [`adapter-upstream-oidc`](#adapter-upstream-oidc) | work | core | yes | no | Go | one per boundary | `actor:adapter-upstream-oidc` |
@@ -60,7 +60,7 @@ Parses each request, validates it against closed parameter lists generated from 
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S3, S10. The fallback candidate, if a gate fails, is Go first.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes. The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless.
 - **Ports:** `data`, `keys`, `audit-emit`, `listener`.
-- **Calls:** `signin`, `exchange`, `console`, `ssh-ca` (an edge of the pki add-on), any adapter.
+- **Calls:** `signin`, `exchange`, `console`, `kv`, `ssh-ca` (an edge of the pki add-on), any adapter.
 - **Egress:** none.
 - **Key purposes:** `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0003](/decisions/0003-units-transports-and-fusion/), [ADR 0008](/decisions/0008-boundaries-and-tenants/), [ADR 0011](/decisions/0011-runtimes-and-installations/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0017](/decisions/0017-identity-and-sign-in/).
@@ -159,14 +159,14 @@ The decision point: a declared Cedar policy maps facts to grants; it keeps no st
 Versioned static secrets in stores that no tenant owns: it applies policy by path, the version rules and the limits, and leaves an audit record of every access.
 
 - **Family:** work; holds no credential at rest.
-- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); planned.
+- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S10. Rust unless its design names a serious trade-off.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes.
 - **Ports:** `data`, `keys`, `audit-emit`.
 - **Calls:** `policy`.
 - **Egress:** none.
 - **Key purposes:** `secret` (seal, open), `mac` (mac), `pseudonym` (mac).
-- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/), [ADR 0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/).
+- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/), [ADR 0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/), [ADR 0085](/decisions/0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again/).
 - **Requirement areas:** [KV](/requirements/kv/).
 - **Standards:** none.
 - **Issues:** [#798](https://github.com/truvity/sluis/issues/798); label `actor:kv`.
