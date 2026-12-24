@@ -1118,7 +1118,7 @@ type PutMetadataRequest struct {
 	Path               string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                                                         // the secret
 	MaxVersions        *uint32                `protobuf:"varint,3,opt,name=max_versions,json=maxVersions,proto3,oneof" json:"max_versions,omitempty"`                 // at most 100; 0 goes back to the store's number. The next write prunes
 	CasRequired        *bool                  `protobuf:"varint,4,opt,name=cas_required,json=casRequired,proto3,oneof" json:"cas_required,omitempty"`                 // false is refused where the store requires `cas`
-	DeleteVersionAfter *durationpb.Duration   `protobuf:"bytes,5,opt,name=delete_version_after,json=deleteVersionAfter,proto3" json:"delete_version_after,omitempty"` // 0 seconds is never. It holds for versions written from now on
+	DeleteVersionAfter *durationpb.Duration   `protobuf:"bytes,5,opt,name=delete_version_after,json=deleteVersionAfter,proto3" json:"delete_version_after,omitempty"` // 0 seconds is never; at most 100 years. For versions written from now on
 	CustomMetadata     *CustomMetadata        `protobuf:"bytes,6,opt,name=custom_metadata,json=customMetadata,proto3" json:"custom_metadata,omitempty"`               // replaces all pairs; a message with no pair removes them
 	IfMatch            string                 `protobuf:"bytes,7,opt,name=if_match,json=ifMatch,proto3" json:"if_match,omitempty"`                                    // the etag the caller has read; required, because two callers' settings do not merge
 	unknownFields      protoimpl.UnknownFields
@@ -1300,7 +1300,7 @@ func (x *PutMetadataResponse) GetMetadata() *Metadata {
 type RewrapRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                          // the store
-	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`   // secrets per page; 0 is 50, at most 200
+	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`   // secrets per page; 0 is 50, at most 200. A page may have fewer, so that one call ends in time
 	PageToken     []byte                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"` // from the previous page; opaque
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1363,8 +1363,11 @@ type RewrapResponse struct {
 	VersionsSeen      uint32                 `protobuf:"varint,1,opt,name=versions_seen,json=versionsSeen,proto3" json:"versions_seen,omitempty"`                // the versions of the page that hold a value
 	VersionsRewrapped uint32                 `protobuf:"varint,2,opt,name=versions_rewrapped,json=versionsRewrapped,proto3" json:"versions_rewrapped,omitempty"` // those that were under an older generation
 	NextPageToken     []byte                 `protobuf:"bytes,3,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`            // empty on the last page
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The generation the page was sealed under; 0 when it has no secret. For some time after a new generation was made, a key@ may
+	// still seal under the one before it (key.proto, RotateStoreKeyResponse): a page that names the older one is done again later.
+	Generation    uint32 `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RewrapResponse) Reset() {
@@ -1416,6 +1419,13 @@ func (x *RewrapResponse) GetNextPageToken() []byte {
 		return x.NextPageToken
 	}
 	return nil
+}
+
+func (x *RewrapResponse) GetGeneration() uint32 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
 }
 
 var File_sluis_kv_v2alpha1_kv_proto protoreflect.FileDescriptor
@@ -1528,11 +1538,14 @@ const file_sluis_kv_v2alpha1_kv_proto_rawDesc = "" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\fR\tpageToken\"\x8c\x01\n" +
+	"page_token\x18\x03 \x01(\fR\tpageToken\"\xac\x01\n" +
 	"\x0eRewrapResponse\x12#\n" +
 	"\rversions_seen\x18\x01 \x01(\rR\fversionsSeen\x12-\n" +
 	"\x12versions_rewrapped\x18\x02 \x01(\rR\x11versionsRewrapped\x12&\n" +
-	"\x0fnext_page_token\x18\x03 \x01(\fR\rnextPageToken*}\n" +
+	"\x0fnext_page_token\x18\x03 \x01(\fR\rnextPageToken\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x04 \x01(\rR\n" +
+	"generation*}\n" +
 	"\fVersionState\x12\x1d\n" +
 	"\x19VERSION_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12VERSION_STATE_LIVE\x10\x01\x12\x19\n" +

@@ -960,6 +960,54 @@
    "expected": "{\"activity_id\":1,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"key@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"data\",\"type\":\"key_wrap\",\"type_id\":99,\"uid\":\"wrap-key-1\",\"version\":\"1\"},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"key.wrap.write\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300401,\"unmapped\":{\"sluis\":{\"generation\":1,\"purpose\":\"data\",\"recipient\":\"wrap-key-1\"}}}"
   },
   {
+   "name": "kv.delete",
+   "actor": "kv",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "caller": "entry",
+    "operation": "Delete",
+    "action": {
+     "name": "kv.delete",
+     "class_uid": 6003,
+     "activity_id": 4
+    },
+    "subject": {
+     "tenant": "operator",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "operator",
+    "sluis": {
+     "changed": [
+      "3"
+     ],
+     "client": "sluis-cli",
+     "jti": "j-1",
+     "kv_store": "dev",
+     "path": "team/db",
+     "versions": [
+      "2",
+      "3"
+     ]
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":4,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Delete\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.delete\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600304,\"unmapped\":{\"sluis\":{\"changed\":[\"3\"],\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"versions\":[\"2\",\"3\"]}}}"
+  },
+  {
    "name": "kv.deny",
    "actor": "kv",
    "boundary": "dev",
@@ -998,6 +1046,54 @@
     }
    },
    "expected": "{\"action_id\":2,\"activity_id\":99,\"activity_name\":\"Deny\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Get\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.deny\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_code\":\"rule\",\"status_id\":2,\"time\":1793750400000,\"type_uid\":600399,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\"}}}"
+  },
+  {
+   "name": "kv.destroy",
+   "actor": "kv",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "caller": "entry",
+    "operation": "Destroy",
+    "action": {
+     "name": "kv.destroy",
+     "class_uid": 6003,
+     "activity_id": 4
+    },
+    "subject": {
+     "tenant": "operator",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "operator",
+    "sluis": {
+     "changed": [
+      "1"
+     ],
+     "client": "sluis-cli",
+     "jti": "j-1",
+     "kv_store": "dev",
+     "path": "team/db",
+     "versions": [
+      "1"
+     ],
+     "whole": false
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":4,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Destroy\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.destroy\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600304,\"unmapped\":{\"sluis\":{\"changed\":[\"1\"],\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"versions\":[\"1\"],\"whole\":false}}}"
   },
   {
    "name": "kv.list",
@@ -1084,6 +1180,51 @@
    "expected": "{\"action_id\":1,\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"GetMetadata\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.metadata.read\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"version\":3}}}"
   },
   {
+   "name": "kv.metadata.write",
+   "actor": "kv",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "caller": "entry",
+    "operation": "PutMetadata",
+    "action": {
+     "name": "kv.metadata.write",
+     "class_uid": 6003,
+     "activity_id": 3
+    },
+    "subject": {
+     "tenant": "operator",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "operator",
+    "sluis": {
+     "client": "sluis-cli",
+     "jti": "j-1",
+     "kv_store": "dev",
+     "path": "team/db",
+     "settings": [
+      "max_versions"
+     ],
+     "version": 3
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"PutMetadata\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.metadata.write\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600303,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"settings\":[\"max_versions\"],\"version\":3}}}"
+  },
+  {
    "name": "kv.read",
    "actor": "kv",
    "boundary": "dev",
@@ -1124,6 +1265,97 @@
     }
    },
    "expected": "{\"action_id\":1,\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Get\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.read\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"version\":3}}}"
+  },
+  {
+   "name": "kv.rewrap",
+   "actor": "kv",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "caller": "entry",
+    "operation": "Rewrap",
+    "action": {
+     "name": "kv.rewrap",
+     "class_uid": 6003,
+     "activity_id": 3
+    },
+    "subject": {
+     "tenant": "operator",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "operator",
+    "sluis": {
+     "client": "sluis-cli",
+     "generation": 2,
+     "jti": "j-1",
+     "kv_store": "dev",
+     "path": "",
+     "rewrapped": 9,
+     "seen": 12
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Rewrap\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.rewrap\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600303,\"unmapped\":{\"sluis\":{\"client\":\"sluis-cli\",\"generation\":2,\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"\",\"rewrapped\":9,\"seen\":12}}}"
+  },
+  {
+   "name": "kv.undelete",
+   "actor": "kv",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "pseudonym": "p1.202611.AAAAAAAAAAAAAAAAAAAAAA",
+   "event": {
+    "caller": "entry",
+    "operation": "Undelete",
+    "action": {
+     "name": "kv.undelete",
+     "class_uid": 6003,
+     "activity_id": 3
+    },
+    "subject": {
+     "tenant": "operator",
+     "kind": "person",
+     "value": "person-1"
+    },
+    "status": 1,
+    "tenant": "operator",
+    "sluis": {
+     "changed": [
+      "3"
+     ],
+     "client": "sluis-cli",
+     "jti": "j-1",
+     "kv_store": "dev",
+     "path": "team/db",
+     "versions": [
+      "3"
+     ]
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"kv@dev\"}},\"api\":{\"operation\":\"Undelete\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"kv.undelete\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"operator\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"resources\":[{\"type\":\"person\",\"uid\":\"p1.202611.AAAAAAAAAAAAAAAAAAAAAA\"}],\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600303,\"unmapped\":{\"sluis\":{\"changed\":[\"3\"],\"client\":\"sluis-cli\",\"jti\":\"j-1\",\"kv_store\":\"dev\",\"path\":\"team/db\",\"versions\":[\"3\"]}}}"
   },
   {
    "name": "kv.write",

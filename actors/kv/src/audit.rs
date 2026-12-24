@@ -15,6 +15,8 @@ pub const DENY: &str = "kv.deny";
 const CLASS_API_ACTIVITY: u32 = 6003;
 const CREATE: u32 = 1;
 const READ: u32 = 2;
+const UPDATE: u32 = 3;
+const DELETE: u32 = 4;
 const OTHER: u32 = 99;
 
 /// The largest number a record can hold: 2^53-1.
@@ -55,6 +57,36 @@ pub const PUT: Method = Method {
     action: "kv.write",
     key_ops: &["open", "seal"],
     activity: CREATE,
+};
+pub const DELETE_VERSIONS: Method = Method {
+    operation: "Delete",
+    action: "kv.delete",
+    key_ops: &["open", "seal"],
+    activity: DELETE,
+};
+pub const UNDELETE: Method = Method {
+    operation: "Undelete",
+    action: "kv.undelete",
+    key_ops: &["open", "seal"],
+    activity: UPDATE,
+};
+pub const DESTROY: Method = Method {
+    operation: "Destroy",
+    action: "kv.destroy",
+    key_ops: &["open", "seal"],
+    activity: DELETE,
+};
+pub const PUT_METADATA: Method = Method {
+    operation: "PutMetadata",
+    action: "kv.metadata.write",
+    key_ops: &["open", "seal"],
+    activity: UPDATE,
+};
+pub const REWRAP: Method = Method {
+    operation: "Rewrap",
+    action: "kv.rewrap",
+    key_ops: &["open", "seal"],
+    activity: UPDATE,
 };
 
 /// A call: what was asked, and by which actor.
@@ -98,6 +130,32 @@ pub struct Facts {
     pub names: Option<usize>,
     /// Of a write.
     pub write: Option<Write>,
+    /// Of a change of versions that exist.
+    pub versions: Option<Versions>,
+    /// Of a change of the settings: the names of those that changed.
+    pub settings: Option<Vec<&'static str>>,
+    /// Of a rewrap.
+    pub rewrap: Option<Rewrap>,
+}
+
+/// What a delete, an undelete or a destroy did.
+#[derive(Clone, Debug, Default)]
+pub struct Versions {
+    /// The versions that were named, or all that a secret had that is destroyed as a whole.
+    pub named: Vec<u64>,
+    /// Those that were changed. A destroy is recorded before it happens: these are the ones it is about to remove.
+    pub changed: Vec<u64>,
+    /// Of a destroy: whether the whole secret goes.
+    pub secret: Option<bool>,
+}
+
+/// What a page of a rewrap did.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rewrap {
+    pub seen: u32,
+    pub rewrapped: u32,
+    /// The generation that the page was sealed under; 0 when it had no secret.
+    pub generation: u32,
 }
 
 /// What a write did.
@@ -137,6 +195,14 @@ fn put(m: &mut Map<String, Value>, name: &str, n: Option<u64>) {
     if let Some(n) = n.filter(|n| *n <= UINT_MAX) {
         m.insert(name.into(), json!(n));
     }
+}
+
+/// Version numbers, without those that only a caller can have made up (as [`put`]).
+fn numbers(all: &[u64]) -> Value {
+    all.iter()
+        .filter(|n| **n <= UINT_MAX)
+        .map(u64::to_string)
+        .collect()
 }
 
 fn event(call: &Call, action: Action, who: Option<&Who>, decision: Option<&Decision>) -> Event {
@@ -199,9 +265,23 @@ pub fn done(
         o.insert("cas_outcome".into(), json!(w.check.word()));
         o.insert("replay".into(), json!(w.replay));
         if !w.pruned.is_empty() {
-            let pruned: Vec<String> = w.pruned.iter().map(u64::to_string).collect();
-            o.insert("pruned".into(), json!(pruned));
+            o.insert("pruned".into(), numbers(&w.pruned));
         }
+    }
+    if let Some(v) = &facts.versions {
+        o.insert("versions".into(), numbers(&v.named));
+        o.insert("changed".into(), numbers(&v.changed));
+        if let Some(whole) = v.secret {
+            o.insert("whole".into(), json!(whole));
+        }
+    }
+    if let Some(names) = &facts.settings {
+        o.insert("settings".into(), json!(names));
+    }
+    if let Some(r) = facts.rewrap {
+        put(o, "seen", Some(r.seen.into()));
+        put(o, "rewrapped", Some(r.rewrapped.into()));
+        put(o, "generation", Some(r.generation.into()));
     }
     ev.status = if status_code.is_empty() {
         Status::Success

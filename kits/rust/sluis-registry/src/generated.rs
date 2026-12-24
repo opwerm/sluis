@@ -575,7 +575,7 @@ pub(crate) static KINDS: &[Kind] = &[
         merge: Some(Merge::Tighten),
         watched: false,
         ttl_default: Duration::from_secs(0),
-        ttl_max: Duration::from_secs(0),
+        ttl_max: Duration::from_secs(3600),
         indexes: &["by_ancestor"],
     },
     Kind {

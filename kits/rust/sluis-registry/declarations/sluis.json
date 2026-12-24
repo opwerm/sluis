@@ -269,6 +269,7 @@
       "class": "CLASS_DURABLE",
       "scope": "SCOPE_SCOPE",
       "treatment": "TREATMENT_SEALED",
+      "ttlMax": "3600s",
       "indexes": [
         "by_ancestor"
       ]

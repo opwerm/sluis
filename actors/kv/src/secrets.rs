@@ -1,6 +1,10 @@
 //! The stored side of a secret: the ids that hide its path, the two sealed kinds, and the one write that changes them together
 //! (ADR 0047 "Storage and encryption").
 //!
+//! Every change of a secret or of one of its values also writes the item of the secret, at the version that was read. So of two
+//! changes at once one is refused and reads again, and no row ever stands for a value that another change removed. That holds over
+//! the end of a secret too: its item stays for a while ([`table::buried`]), and its version goes on.
+//!
 //! Every call that opens or seals carries the grant of the call, which names the one store. What key@ opens is compared with what
 //! was asked for: the store, the path and the version are inside the envelope too.
 
@@ -17,6 +21,7 @@ use sluis_proto::sluis::r#type::v2alpha1::Address;
 
 use crate::names;
 use crate::ports::{CALL, Ports, down, failed, integrity};
+use crate::table::{self, PRUNE_MAX};
 
 /// The key purpose of both kinds.
 const PURPOSE: &str = "secret";
@@ -34,6 +39,10 @@ const FOLDER_LABEL: &str = "sluis-kv-folder-v1";
 pub const PAGE_LABEL: &str = "sluis-kv-page-v1";
 /// The length of a keyed hash: HMAC-SHA384.
 const MAC: usize = 48;
+/// The start of an envelope, in clear (ADR 0006): the format, the code of the purpose `secret`, and the generation of the key.
+const HEAD: [u8; 2] = [0x01, 0x07];
+/// The bytes of values that a rewrap writes at once. One value may be larger than a quarter of it.
+const REWRAP_BYTES: usize = 1 << 20;
 
 /// A secret of a store and where it is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,14 +53,33 @@ pub struct Place {
     id: String,
 }
 
-/// A secret as it is stored.
-#[derive(Clone, Debug)]
+/// What is stored at a place.
+#[derive(Clone, Debug, Default)]
 pub struct Stored {
-    pub secret: KvSecret,
-    /// The version of the item, which a change has to name.
+    /// `None` when there is no secret: there never was one, or it was destroyed.
+    pub secret: Option<KvSecret>,
+    /// The version of the item, which a change has to name; 0 when there is no item.
     item: u64,
     /// The index entries, which a change has to give again.
     indexes: Vec<IndexEntry>,
+    /// The generation of the key that the item is sealed under.
+    generation: u32,
+}
+
+/// What a rewrap found and did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rewrapped {
+    /// The versions that hold a value.
+    pub seen: u32,
+    /// Those that were under an older generation.
+    pub moved: u32,
+}
+
+impl Place {
+    /// The id of the value of a version.
+    fn version(&self, n: u64) -> String {
+        format!("{}.{n}", self.id)
+    }
 }
 
 /// Why a write did not happen.
@@ -90,6 +118,13 @@ fn address(kind: &str, id: &str) -> Address {
         id: id.into(),
         ..Address::default()
     }
+}
+
+/// The generation of the key that an envelope of the two kinds is sealed under. The header is in clear, and key@ takes no envelope
+/// whose header was changed.
+fn generation(envelope: &[u8]) -> Option<u32> {
+    let rest = envelope.strip_prefix(&HEAD)?;
+    rest.first_chunk().map(|g| u32::from_be_bytes(*g))
 }
 
 /// Base32 of RFC 4648 in lower case and without padding: the characters an id may have, and the same id for the same hash.
@@ -235,24 +270,26 @@ impl Secrets {
             .ok_or_else(|| integrity(kind))
     }
 
-    /// The secret at a place; `None` when there is none.
+    /// What is at a place.
     ///
     /// # Errors
     ///
     /// `unavailable` when store@ or key@ fails; `internal` when what is stored there is about something else.
-    pub async fn load(&self, at: &Place, grant: &[u8]) -> Result<Option<Stored>, ConnectError> {
+    pub async fn load(&self, at: &Place, grant: &[u8]) -> Result<Stored, ConnectError> {
         let Some(item) = self.get(SECRET, &at.id).await? else {
-            return Ok(None);
+            return Ok(Stored::default());
         };
+        let generation = generation(&item.value).ok_or_else(|| integrity(SECRET))?;
         let secret: KvSecret = self.open_one(SECRET, &at.id, item.value, grant).await?;
         if secret.store != at.store || secret.path != at.path {
             return Err(integrity(SECRET));
         }
-        Ok(Some(Stored {
-            secret,
+        Ok(Stored {
+            secret: (!table::is_buried(&secret)).then_some(secret),
             item: item.version,
             indexes: item.indexes,
-        }))
+            generation,
+        })
     }
 
     /// The value of one version, byte for byte; `None` when it is gone.
@@ -266,15 +303,26 @@ impl Secrets {
         version: u64,
         grant: &[u8],
     ) -> Result<Option<Vec<u8>>, ConnectError> {
-        let id = format!("{}.{version}", at.id);
-        let Some(item) = self.get(VERSION, &id).await? else {
+        let Some(item) = self.get(VERSION, &at.version(version)).await? else {
             return Ok(None);
         };
-        let v: KvVersion = self.open_one(VERSION, &id, item.value, grant).await?;
+        let v = self.open_version(at, version, item.value, grant).await?;
+        Ok(Some(v.data))
+    }
+
+    async fn open_version(
+        &self,
+        at: &Place,
+        version: u64,
+        envelope: Vec<u8>,
+        grant: &[u8],
+    ) -> Result<KvVersion, ConnectError> {
+        let id = at.version(version);
+        let v: KvVersion = self.open_one(VERSION, &id, envelope, grant).await?;
         if v.store != at.store || v.path != at.path || v.version != version {
             return Err(integrity(VERSION));
         }
-        Ok(Some(v.data))
+        Ok(v)
     }
 
     async fn seal(
@@ -302,7 +350,8 @@ impl Secrets {
         Ok(sealed)
     }
 
-    /// Writes a version: the secret with its new table, the value, and the removal of the values in `removed`, all or none.
+    /// Changes a secret: its item, the value `data` of its current version when there is a new one, and the removal of the values in
+    /// `removed`, all or none. What [`table::buried`] gives ends the secret.
     ///
     /// # Errors
     ///
@@ -310,63 +359,73 @@ impl Secrets {
     pub async fn write(
         &self,
         at: &Place,
-        before: Option<&Stored>,
+        before: &Stored,
         after: &KvSecret,
-        data: &[u8],
+        data: Option<&[u8]>,
         removed: &[u64],
         grant: &[u8],
     ) -> Result<(), Refused> {
-        let version = KvVersion {
-            store: at.store.clone(),
-            path: at.path.clone(),
-            version: after.current_version,
-            data: data.to_vec(),
-            ..KvVersion::default()
-        };
-        let version_id = format!("{}.{}", at.id, after.current_version);
-        let indexes = async {
-            match before {
-                Some(b) => Ok(b.indexes.clone()),
-                None => self.indexes(at).await,
-            }
-        };
-        let (secret, value, indexes) = tokio::try_join!(
-            self.seal(SECRET, &at.id, after, grant),
-            self.seal(VERSION, &version_id, &version, grant),
-            indexes,
-        )?;
-        let mut operations = vec![
-            Operation {
-                verb: if before.is_some() {
-                    Verb::UPDATE
-                } else {
-                    Verb::CREATE
-                }
-                .into(),
-                address: address(SECRET, &at.id).into(),
-                value: secret,
-                if_version: before.map_or(0, |b| b.item),
-                indexes,
-                ..Operation::default()
-            },
-            Operation {
+        let value = async {
+            let Some(data) = data else { return Ok(None) };
+            let version = KvVersion {
+                store: at.store.clone(),
+                path: at.path.clone(),
+                version: after.current_version,
+                data: data.to_vec(),
+                ..KvVersion::default()
+            };
+            let id = at.version(after.current_version);
+            let value = self.seal(VERSION, &id, &version, grant).await?;
+            Ok(Some(Operation {
                 verb: Verb::CREATE.into(),
-                address: address(VERSION, &version_id).into(),
+                address: address(VERSION, &id).into(),
                 value,
                 ..Operation::default()
-            },
-        ];
+            }))
+        };
+        let buried = table::is_buried(after);
+        let indexes = async {
+            if buried {
+                Ok(Vec::new())
+            } else if before.secret.is_some() {
+                Ok(before.indexes.clone())
+            } else {
+                self.indexes(at).await
+            }
+        };
+        let (secret, value, indexes) =
+            tokio::try_join!(self.seal(SECRET, &at.id, after, grant), value, indexes)?;
+        let mut operations = vec![Operation {
+            verb: if before.item > 0 {
+                Verb::UPDATE
+            } else {
+                Verb::CREATE
+            }
+            .into(),
+            address: address(SECRET, &at.id).into(),
+            value: secret,
+            if_version: before.item,
+            ttl: buried.then(|| table::BURIED_FOR.into()).into(),
+            indexes,
+            ..Operation::default()
+        }];
+        operations.extend(value);
         operations.extend(removed.iter().map(|n| Operation {
             verb: Verb::DELETE.into(),
-            address: address(VERSION, &format!("{}.{n}", at.id)).into(),
+            address: address(VERSION, &at.version(*n)).into(),
             ..Operation::default()
         }));
+        self.commit(operations).await.map(|_| ())
+    }
+
+    /// Writes all of the operations or none, and gives the items as they were written.
+    async fn commit(&self, operations: Vec<Operation>) -> Result<Vec<Item>, Refused> {
         let req = WriteRequest {
             operations,
             ..WriteRequest::default()
         };
         match within("store", self.ports.store.write(req)).await {
-            Ok(_) => Ok(()),
+            Ok(r) => Ok(r.into_owned().items),
             Err(e)
                 if matches!(
                     e.code,
@@ -376,6 +435,130 @@ impl Secrets {
                 Err(Refused::Conflict)
             }
             Err(e) => Err(Refused::Failed(failed("store", &e))),
+        }
+    }
+
+    /// The generation that key@ seals under now, for the store of `at`. It is learnt from a seal, whose envelope goes nowhere.
+    ///
+    /// # Errors
+    ///
+    /// `unavailable` when key@ fails.
+    pub async fn newest(&self, at: &Place, grant: &[u8]) -> Result<u32, ConnectError> {
+        let sealed = self
+            .seal(SECRET, &at.id, &KvSecret::default(), grant)
+            .await?;
+        generation(&sealed).ok_or_else(|| down("keys"))
+    }
+
+    /// Seals again what a secret has under a generation older than `newest`. No item goes to an older generation, and none is
+    /// written that is there already. `done` counts what was written, also when the call ends with a refusal; `seen` begins anew
+    /// with each call.
+    ///
+    /// # Errors
+    ///
+    /// As [`Secrets::write`].
+    pub async fn rewrap(
+        &self,
+        at: &Place,
+        before: &Stored,
+        newest: u32,
+        grant: &[u8],
+        done: &mut Rewrapped,
+    ) -> Result<(), Refused> {
+        done.seen = 0;
+        let Some(secret) = &before.secret else {
+            return Ok(());
+        };
+        let mut item = before.item;
+        let mut old = before.generation < newest;
+        let (mut batch, mut bytes) = (Vec::new(), 0);
+        for row in secret.versions.iter().filter(|r| !r.destroyed) {
+            let id = at.version(row.version);
+            let Some(stored) = self.get(VERSION, &id).await? else {
+                // Removed since the table was read, or the table is wrong.
+                let now = self.get(SECRET, &at.id).await?;
+                return Err(if now.is_some_and(|i| i.version == item) {
+                    Refused::Failed(integrity(VERSION))
+                } else {
+                    Refused::Conflict
+                });
+            };
+            done.seen += 1;
+            if generation(&stored.value).ok_or_else(|| integrity(VERSION))? >= newest {
+                continue;
+            }
+            let v = self
+                .open_version(at, row.version, stored.value, grant)
+                .await?;
+            let value = self.seal_at(newest, VERSION, &id, &v, grant).await?;
+            bytes += value.len();
+            batch.push(Operation {
+                verb: Verb::UPDATE.into(),
+                address: address(VERSION, &id).into(),
+                value,
+                if_version: stored.version,
+                ..Operation::default()
+            });
+            if batch.len() == PRUNE_MAX || bytes >= REWRAP_BYTES {
+                let moved = std::mem::take(&mut batch);
+                item = self
+                    .rewrite(at, before, secret, item, newest, moved, grant, done)
+                    .await?;
+                (old, bytes) = (false, 0);
+            }
+        }
+        if old || !batch.is_empty() {
+            self.rewrite(at, before, secret, item, newest, batch, grant, done)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Writes values that were sealed again, with the item of their secret, whose content stays. Gives the item's new version.
+    #[allow(clippy::too_many_arguments)]
+    async fn rewrite(
+        &self,
+        at: &Place,
+        before: &Stored,
+        secret: &KvSecret,
+        item: u64,
+        newest: u32,
+        values: Vec<Operation>,
+        grant: &[u8],
+        done: &mut Rewrapped,
+    ) -> Result<u64, Refused> {
+        let moved = u32::try_from(values.len()).unwrap_or(u32::MAX);
+        let mut operations = vec![Operation {
+            verb: Verb::UPDATE.into(),
+            address: address(SECRET, &at.id).into(),
+            value: self.seal_at(newest, SECRET, &at.id, secret, grant).await?,
+            if_version: item,
+            indexes: before.indexes.clone(),
+            ..Operation::default()
+        }];
+        operations.extend(values);
+        let written = self.commit(operations).await?;
+        done.moved += moved;
+        written
+            .first()
+            .map(|i| i.version)
+            .ok_or_else(|| Refused::Failed(down("store")))
+    }
+
+    /// Seals, and takes no envelope of a generation before `newest`: a key@ that forgot the newest one would move a value back.
+    async fn seal_at(
+        &self,
+        newest: u32,
+        kind: &str,
+        id: &str,
+        m: &impl Message,
+        grant: &[u8],
+    ) -> Result<Vec<u8>, ConnectError> {
+        let sealed = self.seal(kind, id, m, grant).await?;
+        if generation(&sealed).is_some_and(|g| g >= newest) {
+            Ok(sealed)
+        } else {
+            Err(down("keys"))
         }
     }
 
@@ -391,49 +574,65 @@ impl Secrets {
         Ok(out)
     }
 
-    /// One page of the secrets below a folder, at any depth: their paths, and the token of the next page. `folder` is the value of
+    /// One page of the secrets below a folder, at any depth, and the token of the next page. `folder` is the value of
     /// [`Secrets::folder`].
     ///
     /// # Errors
     ///
-    /// As [`Secrets::load`].
+    /// As [`Secrets::load`], and `invalid_argument` for a page token that store@ does not take (any more).
     pub async fn below(
         &self,
         store: &str,
         folder: &[u8],
-        page_token: String,
+        (size, page_token): (usize, String),
         grant: &[u8],
-    ) -> Result<(Vec<String>, String), ConnectError> {
+    ) -> Result<(Vec<(Place, Stored)>, String), ConnectError> {
+        let first = page_token.is_empty();
         let req = ListRequest {
             kind: SECRET.into(),
             index: BY_ANCESTOR.into(),
             index_value: folder.to_vec(),
-            page_size: i32::try_from(PAGE).unwrap_or(i32::MAX),
+            page_size: i32::try_from(size.min(PAGE)).unwrap_or(i32::MAX),
             page_token,
             // A listing right after a write shows it.
             consistency: Consistency::LINEARIZABLE.into(),
             ..ListRequest::default()
         };
-        let res = within("store", self.ports.store.list(req))
-            .await
-            .map_err(|e| failed("store", &e))?
-            .into_owned();
+        let res = match within("store", self.ports.store.list(req)).await {
+            Ok(r) => r.into_owned(),
+            Err(e) if e.code == ErrorCode::InvalidArgument && !first => {
+                return Err(names::invalid("page_token"));
+            }
+            Err(e) => return Err(failed("store", &e)),
+        };
         if res.items.is_empty() {
             return Ok((Vec::new(), res.next_page_token));
         }
-        let items = res
+        let sealed = res
             .items
-            .into_iter()
-            .map(|i| (i.address.id.clone(), i.value));
-        let mut paths = Vec::new();
-        for b in self.open(SECRET, items, grant).await? {
-            let s = KvSecret::decode_from_slice(&b).map_err(|_| integrity(SECRET))?;
+            .iter()
+            .map(|i| (i.address.id.clone(), i.value.clone()));
+        let plain = self.open(SECRET, sealed, grant).await?;
+        let mut out = Vec::new();
+        for (b, i) in plain.iter().zip(res.items) {
+            let s = KvSecret::decode_from_slice(b).map_err(|_| integrity(SECRET))?;
             if s.store != store {
                 return Err(integrity(SECRET));
             }
-            paths.push(s.path);
+            let at = Place {
+                store: s.store.clone(),
+                path: s.path.clone(),
+                id: i.address.id.clone(),
+            };
+            let stored = Stored {
+                secret: Some(s),
+                item: i.version,
+                generation: generation(&i.value).ok_or_else(|| integrity(SECRET))?,
+                indexes: i.indexes,
+            };
+            out.push((at, stored));
         }
-        Ok((paths, res.next_page_token))
+        Ok((out, res.next_page_token))
     }
 }
 
@@ -455,6 +654,20 @@ mod tests {
             assert_eq!(base32(plain.as_bytes()), coded);
         }
         assert_eq!(base32(&[0xff; MAC]).len(), 77);
+    }
+
+    #[test]
+    fn the_generation_is_in_the_clear_header_of_the_two_kinds() {
+        let sealed = [&[0x01, 0x07, 0, 0, 1, 2][..], &[9; 28]].concat();
+        assert_eq!(generation(&sealed), Some(258));
+        for bad in [
+            &sealed[..5],
+            &[][..],
+            &[0x02, 0x07, 0, 0, 0, 1],
+            &[0x01, 0x01, 0, 0, 0, 1],
+        ] {
+            assert_eq!(generation(bad), None);
+        }
     }
 
     #[test]

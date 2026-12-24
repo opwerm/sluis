@@ -3,6 +3,9 @@
 //!
 //! The bytes are the expiry (8 bytes, seconds, big-endian), the last name, and a keyed hash over both with the store, the folder and
 //! the subject. The holder of a token learns nothing from it: the last name is one they were given.
+//!
+//! The token of a rewrap has the same form. In place of the folder it has [`REWRAP`], and in place of the last name store@'s own page
+//! token, which is good for five minutes.
 
 use connectrpc::ConnectError;
 
@@ -13,8 +16,10 @@ use crate::secrets::{PAGE_LABEL, Secrets};
 const TTL_S: u64 = 15 * 60;
 /// The length of the keyed hash at the end.
 const TAG: usize = 48;
-/// The longest token: the expiry, a segment with its `/`, and the hash.
-const TOKEN_MAX: usize = 8 + 513 + TAG;
+/// The longest token: the expiry, a page token of store@ (a name is shorter), and the hash.
+const TOKEN_MAX: usize = 8 + 2048 + TAG;
+/// What a token of a rewrap has for its folder. No folder has this name, so no listing takes the token, and no rewrap a listing's.
+pub const REWRAP: &str = "//rewrap";
 
 /// What a token is bound to.
 #[derive(Clone, Copy, Debug)]

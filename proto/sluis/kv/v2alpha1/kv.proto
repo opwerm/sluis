@@ -181,7 +181,7 @@ message PutMetadataRequest {
   string path = 2;                                    // the secret
   optional uint32 max_versions = 3;                   // at most 100; 0 goes back to the store's number. The next write prunes
   optional bool cas_required = 4;                     // false is refused where the store requires `cas`
-  google.protobuf.Duration delete_version_after = 5;  // 0 seconds is never. It holds for versions written from now on
+  google.protobuf.Duration delete_version_after = 5;  // 0 seconds is never; at most 100 years. For versions written from now on
   CustomMetadata custom_metadata = 6;                 // replaces all pairs; a message with no pair removes them
   string if_match = 7;                                // the etag the caller has read; required, because two callers' settings do not merge
 }
@@ -201,7 +201,7 @@ message PutMetadataResponse {
 // interrupted starts again from the beginning or from the last token it holds.
 message RewrapRequest {
   string store = 1;      // the store
-  int32 page_size = 2;   // secrets per page; 0 is 50, at most 200
+  int32 page_size = 2;   // secrets per page; 0 is 50, at most 200. A page may have fewer, so that one call ends in time
   bytes page_token = 3;  // from the previous page; opaque
 }
 
@@ -210,4 +210,7 @@ message RewrapResponse {
   uint32 versions_seen = 1;      // the versions of the page that hold a value
   uint32 versions_rewrapped = 2; // those that were under an older generation
   bytes next_page_token = 3;     // empty on the last page
+  // The generation the page was sealed under; 0 when it has no secret. For some time after a new generation was made, a key@ may
+  // still seal under the one before it (key.proto, RotateStoreKeyResponse): a page that names the older one is done again later.
+  uint32 generation = 4;
 }
