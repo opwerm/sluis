@@ -9,6 +9,8 @@ Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
 
 > **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0049. 0071 replaces, under "What KV is", a store "declared in signed config": the kind `KvStore` is declared in plain config, and configuration is no longer signed.
 
+> **Amended 2026-12-24 by [0086](/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope/).** Under "What KV is", no store is named `-`; the wrap of a store's key is bound with the store as its scope.
+
 ## Context
 
 An installation on a few boards needs a key-value store for static secrets, like the key-value stores of OpenBao and AWS SSM, with an audit record of every access. External Secrets (ESO) must read it, from sluis itself and not from a cloud parameter store, so that a board installation needs no cloud for its consumers.

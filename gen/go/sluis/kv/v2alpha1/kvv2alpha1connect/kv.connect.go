@@ -3,7 +3,7 @@
 // the audience `kv` travels in the Authorization header and never in a message.
 //
 // Names, in every request:
-//   store    the name of a KvStore of the configuration: 1 to 32 characters of a-z, 0-9, "-" and "_"
+//   store    the name of a KvStore of the configuration: 1 to 32 characters of a-z, 0-9, "-" and "_", and not "-" alone
 //   path     the secret in the store: at most 16 segments of A-Z, a-z, 0-9, ".", "_" and "-", separated by "/", at most 512 bytes
 //            in all, case-sensitive; no segment is "." or "..", and no path begins or ends with "/"
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is

@@ -12,10 +12,12 @@ const PATH_MAX: usize = 512;
 /// The length of a request id.
 const REQUEST_ID: std::ops::RangeInclusive<usize> = 16..=64;
 
-/// The name of a store: 1 to 32 characters of `a-z`, `0-9`, `-` and `_`.
+/// The name of a store: 1 to 32 characters of `a-z`, `0-9`, `-` and `_`, and not `-` alone, which stands for no scope
+/// (ADR 0086).
 #[must_use]
 pub fn store_ok(s: &str) -> bool {
-    (1..=STORE_MAX).contains(&s.len())
+    s != "-"
+        && (1..=STORE_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
 }
@@ -102,10 +104,10 @@ mod tests {
             assert!(!path_ok(bad), "{bad:?}");
         }
         assert!(folder_ok("") && folder_ok("a/b") && !folder_ok("a/"));
-        for ok in ["dev", "a-b_9", &"x".repeat(32)] {
+        for ok in ["dev", "a-b_9", "a-b", "-a", "--", &"x".repeat(32)] {
             assert!(store_ok(ok), "{ok}");
         }
-        for bad in ["", "Dev", "a.b", "a/b", &"x".repeat(33)] {
+        for bad in ["", "-", "Dev", "a.b", "a/b", &"x".repeat(33)] {
             assert!(!store_ok(bad), "{bad:?}");
         }
         for ok in ["0123456789abcdef", &"A-".repeat(32)] {

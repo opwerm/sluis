@@ -43,6 +43,12 @@ pub fn name_ok(s: &str) -> bool {
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
 }
 
+/// The name of a store: a name, and not `-` alone, which stands for no scope (ADR 0086). A group may have that name.
+#[must_use]
+pub fn store_ok(s: &str) -> bool {
+    s != "-" && name_ok(s)
+}
+
 /// A path: 1 to 16 segments of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, joined by `/`, at most 512 bytes in all, and no segment
 /// that is empty, `.` or `..`.
 #[must_use]
@@ -65,7 +71,8 @@ pub fn id_ok(ty: &str, id: &str) -> bool {
     match ty {
         "KvNode" => id
             .split_once('/')
-            .is_some_and(|(store, path)| name_ok(store) && path_ok(path)),
+            .is_some_and(|(store, path)| store_ok(store) && path_ok(path)),
+        "KvStore" => store_ok(id),
         _ => name_ok(id),
     }
 }
@@ -80,7 +87,7 @@ impl Target {
     ///
     /// The path of the field at fault, for a name outside the rules of the contract or a path that does not go with the action.
     pub fn new(place: Place, store: &str, path: &str) -> Result<Self, &'static str> {
-        if !name_ok(store) {
+        if !store_ok(store) {
             return Err("kv.store");
         }
         let fits = match place {
@@ -143,6 +150,11 @@ mod tests {
         for bad in ["", "Dev", "a/b", "a.b", "a b", "é", &"x".repeat(33)] {
             assert!(!name_ok(bad), "{bad:?}");
         }
+        // "-" is a group's name but no store's (ADR 0086).
+        assert!(name_ok("-") && !store_ok("-"));
+        assert!(store_ok("-a") && store_ok("a-b"));
+        assert!(!id_ok("KvStore", "-") && !id_ok("KvNode", "-/a") && id_ok("KvGroup", "-"));
+        assert_eq!(Target::new(Place::Store, "-", ""), Err("kv.store"));
         let sixteen = ["s"; 16].join("/");
         let long = |n: usize| "x".repeat(n);
         for ok in [

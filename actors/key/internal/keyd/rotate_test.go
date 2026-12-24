@@ -197,6 +197,7 @@ func TestARotationThatWouldHarmIsRefused(t *testing.T) {
 	}{
 		{"no name", "", 0, connect.CodeInvalidArgument, reasonSchema, "store"},
 		{"a name that is not in form", "a.b", 0, connect.CodeInvalidArgument, reasonSchema, "store"},
+		{"the name that stands for no scope", "-", 0, connect.CodeInvalidArgument, reasonSchema, "store"},
 		{"a store with no key", "nowhere", 0, connect.CodeFailedPrecondition, reasonNoKey, "store"},
 		{"a generation past the next", "team", 3, connect.CodeFailedPrecondition, reasonGeneration, "generation"},
 	} {

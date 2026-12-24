@@ -26,8 +26,8 @@ func wrapID(ref keyRef, recipient string) string {
 	return keyName(ref) + "/" + strconv.FormatUint(uint64(ref.generation), 10) + "/" + recipient
 }
 
-// keyName is the purpose of a data key, and for the key of a KV store the purpose and the store: what a wrap id starts with,
-// and what the wrap is bound to. No purpose holds a slash, so the two forms never meet.
+// keyName is the purpose of a data key, and for the key of a KV store the purpose and the store: what a wrap id starts with.
+// What the wrap is bound to is wrapContext. No purpose holds a slash, so the two forms never meet.
 func keyName(ref keyRef) string {
 	if ref.store != "" {
 		return ref.purpose + "/" + ref.store

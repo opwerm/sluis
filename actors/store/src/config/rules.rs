@@ -985,10 +985,11 @@ fn kv_name(s: &str) -> bool {
 
 /// KvStore (ADR 0047): the store's name, its groups, the versions it keeps and how long a deleted value stays.
 fn kv_store(id: &str, k: &pb::KvStore) -> F {
-    if !kv_name(id) {
+    // "-" stands for no scope, so no store has that name (ADR 0086).
+    if !kv_name(id) || id == "-" {
         return no(
             "",
-            "the name of a store is 1 to 32 characters of a-z, 0-9, - and _",
+            "the name of a store is 1 to 32 characters of a-z, 0-9, - and _, and not - alone",
         );
     }
     if k.groups.len() > KV_GROUPS_MAX {
@@ -2660,8 +2661,10 @@ mod tests {
             k.soft_delete_retention = secs(365 * 86400);
         }));
         passes(&stores("infra", &|k| k.soft_delete_retention = secs(3600)));
+        passes(&stores("-a", &|_| {}));
+        passes(&stores("a-b", &|_| {}));
 
-        for id in ["in.fra", &"a".repeat(33)] {
+        for id in ["-", "in.fra", &"a".repeat(33)] {
             refused(
                 &stores(id, &|_| {}),
                 &format!("KvStore {id}: "),

@@ -5,7 +5,12 @@ package keyd
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -503,11 +508,151 @@ func TestTheWrapIDOfAStoreKey(t *testing.T) {
 	if len(seen) != 4 {
 		t.Errorf("%d contexts for four keys", len(seen))
 	}
-	// What is stored under these two texts must open for ever: the purpose of the derivation and the code of the envelope.
-	if c := s.wrapContext(keyRef{purpose: "secret", generation: 1, store: "team"}, "r"); c.Purpose != "secret/team" || c.Tenant != "-" {
-		t.Errorf("the context of a store's wrap is %+v, want the purpose secret/team and the tenant -", c)
+	// What is stored under these texts must open for ever: the context of the derivation and the code of the envelope.
+	if c := s.wrapContext(keyRef{purpose: "secret", generation: 1, store: "team"}, "r"); c.Purpose != "secret" || c.Tenant != "team" {
+		t.Errorf("the context of a store's wrap is %+v, want the purpose secret and the store team in the tenant's place", c)
 	}
 	if code, ok := envelope.Code("secret"); !ok || code != 0x07 {
 		t.Errorf("the code of secret is %#x, want 0x07", code)
+	}
+	for _, name := range []string{"-a", "a-b", "--", "_", strings.Repeat("a", 32)} {
+		if !validStore(name) {
+			t.Errorf("the store name %q is refused", name)
+		}
+	}
+	for _, name := range []string{"-", "", "a.b", strings.Repeat("a", 33), "-" + strings.Repeat("a", 32)} {
+		if validStore(name) || storesOK([]string{name}) {
+			t.Errorf("the store name %q is taken", name)
+		}
+	}
+	for _, id := range []string{"secret/-/1/r"} {
+		if ref, _, ok := parseWrapID(id); ok {
+			t.Errorf("parseWrapID(%q) = %+v, want none", id, ref)
+		}
+	}
+	for _, kind := range []string{kvSecretKind, kvVersionKind} {
+		a := envelope.Address{Kind: kind, ID: "-.abc234"}
+		if kind == kvVersionKind {
+			a.ID += ".1"
+		}
+		if of, ok := ownerOf(secretPurpose, "", a); ok {
+			t.Errorf("the address %s %s is of %+v, want no owner", a.Kind, a.ID, of)
+		}
+	}
+}
+
+// verifies: REQ-KEYS-053
+// The wrap of a store's key opens for that store only: not for another store, not as a key of the boundary and not as a key of
+// a tenant of the store's name. A tenant has no key of the purpose secret, so the last is not a matter of the context alone: key@
+// takes no seal for one, takes no wrap id for one and opens no store's wrap at a tenant's address.
+func TestAWrapOfAStoreKeyOpensForThatStoreOnly(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	s := n.srv
+	recipient, err := ecdh.P384().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dk := make([]byte, wrap.DataKeyLen)
+	if _, err := rand.Read(dk); err != nil {
+		t.Fatal(err)
+	}
+	of := keyRef{purpose: secretPurpose, generation: 1, store: "team"}
+	eph, wrapped, err := wrap.Wrap(s.wrapContext(of, "r"), recipient.PublicKey(), dk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := wrap.ParsePublic(eph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := recipient.ECDH(peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As atoom binds it: the installation, the scope, the purpose.
+	got, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: "team", Purpose: "secret", Generation: 1, Recipient: "r"}, secret, wrapped)
+	if err != nil || !bytes.Equal(got, dk) {
+		t.Fatalf("the wrap of a store does not open with the store as its scope: %v", err)
+	}
+	for what, ref := range map[string]keyRef{
+		"another store":                   {purpose: secretPurpose, generation: 1, store: "other"},
+		"the boundary's own":              {purpose: secretPurpose, generation: 1},
+		"the boundary's data key":         {purpose: "data", generation: 1},
+		"a tenant of the name, its data":  {purpose: "data", generation: 1, tenant: "team"},
+		"a tenant of the name, its chain": {purpose: "chain", generation: 1, tenant: "team"},
+	} {
+		if _, err := wrap.Unwrap(s.wrapContext(ref, "r"), secret, wrapped); err == nil {
+			t.Errorf("the wrap of the store team opened as %s", what)
+		}
+	}
+	// A tenant of the name with the purpose secret would have the same context. There is no such key.
+	if tenantFits(secretPurpose, "team") {
+		t.Error("a tenant may have a key of the purpose secret")
+	}
+	if ref, _, ok := parseWrapID("secret/1/r"); ok {
+		t.Errorf("the wrap id of a tenant's secret key is read as %+v", ref)
+	}
+	_, err = s.unwrap(context.Background(), keyRef{purpose: secretPurpose, generation: 1, tenant: "team", store: "team"},
+		&keyv2alpha1.DataKeyWrap{Purpose: secretPurpose, Generation: 1, Recipient: s.recipient, EphemeralPublic: eph, WrappedKey: wrapped})
+	if err == nil || !strings.Contains(err.Error(), "address") {
+		t.Errorf("a store's wrap at a tenant's address: %v, want a refusal for the address", err)
+	}
+}
+
+// verifies: REQ-KEYS-053
+// The fixed vector of a store key (tests/testdata/key/kv-wrap-vector.json; its keys are public test data and protect nothing).
+// The context that key@ makes for the store is the one atoom makes for a scope, and both open the wrap.
+func TestTheStoreKeyWrapVector(t *testing.T) {
+	raw, err := os.ReadFile("../../../../tests/testdata/key/kv-wrap-vector.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Installation     string `json:"installation"`
+		Scope            string `json:"scope"`
+		Purpose          string `json:"purpose"`
+		Generation       uint32 `json:"generation"`
+		Recipient        string `json:"recipient"`
+		RecipientPrivate string `json:"recipient_private"`
+		EphemeralPrivate string `json:"ephemeral_private"`
+		EphemeralPublic  string `json:"ephemeral_public"`
+		DataKey          string `json:"data_key"`
+		Wrapped          string `json:"wrapped_key"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	unhex := func(s string) []byte {
+		b, err := hex.DecodeString(s)
+		if err != nil || len(b) == 0 {
+			t.Fatalf("not hex: %q", s)
+		}
+		return b
+	}
+	recipient, err := ecdh.P384().NewPrivateKey(unhex(v.RecipientPrivate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ephemeral, err := ecdh.P384().NewPrivateKey(unhex(v.EphemeralPrivate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(ephemeral.PublicKey().Bytes(), unhex(v.EphemeralPublic)) {
+		t.Fatal("the ephemeral keys of the vector are not one pair")
+	}
+	secret, err := recipient.ECDH(ephemeral.PublicKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: Config{Boundary: v.Installation}}
+	for what, c := range map[string]wrap.Context{
+		"key@": s.wrapContext(keyRef{purpose: v.Purpose, generation: v.Generation, store: v.Scope}, v.Recipient),
+		"atoom": {Boundary: v.Installation, Tenant: v.Scope, Purpose: v.Purpose, Generation: v.Generation, Recipient: v.Recipient},
+	} {
+		got, err := wrap.Unwrap(c, secret, unhex(v.Wrapped))
+		if err != nil || !bytes.Equal(got, unhex(v.DataKey)) {
+			t.Errorf("the vector does not open with the context of %s: %v", what, err)
+		}
 	}
 }

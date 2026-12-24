@@ -30,14 +30,19 @@ var errNoKey = errors.New("keyd: no such data key")
 // split the tenant's data across two keys at worst.
 var errNotWrapped = errors.New("keyd: the data key has no wrap for this node yet")
 
-// wrapContext is what a wrap is bound to. The wrap of a KV store's key is bound to the store as well as to the purpose
-// (keyName), so a wrap that is copied to the id of another store does not open there.
+// wrapContext is what a wrap is bound to. The key of a KV store is bound with the store in the place of the tenant and
+// with the plain purpose, as atoom's seal block binds a key to its scope (ADR 0086). So a wrap that is copied to the id of
+// another store does not open there. A store is never named "-", which stands for no tenant and no scope. A tenant never
+// has a key of the purpose `secret`.
 func (s *Server) wrapContext(ref keyRef, recipient string) wrap.Context {
 	t := ref.tenant
+	if ref.store != "" {
+		t = ref.store
+	}
 	if t == "" {
 		t = envelope.NoTenant
 	}
-	return wrap.Context{Boundary: s.cfg.Boundary, Tenant: t, Purpose: keyName(ref), Generation: ref.generation, Recipient: recipient}
+	return wrap.Context{Boundary: s.cfg.Boundary, Tenant: t, Purpose: ref.purpose, Generation: ref.generation, Recipient: recipient}
 }
 
 // withKey runs fn with the data key of ref, opened from this node's wrap and cached. With create, a key that has
@@ -289,7 +294,9 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 // unwrap opens a wrap addressed to this node: the key store does the ECDH with the wrapping key, key@ derives the
 // key-encryption key and unwraps. The shared secret is zeroed after use.
 func (s *Server) unwrap(ctx context.Context, ref keyRef, w *keyv2alpha1.DataKeyWrap) ([]byte, error) {
-	if w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.recipient {
+	// The key of a store is at no tenant's address. The context does not say so (the store stands where a tenant would),
+	// so it is checked here.
+	if ref.store != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.recipient {
 		return nil, errors.New("keyd: the wrap does not match its address")
 	}
 	if _, err := wrap.ParsePublic(w.GetEphemeralPublic()); err != nil {
