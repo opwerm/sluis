@@ -25,9 +25,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	josecipher "github.com/go-jose/go-jose/v4/cipher"
 )
@@ -72,6 +74,7 @@ type manifest struct {
 	CreatedAt     string   `json:"created_at"`
 	Files         []file   `json:"files"`
 	FormatVersion int      `json:"format_version"`
+	ReadUntil     string   `json:"read_until"`
 	Recipients    []string `json:"recipients"`
 	Release       string   `json:"release"`
 	SchemaVersion string   `json:"schema_version"`
@@ -243,6 +246,7 @@ type state struct {
 	ConfigDigest  string     `json:"config_digest"`
 	CreatedAt     string     `json:"created_at"`
 	Files         []kindFile `json:"files"`
+	ReadUntil     string     `json:"read_until"`
 	Release       string     `json:"release"`
 	SchemaVersion string     `json:"schema_version"`
 }
@@ -283,7 +287,7 @@ func makeArchive(name string, s state, c change) []byte {
 
 	m := manifest{
 		Boundary: s.Boundary, ConfigDigest: s.ConfigDigest, CreatedAt: s.CreatedAt, FormatVersion: 1,
-		Release: s.Release, SchemaVersion: s.SchemaVersion, Files: []file{}, Recipients: []string{},
+		ReadUntil: s.ReadUntil, Release: s.Release, SchemaVersion: s.SchemaVersion, Files: []file{}, Recipients: []string{},
 	}
 	for _, r := range h.Recipients {
 		m.Recipients = append(m.Recipients, r.Recipient)
@@ -490,6 +494,14 @@ func unpack(h header, plain []byte) (*opened, error) {
 			return nil, refused("manifest")
 		}
 	}
+	from, fromOK := instant(m.CreatedAt)
+	until, untilOK := instant(m.ReadUntil)
+	if !fromOK || !untilOK {
+		return nil, refused("manifest")
+	}
+	if until.Before(from) {
+		return nil, refused("read-window")
+	}
 	if !slices.IsSortedFunc(m.Files, func(a, b file) int { return strings.Compare(a.Kind, b.Kind) }) {
 		return nil, refused("manifest")
 	}
@@ -511,6 +523,18 @@ func unpack(h header, plain []byte) (*opened, error) {
 		o.files = append(o.files, kindFile{f.Kind, items})
 	}
 	return o, nil
+}
+
+// timeForm is the one spelling of a time: UTC, and a fraction of 3, 6 or 9 digits or none.
+var timeForm = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.(\d{3}){1,3})?Z$`)
+
+func instant(s string) (time.Time, bool) {
+	m := timeForm.FindStringSubmatch(s)
+	if m == nil || (m[1] != "" && strings.HasSuffix(s, "000Z")) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	return t, err == nil
 }
 
 func lines(boundary, kind string, body []byte) ([]item, error) {

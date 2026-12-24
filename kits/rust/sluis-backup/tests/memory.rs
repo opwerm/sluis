@@ -5,7 +5,8 @@
 
 use std::io::{Seek, SeekFrom};
 
-use sluis_backup::{About, ArchiveKey, Builder, Error, Identity, Item, Stanza, verify};
+use sluis_backup::sluis::{LABELS, backed_up_kinds};
+use sluis_backup::{About, ArchiveKey, Builder, Error, Identity, Item, Labels, Stanza, verify};
 
 /// The most the process may take, in KiB: the archive is four times as large.
 const BOUND: u64 = 16 * 1024;
@@ -16,7 +17,7 @@ const ITEMS: usize = 96;
 struct Bare;
 
 impl Identity for Bare {
-    fn open(&self, stanza: &Stanza, _: &str) -> Result<Option<ArchiveKey>, Error> {
+    fn open(&self, _: &Labels, stanza: &Stanza, _: &str) -> Result<Option<ArchiveKey>, Error> {
         let key = stanza.wrapped().try_into().map_err(|_| Error::Unwrap)?;
         Ok(Some(ArchiveKey::from_bytes(key)))
     }
@@ -31,7 +32,8 @@ fn peak() -> u64 {
 
 #[test]
 fn an_archive_four_times_the_bound_is_written_and_read_within_it() {
-    let mut b = Builder::new("dev", tempfile::tempfile().unwrap()).unwrap();
+    let spool = tempfile::tempfile().unwrap();
+    let mut b = Builder::new(LABELS, "dev", backed_up_kinds(), spool).unwrap();
     for kind in b.kinds().to_vec() {
         b.kind(&kind).unwrap();
         if kind != "person" {
@@ -54,6 +56,7 @@ fn an_archive_four_times_the_bound_is_written_and_read_within_it() {
     let about = About {
         release: "test".into(),
         created_at: "2026-12-24T17:00:00Z".into(),
+        read_until: "2026-12-24T17:00:05Z".into(),
         config_digest: "0".repeat(96),
         schema_version: "v2alpha1".into(),
     };
@@ -67,7 +70,7 @@ fn an_archive_four_times_the_bound_is_written_and_read_within_it() {
         sealed.bytes
     );
     out.seek(SeekFrom::Start(0)).unwrap();
-    let read = verify(out, &Bare).unwrap();
+    let read = verify(out, &LABELS, &Bare).unwrap();
     assert_eq!(read.sha384, sealed.sha384);
     let peak = peak();
     assert!(peak < BOUND, "the peak was {peak} KiB");

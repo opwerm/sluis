@@ -13,11 +13,10 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result};
 use crate::header::Stanza;
 use crate::json::base64url;
+use crate::{FORMAT_VERSION, Labels};
 
 /// The method of a wrap for a P-384 key: the scheme in which key@ wraps a data key (ADR 0006 "DataKeyWrap").
 pub const P384_METHOD: &str = "ECDH-P384-HKDF-SHA384-A256KW";
-/// The key purpose of an archive key (docs/architecture/keys.yaml).
-const PURPOSE: &str = "backup-archive";
 /// The SubjectPublicKeyInfo of an uncompressed P-384 point: this prefix length, then the point.
 const SPKI: usize = 120;
 const POINT: usize = 97;
@@ -59,19 +58,24 @@ impl ArchiveKey {
         &self.0
     }
 
-    fn derive<const N: usize>(&self, salt: &[u8], what: &str) -> Result<Zeroizing<[u8; N]>> {
-        let info = format!("sluis-backup-archive/v1 {what}");
+    fn derive<const N: usize>(
+        &self,
+        labels: &Labels,
+        salt: &[u8],
+        what: &str,
+    ) -> Result<Zeroizing<[u8; N]>> {
+        let info = format!("{}/v{FORMAT_VERSION} {what}", labels.format);
         expand(salt, &*self.0, info.as_bytes())
     }
 
-    pub(crate) fn header_key(&self, salt: &[u8]) -> Result<hmac::Key> {
-        let k = self.derive::<48>(salt, "header")?;
+    pub(crate) fn header_key(&self, labels: &Labels, salt: &[u8]) -> Result<hmac::Key> {
+        let k = self.derive::<48>(labels, salt, "header")?;
         Ok(hmac::Key::new(hmac::HMAC_SHA384, &*k))
     }
 
     /// The key of the chunks. The library makes the nonce of each one: no caller may give it (ADR 0006).
-    pub(crate) fn payload_key(&self, salt: &[u8]) -> Result<RandomizedNonceKey> {
-        let k = self.derive::<KEY>(salt, "payload")?;
+    pub(crate) fn payload_key(&self, labels: &Labels, salt: &[u8]) -> Result<RandomizedNonceKey> {
+        let k = self.derive::<KEY>(labels, salt, "payload")?;
         Ok(RandomizedNonceKey::new(&AES_256_GCM, &*k)?)
     }
 }
@@ -96,23 +100,23 @@ fn expand<const N: usize>(salt: &[u8], secret: &[u8], info: &[u8]) -> Result<Zer
 
 /// Whoever can wrap an archive key: a public key, or a component that wraps, such as key@.
 pub trait Recipient {
-    /// Wraps `key`, the key of an archive of `boundary`.
+    /// Wraps `key`, the key of an archive of `boundary` with the labels `labels`.
     ///
     /// # Errors
     ///
     /// The wrap failed.
-    fn wrap(&self, key: &ArchiveKey, boundary: &str) -> Result<Stanza>;
+    fn wrap(&self, labels: &Labels, key: &ArchiveKey, boundary: &str) -> Result<Stanza>;
 }
 
 /// The holder of a recipient's private key: a card, a cloud key, or a key in software.
 pub trait Identity {
-    /// Unwraps the archive key of `stanza`, of an archive of `boundary`; None when the stanza is not for this key, or is of a method
-    /// that this holder does not know.
+    /// Unwraps the archive key of `stanza`, of an archive of `boundary` with the labels `labels`; None when the stanza is not for
+    /// this key, or is of a method that this holder does not know.
     ///
     /// # Errors
     ///
     /// The stanza is for this key and cannot be opened.
-    fn open(&self, stanza: &Stanza, boundary: &str) -> Result<Option<ArchiveKey>>;
+    fn open(&self, labels: &Labels, stanza: &Stanza, boundary: &str) -> Result<Option<ArchiveKey>>;
 }
 
 /// Wraps `key` for each recipient, in order.
@@ -121,11 +125,15 @@ pub trait Identity {
 ///
 /// A wrap failed.
 pub fn wrap_for(
+    labels: &Labels,
     key: &ArchiveKey,
     boundary: &str,
     recipients: &[&dyn Recipient],
 ) -> Result<Vec<Stanza>> {
-    recipients.iter().map(|r| r.wrap(key, boundary)).collect()
+    recipients
+        .iter()
+        .map(|r| r.wrap(labels, key, boundary))
+        .collect()
 }
 
 /// A recipient by its P-384 public key.
@@ -163,13 +171,13 @@ impl P384Recipient {
 }
 
 impl Recipient for P384Recipient {
-    fn wrap(&self, key: &ArchiveKey, boundary: &str) -> Result<Stanza> {
+    fn wrap(&self, labels: &Labels, key: &ArchiveKey, boundary: &str) -> Result<Stanza> {
         let ephemeral = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new())?;
         let enc = ephemeral.compute_public_key()?.as_ref().to_vec();
         let peer = UnparsedPublicKey::new(&ECDH_P384, &self.point);
         let wrapped = agree_ephemeral(ephemeral, peer, Error::Crypto, |secret| {
             let mut out = vec![0; WRAPPED];
-            kek(secret, boundary, &self.thumbprint)?.wrap(key.as_bytes(), &mut out)?;
+            kek(labels, secret, boundary, &self.thumbprint)?.wrap(key.as_bytes(), &mut out)?;
             Ok(out)
         })?;
         Stanza::new(P384_METHOD, &self.thumbprint, enc, wrapped)
@@ -181,15 +189,20 @@ impl Recipient for P384Recipient {
 ///
 /// # Errors
 ///
-/// [`Error::Unwrap`]: another secret, boundary or recipient, or a changed wrap.
-pub fn open_p384(stanza: &Stanza, boundary: &str, secret: &[u8]) -> Result<ArchiveKey> {
+/// [`Error::Unwrap`]: another secret, labels, boundary or recipient, or a changed wrap.
+pub fn open_p384(
+    labels: &Labels,
+    stanza: &Stanza,
+    boundary: &str,
+    secret: &[u8],
+) -> Result<ArchiveKey> {
     if stanza.method() != P384_METHOD || stanza.wrapped().len() != WRAPPED {
         return Err(Error::Unwrap);
     }
     let mut key = Zeroizing::new([0; KEY]);
     // The library wants room for the whole wrapped key.
     let mut out = Zeroizing::new([0; WRAPPED]);
-    let plain = kek(secret, boundary, stanza.recipient())?
+    let plain = kek(labels, secret, boundary, stanza.recipient())?
         .unwrap(stanza.wrapped(), &mut *out)
         .map_err(|_| Error::Unwrap)?;
     if plain.len() != KEY {
@@ -201,8 +214,8 @@ pub fn open_p384(stanza: &Stanza, boundary: &str, secret: &[u8]) -> Result<Archi
 
 /// The key-encryption key of a wrap, bound to what the wrap is for, as key@ binds a data key: the boundary, no tenant, the purpose,
 /// the generation (an archive key has one) and the recipient.
-fn kek(secret: &[u8], boundary: &str, recipient: &str) -> Result<AesKek> {
-    let mut info = b"sluis-wrap-v1".to_vec();
+fn kek(labels: &Labels, secret: &[u8], boundary: &str, recipient: &str) -> Result<AesKek> {
+    let mut info = labels.wrap.as_bytes().to_vec();
     let text = |info: &mut Vec<u8>, s: &str| -> Result<()> {
         let len = u16::try_from(s.len()).map_err(|_| Error::Crypto)?;
         info.extend(len.to_be_bytes());
@@ -211,7 +224,7 @@ fn kek(secret: &[u8], boundary: &str, recipient: &str) -> Result<AesKek> {
     };
     text(&mut info, boundary)?;
     text(&mut info, "-")?;
-    text(&mut info, PURPOSE)?;
+    text(&mut info, labels.purpose)?;
     info.extend(1u32.to_be_bytes());
     text(&mut info, recipient)?;
     let k = expand::<KEY>(&[], secret, &info)?;

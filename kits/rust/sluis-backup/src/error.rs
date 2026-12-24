@@ -6,7 +6,7 @@ use std::io;
 pub enum Error {
     #[error("the archive cannot be read or written: {0}")]
     Io(#[from] io::Error),
-    #[error("not a sluis backup archive")]
+    #[error("not a backup archive of this program")]
     NotAnArchive,
     /// Another version of the format, as the archive names it (REQ-BACKUP-044).
     #[error("the archive has format version {0}, and this release supports version 1")]
@@ -29,6 +29,9 @@ pub enum Error {
     Tar(&'static str),
     #[error("the manifest of the archive: {0}")]
     Manifest(&'static str),
+    /// The manifest's `read_until` is before its `created_at`.
+    #[error("the manifest of the archive: read_until is earlier than created_at")]
+    ReadWindow,
     #[error("the file of the kind {kind}: {rule}")]
     File { kind: String, rule: &'static str },
     #[error("the kind {kind}, line {line}: {rule}")]
@@ -63,6 +66,7 @@ impl Error {
             Self::Chunk(_) => "chunk",
             Self::Tar(_) => "tar",
             Self::Manifest(_) => "manifest",
+            Self::ReadWindow => "read-window",
             Self::File { .. } => "file",
             Self::Item { .. } => "item",
             Self::Crypto => "crypto",

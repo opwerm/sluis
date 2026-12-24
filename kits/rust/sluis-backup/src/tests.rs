@@ -11,6 +11,7 @@ use super::*;
 use crate::chunks::{ChunkReader, ChunkWriter, Sink, Source};
 use crate::header::Header;
 use crate::json::{B64, hex, is_sha384_hex};
+use crate::sluis::LABELS;
 
 /// A private key in software, for tests: what a card or a cloud key is behind the same trait.
 struct Software {
@@ -19,13 +20,18 @@ struct Software {
 }
 
 impl Identity for Software {
-    fn open(&self, stanza: &Stanza, boundary: &str) -> Result<Option<ArchiveKey>, Error> {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
         if stanza.method() != P384_METHOD || stanza.recipient() != self.recipient.thumbprint() {
             return Ok(None);
         }
         let peer = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
         agree(&self.key, peer, Error::Unwrap, |secret| {
-            open_p384(stanza, boundary, secret).map(Some)
+            open_p384(labels, stanza, boundary, secret).map(Some)
         })
     }
 }
@@ -51,6 +57,7 @@ struct State {
     config_digest: String,
     created_at: String,
     files: Vec<StateFile>,
+    read_until: String,
     release: String,
     schema_version: String,
 }
@@ -130,6 +137,7 @@ impl Vectors {
         About {
             release: self.state.release.clone(),
             created_at: self.state.created_at.clone(),
+            read_until: self.state.read_until.clone(),
             config_digest: self.state.config_digest.clone(),
             schema_version: self.state.schema_version.clone(),
         }
@@ -155,11 +163,16 @@ impl Vectors {
 
     /// The state of the vectors, written by this library.
     fn write(&self) -> (Vec<u8>, Sealed) {
+        self.write_in(self.items())
+    }
+
+    /// The same, with the kinds added in the order of `files`.
+    fn write_in(&self, files: Vec<(String, Vec<Item>)>) -> (Vec<u8>, Sealed) {
         let (restore, recovery) = (self.key("restore"), self.key("recovery"));
-        let kinds = self.state.files.iter().map(|f| f.kind.clone()).collect();
+        let kinds = self.state.files.iter().map(|f| f.kind.clone());
         let mut b =
-            Builder::with_kinds(&self.state.boundary, Cursor::new(Vec::new()), kinds).unwrap();
-        for (kind, items) in self.items() {
+            Builder::new(LABELS, &self.state.boundary, kinds, Cursor::new(Vec::new())).unwrap();
+        for (kind, items) in files {
             b.kind(&kind).unwrap();
             for i in items {
                 b.item(&i).unwrap();
@@ -167,6 +180,7 @@ impl Vectors {
         }
         let key = ArchiveKey::generate().unwrap();
         let wraps = wrap_for(
+            &LABELS,
             &key,
             &self.state.boundary,
             &[&restore.recipient, &recovery.recipient],
@@ -181,8 +195,8 @@ impl Vectors {
 /// The tar of an archive.
 fn plain(archive: &[u8], with: &Software) -> Vec<u8> {
     let mut src = Source::new(archive);
-    let (h, key) = Header::read(&mut src, with).unwrap();
-    let mut r = ChunkReader::new(src, key.payload_key(h.salt()).unwrap());
+    let (h, key) = Header::read(&mut src, &LABELS, with).unwrap();
+    let mut r = ChunkReader::new(src, key.payload_key(&LABELS, h.salt()).unwrap());
     let mut out = Vec::new();
     while let Some(b) = r.peek(usize::MAX).unwrap() {
         out.extend_from_slice(b);
@@ -206,7 +220,7 @@ fn each_vector_gets_its_verdict() {
             }
             b.extend(unhex(&p.hex));
         }
-        let got = verify(b.as_slice(), &v.key(&c.key));
+        let got = verify(b.as_slice(), &LABELS, &v.key(&c.key));
         let code = got.as_ref().err().map(|e| e.code().to_owned());
         assert_eq!(code, c.want, "{}: {got:?}", c.name);
         codes.extend(code);
@@ -225,6 +239,7 @@ fn each_vector_gets_its_verdict() {
         "manifest",
         "no-key",
         "not-an-archive",
+        "read-window",
         "tar",
         "unwrap",
         "version",
@@ -238,7 +253,7 @@ fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
     let (v, data) = Vectors::load();
     for name in ["small", "written-by-rust"] {
         let b = &data[name];
-        let mut r = Reader::new(b.as_slice(), &v.key("recovery")).unwrap();
+        let mut r = Reader::new(b.as_slice(), &LABELS, &v.key("recovery")).unwrap();
         let mut got = Vec::new();
         while let Some(i) = r.next_item().unwrap() {
             assert!(r.archive().is_none(), "not whole yet");
@@ -255,6 +270,7 @@ fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
         assert_eq!(m.schema_version, v.state.schema_version);
         assert_eq!(m.config_digest, v.state.config_digest);
         assert_eq!(m.created_at, v.state.created_at);
+        assert_eq!(m.read_until, v.state.read_until);
         assert_eq!(
             m.recipients,
             ["restore", "recovery"].map(|k| v.keys[k].thumbprint.clone())
@@ -274,12 +290,71 @@ fn the_same_state_makes_the_tar_of_the_vectors_byte_for_byte() {
     let (out, sealed) = v.write();
     let restore = v.key("restore");
     assert_eq!(plain(&out, &restore), plain(&data["small"], &restore));
-    let read = verify(out.as_slice(), &restore).unwrap();
+    let read = verify(out.as_slice(), &LABELS, &restore).unwrap();
     assert_eq!(
         (read.sha384, read.bytes, read.manifest),
         (sealed.sha384, sealed.bytes, sealed.manifest)
     );
     assert_eq!(sealed.bytes, out.len() as u64);
+}
+
+/// verifies: REQ-BACKUP-040
+#[test]
+fn the_kinds_added_in_any_order_make_the_same_tar() {
+    let (v, data) = Vectors::load();
+    let restore = v.key("restore");
+    let want = plain(&data["small"], &restore);
+    let mut files = v.items();
+    assert_eq!(files.len(), 3);
+    // Every order of the three: each turn of the list, and each turn of it reversed.
+    for _ in 0..2 {
+        for _ in 0..files.len() {
+            files.rotate_left(1);
+            let (out, sealed) = v.write_in(files.clone());
+            assert!(plain(&out, &restore) == want, "{:?}", sealed.manifest.files);
+            verify(out.as_slice(), &LABELS, &restore).unwrap();
+        }
+        files.reverse();
+    }
+}
+
+/// The labels are sluis's, and the bytes that come from them are those of the vectors, which the second implementation makes with
+/// its own copies of them.
+///
+/// verifies: REQ-BACKUP-006
+#[test]
+fn the_header_of_a_vector_is_computed_again_byte_for_byte_and_other_labels_do_not_open_it() {
+    let (v, data) = Vectors::load();
+    let restore = v.key("restore");
+    let small = &data["small"];
+    let (h, key) = Header::read(&mut Source::new(small.as_slice()), &LABELS, &restore).unwrap();
+    let head = h.encode(&LABELS, &key).unwrap();
+    assert!(small.starts_with(&head));
+
+    let refused = |labels: Labels| {
+        verify(small.as_slice(), &labels, &restore)
+            .unwrap_err()
+            .code()
+    };
+    assert_eq!(
+        refused(Labels {
+            format: "example-archive",
+            ..LABELS
+        }),
+        "not-an-archive"
+    );
+    for labels in [
+        Labels {
+            wrap: "example-wrap-v1",
+            ..LABELS
+        },
+        Labels {
+            purpose: "example",
+            ..LABELS
+        },
+    ] {
+        assert_eq!(refused(labels), "unwrap");
+    }
 }
 
 /// Writes the archive that the Go reader opens. Its random parts differ each time, so it is written by hand, and the vectors after
@@ -298,7 +373,7 @@ fn an_archive_written_twice_has_two_keys_and_no_byte_of_the_state_in_clear() {
     let ((a, _), (b, _)) = (v.write(), v.write());
     let restore = v.key("restore");
     let key = |b: &[u8]| {
-        let (h, k) = Header::read(&mut Source::new(b), &restore).unwrap();
+        let (h, k) = Header::read(&mut Source::new(b), &LABELS, &restore).unwrap();
         (*k.as_bytes(), h.salt().to_vec())
     };
     let (ka, kb) = (key(&a), key(&b));
@@ -324,18 +399,24 @@ fn every_changed_byte_and_every_cut_is_refused() {
     let mut b = whole.clone();
     for i in 0..b.len() {
         b[i] ^= 0x20;
-        assert!(verify(b.as_slice(), &restore).is_err(), "byte {i} changed");
+        assert!(
+            verify(b.as_slice(), &LABELS, &restore).is_err(),
+            "byte {i} changed"
+        );
         b[i] ^= 0x20;
-        assert!(verify(&whole[..i], &restore).is_err(), "cut at {i}");
+        assert!(
+            verify(&whole[..i], &LABELS, &restore).is_err(),
+            "cut at {i}"
+        );
     }
-    verify(b.as_slice(), &restore).unwrap();
+    verify(b.as_slice(), &LABELS, &restore).unwrap();
 }
 
 /// The shared secret is the key itself: the fuzz tests below open many archives, and the wrap is not their subject.
 struct Bare;
 
 impl Identity for Bare {
-    fn open(&self, stanza: &Stanza, _: &str) -> Result<Option<ArchiveKey>, Error> {
+    fn open(&self, _: &Labels, stanza: &Stanza, _: &str) -> Result<Option<ArchiveKey>, Error> {
         let key = stanza.wrapped().try_into().map_err(|_| Error::Unwrap)?;
         Ok(Some(ArchiveKey::from_bytes(key)))
     }
@@ -390,16 +471,17 @@ fn no_tar_that_a_key_holder_writes_makes_the_reader_panic_or_changes_an_item() {
     let wraps = ["restore", "recovery"]
         .map(|k| Stanza::new("BARE", &v.keys[k].thumbprint, Vec::new(), raw.to_vec()).unwrap());
     let header = Header::new("dev", wraps.to_vec()).unwrap();
-    let head = header.encode(&key).unwrap();
+    let head = header.encode(&LABELS, &key).unwrap();
     let seal = |tar: &[u8]| {
         let mut out = head.clone();
-        let mut w = ChunkWriter::new(Sink::new(&mut out), key.payload_key(header.salt()).unwrap());
+        let payload = key.payload_key(&LABELS, header.salt()).unwrap();
+        let mut w = ChunkWriter::new(Sink::new(&mut out), payload);
         w.put(tar).unwrap();
         w.finish().unwrap().finish().unwrap();
         out
     };
     let items = |b: &[u8]| -> Result<Vec<Item>, Error> {
-        let mut r = Reader::new(b, &Bare)?;
+        let mut r = Reader::new(b, &LABELS, &Bare)?;
         let mut all = Vec::new();
         while let Some(i) = r.next_item()? {
             all.push(i);
@@ -407,6 +489,9 @@ fn no_tar_that_a_key_holder_writes_makes_the_reader_panic_or_changes_an_item() {
         Ok(all)
     };
     let want = items(&seal(&good)).unwrap();
+    // Where the files begin: after the header of the manifest and its whole blocks.
+    let size = crate::tar::size(good[..crate::tar::BLOCK].try_into().unwrap()).unwrap();
+    let files = crate::tar::BLOCK + usize::try_from(size).unwrap() + crate::tar::padding(size);
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let mut read = 0;
     for _ in 0..5_000 {
@@ -414,7 +499,7 @@ fn no_tar_that_a_key_holder_writes_makes_the_reader_panic_or_changes_an_item() {
         if let Ok(got) = items(&seal(&tar)) {
             // Only a text of the manifest, such as the release, can change alone.
             assert_eq!(got, want);
-            assert!(tar[2 * crate::tar::BLOCK..] == good[2 * crate::tar::BLOCK..]);
+            assert!(tar[files..] == good[files..]);
             read += 1;
         }
     }
@@ -431,7 +516,7 @@ fn no_header_makes_the_reader_panic() {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     for _ in 0..5_000 {
         let b = random.faults(head);
-        assert!(Reader::new(b.as_slice(), &Bare).is_err());
+        assert!(Reader::new(b.as_slice(), &LABELS, &Bare).is_err());
     }
 }
 
@@ -459,7 +544,8 @@ fn a_payload_of_any_length_around_a_chunk_comes_back() {
     ] {
         let want: Vec<u8> = (0..len).map(|i| u8::try_from(i % 251).unwrap()).collect();
         let mut out = Vec::new();
-        let mut w = ChunkWriter::new(Sink::new(&mut out), key.payload_key(b"salt").unwrap());
+        let payload = key.payload_key(&LABELS, b"salt").unwrap();
+        let mut w = ChunkWriter::new(Sink::new(&mut out), payload);
         for part in want.chunks(1000) {
             w.put(part).unwrap();
         }
@@ -468,7 +554,7 @@ fn a_payload_of_any_length_around_a_chunk_comes_back() {
         assert_eq!(out.len(), len + chunks * 28, "{len}");
 
         let src = Source::new(Slow(&out));
-        let mut r = ChunkReader::new(src, key.payload_key(b"salt").unwrap());
+        let mut r = ChunkReader::new(src, key.payload_key(&LABELS, b"salt").unwrap());
         let mut got = vec![0; len];
         assert!(r.exact(&mut got).unwrap());
         assert!(got == want, "{len}");
@@ -480,7 +566,7 @@ fn a_payload_of_any_length_around_a_chunk_comes_back() {
 fn a_refused_archive_stays_refused_and_gives_no_item_after_the_fault() {
     let (v, data) = Vectors::load();
     let b = &data["the-items-are-not-sorted"];
-    let mut r = Reader::new(b.as_slice(), &v.key("restore")).unwrap();
+    let mut r = Reader::new(b.as_slice(), &LABELS, &v.key("restore")).unwrap();
     assert!(r.next_item().unwrap().is_some());
     assert!(r.next_item().is_err());
     assert!(r.next_item().is_err());
@@ -498,10 +584,11 @@ fn item(address: &str) -> Item {
 }
 
 fn builder() -> Builder<Cursor<Vec<u8>>> {
-    Builder::with_kinds(
+    Builder::new(
+        LABELS,
         "dev",
+        ["person".into(), "device".into()],
         Cursor::new(Vec::new()),
-        vec!["person".into(), "device".into()],
     )
     .unwrap()
 }
@@ -509,7 +596,13 @@ fn builder() -> Builder<Cursor<Vec<u8>>> {
 /// verifies: REQ-BACKUP-045, REQ-BACKUP-002
 #[test]
 fn an_archive_holds_each_backed_up_kind_of_the_registry_and_no_other() {
-    let mut b = Builder::new("dev", Cursor::new(Vec::new())).unwrap();
+    let mut b = Builder::new(
+        LABELS,
+        "dev",
+        crate::sluis::backed_up_kinds(),
+        Cursor::new(Vec::new()),
+    )
+    .unwrap();
     let mut want: Vec<_> = sluis_registry::kinds()
         .iter()
         .filter(|k| k.backed_up)
@@ -520,7 +613,7 @@ fn an_archive_holds_each_backed_up_kind_of_the_registry_and_no_other() {
     assert_eq!(b.kinds(), want);
     for k in sluis_registry::kinds().iter().filter(|k| !k.backed_up) {
         let e = b.kind(k.segment).unwrap_err().to_string();
-        assert!(e.contains("does not mark the kind backed up"), "{e}");
+        assert!(e.contains("is not one of the kinds of the archive"), "{e}");
     }
     // Every one of them has a file, an empty one too: none can be left out in silence.
     let key = ArchiveKey::generate().unwrap();
@@ -543,11 +636,12 @@ fn the_writer_refuses_what_the_reader_would_refuse() {
         builder().item(&item("dev/acme/person/a")),
         "before the first kind",
     );
-    refused(builder().kind("person"), "not the next kind");
+    refused(builder().kind("zone"), "not one of the kinds");
     let mut b = builder();
     b.kind("device").unwrap();
-    refused(b.kind("device"), "not the next kind");
+    refused(b.kind("device"), "was added before");
     b.kind("person").unwrap();
+    refused(b.kind("device"), "was added before");
     b.item(&item("dev/acme/person/b")).unwrap();
     for (i, rule) in [
         (item("dev/acme/person/b"), "after the item before it"),
@@ -597,10 +691,10 @@ fn the_writer_refuses_what_the_reader_would_refuse() {
     let (v, _) = Vectors::load();
     let restore = v.key("restore");
     let key = ArchiveKey::generate().unwrap();
-    let wraps = wrap_for(&key, "dev", &[&restore.recipient]).unwrap();
+    let wraps = wrap_for(&LABELS, &key, "dev", &[&restore.recipient]).unwrap();
     let mut out = Vec::new();
     b.seal(v.about(), key, wraps, &mut out).unwrap();
-    let m = verify(out.as_slice(), &restore).unwrap().manifest;
+    let m = verify(out.as_slice(), &LABELS, &restore).unwrap().manifest;
     assert_eq!(m.files[1].items, 1);
 }
 
@@ -613,7 +707,7 @@ fn a_header_needs_recipients_and_a_manifest_its_fields() {
         b.kind("device").unwrap();
         b.kind("person").unwrap();
         let key = ArchiveKey::generate().unwrap();
-        let wrap = restore.recipient.wrap(&key, "dev").unwrap();
+        let wrap = restore.recipient.wrap(&LABELS, &key, "dev").unwrap();
         b.seal(about, key, vec![wrap; n], Vec::new())
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -634,6 +728,33 @@ fn a_header_needs_recipients_and_a_manifest_its_fields() {
         f(&mut a);
         assert!(seal(a, 1).unwrap_err().contains("the manifest"));
     }
+    // read_until is compared with created_at as a time: as text, `.` sorts before `Z`.
+    let window = |from: &str, until: &str| {
+        let mut a = v.about();
+        a.created_at = format!("2026-12-24T17:00:{from}Z");
+        a.read_until = format!("2026-12-24T17:00:{until}Z");
+        seal(a, 1)
+    };
+    for (from, until) in [
+        ("00", "00"),
+        ("00", "00.000000001"),
+        ("00.999", "01"),
+        ("00.500", "00.500000001"),
+    ] {
+        window(from, until).unwrap();
+    }
+    for (from, until) in [
+        ("01", "00"),
+        ("00.500", "00"),
+        ("00.000001", "00"),
+        ("00.500000001", "00.500"),
+    ] {
+        let e = window(from, until).unwrap_err();
+        assert!(e.contains("earlier than created_at"), "{e}");
+    }
+    let mut a = v.about();
+    a.read_until = "later".into();
+    assert!(seal(a, 1).unwrap_err().contains("read_until is not a time"));
     assert!(Stanza::new("m", "not a thumbprint", vec![], vec![1]).is_err());
     let me = restore.recipient.thumbprint();
     assert!(Stanza::new("", me, vec![], vec![1]).is_err());
@@ -661,11 +782,14 @@ fn a_wrap_opens_for_its_boundary_and_recipient_alone() {
     let (v, _) = Vectors::load();
     let (restore, recovery) = (v.key("restore"), v.key("recovery"));
     let key = ArchiveKey::generate().unwrap();
-    let s = restore.recipient.wrap(&key, "dev").unwrap();
-    let got = restore.open(&s, "dev").unwrap().unwrap();
+    let s = restore.recipient.wrap(&LABELS, &key, "dev").unwrap();
+    let got = restore.open(&LABELS, &s, "dev").unwrap().unwrap();
     assert_eq!(got.as_bytes(), key.as_bytes());
-    assert!(matches!(restore.open(&s, "prod"), Err(Error::Unwrap)));
-    assert!(recovery.open(&s, "dev").unwrap().is_none());
+    assert!(matches!(
+        restore.open(&LABELS, &s, "prod"),
+        Err(Error::Unwrap)
+    ));
+    assert!(recovery.open(&LABELS, &s, "dev").unwrap().is_none());
     let relabelled = Stanza::new(
         s.method(),
         recovery.recipient.thumbprint(),
@@ -674,7 +798,7 @@ fn a_wrap_opens_for_its_boundary_and_recipient_alone() {
     )
     .unwrap();
     assert!(matches!(
-        recovery.open(&relabelled, "dev"),
+        recovery.open(&LABELS, &relabelled, "dev"),
         Err(Error::Unwrap)
     ));
 }

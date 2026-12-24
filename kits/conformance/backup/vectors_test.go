@@ -68,7 +68,8 @@ func smallState() state {
 	other.ExpiresAt = "2027-01-01T00:00:00.500Z"
 	return state{
 		Boundary: "dev", ConfigDigest: digest([]byte("a config snapshot")), CreatedAt: "2026-12-24T17:00:00Z",
-		Release: "v2.0.0-alpha.3", SchemaVersion: "v2alpha1",
+		// Later by a fraction of the same second, which the text does not show by sorting.
+		ReadUntil: "2026-12-24T17:00:00.250Z", Release: "v2.0.0-alpha.3", SchemaVersion: "v2alpha1",
 		Files: []kindFile{
 			{"key-revocation", []item{revocation}},
 			{"person", []item{person, other}},
@@ -101,8 +102,8 @@ func chunksState(name string) state {
 		}
 		return size
 	}
-	// The manifest takes two blocks with its header, the header of the file one, the end two; the file fills what is left.
-	want := 3*chunk - 5*512
+	// The manifest takes three blocks with its header, the header of the file one, the end two; the file fills what is left.
+	want := 3*chunk - 6*512
 	for n := 3000; ; n++ {
 		if size := fit(n); size > want-512 && size <= want {
 			return s
@@ -281,7 +282,19 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	m("the manifest names a kind that is not in the tar", "tar",
 		func(m *manifest) { m.Files = append(m.Files, file{0, 0, "tombstone", digest(nil)}) })
 	m("the manifest leaves out a kind that is in the tar", "tar", func(m *manifest) { m.Files = []file{} })
+	window := func(name, want, from, until string) {
+		m(name, want, func(m *manifest) { m.CreatedAt, m.ReadUntil = from, until })
+	}
+	window("read_until is created_at", "", "2026-12-24T17:00:00Z", "2026-12-24T17:00:00Z")
+	window("read_until is earlier than created_at", "read-window", "2026-12-24T17:00:00Z", "2026-12-24T16:59:59Z")
+	// As text, the earlier of these two sorts after the later.
+	window("read_until is earlier than created_at by a fraction", "read-window",
+		"2026-12-24T17:00:00.500Z", "2026-12-24T17:00:00Z")
+	window("read_until is not a time in UTC", "manifest", "2026-12-24T17:00:00Z", "2026-12-24T18:00:00+01:00")
 	e := func(name, want string, f func([]byte) []byte) { faulty(name, want, oneState(), change{encoded: f}) }
+	e("a manifest without read_until", "manifest", func(b []byte) []byte {
+		return bytes.Replace(b, []byte(`"read_until":"2026-12-24T17:00:00.250Z",`), nil, 1)
+	})
 	e("a manifest of version 2 with other fields", "version", func([]byte) []byte { return []byte(`{"format_version":2,"new":{}}`) })
 	e("a manifest with no version", "manifest", func([]byte) []byte { return []byte(`{}`) })
 	e("a manifest with a space", "manifest", func(b []byte) []byte { return append([]byte("{ "), b[1:]...) })
@@ -453,7 +466,7 @@ func TestTheArchiveOfTheRustLibraryHoldsTheState(t *testing.T) {
 			}
 			m, s := o.manifest, v.State
 			if m.Boundary != s.Boundary || m.ConfigDigest != s.ConfigDigest || m.CreatedAt != s.CreatedAt || m.FormatVersion != 1 ||
-				m.Release != s.Release || m.SchemaVersion != s.SchemaVersion ||
+				m.ReadUntil != s.ReadUntil || m.Release != s.Release || m.SchemaVersion != s.SchemaVersion ||
 				!slices.Equal(m.Recipients, []string{v.Keys["restore"].Thumbprint, v.Keys["recovery"].Thumbprint}) {
 				t.Errorf("%s: the manifest is %+v", name, m)
 			}

@@ -731,7 +731,7 @@ requirements:
       - {kind: integration-test, ref: "an archive written twice has two archive keys"}
   - id: REQ-BACKUP-050
     area: BACKUP
-    statement: "The manifest of an archive MUST name the format version, the release that wrote it, the boundary, the time, the digest of the config snapshot, the schema version, the count and SHA-384 digest of every kind's file and the fingerprints of the recipients."
+    statement: "The manifest of an archive MUST name the format version, the release that wrote it, the boundary, the times when the reading of the store began and ended, the digest of the config snapshot, the schema version, the count and SHA-384 digest of every kind's file and the fingerprints of the recipients."
     rationale: "A restore decides from the manifest how to read each kind and proves what it wrote (ADR 0010)."
     level: MUST
     source: design-decision

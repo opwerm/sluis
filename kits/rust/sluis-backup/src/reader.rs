@@ -3,6 +3,7 @@ use std::io::Read;
 use aws_lc_rs::digest::{Context, SHA384};
 use zeroize::Zeroizing;
 
+use crate::Labels;
 use crate::chunks::{ChunkReader, Source};
 use crate::error::{Error, Result};
 use crate::header::Header;
@@ -52,15 +53,15 @@ enum State {
 }
 
 impl<R: Read> Reader<R> {
-    /// Opens the archive `src` with `identity`, and reads its header and its manifest.
+    /// Opens the archive `src`, written under `labels`, with `identity`, and reads its header and its manifest.
     ///
     /// # Errors
     ///
     /// Not an archive, one of another version, one that `identity` cannot open, or one that was changed.
-    pub fn new(src: R, identity: &dyn Identity) -> Result<Self> {
+    pub fn new(src: R, labels: &Labels, identity: &dyn Identity) -> Result<Self> {
         let mut src = Source::new(src);
-        let (header, key) = Header::read(&mut src, identity)?;
-        let mut payload = ChunkReader::new(src, key.payload_key(header.salt())?);
+        let (header, key) = Header::read(&mut src, labels, identity)?;
+        let mut payload = ChunkReader::new(src, key.payload_key(labels, header.salt())?);
 
         let mut h = [0; BLOCK];
         if !payload.exact(&mut h)? {
@@ -240,8 +241,8 @@ pub struct Verified {
 /// # Errors
 ///
 /// As [`Reader::new`] and [`Reader::next_item`].
-pub fn verify<R: Read>(src: R, identity: &dyn Identity) -> Result<Verified> {
-    let mut r = Reader::new(src, identity)?;
+pub fn verify<R: Read>(src: R, labels: &Labels, identity: &dyn Identity) -> Result<Verified> {
+    let mut r = Reader::new(src, labels, identity)?;
     while r.next_item()?.is_some() {}
     let (sha384, bytes) = r.payload.archive();
     Ok(Verified {

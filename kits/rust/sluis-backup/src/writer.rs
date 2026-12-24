@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 
 use aws_lc_rs::digest::{Context, SHA384};
@@ -11,15 +12,17 @@ use crate::json::{self, hex};
 use crate::key::ArchiveKey;
 use crate::manifest::{File, MANIFEST_MAX, Manifest};
 use crate::tar::{self, FILE_MAX};
-use crate::{CHUNK, FORMAT_VERSION};
+use crate::{CHUNK, FORMAT_VERSION, Labels};
 
 /// What the manifest says of the archive that the writer cannot know.
 #[derive(Clone, Debug)]
 pub struct About {
     /// The release that writes the archive.
     pub release: String,
-    /// The time the archive is of, as RFC 3339 in UTC.
+    /// When the reading of the store began, as RFC 3339 in UTC: everything acknowledged before it is in the archive.
     pub created_at: String,
+    /// When the last item was read, in the same form and not before `created_at`.
+    pub read_until: String,
     /// The SHA-384 of the config snapshot in force, in lower-case hex.
     pub config_digest: String,
     /// The version of the schemas of the kinds.
@@ -38,23 +41,28 @@ pub struct Sealed {
 
 /// Collects the items of an archive and writes it.
 ///
-/// The kinds come sorted by their name in an address, and the items of a kind sorted by address. The manifest stands first in the
-/// tar and holds the count and the digest of every file, so the items wait in the *spool*, a file that the caller opens: private to
-/// the job, on a disk and not in memory, and gone after it. It holds the items as store@ does, not encrypted further.
+/// The kinds are added in any order, each once, and the items of a kind sorted by address; the tar has the kinds sorted by their
+/// name, whatever the order was. The manifest stands first in the tar and holds the count and the digest of every file, so the items
+/// wait in the *spool*, a file that the caller opens: private to the job, on a disk and not in memory, and gone after it. It holds
+/// the items as store@ does, not encrypted further.
 pub struct Builder<S: Read + Write + Seek> {
+    labels: Labels,
     boundary: String,
-    /// The kinds the archive must hold, sorted; the ones before `next` are done or in progress.
+    /// The kinds the archive must hold, sorted.
     kinds: Vec<String>,
-    next: usize,
     spool: BufWriter<S>,
+    /// Where the builder began in the spool, and how many bytes it has written since.
     start: u64,
-    files: Vec<File>,
+    written: u64,
+    /// The files of the kinds that are done, by kind, each with its offset from `start`.
+    files: BTreeMap<String, (u64, File)>,
     open: Option<Open>,
 }
 
 /// The file that items are added to.
 struct Open {
     kind: String,
+    offset: u64,
     items: u64,
     bytes: u64,
     digest: Context,
@@ -62,50 +70,49 @@ struct Open {
 }
 
 impl<S: Read + Write + Seek> Builder<S> {
-    /// An archive of `boundary`, which must hold every kind that the kind registry marks backed up, and no other
-    /// (REQ-BACKUP-045).
+    /// An archive of `boundary` under `labels`, which must hold every kind of `kinds`, by its name in an address, and no other.
+    /// sluis gives [`crate::sluis::LABELS`] and [`crate::sluis::backed_up_kinds`] (REQ-BACKUP-045).
     ///
     /// # Errors
     ///
     /// `boundary` is not the name of one, or the spool cannot be used.
-    pub fn new(boundary: &str, spool: S) -> Result<Self> {
-        let kinds = sluis_registry::kinds()
-            .iter()
-            .filter(|k| k.backed_up)
-            .map(|k| k.segment.to_owned())
-            .collect();
-        Self::with_kinds(boundary, spool, kinds)
-    }
-
-    pub(crate) fn with_kinds(boundary: &str, mut spool: S, mut kinds: Vec<String>) -> Result<Self> {
+    pub fn new(
+        labels: Labels,
+        boundary: &str,
+        kinds: impl IntoIterator<Item = String>,
+        mut spool: S,
+    ) -> Result<Self> {
         if !valid_part(boundary) {
             return Err(Error::Manifest("the boundary is not the name of one"));
         }
+        let mut kinds: Vec<String> = kinds.into_iter().collect();
         kinds.sort();
+        kinds.dedup();
         let start = spool.stream_position()?;
         Ok(Self {
+            labels,
             boundary: boundary.to_owned(),
             kinds,
-            next: 0,
             spool: BufWriter::new(spool),
             start,
-            files: Vec::new(),
+            written: 0,
+            files: BTreeMap::new(),
             open: None,
         })
     }
 
-    /// The kinds the archive must hold, in the order they are to come in.
+    /// The kinds the archive must hold, sorted.
     #[must_use]
     pub fn kinds(&self) -> &[String] {
         &self.kinds
     }
 
-    /// Begins the file of `kind`, by its name in an address. A kind with no item has an empty file: the manifest then says that it
-    /// was read and had none.
+    /// Begins the file of `kind`, by its name in an address, and ends the one before. A kind with no item has an empty file: the
+    /// manifest then says that it was read and had none.
     ///
     /// # Errors
     ///
-    /// The kind is not backed up, or is not the next one.
+    /// The kind is not one of the archive's, or was begun before.
     pub fn kind(&mut self, kind: &str) -> Result<()> {
         let refuse = |rule| {
             Err(Error::File {
@@ -113,15 +120,20 @@ impl<S: Read + Write + Seek> Builder<S> {
                 rule,
             })
         };
-        match self.kinds.binary_search_by(|k| k.as_str().cmp(kind)) {
-            Err(_) => return refuse("the kind registry does not mark the kind backed up"),
-            Ok(i) if i != self.next => return refuse("is not the next kind of the archive"),
-            Ok(_) => {}
+        if self
+            .kinds
+            .binary_search_by(|k| k.as_str().cmp(kind))
+            .is_err()
+        {
+            return refuse("is not one of the kinds of the archive");
+        }
+        if self.files.contains_key(kind) || self.open.as_ref().is_some_and(|o| o.kind == kind) {
+            return refuse("was added before");
         }
         self.close();
-        self.next += 1;
         self.open = Some(Open {
             kind: kind.to_owned(),
+            offset: self.written,
             items: 0,
             bytes: 0,
             digest: Context::new(&SHA384),
@@ -157,6 +169,7 @@ impl<S: Read + Write + Seek> Builder<S> {
         }
         self.spool.write_all(&line)?;
         self.spool.write_all(b"\n")?;
+        self.written += line.len() as u64 + 1;
         open.digest.update(&line);
         open.digest.update(b"\n");
         open.bytes = bytes;
@@ -167,12 +180,13 @@ impl<S: Read + Write + Seek> Builder<S> {
 
     fn close(&mut self) {
         if let Some(o) = self.open.take() {
-            self.files.push(File {
+            let file = File {
                 bytes: o.bytes,
                 items: o.items,
-                kind: o.kind,
+                kind: o.kind.clone(),
                 sha384: hex(o.digest.finish().as_ref()),
-            });
+            };
+            self.files.insert(o.kind, (o.offset, file));
         }
     }
 
@@ -182,8 +196,8 @@ impl<S: Read + Write + Seek> Builder<S> {
     ///
     /// # Errors
     ///
-    /// A kind is missing, a field is outside the bounds of the format, the spool is not what was written to it, or `out` failed.
-    /// What `out` holds then is no archive.
+    /// A kind is missing, a field is outside the bounds of the format, `read_until` is earlier than `created_at`, the spool is not
+    /// what was written to it, or `out` failed. What `out` holds then is no archive.
     pub fn seal<W: Write>(
         mut self,
         about: About,
@@ -192,19 +206,22 @@ impl<S: Read + Write + Seek> Builder<S> {
         out: W,
     ) -> Result<Sealed> {
         self.close();
-        if let Some(missing) = self.kinds.get(self.next) {
+        if let Some(missing) = self.kinds.iter().find(|k| !self.files.contains_key(*k)) {
             return Err(Error::File {
                 kind: missing.clone(),
                 rule: "the kind is backed up, and the archive has no file for it",
             });
         }
         let header = Header::new(&self.boundary, recipients)?;
+        // By kind, as the manifest and the tar have them; the spool has them in the order they were added.
+        let (offsets, files): (Vec<u64>, Vec<File>) = self.files.into_values().unzip();
         let manifest = Manifest {
             boundary: self.boundary,
             config_digest: about.config_digest,
             created_at: about.created_at,
-            files: self.files,
+            files,
             format_version: FORMAT_VERSION,
+            read_until: about.read_until,
             recipients: header.fingerprints(),
             release: about.release,
             schema_version: about.schema_version,
@@ -217,8 +234,8 @@ impl<S: Read + Write + Seek> Builder<S> {
         }
 
         let mut sink = Sink::new(out);
-        sink.put(&header.encode(&key)?)?;
-        let mut w = ChunkWriter::new(sink, key.payload_key(header.salt())?);
+        sink.put(&header.encode(&self.labels, &key)?)?;
+        let mut w = ChunkWriter::new(sink, key.payload_key(&self.labels, header.salt())?);
         w.put(&tar::header("", tar::MANIFEST, size)?)?;
         w.put(&encoded)?;
         w.put(&tar::END[..tar::padding(size)])?;
@@ -227,11 +244,11 @@ impl<S: Read + Write + Seek> Builder<S> {
             .spool
             .into_inner()
             .map_err(std::io::IntoInnerError::into_error)?;
-        spool.seek(SeekFrom::Start(self.start))?;
         let mut buf = Zeroizing::new(vec![0; CHUNK]);
-        for f in &manifest.files {
+        for (f, offset) in manifest.files.iter().zip(offsets) {
             let name = format!("{}.jsonl", f.kind);
             w.put(&tar::header(&manifest.boundary, &name, f.bytes)?)?;
+            spool.seek(SeekFrom::Start(self.start + offset))?;
             let mut digest = Context::new(&SHA384);
             let mut part = (&mut spool).take(f.bytes);
             loop {

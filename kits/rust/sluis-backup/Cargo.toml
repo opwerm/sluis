@@ -17,7 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # RFC 8785, the canonical form of every JSON in an archive (REQ-BACKUP-040).
 serde_json_canonicalizer = "0.4"
-# The kinds that are backed up. Only the writer asks: a reader takes the kinds from the manifest.
+# The kinds that are backed up. Only the module `sluis` asks: the writer takes the kinds from its caller, a reader from the manifest.
 sluis-registry = { path = "../sluis-registry" }
 thiserror = "2"
 zeroize = "1"
