@@ -11,7 +11,7 @@ use std::str::FromStr as _;
 use aws_lc_rs::digest;
 use cedar_policy::{
     ActionConstraint, Authorizer, Context, Decision, Effect, Entities, EntityId, EntityTypeName,
-    EntityUid, PolicyId, PolicySet, Request, ResourceConstraint, Schema, SlotId, Template,
+    EntityUid, Policy, PolicyId, PolicySet, Request, ResourceConstraint, Schema, SlotId, Template,
     ValidationMode, Validator,
 };
 use serde_json::{Value, json};
@@ -143,6 +143,8 @@ pub struct Engine {
     pub(crate) grant_entities: Vec<Value>,
     /// The KV stores that exist: a question about any other is denied.
     pub(crate) stores: Stores,
+    /// Whether a `forbid` that can be about a KV action names an `Account`.
+    pub(crate) kv_forbids_accounts: bool,
     digest: String,
     authorizer: Authorizer,
 }
@@ -233,6 +235,37 @@ fn names_impossible_kv(j: &Value) -> bool {
         entity_refs(j, ty, &mut ids);
         ids.iter().any(|id| !kv::id_ok(ty, id))
     })
+}
+
+/// Whether a policy, a linked one with its slots filled, is a `forbid` that names an `Account` and that a KV action can meet: its
+/// head leaves the action open or names a KV action, and leaves the resource open or names a place of KV or the boundary around it.
+fn forbids_an_account_on_kv(p: &Policy) -> bool {
+    if p.effect() != Effect::Forbid {
+        return false;
+    }
+    let is_kv = |a: &EntityUid| a.id().unescaped().starts_with("kv.");
+    let action = match p.action_constraint() {
+        ActionConstraint::Any => true,
+        ActionConstraint::Eq(a) => is_kv(&a),
+        ActionConstraint::In(all) => all.iter().any(is_kv),
+    };
+    let place = |ty: &EntityTypeName| {
+        let ty = ty.to_string();
+        ty == "Boundary" || kv::TYPES.contains(&ty.as_str())
+    };
+    let resource = match p.resource_constraint() {
+        ResourceConstraint::Any => true,
+        ResourceConstraint::Eq(r) | ResourceConstraint::In(r) => place(r.type_name()),
+        ResourceConstraint::Is(ty) | ResourceConstraint::IsIn(ty, _) => place(&ty),
+    };
+    // One that cannot be read as JSON was refused before this is asked; it counts as one that does.
+    action
+        && resource
+        && p.to_json().map_or(true, |j| {
+            let mut accounts = Vec::new();
+            entity_refs(&j, "Account", &mut accounts);
+            !accounts.is_empty()
+        })
 }
 
 fn plain_id(id: &str) -> bool {
@@ -605,7 +638,9 @@ impl Engine {
             digest_of(&refs)
         };
 
+        let kv_forbids_accounts = set.policies().any(forbids_an_account_on_kv);
         let engine = Self {
+            kv_forbids_accounts,
             boundary: inputs.boundary.clone(),
             schema,
             set,

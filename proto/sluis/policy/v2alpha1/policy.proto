@@ -30,6 +30,11 @@ message PersonFacts {
   repeated string accounts = 2;     // "<upstream>/<subject claim value>"
   string state = 3;                 // the person's state
   string org = 4;                   // the tenant the person belongs to, from the person's item; required
+  // For a KV action whose asker has the person's access token and not their accounts: the grant names of the token's `groups` claim,
+  // which policy found when the token was issued (0020). They then stand for what the person holds, a name that the vocabulary no
+  // longer declares counts for nothing, and a rule that would refuse a person by `Account` cannot be judged, so it refuses
+  // everyone it could be about. At most 64. Refused together with `accounts`, and on every other action.
+  repeated string token_grants = 5;
 }
 
 // ClientFacts are what policy knows about the client asking.
@@ -89,7 +94,7 @@ message DecideResponse {
   repeated Reason reasons = 2;         // the policies that decided
   repeated string grant_names = 3;     // the full held set after the ladder (policy.md "How a person's grants are found")
   string digest = 4;                   // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups and the schema version
-  bytes sealed_grant = 5;              // on ALLOW only; empty for a KV action, until a grant can name the store it is for (0047)
+  bytes sealed_grant = 5;              // on ALLOW only; for a KV action it names the store that was decided on, and no tenant (0047)
   string decision_id = 6;              // UUIDv7, also in the audit record of the decision
   google.protobuf.Timestamp expires_at = 7;  // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
   KvTarget kv = 8;                     // for a KV action, the store and the path that were decided on, for the asker's audit record

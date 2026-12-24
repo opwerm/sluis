@@ -198,11 +198,16 @@ func (x *Authentication) GetAuthAge() int64 {
 
 // PersonFacts are what policy knows about the person asking.
 type PersonFacts struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Subject       string                 `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`   // the opaque subject
-	Accounts      []string               `protobuf:"bytes,2,rep,name=accounts,proto3" json:"accounts,omitempty"` // "<upstream>/<subject claim value>"
-	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`       // the person's state
-	Org           string                 `protobuf:"bytes,4,opt,name=org,proto3" json:"org,omitempty"`           // the tenant the person belongs to, from the person's item; required
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Subject  string                 `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`   // the opaque subject
+	Accounts []string               `protobuf:"bytes,2,rep,name=accounts,proto3" json:"accounts,omitempty"` // "<upstream>/<subject claim value>"
+	State    string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`       // the person's state
+	Org      string                 `protobuf:"bytes,4,opt,name=org,proto3" json:"org,omitempty"`           // the tenant the person belongs to, from the person's item; required
+	// For a KV action whose asker has the person's access token and not their accounts: the grant names of the token's `groups` claim,
+	// which policy found when the token was issued (0020). They then stand for what the person holds, a name that the vocabulary no
+	// longer declares counts for nothing, and a rule that would refuse a person by `Account` cannot be judged, so it refuses
+	// everyone it could be about. At most 64. Refused together with `accounts`, and on every other action.
+	TokenGrants   []string `protobuf:"bytes,5,rep,name=token_grants,json=tokenGrants,proto3" json:"token_grants,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -263,6 +268,13 @@ func (x *PersonFacts) GetOrg() string {
 		return x.Org
 	}
 	return ""
+}
+
+func (x *PersonFacts) GetTokenGrants() []string {
+	if x != nil {
+		return x.TokenGrants
+	}
+	return nil
 }
 
 // ClientFacts are what policy knows about the client asking.
@@ -628,7 +640,7 @@ type DecideResponse struct {
 	Reasons       []*Reason              `protobuf:"bytes,2,rep,name=reasons,proto3" json:"reasons,omitempty"`                                        // the policies that decided
 	GrantNames    []string               `protobuf:"bytes,3,rep,name=grant_names,json=grantNames,proto3" json:"grant_names,omitempty"`                // the full held set after the ladder (policy.md "How a person's grants are found")
 	Digest        string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`                                          // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups and the schema version
-	SealedGrant   []byte                 `protobuf:"bytes,5,opt,name=sealed_grant,json=sealedGrant,proto3" json:"sealed_grant,omitempty"`             // on ALLOW only; empty for a KV action, until a grant can name the store it is for (0047)
+	SealedGrant   []byte                 `protobuf:"bytes,5,opt,name=sealed_grant,json=sealedGrant,proto3" json:"sealed_grant,omitempty"`             // on ALLOW only; for a KV action it names the store that was decided on, and no tenant (0047)
 	DecisionId    string                 `protobuf:"bytes,6,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`                // UUIDv7, also in the audit record of the decision
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                   // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
 	Kv            *KvTarget              `protobuf:"bytes,8,opt,name=kv,proto3" json:"kv,omitempty"`                                                  // for a KV action, the store and the path that were decided on, for the asker's audit record
@@ -737,12 +749,13 @@ const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
 	"amrPresent\x12\x1e\n" +
 	"\bauth_age\x18\x04 \x01(\x03H\x01R\aauthAge\x88\x01\x01B\x06\n" +
 	"\x04_acrB\v\n" +
-	"\t_auth_age\"k\n" +
+	"\t_auth_age\"\x8e\x01\n" +
 	"\vPersonFacts\x12\x18\n" +
 	"\asubject\x18\x01 \x01(\tR\asubject\x12\x1a\n" +
 	"\baccounts\x18\x02 \x03(\tR\baccounts\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x10\n" +
-	"\x03org\x18\x04 \x01(\tR\x03org\"M\n" +
+	"\x03org\x18\x04 \x01(\tR\x03org\x12!\n" +
+	"\ftoken_grants\x18\x05 \x03(\tR\vtokenGrants\"M\n" +
 	"\vClientFacts\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\brequires\x18\x02 \x03(\tR\brequires\x12\x12\n" +
