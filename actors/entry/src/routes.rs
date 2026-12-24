@@ -105,6 +105,16 @@ pub(crate) const TOKEN_DEVICE: &[&str] =
 /// of one of these names is refused as unknown, so a device cannot say where it is.
 pub(crate) const DEVICE_AUTHORIZATION: &[&str] = &["client_id", "scope", "client_secret"];
 
+/// `DevicePageRequest` without `session_cookie`, which is a header: the approval page takes nothing from its link, so a user
+/// code never travels in one.
+pub(crate) const DEVICE_PAGE: &[&str] = &[];
+
+/// `DeviceLookupRequest` without the two cookies: the code a person typed and the token of the page's form.
+pub(crate) const DEVICE_LOOKUP: &[&str] = &["user_code", "csrf"];
+
+/// `DeviceDecisionRequest` without the two cookies. The user code is not a parameter: session takes the one the page showed.
+pub(crate) const DEVICE_DECISION: &[&str] = &["decision", "csrf"];
+
 /// `TokenExchangeRequest`: RFC 8693 section 2.1, and `client_secret` of RFC 6749 section 2.3.1.
 /// `authorization` is a header.
 pub(crate) const TOKEN_EXCHANGE: &[&str] = &[
@@ -220,6 +230,18 @@ mod tests {
                 DEVICE_AUTHORIZATION,
                 &["authorization", "address", "user_agent"]
             )
+        );
+        assert_eq!(
+            fields(SESSION, "DevicePageRequest"),
+            set(DEVICE_PAGE, &["session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "DeviceLookupRequest"),
+            set(DEVICE_LOOKUP, &["form_cookie", "session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "DeviceDecisionRequest"),
+            set(DEVICE_DECISION, &["form_cookie", "session_cookie"])
         );
         assert_eq!(
             fields(EXCHANGE, "TokenExchangeRequest"),

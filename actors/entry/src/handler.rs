@@ -17,9 +17,9 @@ use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, PasskeyAddRequest,
-    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionServiceClient,
-    TokenRequest, UserInfoRequest,
+    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
+    DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
+    PasskeySignInRequest, RevokeRequest, SessionServiceClient, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
@@ -58,6 +58,9 @@ const PASSKEY_COOKIE: &str = "__Host-sluis_passkey";
 /// `/callback` and `/passkeys/signin` hand its value to session in `session_cookie`. A browser with a value that cannot be read has
 /// no session and signs in, so on the three routes it is no value and never a refusal.
 const SESSION_COOKIE: &str = "__Host-sluis_session";
+/// The name of the cookie that holds the sealed binding of a form of sluis (`FormCookie` of `session`, SameSite=Strict), which
+/// the posts of the device approval page hand to session.
+const FORM_COOKIE: &str = "__Host-sluis_form";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
 /// How much of the `User-Agent` of a device is handed to session (`maxUserAgent` of `session`, which cuts it again).
@@ -528,10 +531,23 @@ async fn route(
                 .await?;
             token(state, &parts.headers, query, body, trace).await
         }
+        (Front::Identity, "/device") => {
+            trace.route = "device";
+            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            if parts.method == Method::GET {
+                device_page(state, &parts.headers, query, &body).await
+            } else {
+                device_lookup(state, &parts.headers, query, body).await
+            }
+        }
+        (Front::Identity, "/device/decision") => {
+            trace.route = "device_decision";
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            device_decision(state, &parts.headers, query, body).await
+        }
         (Front::Identity, "/device_authorization") => {
             trace.route = "device_authorization";
-            // RFC 8628 section 3.1: POST, the parameters in a form body. Discovery does not name the route until there is a page on
-            // which a person can approve.
+            // RFC 8628 section 3.1: POST, the parameters in a form body.
             method_ok(&parts.method, &[Method::POST], "POST")?;
             // Every request that is served writes an item, so the address is counted before the body is read (REQ-AUTHN-118).
             state
@@ -896,6 +912,110 @@ async fn device_authorization(
     let reply = state
         .session
         .device_authorization_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The approval page (RFC 8628 section 3.3): no parameter, so no link carries a user code. It may begin a sign-in, so it is
+/// counted with `/authorize`, and a page of another site cannot make a browser load it as an image or a script.
+async fn device_page(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: &Incoming,
+) -> Result<Done, Refuse> {
+    state
+        .limiter
+        .address(Limit::AuthorizeAddress, headers)
+        .await?;
+    no_body(body)?;
+    if cross_site_subresource(headers) {
+        return Err(Refuse::new(403, "fetch_site"));
+    }
+    Params::parse(query, QUERY_MAX)
+        .and_then(|p| p.only(routes::DEVICE_PAGE))
+        .map_err(bad)?;
+    let r = DevicePageRequest {
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..DevicePageRequest::default()
+    };
+    let reply = state
+        .session
+        .device_page_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The form of a post of the approval page: only the page's own form posts here. The address is counted first, then a post
+/// that a page of another origin made is refused (Fetch Metadata; session holds it to the form cookie, which is
+/// SameSite=Strict, and to the token besides), and only then is the body read.
+async fn page_post(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+    names: &[&str],
+) -> Result<Params, Refuse> {
+    state
+        .limiter
+        .address(Limit::DeviceEntryAddress, headers)
+        .await?;
+    if other_origin(headers) {
+        return Err(Refuse::new(403, "fetch_site"));
+    }
+    if !query.is_empty() {
+        return Err(Refuse::new(400, "unknown_parameter"));
+    }
+    let raw = read_form(headers, body).await?;
+    Params::parse(&raw, FORM_MAX)
+        .and_then(|p| p.only(names))
+        .map_err(bad)
+}
+
+/// The user code a person typed. It is counted against its own bucket before session is asked about it.
+async fn device_lookup(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    let p = page_post(state, headers, query, body, routes::DEVICE_LOOKUP).await?;
+    state.limiter.user_code(&p.get("user_code")).await?;
+    let r = DeviceLookupRequest {
+        user_code: p.get("user_code"),
+        csrf: p.get("csrf"),
+        form_cookie: cookie_named(headers, FORM_COOKIE)?,
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..DeviceLookupRequest::default()
+    };
+    let reply = state
+        .session
+        .device_lookup_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The person's answer to what the page showed.
+async fn device_decision(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    let p = page_post(state, headers, query, body, routes::DEVICE_DECISION).await?;
+    let r = DeviceDecisionRequest {
+        decision: p.get("decision"),
+        csrf: p.get("csrf"),
+        form_cookie: cookie_named(headers, FORM_COOKIE)?,
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..DeviceDecisionRequest::default()
+    };
+    let reply = state
+        .session
+        .device_decision_with_options(r, opts())
         .await
         .map_err(|e| rpc(&e))?;
     Ok(Done::Relay(reply.into_owned()))
