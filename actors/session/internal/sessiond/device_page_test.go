@@ -284,8 +284,15 @@ func TestADenialOnThePageRefusesTheDevice(t *testing.T) {
 // verifies: REQ-AUTHN-116
 func TestAPostThatIsNotTheAnswerToThePageDecidesNothing(t *testing.T) {
 	for name, spoil := range map[string]func(e *env, p *pageBrowser){
-		"no token":          func(_ *env, p *pageBrowser) { p.csrf = "" },
-		"another token":     func(_ *env, p *pageBrowser) { p.csrf = "x" + p.csrf[1:] },
+		"no token": func(_ *env, p *pageBrowser) { p.csrf = "" },
+		"another token": func(_ *env, p *pageBrowser) {
+			// The token is random: one in 64 already begins with the character put in its place.
+			first := "x"
+			if p.csrf[0] == 'x' {
+				first = "y"
+			}
+			p.csrf = first + p.csrf[1:]
+		},
 		"no form cookie":    func(_ *env, p *pageBrowser) { p.form = "" },
 		"no session":        func(_ *env, p *pageBrowser) { p.session = "" },
 		"the form expired":  func(e *env, _ *pageBrowser) { e.clk.advance(5 * time.Minute) },
