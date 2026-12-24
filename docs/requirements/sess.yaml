@@ -95,13 +95,15 @@ requirements:
     rationale: "A session that sign-out leaves standing is no sign-out, and the first working version has none because RP-initiated logout is v1 parity, while a client can end its own chain by revoking the token (REQ-TOKEN-025)."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-01, section: "6", depth: Full}
       - {id: ST-28, section: "3.1.2.1", depth: Partial}
     issues: [779]
+    tests: [actors/session/internal/sessiond/signout_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "a sign-out at a client ends the person's chains: the refresh token is refused afterwards and the chain is gone"}
   - id: REQ-SESS-003

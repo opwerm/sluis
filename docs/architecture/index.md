@@ -137,7 +137,8 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Device approval | `GET /device`, `POST /device`, `POST /device/decision` ([Device login](#device-login)) | A browser with a sign-in session with MFA |
 | UserInfo | `GET\|POST /userinfo` | A bearer of a live sign-in |
 | Revocation | `POST /revoke` (RFC 7009) | The client the token was issued to |
-| Sign-out | `GET\|POST /end_session`, `GET /signed-out`; back-channel logout to relying parties | A browser; the relying party |
+| Sign-out of the browser | `GET /signout`, `POST /signout` ([Sign-out of the browser](#sign-out-of-the-browser)) | A browser with a sign-in session |
+| Sign-out started by a client (not built yet) | `GET\|POST /end_session`, `GET /signed-out`; back-channel logout to relying parties | A browser; the relying party |
 | Recovery | `POST /login/recovery`, a passkey assertion | An operator, when no upstream can vouch: see [Break-glass recovery](/security/break-glass/) |
 | Agent consent | `POST /login/agent-consent` | A signed-in person authorising an agent session ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)) |
 
@@ -183,7 +184,18 @@ A person who has signed in stays signed in, in that browser, for at most the hum
 - **`/authorize` reads it once for each request.** A live session that meets the request (`max_age`, `acr_values`, `login_hint`) answers it with a code, with no page and no request to the upstream. `policy` decides and a hold is checked as at a sign-in, and the tokens carry the time, `acr` and `amr` of the session's latest authentication.
 - **`prompt=none` is answered from it alone:** a code, or `login_required`. The upstream is not asked. `prompt=login` never uses it.
 - **When it is not enough,** the request goes to a sign-in as from a browser that has none. A session that a passkey made is not enough once the last sign-in at the upstream is older than `upstream_recheck`, or when passkeys are turned off.
-- **A session whose item is gone is over,** whatever the browser holds. Sign-out, and the listing of sessions, are not built yet ([#793](https://github.com/truvity/sluis/issues/793)).
+- **A session whose item is gone is over,** whatever the browser holds. The listing of sessions is not built yet ([#793](https://github.com/truvity/sluis/issues/793)).
+
+##### Sign-out of the browser
+
+A person signs a browser out at `/signout` ([0018](/decisions/0018-sign-in-sessions/#human-sessions)). The page says what ends and what stays, and only its button signs out.
+
+- **What ends:** the `BrowserSession` of the tenant, its entry in the cookie, and every human session chain that names it: the applications this browser signed in to and the devices that were approved in it. Their refresh tokens are refused from then on. An access token that was handed out works until it expires at whoever checks it by its signature alone.
+- **What stays:** agent sessions, the person's sign-ins in other browsers and the chains started there, and the session at the identity provider, so the next sign-in may need no password.
+- **The post** is believed only with the sealed form cookie, the token of the form, the browser session the page was shown to, and Fetch Metadata of the same origin. The session that ends is the one the cookie names, so a request can end nobody else's.
+- **Nothing outlives it.** A chain that names a browser session lives only while that item exists: a code redeemed after the sign-out, an approved device that had not polled yet, and a chain that the listing missed are all refused.
+- **Policy decides the deletes,** as for every end of a chain. Where it gives no grant, as for a held person, the browser forgets the session, the page says that the sessions were not ended, and the refresh tokens are refused by the same policy.
+- **Not built:** a client cannot start a sign-out (RP-initiated logout, [#779](https://github.com/truvity/sluis/issues/779)), and clients are not told of one (back-channel logout, [#780](https://github.com/truvity/sluis/issues/780)).
 
 #### Second factor
 
