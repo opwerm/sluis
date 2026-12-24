@@ -79,7 +79,7 @@ impl Rate {
     }
 }
 
-/// The six limits of `entry`.
+/// The limits of `entry`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// `/token`, per client.
@@ -94,6 +94,10 @@ pub struct Limits {
     pub recovery_address: Rate,
     /// `/device_authorization`, per source address.
     pub device_address: Rate,
+    /// The posts of the device approval page, per source address.
+    pub device_entry_address: Rate,
+    /// The entries of one user code on the device approval page.
+    pub device_user_code: Rate,
 }
 
 impl Default for Limits {
@@ -101,7 +105,8 @@ impl Default for Limits {
     /// on `/token` and `/authorize`, and half a request a second on the recovery routes, for as long as it likes, and a
     /// client may make twenty a second. The conformance suites and a workforce behind one address stay well inside them.
     /// A device authorization is one sign-in of one person at a machine, and every one of them writes an item, so an address
-    /// may begin ten a minute.
+    /// may begin ten a minute. A person types a user code once, so an address may post the approval page ten times a minute
+    /// (a mistyped code, the decision), and one code may be entered five times in ten minutes.
     fn default() -> Self {
         Self {
             token_client: Rate::per_minute(1200),
@@ -110,6 +115,11 @@ impl Default for Limits {
             authorize_address: Rate::per_minute(300),
             recovery_address: Rate::per_minute(30),
             device_address: Rate::per_minute(10),
+            device_entry_address: Rate::per_minute(10),
+            device_user_code: Rate {
+                limit: 5,
+                window: Duration::from_secs(600),
+            },
         }
     }
 }
@@ -132,6 +142,8 @@ impl Limits {
             authorize_address: pick(&b.authorize_address, d.authorize_address),
             recovery_address: pick(&b.recovery_address, d.recovery_address),
             device_address: pick(&b.device_address, d.device_address),
+            device_entry_address: pick(&b.device_entry_address, d.device_entry_address),
+            device_user_code: pick(&b.device_user_code, d.device_user_code),
         }
     }
 }
@@ -152,7 +164,7 @@ pub struct Refused {
 ///
 /// [`Refused`], naming the first field that is out of bounds.
 pub fn check(b: &RateBound) -> Result<(), Refused> {
-    let fields: [(&Field, [&'static str; 2]); 6] = [
+    let fields: [(&Field, [&'static str; 2]); 8] = [
         (
             &b.token_client,
             ["token_client.limit", "token_client.window"],
@@ -176,6 +188,14 @@ pub fn check(b: &RateBound) -> Result<(), Refused> {
         (
             &b.device_address,
             ["device_address.limit", "device_address.window"],
+        ),
+        (
+            &b.device_entry_address,
+            ["device_entry_address.limit", "device_entry_address.window"],
+        ),
+        (
+            &b.device_user_code,
+            ["device_user_code.limit", "device_user_code.window"],
         ),
     ];
     for (m, [limit, window]) in fields {
