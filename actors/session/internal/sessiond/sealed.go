@@ -159,6 +159,10 @@ func (s sealedStore) createAll(ctx context.Context, tenant string, grant []byte,
 // the create of the SessionChain it begins. All of these kinds are temp, so one engine takes the batch. A moved version is
 // store.ErrVersion: another redemption won.
 func (s *Service) spendAndBegin(ctx context.Context, a redemption, chainAt *typev2alpha1.Address, chain *sessionv2alpha1.SessionChain, ttl time.Duration, grant []byte) error {
+	ix, err := s.chainIndex(ctx, chain.GetSubject())
+	if err != nil {
+		return err
+	}
 	m := proto.MarshalOptions{Deterministic: true}
 	cv, err := m.Marshal(a.item)
 	if err != nil {
@@ -175,7 +179,10 @@ func (s *Service) spendAndBegin(ctx context.Context, a redemption, chainAt *type
 	_, err = s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
 		Operations: []*storev2alpha1.Operation{
 			spent,
-			{Verb: storev2alpha1.Verb_CREATE, Address: chainAt, Value: sv, Ttl: durationpb.New(ttl)},
+			{
+				Verb: storev2alpha1.Verb_CREATE, Address: chainAt, Value: sv, Ttl: durationpb.New(ttl),
+				Indexes: []*commonv1alpha1.IndexEntry{{Name: indexBySubject, Value: ix}},
+			},
 		},
 		Grant: grant,
 	}))

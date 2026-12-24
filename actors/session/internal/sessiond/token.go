@@ -255,6 +255,17 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), deniedError(v)), nil
 	}
 
+	// A sign-in in a browser that has signed out since gives no tokens.
+	if a.browserSession != "" {
+		alive, err := s.sessionAlive(ctx, tc.tenant, a.browserSession)
+		if err != nil {
+			return nil, err
+		}
+		if !alive {
+			return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
+		}
+	}
+
 	ends := a.item.GetAuthenticatedAt().AsTime().Add(tc.life.SessionAbsolute)
 	if !tc.now.Before(ends) {
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil

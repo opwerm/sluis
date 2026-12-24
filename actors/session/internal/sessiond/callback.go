@@ -133,7 +133,7 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 		return nil
 	}
 	a.session = func(ctx context.Context, subject string, grant []byte) (string, time.Time, []*typev2alpha1.Header, error) {
-		return s.keepSession(ctx, tenant, sessions, authenticated{subject: subject, account: a.account, assure: a.assure}, now, grant)
+		return s.keepSession(ctx, tenant, sessions, authenticated{subject: subject, account: a.account, client: a.client.GetId(), assure: a.assure}, now, grant)
 	}
 	a.recorded = func(created bool) map[string]any { return map[string]any{"new_person": created} }
 	return s.admit(ctx, a)
