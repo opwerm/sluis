@@ -24,6 +24,11 @@ type result struct {
 	Audit    *auditOut  `json:"audit,omitempty"`
 	Node     *nodeOut   `json:"node,omitempty"`
 	Revoke   *revokeOut `json:"revoke,omitempty"`
+	// ExecCredential, Kubeconfig and AWS are the documents of `kube`, `kubeconfig` and `aws`, which text output prints
+	// alone.
+	ExecCredential *execCredential `json:"exec_credential,omitempty"`
+	Kubeconfig     string          `json:"kubeconfig,omitempty"`
+	AWS            *awsCredential  `json:"aws,omitempty"`
 	// Keys, Requests and Installed are the members of `key request` and `key install` (cli.md, "JSON output").
 	Keys      []keyOut       `json:"keys,omitempty"`
 	Requests  []requestOut   `json:"requests,omitempty"`

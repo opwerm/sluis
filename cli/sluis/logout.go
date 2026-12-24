@@ -49,15 +49,19 @@ func (a *app) logout(ctx context.Context, f logoutFlags, res *result) error {
 	}
 	path, err := a.findSet(f.issuer)
 	if isNotSignedIn(err) {
-		res.Logout = &logoutOut{Issuer: f.issuer}
-		res.Text = "not signed in: the cache holds no tokens"
-		if f.issuer != "" {
-			res.Text += " of " + f.issuer
-		}
-		return nil
+		return notSignedIn(f.issuer, res)
 	}
 	if err != nil {
 		return err
+	}
+	// The lock keeps a refresh from rotating the token while it is revoked, or from writing the file again afterwards.
+	unlock, err := a.lockSignIn(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return notSignedIn(f.issuer, res)
 	}
 	if f.local {
 		// The file is not read, so that one the checks of readSet refuse can be removed.
@@ -91,6 +95,16 @@ func (a *app) logout(ctx context.Context, f logoutFlags, res *result) error {
 	// A signed token is checked by its signature and expiry alone where it is used, so signing out does not recall it.
 	if until := set.lastExpiry(); until.After(a.now()) {
 		res.Text += "; an access token that was already handed out stays valid until " + until.UTC().Format(time.RFC3339)
+	}
+	return nil
+}
+
+// notSignedIn is the result of a logout with nothing to end.
+func notSignedIn(issuer string, res *result) error {
+	res.Logout = &logoutOut{Issuer: issuer}
+	res.Text = "not signed in: the cache holds no tokens"
+	if issuer != "" {
+		res.Text += " of " + issuer
 	}
 	return nil
 }

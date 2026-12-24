@@ -152,11 +152,17 @@ func (a *app) loadSet(issuer string) (string, *tokenSet, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	s, err := readSignIn(path)
+	return filepath.Dir(path), s, err
+}
+
+// readSignIn is readSet for a sign-in that a command needs: a file that is gone is refused as cache.login.
+func readSignIn(path string) (*tokenSet, error) {
 	s, err := readSet(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil, refused("cache.login")
+		return nil, refused("cache.login")
 	}
-	return filepath.Dir(path), s, err
+	return s, err
 }
 
 // findSet finds the cache file of an issuer. With no issuer named, the cache must hold exactly one (cli.md:

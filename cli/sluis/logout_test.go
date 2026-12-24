@@ -5,18 +5,20 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// cacheFiles are the names of the cache files of a test application.
+// cacheFiles are the names of the cache files of a test application: everything in the token directory but the lock
+// files, which stay when a sign-in ends.
 func cacheFiles(t *testing.T, ta *testApp) []string {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(ta.cache, "sluis", "tokens", "*"))
+	all, err := filepath.Glob(filepath.Join(ta.cache, "sluis", "tokens", "*"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return files
+	return slices.DeleteFunc(all, func(f string) bool { return strings.HasSuffix(f, ".lock") })
 }
 
 func signedIn(t *testing.T) (*fakeIDP, *testApp) {

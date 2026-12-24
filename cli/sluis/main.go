@@ -1,6 +1,6 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// audit verify, config check and explain, doctor, node unlock and status, key request, install, status and revoke and version; the rest of the tree belongs to later
-// milestones.
+// kube, kubeconfig, aws, audit verify, config check and explain, doctor, node unlock and status, key request, install,
+// status and revoke and version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
 // the global flags --boundary, --output and --log-level. The kit's Run knows only serve, check, version and
@@ -49,6 +49,8 @@ type app struct {
 	confirmEvery time.Duration
 	// host is what `doctor` reads of the machine; nil is the real one.
 	host *host
+	// lockWait is how long a command waits for the lock of a sign-in; zero is the default.
+	lockWait time.Duration
 }
 
 func main() {
@@ -81,6 +83,10 @@ commands:
   login                    sign in at an OpenID Connect issuer
   token --audience ID      print an access token for an audience
   logout                   end the session at the issuer and remove its tokens from the cache (--local: only remove them)
+  kube --audience ID       print the token of an audience as a Kubernetes ExecCredential (the kubeconfig runs this)
+  kubeconfig               print a kubeconfig that runs sluis kube (--audience, --server, --certificate-authority, --name)
+  aws                      print AWS credentials of a role for credential_process (--audience, --role-arn, --region,
+                           --duration, --sts-endpoint)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -124,6 +130,12 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.exec(ctx, a.tokenCommand(), args[1:])
 	case "logout":
 		return a.exec(ctx, a.logoutCommand(), args[1:])
+	case "kube":
+		return a.exec(ctx, a.kubeCommand(), args[1:])
+	case "kubeconfig":
+		return a.exec(ctx, a.kubeconfigCommand(), args[1:])
+	case "aws":
+		return a.exec(ctx, a.awsCommand(), args[1:])
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {
 			return a.exec(ctx, a.auditVerifyCommand(), args[2:])

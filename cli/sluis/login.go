@@ -168,6 +168,12 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 		RefreshToken:  tr.RefreshToken,
 		ExpiresAt:     a.now().Add(time.Duration(tr.ExpiresIn) * time.Second).UTC(),
 	}
+	// The lock is taken for the write alone, not while the person is at the browser.
+	unlock, err := a.lockSignIn(ctx, cacheFile(dir, issuer))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := writeSet(dir, set); err != nil {
 		return fmt.Errorf("token cache: %w", err)
 	}

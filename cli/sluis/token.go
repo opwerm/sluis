@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"time"
 
 	"github.com/opwerm/sluis/v2/kits/go/cli"
@@ -45,30 +46,71 @@ func (a *app) tokenCommand() command {
 	}
 }
 
-// token prints an access token for the audience: from the cache while it is valid, otherwise by an RFC 8693 token
-// exchange whose subject token is the cached access token, refreshed first when it has expired (RFC 6749 section 6).
+// token prints an access token for the audience.
 func (a *app) token(ctx context.Context, issuer, audience, secret string, res *result) error {
-	dir, set, err := a.loadSet(issuer)
+	e, set, err := a.accessToken(ctx, issuer, audience, secret)
 	if err != nil {
 		return err
 	}
-	key := exchangeKey(a.boundary, audience)
-	if e, ok := set.Exchanged[key]; ok && e.AccessToken != "" && e.ExpiresAt.After(a.now().Add(leeway)) {
-		return a.tokenResult(res, e, audience, set.Issuer)
+	return a.tokenResult(res, e, audience, set.Issuer)
+}
+
+// accessToken gives an access token for the audience, and the sign-in it came from: from the cache while it is valid,
+// otherwise by an RFC 8693 token exchange whose subject token is the cached access token, refreshed first when it has
+// expired (RFC 6749 section 6). A cached token is served without the lock, since a cache file is replaced whole;
+// everything else runs under the lock of the sign-in (lock.go).
+func (a *app) accessToken(ctx context.Context, issuer, audience, secret string) (exchanged, *tokenSet, error) {
+	var none exchanged
+	path, err := a.findSet(issuer)
+	if err != nil {
+		return none, nil, err
 	}
+	set, err := readSignIn(path)
+	if err != nil {
+		return none, nil, err
+	}
+	key := exchangeKey(a.boundary, audience)
+	if e, ok := a.cachedToken(set, key); ok {
+		return e, set, nil
+	}
+	unlock, err := a.lockSignIn(ctx, path)
+	if err != nil {
+		return none, nil, err
+	}
+	defer unlock()
+	// Another process may have refreshed, exchanged or signed out while this one waited.
+	if set, err = readSignIn(path); err != nil {
+		return none, nil, err
+	}
+	if e, ok := a.cachedToken(set, key); ok {
+		return e, set, nil
+	}
+	e, err := a.exchange(ctx, filepath.Dir(path), set, key, audience, secret)
+	return e, set, err
+}
+
+func (a *app) cachedToken(set *tokenSet, key string) (exchanged, bool) {
+	e, ok := set.Exchanged[key]
+	return e, ok && e.AccessToken != "" && e.ExpiresAt.After(a.now().Add(leeway))
+}
+
+// exchange refreshes the sign-in when its access token has ended, exchanges it for the audience and stores the result.
+// The caller holds the lock of the sign-in.
+func (a *app) exchange(ctx context.Context, dir string, set *tokenSet, key, audience, secret string) (exchanged, error) {
+	var none exchanged
 	if _, err := checkEndpoint(set.TokenEndpoint); err != nil {
-		return refused("cache.token_endpoint")
+		return none, refused("cache.token_endpoint")
 	}
 	c := &client{hc: a.hc, id: set.ClientID, secret: secret, endpoint: set.TokenEndpoint}
 
 	if !set.ExpiresAt.After(a.now().Add(leeway)) {
 		if set.RefreshToken == "" {
-			return refused("cache.login")
+			return none, refused("cache.login")
 		}
 		tr, err := c.post(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.RefreshToken}})
 		if err != nil {
 			// A refresh token the issuer refuses means the person has to sign in again.
-			return tokenError(err, "cache.login")
+			return none, tokenError(err, "cache.login")
 		}
 		set.AccessToken = tr.AccessToken
 		set.ExpiresAt = a.now().Add(time.Duration(tr.ExpiresIn) * time.Second).UTC()
@@ -77,7 +119,7 @@ func (a *app) token(ctx context.Context, issuer, audience, secret string, res *r
 		}
 		set.Exchanged = nil // issued against the old subject token
 		if err := writeSet(dir, set); err != nil {
-			return fmt.Errorf("token cache: %w", err)
+			return none, fmt.Errorf("token cache: %w", err)
 		}
 	}
 
@@ -90,11 +132,11 @@ func (a *app) token(ctx context.Context, issuer, audience, secret string, res *r
 		"audience":             {audience},
 	})
 	if err != nil {
-		return tokenError(err, "token.exchange")
+		return none, tokenError(err, "token.exchange")
 	}
 	// RFC 8693 section 2.2.1: issued_token_type is REQUIRED, and this request asked for an access token.
 	if tr.IssuedTokenType != tokenTypeAccess {
-		return refused("token.issued_token_type")
+		return none, refused("token.issued_token_type")
 	}
 	e := exchanged{AccessToken: tr.AccessToken, ExpiresAt: a.now().Add(time.Duration(tr.ExpiresIn) * time.Second).UTC()}
 	if set.Exchanged == nil {
@@ -102,9 +144,9 @@ func (a *app) token(ctx context.Context, issuer, audience, secret string, res *r
 	}
 	set.Exchanged[key] = e
 	if err := writeSet(dir, set); err != nil {
-		return fmt.Errorf("token cache: %w", err)
+		return none, fmt.Errorf("token cache: %w", err)
 	}
-	return a.tokenResult(res, e, audience, set.Issuer)
+	return e, nil
 }
 
 func (a *app) tokenResult(res *result, e exchanged, audience, issuer string) error {
