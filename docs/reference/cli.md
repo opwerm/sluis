@@ -53,6 +53,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis key revoke --kid KID --reason REASON [--out FILE]` | Nothing | A key revocation declaration, to `FILE` or standard output | 0, 2 |
 | `sluis key revoke --declaration FILE [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration; the issuer's discovery document and key set, and `entry`'s | The revocations, through key@ on the node it runs on, and whether the keys left the key sets | 0, 1, 2, 3, 5 |
 | `sluis key revoke --check (--declaration FILE \| --kid KID ...) [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration file or the keys; the issuer's discovery document and key set, and `entry`'s | Whether the keys left the key sets; nothing is delivered | 0, 1, 2, 5 |
+| `sluis key rotate --store NAME [--generation N] [--socket PATH]` | The keys of the recipients and the generations of the key of the store, through key@ | The next generation of the data key of one KV store, through key@ on the node it runs on | 0, 1, 2, 3 |
 
 ### How each command is tested
 
@@ -68,6 +69,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | `audit verify` | `just local-smoke` and `just local-person-smoke` verify the log of the run, and the first also refuses a copy with every entry bundle changed | |
 | `node unlock`, `node status` | `just local-cli-smoke`: where no card driver runs, the commands fail and claim no state, and `unlock` sends no PIN it was not given | [REQ-KEYS-086](/requirements/keys/#REQ-KEYS-086), [REQ-DEPLOY-045](/requirements/deploy/#REQ-DEPLOY-045) |
 | `key revoke --kid`, `--declaration`, `--check` | `just local-cli-smoke`: the declaration is delivered for a key that does not exist (revoked, audited, absent from the public key set), delivered again as `already revoked`, and `--check` as the forwarder's user confirms it absent from both key sets and exits 5 for a key the installation publishes | |
+| `key rotate` | `go test`: the command against a stand-in for key@, and the call against key@ with two nodes and against `kv`. `just local-cli-smoke` does not run it yet | [REQ-KV-034](/requirements/kv/#REQ-KV-034) |
 
 On the local installation the confirmation cannot read both key sets in one process: key@'s admin socket serves root only and `entry`'s socket serves only the forwarder's user. `--declaration` run as root therefore ends with exit 5 and `entry`'s key set `unknown`, and `--check` run as the forwarder's user reads both.
 
@@ -219,6 +221,26 @@ This ends with exit code 5 and the line `sluis key revoke: the keys are revoked 
 Two points are open. On the serverless and Kubernetes runtimes `entry` has no socket on the node, and the command reaches its live key set as those runtimes are built ([#1714](https://github.com/truvity/sluis/issues/1714)); until then `--entry-socket` is the only way and the address is `could not tell` without it. Where `exporter@` publishes the static document, the command is to name that address apart from `entry`'s key set behind the forwarder, and to read the purge from the report ([#1453](https://github.com/truvity/sluis/issues/1453), [#1454](https://github.com/truvity/sluis/issues/1454)).
 :::
 
+### `sluis key rotate`
+
+`sluis key rotate --boundary B --store NAME` gives one KV store a new data key ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). It runs on any one node of the boundary, as root, and asks key@ over its admin socket (`--socket PATH` names another) for the next generation of the store's key, wrapped for every recipient of the boundary. The older generations stay, so no value becomes unreadable.
+
+1. **Start the generation** with the command. It prints the number: `store dev: generation 2 of its key is made.` `--generation N` names the number that is wanted, so that a repeat makes no second key: the number that is the newest one already is answered as `was there already`. Without it, each call makes one more.
+2. **Move the older values** with the `Rewrap` method of the KV service, a page at a time until there is no next page. Wait before the first page until key@ of every node knows the new generation: at its next pass over the wraps, after one minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Until then another node may still seal a write under the older generation, which stays readable and is moved by the next run. Each answer names the generation that the page is sealed under; when that is the older one, run the rewrap again later.
+
+Exit 3 is a refusal of key@, and nothing was made:
+
+| Reason | What it says |
+|---|---|
+| `no-key` | The store has no key: it is misspelt, or nothing was written to it yet |
+| `generation` | `--generation` is neither the newest number nor the next one |
+| `recipient` | A node that the `KeyPlan` lists has published no wrapping key, or this node is not listed. A new key would open on fewer nodes than the old one |
+| `schema` | The name is not the name of a store |
+
+A key@ that cannot be asked, or cannot reach its store or driver, exits 1. So does an audit fact that key@ could not make durable: the new generation stands then, and the command says its number.
+
+There is no command that removes an older generation, and nothing starts a new one by itself.
+
 ### `sluis login`, `sluis token` and `sluis logout`
 
 - **`sluis login`** signs a person in at the group issuer with the authorization code flow, PKCE `S256` and a loopback redirect on `127.0.0.1` (RFC 8252), as the public client that config declares for the CLI, an `InstallationClient` ([0021](/decisions/0021-clients/#the-client-declaration)). It then exchanges that token silently (RFC 8693) at each boundary's own token endpoint, so the front never sees a boundary's tokens ([0017](/decisions/0017-identity-and-sign-in/#step-up)). `--issuer` names the group issuer the first time; afterwards it comes from the cache. A browser opens; with no browser the command prints the URL to standard error.
@@ -328,6 +350,7 @@ And these where they apply:
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |
 | `revoke` | `key revoke` | `{ "written" }` for the declaration; for the delivery `{ "keys": [{ "kid", "already" }], "audited", "confirmation" }` (a declaration has no sequence, [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). `confirmation`, which `--check` prints alone, is `{ "confirmed", "rounds", "kids", "warnings", "addresses": [{ "name", "address", "state", "issuer", "issuer_source", "keys", "listed", "found_by_key", "age", "reason" }] }`: `name` is `public` or `entry`, `state` is `absent`, `listed` or `unknown`, `issuer_source` is `entry` or `flag`, `keys` is the number of keys the set listed, and `reason` is a short sentence about what went wrong, never a value of the answer. |
+| `rotate` | `key rotate` | `{ "store", "generation", "already", "audited" }`: the store, the newest generation of its key now, whether that one was there before the call, and whether the audit fact is durable |
 
 Members are lower-case words with underscores; times are RFC 3339 in UTC; the object is not in canonical form. A new member is not a new version, so a reader ignores a member it does not know; a member renamed, removed or changed in meaning is version 2.
 

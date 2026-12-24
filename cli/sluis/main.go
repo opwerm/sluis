@@ -1,6 +1,6 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
 // kube, kubeconfig, aws, kv get, put, list and metadata, audit verify, config check and explain, doctor, node unlock and status, key request, install,
-// status and revoke and version; the rest of the tree belongs to later milestones.
+// status, revoke and rotate and version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
 // the global flags --boundary, --output and --log-level. The kit's Run knows only serve, check, version and
@@ -109,6 +109,8 @@ commands:
   key revoke               write a key revocation declaration (--kid, --reason), or deliver a signed one to key@
                            on this node (--declaration FILE), then check that the keys left the key
                            sets (--issuer, --entry-socket, --wait; exit 5 when not confirmed); --check only looks again
+  key rotate               give a KV store a new data key from key@ on this node (--store NAME, --generation N); the older
+                           values stay readable
   version                  print the version
 
 flags:
@@ -195,7 +197,10 @@ func (a *app) run(ctx context.Context, args []string) int {
 		if len(args) > 1 && args[1] == "status" {
 			return a.exec(ctx, a.keyStatusCommand(), args[2:])
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: key: expected the command request, install, status or revoke\n\n%s", usageText)
+		if len(args) > 1 && args[1] == "rotate" {
+			return a.exec(ctx, a.keyRotateCommand(), args[2:])
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: key: expected the command request, install, status, revoke or rotate\n\n%s", usageText)
 		return cli.ExitUsage
 	default:
 		_, _ = fmt.Fprintf(a.stderr, "sluis: unknown command %q\n\n%s", args[0], usageText)
