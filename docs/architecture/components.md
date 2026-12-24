@@ -44,18 +44,18 @@ Each actor runs as `<actor>@<boundary>` ([0002](/decisions/0002-families-of-acto
 
 | Actor | Layer | Responsibility | Calls |
 | ----- | ----- | -------------- | ----- |
-| `entry` | core | Parses each request, validates it against closed parameter lists and routes it. Holds nothing and has no outbound network | `signin`, `exchange`, `console`, `ssh-ca`; an adapter only to route a push |
+| `entry` | core | Parses each request, validates it against closed parameter lists and routes it. Holds nothing and has no outbound network | `signin`, `exchange`, `console`, `kv` (the route is planned), `ssh-ca`; an adapter only to route a push |
 | `signin` | core | Sign-in, sign-in sessions, the session cookie and step-up | `policy`, `signer`, `exchange`, `adapter-upstream-oidc` |
 | `console` | core | The operator API. Checks delegation and routes each write to the owner of the kind | `signin`, `exchange`, `policy`, the adapters |
 | `exchange` | core | Token exchange, enrolment, the front of the signing API, the verifiers of proofs, and the owner of what a tenant has configured | `policy`, `signer`, `ca`, the adapters |
 | `signer` | core | Signs tokens under a signing policy, and artifacts for a grant `policy` sealed | Nothing |
 | `policy` | core | The decision point: a declared Cedar policy maps facts to grants, and key@ seals them. No outbound network | Nothing |
-| `kv` | core | Versioned static secrets in stores that no tenant owns ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)) | `exchange`, `policy` |
+| `kv` | core | Versioned static secrets in stores that no tenant owns ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). Checks the access token of each call itself | `policy`; `exchange` with the login of the External Secrets facade (planned) |
 | `ca` | add-on | The X.509 authority and its issuance log ([0023](/decisions/0023-certificate-authorities/)) | Nothing |
 | `ssh-ca` | add-on | The SSH authority, for user and host certificates | `policy` |
 | `adapter-<vendor>` | core; `adapter-github` is an add-on | The work actor of an integration. Serves one vendor and opens each tenant's connection credential at key@ for each call | `policy` |
 
-Built today: `entry`, `signin`, `exchange`, `policy`, `signer` and `adapter-upstream-oidc`; `ca` is a v0 that is off in the core. Planned: `console`, `kv`, `ssh-ca`, `adapter-github` and `adapter-slack`. sluis has no limit check and so no actor for one ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
+Built today: `entry`, `signin`, `exchange`, `policy`, `signer`, `adapter-upstream-oidc` and the first half of `kv` (reads, writes and listings); `ca` is a v0 that is off in the core. Planned: `console`, `ssh-ca`, `adapter-github` and `adapter-slack`. sluis has no limit check and so no actor for one ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
 
 A compromised `entry` reaches only the sockets it routes to, and each receiver checks the request again. A compromised work actor holds no credential at rest: it yields what it is using at that moment and nothing it could replay later ([principle 16](/principles/#16-few-credential-holders)). key@ is the one holder of keys, serves each caller on a socket of its own and, on a board, has the card to itself ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)). store@ never seals or opens a value, so a flaw in it yields ciphertext, hashes, plain values and the values of secret sources, but no plaintext of a sealed value ([0005](/decisions/0005-the-store/#secret-sources)).
 

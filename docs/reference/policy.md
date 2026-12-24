@@ -249,8 +249,8 @@ Each of these is added by the record or pull request that first asks about it, a
 | `token.exchange` | `Person` | `Client` | `exchange` | Whether this person's token may become a token for this client, as when `sluis login` exchanges the token of the front issuer at a boundary |
 | `artifact.sign` | `Workload` | `SigningKey` | `exchange` | Whether this workload may have this key sign this content ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)) |
 | `audit.read` | `Actor` or `Person` | `AuditLog` | `reader` | Whether this reader may have a grant to open this tenant's evidence in this log of this project. Built today; see [the audit reader](#the-audit-reader) |
-| `kv.read`, `kv.metadata.read`, `kv.write`, `kv.metadata.write`, `kv.delete`, `kv.undelete`, `kv.destroy` | `Person` | `KvNode` | `kv` (planned) | Whether this person may do this with this secret ([above](#kv-stores-and-paths)) |
-| `kv.list` | `Person` | `KvNode` or `KvStore` | `kv` (planned) | Whether this person may see the names in this folder, or at the top of this store |
+| `kv.read`, `kv.metadata.read`, `kv.write`, `kv.metadata.write`, `kv.delete`, `kv.undelete`, `kv.destroy` | `Person` | `KvNode` | `kv`; built today are `kv.read`, `kv.metadata.read` and `kv.write` | Whether this person may do this with this secret ([above](#kv-stores-and-paths)) |
+| `kv.list` | `Person` | `KvNode` or `KvStore` | `kv` | Whether this person may see the names in this folder, or at the top of this store |
 | `kv.rewrap` | `Person` | `KvStore` | `kv` (planned) | Whether this person may have a whole store sealed again under its newest key |
 | `policy.link` | `Person` (the one who asks) | `Boundary` | `exchange`, for a write that `console` routed | Whether this person may link this template, with these slot values, in this boundary |
 

@@ -55,7 +55,7 @@ The adapters are actors. atoom's drivers install at `/usr/bin/atoom-<id>`.
 | `sluis` | The foundation's `policy` and `entry` with both units of `entry`, the timer of `sluis trust sync` ([Identity](/concepts/identity/)) and their units; depends on `sluis-cli` and on systemd | Built |
 | `sluis-store`, `sluis-key`, `sluis-exporter` | The foundation: each holder with its units | Built |
 | `sluis-identity` | The work actors other than `policy`, `entry` and `kv`, the first-party adapters included | Built |
-| `sluis-kv` | The key-value service, so that a host without it does not install it | Planned |
+| `sluis-kv` | The key-value service, so that a host without it does not install it | Built |
 | `sluis-console` | The console's static bundle | Planned |
 | `sluis-node` | The node agent | Planned |
 | `sluis-host` | The root host service, mainly for [SSH](/integrations/infrastructure-access/#ssh); it never listens on the network | Planned |
