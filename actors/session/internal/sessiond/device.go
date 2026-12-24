@@ -23,8 +23,7 @@ import (
 // whole of it. Its id is a keyed hash of the user code, and the device code is "<id>.<secret>", as a refresh token is the sid
 // and a secret, so the item is found from either code and holds neither.
 //
-// The page is not built yet, so nothing in a running installation approves a code: approveDevice and denyDevice have no
-// caller but the tests, and discovery does not name the endpoint.
+// The page is device_page.go: it is the one caller of approveDevice and denyDevice.
 
 // deviceGrantType is the grant_type of the redemption (RFC 8628 section 3.4).
 const deviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
@@ -109,7 +108,7 @@ func (s *Service) DeviceAuthorization(ctx context.Context, req *connect.Request[
 	}
 	b, err := json.Marshal(deviceResponse{
 		DeviceCode: deviceCode, UserCode: shownUserCode(userCode),
-		VerificationURI: strings.TrimSuffix(tc.boundary.GetIssuer(), "/") + "/device",
+		VerificationURI: devicePageURL(tc.boundary),
 		ExpiresIn:       int64(deviceLife / time.Second), Interval: int64(devicePollInterval / time.Second),
 	})
 	if err != nil {
@@ -240,7 +239,7 @@ func (s *Service) poll(ctx context.Context, tc *tokenCtx, it store.Item[*session
 	if dc.GetState() == deviceApproved {
 		return s.issue(ctx, tc, redemption{
 			address: &typev2alpha1.Address{Kind: deviceCodeKind, Id: it.ID}, version: it.Version, ttl: deviceLeft(tc.now, dc),
-			item: dc, acr: dc.Acr,
+			item: dc, acr: dc.Acr, browserSession: dc.GetBrowserSession(),
 			spend: func(sid string) { dc.State, dc.SessionId = deviceUsed, sid },
 			// The item moved after it was approved, so it was redeemed: read again, it says so (the loop of deviceGrant).
 			replayed: func() (*connect.Response[typev2alpha1.HttpReply], error) { return nil, store.ErrVersion },
@@ -304,10 +303,12 @@ func pollEarly(now time.Time, dc *sessionv2alpha1.DeviceCode) bool {
 // deviceApproval is the sign-in that a person approves a device with, as the session of the browser holds it: what an AuthCode
 // takes from a sign-in.
 type deviceApproval struct {
+	tenant          string // the tenant of the person: a code of another tenant is not decided
 	subject         string
 	accounts        []string
 	authenticatedAt time.Time // when sluis accepted the sign-in; the absolute limit of the device's session counts from here
 	assure          assurance
+	browserSession  string // the BrowserSession the approval was made in; the device's chain names it
 }
 
 // errUserCode says that no device authorization waits for a decision under the user code: it is malformed, unknown, over or
@@ -317,12 +318,12 @@ var errUserCode = errors.New("sessiond: no device authorization waits under this
 // approveDevice lets the device that shows the user code redeem its device code as the person of a. Policy is not asked here:
 // it is asked at the redemption, as for an authorization code.
 func (s *Service) approveDevice(ctx context.Context, typed string, a deviceApproval) error {
-	return s.decideDevice(ctx, typed, actionDeviceApprove, a.subject, func(id string, dc *sessionv2alpha1.DeviceCode) error {
+	return s.decideDevice(ctx, typed, actionDeviceApprove, a.tenant, a.subject, func(id string, dc *sessionv2alpha1.DeviceCode) error {
 		facts, err := s.keys.sealFlow(ctx, deviceCodeKind, id, &sessionv2alpha1.SignInFacts{Accounts: a.accounts})
 		if err != nil {
 			return unavailable("key", err)
 		}
-		dc.State, dc.Subject, dc.SealedFacts = deviceApproved, a.subject, facts
+		dc.State, dc.Subject, dc.SealedFacts, dc.BrowserSession = deviceApproved, a.subject, facts, a.browserSession
 		dc.AuthenticatedAt = timestamppb.New(a.authenticatedAt)
 		dc.Acr, dc.Amr, dc.AmrPresent = a.assure.acr, a.assure.amr, a.assure.amrPresent
 		if a.assure.hasAuthTime {
@@ -333,8 +334,8 @@ func (s *Service) approveDevice(ctx context.Context, typed string, a deviceAppro
 }
 
 // denyDevice ends the device authorization of the user code: the device is answered access_denied.
-func (s *Service) denyDevice(ctx context.Context, typed, subject string) error {
-	return s.decideDevice(ctx, typed, actionDeviceDeny, subject, func(_ string, dc *sessionv2alpha1.DeviceCode) error {
+func (s *Service) denyDevice(ctx context.Context, typed, tenant, subject string) error {
+	return s.decideDevice(ctx, typed, actionDeviceDeny, tenant, subject, func(_ string, dc *sessionv2alpha1.DeviceCode) error {
 		dc.State = deviceDenied
 		return nil
 	})
@@ -342,7 +343,7 @@ func (s *Service) denyDevice(ctx context.Context, typed, subject string) error {
 
 // decideDevice writes a person's decision into the item of the user code, by a conditional update, so that of two decisions
 // one is made. errUserCode says there is nothing to decide.
-func (s *Service) decideDevice(ctx context.Context, typed string, action audit.Action, subject string, change func(id string, dc *sessionv2alpha1.DeviceCode) error) error {
+func (s *Service) decideDevice(ctx context.Context, typed string, action audit.Action, tenant, subject string, change func(id string, dc *sessionv2alpha1.DeviceCode) error) error {
 	code, ok := normalUserCode(typed)
 	if !ok {
 		return errUserCode
@@ -360,7 +361,7 @@ func (s *Service) decideDevice(ctx context.Context, typed string, action audit.A
 			return unavailable("store", err)
 		}
 		dc, now := it.Value, s.now()
-		if dc.GetState() != devicePending || deviceOver(now, dc) {
+		if dc.GetState() != devicePending || deviceOver(now, dc) || dc.GetTenant() != tenant {
 			return errUserCode
 		}
 		if err := change(id, dc); err != nil {

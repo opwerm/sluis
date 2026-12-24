@@ -72,6 +72,18 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 	case err != nil:
 		return nil, "", unavailable("client", err)
 	}
+	// The sign-in of the device page answers no client, so it has no redirect_uri and no PKCE of a client: it is held to the
+	// operator's pin, which may have changed since.
+	if pending.GetDevicePage() {
+		b, err := s.opts.Config.Boundary(ctx)
+		if err != nil {
+			return nil, "", unavailable("boundary", err)
+		}
+		if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || cl.GetId() != b.GetDeviceVerificationClient() {
+			return nil, reasonClient, nil
+		}
+		return cl, "", nil
+	}
 	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !redirectRegistered(cl.GetRedirects(), pending.GetRedirectUri()) {
 		return nil, reasonRedirectURI, nil
 	}
@@ -86,9 +98,14 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason string, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
 	logRefusal(a.action, code, reason, a.client.GetId())
 	p := a.pending
-	out, err := clientRedirect(p.GetResponseMode(), p.GetRedirectUri(), p.GetState(), a.boundary.GetIssuer(), url.Values{"error": {code}, "error_description": {desc}}, a.spent...)
-	if err != nil {
-		return nil, internal("redirect", err)
+	// The sign-in of the device page has no client to tell: the browser gets the page's own refusal.
+	out := deviceRefusedPage(ctx, a.spent...)
+	if !p.GetDevicePage() {
+		var err error
+		out, err = clientRedirect(p.GetResponseMode(), p.GetRedirectUri(), p.GetState(), a.boundary.GetIssuer(), url.Values{"error": {code}, "error_description": {desc}}, a.spent...)
+		if err != nil {
+			return nil, internal("redirect", err)
+		}
 	}
 	rec := audited{action: a.action, tenant: p.GetTenant(), subject: a.who, reason: reason, sluis: a.refused}
 	if pol != nil {
@@ -127,6 +144,11 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 		if !assure.authenticatedSince(pending.GetCreatedAt().AsTime(), now, freshSkew) {
 			return s.deny(ctx, a, "login_required", "a fresher authentication is needed", reasonFresh, nil)
 		}
+	}
+
+	// The device page takes a second factor, and nothing is kept of a sign-in without one.
+	if pending.GetDevicePage() && !hasMFA(assure) {
+		return s.deny(ctx, a, "access_denied", "a second factor is needed", reasonStepUp, nil)
 	}
 
 	// The decision is the sign-in's admission: may a person with this account have a token for this client, with how
@@ -185,6 +207,15 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	session, started, kept, err := a.session(ctx, subject, v.grant)
 	if err != nil {
 		return nil, err
+	}
+
+	// The sign-in of the device page ends on the page, with the session and no code.
+	if pending.GetDevicePage() {
+		out := redirect(devicePageURL(a.boundary), slices.Concat(a.spent, a.extra, kept)...)
+		if aerr := s.record(ctx, audited{action: a.action, tenant: tenant, subject: personSubject(tenant, subject), policy: v.ref(), sluis: a.recorded(created)}); aerr != nil {
+			return nil, aerr
+		}
+		return out, nil
 	}
 
 	// The code is a secret the client holds: the item is found by its hash. The facts policy will need again at the
