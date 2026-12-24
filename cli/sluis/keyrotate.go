@@ -17,7 +17,7 @@ import (
 )
 
 // `sluis key rotate` (cli.md, "The key commands"; ADR 0047) asks key@ on this node for the next generation of the data key of
-// one KV store. key@ decides; the command reports. The older values stay readable, and Rewrap of the KV service moves them to
+// one KV store. key@ decides; the command reports. The older values stay readable, and `sluis kv rewrap` moves them to
 // the new key.
 
 // rotateOut is the `rotate` member of the JSON object of `sluis key rotate`.
@@ -83,7 +83,8 @@ func (a *app) rotateStoreKey(ctx context.Context, socket, store string, generati
 	if o.Already {
 		state = "was there already"
 	}
-	res.Text = fmt.Sprintf("store %s: generation %d of its key %s. New values use it; rewrap the store to move the older ones.", store, o.Generation, state)
+	res.Text = fmt.Sprintf("store %s: generation %d of its key %s. New values use it; sluis kv rewrap %s --generation %d moves the older ones.",
+		store, o.Generation, state, store, o.Generation)
 	if !o.Audited {
 		// The text is printed only on success; a person reads what happened on standard error here.
 		_, _ = fmt.Fprintln(a.stderr, res.Text)
