@@ -1418,7 +1418,7 @@ type StaffPasskey struct {
 	Account            string                 `protobuf:"bytes,15,opt,name=account,proto3" json:"account,omitempty"`                                                 // "<upstream>/<subject claim value>" of the sign-in the passkey was registered after: what policy decides a passkey sign-in on
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`                            // when it was registered
 	LastUsedAt         *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`                       // the last assertion
-	UpstreamCheckedAt  *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=upstream_checked_at,json=upstreamCheckedAt,proto3" json:"upstream_checked_at,omitempty"`  // the last sign-in at the upstream of this person that sluis saw; a passkey sign-in is refused past SignInMethods.upstream_recheck
+	UpstreamCheckedAt  *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=upstream_checked_at,json=upstreamCheckedAt,proto3" json:"upstream_checked_at,omitempty"`  // when this person last authenticated at the upstream, as far as sluis saw: the upstream's auth_time, or the time of its answer when it states none; past SignInMethods.upstream_recheck a passkey is not enough
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }

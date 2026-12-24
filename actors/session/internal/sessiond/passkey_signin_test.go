@@ -649,8 +649,8 @@ func TestAPasskeyPastTheRecheckGoesToTheUpstreamForTheSameRequest(t *testing.T) 
 	if up.Host != "idp.example.test" || up.RawQuery != pg.link.RawQuery {
 		t.Fatalf("the browser goes to %s, want the page's own link %s", up, pg.link)
 	}
-	if got := e.upstream.begins[len(e.upstream.begins)-1].GetPrompt(); got != "login" {
-		t.Errorf("the upstream was asked with prompt %q", got)
+	if b := e.upstream.begins[len(e.upstream.begins)-1]; b.GetPrompt() != "login" || b.GetMaxAge() != int64(recheck/time.Second) {
+		t.Errorf("the upstream was asked with prompt %q and max_age %v", b.GetPrompt(), b.MaxAge)
 	}
 	// The pending sign-in stays: the callback needs it.
 	if set, cleared := cookiesOf(r); set != nil || !slices.Equal(cleared, []string{sessiond.CeremonyCookie}) {
@@ -677,6 +677,84 @@ func TestAPasskeyPastTheRecheckGoesToTheUpstreamForTheSameRequest(t *testing.T) 
 	pg = e.page(marked())
 	if goesTo(t, e.answer(pg, k.Get(pg.options))).Query().Get("code") == "" {
 		t.Error("the passkey is not good again after the upstream sign-in")
+	}
+}
+
+// A full sign-in at the upstream is needed again, and not an answer from its single sign-on session: the time kept is the upstream's
+// auth_time, it never goes back, and an upstream that ignores max_age signs the person in and leaves the passkey past the window.
+func TestAnOldUpstreamSessionDoesNotRenewAPasskey(t *testing.T) {
+	const recheck = 14 * 24 * time.Hour
+	for name, tc := range map[string]struct {
+		age   time.Duration
+		none  bool
+		fresh bool
+	}{
+		"an old session":           {age: recheck + time.Hour},
+		"a session in the window":  {age: recheck - time.Hour, fresh: true},
+		"a sign-in now":            {fresh: true},
+		"a clock a little ahead":   {age: -time.Second, fresh: true},
+		"no auth_time":             {none: true, fresh: true},
+		"older than the last time": {age: 40 * 24 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, k, subject := passkeyPerson(t, false)
+			before := e.stored(subject)[0].GetUpstreamCheckedAt().AsTime()
+			e.clk.advance(recheck + time.Minute)
+			a := e.freshAssertion()
+			want := e.clk.now()
+			if tc.age > 0 {
+				want = want.Add(-tc.age)
+			}
+			if want.Before(before) {
+				want = before
+			}
+			a.AuthTime = timestampOf(e.clk.now().Add(-tc.age))
+			if tc.none {
+				a.AuthTime = nil
+			}
+			e.upstream.assertion = a
+			e.signIn()
+			if got := e.stored(subject)[0].GetUpstreamCheckedAt().AsTime(); !got.Equal(want) {
+				t.Errorf("kept %v, want %v", got, want)
+			}
+			pg := e.page(marked())
+			host := "idp.example.test"
+			if tc.fresh {
+				host = "127.0.0.1:43210"
+			}
+			if got := goesTo(t, e.answer(pg, k.Get(pg.options))).Host; got != host {
+				t.Errorf("the browser goes to %s, want %s", got, host)
+			}
+		})
+	}
+}
+
+// What the client asked for stays when it is stricter than the window, and what the client asked is not changed by the window.
+func TestTheRecheckAsksForTheStricterMaxAge(t *testing.T) {
+	const recheck = 14 * 24 * time.Hour
+	window := int64(recheck / time.Second)
+	for asked, want := range map[string]int64{"": window, "0": 0, "60": 60, "99999999": window} {
+		t.Run("max_age "+asked, func(t *testing.T) {
+			e, k, _ := passkeyPerson(t, false)
+			e.clk.advance(recheck + time.Second)
+			pg := e.page(marked(func(r *sessionv2alpha1.AuthorizeRequest) { r.MaxAge = asked }))
+			if goesTo(t, e.answer(pg, k.Get(pg.options))).Host != "idp.example.test" {
+				t.Fatal("taken past the window")
+			}
+			if b := e.upstream.begins[len(e.upstream.begins)-1]; b.MaxAge == nil || b.GetMaxAge() != want {
+				t.Errorf("max_age %v, want %d", b.MaxAge, want)
+			}
+			// An upstream that states no auth_time cannot meet a max_age of the client, and the window is not one.
+			a := e.freshAssertion()
+			a.AuthTime = nil
+			e.upstream.assertion = a
+			cb := e.callback(&sessionv2alpha1.CallbackRequest{
+				Code: "upstream-code-1", State: pg.link.Query().Get("state"), Iss: "https://idp.example.test/realms/test", Cookie: pg.signin,
+			})
+			if got := location(t, cb).Query().Get("code") != ""; got != (asked == "") {
+				t.Errorf("a code: %v", got)
+			}
+		})
 	}
 }
 
@@ -748,6 +826,7 @@ func TestAnUpstreamSignInIsKeptInThePasskeysOfItsAccount(t *testing.T) {
 	}
 	registered := e.clk.now()
 	e.clk.advance(time.Hour)
+	e.upstream.assertion = e.freshAssertion()
 	e.signIn()
 	for _, r := range e.stored(subject) {
 		want := registered

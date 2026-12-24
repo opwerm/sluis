@@ -134,7 +134,7 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 	}
 	a.settle = func(ctx context.Context, subject string, created bool, grant []byte) error {
 		if passkeys && !created {
-			s.sawUpstream(ctx, tenant, subject, a.account, grant, now)
+			s.sawUpstream(ctx, tenant, subject, a.account, grant, upstreamAuthenticatedAt(a.assure, now))
 		}
 		return nil
 	}
