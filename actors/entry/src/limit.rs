@@ -1,7 +1,7 @@
 //! The limits of `entry` (ADR 0036, "Inside sluis", and its amendment of 2026-11-18, decision H7): a token bucket per client and
 //! a token bucket per source address on `/token` and `/authorize`, and a token bucket per source address on the recovery
-//! routes, on `/device_authorization` and on the posts of the device approval page, which also has a bucket per user code
-//! (REQ-AUTHN-118). A bucket is an item of the temp kind `RateWindow`
+//! routes, on `/device_authorization`, on the posts of the device approval page, which also has a bucket per user code
+//! (REQ-AUTHN-118), and on the key-value service (REQ-SEC-051). A bucket is an item of the temp kind `RateWindow`
 //! (`sluis_store::ratewindow`), refilled by time.
 //!
 //! - **What a bucket is keyed by.** A client is its id, when the installation declares the client (`InstallationClient`): every
@@ -75,6 +75,7 @@ pub(crate) enum Limit {
     DeviceAddress,
     DeviceEntryAddress,
     DeviceUserCode,
+    KvAddress,
 }
 
 impl Limit {
@@ -89,6 +90,7 @@ impl Limit {
             Self::DeviceAddress => "device-address",
             Self::DeviceEntryAddress => "device-entry-address",
             Self::DeviceUserCode => "device-user-code",
+            Self::KvAddress => "kv-address",
         }
     }
 
@@ -105,6 +107,7 @@ impl Limit {
                 Self::DeviceAddress => "rate_device_address",
                 Self::DeviceEntryAddress => "rate_device_entry_address",
                 Self::DeviceUserCode => "rate_device_user_code",
+                Self::KvAddress => "rate_kv_address",
             },
         )
     }
@@ -119,6 +122,7 @@ impl Limit {
             Self::DeviceAddress => l.device_address,
             Self::DeviceEntryAddress => l.device_entry_address,
             Self::DeviceUserCode => l.device_user_code,
+            Self::KvAddress => l.kv_address,
         }
     }
 }

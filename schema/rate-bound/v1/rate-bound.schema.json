@@ -48,6 +48,10 @@
         "device_user_code": {
           "$ref": "#/$defs/RateLimit",
           "description": "The entries of one user code on `/device`, whoever makes them (REQ-AUTHN-118). The bucket is keyed by a keyed hash of the code as typed, so a code that exists and one that does not are counted alike."
+        },
+        "kv_address": {
+          "$ref": "#/$defs/RateLimit",
+          "description": "The key-value service (`/sluis.kv.v2alpha1.KvService/\u003cMethod\u003e`) per source address, every method in one bucket. `entry` reads nothing of the token, so there is no limit by client."
         }
       },
       "unevaluatedProperties": false
