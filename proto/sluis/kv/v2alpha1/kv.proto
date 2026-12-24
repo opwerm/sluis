@@ -9,6 +9,15 @@
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
 //            destroyed. A secret that was destroyed as a whole and is written again starts at 1
 //
+// Safe repeats. Every call that changes something can be sent again after a lost answer (0085):
+//
+//   Put                     carries a request id, and a repeat returns the first outcome
+//   Delete, Undelete, Destroy, PutMetadata
+//                           name the state they ask for. When it is already so, the call succeeds and changes nothing
+//   if_match                the `etag` of the metadata the caller has read. The change happens only when the secret has not changed
+//                           since, and otherwise it is refused with `failed_precondition`, unless the state asked for is there
+//                           already. It is required where a late repeat could undo the work of another caller for good
+//
 // A secret that does not exist and one the caller may not touch get the same answer, `permission_denied`, unless policy allows
 // the caller the action on the path: only then does a missing secret say `not_found`. A call that succeeds has left a durable
 // audit record; when that record cannot be made, the call fails with `unavailable` (REQ-KV-015).
@@ -73,7 +82,7 @@ message PutRequest {
   optional uint64 cas = 4;
   // Chosen by the client for this one write, 16 to 64 characters of A-Z, a-z, 0-9 and "-"; required. A repeat with the same id
   // and the same data returns the version the first one made, and the same id with other data is `failed_precondition`. The id
-  // is remembered as long as the version it made.
+  // is remembered as long as the version it made. entry copies the header `Idempotency-Key` into it.
   string request_id = 5;
 }
 
@@ -96,11 +105,12 @@ message ListResponse {
   bytes next_page_token = 2;  // empty on the last page
 }
 
-// DeleteRequest hides versions. A repeat changes nothing, so it takes no request id.
+// DeleteRequest hides versions. They are always named: "the current one" would hide a newer version when the call is sent again.
 message DeleteRequest {
   string store = 1;              // the store
   string path = 2;               // the secret
-  repeated uint64 versions = 3;  // at most 100; empty is the current version
+  repeated uint64 versions = 3;  // 1 to 100
+  string if_match = 4;           // the etag the caller has read; empty asks for no check
 }
 
 // DeleteResponse is what the versions are now.
@@ -108,11 +118,12 @@ message DeleteResponse {
   repeated VersionInfo versions = 1;  // the versions that were named
 }
 
-// UndeleteRequest brings hidden versions back. A repeat changes nothing.
+// UndeleteRequest brings hidden versions back.
 message UndeleteRequest {
   string store = 1;              // the store
   string path = 2;               // the secret
   repeated uint64 versions = 3;  // 1 to 100; a destroyed one refuses the whole call with `failed_precondition`
+  string if_match = 4;           // the etag the caller has read; empty asks for no check
 }
 
 // UndeleteResponse is what the versions are now.
@@ -121,12 +132,15 @@ message UndeleteResponse {
 }
 
 // DestroyRequest removes sealed values for good. The audit record comes first: a destroy that cannot be recorded does not
-// happen. A repeat changes nothing.
+// happen.
 message DestroyRequest {
   string store = 1;              // the store
   string path = 2;               // the secret
   repeated uint64 versions = 3;  // at most 100; empty only with `secret`
   bool secret = 4;               // the whole secret: every version and its metadata. Refused together with `versions`
+  // The etag the caller has read. Required with `secret`, so that a repeat never destroys a secret that was made anew at the same
+  // path; such a repeat is refused, and one that finds no secret is `not_found`. Otherwise empty asks for no check.
+  string if_match = 5;
 }
 
 // DestroyResponse is what the versions are now.
@@ -145,6 +159,9 @@ message Metadata {
   google.protobuf.Duration delete_version_after = 7;  // a new version is hidden this long after it was written; unset is never
   map<string, string> custom_metadata = 8;            // at most 64 pairs, a name of at most 128 bytes and a value of at most 512
   repeated VersionInfo versions = 9;                  // the version table, the oldest first
+  // Changes with every change of the secret, of its versions and of these settings, and is never used again for the path, not even
+  // by a secret that is made anew. Opaque, at most 64 characters: compare it and send it back as `if_match`, and read nothing in it.
+  string etag = 10;
 }
 
 // GetMetadataRequest reads the metadata of a secret.
@@ -158,8 +175,7 @@ message GetMetadataResponse {
   Metadata metadata = 1;  // the settings and the version table
 }
 
-// PutMetadataRequest changes settings of a secret that exists. A field that is left out stays as it is. A repeat changes
-// nothing.
+// PutMetadataRequest changes settings of a secret that exists. A field that is left out stays as it is.
 message PutMetadataRequest {
   string store = 1;                                   // the store
   string path = 2;                                    // the secret
@@ -167,6 +183,7 @@ message PutMetadataRequest {
   optional bool cas_required = 4;                     // false is refused where the store requires `cas`
   google.protobuf.Duration delete_version_after = 5;  // 0 seconds is never. It holds for versions written from now on
   CustomMetadata custom_metadata = 6;                 // replaces all pairs; a message with no pair removes them
+  string if_match = 7;                                // the etag the caller has read; required, because two callers' settings do not merge
 }
 
 // CustomMetadata is the pairs of a secret, in a message of their own so that "none" and "not said" differ.

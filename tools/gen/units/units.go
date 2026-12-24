@@ -701,7 +701,7 @@ func driverInstances(owner, chosen string) []string {
 // packageOf is the package that holds a registry name's executable, unit, user and directories (ADR 0013, "Host packages
 // follow the foundation and the modules"; docs/distribution/packages.md): the foundation (store, key, exporter) one package
 // each; a driver a package of its own, named for the registry name (sluis-driver-key-software); the audit module in two
-// (the writer and the witness; the indexer and the reader); quota; the node agent; policy and entry, which are the foundation's
+// (the writer and the witness; the indexer and the reader); kv; quota; the node agent; policy and entry, which are the foundation's
 // too, in `sluis` (BasePackage: owner decision of 2026-11-08), and with entry the audit front, its second instance, which runs
 // the same executable; and the rest, the work actors with the first-party adapters and the console actor, in sluis-identity.
 //
@@ -712,7 +712,7 @@ func packageOf(regName string) string {
 	switch regName {
 	case "policy", "entry":
 		return BasePackage
-	case "store", "key", "exporter", "quota", "sluis-node":
+	case "store", "key", "exporter", "kv", "quota", "sluis-node":
 		return "sluis-" + strings.TrimPrefix(regName, "sluis-")
 	case "writer", "witness":
 		return "sluis-audit-writer"

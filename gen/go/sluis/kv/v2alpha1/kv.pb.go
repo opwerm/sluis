@@ -9,6 +9,15 @@
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
 //            destroyed. A secret that was destroyed as a whole and is written again starts at 1
 //
+// Safe repeats. Every call that changes something can be sent again after a lost answer (0085):
+//
+//   Put                     carries a request id, and a repeat returns the first outcome
+//   Delete, Undelete, Destroy, PutMetadata
+//                           name the state they ask for. When it is already so, the call succeeds and changes nothing
+//   if_match                the `etag` of the metadata the caller has read. The change happens only when the secret has not changed
+//                           since, and otherwise it is refused with `failed_precondition`, unless the state asked for is there
+//                           already. It is required where a late repeat could undo the work of another caller for good
+//
 // A secret that does not exist and one the caller may not touch get the same answer, `permission_denied`, unless policy allows
 // the caller the action on the path: only then does a missing secret say `not_found`. A call that succeeds has left a durable
 // audit record; when that record cannot be made, the call fails with `unavailable` (REQ-KV-015).
@@ -294,7 +303,7 @@ type PutRequest struct {
 	Cas *uint64 `protobuf:"varint,4,opt,name=cas,proto3,oneof" json:"cas,omitempty"`
 	// Chosen by the client for this one write, 16 to 64 characters of A-Z, a-z, 0-9 and "-"; required. A repeat with the same id
 	// and the same data returns the version the first one made, and the same id with other data is `failed_precondition`. The id
-	// is remembered as long as the version it made.
+	// is remembered as long as the version it made. entry copies the header `Idempotency-Key` into it.
 	RequestId     string `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -532,12 +541,13 @@ func (x *ListResponse) GetNextPageToken() []byte {
 	return nil
 }
 
-// DeleteRequest hides versions. A repeat changes nothing, so it takes no request id.
+// DeleteRequest hides versions. They are always named: "the current one" would hide a newer version when the call is sent again.
 type DeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`               // the store
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                 // the secret
-	Versions      []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"` // at most 100; empty is the current version
+	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                    // the store
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                      // the secret
+	Versions      []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"`      // 1 to 100
+	IfMatch       string                 `protobuf:"bytes,4,opt,name=if_match,json=ifMatch,proto3" json:"if_match,omitempty"` // the etag the caller has read; empty asks for no check
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -593,6 +603,13 @@ func (x *DeleteRequest) GetVersions() []uint64 {
 	return nil
 }
 
+func (x *DeleteRequest) GetIfMatch() string {
+	if x != nil {
+		return x.IfMatch
+	}
+	return ""
+}
+
 // DeleteResponse is what the versions are now.
 type DeleteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -638,12 +655,13 @@ func (x *DeleteResponse) GetVersions() []*VersionInfo {
 	return nil
 }
 
-// UndeleteRequest brings hidden versions back. A repeat changes nothing.
+// UndeleteRequest brings hidden versions back.
 type UndeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`               // the store
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                 // the secret
-	Versions      []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"` // 1 to 100; a destroyed one refuses the whole call with `failed_precondition`
+	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                    // the store
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                      // the secret
+	Versions      []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"`      // 1 to 100; a destroyed one refuses the whole call with `failed_precondition`
+	IfMatch       string                 `protobuf:"bytes,4,opt,name=if_match,json=ifMatch,proto3" json:"if_match,omitempty"` // the etag the caller has read; empty asks for no check
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -699,6 +717,13 @@ func (x *UndeleteRequest) GetVersions() []uint64 {
 	return nil
 }
 
+func (x *UndeleteRequest) GetIfMatch() string {
+	if x != nil {
+		return x.IfMatch
+	}
+	return ""
+}
+
 // UndeleteResponse is what the versions are now.
 type UndeleteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -745,13 +770,16 @@ func (x *UndeleteResponse) GetVersions() []*VersionInfo {
 }
 
 // DestroyRequest removes sealed values for good. The audit record comes first: a destroy that cannot be recorded does not
-// happen. A repeat changes nothing.
+// happen.
 type DestroyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`               // the store
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                 // the secret
-	Versions      []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"` // at most 100; empty only with `secret`
-	Secret        bool                   `protobuf:"varint,4,opt,name=secret,proto3" json:"secret,omitempty"`            // the whole secret: every version and its metadata. Refused together with `versions`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Store    string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`               // the store
+	Path     string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`                 // the secret
+	Versions []uint64               `protobuf:"varint,3,rep,packed,name=versions,proto3" json:"versions,omitempty"` // at most 100; empty only with `secret`
+	Secret   bool                   `protobuf:"varint,4,opt,name=secret,proto3" json:"secret,omitempty"`            // the whole secret: every version and its metadata. Refused together with `versions`
+	// The etag the caller has read. Required with `secret`, so that a repeat never destroys a secret that was made anew at the same
+	// path; such a repeat is refused, and one that finds no secret is `not_found`. Otherwise empty asks for no check.
+	IfMatch       string `protobuf:"bytes,5,opt,name=if_match,json=ifMatch,proto3" json:"if_match,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -814,6 +842,13 @@ func (x *DestroyRequest) GetSecret() bool {
 	return false
 }
 
+func (x *DestroyRequest) GetIfMatch() string {
+	if x != nil {
+		return x.IfMatch
+	}
+	return ""
+}
+
 // DestroyResponse is what the versions are now.
 type DestroyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -871,8 +906,11 @@ type Metadata struct {
 	DeleteVersionAfter *durationpb.Duration   `protobuf:"bytes,7,opt,name=delete_version_after,json=deleteVersionAfter,proto3" json:"delete_version_after,omitempty"`                                                             // a new version is hidden this long after it was written; unset is never
 	CustomMetadata     map[string]string      `protobuf:"bytes,8,rep,name=custom_metadata,json=customMetadata,proto3" json:"custom_metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // at most 64 pairs, a name of at most 128 bytes and a value of at most 512
 	Versions           []*VersionInfo         `protobuf:"bytes,9,rep,name=versions,proto3" json:"versions,omitempty"`                                                                                                             // the version table, the oldest first
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Changes with every change of the secret, of its versions and of these settings, and is never used again for the path, not even
+	// by a secret that is made anew. Opaque, at most 64 characters: compare it and send it back as `if_match`, and read nothing in it.
+	Etag          string `protobuf:"bytes,10,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Metadata) Reset() {
@@ -966,6 +1004,13 @@ func (x *Metadata) GetVersions() []*VersionInfo {
 		return x.Versions
 	}
 	return nil
+}
+
+func (x *Metadata) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
 }
 
 // GetMetadataRequest reads the metadata of a secret.
@@ -1066,8 +1111,7 @@ func (x *GetMetadataResponse) GetMetadata() *Metadata {
 	return nil
 }
 
-// PutMetadataRequest changes settings of a secret that exists. A field that is left out stays as it is. A repeat changes
-// nothing.
+// PutMetadataRequest changes settings of a secret that exists. A field that is left out stays as it is.
 type PutMetadataRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Store              string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                                                       // the store
@@ -1076,6 +1120,7 @@ type PutMetadataRequest struct {
 	CasRequired        *bool                  `protobuf:"varint,4,opt,name=cas_required,json=casRequired,proto3,oneof" json:"cas_required,omitempty"`                 // false is refused where the store requires `cas`
 	DeleteVersionAfter *durationpb.Duration   `protobuf:"bytes,5,opt,name=delete_version_after,json=deleteVersionAfter,proto3" json:"delete_version_after,omitempty"` // 0 seconds is never. It holds for versions written from now on
 	CustomMetadata     *CustomMetadata        `protobuf:"bytes,6,opt,name=custom_metadata,json=customMetadata,proto3" json:"custom_metadata,omitempty"`               // replaces all pairs; a message with no pair removes them
+	IfMatch            string                 `protobuf:"bytes,7,opt,name=if_match,json=ifMatch,proto3" json:"if_match,omitempty"`                                    // the etag the caller has read; required, because two callers' settings do not merge
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1150,6 +1195,13 @@ func (x *PutMetadataRequest) GetCustomMetadata() *CustomMetadata {
 		return x.CustomMetadata
 	}
 	return nil
+}
+
+func (x *PutMetadataRequest) GetIfMatch() string {
+	if x != nil {
+		return x.IfMatch
+	}
+	return ""
 }
 
 // CustomMetadata is the pairs of a secret, in a message of their own so that "none" and "not said" differ.
@@ -1409,26 +1461,29 @@ const file_sluis_kv_v2alpha1_kv_proto_rawDesc = "" +
 	"page_token\x18\x04 \x01(\fR\tpageToken\"L\n" +
 	"\fListResponse\x12\x14\n" +
 	"\x05names\x18\x01 \x03(\tR\x05names\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\fR\rnextPageToken\"U\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\fR\rnextPageToken\"p\n" +
 	"\rDeleteRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1a\n" +
-	"\bversions\x18\x03 \x03(\x04R\bversions\"L\n" +
+	"\bversions\x18\x03 \x03(\x04R\bversions\x12\x19\n" +
+	"\bif_match\x18\x04 \x01(\tR\aifMatch\"L\n" +
 	"\x0eDeleteResponse\x12:\n" +
-	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"W\n" +
+	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"r\n" +
 	"\x0fUndeleteRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1a\n" +
-	"\bversions\x18\x03 \x03(\x04R\bversions\"N\n" +
+	"\bversions\x18\x03 \x03(\x04R\bversions\x12\x19\n" +
+	"\bif_match\x18\x04 \x01(\tR\aifMatch\"N\n" +
 	"\x10UndeleteResponse\x12:\n" +
-	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"n\n" +
+	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"\x89\x01\n" +
 	"\x0eDestroyRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1a\n" +
 	"\bversions\x18\x03 \x03(\x04R\bversions\x12\x16\n" +
-	"\x06secret\x18\x04 \x01(\bR\x06secret\"M\n" +
+	"\x06secret\x18\x04 \x01(\bR\x06secret\x12\x19\n" +
+	"\bif_match\x18\x05 \x01(\tR\aifMatch\"M\n" +
 	"\x0fDestroyResponse\x12:\n" +
-	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"\xbc\x04\n" +
+	"\bversions\x18\x01 \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\"\xd0\x04\n" +
 	"\bMetadata\x12'\n" +
 	"\x0fcurrent_version\x18\x01 \x01(\x04R\x0ecurrentVersion\x12%\n" +
 	"\x0eoldest_version\x18\x02 \x01(\x04R\roldestVersion\x129\n" +
@@ -1440,7 +1495,9 @@ const file_sluis_kv_v2alpha1_kv_proto_rawDesc = "" +
 	"\fcas_required\x18\x06 \x01(\bR\vcasRequired\x12K\n" +
 	"\x14delete_version_after\x18\a \x01(\v2\x19.google.protobuf.DurationR\x12deleteVersionAfter\x12X\n" +
 	"\x0fcustom_metadata\x18\b \x03(\v2/.sluis.kv.v2alpha1.Metadata.CustomMetadataEntryR\x0ecustomMetadata\x12:\n" +
-	"\bversions\x18\t \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\x1aA\n" +
+	"\bversions\x18\t \x03(\v2\x1e.sluis.kv.v2alpha1.VersionInfoR\bversions\x12\x12\n" +
+	"\x04etag\x18\n" +
+	" \x01(\tR\x04etag\x1aA\n" +
 	"\x13CustomMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\">\n" +
@@ -1448,14 +1505,15 @@ const file_sluis_kv_v2alpha1_kv_proto_rawDesc = "" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"N\n" +
 	"\x13GetMetadataResponse\x127\n" +
-	"\bmetadata\x18\x01 \x01(\v2\x1b.sluis.kv.v2alpha1.MetadataR\bmetadata\"\xc9\x02\n" +
+	"\bmetadata\x18\x01 \x01(\v2\x1b.sluis.kv.v2alpha1.MetadataR\bmetadata\"\xe4\x02\n" +
 	"\x12PutMetadataRequest\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12&\n" +
 	"\fmax_versions\x18\x03 \x01(\rH\x00R\vmaxVersions\x88\x01\x01\x12&\n" +
 	"\fcas_required\x18\x04 \x01(\bH\x01R\vcasRequired\x88\x01\x01\x12K\n" +
 	"\x14delete_version_after\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x12deleteVersionAfter\x12J\n" +
-	"\x0fcustom_metadata\x18\x06 \x01(\v2!.sluis.kv.v2alpha1.CustomMetadataR\x0ecustomMetadataB\x0f\n" +
+	"\x0fcustom_metadata\x18\x06 \x01(\v2!.sluis.kv.v2alpha1.CustomMetadataR\x0ecustomMetadata\x12\x19\n" +
+	"\bif_match\x18\a \x01(\tR\aifMatchB\x0f\n" +
 	"\r_max_versionsB\x0f\n" +
 	"\r_cas_required\"\x8e\x01\n" +
 	"\x0eCustomMetadata\x12B\n" +

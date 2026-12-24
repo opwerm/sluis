@@ -9,6 +9,15 @@
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
 //            destroyed. A secret that was destroyed as a whole and is written again starts at 1
 //
+// Safe repeats. Every call that changes something can be sent again after a lost answer (0085):
+//
+//   Put                     carries a request id, and a repeat returns the first outcome
+//   Delete, Undelete, Destroy, PutMetadata
+//                           name the state they ask for. When it is already so, the call succeeds and changes nothing
+//   if_match                the `etag` of the metadata the caller has read. The change happens only when the secret has not changed
+//                           since, and otherwise it is refused with `failed_precondition`, unless the state asked for is there
+//                           already. It is required where a late repeat could undo the work of another caller for good
+//
 // A secret that does not exist and one the caller may not touch get the same answer, `permission_denied`, unless policy allows
 // the caller the action on the path: only then does a missing secret say `not_found`. A call that succeeds has left a durable
 // audit record; when that record cannot be made, the call fails with `unavailable` (REQ-KV-015).
