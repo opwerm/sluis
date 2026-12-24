@@ -131,6 +131,7 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Liveness | `GET /healthz` (`HEAD` too), no parameter | The platform's or the forwarder's probe. `entry` answers it alone and writes no audit record for it ([audit 0004](https://github.com/truvity/audit/blob/master/docs/decisions/0004-the-record-format.md)) |
 | Authorization | `GET /authorize` with the parameters in the query, or `POST /authorize` with them in a form body (OpenID Connect Core section 3.1.2.1); a closed list of parameters that it acts on; any other name is ignored and only the number of ignored names is audited, except `resource`, `audience`, `authorization_details` and `dpop_jkt`, which are refused because each narrows or binds what is issued (PKCE `S256` only, `response_mode=query` or `form_post` ([0017](/decisions/0017-identity-and-sign-in/)), `resource`, `prompt`) | A browser |
 | Sign-in | `GET /login`, `GET /login/<provider>/start`, `GET /callback` | A browser, bound to the request by the `__Host-sluis_signin` cookie ([0025](/decisions/0025-integrations/#the-upstream-contract)) |
+| Passkeys | `GET /passkeys/add`, `POST /passkeys/register`, `POST /passkeys/signin` | A browser: to add a passkey, and to sign in with one ([Second factor](#second-factor)) |
 | Token | `POST /token` with `authorization_code` or `refresh_token` | A client, public with PKCE or confidential with a secret. Refresh tokens are single use |
 | UserInfo | `GET\|POST /userinfo` | A bearer of a live sign-in |
 | Revocation | `POST /revoke` (RFC 7009) | The client the token was issued to |
@@ -174,7 +175,14 @@ sluis does not serve the audit trail. Audit's own front serves it, on a host of 
 
 #### Second factor
 
-sluis runs a **generic WebAuthn relying party**: a passkey is the fast sign-in path and counts as phishing-resistant multi-factor authentication. A full sign-in at the upstream provider, with its own multi-factor authentication, is still required at an interval that policy sets and for high-privilege grants, requested by RFC 9470 step-up ([0017](/decisions/0017-identity-and-sign-in/#step-up)). Passkey registration runs on the local installation; the sign-in tiers and step-up are part of the core hardening (H5, [#795](https://github.com/truvity/sluis/issues/795), [#885](https://github.com/truvity/sluis/issues/885)). Until they land, sluis takes the upstream provider's multi-factor result as a fact.
+sluis runs a **generic WebAuthn relying party**: a passkey is the fast sign-in path and counts as phishing-resistant multi-factor authentication. A full sign-in at the upstream provider, with its own multi-factor authentication, is still required at an interval that policy sets and for high-privilege grants, requested by RFC 9470 step-up ([0017](/decisions/0017-identity-and-sign-in/#step-up)). Adding a passkey and signing in with it run on the local installation; the sign-in tiers and step-up are part of the core hardening (H5, [#795](https://github.com/truvity/sluis/issues/795), [#885](https://github.com/truvity/sluis/issues/885)). Until they land, sluis takes the upstream provider's multi-factor result as a fact.
+
+How a person signs in with a passkey:
+
+1. **The page.** `/authorize` shows a page with two choices, "Use a passkey" and "Continue with your organisation". It does so when the browser has the cookie `__Host-sluis_passkey`, or when the client asks for the passkey `acr` of the installation in `acr_values`. Every other browser goes to the upstream at once, and so does a request with `prompt=none`. The cookie is set when a passkey is added in that browser and again when one is used, lasts 90 days, and has the same value for everyone.
+2. **The passkey.** The page asks for no name, and what it sends to the browser is the same for everyone but for the challenge ([REQ-AUTHN-020](/requirements/authn/#REQ-AUTHN-020)). The answer goes to `POST /passkeys/signin`. It works once, within five minutes, and for the authorization request that made the page only.
+3. **The upstream, from time to time.** When the last sign-in of the person at the upstream is older than `upstream_recheck` of `SignInMethods` (14 days by default), the browser goes to the upstream for the same request. That sign-in counts for all passkeys that the person added under the same upstream account.
+4. **The decision.** `policy` decides as for any other sign-in, and the client gets its code. The tokens carry the passkey `acr`, `amr` with `mfa` (and `swk` for a synced passkey), and the time at which the passkey was used as `auth_time`.
 
 #### Added in v2
 
