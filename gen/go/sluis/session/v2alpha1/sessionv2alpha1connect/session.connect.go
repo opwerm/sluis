@@ -53,6 +53,9 @@ const (
 	// SessionServicePasskeyRegisterProcedure is the fully-qualified name of the SessionService's
 	// PasskeyRegister RPC.
 	SessionServicePasskeyRegisterProcedure = "/sluis.session.v2alpha1.SessionService/PasskeyRegister"
+	// SessionServicePasskeySignInProcedure is the fully-qualified name of the SessionService's
+	// PasskeySignIn RPC.
+	SessionServicePasskeySignInProcedure = "/sluis.session.v2alpha1.SessionService/PasskeySignIn"
 )
 
 // SessionServiceClient is a client for the sluis.session.v2alpha1.SessionService service.
@@ -64,6 +67,7 @@ type SessionServiceClient interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyAdd(context.Context, *connect.Request[v2alpha1.PasskeyAddRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceClient constructs a client for the sluis.session.v2alpha1.SessionService
@@ -119,6 +123,12 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("PasskeyRegister")),
 			connect.WithClientOptions(opts...),
 		),
+		passkeySignIn: connect.NewClient[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServicePasskeySignInProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("PasskeySignIn")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -131,6 +141,7 @@ type sessionServiceClient struct {
 	revoke          *connect.Client[v2alpha1.RevokeRequest, v2alpha11.HttpReply]
 	passkeyAdd      *connect.Client[v2alpha1.PasskeyAddRequest, v2alpha11.HttpReply]
 	passkeyRegister *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
+	passkeySignIn   *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
 }
 
 // Authorize calls sluis.session.v2alpha1.SessionService.Authorize.
@@ -168,6 +179,11 @@ func (c *sessionServiceClient) PasskeyRegister(ctx context.Context, req *connect
 	return c.passkeyRegister.CallUnary(ctx, req)
 }
 
+// PasskeySignIn calls sluis.session.v2alpha1.SessionService.PasskeySignIn.
+func (c *sessionServiceClient) PasskeySignIn(ctx context.Context, req *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.passkeySignIn.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the sluis.session.v2alpha1.SessionService service.
 type SessionServiceHandler interface {
 	Authorize(context.Context, *connect.Request[v2alpha1.AuthorizeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -177,6 +193,7 @@ type SessionServiceHandler interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyAdd(context.Context, *connect.Request[v2alpha1.PasskeyAddRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -228,6 +245,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("PasskeyRegister")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServicePasskeySignInHandler := connect.NewUnaryHandler(
+		SessionServicePasskeySignInProcedure,
+		svc.PasskeySignIn,
+		connect.WithSchema(sessionServiceMethods.ByName("PasskeySignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.session.v2alpha1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceAuthorizeProcedure:
@@ -244,6 +267,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServicePasskeyAddHandler.ServeHTTP(w, r)
 		case SessionServicePasskeyRegisterProcedure:
 			sessionServicePasskeyRegisterHandler.ServeHTTP(w, r)
+		case SessionServicePasskeySignInProcedure:
+			sessionServicePasskeySignInHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -279,4 +304,8 @@ func (UnimplementedSessionServiceHandler) PasskeyAdd(context.Context, *connect.R
 
 func (UnimplementedSessionServiceHandler) PasskeyRegister(context.Context, *connect.Request[v2alpha1.PasskeyRegisterRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.PasskeyRegister is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) PasskeySignIn(context.Context, *connect.Request[v2alpha1.PasskeySignInRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.PasskeySignIn is not implemented"))
 }

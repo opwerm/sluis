@@ -15,6 +15,7 @@ service SessionService {
   rpc Revoke(RevokeRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc PasskeyAdd(PasskeyAddRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc PasskeyRegister(PasskeyRegisterRequest) returns (sluis.type.v2alpha1.HttpReply);
+  rpc PasskeySignIn(PasskeySignInRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // AuthorizeRequest is the authorization request (RFC 6749 section 4.1.1, RFC 7636, OpenID Connect Core).
@@ -35,6 +36,7 @@ message AuthorizeRequest {
   string request_uri = 14;           // the OpenID Connect request_uri, if sent; session answers request_uri_not_supported
   string registration = 15;          // the OpenID Connect registration, if sent; session answers registration_not_supported
   string id_token_hint = 16;         // the OpenID Connect id_token_hint, if sent: an ID token this issuer made, whose subject the sign-in must be of
+  string passkey_marker = 17;        // the value of the sluis passkey marker cookie, if sent: a constant that says a passkey was registered or used in this browser, and nothing of a person
 }
 
 // CallbackRequest is the answer of the upstream to the sign-in redirect.
@@ -78,6 +80,14 @@ message PasskeyAddRequest {
 message PasskeyRegisterRequest {
   string response = 1;  // the credential the browser made, as PublicKeyCredential.toJSON() wrote it
   string cookie = 2;    // the value of the sluis ceremony cookie, which holds the sealed ceremony
+}
+
+// PasskeySignInRequest carries the browser's answer to the page that /authorize shows in place of the redirect to the
+// upstream. The authorization request it is for is in the sign-in cookie, and the ceremony names that cookie.
+message PasskeySignInRequest {
+  string response = 1;       // the assertion the browser made, as PublicKeyCredential.toJSON() wrote it
+  string cookie = 2;         // the value of the sluis ceremony cookie, which holds the sealed ceremony
+  string signin_cookie = 3;  // the value of the sluis sign-in cookie, which holds the pending sign-in
 }
 
 // RevokeRequest is the token revocation request (RFC 7009 section 2.1). The client authenticates as at the token endpoint.
@@ -223,7 +233,7 @@ message WebAuthnChallenge {
 }
 
 // PasskeyCeremony is what session keeps between the two steps of a passkey ceremony. It never leaves session unsealed: it
-// travels in the sign-in cookie, sealed at key@ under the boundary's cookie key.
+// travels in the ceremony cookie, sealed at key@ under the boundary's cookie key.
 message PasskeyCeremony {
   string ceremony = 1;                       // "register" or "assert"
   bytes session_data = 2;                    // the library's SessionData, JSON: the challenge, the relying-party ID, the user verification requirement, the expiry
@@ -237,4 +247,5 @@ message PasskeyCeremony {
   repeated string amr = 10;                  // register: the methods of that sign-in
   bool amr_present = 11;                     // register: whether the upstream sent amr at all
   google.protobuf.Timestamp auth_time = 12;  // register: the upstream's auth_time, if it sent one
+  string pending_id = 13;                    // assert: the id of the sign-in cookie whose pending sign-in the assertion is for; the id is random and the pending sign-in is sealed to it, so it fixes the client, the redirect_uri, the state, the nonce, the challenge, the scope and the max_age
 }
