@@ -136,6 +136,10 @@ async fn a_refused_reload_is_one_fact_and_one_journal_line_until_a_set_loads() {
             .with_ansi(false)
             .finish(),
     );
+    // While the process has one subscriber, tracing asks only the thread that meets a line first whether the line is wanted,
+    // and keeps the answer: a test beside this one, which has no subscriber, would turn the line off here too. With a second
+    // subscriber alive it asks them all.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     let f = F::new().await;
     const MARK: &str = "zq-marker-77c1";
     let bad = || {
