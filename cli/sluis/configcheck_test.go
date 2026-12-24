@@ -557,18 +557,18 @@ func TestConfigCheckRefusesASubjectClaimThatChangesForAPerson(t *testing.T) {
 }
 
 // TestConfigCheckRefusesAnIDThatCannotNameItsSecret runs the CLI with the real store executable on the signed local set with a
-// client whose id cannot make the source name of its secret (`installation-client-secret--<id>`, atoom 0032): each is refused by
+// confidential client whose id cannot make the source name of its secret (`installation-client-secret--<id>`, atoom 0032): each is refused by
 // the kind, the item and the rule, so that it never loads and fails every read of its secret.
 func TestConfigCheckRefusesAnIDThatCannotNameItsSecret(t *testing.T) {
 	if testing.Short() {
 		t.Skip("SKIP: -short: the test builds the store executable")
 	}
 	helper := storeHelper(t)
-	for _, id := range []string{"oidf_suite_2", "2-oidf-suite", strings.Repeat("a", 36)} {
+	for _, id := range []string{"oidf_suite_2", "2-oidf-suite", "oidf:suite", strings.Repeat("a", 36)} {
 		src := copyLocal(t)
 		path := filepath.Join(src, "installation-client.json")
-		replaceIn(t, path, `"oidf-suite-2": {`, `"`+id+`": {`)
-		replaceIn(t, path, `"id": "oidf-suite-2",`, `"id": "`+id+`",`)
+		replaceIn(t, path, `"oidf-confidential-2": {`, `"`+id+`": {`)
+		replaceIn(t, path, `"id": "oidf-confidential-2",`, `"id": "`+id+`",`)
 		docs, bootstrap := seedLocal(t, src)
 		ta := newTestApp(t)
 		if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {

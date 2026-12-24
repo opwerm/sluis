@@ -1955,7 +1955,8 @@ async fn the_secret_is_fetched_on_first_use_held_and_an_unchanged_get_carries_no
 /// verifies: REQ-DATA-018
 /// A client's secret is read by its derived name from the source, and only for a client the config set declares: a declared
 /// client the source holds no secret for is absent, and a client the set does not declare is absent without the source being
-/// asked, even when the source still holds its secret (a client removed from the config). One answer for both.
+/// asked, even when the source still holds its secret (a client removed from the config). A public client has no secret, so the
+/// source is not asked for one either, colons in its id or not. One answer for all.
 #[tokio::test]
 async fn a_client_the_source_holds_no_secret_for_or_the_set_does_not_declare_has_none() {
     let f = F::with(|p| {
@@ -1965,7 +1966,13 @@ async fn a_client_the_source_holds_no_secret_for_or_the_set_does_not_declare_has
     })
     .await;
     f.as_("session");
-    for id in ["sluis-cli", "removed", "nobody"] {
+    for id in [
+        "oidf-confidential",
+        "sluis-cli",
+        "removed",
+        "nobody",
+        "aws:reports:admin",
+    ] {
         refused(
             f.get("installation-client-secret", "", id).await,
             ErrorCode::NotFound,
@@ -1974,7 +1981,7 @@ async fn a_client_the_source_holds_no_secret_for_or_the_set_does_not_declare_has
     }
     assert_eq!(
         *f.secrets.names.lock().unwrap(),
-        ["installation-client-secret--sluis-cli"]
+        ["installation-client-secret--oidf-confidential"]
     );
     // The same for an upstream.
     f.as_("adapter-upstream-oidc");
@@ -2004,8 +2011,10 @@ async fn a_secret_source_that_does_not_answer_fails_closed() {
 async fn no_audit_fact_and_no_refusal_carries_the_secret() {
     let f = F::with(|p| {
         with_app_secret(p);
-        p.secrets
-            .put("installation-client-secret--sluis-cli", CLIENT_SECRET);
+        p.secrets.put(
+            "installation-client-secret--oidf-confidential",
+            CLIENT_SECRET,
+        );
     })
     .await;
     // A listed reader whose read reaches the source, and succeeds.
@@ -2019,13 +2028,13 @@ async fn no_audit_fact_and_no_refusal_carries_the_secret() {
     let mut errors = Vec::new();
     f.secrets.down.store(true, Ordering::SeqCst);
     errors.push(
-        f.get("installation-client-secret", "", "sluis-cli")
+        f.get("installation-client-secret", "", "oidf-confidential")
             .await
             .unwrap_err(),
     );
     f.secrets.down.store(false, Ordering::SeqCst);
     errors.push(
-        f.get("installation-client-secret", "", "oidf-suite")
+        f.get("installation-client-secret", "", "oidf-confidential-2")
             .await
             .unwrap_err(),
     );

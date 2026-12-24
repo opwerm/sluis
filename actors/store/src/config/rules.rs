@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use atoom_blocks_state::address::valid_part;
+use atoom_blocks_state::address::{valid_id_part, valid_part};
 use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
 use atoom_blocks_state::secret::secret_name;
 use buffa::Message;
@@ -96,8 +96,8 @@ const SECRET_OF: [(&str, &str); 2] = [
     ("Upstream", "UpstreamSecret"),
 ];
 
-/// The ids of the items of [`SECRET_OF`] in the config set the block serves, by the segment of the secret kind: a secret is read only
-/// for an item the set declares, as store@ of v2.0.0-alpha.1 answered. [`SetRules`] records them when it passes a set, and the block
+/// The ids of the items of [`SECRET_OF`] that have a secret in the config set the block serves, by the segment of the secret kind: a
+/// secret is read only for an upstream or a confidential client the set declares, as store@ of v2.0.0-alpha.1 answered. [`SetRules`] records them when it passes a set, and the block
 /// serves the set it passed (a reload that passes is swapped in, or is the same documents).
 #[derive(Clone, Debug, Default)]
 pub struct Declared(Arc<RwLock<BTreeMap<&'static str, BTreeSet<String>>>>);
@@ -120,6 +120,9 @@ impl Declared {
             .map(|(kind, secret)| {
                 let ids = listed(v, kind)
                     .into_iter()
+                    .filter(|(_, b)| {
+                        *kind != "InstallationClient" || decode(b).is_ok_and(|c| has_secret(&c))
+                    })
                     .map(|(id, _)| id.to_owned())
                     .collect();
                 (segment(secret), ids)
@@ -202,8 +205,14 @@ pub fn check_kind(kind: &str, v: &dyn View) -> Result<(), String> {
         ));
     }
     for (id, bytes) in listed {
-        // An id is one address part: the block takes an id of several, which no kind of store@'s uses.
-        if !valid_part(id) {
+        // An id is one address part: the block takes an id of several, which no kind of store@'s uses. Only the id of a client may
+        // hold a colon: it is the audience that other systems are configured with, `aws:reports:admin`.
+        let valid = if kind == "InstallationClient" {
+            valid_id_part(id)
+        } else {
+            valid_part(id)
+        };
+        if !valid {
             return Err(format!("{kind}: an item's id is not one address part"));
         }
         item(kind, id, bytes).map_err(|f| at(kind, id, &f.path, &f.rule))?;
@@ -311,8 +320,12 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
             upstream(id, &decode(bytes)?)
         }
         "InstallationClient" => {
-            names_a_secret(kind, id)?;
-            installation_client(id, &decode(bytes)?)
+            let c = decode(bytes)?;
+            // A public and an exchange client have no secret, so their id need not name one.
+            if has_secret(&c) {
+                names_a_secret(kind, id)?;
+            }
+            installation_client(id, &c)
         }
         "FrontHost" => front_host(&decode(bytes)?),
         "SignInMethods" => sign_in_methods(&decode(bytes)?),
@@ -329,7 +342,12 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
     }
 }
 
-/// The id of an item of [`SECRET_OF`] must name its secret: the block reads the secret as `<segment>--<id>` and refuses any id that
+/// Whether a client has a secret: only a confidential one does (ADR 0021, "The client declaration").
+fn has_secret(c: &pb::InstallationClient) -> bool {
+    c.kind == "confidential"
+}
+
+/// The id of an upstream and of a client with a secret must name that secret: the block reads the secret as `<segment>--<id>` and refuses any id that
 /// does not make a source name ([`secret_name`]), so an item with such an id would load and every read of its secret would fail.
 /// The longest id is the block's own bound, found from it rather than written here.
 fn names_a_secret(kind: &str, id: &str) -> F {
@@ -1918,6 +1936,52 @@ mod tests {
         }
     }
 
+    /// The id of a client that has no secret may be the audience other systems know, colons included; one with a secret, and an item
+    /// of another kind, may not.
+    #[test]
+    fn a_client_with_no_secret_may_have_a_colon_in_its_id() {
+        let client = |from: &str, id: &str| {
+            copied(
+                "InstallationClient",
+                from,
+                id,
+                |c: &mut pb::InstallationClient, id| c.id = id.into(),
+            )
+        };
+        for id in [
+            "cluster:main",
+            "aws:reports:admin",
+            "a.b_c",
+            &"a".repeat(128),
+        ] {
+            passes(&client("sluis-cli", id));
+        }
+        for id in ["cluster:", ":main", "a::b", "a:B", "a/b", &"a".repeat(129)] {
+            refused(
+                &client("sluis-cli", id),
+                "InstallationClient: ",
+                "an item's id is not one address part",
+            );
+        }
+        refused(
+            &client("example-app", "aws:reports:admin"),
+            "InstallationClient aws:reports:admin: ",
+            "the id cannot name its secret (installation-client-secret--<id>)",
+        );
+        refused(
+            &copied(
+                "Upstream",
+                "workforce",
+                "work:force",
+                |u: &mut pb::Upstream, id| {
+                    u.name = id.into();
+                },
+            ),
+            "Upstream: ",
+            "an item's id is not one address part",
+        );
+    }
+
     /// The ids of the clients and upstreams of a set that passes are recorded for the secret reads, and only those.
     #[test]
     fn a_set_that_passes_records_its_clients_and_upstreams() {
@@ -1935,6 +1999,11 @@ mod tests {
         );
         assert_eq!(
             d.holds("installation-client-secret", "removed"),
+            Some(false)
+        );
+        // A public client has no secret, so a read of one is answered as for a client that is not there.
+        assert_eq!(
+            d.holds("installation-client-secret", "sluis-cli"),
             Some(false)
         );
         assert_eq!(d.holds("upstream-secret", "workforce"), Some(true));
