@@ -16,7 +16,7 @@ import (
 )
 
 // sealGeneration is the generation Seal uses tonight: every purpose but pseudonym and secret is at generation 1. The key of a
-// KV store is at the newest generation that has a wrap (generationOf). A rotation by count (ADR 0006, "Rotation") is not built
+// KV store is at the newest generation that has a wrap (generationOf, rotate.go). A rotation by count (ADR 0006, "Rotation") is not built
 // yet; Open takes the generation from the envelope, so it will not have to change.
 const sealGeneration = 1
 

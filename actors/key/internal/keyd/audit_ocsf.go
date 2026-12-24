@@ -84,6 +84,8 @@ func apiOf(ev Event) (caller, operation string, ok bool) {
 		return name(str("releaser")), "pin.unlock", true
 	case ActionRevoke:
 		return adminCaller, "Revoke", true
+	case ActionStoreKeyRotate:
+		return adminCaller, "RotateStoreKey", true
 	case ActionRevocationRemoved:
 		return "key", "revocation.removed", true // key@'s own check of the source
 	case ActionRefuse:

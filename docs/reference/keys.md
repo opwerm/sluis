@@ -169,7 +169,7 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 
 | Data key | Ops | Used by | Erased | Notes |
 |---|---|---|---|---|
-| <a id="kv-store-data-key-secret"></a>`secret` | `seal`, `open` | [`kv`](/reference/actors/#kv) | store erasure | Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names, so a rewrap can move the values to the newest. |
+| <a id="kv-store-data-key-secret"></a>`secret` | `seal`, `open` | [`kv`](/reference/actors/#kv) | store erasure | Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names. Root on a node starts a new generation (sluis key rotate), and the rewrap of kv moves the values to it. |
 
 ### How a data key is wrapped
 

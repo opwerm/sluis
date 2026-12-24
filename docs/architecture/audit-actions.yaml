@@ -348,6 +348,25 @@ actions:
         node: node1
         document_sha384: *sha
 
+  # A person with root on the node started a new generation of the key of a KV store (actors/key/internal/keyd/rotate.go). The key
+  # itself and its wraps have their own facts, key.data_key.make and key.wrap.write.
+  - name: key.store_key.rotate
+    actor: key
+    class: 6003
+    activity: {id: 99, name: Rotate Store Key}
+    outcomes: [success]
+    fields:
+      kv_store: {type: ident, required: true}
+      # The generation that is the newest one now, and whether it was there already.
+      generation: {type: uint, required: true}
+      already: {type: bool, required: true}
+      node: {type: ident, required: true}
+      peer_uid: {type: uint, required: true}
+    example:
+      caller: admin
+      operation: RotateStoreKey
+      sluis: {kv_store: dev, generation: 2, already: false, node: node1, peer_uid: 0}
+
   # store@ (actors/store/src/audit.rs). `documents` has one member for each config kind in force.
   - name: store.start
     actor: store

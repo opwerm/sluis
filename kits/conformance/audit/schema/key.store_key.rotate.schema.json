@@ -1,0 +1,192 @@
+{
+ "$comment": "Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "properties": {
+  "activity_id": {
+   "const": 99,
+   "type": "integer"
+  },
+  "activity_name": {
+   "const": "Rotate Store Key",
+   "type": "string"
+  },
+  "actor": {
+   "additionalProperties": false,
+   "properties": {
+    "user": {
+     "additionalProperties": false,
+     "properties": {
+      "type_id": {
+       "const": 3
+      },
+      "uid": {
+       "pattern": "^key@[A-Za-z0-9._-]{1,128}$",
+       "type": "string"
+      }
+     },
+     "required": [
+      "type_id",
+      "uid"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "user"
+   ],
+   "type": "object"
+  },
+  "api": {
+   "additionalProperties": false,
+   "properties": {
+    "operation": {
+     "$ref": "defs.schema.json#/$defs/operation"
+    }
+   },
+   "required": [
+    "operation"
+   ],
+   "type": "object"
+  },
+  "category_uid": {
+   "const": 6,
+   "type": "integer"
+  },
+  "class_uid": {
+   "const": 6003,
+   "type": "integer"
+  },
+  "metadata": {
+   "additionalProperties": false,
+   "properties": {
+    "correlation_uid": {
+     "$ref": "defs.schema.json#/$defs/correlation"
+    },
+    "event_code": {
+     "const": "key.store_key.rotate"
+    },
+    "log_name": {
+     "$ref": "defs.schema.json#/$defs/ident"
+    },
+    "product": {
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "const": "sluis"
+      },
+      "version": {
+       "$ref": "defs.schema.json#/$defs/text"
+      }
+     },
+     "required": [
+      "name",
+      "version"
+     ],
+     "type": "object"
+    },
+    "uid": {
+     "$ref": "defs.schema.json#/$defs/uuid7"
+    },
+    "version": {
+     "const": "1.9.0"
+    }
+   },
+   "required": [
+    "event_code",
+    "log_name",
+    "product",
+    "uid",
+    "version"
+   ],
+   "type": "object"
+  },
+  "severity_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "src_endpoint": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "$ref": "defs.schema.json#/$defs/source"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "status_code": {
+   "$ref": "defs.schema.json#/$defs/reason"
+  },
+  "status_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "time": {
+   "$ref": "defs.schema.json#/$defs/uint"
+  },
+  "type_uid": {
+   "const": 600399,
+   "type": "integer"
+  },
+  "unmapped": {
+   "additionalProperties": false,
+   "properties": {
+    "sluis": {
+     "additionalProperties": false,
+     "properties": {
+      "already": {
+       "$ref": "defs.schema.json#/$defs/bool"
+      },
+      "generation": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "kv_store": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "lost": {
+       "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "peer_uid": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      }
+     },
+     "required": [
+      "already",
+      "generation",
+      "kv_store",
+      "node",
+      "peer_uid"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "sluis"
+   ],
+   "type": "object"
+  }
+ },
+ "required": [
+  "activity_id",
+  "activity_name",
+  "actor",
+  "api",
+  "category_uid",
+  "class_uid",
+  "metadata",
+  "severity_id",
+  "src_endpoint",
+  "status_id",
+  "time",
+  "type_uid",
+  "unmapped"
+ ],
+ "title": "key.store_key.rotate",
+ "type": "object"
+}

@@ -163,6 +163,8 @@ type Server struct {
 
 	cache  *cache
 	loadMu sync.Mutex // one data key is loaded or made at a time
+	// rotateMu lets one new generation of a KV store be made at a time (rotate.go).
+	rotateMu sync.Mutex
 	// flights are the opens of an existing key that are under way, one for each key (withExistingKey): a burst of cold opens
 	// of one key is one call to the driver, which on a card is a slow PIV operation.
 	flightMu sync.Mutex
