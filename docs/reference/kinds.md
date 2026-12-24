@@ -948,7 +948,7 @@ One device authorization (RFC 8628): the id is a keyed hash of the user code, an
 
 ### `SessionChain`
 
-Interactive or agent chain: the hash of the current refresh token and its generation, class, client, sid, times, freshness per boundary, and the agent's consent (recorded on the chain). A chain that a browser sign-in started names its BrowserSession. Listed and revocable by the person.
+Interactive or agent chain: the hash of the current refresh token and its generation, class, client, sid, times, freshness per boundary, and the agent's consent (recorded on the chain). A chain that a browser sign-in started names its BrowserSession, and lives only while that item does. Listed and revocable by the person.
 
 - **Class:** temp; scope boundary+tenant; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
