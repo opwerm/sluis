@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` itself is not built.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` reads, writes and lists. Its delete, undelete, destroy, change of settings and rewrap, its route through `entry` and its commands are not built.
 schema: 1
 area: KV
 requirements:
@@ -8,29 +8,31 @@ requirements:
     rationale: "Stores that no tenant owns let policy relate identities of any tenant to any store (ADR 0047, K3)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv, store]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "a store declared in config is reachable by identities of two tenants under rules, and its items carry tenant - in their address"}
+      - {kind: integration-test, ref: "a store declared in config is reachable by identities of two tenants under rules, and its items carry tenant - in their address; today only people of the operator's own tenant hold a token for kv"}
   - id: REQ-KV-002
     area: KV
     statement: "sluis MUST seal the values of a KV store under a data key of that store alone."
     rationale: "A key per store lets a store be erased and rotated on its own and keeps one store's key from opening another's (ADR 0047)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
-    actors: [key, store]
+    actors: [key, kv, store]
     standards: []
     issues: [798]
-    tests: [actors/key/internal/keyd/kvstore_test.go, actors/store/tests/store.rs, actors/store/src/messages.rs]
+    tests: [actors/key/internal/keyd/kvstore_test.go, actors/store/tests/store.rs, actors/store/src/messages.rs, actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "two stores hold two different keys, and a value sealed for one does not open under the other's key; key@ and store@ take the KV kinds under no other purpose; the service that writes them is not built"}
+      - {kind: integration-test, ref: "two stores hold two keys, and a value of one does not open under the other's; key@ and store@ take the KV kinds under no other purpose; no stored byte holds a path or a value"}
   - id: REQ-KV-003
     area: KV
     statement: "key@ MUST refuse a seal or an open of a store's data key under a grant that names another store."
@@ -43,7 +45,7 @@ requirements:
     actors: [key]
     standards: []
     issues: [798]
-    tests: [actors/key/internal/keyd/kvstore_test.go]
+    tests: [actors/key/internal/keyd/kvstore_test.go, actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "a grant for store A used on store B's key is refused, and a grant for store B is accepted; a grant for a tenant, or for every tenant, is refused on a store's key, and a grant for a store on a tenant's"}
   - id: REQ-KV-004
@@ -80,11 +82,13 @@ requirements:
     rationale: "A failed write must leave neither a half-written secret nor a version without metadata (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/src/table.rs, actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "a write that loses the condition leaves the metadata and the versions as they were"}
   - id: REQ-KV-007
@@ -93,24 +97,29 @@ requirements:
     rationale: "The wire behaves as Vault's, so that a client written for Vault works (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: test-vectors, ref: "the cas matrix: absent, 0, n equal, n different, and cas required by the store"}
+      - {kind: test-vectors, ref: "the cas matrix: absent, 0, n equal, n different, and cas required by the store; kv refuses with its own error, and the facade that gives Vault's is not built"}
   - id: REQ-KV-008
     area: KV
     statement: "A KV write MUST prune the versions beyond max_versions, whose default is 10 and whose cap is 100."
     rationale: "A secret must not grow without bound (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "the 11th write of a default store leaves 10 versions and removes the oldest sealed value"}
   - id: REQ-KV-009
@@ -158,11 +167,13 @@ requirements:
     rationale: "An index is readable by the store, so it must not undo the sealing (ADR 0047, ADR 0004)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "the index entries of a secret are keyed hashes, and a list returns the children and folders of a folder"}
   - id: REQ-KV-013
@@ -171,11 +182,13 @@ requirements:
     rationale: "Values pass through the replicated store, so the sizes are bounded (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/src/names.rs, actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "a value one byte over the limit and a path of 17 segments are each refused"}
   - id: REQ-KV-014
@@ -184,37 +197,44 @@ requirements:
     rationale: "A stale read after a destroy or a rotation would be a security fault (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
     verification:
-      - {kind: integration-test, ref: "a read after a destroy on another node never returns the value"}
+      - {kind: integration-test, ref: "a read after a destroy on another node never returns the value; kv asks store@ for linearizable reads, and the destroy that the test needs is not built"}
   - id: REQ-KV-015
     area: KV
     statement: "A successful KV access (login, read, list, metadata read, write, delete, undelete, destroy, rewrap and sweep) MUST fail when its audit record is not durable in the transport."
     rationale: "An access to a secret without a record must not happen (ADR 0047, K2; ADR 0029)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "with the spool full each successful operation answers 503, and a destroy leaves the version in place"}
+      - {kind: integration-test, ref: "with the spool full each successful operation answers 503, and a destroy leaves the version in place; today read, list, metadata read and write, the operations that are built"}
   - id: REQ-KV-016
     area: KV
     statement: "A denied KV request SHOULD be a best-effort audit fact whose loss is counted."
     rationale: "A flood of denials must not stop allowed operations and a denial discloses nothing (ADR 0047, ADR 0029)."
     level: SHOULD
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
       - {kind: integration-test, ref: "with the spool full a denial is answered as a denial and the loss is counted in the next record"}
   - id: REQ-KV-017
@@ -223,39 +243,48 @@ requirements:
     rationale: "A fingerprint would let a reader guess a low-entropy secret offline (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "after a full run every audit record is searched for the values that were written and none is found"}
+      - {kind: integration-test, ref: "after a full run every audit record is searched for the values that were written and none is found; today the records of read, list, metadata read, write and denial, the ones that are built"}
   - id: REQ-KV-018
     area: KV
     statement: "A KV audit record MUST name the store, the path, the versions touched, the caller, the token identifier and the policy decision."
     rationale: "Who read what, and under which decision, is the point of the audit (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "each KV action leaves a record with these fields"}
+      - {kind: integration-test, ref: "each KV action leaves a record with these fields; today read, list, metadata read, write and denial, the ones that are built"}
   - id: REQ-KV-019
     area: KV
     statement: "A KV audit record MUST belong to the tenant of the caller, and to the operator's own bucket when the caller has none."
     rationale: "A tenant's auditor then sees what its own identities did in shared stores and nothing else (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "two tenants read one store and each auditor sees only its own records, the operator sees both"}
+      - {kind: integration-test, ref: "two tenants read one store and each auditor sees only its own records, the operator sees both; today every caller is a person of the operator's own tenant"}
   - id: REQ-KV-020
     area: KV
     statement: "The KV facade MUST answer the requests that External Secrets' Vault provider makes at Level 1: lookup-self, revoke-self, login, and read, metadata, list, write and delete of data and metadata."
@@ -510,13 +539,16 @@ requirements:
     rationale: "Staff and workloads reach KV under the one rule of exchange targets, and policy decides who reads which path (ADR 0051)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [kv]
     standards: []
     issues: [798]
+    tests: [actors/kv/tests/e2e.rs]
     verification:
-      - {kind: integration-test, ref: "a token for the audience kv comes from an exchange of a sluis sign-in token and of a workload token, and a sign-in request for that audience is refused"}
+      - {kind: integration-test, ref: "a token for the audience kv comes from an exchange of a sign-in token or a workload token, and a sign-in for it is refused; today kv takes no other audience, from an exchange client"}
   - id: REQ-KV-040
     area: KV
     statement: "sluis MUST refuse a config set in which a policy rule names a KV store or a KV group that no KvStore document declares, with the id of the rule and the name in the refusal."
