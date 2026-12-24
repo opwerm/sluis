@@ -1,11 +1,13 @@
 # 0010 — A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery
 
-**Status:** Accepted; partly superseded by 0076
+**Status:** Accepted; partly superseded by 0082
 **Date:** 2026-11-21
 
 Proposal: [issue #1015](https://github.com/truvity/sluis/issues/1015).
 
 > **Superseded (in part) by [0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/),** besides 0064. The archive is written through the `blob` port, not to a bucket destination.
+
+> **Superseded (in part) by [0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/),** besides 0076. On boards the audit log is copied to a bucket with object lock. It still is not part of the archive.
 
 ## Context
 
