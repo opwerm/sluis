@@ -1,7 +1,7 @@
 ---
 title: Kubernetes API server
 description: How sluis verifies Kubernetes ServiceAccount tokens against a cluster's published keys, and how an API server trusts sluis as its OIDC issuer.
-status: target
+status: partial
 sidebar:
   order: 7
 ---
@@ -39,7 +39,7 @@ The signing algorithm has to match, so the API server must accept ES384. An `Aut
 ## What policy controls
 
 - **Which ServiceAccounts count as which group**, by cluster, namespace and name.
-- **Which groups may sign in to which cluster.** Each cluster's client has `requires`, and `sluis kubeconfig` lists only the clusters a person is granted.
+- **Which groups may sign in to which cluster.** Each cluster's client has `requires`, and the exchange for a cluster a person is not granted is refused. A list of the granted clusters is planned; the issuer has no endpoint for it yet.
 - **Group names.** RBAC binds the names as policy spells them, so a typo is a silent denial. Render the policy and read the names before binding.
 - **Lifetime.** A revocation reaches the API server when the token expires, so keep the client's cap short and tell the cluster's owners.
 
@@ -56,7 +56,13 @@ Names and keys are [illustrative](/integrations/#examples-are-illustrative).
 1. Declare the cluster for the verifier.
 2. Point the API server at sluis: an EKS identity-provider configuration, the `--oidc-*` flags, or an `AuthenticationConfiguration` file.
 3. Write the groups and the client in the policy.
-4. A person runs `sluis kubeconfig`; a CI job uses the exchange action with `audiences: k8s:<cluster>`.
+4. A person runs `sluis login`, then [`sluis kubeconfig`](/reference/cli/#credentials-for-kubectl-and-the-aws-tools) with the cluster's audience, server and CA; `kubectl` then runs `sluis kube` for each token. A CI job uses the exchange action (planned) with `audiences: k8s:<cluster>`.
+
+```bash
+sluis kubeconfig --audience k8s:prod --server https://k8s.example.com:6443 \
+  --certificate-authority ca.pem --name prod > prod.kubeconfig
+KUBECONFIG=prod.kubeconfig kubectl auth whoami
+```
 
 ```yaml
 # ExchangeTrust and InstallationClient, config kinds (example)

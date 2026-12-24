@@ -18,7 +18,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 - **Long flags only,** written `--flag value` or `--flag=value`. Positional arguments are used only where this page shows one.
 - **Results go to standard output, everything a person reads goes to standard error:** prompts, progress, warnings. A script reads standard output and the exit code.
 - **A PIN, a passphrase or a secret is never a flag or an environment variable.** It is typed at the terminal, or read from a file descriptor the caller names (`--secret-fd N`). A command that needs one and has no terminal and no descriptor exits 2.
-- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout` and the confirmation of `sluis key revoke --declaration` talk to a running sluis; `config check`, `config explain`, `doctor` and the key commands read the host.
+- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
 - **Colour** is off when standard output is not a terminal, with `--no-color`, or when `NO_COLOR` is set.
 - **Errors name a path, never a value** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)): `clients.example-app.redirects[0]: not an https URL`, not the URL.
 
@@ -226,12 +226,36 @@ Two points are open. On the serverless and Kubernetes runtimes `entry` has no so
 - **`sluis logout`** ends the sign-in of this workstation: it sends the refresh token to the issuer's revocation endpoint (RFC 7009), which ends that session and no other, and then removes the issuer's file from the cache. When the issuer does not take it (it cannot be reached, it refuses the client, or its metadata names no revocation endpoint), the file stays and the command fails, so that no session stays open unnoticed; run it again, or use `--local`, which only removes the file and leaves the session open until it expires. With nothing signed in it does nothing and exits 0. An access token that was already handed out stays valid until it expires, and the command says until when. The session of the browser at the identity provider is not touched.
 - **The flags** `--issuer URL` (all three), `--client-id ID` (the client the CLI signs in as; `sluis-cli` unless named), `--no-browser` (print the URL, open nothing) and `--timeout DURATION` (how long login waits for the browser; 5 minutes by default). An issuer that registers the CLI as a confidential client needs its secret on `--secret-fd N` for all three commands. An `http://` issuer is accepted only on `127.0.0.1` or `[::1]`; otherwise the issuer must be `https://`, and the trust roots are the system's, extended by `SSL_CERT_FILE`.
 - **The cache** is `$XDG_CONFIG_HOME/sluis/tokens/` (`~/.config/sluis/tokens/` when the variable is unset), one file per issuer, mode `0600`. A file that another user can read is refused, not used.
+- **The lock.** A refresh token works once, and presenting a spent one ends the whole session, while `kubectl` and the AWS tools start their helpers several times at once. So each issuer has a lock file beside its cache file (`flock`, mode `0600`, never followed as a link), and reading, refreshing, exchanging and writing happen under it, as do the writes of `login` and `logout`. The cache is read again after the lock is taken. A token that is already cached and valid is served without the lock. The wait for the lock is at most 30 seconds, then the command fails (exit 1). A lock file that is not a private regular file is refused (`cache.lock.type`, `cache.lock.mode`). The lock file stays after `logout`; it is empty.
 
 ### `sluis audit verify`
 
 `audit verify` is audit's command: it checks a tiled log from its files alone, offline, with no server. The reference is [audit's `audit verify`](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md) and the decision is [audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md).
 
 Built: `sluis audit verify DIR --key VKEY [--key-file FILE] [--origin LINE]` runs it from sluis's CLI for a log in a local directory with one log key, and prints `ok` with the origin, the size and the root hash. It exits 3 for a refused log (the file at fault is in `reasons`) and 1 for a directory it cannot read. Planned: the command moves to audit and is renamed there, and sluis's CLI keeps no copy of it. <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
+
+## Credentials for kubectl and the AWS tools
+
+These three commands turn a sign-in of [`sluis login`](#sluis-login-sluis-token-and-sluis-logout) into what `kubectl` and the AWS tools read. They are beside the first working version's table, not in it: no run against the local installation covers them yet ([REQ-TEST-018](/requirements/test/#REQ-TEST-018) holds that table).
+
+| Command | Reads | Writes | Exit codes |
+|---|---|---|---|
+| `sluis kube --audience CLIENT_ID [--issuer URL]` | The user's cache; the token endpoint; `KUBERNETES_EXEC_INFO` | As `token`; an `ExecCredential` on standard output | 0, 1, 2, 3 |
+| `sluis kubeconfig --audience CLIENT_ID --server URL [--certificate-authority FILE] [--name NAME] [--issuer URL]` | The certificate file | A kubeconfig on standard output; no file | 0, 1, 2, 3 |
+| `sluis aws --audience CLIENT_ID --role-arn ARN --region REGION [--duration DURATION] [--issuer URL] [--sts-endpoint URL]` | The user's cache; the token endpoint; AWS STS | As `token`; `credential_process` JSON on standard output; no AWS credential on disk | 0, 1, 2, 3 |
+
+| Command | Test in CI | Not tested |
+|---|---|---|
+| `kube` | `cli/sluis/kube_test.go`, against a fake issuer: the object, the version refusal; `lock_test.go`: parallel runs refresh once | Against a real API server |
+| `kubeconfig` | `cli/sluis/kube_test.go`: the file, as YAML, and the refusals | `kubectl` reading it |
+| `aws` | `cli/sluis/aws_test.go`, against a fake issuer and a fake STS: success, refusals, an oversized answer, a redirect, the endpoint rules, no secret in any error | Against AWS |
+
+All three take `--boundary`, as `token` does. They take no `--secret-fd`, because neither `kubectl` nor an AWS profile passes a descriptor: they work with the CLI as a public client.
+
+- **`sluis kube`** is a [client-go credential plugin](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#client-go-credential-plugins) of `client.authentication.k8s.io/v1`. It gets the token exactly as `sluis token` does and prints an `ExecCredential` with `status.token` and `status.expirationTimestamp`, and nothing else on standard output. The timestamp is 30 seconds before the token ends, so `kubectl` asks again in time. When `KUBERNETES_EXEC_INFO` names another `apiVersion`, it exits 2 before it asks for a token.
+- **`sluis kubeconfig`** prints a complete kubeconfig with one cluster, one context and one user. The user is an `exec` entry that runs `sluis kube` from `PATH` (`interactiveMode: Never`, `provideClusterInfo: false`), with `--issuer` and `--boundary` when they were given here. `--server` is an `https` URL. The certificates of `--certificate-authority` are embedded as `certificate-authority-data`; a file that holds anything else in PEM, such as a private key, is refused (`kubeconfig.certificate_authority`). `--name` names the context, the cluster and the user; it is the audience when not set. The command needs no sign-in, writes no file and the output holds no credential. It does not list the clusters a person is granted: the issuer has no endpoint for that yet, so the person names the audience and the server.
+- **`sluis aws`** exchanges for the audience and calls [`AssumeRoleWithWebIdentity`](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithWebIdentity.html) at `https://sts.REGION.amazonaws.com` with that token; the call is an unsigned HTTPS `POST`. `--sts-endpoint` names another endpoint, for another partition: `https`, or `http` on `127.0.0.1` or `[::1]`. A redirect is not followed and an answer above 64 KiB is refused. The role session name is `sluis-` and 32 hex digits of the SHA-256 of the subject: stable for a person and saying nothing about them. No session tags and no session policy are sent. `--duration` is 15 minutes to 12 hours; without it STS decides, and the role's own maximum may be lower. The AWS credentials are kept nowhere; the AWS tools cache them until their expiry. They do not end when the sluis token ends.
+- **STS errors** become a closed list and STS's own text is dropped: exit 3 with `aws.access_denied`, `aws.invalid_identity_token`, `aws.token_expired`, `aws.claim_rejected`, `aws.request_invalid`, `aws.region_disabled` or `aws.refused`; exit 1 when AWS could not read the issuer's keys, throttled the call, or did not answer.
 
 ## Exit codes
 
@@ -272,6 +296,9 @@ And these where they apply:
 | `installed` | `key install` | A list of `{ "stem", "outcome", "reasons" }`. |
 | `token` | `token` | `{ "access_token", "expires_at", "audience", "issuer" }`. |
 | `login` | `login` | `{ "issuer", "client_id", "subject", "expires_at" }`; no token. |
+| `exec_credential` | `kube` | The `ExecCredential` object, with its own member names. Text output prints it alone. |
+| `kubeconfig` | `kubeconfig` | The kubeconfig, as one string of YAML. Text output prints it alone. |
+| `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |
@@ -285,6 +312,6 @@ These come with the parity milestone and follow the conventions above ([#1097](h
 
 - `sluis trust sync` and `trust enroll` ([0022](/decisions/0022-workload-identity-and-host-enrolment/#the-trust-bundle));
 - `sluis restore`, a command of store@ with a plan by default, `--apply` to write and `--overwrite` to replace ([0010](/decisions/0010-backup-and-recovery/#restore)); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
-- `sluis pki` and `sluis ssh`, the commands for integrations, clients and credentials, and the replacements for v1's `sluisctl` sign-in helpers (kubeconfig, cloud profiles, database and vendor wrappers).
+- `sluis pki` and `sluis ssh`, the commands for integrations, clients and credentials, and the rest of the replacements for v1's `sluisctl` sign-in helpers (listing what a person is granted, writing AWS profiles, database and vendor wrappers).
 
 The rest of the audit commands (`audit read`, `audit search`, `audit reindex`) are audit's ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Until a command is built, the integration pages that show one show the shape, not decided names ([Examples are illustrative](/integrations/#examples-are-illustrative)).
