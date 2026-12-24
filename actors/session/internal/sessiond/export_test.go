@@ -4,6 +4,7 @@ package sessiond
 
 import (
 	"context"
+	"time"
 
 	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
 )
@@ -63,6 +64,31 @@ func (s *Service) AssertFinish(ctx context.Context, tenant string, sealed, body,
 
 // AMROfClass is the amr a passkey of the class adds to a token.
 func AMROfClass(class string) []string { return amrOf(class) }
+
+// The decision on a device authorization, for the tests of package sessiond_test. Nothing else makes one until the approval page
+// is built.
+var ErrUserCode = errUserCode
+
+// DeviceApproval is the sign-in of a person who approves, as the session of the browser will hold it.
+type DeviceApproval struct {
+	Subject         string
+	Accounts        []string
+	AuthenticatedAt time.Time
+	ACR             *string
+	AMR             []string
+	AuthTime        time.Time
+}
+
+func (s *Service) ApproveDevice(ctx context.Context, typed string, a DeviceApproval) error {
+	return s.approveDevice(ctx, typed, deviceApproval{
+		subject: a.Subject, accounts: a.Accounts, authenticatedAt: a.AuthenticatedAt,
+		assure: assurance{acr: a.ACR, amr: a.AMR, amrPresent: a.AMR != nil, authTime: a.AuthTime, hasAuthTime: !a.AuthTime.IsZero()},
+	})
+}
+
+func (s *Service) DenyDevice(ctx context.Context, typed, subject string) error {
+	return s.denyDevice(ctx, typed, subject)
+}
 
 // PasskeyScript and PasskeySigninScript are the one inline script of the registration page and of the sign-in page.
 const (

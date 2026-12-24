@@ -27,6 +27,7 @@ type keys struct {
 const (
 	labelUpstreamLink = "sluis-upstream-link-v2" // v2: the input is (issuer, value), without the claim name
 	labelUpstreamPin  = "sluis-upstream-pin-v1"
+	labelUserCode     = "sluis-user-code-v1"
 )
 
 // mac is a keyed hash with HMAC-SHA384 at key@ over the boundary's mac key (purpose "mac", tenant ""). session has no
@@ -59,6 +60,17 @@ func (k keys) linkID(ctx context.Context, issuer, value string) (string, error) 
 // (0019 "The records").
 func (k keys) pinID(ctx context.Context, issuer string) (string, error) {
 	m, err := k.mac(ctx, labelUpstreamPin, lengthPrefixed(issuer))
+	if err != nil {
+		return "", err
+	}
+	return lowerBase32(m[:32]), nil
+}
+
+// deviceID is the id of a DeviceCode: a keyed hash of the user code in its normal form, over the boundary's mac key, under a
+// label of its own. A user code has 34 bits, so a plain hash of it could be read back from a copy of the store by trying them
+// all; a keyed one cannot.
+func (k keys) deviceID(ctx context.Context, userCode string) (string, error) {
+	m, err := k.mac(ctx, labelUserCode, lengthPrefixed(userCode))
 	if err != nil {
 		return "", err
 	}

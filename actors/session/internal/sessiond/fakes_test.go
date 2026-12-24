@@ -126,7 +126,7 @@ func checkAddress(a *typev2alpha1.Address, verb string) (registry.Kind, error) {
 func needsGrant(k registry.Kind) bool { return k.Scope == "boundary+tenant" }
 
 // defaultTTL is the default of the kinds whose registry row states one. store@ refuses a write to another temp kind without a ttl.
-var defaultTTL = map[string]time.Duration{"auth-code": time.Minute, "web-authn-challenge": 5 * time.Minute}
+var defaultTTL = map[string]time.Duration{"auth-code": time.Minute, "web-authn-challenge": 5 * time.Minute, "device-code": 10 * time.Minute}
 
 // ttlOf is the lifetime of a write, or store@'s refusal of it.
 func ttlOf(op *storev2alpha1.Operation) (time.Duration, error) {

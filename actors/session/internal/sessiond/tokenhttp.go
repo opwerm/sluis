@@ -70,6 +70,28 @@ func errUnsupportedTokenType() *oauthError {
 	return &oauthError{status: http.StatusBadRequest, code: "unsupported_token_type", desc: "the token type cannot be revoked"}
 }
 
+// errUnauthorizedClient says the client is who it says, and may not use this grant.
+func errUnauthorizedClient() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "unauthorized_client", desc: "the client may not use this grant"}
+}
+
+// The four answers of RFC 8628 section 3.5 to a device that polls the token endpoint. The first two tell it to go on.
+func errAuthorizationPending() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "authorization_pending", desc: "the person has not decided yet"}
+}
+
+func errSlowDown() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "slow_down", desc: "the polls are too fast: wait five seconds longer between them"}
+}
+
+func errAccessDenied() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "access_denied", desc: "the person denied the request"}
+}
+
+func errExpiredToken() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "expired_token", desc: "the device code has expired"}
+}
+
 // errStepUp is RFC 9470 section 3: the authentication is not enough for this client, and what to ask for is in the
 // answer. The values are the ones the policy that denied named; session adds no word of its own to them.
 func errStepUp(extra map[string]string) *oauthError {
