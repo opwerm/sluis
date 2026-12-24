@@ -557,6 +557,24 @@ actions:
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
       sluis: {passkey_class: synced, attestation_format: none}
 
+  # A sign-in with a passkey is a logon like session.signin, and a name of its own says that the upstream had no part in it. A
+  # refused one says why in `status_code` alone: the person sees one page for every reason (REQ-AUTHN-024).
+  - name: session.passkey_signin
+    actor: session
+    class: 3002
+    activity: {id: 1}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      passkey_class: {type: word}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {passkey_class: synced}
+
   - name: session.token
     actor: session
     class: 3002
@@ -877,6 +895,7 @@ actions:
   - {<<: *entry, name: entry.revoke, example: {caller: harness-forwarder, operation: revoke, activity: {id: 1}, sluis: {route: revoke, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
+  - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}
   # A health request that is refused; an answered probe writes no record (ADR 0030, REQ-AUDIT-161).
   - {<<: *entry, name: entry.health, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}

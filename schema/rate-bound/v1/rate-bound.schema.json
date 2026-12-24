@@ -31,7 +31,7 @@
         },
         "authorize_address": {
           "$ref": "#/$defs/RateLimit",
-          "description": "`/authorize` per source address."
+          "description": "`/authorize` and `/passkeys/signin` per source address, which are one limit: the second is a step of the sign-in that the first began."
         },
         "recovery_address": {
           "$ref": "#/$defs/RateLimit",

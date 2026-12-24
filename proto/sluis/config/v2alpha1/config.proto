@@ -280,7 +280,8 @@ message RateBound {
   RateLimit token_address = 2;
   // `/authorize` per client, as for `/token`.
   RateLimit authorize_client = 3;
-  // `/authorize` per source address.
+  // `/authorize` and `/passkeys/signin` per source address, which are one limit: the second is a step of the sign-in that the
+  // first began.
   RateLimit authorize_address = 4;
   // The recovery routes (`/passkeys/add` and `/passkeys/register`) per source address. These routes name no client.
   RateLimit recovery_address = 5;

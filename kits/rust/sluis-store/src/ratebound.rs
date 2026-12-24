@@ -88,7 +88,7 @@ pub struct Limits {
     pub token_address: Rate,
     /// `/authorize`, per client.
     pub authorize_client: Rate,
-    /// `/authorize`, per source address.
+    /// `/authorize` and `/passkeys/signin`, per source address.
     pub authorize_address: Rate,
     /// `/passkeys/add` and `/passkeys/register`, per source address.
     pub recovery_address: Rate,

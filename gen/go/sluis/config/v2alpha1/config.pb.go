@@ -1599,7 +1599,8 @@ type RateBound struct {
 	TokenAddress *RateLimit `protobuf:"bytes,2,opt,name=token_address,json=tokenAddress,proto3" json:"token_address,omitempty"`
 	// `/authorize` per client, as for `/token`.
 	AuthorizeClient *RateLimit `protobuf:"bytes,3,opt,name=authorize_client,json=authorizeClient,proto3" json:"authorize_client,omitempty"`
-	// `/authorize` per source address.
+	// `/authorize` and `/passkeys/signin` per source address, which are one limit: the second is a step of the sign-in that the
+	// first began.
 	AuthorizeAddress *RateLimit `protobuf:"bytes,4,opt,name=authorize_address,json=authorizeAddress,proto3" json:"authorize_address,omitempty"`
 	// The recovery routes (`/passkeys/add` and `/passkeys/register`) per source address. These routes name no client.
 	RecoveryAddress *RateLimit `protobuf:"bytes,5,opt,name=recovery_address,json=recoveryAddress,proto3" json:"recovery_address,omitempty"`
