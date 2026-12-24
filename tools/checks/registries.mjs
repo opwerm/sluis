@@ -21,11 +21,13 @@
 //   - keys: closed fields; every algorithm declared; the AWS baseline of one symmetric key, four P-384
 //     keys and the audit log's one P-256 key; a signing or key-agreement key has exactly one using actor; the card slot plan has no
 //     collision and covers every purpose that has a slot; the data key purposes are five per tenant
-//     (data, pseudonym, evidence, chain, credential) and four per boundary (grant, cookie, mac, data); a sealed kind
-//     with no tenant is sealed under the boundary's `data` key, so its writer and readers use it;
+//     (data, pseudonym, evidence, chain, credential), four per boundary (grant, cookie, mac, data) and one per KV
+//     store (secret); a sealed kind is sealed under its `sealed_under` purpose, or under `data` when it names none;
+//     one with no tenant is sealed under the boundary's `data` key or under a KV store's key, so its writer and
+//     readers use that key;
 //   - across the three: every user of a key purpose is an actor and lists that purpose in its
 //     `key_purposes` with ops the purpose allows, and the reverse; every actor that writes a sealed
-//     kind can seal with the `data` key and every actor that reads one can open with it.
+//     kind can seal with the kind's data key and every actor that reads one can open with it.
 //
 // Needs the `yaml` package of site/ (`just site-install`).
 //
@@ -53,7 +55,7 @@ const TREATMENTS = ['hashed', 'sealed', 'plain'];
 const PROFILES = ['Fixed', 'Operable', 'Tenant-adjustable', '-'];
 const PRODUCT_LAYERS = ['core', 'add-on'];
 const KIND_FIELDS = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'layer', 'links', 'writer', 'readers', 'exportable', 'backed_up',
-  'ttl', 'indexes', 'purposes', 'self_scoped', 'create_only', 'status', 'product_layer', 'owned_by', 'watched_by', 'personal', 'notes'];
+  'ttl', 'indexes', 'purposes', 'self_scoped', 'create_only', 'status', 'product_layer', 'owned_by', 'watched_by', 'personal', 'sealed_under', 'notes'];
 const KIND_REQUIRED = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'writer', 'readers', 'exportable', 'backed_up'];
 const KIND_TOP = ['schema', 'checked', 'writers_outside_sluis', 'combine_rules', 'layered_groups', 'built_in', 'not_kinds', 'kinds'];
 const OUTSIDE = ['IaC', 'pipeline'];
@@ -92,7 +94,9 @@ const ALGO_FIELDS = ['family', 'curve', 'status', 'note'];
 const PIV_SLOTS = new Set(['9a', '9c', '9d', '9e', ...Array.from({ length: 20 }, (_, i) => (0x82 + i).toString(16))]);
 const TENANT_PURPOSES = ['data', 'pseudonym', 'evidence', 'chain', 'credential'];
 const BOUNDARY_PURPOSES = ['grant', 'cookie', 'mac', 'data'];
-const ERASED = { tenant: ['tenant exit', 'end of the evidence retention'], boundary: ['never'] };
+const KV_STORE_PURPOSES = ['secret'];
+const DATA_KEYS = { tenant: TENANT_PURPOSES, boundary: BOUNDARY_PURPOSES, kv_store: KV_STORE_PURPOSES };
+const ERASED = { tenant: ['tenant exit', 'end of the evidence retention'], boundary: ['never'], kv_store: ['store erasure'] };
 
 const load = (rel) => {
   if (!existsSync(join(root, rel))) { error(`${rel} is missing`); return null; }
@@ -212,9 +216,9 @@ else {
   }
 }
 // The data keys.
-for (const scope of ['tenant', 'boundary']) {
+for (const scope of Object.keys(keys.data_keys ?? {})) if (!(scope in DATA_KEYS)) error(`${KEYS}: data_keys.${scope} is not a scope of a data key: ${Object.keys(DATA_KEYS).join(', ')}`);
+for (const [scope, want] of Object.entries(DATA_KEYS)) {
   const group = keys.data_keys?.[scope];
-  const want = scope === 'tenant' ? TENANT_PURPOSES : BOUNDARY_PURPOSES;
   if (!isObj(group)) { error(`${KEYS}: data_keys.${scope} is missing`); continue; }
   if (Object.keys(group).sort().join() !== [...want].sort().join()) error(`${KEYS}: data_keys.${scope} must be exactly ${want.join(', ')}`);
   for (const [n, d] of Object.entries(group)) {
@@ -401,22 +405,31 @@ for (const [gn, g] of Object.entries(isObj(kd.layered_groups) ? kd.layered_group
   else if (d.writer !== 'key@') error(`${KINDS}: DataKeyWrap: key@ is its one writer`);
   else {
     const same = (x, y) => Array.isArray(x) && [...x].sort().join() === Object.keys(y ?? {}).sort().join();
-    if (!same(d.purposes?.per_tenant, keys.data_keys?.tenant) || !same(d.purposes?.boundary, keys.data_keys?.boundary)) error(`${KINDS}: DataKeyWrap.purposes must equal the data key purposes of ${KEYS} (${TENANT_PURPOSES.join(', ')} per tenant; ${BOUNDARY_PURPOSES.join(', ')} per boundary)`);
+    if (!same(d.purposes?.per_tenant, keys.data_keys?.tenant) || !same(d.purposes?.boundary, keys.data_keys?.boundary) || !same(d.purposes?.per_kv_store, keys.data_keys?.kv_store)) error(`${KINDS}: DataKeyWrap.purposes must equal the data key purposes of ${KEYS} (${TENANT_PURPOSES.join(', ')} per tenant; ${BOUNDARY_PURPOSES.join(', ')} per boundary; ${KV_STORE_PURPOSES.join(', ')} per KV store)`);
   }
 }
 
-// A sealed kind is sealed with the `data` key: its writer seals, its readers open.
+// A sealed kind is sealed with the key it names in `sealed_under`, or with the `data` key: its writer seals, its readers open.
 const hasOp = (a, purpose, op) => (a.key_purposes ?? []).some((kp) => kp.purpose === purpose && (kp.ops ?? []).includes(op));
 for (const [n, k] of kinds) {
+  const purpose = k.sealed_under ?? 'data';
+  if (k.sealed_under !== undefined) {
+    const scopes = Object.keys(DATA_KEYS).filter((s) => isObj(keys.data_keys?.[s]) && purpose in keys.data_keys[s] && (keys.data_keys[s][purpose]?.ops ?? []).includes('seal'));
+    const at = k.scope === 'boundary' ? ['boundary', 'kv_store'] : ['tenant'];
+    if (k.treatment !== 'sealed') error(`${KINDS}: ${n}: sealed_under is for a sealed kind`);
+    if (purpose === 'data') error(`${KINDS}: ${n}: sealed_under: a kind that names no key is sealed under \`data\``);
+    else if (!scopes.length) error(`${KINDS}: ${n}: sealed_under ${purpose} is not a data key purpose of ${KEYS} that seals`);
+    else if (!scopes.some((s) => at.includes(s))) error(`${KINDS}: ${n}: sealed_under ${purpose} is a key per ${scopes.join(', ')}, which a kind of scope ${k.scope} does not have`);
+  }
   if (k.treatment !== 'sealed' || k.class === 'config' || k.class === 'secret') continue;
   const w = typeof k.writer === 'string' ? ref(k.writer) : {};
-  if (w.actor && !hasOp(w.actor, 'data', 'seal')) error(`${KINDS}: ${n} is sealed, but its writer ${w.name} has no data key seal in key_purposes (${ACTORS})`);
+  if (w.actor && !hasOp(w.actor, purpose, 'seal')) error(`${KINDS}: ${n} is sealed, but its writer ${w.name} has no ${purpose} key seal in key_purposes (${ACTORS})`);
   for (const rd of Array.isArray(k.readers) ? k.readers : []) {
     const r = ref(rd);
-    if (r.actor && !hasOp(r.actor, 'data', 'open')) error(`${KINDS}: ${n} is sealed, but its reader ${r.name} has no data key open in key_purposes (${ACTORS})`);
+    if (r.actor && !hasOp(r.actor, purpose, 'open')) error(`${KINDS}: ${n} is sealed, but its reader ${r.name} has no ${purpose} key open in key_purposes (${ACTORS})`);
   }
   // A sealed kind with no tenant in its address is sealed under the boundary's `data` key (tenant `-`).
-  if (k.scope === 'boundary') {
+  if (k.scope === 'boundary' && k.sealed_under === undefined) {
     const bd = keys.data_keys?.boundary?.data;
     if (!bd) { error(`${KINDS}: ${n} is sealed and has no tenant, so ${KEYS} needs the boundary data key \`data\``); continue; }
     const allowed = new Set(usersOf(bd));

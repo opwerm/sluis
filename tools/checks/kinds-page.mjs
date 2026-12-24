@@ -73,7 +73,8 @@ function kindSection(k) {
   if (k.layer) out.push(`- **Layer:** ${k.layer.layer} of the group [${k.layer.group}](#group-${k.layer.group.toLowerCase()}).`);
   if (k.links?.length) out.push(`- **Links:** ${list(k.links.map(kindLink))}.`);
   if (k.indexes?.length) out.push(`- **Indexes:** ${list(k.indexes.map(code))}, besides listing by tenant.`);
-  if (k.purposes) out.push(`- **Data key purposes:** ${Object.entries(k.purposes).map(([s, p]) => `${s.replace('_', ' ')} ${list(p.map(code))}`).join('; ')}. See [the key registry](/reference/keys/#data-keys).`);
+  if (k.sealed_under) out.push(`- **Sealed under:** ${code(k.sealed_under)}, and no other key. See [the key registry](/reference/keys/#data-keys).`);
+  if (k.purposes) out.push(`- **Data key purposes:** ${Object.entries(k.purposes).map(([s, p]) => `${s.replaceAll('_', ' ').replace('kv', 'KV')} ${list(p.map(code))}`).join('; ')}. See [the key registry](/reference/keys/#data-keys).`);
   out.push('');
   return out;
 }

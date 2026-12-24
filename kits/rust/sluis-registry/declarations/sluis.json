@@ -264,6 +264,23 @@
       "message": "sluis.config.v2alpha1.KvStore"
     },
     {
+      "name": "KvSecret",
+      "segment": "kv-secret",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_SEALED",
+      "indexes": [
+        "by_ancestor"
+      ]
+    },
+    {
+      "name": "KvVersion",
+      "segment": "kv-version",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
       "name": "ExportDestination",
       "segment": "export-destination",
       "class": "CLASS_CONFIG",

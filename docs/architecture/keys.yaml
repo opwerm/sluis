@@ -20,7 +20,8 @@
 #   algorithms    the algorithms in use; the FIPS-approved set is the default, a named exception says why
 #   purposes      the keys that live in a key store: `kind` signing | key-agreement | wrapping
 #   slot_plan     the default card slot map, version 2, for the boards
-#   data_keys     the data keys, which key generates in software and wraps: five per tenant and four per boundary
+#   data_keys     the data keys, which key generates in software and wraps: five per tenant, four per boundary and
+#                 one per KV store
 #   wrapping      how a data key is wrapped on AWS and on a board
 #
 # Fields of a purpose:
@@ -363,6 +364,12 @@ data_keys:
       users: [exchange, console]
       erased: never
       notes: "Seals a sealed kind that has no tenant in its address (tenant `-`). Every other sealed kind is sealed under its tenant's `data` key, so after the tenant-scoped connections and directory kinds these are EnrolmentToken and PendingEnrolment. The wrap has the same purpose name as the tenant's `data` key and a different address."
+  kv_store:
+    secret:
+      ops: [seal, open]
+      users: [kv]
+      erased: "store erasure"
+      notes: "Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names, so a rewrap can move the values to the newest."
 
 wrapping:
   aws: "GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074)."

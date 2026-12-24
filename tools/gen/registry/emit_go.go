@@ -124,7 +124,7 @@ func emitGo(m *model) ([]byte, error) {
 		krs = append(krs, k)
 	}
 	slices.SortFunc(krs, cmpKeyUse)
-	p("// keyRules: actor, then the scope and the purpose of the key, then the ops (bit i is opNames[i]). The scope is\n// \"boundary\" or \"tenant\": the purpose `data` is both, with different users.\nvar keyRules = map[string]map[KeyUse]uint8{\n")
+	p("// keyRules: actor, then the scope and the purpose of the key, then the ops (bit i is opNames[i]). The scope is\n// \"boundary\", \"tenant\" or \"kv-store\": the purpose `data` is the first two, with different users.\nvar keyRules = map[string]map[KeyUse]uint8{\n")
 	for i, k := range krs {
 		if i == 0 || krs[i-1].Actor != k.Actor {
 			p("\t%q: {\n", k.Actor)

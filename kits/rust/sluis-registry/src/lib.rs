@@ -181,12 +181,14 @@ pub fn is_writer(actor: &str, segment: &str) -> bool {
 }
 
 /// The scope of a key purpose (`docs/architecture/keys.yaml`): the keys of the key store and the
-/// boundary data keys are the boundary's, the tenant data keys a tenant's. The purpose name `data`
-/// is both, with different users, so a rule is about the purpose in a scope.
+/// boundary data keys are the boundary's, the tenant data keys a tenant's, and the data key of a KV
+/// store the store's: no tenant owns a store (ADR 0047). The purpose name `data` is the boundary's
+/// and a tenant's, with different users, so a rule is about the purpose in a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyScope {
     Boundary,
     Tenant,
+    KvStore,
 }
 
 impl KeyScope {
@@ -194,6 +196,7 @@ impl KeyScope {
         match self {
             Self::Boundary => "boundary",
             Self::Tenant => "tenant",
+            Self::KvStore => "kv-store",
         }
     }
 }
@@ -347,16 +350,16 @@ mod tests {
                 .all(|(_, v)| v.windows(2).all(|w| w[0] < w[1]))
         );
         // the numbers the Go test asserts of the same tables (kits/go/registry/registry_test.go)
-        assert_eq!(KINDS.len(), 112);
+        assert_eq!(KINDS.len(), 114);
         assert_eq!(ACTORS.len(), 20);
-        assert_eq!(STORE_RULES.len(), 488);
-        assert_eq!(KEY_RULES.len(), 64);
+        assert_eq!(STORE_RULES.len(), 492);
+        assert_eq!(KEY_RULES.len(), 65);
         let verbs: u32 = STORE_RULES.iter().map(|r| (r.2 & 0x7f).count_ones()).sum();
         let self_marks: u32 = STORE_RULES
             .iter()
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1760, 704, 93));
+        assert_eq!((verbs, self_marks, ops), (1776, 704, 95));
     }
 }

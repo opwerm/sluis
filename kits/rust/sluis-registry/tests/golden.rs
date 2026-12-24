@@ -66,7 +66,7 @@ fn store_rules() {
 
 #[test]
 fn key_rules() {
-    use KeyScope::{Boundary, Tenant};
+    use KeyScope::{Boundary, KvStore, Tenant};
     let cases = [
         ("policy", Boundary, "grant", "seal", true),
         ("session", Boundary, "grant", "seal", false),
@@ -81,6 +81,13 @@ fn key_rules() {
         // a purpose in the wrong scope is not the purpose
         ("policy", Tenant, "grant", "seal", false),
         ("writer", Boundary, "evidence", "seal", false),
+        // the key of a KV store is its own scope, and kv's alone
+        ("kv", KvStore, "secret", "seal", true),
+        ("kv", KvStore, "secret", "open", true),
+        ("kv", KvStore, "secret", "mac", false),
+        ("kv", Boundary, "secret", "open", false),
+        ("kv", Tenant, "secret", "open", false),
+        ("policy", KvStore, "secret", "open", false),
     ];
     for (actor, scope, purpose, op, want) in cases {
         assert_eq!(
@@ -224,7 +231,7 @@ fn kinds_and_actors() {
             k.name
         );
     }
-    assert_eq!(kinds().len(), 112);
+    assert_eq!(kinds().len(), 114);
     assert_eq!(actors().len(), 20);
     let adapter = actor_by_name("adapter-github");
     assert!(adapter.is_some_and(|a| a.family == "work" && a.language == "Go" && !a.holder));
