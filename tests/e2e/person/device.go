@@ -1,0 +1,157 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	userCodeRE = regexp.MustCompile(`^[A-Z]{4}-[A-Z]{4}$`)
+	csrfRE     = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+)
+
+// browse is one request of the person's browser to a page of sluis, with the cookies of the sign-ins it has done: a GET with
+// no form, and otherwise a post as the page's own form makes it. It does not follow a redirect.
+func (s *session) browse(ctx context.Context, target string, form url.Values) (*http.Response, string, error) {
+	hc := *s.hc
+	hc.Jar = s.driver.Jar()
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	method, body := http.MethodGet, io.Reader(nil)
+	if form != nil {
+		method, body = http.MethodPost, strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, "", err
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return res, string(b), err
+}
+
+// page opens a page of sluis that needs a signed-in browser: a redirect is the sign-in, which the identity provider's
+// forms end back at the page.
+func (s *session) page(ctx context.Context, target string) (string, error) {
+	res, body, err := s.browse(ctx, target, nil)
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode == http.StatusFound {
+		stop := s.driver.Stop
+		s.driver.Stop = func(x *url.URL) bool { return x.String() == target }
+		_, err := s.driver.Authorize(ctx, res.Header.Get("Location"), s.creds)
+		s.driver.Stop = stop
+		if err != nil {
+			return "", err
+		}
+		if res, body, err = s.browse(ctx, target, nil); err != nil {
+			return "", err
+		}
+	}
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the page answered %d", res.StatusCode)
+	}
+	return body, nil
+}
+
+// submit posts the form of a page, with its token and fields, and holds the answer to its marker.
+func (s *session) submit(ctx context.Context, shown, target string, fields url.Values, marker string) (string, error) {
+	m := csrfRE.FindStringSubmatch(shown)
+	if m == nil {
+		return "", errors.New("the page has no form token")
+	}
+	fields.Set("csrf", html.UnescapeString(m[1]))
+	res, body, err := s.browse(ctx, target, fields)
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, `data-sluis-page="`+marker+`"`) {
+		return "", fmt.Errorf("the post answered %d, not the page %s", res.StatusCode, marker)
+	}
+	return body, nil
+}
+
+// deviceLogin runs `sluis login --device`, and approves it on the page as the person: the address and the code that the CLI
+// prints are all that passes between the two.
+func (s *session) deviceLogin(ctx context.Context) error {
+	cmd := s.cliCmd(ctx, "login", "--device", "--issuer", issuer)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	errPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	shown := make(chan [2]string, 1)
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		sc := bufio.NewScanner(errPipe)
+		var address string
+		for sc.Scan() {
+			switch l := sc.Text(); {
+			case strings.HasPrefix(l, "https://"):
+				address = l
+			case userCodeRE.MatchString(l):
+				shown <- [2]string{address, l}
+			default:
+				stderr.WriteString(l + "\n")
+			}
+		}
+		close(shown)
+	}()
+	var address, code string
+	select {
+	case v := <-shown:
+		address, code = v[0], v[1]
+	case <-time.After(30 * time.Second):
+	}
+	if address == "" || code == "" {
+		return errors.New("sluis login --device printed no address and code")
+	}
+	entry, err := s.page(ctx, address)
+	if err != nil {
+		return fmt.Errorf("the approval page: %w", err)
+	}
+	confirm, err := s.submit(ctx, entry, address, url.Values{"user_code": {code}}, "device-confirm")
+	if err != nil {
+		return err
+	}
+	if _, err := s.submit(ctx, confirm, address+"/decision", url.Values{"decision": {"approve"}}, "device-approved"); err != nil {
+		return err
+	}
+	<-drained
+	done = true
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("%w: %s", err, firstLine(stderr.String()))
+	}
+	fmt.Println("cli:           " + strings.TrimSpace(stdout.String()))
+	return nil
+}

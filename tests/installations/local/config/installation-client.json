@@ -6,6 +6,7 @@
       "http://127.0.0.1/callback"
     ],
     "profile": "native",
+    "device_authorization": true,
     "requires": [
       "dev:example-app:user",
       "acme:example-app:user"
