@@ -2,7 +2,32 @@
  "$comment": "Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
+ "allOf": [
+  {
+   "if": {
+    "required": [
+     "policy"
+    ]
+   },
+   "then": {
+    "properties": {
+     "metadata": {
+      "required": [
+       "profiles"
+      ]
+     }
+    }
+   }
+  }
+ ],
  "properties": {
+  "action_id": {
+   "enum": [
+    1,
+    2
+   ],
+   "type": "integer"
+  },
   "activity_id": {
    "const": 99,
    "type": "integer"
@@ -36,6 +61,13 @@
     "user"
    ],
    "type": "object"
+  },
+  "authorizations": {
+   "items": {
+    "$ref": "defs.schema.json#/$defs/authorization"
+   },
+   "maxItems": 128,
+   "type": "array"
   },
   "category_uid": {
    "const": 3,
@@ -73,6 +105,14 @@
      ],
      "type": "object"
     },
+    "profiles": {
+     "items": {
+      "const": "security_control"
+     },
+     "maxItems": 1,
+     "minItems": 1,
+     "type": "array"
+    },
     "tenant_uid": {
      "$ref": "defs.schema.json#/$defs/ident"
     },
@@ -91,6 +131,9 @@
     "version"
    ],
    "type": "object"
+  },
+  "policy": {
+   "$ref": "defs.schema.json#/$defs/policy"
   },
   "service": {
    "additionalProperties": false,
@@ -131,6 +174,9 @@
     "sluis": {
      "additionalProperties": false,
      "properties": {
+      "browser_session": {
+       "$ref": "defs.schema.json#/$defs/bool"
+      },
       "ignored_acr_values": {
        "$ref": "defs.schema.json#/$defs/acr_count"
       },

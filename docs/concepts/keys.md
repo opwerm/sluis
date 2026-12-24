@@ -57,7 +57,7 @@ A data key is a software AES-256 key. key@ makes it, keeps it only wrapped, and 
 | `data` | One per tenant | Personal and operational data of the tenant |
 | `pseudonym` | One per tenant, rolled by epoch | Keyed hashes of the tenant: audit pseudonyms |
 | `evidence` | One per tenant | Audit and usage evidence of the tenant |
-| `chain` | One per tenant | Facts of a sign-in session chain that `signin` seals and opens and `exchange` opens |
+| `chain` | One per tenant | Facts of a sign-in session chain that `signin` seals and opens and `exchange` opens, and the `BrowserSession` kind, for `signin` alone |
 | `credential` | One per tenant | The `StaffPasskey` kind, for `signin` alone |
 | `grant` | One per boundary | Sealed grants |
 | `cookie` | One per boundary | Sign-in session cookies and the sign-in cookie |

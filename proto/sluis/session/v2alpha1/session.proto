@@ -37,6 +37,7 @@ message AuthorizeRequest {
   string registration = 15;          // the OpenID Connect registration, if sent; session answers registration_not_supported
   string id_token_hint = 16;         // the OpenID Connect id_token_hint, if sent: an ID token this issuer made, whose subject the sign-in must be of
   string passkey_marker = 17;        // the value of the sluis passkey marker cookie, if sent: a constant that says a passkey was registered or used in this browser, and nothing of a person
+  string session_cookie = 18;        // the value of the sluis session cookie, if sent: the browser's sessions, sealed (SessionCookie)
 }
 
 // CallbackRequest is the answer of the upstream to the sign-in redirect.
@@ -47,6 +48,7 @@ message CallbackRequest {
   string error_description = 4;  // the upstream's error text, if any
   string iss = 5;                // RFC 9207 issuer identification, if sent
   string cookie = 6;             // the value of the sluis sign-in cookie, if sent
+  string session_cookie = 7;     // the value of the sluis session cookie, if sent (SessionCookie)
 }
 
 // TokenRequest is the token request (RFC 6749 section 4.1.3 and 6).
@@ -85,9 +87,10 @@ message PasskeyRegisterRequest {
 // PasskeySignInRequest carries the browser's answer to the page that /authorize shows in place of the redirect to the
 // upstream. The authorization request it is for is in the sign-in cookie, and the ceremony names that cookie.
 message PasskeySignInRequest {
-  string response = 1;       // the assertion the browser made, as PublicKeyCredential.toJSON() wrote it
-  string cookie = 2;         // the value of the sluis ceremony cookie, which holds the sealed ceremony
-  string signin_cookie = 3;  // the value of the sluis sign-in cookie, which holds the pending sign-in
+  string response = 1;        // the assertion the browser made, as PublicKeyCredential.toJSON() wrote it
+  string cookie = 2;          // the value of the sluis ceremony cookie, which holds the sealed ceremony
+  string signin_cookie = 3;   // the value of the sluis sign-in cookie, which holds the pending sign-in
+  string session_cookie = 4;  // the value of the sluis session cookie, if sent (SessionCookie)
 }
 
 // RevokeRequest is the token revocation request (RFC 7009 section 2.1). The client authenticates as at the token endpoint.
@@ -118,7 +121,7 @@ message PendingSignIn {
   google.protobuf.Timestamp created_at = 12;     // when the request was made
   google.protobuf.Timestamp expires_at = 13;     // when the pending sign-in ends
   optional int64 max_age = 14;                   // the client's max_age in seconds, if sent; the callback refuses an older auth_time
-  string prompt = 15;                            // "none" or "login" if the client asked for it; "none" lets the upstream's login_required reach the client, and "login" makes the callback refuse an authentication from before the request
+  string prompt = 15;                            // "login" if the client asked for it, which makes the callback refuse an authentication from before the request. A request with "none" is answered at /authorize and has no pending sign-in
   string hint_subject = 16;                      // the sub of the client's id_token_hint, if sent; the callback refuses a sign-in of another subject
   string response_mode = 17;                     // "form_post" if the client asked for it; empty is the query. The callback answers the client in this mode
   string acr_values = 18;                        // the client's acr_values, validated and kept as sent (space-separated); the callback refuses an authentication whose acr is none of them with unmet_authentication_requirements
@@ -165,7 +168,7 @@ message AuthCode {
   string nonce = 4;                              // the client's nonce
   string code_challenge = 5;                     // the client's PKCE challenge (S256)
   string subject = 6;                            // the person's subject
-  google.protobuf.Timestamp authenticated_at = 7; // when sluis accepted the sign-in
+  google.protobuf.Timestamp authenticated_at = 7; // when sluis accepted the sign-in; for a browser that has a session, the start of that session, so that no chain outlives its limit
   google.protobuf.Timestamp auth_time = 8;       // when the person authenticated at the upstream, if it said
   optional string acr = 9;                       // the upstream's acr, if it said one
   repeated string amr = 10;                      // the upstream's amr
@@ -173,6 +176,7 @@ message AuthCode {
   bytes sealed_facts = 12;                       // SignInFacts, sealed with the cookie key
   bool spent = 13;                               // true once the code was redeemed
   string session_id = 14;                        // the chain the redemption made; a replay ends it
+  string browser_session = 15;                   // the id of the BrowserSession the code was made under; the chain names it
 }
 
 // SessionChain is the kind SessionChain (0018 "Session chains"): a human session, from the sign-in that began it to
@@ -198,6 +202,37 @@ message SessionChain {
   reserved 15;
   reserved "sealed_chain_facts";
   uint64 generation = 16;                          // how many times the chain has rotated: the generation of the current refresh token, which is the first at 0. A token of a lower generation, with a valid tag, is a reuse
+  string browser_session = 17;                     // the id of the BrowserSession the chain was started from (0059), so that the end of that session finds it; each chain has a sid of its own
+}
+
+// BrowserSession is the kind BrowserSession (0059): a person's sign-in in one browser, from the sign-in that began it to its
+// absolute limit. The id is 256 random bits and says nothing of the person or the tenant. The whole value is sealed under the
+// tenant's chain key, as the facts of a chain are, because the subject and the account are personal data. It holds no e-mail address
+// and no name (REQ-SESS-005).
+message BrowserSession {
+  string subject = 1;                                 // the person's subject
+  string account = 2;                                 // "<upstream>/<subject claim value>" of the latest authentication: policy decides on it at every admission, as it does on SignInFacts
+  google.protobuf.Timestamp started_at = 3;           // when sluis accepted the sign-in that began the session; the absolute limit counts from here and nothing moves it
+  google.protobuf.Timestamp ends_at = 4;              // started_at plus the absolute limit, as it was when the session began
+  google.protobuf.Timestamp authenticated_at = 5;     // when sluis accepted the latest authentication
+  google.protobuf.Timestamp auth_time = 6;            // when the person last authenticated, as the upstream said or by the passkey sluis verified; unset when the upstream said none
+  optional string acr = 7;                            // the acr of the latest authentication, if it had one
+  repeated string amr = 8;                            // its methods
+  bool amr_present = 9;                               // true when the upstream said anything about amr
+  google.protobuf.Timestamp upstream_checked_at = 10; // set when the latest authentication was a passkey: when the person last authenticated at the upstream (StaffPasskey.upstream_checked_at). Past SignInMethods.upstream_recheck the session is not enough, as the passkey is not
+}
+
+// SessionCookie is what the session cookie holds (0059 "The cookie"): the browser's sessions, one entry for each tenant. It never
+// leaves session unsealed: it is sealed at key@ under the boundary's cookie key.
+message SessionCookie {
+  repeated SessionCookieEntry entries = 1;  // the entry of the latest sign-in is the last one
+}
+
+// SessionCookieEntry names the BrowserSession of one tenant.
+message SessionCookieEntry {
+  string tenant = 1;      // the tenant of the session
+  string session_id = 2;  // the id of the BrowserSession
+  string subject = 3;     // the person's subject, so that an authorization knows whom it would admit
 }
 
 // StaffPasskey is the kind StaffPasskey (0017 "Passkeys", "The passkey class"): a person's passkey on the shared sign-in

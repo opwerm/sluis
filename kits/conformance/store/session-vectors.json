@@ -1,5 +1,5 @@
 {
- "about": "What store@ does with an address, a grant, an index and a version, as session meets it (caller session; tenant acme with a grant for create and update when `grant` is true). The Rust test (actors/store/tests/session_fidelity.rs) runs every case against the real service and the Go fake of session's tests (actors/session/internal/sessiond/fakes_test.go) runs the same, so the fake cannot drift from store@. A `?` in `want` is filled with the code and reason store@ gives; `want_ids` of `?` is a refusal. Index values are `v:<name>`.",
+ "about": "What store@ does with an address, a grant, an index and a version, as session meets it (caller session; tenant acme with a grant for create and update when `grant` is true). The Rust test (actors/store/tests/session_fidelity.rs) runs every case against the real service and the Go fake of session's tests (actors/session/internal/sessiond/fakes_test.go) runs the same, so the fake cannot drift from store@. A `?` in `want` is filled with the code and reason store@ gives; `want_ids` of `?` is a refusal. Index values are `v:<name>`. `ttl` is in seconds, and a write without it sends none.",
  "cases": [
   {
    "name": "a boundary-scoped kind is written at no tenant and needs no grant",
@@ -284,6 +284,105 @@
       "p1",
       "p2"
      ]
+    }
+   ]
+  },
+  {
+   "name": "a browser session is found by its subject, needs a grant and a ttl, and takes one writer for each version",
+   "steps": [
+    {
+     "write": {
+      "verb": "create",
+      "kind": "browser-session",
+      "tenant": "acme",
+      "id": "b1",
+      "indexes": [
+       "by_subject"
+      ],
+      "if_version": 0,
+      "ttl": 86400
+     },
+     "grant": false,
+     "want": "permission_denied/grant"
+    },
+    {
+     "write": {
+      "verb": "create",
+      "kind": "browser-session",
+      "tenant": "acme",
+      "id": "b1",
+      "indexes": [
+       "by_subject"
+      ],
+      "if_version": 0
+     },
+     "grant": true,
+     "want": "invalid_argument/ttl"
+    },
+    {
+     "write": {
+      "verb": "create",
+      "kind": "browser-session",
+      "tenant": "acme",
+      "id": "b1",
+      "indexes": [
+       "by_subject"
+      ],
+      "if_version": 0,
+      "ttl": 86401
+     },
+     "grant": true,
+     "want": "invalid_argument/ttl"
+    },
+    {
+     "write": {
+      "verb": "create",
+      "kind": "browser-session",
+      "tenant": "acme",
+      "id": "b1",
+      "indexes": [
+       "by_subject"
+      ],
+      "if_version": 0,
+      "ttl": 86400
+     },
+     "grant": true,
+     "want": "ok"
+    },
+    {
+     "write": {
+      "verb": "update",
+      "kind": "browser-session",
+      "tenant": "acme",
+      "id": "b1",
+      "indexes": [
+       "by_subject"
+      ],
+      "if_version": 9,
+      "ttl": 86400
+     },
+     "grant": true,
+     "want": "aborted/version"
+    },
+    {
+     "list": {
+      "kind": "browser-session",
+      "tenant": "acme",
+      "index": "by_subject",
+      "index_value": "v:by_subject"
+     },
+     "want_ids": [
+      "b1"
+     ]
+    },
+    {
+     "list": {
+      "kind": "browser-session",
+      "tenant": "acme",
+      "index": "by_client",
+      "index_value": "v:by_client"
+     },
+     "want_ids": "invalid_argument/index"
     }
    ]
   },

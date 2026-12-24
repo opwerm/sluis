@@ -3,24 +3,28 @@
 
 /// The sealed envelope's version byte (store-api.md "The sealed envelope").
 const ENVELOPE_VERSION: u8 = 0x01;
-/// The purpose byte of a stored item: `data`, the purpose of every sealed kind but one.
+/// The purpose byte of a stored item: `data`, the purpose of every sealed kind but two.
 const PURPOSE_DATA: u8 = 0x01;
+/// The purpose byte of `chain`, the purpose of the kind `BrowserSession` (ADR 0059): it is sealed as the facts of a chain are.
+const PURPOSE_CHAIN: u8 = 0x05;
 /// The purpose byte of `credential`, the purpose of the kind `StaffPasskey` and of no other (ADR 0006, "Data keys").
 const PURPOSE_CREDENTIAL: u8 = 0x06;
+/// The segment of the one kind whose value is sealed under `chain`. A `SessionChain` is a hashed kind that holds a sealed field.
+const CHAIN_KIND: &str = "browser-session";
 /// The segment of the one kind that is sealed under `credential`.
 const CREDENTIAL_KIND: &str = "staff-passkey";
 /// version (1) + purpose (1) + generation (4) + nonce (12) + tag (16).
 const ENVELOPE_MIN: usize = 34;
 
 /// Whether `value` has the header and the size of an envelope of the kind with the segment `segment`: the purpose is
-/// `credential` for `StaffPasskey` and `data` for every other sealed kind, so a kind is never stored under the other's
-/// key. store@ never opens it.
+/// `credential` for `StaffPasskey`, `chain` for `BrowserSession` and `data` for every other sealed kind, so a kind is never
+/// stored under another's key. store@ never opens it.
 #[must_use]
 pub fn envelope_ok(segment: &str, value: &[u8]) -> bool {
-    let purpose = if segment == CREDENTIAL_KIND {
-        PURPOSE_CREDENTIAL
-    } else {
-        PURPOSE_DATA
+    let purpose = match segment {
+        CREDENTIAL_KIND => PURPOSE_CREDENTIAL,
+        CHAIN_KIND => PURPOSE_CHAIN,
+        _ => PURPOSE_DATA,
     };
     value.len() >= ENVELOPE_MIN && value[0] == ENVELOPE_VERSION && value[1] == purpose
 }
@@ -249,6 +253,14 @@ mod tests {
         e[1] = 1;
         assert!(!envelope_ok("staff-passkey", &e));
         assert!(!envelope_ok("staff-passkey", &[]));
+        // And `chain` is the one purpose of the kind BrowserSession.
+        assert!(!envelope_ok("browser-session", &e));
+        e[1] = 6;
+        assert!(!envelope_ok("browser-session", &e));
+        e[1] = 5;
+        assert!(envelope_ok("browser-session", &e));
+        assert!(!envelope_ok("person", &e));
+        assert!(!envelope_ok("staff-passkey", &e));
     }
 
     #[test]

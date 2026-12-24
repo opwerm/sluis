@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	storev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
@@ -47,6 +48,7 @@ func TestTheFakeStoreAnswersAsStoreDoes(t *testing.T) {
 					ID        string   `json:"id"`
 					Indexes   []string `json:"indexes"`
 					IfVersion uint64   `json:"if_version"`
+					TTL       int64    `json:"ttl"`
 				} `json:"write"`
 				Grant bool   `json:"grant"`
 				Want  string `json:"want"`
@@ -74,6 +76,9 @@ func TestTheFakeStoreAnswersAsStoreDoes(t *testing.T) {
 					op.Verb = map[string]storev2alpha1.Verb{"create": storev2alpha1.Verb_CREATE, "update": storev2alpha1.Verb_UPDATE}[w.Verb]
 					for _, ix := range w.Indexes {
 						op.Indexes = append(op.Indexes, &commonv1alpha1.IndexEntry{Name: ix, Value: []byte("v:" + ix)})
+					}
+					if w.TTL != 0 {
+						op.Ttl = &durationpb.Duration{Seconds: w.TTL}
 					}
 					req := &storev2alpha1.WriteRequest{Operations: []*storev2alpha1.Operation{op}}
 					if s.Grant {

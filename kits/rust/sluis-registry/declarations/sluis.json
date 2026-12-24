@@ -658,6 +658,17 @@
       ]
     },
     {
+      "name": "BrowserSession",
+      "segment": "browser-session",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "ttlMax": "86400s",
+      "indexes": [
+        "by_subject"
+      ]
+    },
+    {
       "name": "WebAuthnChallenge",
       "segment": "web-authn-challenge",
       "class": "CLASS_TEMP",

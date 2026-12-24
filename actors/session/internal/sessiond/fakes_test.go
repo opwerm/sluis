@@ -125,7 +125,21 @@ func checkAddress(a *typev2alpha1.Address, verb string) (registry.Kind, error) {
 // needsGrant says whether store@ asks a grant for a write to the kind: every tenant-scoped address does.
 func needsGrant(k registry.Kind) bool { return k.Scope == "boundary+tenant" }
 
-var defaultTTL = map[string]time.Duration{"auth-code": time.Minute, "session-chain": 24 * time.Hour, "web-authn-challenge": 5 * time.Minute}
+// defaultTTL is the default of the kinds whose registry row states one. store@ refuses a write to another temp kind without a ttl.
+var defaultTTL = map[string]time.Duration{"auth-code": time.Minute, "web-authn-challenge": 5 * time.Minute}
+
+// ttlOf is the lifetime of a write, or store@'s refusal of it.
+func ttlOf(op *storev2alpha1.Operation) (time.Duration, error) {
+	k, _ := registry.KindBySegment(op.GetAddress().GetKind())
+	ttl := defaultTTL[k.Segment]
+	if op.GetTtl() != nil {
+		ttl = op.GetTtl().AsDuration()
+	}
+	if k.Class == "temp" && op.GetVerb() != storev2alpha1.Verb_DELETE && (ttl <= 0 || ttl > k.TTLMax) {
+		return 0, refusal.New(connect.CodeInvalidArgument, "ttl", "operations.ttl")
+	}
+	return ttl, nil
+}
 
 func key(kind, tenant, id string) string { return kind + "\x00" + tenant + "\x00" + id }
 
@@ -342,6 +356,9 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 			return nil, refusal.New(connect.CodeInvalidArgument, "batch", "operations")
 		}
 		seen[k] = true
+		if _, err := ttlOf(op); err != nil {
+			return nil, err
+		}
 		cur, exists := f.live(k)
 		switch op.GetVerb() {
 		case storev2alpha1.Verb_CREATE:
@@ -366,10 +383,7 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 			delete(f.items, k)
 			continue
 		}
-		ttl := defaultTTL[a.GetKind()]
-		if op.GetTtl() != nil {
-			ttl = op.GetTtl().AsDuration()
-		}
+		ttl, _ := ttlOf(op)
 		if f.ttls == nil {
 			f.ttls = map[string]time.Duration{}
 		}
