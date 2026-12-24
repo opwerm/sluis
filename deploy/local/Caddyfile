@@ -9,6 +9,9 @@
 	}
 }
 
+# Port 443 is for a client inside the project's network that reaches the issuer's URL as it is written, with no port: the
+# Kubernetes API server of `just local-kube-smoke`. It is not published on the host.
+https://sluis.dev.local.test:443,
 https://sluis.dev.local.test:8443 {
 	tls /tls/leaf.pem /tls/leaf.key
 

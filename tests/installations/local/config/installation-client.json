@@ -11,6 +11,20 @@
       "acme:example-app:user"
     ]
   },
+  "k8s:local": {
+    "id": "k8s:local",
+    "kind": "exchange",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
+  "aws:local:deployer": {
+    "id": "aws:local:deployer",
+    "kind": "exchange",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
   "example-app": {
     "id": "example-app",
     "kind": "confidential",
