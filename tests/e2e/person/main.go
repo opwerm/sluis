@@ -14,6 +14,10 @@
 // signature: not a password, not a code, not a token's third part.
 //
 // The same executable is the client inside the containers (`person step <name>`), as the M1 smoke's is.
+//
+// Against another installation: SLUIS_E2E_HOST (default sluis.dev.local.test), SLUIS_E2E_FRONT (address:port of its HTTPS
+// forwarder), SLUIS_E2E_CA (PEM), SLUIS_E2E_CLIENT_SECRET (the confidential client's) and SLUIS_E2E_EXCHANGE=1 (run the
+// exchange steps). What needs containers or local files is skipped with a line, never passed.
 package main
 
 import (

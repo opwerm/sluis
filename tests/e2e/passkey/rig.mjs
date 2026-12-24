@@ -22,6 +22,10 @@
 //      an origin that is not in the list (the page served from another host of the installation), and a held person.
 //
 // It leaves nothing behind: the browser, its profile and the home are removed, a hold is lifted, no container is started.
+//
+// Against another installation: SLUIS_E2E_HOST (default sluis.dev.local.test), SLUIS_E2E_FRONT (address:port of its HTTPS
+// forwarder), SLUIS_E2E_CA (PEM) and SLUIS_E2E_RP_ID (default local.test). There the passkeys cannot be deleted (they stay on
+// alice, who may have ten), nobody can be held, and the audit log cannot be read: each is skipped with a line.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
@@ -32,13 +36,17 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(process.env.SLUIS_ROOT ?? process.cwd());
 const PORT = process.env.SLUIS_LOCAL_PORT ?? '8443';
-const CA = process.env.SSL_CERT_FILE ?? join(ROOT, '.cache/local/ca/ca.pem');
+const CA = process.env.SLUIS_E2E_CA || (process.env.SSL_CERT_FILE ?? join(ROOT, '.cache/local/ca/ca.pem'));
 const SECRETS = process.env.SLUIS_KEYCLOAK_SECRETS ?? join(process.env.SLUIS_BUILD_DIR ?? '', 'keycloak-secrets.env');
 const SPINE = process.env.SLUIS_SPINE ?? join(ROOT, 'dist/local/spine');
 const AUDIT = process.env.SLUIS_AUDIT_SEARCH ?? join(ROOT, 'dist/local/audit-search');
-const FRONT = 'sluis.dev.local.test';
+const FRONT = process.env.SLUIS_E2E_HOST || 'sluis.dev.local.test';
+const REMOTE = FRONT !== 'sluis.dev.local.test';
+const ADDR = process.env.SLUIS_E2E_FRONT || `127.0.0.1:${PORT}`;
+const RP_ID = process.env.SLUIS_E2E_RP_ID || 'local.test';
 const BASE = `https://${FRONT}`;
-const OTHER = 'app.local.test'; // a host of the installation that the FrontHost does not list as an origin
+// A host under the RP ID that the FrontHost does not list as an origin.
+const OTHER = FRONT === `app.${RP_ID}` ? `rig.${RP_ID}` : `app.${RP_ID}`;
 const IDP = '127.0.0.1:8180';
 const ONLY = (process.env.SLUIS_PASSKEY_RIG_ONLY ?? '').split(',').filter(Boolean); // sections to run, for work on one: sync, csp, stale, origin, hold
 const want = (name) => ONLY.length === 0 || ONLY.includes(name);
@@ -51,6 +59,12 @@ const sha256b64 = (s) => createHash('sha256').update(s).digest('base64');
 
 const checks = [];
 const notes = [];
+let skips = 0;
+// A step that a remote installation cannot run here. It is not a pass.
+function skipped(what, why) {
+  skips++;
+  note(`skipped (remote): ${what} - ${why}`);
+}
 function check(ok, what, evidence = '') {
   checks.push({ ok: !!ok, what, evidence });
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${evidence ? `: ${evidence}` : ''}`);
@@ -158,7 +172,7 @@ async function launch(chrome, home, extra) {
   const child = spawn(chrome.path, [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-extensions', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    `--host-resolver-rules=MAP *.local.test 127.0.0.1:${PORT}`, ...extra, 'about:blank',
+    `--host-resolver-rules=${REMOTE ? `MAP ${FRONT} ${ADDR}, MAP *.${RP_ID} ${ADDR}` : `MAP *.local.test ${ADDR}`}`, ...extra, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home } });
   let err = '';
   const ws = await new Promise((ok, fail) => {
@@ -381,12 +395,13 @@ async function main() {
   const tr = trust(dir);
   note(`browser: ${chrome.version}, headless`);
   note(`trust: ${tr.how}`);
-  const auditBefore = ONLY.length === 0 ? auditCounts() : {};
+  const auditBefore = ONLY.length === 0 && !REMOTE ? auditCounts() : {};
   const browser = await launch(chrome, tr.home, tr.args);
   const hold = { on: false };
   // A person has at most ten passkeys and the rig adds three: it starts and ends with none, so that it can run again.
-  const forgot = runSpine('forget');
-  note(`spine forget: ${forgot}`);
+  const forgot = REMOTE ? '' : runSpine('forget');
+  if (REMOTE) skipped('deleting the test passkeys at the start and the end', 'it reads the local store; they stay on alice, who may have ten');
+  else note(`spine forget: ${forgot}`);
   const found = Number((/deleted (\d+) passkeys/.exec(forgot) ?? [])[1] ?? 0);
   if (found > 0) console.log(`WARNING: ${found} passkey(s) of the test tenant were there at the start and are deleted: this run did not make them`);
   try {
@@ -467,8 +482,8 @@ async function main() {
     const after = (await tab.send('Network.getCookies', { urls: [BASE] })).cookies.some((c) => c.name === '__Host-sluis_ceremony');
     check(!after, 'the done page cleared the cookie');
     const creds = (await tab.send('WebAuthn.getCredentials', { authenticatorId: usb })).credentials;
-    check(creds.length === 1 && creds[0].isResidentCredential && creds[0].rpId === 'local.test' && Buffer.from(creds[0].userHandle, 'base64').length === 32,
-      'the authenticator holds one discoverable credential for local.test with a 32-byte user handle', `${creds.length} credential, rpId ${creds[0]?.rpId}`);
+    check(creds.length === 1 && creds[0].isResidentCredential && creds[0].rpId === RP_ID && Buffer.from(creds[0].userHandle, 'base64').length === 32,
+      `the authenticator holds one discoverable credential for ${RP_ID} with a 32-byte user handle`, `${creds.length} credential, rpId ${creds[0]?.rpId}`);
 
     if (want('sync')) {
     // A synced passkey of the same person: a second authenticator with backup eligibility, the same user handle.
@@ -585,13 +600,14 @@ async function main() {
     const wrong = await ev(tab, `({ kind: document.body.dataset.sluisPage, text: document.body.innerText })`);
     const wrongPost = requests(tab).find((r) => r.request.method === 'POST');
     const wrongCreds = (await tab.send('WebAuthn.getCredentials', { authenticatorId: auth4 })).credentials;
-    check(wrongCreds.length === 1, 'the browser made a credential for the page at the other host (the relying party is local.test, which it may claim)');
+    check(wrongCreds.length === 1, 'the browser made a credential for the page at the other host (the relying party is ' + RP_ID + ', which it may claim)');
     check(wrongPost?.request.headers.Origin === `https://${OTHER}`, 'the post says its origin is the other host', wrongPost?.request.headers.Origin);
     check(wrong.kind === 'passkey-error', 'the answer is refused: the origin is not in the list of FrontHost', wrong.text.split('\n')[0]);
     await tab.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: auth4 });
     }
 
-    if (want('hold')) {
+    if (want('hold') && REMOTE) skipped('5c, a held person (at the answer and at the callback)', 'holding one writes the local store');
+    if (want('hold') && !REMOTE) {
     // 5c. A held person: at the finish (held after the page was made) and at the callback (held before it).
     const auth5 = await authenticator(tab, { synced: false });
     await toRegistrationPage(tab, s);
@@ -611,18 +627,19 @@ async function main() {
     hold.on = false;
     }
 
-    if (ONLY.length === 0) {
+    if (ONLY.length === 0 && REMOTE) skipped('5, the records of the audit log and their reasons', 'the audit search and the counts are the local run\'s');
+    if (ONLY.length === 0 && !REMOTE) {
       console.log('\n== 5. What the server decided (the audit log)');
       await auditChecks(auditBefore);
     }
   } finally {
     if (hold.on) { try { runSpine('unhold'); } catch (e) { console.error(`unhold failed: ${e.message}`); } }
-    try { note(`spine forget: ${runSpine('forget')}`); } catch (e) { console.error(`forget failed: ${e.message}`); }
+    if (!REMOTE) try { note(`spine forget: ${runSpine('forget')}`); } catch (e) { console.error(`forget failed: ${e.message}`); }
     await browser.stop();
     rmSync(dir, { recursive: true, force: true });
   }
   const failed = checks.filter((c) => !c.ok);
-  console.log(`\n${checks.length - failed.length} of ${checks.length} checks passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  console.log(`\n${checks.length - failed.length} of ${checks.length} checks passed in ${((Date.now() - t0) / 1000).toFixed(0)} s${skips ? `; ${skips} steps skipped (remote), not passed` : ''}`);
   if (OUT) writeFileSync(OUT, JSON.stringify({ checks, notes }, null, 1));
   if (failed.length) {
     for (const f of failed) console.error(`FAILED: ${f.what} ${f.evidence}`);
@@ -638,7 +655,7 @@ function auditCounts() {
   if (!existsSync(AUDIT)) throw new Error(`${AUDIT} is missing: build it with go build -o dist/local/audit-search ./tools/harness/audit-search`);
   const out = {};
   for (const action of ['session.passkey_add', 'session.passkey_enrol', 'session.passkey_register']) {
-    const r = spawnSync(AUDIT, ['-ca', CA, '-addr', `127.0.0.1:${PORT}`, '-group', '-limit', '1000', `since:${WINDOW}`, `action:${action}`], { encoding: 'utf8' });
+    const r = spawnSync(AUDIT, ['-ca', CA, '-addr', ADDR, '-group', '-limit', '1000', `since:${WINDOW}`, `action:${action}`], { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`audit-search: ${r.stderr || r.stdout}`);
     for (const l of r.stdout.split('\n')) {
       const m = l.match(/^\s*(\d+)\s+(session\.passkey_\w+)\s+\S+\s*(\S*)\s*$/);

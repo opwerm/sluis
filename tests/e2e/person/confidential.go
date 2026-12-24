@@ -18,9 +18,15 @@ import (
 // secret `just local-up` makes and keeps in the run's state directory.
 const confidentialClient = "example-app"
 
-// clientSecret reads the secret of the confidential client from the state directory of the run. It is returned to the
-// caller only; it is never printed.
+// clientSecretEnv holds the secret for an installation whose state directory is not here.
+const clientSecretEnv = "SLUIS_E2E_CLIENT_SECRET" //nolint:gosec // G101: the variable's name, not a secret
+
+// clientSecret reads the secret of the confidential client from clientSecretEnv, else from the state directory of the run.
+// It is returned to the caller only; it is never printed.
 func (c *config) clientSecret() (string, error) {
+	if s := os.Getenv(clientSecretEnv); s != "" {
+		return s, nil
+	}
 	b, err := os.ReadFile(filepath.Join(c.root, ".cache", "local", "client-"+confidentialClient))
 	if err != nil {
 		return "", fmt.Errorf("the secret of %s: %w (run `just local-up`)", confidentialClient, err)

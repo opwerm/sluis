@@ -15,7 +15,7 @@ import (
 )
 
 // issuer is the discovery address of the installation's issuer: the suite fetches it by the name, through the relay.
-const discoveryURL = "https://" + issuerHost + "/.well-known/openid-configuration"
+var discoveryURL = "https://" + issuerHost + "/.well-known/openid-configuration"
 
 // The two clients of the plans (tests/installations/local/config/installation-client.json).
 const (

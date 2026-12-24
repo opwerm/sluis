@@ -1,0 +1,25 @@
+# The local installation (added to compose.yaml by run.sh): a relay on both networks carries the bytes.
+#
+#   SLUIS_OIDF_NETWORK  the Compose network of the local installation, <project>_default
+services:
+  # The installation's issuer is https://sluis.dev.local.test, with no port, and its forwarder serves port 8443 of its container.
+  # The issuer's name is given to this relay on the suite's network, at 443, and it carries the bytes to the forwarder, so the TLS the suite sees is the forwarder's and nothing is ended or changed on the
+  # way. This container alone is on both networks.
+  relay:
+    image: alpine/socat@sha256:466c8a0383e16463fabdb7df01008292fb78d07da60224a46cb5d3142ce122ed
+    command: ["TCP-LISTEN:443,fork,reuseaddr", "TCP:forwarder:8443"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    networks:
+      default:
+        aliases: [sluis.dev.local.test]
+      installation: {}
+    logging: { driver: json-file, options: { max-size: 200k, max-file: "2" } }
+  server:
+    depends_on: [relay]
+networks:
+  installation:
+    name: ${SLUIS_OIDF_NETWORK:?set SLUIS_OIDF_NETWORK to the network of the local installation}
+    external: true

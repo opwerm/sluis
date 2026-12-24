@@ -117,11 +117,17 @@ func (s *session) revocation(ctx context.Context) error {
 		return fmt.Errorf("the revoked token refreshed or was not refused as invalid_grant: %d: %w", st, err)
 	}
 	// Exactly that grant: the CLI's own session, from the sign-in of step 1, still gets a token.
-	viaCLI, err := s.token(ctx, audience)
-	if err != nil || viaCLI == "" {
-		return fmt.Errorf("the CLI's session ended with the other one: %w", err)
+	untouched := ", and the CLI's session is untouched"
+	if exchangeRuns() {
+		viaCLI, err := s.token(ctx, audience)
+		if err != nil || viaCLI == "" {
+			return fmt.Errorf("the CLI's session ended with the other one: %w", err)
+		}
+	} else {
+		untouched = ""
+		skipped("that the CLI's session is untouched by the revocation", "it asks the exchange service (SLUIS_E2E_EXCHANGE=1 runs it)")
 	}
 	fmt.Println("revocation:    200 for the refresh token, the same 200 again and for an unknown token, 400 unsupported_token_type for an access token, 401 with a secret;")
-	fmt.Println("               the revoked token no longer refreshes, and the CLI's session is untouched")
+	fmt.Println("               the revoked token no longer refreshes" + untouched)
 	return nil
 }

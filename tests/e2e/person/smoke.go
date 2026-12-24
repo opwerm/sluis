@@ -39,7 +39,7 @@ func smoke() error {
 	}
 	var from int64
 	err = smokeRun(cfg, &from)
-	if err != nil && os.Getenv("PERSON_TRACE") != "" {
+	if err != nil && os.Getenv("PERSON_TRACE") != "" && !remote {
 		cfg.diagnose(from)
 	}
 	return err
@@ -71,7 +71,9 @@ func (c *config) diagnose(from int64) {
 
 func smokeRun(cfg *config, fromOut *int64) error {
 	var err error
-	if err := cfg.requireHealthy(); err != nil {
+	if remote {
+		skipped("the health check of the services", "it reads the installation's containers")
+	} else if err := cfg.requireHealthy(); err != nil {
 		return err
 	}
 	s, err := newSession(cfg, "alice")
@@ -92,9 +94,11 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	}
 	// The records of this run are the entries after the log's size now.
 	from := fromOut
-	if err := cfg.copyLog(logCopy); err == nil {
-		if *from, err = logSize(logCopy); err != nil {
-			return err
+	if !remote {
+		if err := cfg.copyLog(logCopy); err == nil {
+			if *from, err = logSize(logCopy); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -142,6 +146,39 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("UserInfo: %w", err)
 	}
 
+	if exchangeRuns() {
+		if err := s.exchangeSteps(ctx, &jwks, idClaims, atClaims, loginAT); err != nil {
+			return err
+		}
+	} else {
+		skipped("2. sluis token --audience "+audience+" and 2b. the confidential client's exchange", "they need the exchange service (SLUIS_E2E_EXCHANGE=1 runs them)")
+	}
+
+	// --- 2c. What a client asks of the authentication: prompt and max_age, against the identity provider.
+	if err := s.prompts(ctx); err != nil {
+		return err
+	}
+
+	// --- 2d. Revocation: a session of its own, ended by its refresh token, next to the CLI's.
+	fmt.Println("\n== 2d. POST /revoke (RFC 7009)")
+	if err := s.revocation(ctx); err != nil {
+		return fmt.Errorf("revocation: %w", err)
+	}
+
+	if remote {
+		skipped("3. the records of every step in the audit log", "it reads the writer's volume and containers")
+		skipped("sluis audit verify", "it needs a copy of the writer's volume and its log")
+		fmt.Println("\nsmoke: the remote steps that ran passed; the skipped ones above did not run, so this is not the M2 proof")
+		return nil
+	}
+	return auditTrail(cfg, logCopy, *from)
+}
+
+// exchangeRuns says whether the steps that need the exchange service run: always locally, on request elsewhere.
+func exchangeRuns() bool { return !remote || os.Getenv("SLUIS_E2E_EXCHANGE") == "1" }
+
+// exchangeSteps are steps 2 and 2b: the CLI's exchange, and the same exchange as a confidential client.
+func (s *session) exchangeSteps(ctx context.Context, jwks *jose.JSONWebKeySet, idClaims, atClaims map[string]any, loginAT string) error {
 	// --- 2. The exchange: sluis token --audience example-app.
 	fmt.Println("\n== 2. sluis token --audience " + audience + " (exchange, RFC 8693)")
 	tok, err := s.token(ctx, audience)
@@ -159,7 +196,7 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	if xClaims["client_id"] != cliID {
 		return fmt.Errorf("the CLI's exchanged token has client_id %v, want %s", xClaims["client_id"], cliID)
 	}
-	kid, err = verifyToken(tok, &jwks)
+	kid, err := verifyToken(tok, jwks)
 	if err != nil {
 		return fmt.Errorf("the exchanged token: %w", err)
 	}
@@ -174,6 +211,10 @@ func smokeRun(cfg *config, fromOut *int64) error {
 
 	// --- 2b. The same exchange as a confidential client: its secret authenticates the client that asks (ADR 0022), and
 	// the subject token is still the public native client's.
+	if remote && os.Getenv(clientSecretEnv) == "" {
+		skipped("2b. the confidential client's exchange", clientSecretEnv+" is not set")
+		return nil
+	}
 	fmt.Println("\n== 2b. token exchange as the confidential client " + confidentialClient + " (HTTP Basic)")
 	cHdr, cClaims, err := s.confidentialExchange(ctx, loginAT)
 	if err != nil {
@@ -190,21 +231,15 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("the confidential client's exchanged token has client_id %v, want %s", cClaims["client_id"], confidentialClient)
 	}
 	fmt.Println("client exchange: 200, a token for " + audience + ", the same subject; the subject token was sluis-cli's")
+	return nil
+}
 
-	// --- 2c. What a client asks of the authentication: prompt and max_age, against the identity provider.
-	if err := s.prompts(ctx); err != nil {
-		return err
-	}
-
-	// --- 2d. Revocation: a session of its own, ended by its refresh token, next to the CLI's.
-	fmt.Println("\n== 2d. POST /revoke (RFC 7009)")
-	if err := s.revocation(ctx); err != nil {
-		return fmt.Errorf("revocation: %w", err)
-	}
-
+// auditTrail is step 3, the local installation's alone: it reads the writer's volume and containers.
+func auditTrail(cfg *config, logCopy string, from int64) error {
 	// --- 3. The audit trail.
 	fmt.Println("\n== 3. The audit trail (emitters, spool, writer, fs blob)")
 	var ev *eventsOut
+	var err error
 	deadline := time.Now().Add(batchWait)
 	for {
 		if err := os.RemoveAll(logCopy); err != nil {
@@ -216,7 +251,7 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		if err := cfg.copyLog(logCopy); err != nil {
 			return err
 		}
-		ev, err = cfg.events(logCopy, *from)
+		ev, err = cfg.events(logCopy, from)
 		if err != nil && !strings.Contains(err.Error(), "no checkpoint yet") {
 			return fmt.Errorf("the records of this run: %w", err)
 		}
