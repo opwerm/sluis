@@ -23,8 +23,8 @@ concurrency:
 jobs:
   site:
     name: site (lint, strict build, links)
-    # Always a runner of GitHub: the last part renders the pages in Chrome, which that image has.
-    runs-on: ubuntu-latest
+    # The last part renders the pages in Chromium. It and its fonts are of the job's devbox, because a runner may have neither.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
-          devbox-config: .github/devbox/site
+          devbox-config: .github/devbox/site-check
       # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
       # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
       - name: Find the day for the link check cache
@@ -53,8 +53,9 @@ jobs:
       # the run on main fails on those hosts too, so that a link that rots is noticed.
       # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
       # anonymous requests (lychee --github-token); the token of the run only reads public content here.
-      - run: devbox run -c .github/devbox/site -- just site-check
+      - run: devbox run -c .github/devbox/site-check -- just site-check
         env:
+          CHROME: chromium
           GITHUB_TOKEN: ${{ github.token }}
           PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
           SLUIS_LINKS_MODE: ${{ github.event_name == 'push' && 'strict' || 'lenient' }}

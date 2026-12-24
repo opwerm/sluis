@@ -1,0 +1,24 @@
+{
+  "packages": {
+    "nodejs": "26.11.1",
+    "yarn-berry": "4.18.1",
+    "just": "1.58.0",
+    "lychee": "0.24.2",
+    "jq": "1.8.2",
+    "python": {
+      "version": "3.15.0",
+      "patch": "never"
+    },
+    "chromium": {
+      "version": "159.0.8154.107",
+      "platforms": [
+        "x86_64-linux",
+        "aarch64-linux"
+      ]
+    },
+    "dejavu_fonts": "2.37"
+  },
+  "env": {
+    "FONTCONFIG_FILE": "$DEVBOX_PROJECT_ROOT/fonts.conf"
+  }
+}

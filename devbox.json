@@ -25,7 +25,9 @@
     "syft":              "1.55.0",
     "cargo-auditable":   "0.7.6",
     "zstd":              "1.5.7",
-    "systemd":           {"version": "259.3", "platforms": ["x86_64-linux", "aarch64-linux"]}
+    "systemd":           {"version": "259.3", "platforms": ["x86_64-linux", "aarch64-linux"]},
+    "chromium":          {"version": "159.0.8154.107", "platforms": ["x86_64-linux", "aarch64-linux"]},
+    "dejavu_fonts":      "2.37"
   },
   "env": {
     "RUSTUP_AUTO_INSTALL":      "0",
