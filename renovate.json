@@ -1,0 +1,95 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Renovate moves the Go modules, the site's packages, the base images and the GitHub Actions. It is run centrally, from outside this repository.",
+    "Crates and the OCSF schema compiler stay with Dependabot (.github/dependabot.yaml): the central run has no cargo to rewrite Cargo.lock and no tool to rewrite the hash in requirements.txt.",
+    "Security fixes come at once; everything else on Monday, one pull request per ecosystem, and only versions that have been public for a week. A person merges."
+  ],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":disableDependencyDashboard",
+    ":semanticCommits"
+  ],
+  "ignorePresets": ["group:monorepos", "group:recommended"],
+  "labels": ["dependencies"],
+  "automerge": false,
+  "semanticCommitType": "build",
+  "semanticCommitScope": "deps",
+  "enabledManagers": ["gomod", "npm", "dockerfile", "github-actions"],
+  "ignorePaths": ["**/node_modules/**", "third_party/**", "**/tests/**"],
+  "postUpdateOptions": ["gomodTidy", "gomodTidyAll"],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security"]
+  },
+  "osvVulnerabilityAlerts": true,
+  "timezone": "Etc/UTC",
+  "schedule": ["before 7am on monday"],
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "description": "Go modules together",
+      "matchManagers": ["gomod"],
+      "groupName": "go"
+    },
+    {
+      "description": "The packages of the site together",
+      "matchManagers": ["npm"],
+      "groupName": "site"
+    },
+    {
+      "description": "Base images together. A registry gives no date for a digest, so there is no waiting time to apply",
+      "matchManagers": ["dockerfile"],
+      "groupName": "images",
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "A major update of a module or a package needs reading: a pull request of its own",
+      "matchManagers": ["gomod", "npm"],
+      "matchUpdateTypes": ["major"],
+      "groupName": null,
+      "addLabels": ["major"]
+    },
+    {
+      "description": "GitHub Actions together, major versions too: the checks of the pull request run them",
+      "matchManagers": ["github-actions"],
+      "groupName": "actions"
+    },
+    {
+      "description": "Pinned on purpose: the atoom pin moves with a checked change (`just atoom-sync`), not with a bot, under its old and its new module path. sluis.id is this repository itself",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/truvity/**", "atoom.id/**", "sluis.id/**", "github.com/opwerm/sluis/**"],
+      "enabled": false
+    },
+    {
+      "description": "The Go version moves by hand, together with devbox.json and deploy/boards/go-toolchain.sha256",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "enabled": false
+    },
+    {
+      "description": "Yarn is pinned here and in devbox.json; the two move together, by hand",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["packageManager", "engines"],
+      "enabled": false
+    },
+    {
+      "description": "Held back: from version 15 the adapter reads cloudflare.config.ts instead of wrangler.jsonc and is deployed with `cf` instead of wrangler. That is a change of the deploy path, to be made and tried on its own, not in a dependency update",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@astrojs/cloudflare"],
+      "allowedVersions": "<15"
+    },
+    {
+      "description": "No newer Ubuntu release: the image in deploy/boards is the 22.04 userland of the native build (deploy/boards/native-build.sh refuses any other), chosen for its old glibc. A new digest of 22.04 still comes",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ubuntu"],
+      "allowedVersions": "/^22\\.04$/"
+    },
+    {
+      "description": "The runner a job runs on is chosen by hand",
+      "matchDatasources": ["github-runners"],
+      "enabled": false
+    }
+  ]
+}

@@ -1,18 +1,11 @@
-# Dependency updates: one pull request a week per ecosystem, everything grouped, so that the
-# queue stays small. Security updates are separate and come at once.
+# Dependabot moves the crates and the OCSF schema compiler; Renovate (renovate.json) moves the rest. These two stay here
+# because the central Renovate run has no cargo to rewrite Cargo.lock and no tool to rewrite the hash in requirements.txt.
+# One pull request a week per ecosystem, everything grouped, so that the queue stays small.
 #
-# Go modules and crates under github.com/truvity are left alone: they are pinned on purpose
-# (the atoom pin moves with a checked change, not with a bot).
+# The crates under github.com/truvity are left alone: they are pinned on purpose (the atoom pin moves with a checked
+# change, not with a bot).
 version: 2
 updates:
-  - package-ecosystem: gomod
-    directories: ["/", "/tools/auditlog", "/tools/release/packages"]
-    schedule: {interval: weekly, day: monday}
-    ignore:
-      - dependency-name: "github.com/truvity/*"
-    groups:
-      go: {patterns: ["*"]}
-
   - package-ecosystem: cargo
     directory: "/"
     schedule: {interval: weekly, day: monday}
@@ -28,39 +21,8 @@ updates:
     groups:
       rust: {patterns: ["*"]}
 
-  - package-ecosystem: npm
-    directory: "/site"
-    schedule: {interval: weekly, day: monday}
-    ignore:
-      # Held back: from version 15 the adapter reads cloudflare.config.ts instead of wrangler.jsonc
-      # and is deployed with `cf` instead of wrangler. That is a change of the deploy path, to be
-      # made and tried on its own, not in a dependency update.
-      - dependency-name: "@astrojs/cloudflare"
-        versions: [">= 15"]
-    groups:
-      site: {patterns: ["*"]}
-
   - package-ecosystem: pip
     directory: "/tools/ocsf"
     schedule: {interval: weekly, day: monday}
     groups:
       ocsf: {patterns: ["*"]}
-
-  - package-ecosystem: docker
-    directories: ["/deploy/release", "/deploy/local", "/deploy/mimic", "/deploy/boards"]
-    schedule: {interval: weekly, day: monday}
-    ignore:
-      # No newer Ubuntu release: the image in /deploy/boards is the 22.04 userland of the native
-      # build (deploy/boards/native-build.sh refuses any other), chosen for its old glibc. The
-      # rule does not cover 22.04 itself, so it does not block a new digest of that tag.
-      - dependency-name: "ubuntu"
-        versions: ["> 22.04"]
-    groups:
-      images: {patterns: ["*"]}
-
-  - package-ecosystem: github-actions
-    # "/" is the workflows; an action of our own is a directory by itself.
-    directories: ["/", "/.github/actions/build-cache/restore", "/.github/actions/build-cache/save"]
-    schedule: {interval: weekly, day: monday}
-    groups:
-      actions: {patterns: ["*"]}
