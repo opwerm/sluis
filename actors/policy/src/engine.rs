@@ -593,7 +593,7 @@ impl Engine {
         if inputs
             .stores
             .iter()
-            .any(|(s, groups)| !kv::name_ok(s) || !groups.iter().all(|g| kv::name_ok(g)))
+            .any(|(s, groups)| !kv::store_ok(s) || !groups.iter().all(|g| kv::name_ok(g)))
         {
             problems.push("KvStore: the name of a store or of a group is not valid".into());
         }

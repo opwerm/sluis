@@ -1,0 +1,17 @@
+{
+  "note": "TEST DATA ONLY: the private keys and the data key below are public and protect nothing. A fixed vector for the wrap of a KV store's data key (ADR 0086): the store is the scope, in the tenant's place, and the purpose is secret. info is \"sluis-wrap-v1\" | u16 len | installation | u16 len | scope | u16 len | purpose | u32 generation | u16 len | recipient, big-endian; kek = HKDF-SHA384(shared_secret, empty salt, info, 32); wrapped_key = AES key wrap (RFC 3394) of data_key under kek. Scalars and points are P-384, points SEC1 uncompressed; bytes are hex. Made with a program of the Go standard library alone, not with the code under test.",
+  "installation": "prod",
+  "scope": "team",
+  "purpose": "secret",
+  "generation": 1,
+  "recipient": "recipient-label-one",
+  "recipient_private": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+  "recipient_public": "04c76f2283dda95cd49b0ed9e733d2904474e37216f124e13d2c9ab4cf01021c49ad9cabb3d0b97499aef2f0ab313fa02826bc1f83451b5c8962a75caff73588d4400a6296436154fb343c393e91048a6c7bcbadc83cd8a5f26feae883156f92a1",
+  "ephemeral_private": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+  "ephemeral_public": "04db89855d1980b2aacdec0752249bea9e0630c16b69c095f6c752b2547b520d8109511d908881491780594f03cfee8a0a8ca0eb1e634971e4c6fc551ca684edc32994c9068fc83964eb7ada3bbb9b1f2469d57da6460ba7462d4d3b9e9a4fe421",
+  "shared_secret": "9fafc5903b2f873ed24fffa1c5d44d75bf047179b13b3b3ea3681cfb329e80477e17aaa98ab10bff8265a0a6e9da74aa",
+  "info": "736c7569732d777261702d7631000470726f6400047465616d0006736563726574000000010013726563697069656e742d6c6162656c2d6f6e65",
+  "kek": "68be5fbb4abb39f97cd442bce13a4bec2fe27eff8e857dc4983c38cab2319c8f",
+  "data_key": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+  "wrapped_key": "519a5bf7f56fbe6ff6cdfa1c5a7ec93d1a41375f6098eb3d4b35e5a4237159687d0e382e9723fa6a"
+}

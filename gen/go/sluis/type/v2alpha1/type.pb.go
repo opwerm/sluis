@@ -229,7 +229,7 @@ type Grant struct {
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`    // at most 60 s after issued_at
 	DecisionId    string                 `protobuf:"bytes,8,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"` // UUIDv7, also in the audit record of the decision
 	Action        string                 `protobuf:"bytes,9,opt,name=action,proto3" json:"action,omitempty"`                           // the Cedar action that allowed it, e.g. "token.issue"
-	Stores        []string               `protobuf:"bytes,10,rep,name=stores,proto3" json:"stores,omitempty"`                          // KV store names (0047), each once: 1 to 16, each 1 to 32 characters of a-z, 0-9, "-" and "_". No name means every store. key_ops is then "seal" and "open" only
+	Stores        []string               `protobuf:"bytes,10,rep,name=stores,proto3" json:"stores,omitempty"`                          // KV store names (0047), each once: 1 to 16, each 1 to 32 characters of a-z, 0-9, "-" and "_" and not "-" alone. No name means every store. key_ops is then "seal" and "open" only
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

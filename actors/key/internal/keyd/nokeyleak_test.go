@@ -4,6 +4,7 @@ package keyd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
@@ -198,11 +199,9 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 			t.Fatalf("the wrap id %q does not name the key of its value", it.GetAddress().GetId())
 		}
 		ref.tenant = it.GetAddress().GetTenant()
-		tenant := ref.tenant
-		if tenant == "" {
-			tenant = envelope.NoTenant
-		}
-		key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: tenant, Purpose: keyName(ref), Generation: ref.generation, Recipient: n.srv.recipient}, secret, w.GetWrappedKey())
+		// The tenant's place of the context: the tenant, the store of a store's key, or "-".
+		scope := cmp.Or(ref.tenant, ref.store, envelope.NoTenant)
+		key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: scope, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.recipient}, secret, w.GetWrappedKey())
 		if err != nil {
 			t.Fatalf("the node's own wrap of %v does not open: %v", ref, err)
 		}

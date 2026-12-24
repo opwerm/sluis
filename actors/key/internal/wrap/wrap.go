@@ -29,7 +29,7 @@ const (
 // another key, in another boundary or tenant, or by another recipient.
 type Context struct {
 	Boundary   string
-	Tenant     string // "-" for a boundary purpose
+	Tenant     string // "-" for a boundary purpose; the KV store for the key of one
 	Purpose    string
 	Generation uint32
 	Recipient  string

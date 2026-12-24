@@ -5,7 +5,7 @@
   "type": "object",
   "minProperties": 1,
   "propertyNames": {
-    "pattern": "^[a-z0-9_-]{1,32}$",
+    "pattern": "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$",
     "maxLength": 128
   },
   "additionalProperties": {
@@ -14,7 +14,7 @@
   "$defs": {
     "KvStore": {
       "type": "object",
-      "description": "KvStore is the kind KvStore (0047 \"What KV is\"): one key-value store, keyed by its name, which is 1 to 32 characters of a-z, 0-9, \"-\" and \"_\" (the loader). No tenant owns a store, and policy decides who reaches which path. No document means that the installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule asks for a fresh sign-in is policy and not a field here (REQ-KV-036).",
+      "description": "KvStore is the kind KvStore (0047 \"What KV is\"): one key-value store, keyed by its name, which is 1 to 32 characters of a-z, 0-9, \"-\" and \"_\" and not \"-\" alone (the loader). No tenant owns a store, and policy decides who reaches which path. No document means that the installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule asks for a fresh sign-in is policy and not a field here (REQ-KV-036).",
       "properties": {
         "groups": {
           "type": [

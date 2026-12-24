@@ -75,7 +75,7 @@ A data key is a software AES-256 key. key@ makes it, keeps it only wrapped, and 
 
 ### DataKeyWrap
 
-Each wrapped copy of a data key is an ordinary durable kind, **`DataKeyWrap`**, with key@ as its one writer and the only actor that opens a wrap. Its id is `<purpose>/<generation>/<recipient>`, and `secret/<store>/<generation>/<recipient>` for the key of a KV store.
+Each wrapped copy of a data key is an ordinary durable kind, **`DataKeyWrap`**, with key@ as its one writer and the only actor that opens a wrap. Its id is `<purpose>/<generation>/<recipient>`, and `secret/<store>/<generation>/<recipient>` for the key of a KV store. A wrap is bound to the boundary, the tenant (`-` for the boundary's own), the purpose, the generation and the recipient. For the key of a KV store the store stands in the tenant's place and the purpose is `secret` ([ADR 0086](/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope/)), so no store is named `-`.
 
 - **On AWS there are two wraps:** the ciphertext that `GenerateDataKey` returns under the boundary's symmetric KMS key, with the encryption context {domain, installation, scope, purpose, generation}, and one for the backup recovery key, so that a compromised KMS key can be disabled without losing the old archives ([ADR 0074](/decisions/0074-on-aws-a-data-key-is-a-blob-under-one-symmetric-kms-key-and-is-also-wrapped-for-the-backup-recovery-key/); planned, and atoom's `seal` block does not do it yet).
 - **On boards there is one wrap per recipient:** each board's card (its key-agreement key) and the backup recovery key. Making a wrap needs only the recipient's public key; opening one needs the card.

@@ -1789,8 +1789,8 @@ func (x *RateLimit) GetWindow() *durationpb.Duration {
 }
 
 // KvStore is the kind KvStore (0047 "What KV is"): one key-value store, keyed by its name, which is 1 to 32 characters of a-z,
-// 0-9, "-" and "_" (the loader). No tenant owns a store, and policy decides who reaches which path. No document means that the
-// installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule
+// 0-9, "-" and "_" and not "-" alone (the loader). No tenant owns a store, and policy decides who reaches which path. No
+// document means that the installation has no store. Removing a store from the configuration stops it being served and erases nothing. That a rule
 // asks for a fresh sign-in is policy and not a field here (REQ-KV-036).
 type KvStore struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

@@ -27,7 +27,8 @@ const maxGrantStores = 16
 
 var (
 	// storeRE is the name of a KV store: the id of a KvStore document. It holds no dot, so the store of an id ends at the first.
-	storeRE = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+	// It is 1 to 32 characters of a-z, 0-9, "-" and "_", and not "-" alone, which stands for no scope (ADR 0086).
+	storeRE = regexp.MustCompile(`^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$`)
 	// pathHashRE is the keyed hash of a store and a path in an id: base32 in lower case, with no padding.
 	pathHashRE = regexp.MustCompile(`^[a-z2-7]+$`)
 	// versionRE is the number of a version: from 1, in the one form a number has.
