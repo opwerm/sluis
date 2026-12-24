@@ -130,9 +130,11 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0009](0009-export.md) | exporter@ publishes the kinds marked exportable to destinations outside sluis, never to a secret source | core | Accepted |
 | [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0076 |
 | [0076](0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity.md) | The backup archive is written once through the blob port, and a node signs in with IAM Roles Anywhere until it has its own identity | core | Accepted |
+| [0082](0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter.md) | A board copies its audit log to a locked bucket, through the exporter | core | Proposed |
 | [0047](0047-kv-is-a-core-service-of-stores-that-no-tenant-owns.md) | KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset | core | Accepted; amended by 0075 |
 | [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0075 |
 | [0075](0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it.md) | sluis KV is the secret store of an installation, and External Secrets reads it | core | Accepted |
+| [0081](0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets.md) | `sluis kv` speaks a contract of its own, and the Vault subset is for External Secrets | core | Proposed |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 
