@@ -38,6 +38,8 @@ kits/rust/sluis-registry/declarations/** linguist-generated=true
 # Binary tiles of a stored log fixture: byte-exact, never normalised.
 tests/testdata/audit-log/** -text
 third_party/audit/go-writer/** -text
+# Archives of the backup format: byte-exact, never normalised.
+kits/conformance/backup/*.archive -text
 
 # Descriptor sets that `buf build` writes: byte-exact, never normalised.
 *.binpb -text

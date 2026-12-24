@@ -3442,6 +3442,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sluis-backup"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sluis-registry",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "sluis-driver-exporter-dir"
 version = "0.0.0"
 dependencies = [

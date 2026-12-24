@@ -1,0 +1,239 @@
+//! The archive key, the keys made from it, and its wrap for a recipient.
+
+use aws_lc_rs::aead::{AES_256_GCM, RandomizedNonceKey};
+use aws_lc_rs::agreement::{
+    ECDH_P384, EphemeralPrivateKey, ParsedPublicKey, ParsedPublicKeyFormat, UnparsedPublicKey,
+    agree_ephemeral,
+};
+use aws_lc_rs::key_wrap::{AES_256, AesKek, KeyWrap};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::{digest, hkdf, hmac};
+use zeroize::Zeroizing;
+
+use crate::error::{Error, Result};
+use crate::header::Stanza;
+use crate::json::base64url;
+
+/// The method of a wrap for a P-384 key: the scheme in which key@ wraps a data key (ADR 0006 "DataKeyWrap").
+pub const P384_METHOD: &str = "ECDH-P384-HKDF-SHA384-A256KW";
+/// The key purpose of an archive key (docs/architecture/keys.yaml).
+const PURPOSE: &str = "backup-archive";
+/// The SubjectPublicKeyInfo of an uncompressed P-384 point: this prefix length, then the point.
+const SPKI: usize = 120;
+const POINT: usize = 97;
+const KEY: usize = 32;
+/// A 32-byte key under AES key wrap (RFC 3394).
+const WRAPPED: usize = KEY + 8;
+
+/// The key of one archive. It is made for that archive: [`crate::Builder::seal`] takes it and it cannot be copied, so one key does
+/// not encrypt two archives. It is wiped when it is dropped.
+pub struct ArchiveKey(Zeroizing<[u8; KEY]>);
+
+impl std::fmt::Debug for ArchiveKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArchiveKey(..)")
+    }
+}
+
+impl ArchiveKey {
+    /// A new key from the library's random generator.
+    ///
+    /// # Errors
+    ///
+    /// The generator failed.
+    pub fn generate() -> Result<Self> {
+        let mut k = Zeroizing::new([0; KEY]);
+        aws_lc_rs::rand::fill(&mut *k)?;
+        Ok(Self(k))
+    }
+
+    /// A key that another component made, such as key@, or that an [`Identity`] unwrapped.
+    #[must_use]
+    pub fn from_bytes(key: [u8; KEY]) -> Self {
+        Self(Zeroizing::new(key))
+    }
+
+    /// The bytes of the key, for a [`Recipient`] to wrap.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; KEY] {
+        &self.0
+    }
+
+    fn derive<const N: usize>(&self, salt: &[u8], what: &str) -> Result<Zeroizing<[u8; N]>> {
+        let info = format!("sluis-backup-archive/v1 {what}");
+        expand(salt, &*self.0, info.as_bytes())
+    }
+
+    pub(crate) fn header_key(&self, salt: &[u8]) -> Result<hmac::Key> {
+        let k = self.derive::<48>(salt, "header")?;
+        Ok(hmac::Key::new(hmac::HMAC_SHA384, &*k))
+    }
+
+    /// The key of the chunks. The library makes the nonce of each one: no caller may give it (ADR 0006).
+    pub(crate) fn payload_key(&self, salt: &[u8]) -> Result<RandomizedNonceKey> {
+        let k = self.derive::<KEY>(salt, "payload")?;
+        Ok(RandomizedNonceKey::new(&AES_256_GCM, &*k)?)
+    }
+}
+
+struct Len(usize);
+
+impl hkdf::KeyType for Len {
+    fn len(&self) -> usize {
+        self.0
+    }
+}
+
+/// HKDF-SHA384 (RFC 5869).
+fn expand<const N: usize>(salt: &[u8], secret: &[u8], info: &[u8]) -> Result<Zeroizing<[u8; N]>> {
+    let mut out = Zeroizing::new([0; N]);
+    hkdf::Salt::new(hkdf::HKDF_SHA384, salt)
+        .extract(secret)
+        .expand(&[info], Len(N))?
+        .fill(&mut *out)?;
+    Ok(out)
+}
+
+/// Whoever can wrap an archive key: a public key, or a component that wraps, such as key@.
+pub trait Recipient {
+    /// Wraps `key`, the key of an archive of `boundary`.
+    ///
+    /// # Errors
+    ///
+    /// The wrap failed.
+    fn wrap(&self, key: &ArchiveKey, boundary: &str) -> Result<Stanza>;
+}
+
+/// The holder of a recipient's private key: a card, a cloud key, or a key in software.
+pub trait Identity {
+    /// Unwraps the archive key of `stanza`, of an archive of `boundary`; None when the stanza is not for this key, or is of a method
+    /// that this holder does not know.
+    ///
+    /// # Errors
+    ///
+    /// The stanza is for this key and cannot be opened.
+    fn open(&self, stanza: &Stanza, boundary: &str) -> Result<Option<ArchiveKey>>;
+}
+
+/// Wraps `key` for each recipient, in order.
+///
+/// # Errors
+///
+/// A wrap failed.
+pub fn wrap_for(
+    key: &ArchiveKey,
+    boundary: &str,
+    recipients: &[&dyn Recipient],
+) -> Result<Vec<Stanza>> {
+    recipients.iter().map(|r| r.wrap(key, boundary)).collect()
+}
+
+/// A recipient by its P-384 public key.
+#[derive(Clone, Debug)]
+pub struct P384Recipient {
+    point: Vec<u8>,
+    thumbprint: String,
+}
+
+impl P384Recipient {
+    /// The recipient of a public key in SubjectPublicKeyInfo (DER), as a `BackupPlan` lists it.
+    ///
+    /// # Errors
+    ///
+    /// Not a P-384 public key.
+    pub fn from_spki(der: &[u8]) -> Result<Self> {
+        let bad = Error::Header("a recipient's key is not a P-384 public key");
+        if der.len() != SPKI {
+            return Err(bad);
+        }
+        match ParsedPublicKey::try_from(UnparsedPublicKey::new(&ECDH_P384, der)) {
+            Ok(k) if k.format() == ParsedPublicKeyFormat::X509 => {}
+            _ => return Err(bad),
+        }
+        let point = der[SPKI - POINT..].to_vec();
+        let thumbprint = thumbprint(&point);
+        Ok(Self { point, thumbprint })
+    }
+
+    /// The RFC 7638 thumbprint of the key.
+    #[must_use]
+    pub fn thumbprint(&self) -> &str {
+        &self.thumbprint
+    }
+}
+
+impl Recipient for P384Recipient {
+    fn wrap(&self, key: &ArchiveKey, boundary: &str) -> Result<Stanza> {
+        let ephemeral = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new())?;
+        let enc = ephemeral.compute_public_key()?.as_ref().to_vec();
+        let peer = UnparsedPublicKey::new(&ECDH_P384, &self.point);
+        let wrapped = agree_ephemeral(ephemeral, peer, Error::Crypto, |secret| {
+            let mut out = vec![0; WRAPPED];
+            kek(secret, boundary, &self.thumbprint)?.wrap(key.as_bytes(), &mut out)?;
+            Ok(out)
+        })?;
+        Stanza::new(P384_METHOD, &self.thumbprint, enc, wrapped)
+    }
+}
+
+/// Unwraps the archive key of a stanza of [`P384_METHOD`] from the shared secret that the recipient's private key makes with
+/// [`Stanza::enc`], a SEC1 uncompressed point. The private key stays in its key store: only the ECDH is done there.
+///
+/// # Errors
+///
+/// [`Error::Unwrap`]: another secret, boundary or recipient, or a changed wrap.
+pub fn open_p384(stanza: &Stanza, boundary: &str, secret: &[u8]) -> Result<ArchiveKey> {
+    if stanza.method() != P384_METHOD || stanza.wrapped().len() != WRAPPED {
+        return Err(Error::Unwrap);
+    }
+    let mut key = Zeroizing::new([0; KEY]);
+    // The library wants room for the whole wrapped key.
+    let mut out = Zeroizing::new([0; WRAPPED]);
+    let plain = kek(secret, boundary, stanza.recipient())?
+        .unwrap(stanza.wrapped(), &mut *out)
+        .map_err(|_| Error::Unwrap)?;
+    if plain.len() != KEY {
+        return Err(Error::Unwrap);
+    }
+    key.copy_from_slice(plain);
+    Ok(ArchiveKey(key))
+}
+
+/// The key-encryption key of a wrap, bound to what the wrap is for, as key@ binds a data key: the boundary, no tenant, the purpose,
+/// the generation (an archive key has one) and the recipient.
+fn kek(secret: &[u8], boundary: &str, recipient: &str) -> Result<AesKek> {
+    let mut info = b"sluis-wrap-v1".to_vec();
+    let text = |info: &mut Vec<u8>, s: &str| -> Result<()> {
+        let len = u16::try_from(s.len()).map_err(|_| Error::Crypto)?;
+        info.extend(len.to_be_bytes());
+        info.extend(s.as_bytes());
+        Ok(())
+    };
+    text(&mut info, boundary)?;
+    text(&mut info, "-")?;
+    text(&mut info, PURPOSE)?;
+    info.extend(1u32.to_be_bytes());
+    text(&mut info, recipient)?;
+    let k = expand::<KEY>(&[], secret, &info)?;
+    Ok(AesKek::new(&AES_256, &*k)?)
+}
+
+/// The RFC 7638 thumbprint of a SEC1 uncompressed P-384 point.
+fn thumbprint(point: &[u8]) -> String {
+    let (x, y) = point[1..].split_at((POINT - 1) / 2);
+    let jwk = format!(
+        r#"{{"crv":"P-384","kty":"EC","x":"{}","y":"{}"}}"#,
+        base64url(x),
+        base64url(y)
+    );
+    base64url(digest::digest(&digest::SHA256, jwk.as_bytes()).as_ref())
+}
+
+/// Whether `s` has the form of a thumbprint: SHA-256 in unpadded base64url, in its one spelling.
+pub(crate) fn is_thumbprint(s: &str) -> bool {
+    use base64::Engine;
+    s.len() == 43
+        && base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(s)
+            .is_ok()
+}

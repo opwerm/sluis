@@ -1,0 +1,217 @@
+//! The header: the salt, and the archive key wrapped for each recipient. It is in clear and authenticated under the archive key.
+
+use std::io::Read;
+
+use aws_lc_rs::hmac;
+use serde::{Deserialize, Serialize};
+
+use crate::FORMAT_VERSION;
+use crate::chunks::Source;
+use crate::error::{Error, Result};
+use crate::item::valid_part;
+use crate::json::{self, B64};
+use crate::key::{ArchiveKey, Identity, is_thumbprint};
+
+/// The most recipients of an archive.
+pub const RECIPIENTS_MAX: usize = 16;
+/// The start of the first line; the version follows.
+const MAGIC: &str = "sluis-backup-archive/v";
+/// The longest header line, with its newline.
+const HEADER_MAX: usize = 64 * 1024;
+/// The longest `enc` and `wrapped` of a recipient.
+const FIELD_MAX: usize = 1024;
+/// The salt of the key derivation.
+pub(crate) const SALT: usize = 32;
+/// HMAC-SHA384 in standard base64.
+const MAC_LINE: usize = 64;
+
+/// The archive key, wrapped for one recipient.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stanza {
+    /// What the sender adds for the recipient; for [`crate::P384_METHOD`] the ephemeral public key. Empty when the method has none.
+    enc: B64,
+    /// How the key was wrapped. A reader passes over a stanza whose method it does not know.
+    method: String,
+    /// The recipient's fingerprint: the RFC 7638 thumbprint of its public key.
+    recipient: String,
+    /// The wrapped key.
+    wrapped: B64,
+}
+
+impl Stanza {
+    /// A stanza of the method `method` for the recipient with the thumbprint `recipient`.
+    ///
+    /// # Errors
+    ///
+    /// A field outside the bounds of the format.
+    pub fn new(method: &str, recipient: &str, enc: Vec<u8>, wrapped: Vec<u8>) -> Result<Self> {
+        let s = Self {
+            enc: B64(enc),
+            method: method.to_owned(),
+            recipient: recipient.to_owned(),
+            wrapped: B64(wrapped),
+        };
+        s.check()?;
+        Ok(s)
+    }
+
+    #[must_use]
+    pub fn method(&self) -> &str {
+        &self.method
+    }
+
+    #[must_use]
+    pub fn recipient(&self) -> &str {
+        &self.recipient
+    }
+
+    #[must_use]
+    pub fn enc(&self) -> &[u8] {
+        &self.enc.0
+    }
+
+    #[must_use]
+    pub fn wrapped(&self) -> &[u8] {
+        &self.wrapped.0
+    }
+
+    fn check(&self) -> Result<()> {
+        let method = (1..=64).contains(&self.method.len())
+            && self
+                .method
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-');
+        if !method {
+            return Err(Error::Header("a recipient's method is not a name"));
+        }
+        if !is_thumbprint(&self.recipient) {
+            return Err(Error::Header("a recipient is not an RFC 7638 thumbprint"));
+        }
+        if self.enc.0.len() > FIELD_MAX
+            || self.wrapped.0.is_empty()
+            || self.wrapped.0.len() > FIELD_MAX
+        {
+            return Err(Error::Header("a wrapped key is outside its bounds"));
+        }
+        Ok(())
+    }
+}
+
+/// The header of an archive.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Header {
+    boundary: String,
+    recipients: Vec<Stanza>,
+    salt: B64,
+}
+
+impl Header {
+    pub(crate) fn new(boundary: &str, recipients: Vec<Stanza>) -> Result<Self> {
+        let mut salt = vec![0; SALT];
+        aws_lc_rs::rand::fill(&mut salt)?;
+        let h = Self {
+            boundary: boundary.to_owned(),
+            recipients,
+            salt: B64(salt),
+        };
+        h.check()?;
+        Ok(h)
+    }
+
+    /// The boundary the archive was taken from.
+    #[must_use]
+    pub fn boundary(&self) -> &str {
+        &self.boundary
+    }
+
+    /// The archive key, wrapped for each recipient.
+    #[must_use]
+    pub fn recipients(&self) -> &[Stanza] {
+        &self.recipients
+    }
+
+    pub(crate) fn salt(&self) -> &[u8] {
+        &self.salt.0
+    }
+
+    pub(crate) fn fingerprints(&self) -> Vec<String> {
+        self.recipients
+            .iter()
+            .map(|s| s.recipient.clone())
+            .collect()
+    }
+
+    fn check(&self) -> Result<()> {
+        if !valid_part(&self.boundary) {
+            return Err(Error::Header("the boundary is not the name of one"));
+        }
+        if self.salt.0.len() != SALT {
+            return Err(Error::Header("the salt is not 32 bytes"));
+        }
+        if !(1..=RECIPIENTS_MAX).contains(&self.recipients.len()) {
+            return Err(Error::Header("an archive has 1 to 16 recipients"));
+        }
+        for (i, s) in self.recipients.iter().enumerate() {
+            s.check()?;
+            if self.recipients[..i]
+                .iter()
+                .any(|o| o.recipient == s.recipient)
+            {
+                return Err(Error::Header("a recipient is listed twice"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The three lines of the header, the last its MAC.
+    pub(crate) fn encode(&self, key: &ArchiveKey) -> Result<Vec<u8>> {
+        let mut out = format!("{MAGIC}{FORMAT_VERSION}\n").into_bytes();
+        out.extend(json::canonical(self).ok_or(Error::Header("has no canonical form"))?);
+        out.push(b'\n');
+        let mac = hmac::sign(&key.header_key(self.salt())?, &out);
+        out.extend(json::base64(mac.as_ref()).into_bytes());
+        out.push(b'\n');
+        Ok(out)
+    }
+
+    /// Reads the header, opens the archive key with `identity` and checks the header with it.
+    pub(crate) fn read<R: Read>(
+        src: &mut Source<R>,
+        identity: &dyn Identity,
+    ) -> Result<(Self, ArchiveKey)> {
+        let mut signed = src.line(MAGIC.len() + 11)?.ok_or(Error::NotAnArchive)?;
+        let version = std::str::from_utf8(&signed)
+            .ok()
+            .and_then(|l| l.strip_prefix(MAGIC))
+            .filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
+            .ok_or(Error::NotAnArchive)?;
+        if version != FORMAT_VERSION.to_string() {
+            return Err(Error::Version(version.to_owned()));
+        }
+        signed.push(b'\n');
+
+        let line = src
+            .line(HEADER_MAX)?
+            .ok_or(Error::Header("is cut off or too long"))?;
+        let header: Self = json::parse(&line).map_err(Error::Header)?;
+        header.check()?;
+        signed.extend(line);
+        signed.push(b'\n');
+        let mac = src
+            .line(MAC_LINE + 1)?
+            .filter(|l| l.len() == MAC_LINE)
+            .and_then(|l| json::unbase64(std::str::from_utf8(&l).ok()?))
+            .ok_or(Error::Header("has no MAC"))?;
+
+        let key = header
+            .recipients
+            .iter()
+            .find_map(|s| identity.open(s, &header.boundary).transpose())
+            .ok_or(Error::NoKey)??;
+        hmac::verify(&key.header_key(header.salt())?, &signed, &mac)
+            .map_err(|_| Error::HeaderMac)?;
+        Ok((header, key))
+    }
+}
