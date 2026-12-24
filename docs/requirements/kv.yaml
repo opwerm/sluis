@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). Rows are planned: nothing is built yet.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@ and store@ keep the key of a store already, and the service itself is not built.
 schema: 1
 area: KV
 requirements:
@@ -21,26 +21,31 @@ requirements:
     rationale: "A key per store lets a store be erased and rotated on its own and keeps one store's key from opening another's (ADR 0047)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
+    actors: [key, store]
     standards: []
     issues: [798]
+    tests: [actors/key/internal/keyd/kvstore_test.go, actors/store/tests/store.rs, actors/store/src/messages.rs]
     verification:
-      - {kind: integration-test, ref: "two stores hold two different keys, and a value sealed for one does not open under the other's key"}
+      - {kind: integration-test, ref: "two stores hold two different keys, and a value sealed for one does not open under the other's key; key@ and store@ take the KV kinds under no other purpose; the service that writes them is not built"}
   - id: REQ-KV-003
     area: KV
     statement: "key@ MUST refuse a seal or an open of a store's data key under a grant that names another store."
     rationale: "A store that no tenant owns still has two independent checks, the rule and the grant (ADR 0047, principle 18)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
+    actors: [key]
     standards: []
     issues: [798]
+    tests: [actors/key/internal/keyd/kvstore_test.go]
     verification:
-      - {kind: integration-test, ref: "a grant for store A used on store B's key is refused, and a grant for store B is accepted"}
+      - {kind: integration-test, ref: "a grant for store A used on store B's key is refused, and a grant for store B is accepted; a grant for a tenant, or for every tenant, is refused on a store's key, and a grant for a store on a tenant's"}
   - id: REQ-KV-004
     area: KV
     statement: "policy MUST decide each KV request on the store, the path node and the action, and a rule on a node applies to every path below it."
