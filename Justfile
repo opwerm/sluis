@@ -1531,6 +1531,14 @@ local-cli-smoke:
     CGO_ENABLED=0 go build -o dist/local/cli-smoke ./tests/e2e/cli
     dist/local/cli-smoke
 
+# The smoke of the key-value store against the running local installation (`just local-up` first, with the identity
+# provider of `just local-idp`): alice signs in, `sluis kv put` writes a secret into the store `dev` from standard input,
+# `kv get`, `list` and `metadata` read it, the records are found in the audit log and `sluis audit verify` checks the log.
+# Exits non-zero on any failure. Needs Docker.
+local-kv-smoke:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person kv
+
 # The smoke of `sluis kube`, `sluis kubeconfig` and `sluis aws` against the running local installation (`just local-up` first,
 # with the identity provider of `just local-idp`): etcd and a Kubernetes API server in containers on the project's network, images
 # pinned by digest, which trust the installation's issuer; alice signs in, kubectl (from its pinned image) runs with the file
