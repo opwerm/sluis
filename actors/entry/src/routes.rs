@@ -181,6 +181,27 @@ pub(crate) const SEARCH: &[&str] = &[
     "page_token",
 ];
 
+/// The requests of `KvService` (ADR 0081), by the proto names; `Authorization` and `Idempotency-Key` are headers.
+pub(crate) const KV_GET: &[&str] = &["store", "path", "version"];
+pub(crate) const KV_PUT: &[&str] = &["store", "path", "data", "cas", "request_id"];
+pub(crate) const KV_LIST: &[&str] = &["store", "folder", "page_size", "page_token"];
+pub(crate) const KV_DELETE: &[&str] = &["store", "path", "versions", "if_match"];
+pub(crate) const KV_UNDELETE: &[&str] = &["store", "path", "versions", "if_match"];
+pub(crate) const KV_DESTROY: &[&str] = &["store", "path", "versions", "secret", "if_match"];
+pub(crate) const KV_GET_METADATA: &[&str] = &["store", "path"];
+pub(crate) const KV_PUT_METADATA: &[&str] = &[
+    "store",
+    "path",
+    "max_versions",
+    "cas_required",
+    "delete_version_after",
+    "custom_metadata",
+    "if_match",
+];
+/// `CustomMetadata`, the one message inside a request.
+pub(crate) const KV_CUSTOM_METADATA: &[&str] = &["pairs"];
+pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -190,6 +211,7 @@ mod tests {
     const SESSION: &str = include_str!("../../../proto/sluis/session/v2alpha1/session.proto");
     const EXCHANGE: &str = include_str!("../../../proto/sluis/exchange/v2alpha1/exchange.proto");
     const READER: &str = include_str!("../../../proto/sluis/reader/v2alpha1/reader.proto");
+    const KV: &str = include_str!("../../../proto/sluis/kv/v2alpha1/kv.proto");
 
     /// The field names of `message <name> { ... }`: the identifier before ` = <number>;`.
     fn fields(proto: &str, name: &str) -> BTreeSet<String> {
@@ -282,6 +304,20 @@ mod tests {
             )
         );
         assert_eq!(fields(READER, "SearchRequest"), set(SEARCH, &[]));
+        for (name, list) in [
+            ("GetRequest", KV_GET),
+            ("PutRequest", KV_PUT),
+            ("ListRequest", KV_LIST),
+            ("DeleteRequest", KV_DELETE),
+            ("UndeleteRequest", KV_UNDELETE),
+            ("DestroyRequest", KV_DESTROY),
+            ("GetMetadataRequest", KV_GET_METADATA),
+            ("PutMetadataRequest", KV_PUT_METADATA),
+            ("CustomMetadata", KV_CUSTOM_METADATA),
+            ("RewrapRequest", KV_REWRAP),
+        ] {
+            assert_eq!(fields(KV, name), set(list, &[]), "{name}");
+        }
     }
 
     /// The bound of the answer is the bound `session` applies to it: a value entry lets through is not refused for its size by

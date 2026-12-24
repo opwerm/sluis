@@ -30,6 +30,8 @@ use sluis_proto::sluis::key::v2alpha1::{
     PutCertificateResponse, SealGrantRequest, SealGrantResponse, SealRequest, SealResponse,
     SignRequest, SignResponse, TokenKeyRequest, TokenKeyResponse,
 };
+use sluis_proto::sluis::kv::v2alpha1 as kvpb;
+use sluis_proto::sluis::kv::v2alpha1::{KvService, KvServiceExt};
 use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
@@ -70,6 +72,8 @@ struct Calls {
     passkey_signin: Vec<PasskeySignInRequest>,
     exchange: Vec<TokenExchangeRequest>,
     search: Vec<SearchRequest>,
+    /// Every call of `kv`: the method and the request, and the `Authorization` header it came with.
+    kv: Vec<(String, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -352,6 +356,100 @@ impl ReaderService for FakeReader {
             next_page_token: vec![9, 9],
             ..SearchResponse::default()
         })
+    }
+}
+
+struct FakeKv(Arc<Fake>);
+
+impl FakeKv {
+    /// Records the call, then answers the error a test asked for.
+    fn seen(&self, ctx: &RequestContext, what: String) -> Result<(), connectrpc::ConnectError> {
+        let auth = ctx
+            .header("authorization")
+            .map(|v| v.to_str().unwrap().to_owned());
+        self.0.calls.lock().unwrap().kv.push((what, auth));
+        match *self.0.error.lock().unwrap() {
+            Some((code, reason)) => Err(refusal(code, reason, "secret.field.path")),
+            None => Ok(()),
+        }
+    }
+}
+
+impl KvService for FakeKv {
+    async fn get(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::GetRequest>,
+    ) -> ServiceResult<kvpb::GetResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::GetResponse {
+            data: br#"{"a":"b"}"#.to_vec(),
+            ..kvpb::GetResponse::default()
+        })
+    }
+    async fn put(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::PutRequest>,
+    ) -> ServiceResult<kvpb::PutResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::PutResponse::default())
+    }
+    async fn list(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::ListRequest>,
+    ) -> ServiceResult<kvpb::ListResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::ListResponse::default())
+    }
+    async fn delete(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::DeleteRequest>,
+    ) -> ServiceResult<kvpb::DeleteResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::DeleteResponse::default())
+    }
+    async fn undelete(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::UndeleteRequest>,
+    ) -> ServiceResult<kvpb::UndeleteResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::UndeleteResponse::default())
+    }
+    async fn destroy(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::DestroyRequest>,
+    ) -> ServiceResult<kvpb::DestroyResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::DestroyResponse::default())
+    }
+    async fn get_metadata(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::GetMetadataRequest>,
+    ) -> ServiceResult<kvpb::GetMetadataResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::GetMetadataResponse::default())
+    }
+    async fn put_metadata(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::PutMetadataRequest>,
+    ) -> ServiceResult<kvpb::PutMetadataResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::PutMetadataResponse::default())
+    }
+    async fn rewrap(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, kvpb::RewrapRequest>,
+    ) -> ServiceResult<kvpb::RewrapResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(kvpb::RewrapResponse::default())
     }
 }
 
@@ -850,7 +948,14 @@ async fn up_front(table: Table, front: Front) -> Up {
         audit: d.join("emit.sock"),
         reader: d.join("reader.sock"),
         key: d.join("key.sock"),
+        kv: d.join("kv.sock"),
     };
+    fake_server(
+        &sockets.kv,
+        "kv",
+        Arc::new(FakeKv(fake.clone())).register(Router::new()),
+        &mut stop,
+    );
     fake_server(
         &sockets.key,
         "key",
@@ -5363,4 +5468,164 @@ async fn sign_out_is_a_page_and_a_post_of_its_own_form() {
         ),
         ("t", "form", "sess")
     );
+}
+
+// ---------------------------------------------------------------- KvService
+
+const KV: &str = "/sluis.kv.v2alpha1.KvService/";
+
+fn kv_path(method: &str) -> String {
+    format!("{KV}{method}")
+}
+
+#[tokio::test]
+async fn kv_gets_the_typed_request_and_the_authorization_header_as_it_came() {
+    let up = up().await;
+    let auth = ("Authorization", "Bearer not-checked-here");
+    let r = http(
+        &up,
+        "POST",
+        &kv_path("Get"),
+        &[JSON, auth],
+        br#"{"store":"dev","path":"a/b","version":"2"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["data"], "eyJhIjoiYiJ9");
+    let seen = up.fake.calls.lock().unwrap().kv.clone();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].0.contains("a/b"), "{}", seen[0].0);
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer not-checked-here"));
+    // Without a header the call still goes to kv, which refuses it and records the refusal.
+    let r = http(
+        &up,
+        "POST",
+        &kv_path("List"),
+        &[JSON],
+        br#"{"store":"dev"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(up.fake.calls.lock().unwrap().kv[1].1, None);
+    for method in [
+        "Delete",
+        "Undelete",
+        "Destroy",
+        "GetMetadata",
+        "PutMetadata",
+        "Rewrap",
+    ] {
+        let r = http(
+            &up,
+            "POST",
+            &kv_path(method),
+            &[JSON],
+            br#"{"store":"dev"}"#,
+        )
+        .await;
+        assert_eq!(r.status, 200, "{method}: {}", r.text());
+    }
+    let emitted = up.fake.emitted.lock().unwrap().clone();
+    assert!(
+        emitted
+            .iter()
+            .any(|e| e["metadata"]["event_code"] == "entry.kv")
+    );
+    let all = serde_json::to_string(&emitted).unwrap();
+    assert!(!all.contains("not-checked-here"), "{all}");
+}
+
+#[tokio::test]
+async fn the_idempotency_key_of_a_put_becomes_its_request_id() {
+    let up = up().await;
+    let key = ("Idempotency-Key", "0123456789abcdef");
+    let body = br#"{"store":"dev","path":"a","data":"e30="}"#;
+    let r = http(&up, "POST", &kv_path("Put"), &[JSON, key], body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(
+        up.fake.calls.lock().unwrap().kv[0]
+            .0
+            .contains("0123456789abcdef")
+    );
+    let other = br#"{"store":"dev","path":"a","data":"e30=","request_id":"another-id-here-000"}"#;
+    let r = http(&up, "POST", &kv_path("Put"), &[JSON, key], other).await;
+    assert_eq!(r.status, 400);
+    assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 1);
+}
+
+#[tokio::test]
+async fn kv_refuses_at_the_edge_what_the_contract_does_not_have() {
+    let up = up().await;
+    let get = kv_path("Get");
+    let query = format!("{get}?x=1");
+    let export = kv_path("Export");
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a [u8], u16);
+    let cases: [Case; 8] = [
+        ("GET", &get, &[], b"", 405),
+        ("POST", &get, &[FORM], b"store=dev", 415),
+        ("POST", &get, &[JSON], br#"{"token":"x"}"#, 400),
+        ("POST", &get, &[JSON], br#"{"store":"a","store":"b"}"#, 400),
+        ("POST", &get, &[JSON], b"{", 400),
+        ("POST", &query, &[JSON], b"{}", 400),
+        ("POST", &export, &[JSON], b"{}", 404),
+        (
+            "POST",
+            &get,
+            &[
+                JSON,
+                ("Authorization", "Bearer a"),
+                ("Authorization", "Bearer b"),
+            ],
+            b"{}",
+            400,
+        ),
+    ];
+    for (m, path, h, body, want) in cases {
+        let r = http(&up, m, path, h, body).await;
+        assert_eq!(r.status, want, "{m} {path}: {}", r.text());
+    }
+    assert!(up.fake.calls.lock().unwrap().kv.is_empty());
+    // A Put takes the largest value; every other call is small.
+    let big = vec![b' '; 20_000];
+    assert_eq!(http(&up, "POST", &get, &[JSON], &big).await.status, 413);
+    let data = "A".repeat((256 * 1024_usize).div_ceil(3) * 4);
+    let put = format!(r#"{{"store":"dev","path":"a","data":"{data}","request_id":"r"}}"#);
+    let r = http(&up, "POST", &kv_path("Put"), &[JSON], put.as_bytes()).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+#[tokio::test]
+async fn an_error_from_kv_shows_the_code_and_nothing_of_its_reason() {
+    let up = up().await;
+    for (code, status, word) in [
+        (
+            ErrorCode::FailedPrecondition,
+            400,
+            Some("failed_precondition"),
+        ),
+        (ErrorCode::InvalidArgument, 400, Some("invalid_argument")),
+        (ErrorCode::Unavailable, 503, None),
+        (ErrorCode::Aborted, 409, None),
+    ] {
+        *up.fake.error.lock().unwrap() = Some((code, "cas"));
+        let r = http(&up, "POST", &kv_path("Get"), &[JSON], br#"{"store":"dev"}"#).await;
+        assert_eq!(r.status, status);
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["code"].as_str(), word, "{}", r.text());
+        assert!(
+            !r.text().contains("cas") && !r.text().contains("secret"),
+            "{}",
+            r.text()
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_audit_front_has_no_route_to_kv() {
+    let up = audit_front().await;
+    let r = http(&up, "POST", &kv_path("Get"), &[JSON], br#"{"store":"dev"}"#).await;
+    assert_eq!(r.status, 404);
+    assert!(up.fake.calls.lock().unwrap().kv.is_empty());
 }

@@ -19,7 +19,7 @@ pub(crate) const PATH: &str = "/sluis.reader.v2alpha1.ReaderService/Search";
 /// The largest request body.
 pub(crate) const BODY_MAX: usize = 16 * 1024;
 
-fn camel(name: &str) -> String {
+pub(crate) fn camel(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut up = false;
     for c in name.chars() {

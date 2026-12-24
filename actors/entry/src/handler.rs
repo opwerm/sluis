@@ -15,6 +15,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body, Incoming};
 use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
+use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
@@ -27,6 +28,7 @@ use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 use crate::Sockets;
 use crate::audit::{Auditor, Request};
 use crate::discovery::Source;
+use crate::kv;
 use crate::limit::{Limit, Limiter, client_of, forwarded_ip};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refuse::{self, Refuse};
@@ -64,6 +66,10 @@ const SESSION_COOKIE: &str = "__Host-sluis_session";
 const FORM_COOKIE: &str = "__Host-sluis_form";
 /// The longest `Authorization` or cookie value.
 const HEADER_VALUE_MAX: usize = 4096;
+/// The header of the request id of a change (contracts.md "Idempotency").
+const IDEMPOTENCY_KEY: &str = "idempotency-key";
+/// The longest request id of `kv` (kv.proto, `PutRequest.request_id`).
+const IDEMPOTENCY_KEY_MAX: usize = 64;
 /// How much of the `User-Agent` of a device is handed to session (`maxUserAgent` of `session`, which cuts it again).
 const USER_AGENT_MAX: usize = 256;
 
@@ -83,6 +89,7 @@ pub(crate) struct State {
     front: Front,
     session: SessionServiceClient<sluis_kit::Transport>,
     exchange: ExchangeServiceClient<sluis_kit::Transport>,
+    kv: KvServiceClient<sluis_kit::Transport>,
     reader: ReaderServiceClient<sluis_kit::Transport>,
     docs: Source,
     limiter: Limiter,
@@ -109,11 +116,13 @@ impl State {
     pub(crate) fn new(front: Front, s: &Sockets, audit: Auditor) -> Self {
         let session: Client = dial(&s.session);
         let exchange: Client = dial(&s.exchange);
+        let kv: Client = dial(&s.kv);
         let reader: Client = dial(&s.reader);
         Self {
             front,
             session: SessionServiceClient::new(session.transport(), session.config()),
             exchange: ExchangeServiceClient::new(exchange.transport(), exchange.config()),
+            kv: KvServiceClient::new(kv.transport(), kv.config()),
             reader: ReaderServiceClient::new(reader.transport(), reader.config()),
             docs: Source::new(&s.store),
             limiter: Limiter::new(s),
@@ -611,6 +620,16 @@ async fn route(
             trace.route = "jwks";
             public_document(state, &parts.method, query, &body, Document::KeySet).await
         }
+        (Front::Identity, path) if path.starts_with(kv::PREFIX) => {
+            // One route for the service: which method was asked is what `kv` records, under the same correlation id.
+            trace.route = "kv";
+            let method = path
+                .strip_prefix(kv::PREFIX)
+                .and_then(kv::Method::of)
+                .ok_or(Refuse::new(404, "route"))?;
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            kv_call(state, method, &parts.headers, query, body).await
+        }
         (Front::Audit, search::PATH) => {
             trace.route = "search";
             method_ok(&parts.method, &[Method::POST], "POST")?;
@@ -648,6 +667,22 @@ async fn audit_search(
     if !query.is_empty() {
         return Err(Refuse::new(400, "unknown_parameter"));
     }
+    let raw = read_json(headers, body, search::BODY_MAX).await?;
+    let req = search::request(&raw, routes::SEARCH).map_err(bad)?;
+    let reply = state
+        .reader
+        .search_with_options(req, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Json {
+        body: Bytes::from(search::response(&reply.into_owned())),
+        public: false,
+    })
+}
+
+/// The body of a call of a Connect contract with the JSON codec, at most `max` bytes. The media type is checked before a byte
+/// is read, and so is a declared length.
+async fn read_json(headers: &HeaderMap, body: Incoming, max: usize) -> Result<Bytes, Refuse> {
     if !is_json(headers) {
         return Err(Refuse::new(415, "content_type"));
     }
@@ -655,10 +690,10 @@ async fn audit_search(
         .get(CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<usize>().ok());
-    if declared.is_some_and(|n| n > search::BODY_MAX) {
+    if declared.is_some_and(|n| n > max) {
         return Err(Refuse::new(413, "body_size"));
     }
-    let raw = Limited::new(body, search::BODY_MAX)
+    Ok(Limited::new(body, max)
         .collect()
         .await
         .map_err(|e| {
@@ -670,17 +705,49 @@ async fn audit_search(
                 Refuse::new(400, "body")
             }
         })?
-        .to_bytes();
-    let req = search::request(&raw, routes::SEARCH).map_err(bad)?;
-    let reply = state
-        .reader
-        .search_with_options(req, opts())
+        .to_bytes())
+}
+
+/// A call of `KvService` (ADR 0081). The `Authorization` header goes to `kv` as it came: `entry` reads nothing of the token and
+/// vouches for nothing, so a request with none, or with a bad one, is `kv`'s to refuse and to record.
+async fn kv_call(
+    state: &State,
+    method: kv::Method,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    if !query.is_empty() {
+        return Err(Refuse::new(400, "unknown_parameter"));
+    }
+    let token = authorization(headers)?;
+    let key = idempotency_key(headers)?;
+    let raw = read_json(headers, body, method.body_max()).await?;
+    let request = kv::request(method, &raw, key).map_err(bad)?;
+    let mut options = opts();
+    if !token.is_empty() {
+        options = options.with_header(AUTHORIZATION, token.as_str());
+    }
+    let reply = kv::call(&state.kv, request, options)
         .await
-        .map_err(|e| rpc(&e))?;
+        .map_err(|e| Refuse::connect(e.code))?;
     Ok(Done::Json {
-        body: Bytes::from(search::response(&reply.into_owned())),
+        body: Bytes::from(reply),
         public: false,
     })
+}
+
+/// The `Idempotency-Key` header: at most one, of visible ASCII and no longer than a request id of `kv`, which checks its form.
+fn idempotency_key(h: &HeaderMap) -> Result<Option<&str>, Refuse> {
+    let mut it = h.get_all(IDEMPOTENCY_KEY).iter();
+    let Some(v) = it.next() else {
+        return Ok(None);
+    };
+    v.to_str()
+        .ok()
+        .filter(|v| !v.is_empty() && v.len() <= IDEMPOTENCY_KEY_MAX && it.next().is_none())
+        .map(Some)
+        .ok_or(Refuse::new(400, "idempotency_key"))
 }
 
 /// `application/json`, optionally with `charset=utf-8` (the Connect protocol's JSON codec).

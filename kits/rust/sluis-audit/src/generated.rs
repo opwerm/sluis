@@ -3,7 +3,7 @@
 
 use audit_emitter::{Activity, Row};
 
-/// The actions of sluis (72).
+/// The actions of sluis (73).
 pub(crate) static ROWS: &[Row] = &[
     Row {
         name: "key.start",
@@ -461,6 +461,13 @@ pub(crate) static ROWS: &[Row] = &[
         outcomes: &[1, 2],
     },
     Row {
+        name: "entry.kv",
+        component: "entry",
+        class: 6003,
+        activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
+        outcomes: &[1, 2],
+    },
+    Row {
         name: "entry.search",
         component: "entry",
         class: 6003,
@@ -552,6 +559,10 @@ pub(crate) static SCHEMAS: &[(&str, &str)] = &[
     (
         "entry.jwks.schema.json",
         r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"anyOf":[{"properties":{"activity_id":{"const":2},"type_uid":{"const":600302}}},{"properties":{"activity_id":{"const":1},"type_uid":{"const":600301}}},{"properties":{"activity_id":{"const":99},"activity_name":{"const":"Other"},"type_uid":{"const":600399}},"required":["activity_name"]}]}],"properties":{"activity_id":{"enum":[2,1,99],"type":"integer"},"activity_name":{"enum":["Other"],"type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^entry@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"api":{"additionalProperties":false,"properties":{"operation":{"$ref":"defs.schema.json#/$defs/operation"}},"required":["operation"],"type":"object"},"category_uid":{"const":6,"type":"integer"},"class_uid":{"const":6003,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"entry.jwks"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"src_endpoint":{"additionalProperties":false,"properties":{"name":{"$ref":"defs.schema.json#/$defs/source"}},"required":["name"],"type":"object"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"enum":[600302,600301,600399],"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"grant_type":{"$ref":"defs.schema.json#/$defs/word"},"http_status":{"$ref":"defs.schema.json#/$defs/uint"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"route":{"$ref":"defs.schema.json#/$defs/word"}},"required":["http_status","route"],"type":"object"}},"required":["sluis"],"type":"object"}},"required":["activity_id","actor","api","category_uid","class_uid","metadata","severity_id","src_endpoint","status_id","time","type_uid","unmapped"],"title":"entry.jwks","type":"object"}"####,
+    ),
+    (
+        "entry.kv.schema.json",
+        r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"anyOf":[{"properties":{"activity_id":{"const":2},"type_uid":{"const":600302}}},{"properties":{"activity_id":{"const":1},"type_uid":{"const":600301}}},{"properties":{"activity_id":{"const":99},"activity_name":{"const":"Other"},"type_uid":{"const":600399}},"required":["activity_name"]}]}],"properties":{"activity_id":{"enum":[2,1,99],"type":"integer"},"activity_name":{"enum":["Other"],"type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^entry@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"api":{"additionalProperties":false,"properties":{"operation":{"$ref":"defs.schema.json#/$defs/operation"}},"required":["operation"],"type":"object"},"category_uid":{"const":6,"type":"integer"},"class_uid":{"const":6003,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"entry.kv"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"src_endpoint":{"additionalProperties":false,"properties":{"name":{"$ref":"defs.schema.json#/$defs/source"}},"required":["name"],"type":"object"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"enum":[600302,600301,600399],"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"grant_type":{"$ref":"defs.schema.json#/$defs/word"},"http_status":{"$ref":"defs.schema.json#/$defs/uint"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"route":{"$ref":"defs.schema.json#/$defs/word"}},"required":["http_status","route"],"type":"object"}},"required":["sluis"],"type":"object"}},"required":["activity_id","actor","api","category_uid","class_uid","metadata","severity_id","src_endpoint","status_id","time","type_uid","unmapped"],"title":"entry.kv","type":"object"}"####,
     ),
     (
         "entry.passkeys_add.schema.json",

@@ -24,6 +24,8 @@ pub struct Sockets {
     pub session: PathBuf,
     /// `exchange`.
     pub exchange: PathBuf,
+    /// `kv`.
+    pub kv: PathBuf,
     /// `store@`, for the kinds `Boundary` and `SigningRing`.
     pub store: PathBuf,
     /// The audit transport's emit socket.
@@ -41,6 +43,7 @@ impl Sockets {
         Self {
             session: run_dir.join("session").join(format!("{boundary}.sock")),
             exchange: run_dir.join("exchange").join(format!("{boundary}.sock")),
+            kv: run_dir.join("kv").join(format!("{boundary}.sock")),
             store: run_dir.join("store").join(format!("{boundary}.sock")),
             audit: run_dir.join("audit").join(boundary).join("emit.sock"),
             reader: run_dir.join("reader").join(format!("{boundary}.sock")),

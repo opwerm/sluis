@@ -975,6 +975,7 @@ actions:
   # A health request that is refused; an answered probe writes no record (ADR 0030, REQ-AUDIT-161).
   - {<<: *entry, name: entry.health, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}
+  - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
   - {<<: *entry, name: entry.search, example: {caller: harness-forwarder, operation: search, activity: {id: 1}, sluis: {route: search, http_status: 200}}}
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.

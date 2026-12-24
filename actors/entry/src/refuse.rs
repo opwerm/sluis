@@ -19,6 +19,9 @@ pub(crate) enum Kind {
     Standard,
     /// A `grant_type` this boundary does not serve (RFC 6749 section 5.2).
     UnsupportedGrant,
+    /// An error of a Connect contract: where the status alone does not say which code it is, the body names the code
+    /// (contracts.md "Uniform refusals at the edge").
+    Connect,
 }
 
 /// A refusal: the HTTP status, the reason for the audit record, and the methods to offer on a 405.
@@ -46,6 +49,14 @@ impl Refuse {
         Self {
             kind: Kind::UnsupportedGrant,
             ..Self::new(400, "grant_type")
+        }
+    }
+
+    /// An error returned by the actor of a Connect contract.
+    pub(crate) fn connect(code: ErrorCode) -> Self {
+        Self {
+            kind: Kind::Connect,
+            ..Self::rpc(code)
         }
     }
 
@@ -83,6 +94,12 @@ pub(crate) fn body_of(r: &Refuse) -> &'static str {
     match r.kind {
         Kind::UnsupportedGrant => {
             r#"{"error":"unsupported_grant_type","error_description":"unsupported grant type","status":400,"title":"Invalid request","type":"urn:sluis:problem:unsupported-grant-type"}"#
+        }
+        Kind::Connect if r.reason == "rpc_failed_precondition" => {
+            r#"{"code":"failed_precondition","status":400,"title":"Invalid request","type":"urn:sluis:problem:invalid-request"}"#
+        }
+        Kind::Connect if r.reason == "rpc_invalid_argument" => {
+            r#"{"code":"invalid_argument","status":400,"title":"Invalid request","type":"urn:sluis:problem:invalid-request"}"#
         }
         _ => body(status_of(r.status)),
     }
@@ -160,6 +177,22 @@ mod tests {
         }
         assert_eq!(status_of(418), 500);
         assert_eq!(body(418), body(500));
+    }
+
+    #[test]
+    fn a_connect_refusal_names_the_code_where_the_status_does_not() {
+        for (code, word) in [
+            (ErrorCode::FailedPrecondition, "failed_precondition"),
+            (ErrorCode::InvalidArgument, "invalid_argument"),
+        ] {
+            let v: serde_json::Value =
+                serde_json::from_str(body_of(&Refuse::connect(code))).unwrap();
+            assert_eq!(
+                (v["code"].as_str(), v["status"].as_u64()),
+                (Some(word), Some(400))
+            );
+        }
+        assert_eq!(body_of(&Refuse::connect(ErrorCode::Unavailable)), body(503));
     }
 
     #[test]
