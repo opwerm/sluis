@@ -72,6 +72,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("Boundary", "default_tenant", Show),
     ("Boundary", "acr_values_supported[]", Show),
     ("Boundary", "token_certificate", Show),
+    ("Boundary", "device_verification_client", Show),
     ("KeyPlan", "purposes[].purpose", Show),
     ("KeyPlan", "purposes[].algorithm", Show),
     ("KeyPlan", "purposes[].slot", Show),
@@ -137,6 +138,10 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "recovery_address.window", Duration),
     ("RateBound", "device_address.limit", Show),
     ("RateBound", "device_address.window", Duration),
+    ("RateBound", "device_entry_address.limit", Show),
+    ("RateBound", "device_entry_address.window", Duration),
+    ("RateBound", "device_user_code.limit", Show),
+    ("RateBound", "device_user_code.window", Duration),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),

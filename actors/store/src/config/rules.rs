@@ -515,6 +515,9 @@ fn boundary(b: &pb::Boundary) -> F {
     if !b.default_tenant.is_empty() && !valid_part(&b.default_tenant) {
         return no("default_tenant", "not a valid tenant id");
     }
+    if !b.device_verification_client.is_empty() && !valid_part(&b.device_verification_client) {
+        return no("device_verification_client", "is not a client id");
+    }
     Ok(())
 }
 
@@ -936,6 +939,8 @@ fn rate_bound(r: &pb::RateBound) -> F {
         ("authorize_address", &r.authorize_address),
         ("recovery_address", &r.recovery_address),
         ("device_address", &r.device_address),
+        ("device_entry_address", &r.device_entry_address),
+        ("device_user_code", &r.device_user_code),
     ] {
         let Some(l) = limit.as_option() else {
             continue;
@@ -981,6 +986,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     }
     floors(&b, v)?;
     clients(v)?;
+    device_verification_client(&b, v)?;
     acr_values(&b, v)?;
     key_plans(&b, v)
 }
@@ -1141,6 +1147,28 @@ fn clients(v: &dyn View) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The client that the device approval page's sign-in is decided on is one the installation declares and that signs people
+/// in: session answers `/device` with the fixed page for any other, and discovery would name a flow nobody can finish.
+fn device_verification_client(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    if b.device_verification_client.is_empty() {
+        return Ok(());
+    }
+    let signs_in = messages::<pb::InstallationClient>(v, "InstallationClient")?
+        .iter()
+        .any(|(id, c)| {
+            *id == b.device_verification_client && (c.kind == "public" || c.kind == "confidential")
+        });
+    if signs_in {
+        return Ok(());
+    }
+    Err(at(
+        "Boundary",
+        SINGLETON_ID,
+        "device_verification_client",
+        "is not a client of the installation that signs people in",
+    ))
 }
 
 /// The acr values a set asks for are values the Boundary lists in `acr_values_supported`, the one list that `entry` shows in
@@ -2430,6 +2458,30 @@ mod tests {
                 rule,
             );
         }
+    }
+
+    #[test]
+    fn the_device_verification_client_is_a_client_that_signs_people_in() {
+        let set = |id: &str| {
+            let id = id.to_owned();
+            with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.device_verification_client = id;
+            })
+        };
+        passes(&set("sluis-cli"));
+        passes(&set(""));
+        for id in ["nobody", "ci"] {
+            refused(
+                &set(id),
+                "Boundary default: device_verification_client: ",
+                "is not a client of the installation that signs people in",
+            );
+        }
+        refused(
+            &set(".."),
+            "Boundary default: device_verification_client: ",
+            "is not a client id",
+        );
     }
 
     // ---- Policy and GrantVocabulary ----------------------------------------------------------------------------------
