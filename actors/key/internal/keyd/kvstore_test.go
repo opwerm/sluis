@@ -647,7 +647,7 @@ func TestTheStoreKeyWrapVector(t *testing.T) {
 	}
 	s := &Server{cfg: Config{Boundary: v.Installation}}
 	for what, c := range map[string]wrap.Context{
-		"key@": s.wrapContext(keyRef{purpose: v.Purpose, generation: v.Generation, store: v.Scope}, v.Recipient),
+		"key@":  s.wrapContext(keyRef{purpose: v.Purpose, generation: v.Generation, store: v.Scope}, v.Recipient),
 		"atoom": {Boundary: v.Installation, Tenant: v.Scope, Purpose: v.Purpose, Generation: v.Generation, Recipient: v.Recipient},
 	} {
 		got, err := wrap.Unwrap(c, secret, unhex(v.Wrapped))
