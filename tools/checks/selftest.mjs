@@ -549,6 +549,10 @@ expect('a config kind marked personal', 'registries', editKind('FirstAdmin', 'tr
 expect('a secret kind that is sealed', 'registries', editKind('UpstreamSecret', 'treatment: plain', 'treatment: sealed'), 'fail', { has: ['a secret kind is plain'] });
 expect('a secret kind written by the pipeline', 'registries', editKind('UpstreamSecret', 'writer: IaC', 'writer: pipeline'), 'fail', { has: ['a secret kind is written by IaC'] });
 expect('a temp kind that is backed up', 'registries', editKind('AuthCode', 'backed_up: no', 'backed_up: yes'), 'fail', { has: ['only a durable kind is backed up'] });
+expect('a backed-up kind without a merge rule', 'registries', editKind('Person', '    merge: tighten\n', ''), 'fail', { has: ['Person: a backed-up kind has a merge rule, one of union, tighten, latest'] });
+expect('a merge rule nobody declared', 'registries', editKind('Person', 'merge: tighten', 'merge: newest'), 'fail', { has: ['Person: a backed-up kind has a merge rule'] });
+expect('a merge rule on a kind that is not backed up', 'registries', editKind('AuthCode', 'backed_up: no', 'backed_up: no\n    merge: union'), 'fail', { has: ['AuthCode: only a backed-up kind has a merge rule'] });
+expect('a create-only kind that is not merged by union', 'registries', editKind('KeyRevocation', 'merge: union', 'merge: latest'), 'fail', { has: ['its merge rule is union'] });
 expect('an exportable kind the exporter does not read', 'registries', editKind('Crl', 'readers: [exporter@]', 'readers: [ca]'), 'fail', { has: ['an exportable kind is read by exporter@'] });
 expect('a kind served by another family than its writer', 'registries', editKind('Person', 'serves: work', 'serves: keys'), 'fail', { has: ['serves keys, but its writer signin is in the family work'] });
 expect('a linked kind that does not exist', 'registries', editKind('Upstream', 'links: [UpstreamSecret]', 'links: [UpstreamSecrets]'), 'fail', { has: ['links UpstreamSecrets, which is not a kind'] });

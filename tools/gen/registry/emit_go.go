@@ -80,7 +80,7 @@ func emitGo(m *model) ([]byte, error) {
 	p("var kinds = []Kind{\n")
 	for _, k := range m.kinds {
 		p("\t{Name: %q, Segment: %q, Class: %q, Scope: %q, Treatment: %q, Writer: %q,\n", k.Name, k.Segment, k.Class, k.Scope, k.Treatment, k.Writer)
-		p("\t\tSelfScoped: %t, Personal: %t, Exportable: %t, BackedUp: %t, Watched: %t,\n", k.SelfScoped, k.Personal, k.Exportable, k.BackedUp, k.Watched)
+		p("\t\tSelfScoped: %t, Personal: %t, Exportable: %t, BackedUp: %t, Merge: %q, Watched: %t,\n", k.SelfScoped, k.Personal, k.Exportable, k.BackedUp, k.Merge, k.Watched)
 		p("\t\tTTLDefault: %s, TTLMax: %s, Indexes: %s},\n", goDuration(k.TTLDefault), goDuration(k.TTLMax), goStrings(k.Indexes))
 	}
 	p("}\n\n")

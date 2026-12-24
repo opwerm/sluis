@@ -67,7 +67,7 @@ function kindSection(k) {
   if (k.owned_by) out.push(`- **Owner:** ${k.owned_by}, not sluis. Audit declares the kind through [atoom's \`state\` registry](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.`);
   out.push(`- **Writer:** ${k.self_scoped ? 'every actor, under ids that start with its own name (self-scoped)' : who(k.writer)}${k.create_only ? ', create only (the kind only grows: no update, delete or apply)' : ''}.`);
   out.push(`- **Readers:** ${list(k.readers.map(who))}${k.backed_up === 'yes' ? '; plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext' : ''}.`);
-  out.push(`- **Exportable:** ${yn(k.exportable)}; **backed up:** ${yn(k.backed_up)}.`);
+  out.push(`- **Exportable:** ${yn(k.exportable)}; **backed up:** ${yn(k.backed_up)}${k.merge ? `; [merge rule](#merge-rules) ${code(k.merge)}` : ''}.`);
   const ttl = ttlText(k);
   if (ttl) out.push(`- **Lifetime:** ${ttl}.`);
   if (k.layer) out.push(`- **Layer:** ${k.layer.layer} of the group [${k.layer.group}](#group-${k.layer.group.toLowerCase()}).`);
@@ -107,6 +107,8 @@ function render() {
   })), '');
   out.push(heading(2, 'Combine rules'), '');
   out.push(...table(['Rule', 'Meaning'], Object.entries(reg.combine_rules ?? {}).map(([n, t]) => [code(n), md(t)])), '');
+  out.push(heading(2, 'Merge rules'), '', `How a restore applies the audit facts that are newer than its archive to a backed-up kind ([roll-forward](${adrHref('0010', 'roll-forward')})). The restore is planned.`, '');
+  out.push(...table(['Rule', 'Meaning'], Object.entries(reg.merge_rules ?? {}).map(([n, t]) => [code(n), md(t)])), '');
   out.push(heading(2, 'Built-in values'), '', `Not kinds: part of the release, never read from the store ([built-in](${adrHref('0004', 'built-in')})).`, '');
   out.push(...(reg.built_in ?? []).map((t) => `- ${md(t)}`), '');
   out.push(heading(2, 'Writers outside sluis'), '', 'Config and secret kinds have a writer that is not an actor.', '');

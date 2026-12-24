@@ -15,7 +15,8 @@
 //     scope, is plain, and has no expiry; a kind flagged `personal: true` is never plain; only the console's two kinds are written by the console; a
 //     kind the exporter watches is readable by it; every `backed_up: yes` kind is read by exporter@'s
 //     backup job as ciphertext (a read rule implied by the field, not listed in `readers`), so exporter@
-//     must be a data-family actor with the data port; layered groups and the kinds in their layers agree; a kind's
+//     must be a data-family actor with the data port, and the kind has a merge rule of `merge_rules` (`union` when it is create-only);
+//     layered groups and the kinds in their layers agree; a kind's
 //     `product_layer` is core or add-on, and `owned_by: audit` marks audit's kinds (serves audit);
 //     linked kinds exist; DataKeyWrap lists the data key purposes of keys.yaml;
 //   - keys: closed fields; every algorithm declared; the AWS baseline of one symmetric key, four P-384
@@ -54,10 +55,12 @@ const SCOPES = ['boundary', 'boundary+tenant'];
 const TREATMENTS = ['hashed', 'sealed', 'plain'];
 const PROFILES = ['Fixed', 'Operable', 'Tenant-adjustable', '-'];
 const PRODUCT_LAYERS = ['core', 'add-on'];
-const KIND_FIELDS = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'layer', 'links', 'writer', 'readers', 'exportable', 'backed_up',
+// How a restore applies the audit facts that are newer than its archive (ADR 0010, REQ-BACKUP-061).
+const MERGE_RULES = ['union', 'tighten', 'latest'];
+const KIND_FIELDS = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'layer', 'links', 'writer', 'readers', 'exportable', 'backed_up', 'merge',
   'ttl', 'indexes', 'purposes', 'self_scoped', 'create_only', 'status', 'product_layer', 'owned_by', 'watched_by', 'personal', 'sealed_under', 'notes'];
 const KIND_REQUIRED = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'writer', 'readers', 'exportable', 'backed_up'];
-const KIND_TOP = ['schema', 'checked', 'writers_outside_sluis', 'combine_rules', 'layered_groups', 'built_in', 'not_kinds', 'kinds'];
+const KIND_TOP = ['schema', 'checked', 'writers_outside_sluis', 'combine_rules', 'merge_rules', 'layered_groups', 'built_in', 'not_kinds', 'kinds'];
 const OUTSIDE = ['IaC', 'pipeline'];
 // The contracts an adapter implements, as a reader's qualifier `(as <contract>)` names them. The qualifier limits
 // the macro `adapter-<vendor>` to the adapters whose `contracts` list the contract (tools/checks/rules-page.mjs);
@@ -275,6 +278,7 @@ const kd = kindsDoc;
 if (kd.schema !== 1) error(`${KINDS}: schema must be 1`);
 for (const k of Object.keys(kd)) if (!KIND_TOP.includes(k)) error(`${KINDS}: unknown top-level key ${k}`);
 for (const k of KIND_TOP) if (!(k in kd)) error(`${KINDS}: missing top-level key ${k}`);
+if (Object.keys(kd.merge_rules ?? {}).sort().join() !== [...MERGE_RULES].sort().join()) error(`${KINDS}: merge_rules must describe exactly ${MERGE_RULES.join(', ')}`);
 const kinds = new Map();
 const list = Array.isArray(kd.kinds) ? kd.kinds : [];
 for (const [i, k] of list.entries()) {
@@ -307,6 +311,8 @@ for (const [i, k] of list.entries()) {
     if (k.backed_up !== 'no') error(`${at}: a ${k.class} kind is not backed up (IaC and the pipeline keep it)`);
   }
   if (k.backed_up === 'yes' && k.class !== 'durable') error(`${at}: only a durable kind is backed up`);
+  if (k.backed_up === 'yes' ? !MERGE_RULES.includes(k.merge) : 'merge' in k) error(`${at}: ${k.backed_up === 'yes' ? `a backed-up kind has a merge rule, one of ${MERGE_RULES.join(', ')}` : 'only a backed-up kind has a merge rule'}`);
+  if (k.create_only && k.backed_up === 'yes' && k.merge !== 'union') error(`${at}: a create-only kind only grows, so its merge rule is union`);
   if (k.class === 'temp') {
     if (!isObj(k.ttl) || !('default' in k.ttl) || !('max' in k.ttl)) error(`${at}: a temp kind has a time to live with a default and a max`);
     else {

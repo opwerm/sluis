@@ -388,7 +388,7 @@ Store of record (SSM or OpenBao), a Kubernetes Secret for a single cluster, a di
 
 ### `BackupPlan`
 
-Schedule, bucket, the restore role and the backup recovery key of the archive key. The backup is a job of exporter@, which reads this kind; the restore is an operator-started command of store@.
+How often an archive is made, how long one is kept, how often the audit log is copied (ADR 0082), and the public keys the archive key is wrapped for: the restore role and the backup recovery key. One item, `default`; without one the installation makes no backup, which a production installation may not do. The bucket is a setting of the driver behind the `blob` port (ADR 0076), not of this kind. The backup is a job of exporter@, which reads this kind (planned); the restore is an operator-started command of store@ (planned).
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the data family.
 - **Writer:** `IaC`.
@@ -511,7 +511,7 @@ The metadata of one path of a KV store (ADR 0047): the path, the current and the
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`kv`](/reference/actors/#kv).
 - **Readers:** [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Indexes:** `by_ancestor`, besides listing by tenant.
 - **Sealed under:** `secret`, and no other key. See [the key registry](/reference/keys/#data-keys).
 
@@ -522,7 +522,7 @@ The value of one version of a path of a KV store (ADR 0047), one item for each v
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`kv`](/reference/actors/#kv).
 - **Readers:** [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Sealed under:** `secret`, and no other key. See [the key registry](/reference/keys/#data-keys).
 
 ### `DataKeyWrap`
@@ -532,7 +532,7 @@ Id &lt;purpose>/&lt;generation>/&lt;recipient>, and secret/&lt;store>/&lt;genera
 - **Class:** durable; scope boundary+tenant; plain; profile none; product layer core; serves the keys family.
 - **Writer:** [`key@`](/reference/actors/#key).
 - **Readers:** [`key@`](/reference/actors/#key); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Indexes:** `by_recipient`, `by_purpose`, besides listing by tenant.
 - **Data key purposes:** per tenant `data`, `pseudonym`, `evidence`, `chain`, `credential`; boundary `grant`, `cookie`, `mac`, `data`; per KV store `secret`. See [the key registry](/reference/keys/#data-keys).
 
@@ -543,7 +543,7 @@ Create only (ADR 0041): for every caller, key@ included, store@ refuses an updat
 - **Class:** durable; scope boundary+tenant; plain; profile Operable; product layer core; serves the keys family.
 - **Writer:** [`key@`](/reference/actors/#key), create only (the kind only grows: no update, delete or apply).
 - **Readers:** [`key@`](/reference/actors/#key), [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`ca`](/reference/actors/#ca), [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Indexes:** `by_target`, besides listing by tenant.
 
 ### `Tenant`
@@ -553,7 +553,7 @@ Name (a slug of lower-case letters, digits and hyphens, not free text; a display
 - **Class:** durable; scope boundary+tenant; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** every actor; plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Indexes:** `by_name`, besides listing by tenant.
 
 ### `Person`
@@ -563,7 +563,7 @@ Id is the subject (random, opaque). Claims for tokens are sealed for the tenant.
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `UpstreamLink`
 
@@ -572,7 +572,7 @@ Id is a keyed hash (key@ Mac, purpose `mac`) of (issuer, subject claim value); h
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `UpstreamPin`
 
@@ -581,7 +581,7 @@ The subject claim first used for an issuer; a contradiction is refused.
 - **Class:** durable; scope boundary+tenant; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `PersonHold`
 
@@ -590,7 +590,7 @@ An operator holds a person (who, when, why); the console routes the write to sig
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `ErasureHold`
 
@@ -599,7 +599,7 @@ A hold on the erasure of the records it covers, for a tenant, or for the whole b
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `PersonStatus`
 
@@ -608,7 +608,7 @@ The status an upstream reported (suspended, erased).
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `Tombstone`
 
@@ -617,7 +617,7 @@ A keyed hash of the subject (key@ Mac, boundary `mac` key, label `tombstone`), t
 - **Class:** durable; scope boundary+tenant; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 
 ### `StaffPasskey`
 
@@ -626,7 +626,7 @@ Sealed under the tenant's `credential` key (the only kind that is: signin opens 
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Indexes:** `by_credential`, `by_subject`, besides listing by tenant.
 - **Sealed under:** `credential`, and no other key. See [the key registry](/reference/keys/#data-keys).
 
@@ -637,7 +637,7 @@ The token keys the key set publishes, each ES384 key with its x5c chain when the
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`signer`](/reference/actors/#signer).
 - **Readers:** [`signer`](/reference/actors/#signer), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter), [`key@`](/reference/actors/#key), [`kv`](/reference/actors/#kv); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** yes; **backed up:** yes.
+- **Exportable:** yes; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `OpenPgpBinding`
 
@@ -646,7 +646,7 @@ The primary's certification of the release subkey; the signing API refuses witho
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`signer`](/reference/actors/#signer).
 - **Readers:** [`signer`](/reference/actors/#signer); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `KeyCertificate`
 
@@ -655,7 +655,7 @@ The certificate chain the root custodian returned for each key purpose (intermed
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the keys family.
 - **Writer:** [`key@`](/reference/actors/#key).
 - **Readers:** [`signer`](/reference/actors/#signer), [`ca`](/reference/actors/#ca), [`ssh-ca`](/reference/actors/#ssh-ca), [`entry`](/reference/actors/#entry), [`exporter@`](/reference/actors/#exporter); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** yes; **backed up:** yes.
+- **Exportable:** yes; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Indexes:** `by_purpose`, besides listing by tenant.
 
 ### `IssuedCertificate`
@@ -665,7 +665,7 @@ Serial (the id), profile, requester, validity, public-key hash. The requester an
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`ca`](/reference/actors/#ca).
 - **Readers:** [`ca`](/reference/actors/#ca), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Indexes:** `by_expiry`, `by_subject_hash`, besides listing by tenant.
 
 ### `Revocation`
@@ -673,7 +673,7 @@ Serial (the id), profile, requester, validity, public-key hash. The requester an
 - **Class:** durable; scope boundary+tenant; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`ca`](/reference/actors/#ca).
 - **Readers:** [`ca`](/reference/actors/#ca); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Links:** [`Crl`](#crl).
 
 ### `IssuedSshCertificate`
@@ -683,7 +683,7 @@ Serial (the id), principals and validity. The principals are account and person 
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`ssh-ca`](/reference/actors/#ssh-ca).
 - **Readers:** [`ssh-ca`](/reference/actors/#ssh-ca), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Links:** [`SshRevocation`](#sshrevocation).
 
 ### `SshRevocation`
@@ -691,7 +691,7 @@ Serial (the id), principals and validity. The principals are account and person 
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family.
 - **Writer:** [`ssh-ca`](/reference/actors/#ssh-ca).
 - **Readers:** [`ssh-ca`](/reference/actors/#ssh-ca); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 - **Links:** [`Krl`](#krl).
 
 ### `EnrolmentToken`
@@ -701,7 +701,7 @@ The HKDF-derived HMAC key of a single-use or reusable enrolment token (never the
 - **Class:** durable; scope boundary; sealed; profile none; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Lifetime:** field `expires_at`.
 
 ### `SeenInstanceIdentity`
@@ -711,7 +711,7 @@ A cloud instance identity document accepted once per instance.
 - **Class:** durable; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `union`.
 
 ### `TenantClient`
 
@@ -720,7 +720,7 @@ A tenant's client and its settings, inside its template's bounds; written by a t
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Links:** [`ClientSecret`](#clientsecret), [`ClientSecretExport`](#clientsecretexport), [`TenantBranding`](#tenantbranding), [`ClientTemplate`](#clienttemplate).
 - **Indexes:** `by_client_id`, besides listing by tenant.
 
@@ -731,7 +731,7 @@ A generated client secret, one item per version; the current and the previous ve
 - **Class:** durable; scope boundary+tenant; hashed; profile none; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `ClientSecretExport`
 
@@ -740,7 +740,7 @@ Retired, and never exported: a secret leaves sluis through KV, not through an ex
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`exporter@`](/reference/actors/#exporter); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `TenantBranding`
 
@@ -749,7 +749,7 @@ Id `default` (the tenant) or a tenant client.
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Layer:** tenant of the group [Branding](#group-branding).
 
 ### `TokenLifetimeTenant`
@@ -757,7 +757,7 @@ Id `default` (the tenant) or a tenant client.
 - **Class:** durable; scope boundary+tenant; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** tenant of the group [TokenLifetime](#group-tokenlifetime).
 
 ### `SignInMethodsTenant`
@@ -765,7 +765,7 @@ Id `default` (the tenant) or a tenant client.
 - **Class:** durable; scope boundary+tenant; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`signin`](/reference/actors/#signin); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** tenant of the group [SignInMethods](#group-signinmethods).
 
 ### `PolicyLink`
@@ -775,7 +775,7 @@ A tenant's template links; the template must exist in config (checked on write).
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** tenant of the group [PolicySet](#group-policyset).
 
 ### `PredefinedPolicyLink`
@@ -785,7 +785,7 @@ A link to a built-in predefined policy that tightens; durable. Tenant `-` for th
 - **Class:** durable; scope boundary+tenant; plain; profile Operable; product layer core; serves the work family.
 - **Writer:** [`exchange`](/reference/actors/#exchange).
 - **Readers:** [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Layer:** operator of the group [PolicySet](#group-policyset).
 
 ### `Switch`
@@ -795,7 +795,7 @@ Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id &lt;
 - **Class:** durable; scope boundary; plain; profile Operable; product layer core; serves the work family.
 - **Writer:** [`console`](/reference/actors/#console).
 - **Readers:** the actor named in the id; plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 
 ### `MaintenanceMode`
 
@@ -813,7 +813,7 @@ An app made by the manifest flow in the UI: app id, private key, webhook secret 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family.
 - **Writer:** [`adapter-github`](/reference/actors/#adapter-github).
 - **Readers:** [`adapter-github`](/reference/actors/#adapter-github); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`GitHubManifestState`](#githubmanifeststate), [`GitHubInstallation`](#githubinstallation).
 
 ### `GitHubInstallation`
@@ -823,7 +823,7 @@ Pins: app id and installation id per organisation, first seen. A connection made
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family.
 - **Writer:** [`adapter-github`](/reference/actors/#adapter-github).
 - **Readers:** [`adapter-github`](/reference/actors/#adapter-github); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `GitHubAccountLink`
 
@@ -832,7 +832,7 @@ The link between a person and their GitHub account, made when the person authori
 - **Class:** durable; scope boundary+tenant; sealed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin), [`adapter-github`](/reference/actors/#adapter-github); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `SlackConnection`
 
@@ -841,7 +841,7 @@ Workspace id, bot user, granted scopes and the bot token (sealed), made by the i
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`adapter-slack`](/reference/actors/#adapter-slack).
 - **Readers:** [`adapter-slack`](/reference/actors/#adapter-slack); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`SlackApp`](#slackapp), [`SlackAppSecret`](#slackappsecret), [`SlackInstallState`](#slackinstallstate).
 
 ### `EntraConnection`
@@ -851,7 +851,7 @@ A customer directory's admin consent to the installation's multi-tenant app: dir
 - **Class:** durable; scope boundary+tenant; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc).
 - **Readers:** [`signin`](/reference/actors/#signin), [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Links:** [`Upstream`](#upstream), [`EntraConsentState`](#entraconsentstate).
 
 ### `DirectoryConnection`
@@ -861,7 +861,7 @@ A tenant's connection to its directory: which directory (a Google Workspace doma
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as facts source); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`EntraConnection`](#entraconnection), [`GitHubInstallation`](#githubinstallation), [`DirectoryUser`](#directoryuser).
 
 ### `MinterConnection`
@@ -871,7 +871,7 @@ A tenant's account at a provider that sluis mints for, such as its Cloudflare ac
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as credential minter); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`MinterTarget`](#mintertarget), [`MinterBounds`](#minterbounds).
 
 ### `MinterTarget`
@@ -881,7 +881,7 @@ A mint target of a tenant: a cloud role, a prototype token, a DNS zone or a GitH
 - **Class:** durable; scope boundary+tenant; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as credential minter), [`policy`](/reference/actors/#policy); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`MinterConnection`](#minterconnection), [`MinterBounds`](#minterbounds).
 
 ### `ReconcileTarget`
@@ -891,7 +891,7 @@ The targets of a reconciler for one connection of a tenant (a team, a channel), 
 - **Class:** durable; scope boundary+tenant; sealed; profile Tenant-adjustable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as provisioner), [`policy`](/reference/actors/#policy), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `tighten`.
 - **Links:** [`DirectoryConnection`](#directoryconnection), [`SlackConnection`](#slackconnection), [`GitHubInstallation`](#githubinstallation).
 
 ### `HeldChange`
@@ -901,7 +901,7 @@ A change the breaker held, and the operator's confirmation of it (an act, record
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as provisioner), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 - **Indexes:** `by_target`, besides listing by tenant.
 
 ### `ConsoleChannel`
@@ -911,7 +911,7 @@ Channels made on the console; channels bound in policy are ReconcileTarget (dura
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** adapter-&lt;vendor>.
 - **Readers:** adapter-&lt;vendor> (as provisioner), [`console`](/reference/actors/#console); plus the backup job of [`exporter@`](/reference/actors/#exporter), which reads the kind as ciphertext.
-- **Exportable:** no; **backed up:** yes.
+- **Exportable:** no; **backed up:** yes; [merge rule](#merge-rules) `latest`.
 
 ### `ExportManifest`
 
@@ -1302,6 +1302,16 @@ A layered group is a set of kinds that combine into one effective value, each la
 | `override-until-expiry` | an unexpired run-time override wins; otherwise config; otherwise built-in |
 | `within-bounds` | the config value, refused at load when outside the built-in bounds |
 | `most-specific-wins` | per field, tenant client > tenant > installation client > boundary default (branding is exempt from the direction rule: bounded by config only) |
+
+## Merge rules
+
+How a restore applies the audit facts that are newer than its archive to a backed-up kind ([roll-forward](/decisions/0010-backup-and-recovery/#roll-forward)). The restore is planned.
+
+| Rule | Meaning |
+|---|---|
+| `union` | the kind only grows: the items of the archive and every item a newer fact names, and none is changed or removed. An item in both stays as it is |
+| `tighten` | a newer fact that removes, disables, suspends, holds or narrows is applied; one that loosens or adds a credential is not, and the restore lists it for its owner to make again (principle 12) |
+| `latest` | the newest fact about an item decides, whichever way it went: for a kind that has no tighter direction, or whose recorded act nobody can repeat (a pin, a link, a consent, an approval, a client that a tenant made) |
 
 ## Built-in values
 

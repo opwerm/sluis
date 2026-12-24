@@ -80,6 +80,8 @@
 #   exportable  yes | no   (exporter@ watches the yes kinds, so it is a reader of each)
 #   backed_up   yes | no   (yes only for durable kinds that are authoritative; exporter@'s backup job reads each of
 #               them as ciphertext, a read rule implied by this field and not listed in readers)
+#   merge       a backed-up kind only, and each one has it: the merge rule by which a restore applies the audit facts that are
+#               newer than the archive (ADR 0010, "Roll-forward"); one of `merge_rules` below. A create-only kind is `union`
 #   ttl         temp: mandatory, {default, max}; durable: only when the kind carries an expiry field.
 #               An expired item reads as absent and a sweeper removes it, except a Lease, which is never
 #               swept (see Lease)
@@ -107,6 +109,11 @@ combine_rules:
   override-until-expiry: "an unexpired run-time override wins; otherwise config; otherwise built-in"
   within-bounds: "the config value, refused at load when outside the built-in bounds"
   most-specific-wins: "per field, tenant client > tenant > installation client > boundary default (branding is exempt from the direction rule: bounded by config only)"
+
+merge_rules:
+  union: "the kind only grows: the items of the archive and every item a newer fact names, and none is changed or removed. An item in both stays as it is"
+  tighten: "a newer fact that removes, disables, suspends, holds or narrows is applied; one that loosens or adds a credential is not, and the restore lists it for its owner to make again (principle 12)"
+  latest: "the newest fact about an item decides, whichever way it went: for a kind that has no tighter direction, or whose recorded act nobody can repeat (a pin, a link, a consent, an approval, a client that a tenant made)"
 
 layered_groups:
   PolicySet:
@@ -591,6 +598,7 @@ kinds:
     readers: [kv]
     exportable: no
     backed_up: yes
+    merge: tighten
     indexes: [by_ancestor]
     notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store."
 
@@ -606,6 +614,7 @@ kinds:
     readers: [kv]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id <store>.<h>.<n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version."
 
   - name: ExportDestination
@@ -630,7 +639,7 @@ kinds:
     readers: [exporter@]
     exportable: no
     backed_up: no
-    notes: "Schedule, bucket, the restore role and the backup recovery key of the archive key. The backup is a job of exporter@, which reads this kind; the restore is an operator-started command of store@."
+    notes: "How often an archive is made, how long one is kept, how often the audit log is copied (ADR 0082), and the public keys the archive key is wrapped for: the restore role and the backup recovery key. One item, `default`; without one the installation makes no backup, which a production installation may not do. The bucket is a setting of the driver behind the `blob` port (ADR 0076), not of this kind. The backup is a job of exporter@, which reads this kind (planned); the restore is an operator-started command of store@ (planned)."
 
   # ======================================================================== secret (IaC)
   - name: UpstreamSecret
@@ -708,6 +717,7 @@ kinds:
     watched_by: [key@]
     exportable: no
     backed_up: yes
+    merge: tighten
     indexes: [by_recipient, by_purpose]
     purposes:
       per_tenant: [data, pseudonym, evidence, chain, credential]
@@ -727,6 +737,7 @@ kinds:
     watched_by: [key@, signer, entry, exporter@, ca]
     exportable: no
     backed_up: yes
+    merge: union
     indexes: [by_target]
     notes: "Create only (ADR 0041): for every caller, key@ included, store@ refuses an update, a delete and an apply on an existing item. Lease's rule refuses delete and apply only, so it is not the model. Each item revokes one target, the kid of a signing key, a data key generation or a recipient; never a whole purpose. The target, the time and a reason code from a closed list are plain, because signer, entry, exporter@ and ca read them (and watch the kind, so a revocation reaches a published set at once and `ca` stops issuing) to filter published key sets and trust bundles and a sealed kind could not be read there; the operator and any free-text reason are in the audit fact, which is where they belong. key@ gives each item the entry of the index by_target (the target kind, a slash, the target as written), which signer and key@ ask by for the key they sign with at every token, so that the check is one listing of at most one item and not a Get of an item that is absent, which store@ would audit as a refusal. Whoever writes an item gives it the entry: key@, and a restore or a roll-forward (REQ-BACKUP-064 and 065, not built), or the item is seen only by the full listing that key@ and signer take every ten seconds. key@ writes it only on an operator's plain declaration, which key@ reads from its config source or takes on its root-only admin socket, where the operator command delivers it through the admin path of the runtime (ADR 0041, \"The declaration\"; ADR 0062; ADR 0071), and key@ keeps a key it has seen revoked revoked even if the declaration later leaves the source; no signer relays it or asks on its own. Merged by union on a restore, and re-applied by the roll-forward. A revocation of a boundary's key, purpose or recipient has no tenant (the address carries `-`), only a data key generation of a tenant has one, and key@ writes the kind with no grant, as it writes DataKeyWrap: its authority is the operator's declaration, not a tenant's grant. An apply is refused like an update, whether or not the item exists (the rule table gives key@ create, get and list only)."
 
@@ -740,6 +751,7 @@ kinds:
     readers: [every actor]
     exportable: no
     backed_up: yes
+    merge: tighten
     indexes: [by_name]
     notes: "Name (a slug of lower-case letters, digits and hyphens, not free text; a display name is TenantBranding's, sealed), state (active, suspended, erasing), created by a product or by a seed apply. Its id is fixed (`self`). Its issuer host, its sector (required; `public` only when declared), whether it is regulated (a declaration), where its keys live (operator or customer account), the organisation id that the upstream sends for its business staff, and the status client of the product that owns its people. exchange owns what a tenant has configured."
 
@@ -754,6 +766,7 @@ kinds:
     readers: [signin, exchange, signer]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "Id is the subject (random, opaque). Claims for tokens are sealed for the tenant."
 
   - name: UpstreamLink
@@ -767,6 +780,7 @@ kinds:
     readers: [signin, exchange]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "Id is a keyed hash (key@ Mac, purpose `mac`) of (issuer, subject claim value); holds the subject, the issuer and the claim name."
 
   - name: UpstreamPin
@@ -779,6 +793,7 @@ kinds:
     readers: [signin]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "The subject claim first used for an issuer; a contradiction is refused."
 
   - name: PersonHold
@@ -792,6 +807,7 @@ kinds:
     readers: [signin, exchange, console]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "An operator holds a person (who, when, why); the console routes the write to signin. The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person."
 
   - name: ErasureHold
@@ -805,6 +821,7 @@ kinds:
     readers: [signin, console]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A hold on the erasure of the records it covers, for a tenant, or for the whole boundary with tenant `-`: who set it, which records, and when its retention period ends. It keeps records and gives no access, and only whoever set it, or the owning product, lifts it. Its reason is free text, so sealed."
 
   - name: PersonStatus
@@ -818,6 +835,7 @@ kinds:
     readers: [signin, exchange]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "The status an upstream reported (suspended, erased)."
 
   - name: Tombstone
@@ -831,6 +849,7 @@ kinds:
     readers: [signin]
     exportable: no
     backed_up: yes
+    merge: union
     notes: "A keyed hash of the subject (key@ Mac, boundary `mac` key, label `tombstone`), the time and the kind of an erasure; keeps a restore from bringing a person back. Compare-only, so hashed."
 
   - name: StaffPasskey
@@ -845,6 +864,7 @@ kinds:
     readers: [signin]
     exportable: no
     backed_up: yes
+    merge: tighten
     indexes: [by_credential, by_subject]
     notes: "Sealed under the tenant's `credential` key (the only kind that is: signin opens it before it knows whose it is, ADR 0006). An operator's or staff member's passkey on the shared sign-in domain: the person's subject, the public key, the sign count, the class (hardware-attested, hardware or synced), the AAGUID and the outcome of the attestation check, sealed; the id is a keyed hash of the credential id (key@ Mac, purpose `mac`), and by_credential and by_subject hold keyed hashes of the credential id and of the subject, so an index value names no one. In the tenant of the person, the operator's own company for staff. End-user passkeys belong to the upstream."
 
@@ -858,6 +878,7 @@ kinds:
     readers: [signer, entry, exporter@, key@, kv]
     exportable: yes
     backed_up: yes
+    merge: tighten
     notes: "The token keys the key set publishes, each ES384 key with its x5c chain when the installation turns the token certificate on (the Boundary's `token_certificate`, off in the core) and without one otherwise, and each RS256 key (the per-audience exception, an RSA-2048 key of the purpose token-signing-rs256) without one; each algorithm has its own life, so a rotation, revocation or retention of one never changes the other; exported as the static key set. key@ reads it to know the token keys of every node, so that a revocation declaration may name another node's key (ADR 0041). kv reads it, with KeyRevocation, to check the access tokens it is called with. A key that has left the key set stays as a tombstone, state dropped, with its kid and times and no key, for the 1024 dropped last, so that a key which key@ presents again is not taken for a new one (REQ-KEYS-079); no key set lists it. A key dropped before the tombstones, or more than 1024 drops ago, is a new key again, and a key blocked this way stays blocked (a restored key included: make a new one at key@); an earlier signer counts a tombstone as a key that signs."
 
   - name: OpenPgpBinding
@@ -870,6 +891,7 @@ kinds:
     readers: [signer]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "The primary's certification of the release subkey; the signing API refuses without it."
 
   - name: KeyCertificate
@@ -882,6 +904,7 @@ kinds:
     readers: [signer, ca, ssh-ca, entry, exporter@]
     exportable: yes
     backed_up: yes
+    merge: latest
     indexes: [by_purpose]
     notes: "The certificate chain the root custodian returned for each key purpose (intermediates, token certificate), installed by `sluis key install`, which talks to key@; key@ is the writer."
 
@@ -896,6 +919,7 @@ kinds:
     readers: [ca, console]
     exportable: no
     backed_up: yes
+    merge: union
     indexes: [by_expiry, by_subject_hash]
     notes: "Serial (the id), profile, requester, validity, public-key hash. The requester and the subject are personal, so sealed; by_subject_hash holds a keyed hash (key@ Mac, purpose `mac`) and by_expiry a date."
 
@@ -909,6 +933,7 @@ kinds:
     readers: [ca]
     exportable: no
     backed_up: yes
+    merge: union
     links: [Crl]
 
   - name: IssuedSshCertificate
@@ -922,6 +947,7 @@ kinds:
     readers: [ssh-ca, console]
     exportable: no
     backed_up: yes
+    merge: union
     links: [SshRevocation]
     notes: "Serial (the id), principals and validity. The principals are account and person names, so sealed. Written by ssh-ca, a separate actor from ca."
 
@@ -935,6 +961,7 @@ kinds:
     readers: [ssh-ca]
     exportable: no
     backed_up: yes
+    merge: union
     links: [Krl]
 
   - name: EnrolmentToken
@@ -947,6 +974,7 @@ kinds:
     readers: [exchange]
     exportable: no
     backed_up: yes
+    merge: tighten
     ttl: {field: expires_at}
     notes: "The HKDF-derived HMAC key of a single-use or reusable enrolment token (never the token). A sealed kind with no tenant, with PendingEnrolment: it is sealed under the boundary's `data` key (tenant `-`)."
 
@@ -960,6 +988,7 @@ kinds:
     readers: [exchange]
     exportable: no
     backed_up: yes
+    merge: union
     notes: "A cloud instance identity document accepted once per instance."
 
   - name: TenantClient
@@ -973,6 +1002,7 @@ kinds:
     readers: [signin, exchange, signer, console]
     exportable: no
     backed_up: yes
+    merge: latest
     indexes: [by_client_id]
     notes: "A tenant's client and its settings, inside its template's bounds; written by a tenant admin through the console or by a product. A tenant client is a resource client: it signs nobody in (ADR 0051)."
 
@@ -986,6 +1016,7 @@ kinds:
     readers: [signin, exchange]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A generated client secret, one item per version; the current and the previous version verify during an overlap. Tenant `-` for the installation's own clients. exchange writes it and signin verifies it at the token endpoint (a read)."
 
   - name: ClientSecretExport
@@ -998,6 +1029,7 @@ kinds:
     readers: [exporter@]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "Retired, and never exported: a secret leaves sluis through KV, not through an export (records 0009, 0021 and 0047). It was the sealed copy of a generated client secret for a client marked exportable. The kind is removed with the managed prefix of exchange."
 
   - name: TenantBranding
@@ -1011,6 +1043,7 @@ kinds:
     readers: [signin, console]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "Id `default` (the tenant) or a tenant client."
 
   - name: TokenLifetimeTenant
@@ -1024,6 +1057,7 @@ kinds:
     readers: [signin, exchange, signer]
     exportable: no
     backed_up: yes
+    merge: tighten
 
   - name: SignInMethodsTenant
     serves: work
@@ -1036,6 +1070,7 @@ kinds:
     readers: [signin]
     exportable: no
     backed_up: yes
+    merge: tighten
 
   - name: PolicyLink
     serves: work
@@ -1050,6 +1085,7 @@ kinds:
     watched_by: [policy]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A tenant's template links; the template must exist in config (checked on write). A link names a template and a group, a role or an account (an account is <upstream>/<claim value>, a vendor user id), so it is sealed. policy opens it to build the effective policy set."
 
   - name: PredefinedPolicyLink
@@ -1064,6 +1100,7 @@ kinds:
     watched_by: [policy]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A link to a built-in predefined policy that tightens; durable. Tenant `-` for the whole boundary."
 
   - name: Switch
@@ -1076,6 +1113,7 @@ kinds:
     readers: [the actor named in the id]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id <actor>/<switch>. Deleting a switch returns to config, which is not a loosening. The console writes it itself (with LogLevelOverride, the only kinds it writes): no owning actor has domain logic for it."
 
   - name: MaintenanceMode
@@ -1101,6 +1139,7 @@ kinds:
     readers: [adapter-github]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "An app made by the manifest flow in the UI: app id, private key, webhook secret (sealed). Upstream criterion: durable. Written by adapter-github, which runs the manifest flow. It lives in the tenant that made it; an app the operator makes in the UI lives in the operator's own company, which is a tenant. Each App is also a MinterTarget. The link App, the one public App that people authorise as themselves, is a GitHubApp of the operator's tenant; the link it creates is a GitHubAccountLink."
 
   - name: GitHubInstallation
@@ -1113,6 +1152,7 @@ kinds:
     readers: [adapter-github]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "Pins: app id and installation id per organisation, first seen. A connection made through the install flow, so tenant-scoped like its app."
 
 
@@ -1127,6 +1167,7 @@ kinds:
     readers: [signin, adapter-github]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "The link between a person and their GitHub account, made when the person authorises the link App as themselves: the person, the GitHub user id and the permissions the person granted. It is its own kind, apart from UpstreamLink, which ties a person to the account that signs them in. It holds a vendor user id, so sealed. Written by signin once adapter-github has returned the verified GitHub account; the person may narrow or revoke it, and it is lost when the person leaves."
 
   - name: SlackConnection
@@ -1140,6 +1181,7 @@ kinds:
     readers: [adapter-slack]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "Workspace id, bot user, granted scopes and the bot token (sealed), made by the install flow."
 
   - name: EntraConnection
@@ -1153,6 +1195,7 @@ kinds:
     readers: [signin, adapter-upstream-oidc]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "A customer directory's admin consent to the installation's multi-tenant app: directory id, consent time, scopes. Written by the adapter that completes the consent flow."
 
   - name: DirectoryConnection
@@ -1166,6 +1209,7 @@ kinds:
     readers: [adapter-<vendor> (as facts source)]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A tenant's connection to its directory: which directory (a Google Workspace domain, an Entra directory, a GitHub organisation), the domain, and the credential that syncs it, sealed. Made through the UI or the API, and written by the adapter that completes the connect flow: adapter-upstream-oidc for Google Workspace and Entra, adapter-github for a GitHub organisation, each under ids that start with its own name. The directory facts it reads are DirectoryUser, DirectoryGroup and DirectoryMembership of the same tenant."
 
   - name: MinterConnection
@@ -1179,6 +1223,7 @@ kinds:
     readers: [adapter-<vendor> (as credential minter)]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A tenant's account at a provider that sluis mints for, such as its Cloudflare account, with the token-creating credential, sealed. Made through the UI or the API, and written by the adapter of the provider, which checks the credential before it keeps it. What a minter returns is never recorded."
 
   - name: MinterTarget
@@ -1192,6 +1237,7 @@ kinds:
     readers: [adapter-<vendor> (as credential minter), policy]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "A mint target of a tenant: a cloud role, a prototype token, a DNS zone or a GitHub App, with the lifetime asked for. Neither secret nor personal, so plain. Checked against MinterBounds on write, and written by the adapter that mints it. Each GitHub App of the catalogue is a target: the permissions a token may hold are checked against MinterBounds when the App is registered."
 
 
@@ -1207,6 +1253,7 @@ kinds:
     readers: [adapter-<vendor> (as provisioner), policy, console]
     exportable: no
     backed_up: yes
+    merge: tighten
     notes: "The targets of a reconciler for one connection of a tenant (a team, a channel), their mode (extend or strict) and breaker thresholds, inside the bounds of config and the channels bound in reviewed policy, the sources it lists (directory connections, its own or another company's) and, for a Slack Connect channel, a shared flag. It names the tenant's own connection, so it is tenant-scoped and durable, and it is sealed because it names the tenant's teams and channels. Written by the provisioner that reconciles to it, on a tenant admin's request through the console or the API."
 
   - name: HeldChange
@@ -1220,6 +1267,7 @@ kinds:
     readers: [adapter-<vendor> (as provisioner), console]
     exportable: no
     backed_up: yes
+    merge: latest
     indexes: [by_target]
     notes: "A change the breaker held, and the operator's confirmation of it (an act, recorded by the reconciler that owns the target)."
 
@@ -1234,6 +1282,7 @@ kinds:
     readers: [adapter-<vendor> (as provisioner), console]
     exportable: no
     backed_up: yes
+    merge: latest
     notes: "Channels made on the console; channels bound in policy are ReconcileTarget (durable). Two kinds, two owners. Written by the chat adapter (`adapter-slack` or another)."
 
   # ======================================================================== temp

@@ -72,8 +72,8 @@ kinds:
   - {name: Cfg, scope: boundary, class: config, treatment: plain, profile: "-", writer: IaC, readers: [every actor, store@], exportable: "no", backed_up: "no"}
   - {name: Tmp, scope: boundary, class: temp, treatment: sealed, profile: "-", writer: session, readers: [entry], watched_by: [entry], ttl: {default: 5m, max: 1h}, exportable: "no", backed_up: "no"}
   - {name: Mine, scope: boundary, class: temp, treatment: plain, profile: "-", writer: self, self_scoped: true, readers: [self], ttl: {default: 1m, max: 2m}, exportable: "no", backed_up: "no"}
-  - {name: Own, scope: boundary, class: durable, treatment: plain, profile: "-", writer: entry, readers: [the actor named in the id], exportable: "no", backed_up: "yes"}
-  - {name: Fact, scope: boundary+tenant, class: durable, treatment: sealed, profile: "-", writer: adapter-<vendor>, readers: ["adapter-<vendor> (as facts source)", "entry (a label)"], exportable: "yes", backed_up: "yes"}
+  - {name: Own, scope: boundary, class: durable, treatment: plain, profile: "-", writer: entry, readers: [the actor named in the id], exportable: "no", backed_up: "yes", merge: latest}
+  - {name: Fact, scope: boundary+tenant, class: durable, treatment: sealed, profile: "-", writer: adapter-<vendor>, readers: ["adapter-<vendor> (as facts source)", "entry (a label)"], exportable: "yes", backed_up: "yes", merge: tighten}
 `
 	const keys = `
 schema: 1
@@ -356,28 +356,33 @@ func TestRegistryRules(t *testing.T) {
 		change func(*inputs)
 		want   string // empty: the registry builds
 	}{
-		"REQ-DATA-003/a writer that is two actors":    {func(in *inputs) { in.kinds.Kinds[1].Writer = "session, entry" }, "has one writer"},
-		"REQ-DATA-003/a writer of two with an and":    {func(in *inputs) { in.kinds.Kinds[1].Writer = "session and entry" }, "has one writer"},
-		"REQ-DATA-003/no writer":                      {func(in *inputs) { in.kinds.Kinds[1].Writer = "" }, "has none"},
-		"REQ-DATA-003/self without the declaration":   {func(in *inputs) { in.kinds.Kinds[2].SelfScoped = false }, "writer self needs self_scoped"},
-		"REQ-DATA-003/a declaration without self":     {func(in *inputs) { in.kinds.Kinds[1].SelfScoped = true }, "self_scoped is for writer self"},
-		"REQ-DATA-003/a kind nobody writes":           {func(in *inputs) { in.kinds.Kinds[1].Writer = "none yet" }, "has status planned"},
-		"REQ-DATA-003/the declared self-scoped kind":  {func(*inputs) {}, ""},
-		"REQ-DATA-008/a personal kind in the clear":   {func(in *inputs) { in.kinds.Kinds[3].Personal = true }, "a personal kind is never plain"},
-		"REQ-DATA-012/a personal kind in the clear":   {func(in *inputs) { in.kinds.Kinds[3].Personal = true }, "a personal kind is never plain"},
-		"REQ-DATA-008/a personal kind sealed":         {func(in *inputs) { in.kinds.Kinds[3].Personal, in.kinds.Kinds[3].Treatment = true, "sealed" }, ""},
-		"REQ-DATA-008/a personal kind hashed":         {func(in *inputs) { in.kinds.Kinds[3].Personal, in.kinds.Kinds[3].Treatment = true, "hashed" }, ""},
-		"REQ-DATA-009/a writer named after a product": {func(in *inputs) { in.kinds.Kinds[1].Writer = "stripe" }, "neither an actor nor a known macro"},
-		"REQ-DATA-009/a reader named after a person":  {func(in *inputs) { in.kinds.Kinds[1].Readers = []string{"alice"} }, "neither an actor nor a known macro"},
-		"REQ-DATA-009/the pipeline as a reader":       {func(in *inputs) { in.kinds.Kinds[1].Readers = []string{"pipeline"} }, "is not an actor"},
-		"REQ-DATA-009/IaC as a watcher":               {func(in *inputs) { in.kinds.Kinds[1].WatchedBy = []string{"IaC"} }, "is not an actor"},
-		"REQ-DATA-009/a watcher that is no reader":    {func(in *inputs) { in.kinds.Kinds[1].WatchedBy = []string{"session"} }, "is not one of the readers"},
-		"REQ-DATA-009/IaC writes a durable kind":      {func(in *inputs) { in.kinds.Kinds[3].Writer = "IaC" }, "outside sluis"},
-		"REQ-DATA-009/IaC writes a config kind":       {func(*inputs) {}, ""},
-		"REQ-DATA-018/a secret kind with no link":     {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret()) }, "linked to the config kind it serves"},
-		"REQ-DATA-018/a link to a durable kind":       {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Own")) }, "linked to the config kind it serves"},
-		"REQ-DATA-018/a link to no kind":              {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Ghost")) }, "which is not a kind"},
-		"REQ-DATA-018/a link to its config kind":      {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Cfg")) }, ""},
+		"REQ-BACKUP-061/a backed-up kind without one":    {func(in *inputs) { in.kinds.Kinds[3].Merge = "" }, "Own: a backed-up kind needs a merge rule"},
+		"REQ-BACKUP-061/a rule nobody declared":          {func(in *inputs) { in.kinds.Kinds[3].Merge = "newest" }, `merge "newest" is not one of union, tighten, latest`},
+		"REQ-BACKUP-061/a rule on a kind not backed up":  {func(in *inputs) { in.kinds.Kinds[1].Merge = "union" }, "merge is for a backed-up kind"},
+		"REQ-BACKUP-061/a kind that grows and tightens":  {func(in *inputs) { in.kinds.Kinds[4].CreateOnly = true }, "its merge rule is union"},
+		"REQ-BACKUP-061/a kind that grows and only that": {func(in *inputs) { in.kinds.Kinds[4].CreateOnly, in.kinds.Kinds[4].Merge = true, "union" }, ""},
+		"REQ-DATA-003/a writer that is two actors":       {func(in *inputs) { in.kinds.Kinds[1].Writer = "session, entry" }, "has one writer"},
+		"REQ-DATA-003/a writer of two with an and":       {func(in *inputs) { in.kinds.Kinds[1].Writer = "session and entry" }, "has one writer"},
+		"REQ-DATA-003/no writer":                         {func(in *inputs) { in.kinds.Kinds[1].Writer = "" }, "has none"},
+		"REQ-DATA-003/self without the declaration":      {func(in *inputs) { in.kinds.Kinds[2].SelfScoped = false }, "writer self needs self_scoped"},
+		"REQ-DATA-003/a declaration without self":        {func(in *inputs) { in.kinds.Kinds[1].SelfScoped = true }, "self_scoped is for writer self"},
+		"REQ-DATA-003/a kind nobody writes":              {func(in *inputs) { in.kinds.Kinds[1].Writer = "none yet" }, "has status planned"},
+		"REQ-DATA-003/the declared self-scoped kind":     {func(*inputs) {}, ""},
+		"REQ-DATA-008/a personal kind in the clear":      {func(in *inputs) { in.kinds.Kinds[3].Personal = true }, "a personal kind is never plain"},
+		"REQ-DATA-012/a personal kind in the clear":      {func(in *inputs) { in.kinds.Kinds[3].Personal = true }, "a personal kind is never plain"},
+		"REQ-DATA-008/a personal kind sealed":            {func(in *inputs) { in.kinds.Kinds[3].Personal, in.kinds.Kinds[3].Treatment = true, "sealed" }, ""},
+		"REQ-DATA-008/a personal kind hashed":            {func(in *inputs) { in.kinds.Kinds[3].Personal, in.kinds.Kinds[3].Treatment = true, "hashed" }, ""},
+		"REQ-DATA-009/a writer named after a product":    {func(in *inputs) { in.kinds.Kinds[1].Writer = "stripe" }, "neither an actor nor a known macro"},
+		"REQ-DATA-009/a reader named after a person":     {func(in *inputs) { in.kinds.Kinds[1].Readers = []string{"alice"} }, "neither an actor nor a known macro"},
+		"REQ-DATA-009/the pipeline as a reader":          {func(in *inputs) { in.kinds.Kinds[1].Readers = []string{"pipeline"} }, "is not an actor"},
+		"REQ-DATA-009/IaC as a watcher":                  {func(in *inputs) { in.kinds.Kinds[1].WatchedBy = []string{"IaC"} }, "is not an actor"},
+		"REQ-DATA-009/a watcher that is no reader":       {func(in *inputs) { in.kinds.Kinds[1].WatchedBy = []string{"session"} }, "is not one of the readers"},
+		"REQ-DATA-009/IaC writes a durable kind":         {func(in *inputs) { in.kinds.Kinds[3].Writer = "IaC" }, "outside sluis"},
+		"REQ-DATA-009/IaC writes a config kind":          {func(*inputs) {}, ""},
+		"REQ-DATA-018/a secret kind with no link":        {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret()) }, "linked to the config kind it serves"},
+		"REQ-DATA-018/a link to a durable kind":          {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Own")) }, "linked to the config kind it serves"},
+		"REQ-DATA-018/a link to no kind":                 {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Ghost")) }, "which is not a kind"},
+		"REQ-DATA-018/a link to its config kind":         {func(in *inputs) { in.kinds.Kinds = append(in.kinds.Kinds, secret("Cfg")) }, ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

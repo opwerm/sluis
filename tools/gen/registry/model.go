@@ -36,7 +36,9 @@ type kind struct {
 	Name, Segment, Class, Scope, Treatment, Writer string
 	SelfScoped, Personal, Exportable, BackedUp     bool
 	Watched                                        bool
-	TTLDefault, TTLMax                             time.Duration
+	// Merge is the merge rule of a backed-up kind (kinds.yaml, `merge_rules`); "" for every other kind.
+	Merge              string
+	TTLDefault, TTLMax time.Duration
 	// TTLDefaultStated: the registry row gives the default as a duration and nothing else ("5m"). A default taken from
 	// prose ("human chain 24h absolute; ...") is in TTLDefault for the tables, and the declaration leaves it out.
 	TTLDefaultStated bool
@@ -243,6 +245,8 @@ var (
 	scopes     = []string{"boundary", "boundary+tenant"}
 	treatments = []string{"hashed", "sealed", "plain"}
 	profiles   = []string{"Fixed", "Operable", "Tenant-adjustable", "-"}
+	// mergeRules: how a restore applies the audit facts that are newer than its archive (ADR 0010; REQ-BACKUP-061).
+	mergeRules = []string{"union", "tighten", "latest"}
 	// owners: the products other than sluis that own a kind of the registry (kinds.yaml, `owned_by`).
 	owners = []string{"audit"}
 )
@@ -297,7 +301,7 @@ func (b *builder) kinds(m *model) {
 			Name: k.Name, Segment: seg, Class: k.Class, Scope: k.Scope, Treatment: k.Treatment,
 			Writer:     strings.TrimSpace(strings.TrimSuffix(strings.SplitN(k.Writer, "(", 2)[0], "@")),
 			SelfScoped: k.SelfScoped, Personal: k.Personal,
-			Exportable: k.Exportable == "yes", BackedUp: k.BackedUp == "yes",
+			Exportable: k.Exportable == "yes", BackedUp: k.BackedUp == "yes", Merge: k.Merge,
 			Indexes: slices.Clone(k.Indexes),
 			OwnedBy: k.OwnedBy,
 		}
@@ -622,6 +626,18 @@ func (b *builder) checkKind(k kindDoc) {
 	}
 	if k.Personal && k.Treatment == "plain" {
 		b.errorf("%s: a personal kind is never plain (treatment follows the data: sealed, or hashed when it is compare-only)", k.Name)
+	}
+	// Every backed-up kind says how a restore applies the facts that are newer than the archive, and no other kind does
+	// (REQ-BACKUP-061). A kind that only grows has nothing to tighten or to replace.
+	switch {
+	case k.BackedUp == "yes" && k.Merge == "":
+		b.errorf("%s: a backed-up kind needs a merge rule, one of %s", k.Name, strings.Join(mergeRules, ", "))
+	case k.BackedUp != "yes" && k.Merge != "":
+		b.errorf("%s: merge is for a backed-up kind", k.Name)
+	case k.Merge != "" && !slices.Contains(mergeRules, k.Merge):
+		b.errorf("%s: merge %q is not one of %s", k.Name, k.Merge, strings.Join(mergeRules, ", "))
+	case k.CreateOnly && k.Merge != "" && k.Merge != "union":
+		b.errorf("%s: a create-only kind only grows, so its merge rule is union", k.Name)
 	}
 	for _, t := range append(slices.Clone(k.Readers), k.WatchedBy...) {
 		if e := b.expand(k.Name, t); e.outside {

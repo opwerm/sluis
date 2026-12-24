@@ -863,7 +863,7 @@ requirements:
     rationale: "The roll-forward applies the audit facts since the archive by the merge rule of each kind (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards: []
