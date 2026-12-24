@@ -256,25 +256,16 @@ impl Service {
             tracing::error!(code = e.code.as_str(), "the allow could not be audited");
             return Err(refusal(ErrorCode::Unavailable, "audit", ""));
         }
-        // The seam of the store grant. The grant of a KV allow names the store whose data key it opens (ADR 0047 "The sealed grant
-        // names stores"), and `Grant` has no field for it yet. One without the name would say less than was decided, so none is
-        // sealed: the asker gets the decision, and a key operation that needs a grant has none. When `Grant` has the field, this
-        // return goes, `kv_action` in decide.rs gets the operations, and `verdict.kv` names the store.
-        if verdict.kv.is_some() {
-            return Ok(Response::new(DecideResponse {
-                decision: WireDecision::ALLOW.into(),
-                reasons: wire_reasons(&verdict),
-                grant_names: verdict.grant_names.clone(),
-                digest,
-                decision_id,
-                kv: wire_kv(&verdict).into(),
-                ..DecideResponse::default()
-            }));
-        }
+        // The grant of a KV action names the store that was decided on, and no tenant: no tenant owns a store, and key@ opens the key
+        // of a store under no other grant (ADR 0047 "The sealed grant names stores").
+        let subject = match &verdict.kv {
+            Some(t) => grant::Subject::Stores(vec![t.store.clone()]),
+            None => grant::Subject::Tenant(&verdict.tenant),
+        };
         let g = grant::build(grant::Parts {
             boundary: &engine.boundary,
             holder: who.name,
-            subject: grant::Subject::Tenant(&verdict.tenant),
+            subject,
             store_verbs,
             key_ops,
             decision_id: &decision_id,
@@ -308,6 +299,7 @@ impl Service {
             sealed_grant: sealed,
             decision_id,
             expires_at,
+            kv: wire_kv(&verdict).into(),
             ..DecideResponse::default()
         }))
     }

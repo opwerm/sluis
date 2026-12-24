@@ -5,7 +5,9 @@
 
 mod common;
 
-use common::{Rig, entity, fresh_mfa, kv, local_inputs, local_stores, org, store, token};
+use common::{
+    Rig, entity, fresh_mfa, kv, local_inputs, local_stores, open_sealed, org, store, token,
+};
 use connectrpc::error::ErrorCode;
 use policy::decide::Verdict;
 use policy::engine::{Engine, Inputs, PolicyDoc};
@@ -374,7 +376,7 @@ async fn a_store_that_does_not_exist_gets_the_answer_of_one_the_person_may_not_u
 }
 
 #[tokio::test]
-async fn an_answer_names_the_decision_its_store_and_path_and_carries_no_grant_yet() {
+async fn an_answer_names_the_decision_its_store_and_path_and_only_an_allow_has_a_grant() {
     let rig = Rig::new("kv").await;
     for (account, want) in [(ALICE, Decision::ALLOW), (NOBODY, Decision::DENY)] {
         let r = rig
@@ -386,8 +388,8 @@ async fn an_answer_names_the_decision_its_store_and_path_and_carries_no_grant_ye
         assert_eq!(r.decision, want);
         let t = r.kv.as_option().unwrap();
         assert_eq!((t.store.as_str(), t.path.as_str()), ("dev", "team/db-main"));
-        // No grant that lacks the name of the store is ever made.
-        assert!(r.sealed_grant.is_empty() && r.expires_at.as_option().is_none());
+        assert_eq!(r.sealed_grant.is_empty(), want == Decision::DENY);
+        assert_eq!(r.expires_at.as_option().is_none(), want == Decision::DENY);
 
         let records = rig.around.spool.of("policy.decide");
         let (rec, blocking) = records.last().unwrap();
@@ -403,9 +405,10 @@ async fn an_answer_names_the_decision_its_store_and_path_and_carries_no_grant_ye
         // The path is in the record of `kv`, which names this decision.
         assert!(!rec.to_string().contains("db-main"), "{rec}");
     }
-    assert!(rig.around.keys.sealed.lock().unwrap().is_empty());
+    let sealed = || rig.around.keys.sealed.lock().unwrap().len();
+    assert_eq!(sealed(), 1, "one allow, one grant");
 
-    // An allow that cannot be recorded is no allow.
+    // An allow that cannot be recorded is no allow, and no grant was made for it.
     *rig.around.spool.fail.lock().unwrap() = Some(ErrorCode::Unavailable);
     let e = rig
         .client
@@ -414,6 +417,145 @@ async fn an_answer_names_the_decision_its_store_and_path_and_carries_no_grant_ye
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Unavailable);
     assert_eq!(refusal_reason(&e).as_deref(), Some("audit"));
+    assert_eq!(sealed(), 1);
+}
+
+/// The grant of a KV allow: the store that was decided on and nothing else, and of what `kv` asked only what the action needs.
+#[tokio::test]
+async fn the_grant_of_a_kv_action_names_its_store_and_no_tenant() {
+    let rig = Rig::new("kv").await;
+    let ask = |action: &'static str, ops: &'static [&'static str]| {
+        let mut r = kv(action, ALICE, path_for(action, "team/db"));
+        r.grant_key_ops = ops.iter().map(|o| (*o).to_owned()).collect();
+        r.grant_store_verbs = ["get", "create", "update", "delete"]
+            .map(String::from)
+            .to_vec();
+        async { rig.client.decide(r).await.unwrap().into_owned() }
+    };
+    let every: &[&str] = &["seal", "open", "mac", "sign"];
+    for action in ON_A_PATH.into_iter().chain([REWRAP]) {
+        let r = ask(action, every).await;
+        assert_eq!(r.decision, Decision::ALLOW, "{action}");
+        let g = open_sealed(&r.sealed_grant);
+        assert_eq!(g.stores, ["dev"], "{action}");
+        assert!(g.tenants.is_empty(), "{action}");
+        assert!(
+            g.store_verbs.is_empty(),
+            "the kinds of KV have no tenant, and store@ asks no grant for them"
+        );
+        let reads = ["kv.read", "kv.list", "kv.metadata.read"].contains(&action);
+        let want: &[&str] = if reads { &["open"] } else { &["open", "seal"] };
+        assert_eq!(g.key_ops, want, "{action}");
+        assert_eq!(g.holder, "kv");
+        assert_eq!(g.action, action);
+        assert_eq!(g.decision_id, r.decision_id);
+    }
+    // Asked for less, it is less.
+    assert_eq!(
+        open_sealed(&ask("kv.write", &["seal"]).await.sealed_grant).key_ops,
+        ["seal"]
+    );
+    // When key@ seals nothing, there is no answer that says allow.
+    *rig.around.keys.fail.lock().unwrap() = true;
+    let e = rig
+        .client
+        .decide(kv("kv.read", ALICE, "team/db"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unavailable);
+}
+
+/// The request as `kv` asks it with an access token: the grant names of the token and no account.
+fn with_token(mut r: DecideRequest, grants: &[&str]) -> DecideRequest {
+    let mut p = r.person.as_option().unwrap().clone();
+    p.accounts = Vec::new();
+    p.token_grants = grants.iter().map(|g| (*g).to_owned()).collect();
+    r.person = p.into();
+    r
+}
+
+#[test]
+fn the_grant_names_of_a_token_stand_for_the_accounts() {
+    let e = engine(&local_inputs());
+    let ask = |action: &str, grants: &[&str]| {
+        decide(
+            &e,
+            &with_token(kv(action, "", path_for(action, "team/db")), grants),
+        )
+    };
+    let (read, write) = ("kv.read", "kv.write");
+    assert!(ask(read, &["dev:kv:reader"]).allow);
+    assert!(!ask(write, &["dev:kv:reader"]).allow);
+    // The ladder of the vocabulary holds for them too.
+    let v = ask(read, &["dev:kv:writer"]);
+    assert!(v.allow);
+    assert_eq!(v.grant_names, ["dev:kv:reader", "dev:kv:writer"]);
+    assert!(ask(write, &["dev:kv:writer"]).allow);
+    // None, one of another thing, and one that the vocabulary does not declare give nothing, and an unknown one spoils no other.
+    for none in [&[][..], &["dev:example-app:user"], &["dev:kv:owner"]] {
+        assert!(!ask(read, none).allow, "{none:?}");
+    }
+    assert!(ask(read, &["dev:kv:owner", "dev:kv:reader"]).allow);
+
+    // They never add to the accounts, are bounded, and are for KV alone.
+    let mut both = with_token(kv(read, "", "a"), &["dev:kv:reader"]);
+    let mut p = both.person.as_option().unwrap().clone();
+    p.accounts = vec![NOBODY.into()];
+    both.person = p.into();
+    let many = with_token(kv(read, "", "a"), &["dev:kv:reader"; 65]);
+    for bad in [both, many] {
+        assert_eq!(
+            e.decide("kv", &bad).unwrap_err().path,
+            "person.token_grants"
+        );
+    }
+    let t = with_token(
+        token("token.issue", &[NOBODY], "live", fresh_mfa()),
+        &["dev:example-app:user"],
+    );
+    assert_eq!(
+        e.decide("session", &t).unwrap_err().path,
+        "person.token_grants"
+    );
+}
+
+/// A rule that forbids by account cannot be judged when the asker does not know the accounts, so it lets nobody through.
+#[test]
+fn a_forbid_by_account_refuses_a_question_that_does_not_say_the_accounts() {
+    const OPEN: &str =
+        "@id(\"all\")\npermit (principal is Person, action, resource in KvStore::\"dev\");\n";
+    let ask = |rule: &str| {
+        let e = engine(&with(&format!("{OPEN}{rule}"), &[("dev", &["infra"])]));
+        let v = decide(&e, &with_token(kv("kv.read", "", "a/b"), &[]));
+        (v.allow, v.why)
+    };
+    assert_eq!(ask(""), (true, ""));
+    for about_kv in [
+        "@id(\"f\")\nforbid (principal in Account::\"workforce/u-1\", action, resource);",
+        "@id(\"f\")\nforbid (principal, action == Action::\"kv.read\", resource) when { principal in Account::\"workforce/u-1\" };",
+        "@id(\"f\")\nforbid (principal in Account::\"workforce/u-1\", action in [Action::\"kv.write\", Action::\"kv.read\"], resource in KvGroup::\"infra\");",
+    ] {
+        assert_eq!(ask(about_kv), (false, "account_rule"), "{about_kv}");
+    }
+    for other in [
+        "@id(\"f\")\nforbid (principal in Account::\"workforce/u-1\", action == Action::\"grant.hold\", resource);",
+        "@id(\"f\")\nforbid (principal in Account::\"workforce/u-1\", action, resource is Client);",
+        "@id(\"f\")\nforbid (principal is Person, action, resource in KvNode::\"dev/x\");",
+        "@id(\"f\")\npermit (principal in Account::\"workforce/u-1\", action == Action::\"kv.read\", resource);",
+    ] {
+        assert_eq!(ask(other), (true, ""), "{other}");
+    }
+    // The answer is the one of a person no rule allows: it does not say that such a rule exists.
+    let e = engine(&with(
+        &format!(
+            "{OPEN}@id(\"f\")\nforbid (principal in Account::\"workforce/u-1\", action, resource);"
+        ),
+        &[("dev", &[])],
+    ));
+    let v = decide(&e, &with_token(kv("kv.read", "", "a/b"), &[]));
+    assert!(v.reasons.is_empty() && v.grant_names.is_empty());
+    // An asker that knows the accounts gets Cedar's answer.
+    assert!(allows(&e, &kv("kv.read", NOBODY, "a/b")));
 }
 
 #[test]

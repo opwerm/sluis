@@ -37,11 +37,16 @@ struct Spec {
     ops: &'static [&'static str],
 }
 
+/// What a KV action does under the key of its store: an action that only reads opens and never seals.
+const KV_READS: &[&str] = &["open"];
+/// An action that changes a secret opens its metadata and seals it anew.
+const KV_CHANGES: &[&str] = &["seal", "open"];
+
 /// A KV action (ADR 0047): a person's, asked by `kv`.
 ///
-/// Its grant may allow nothing yet, and none is sealed (see [`crate::service`]): the operations `seal` and `open` join when a
-/// grant can name the store whose data key it is for.
-const fn kv_action(name: &'static str, place: Place) -> Spec {
+/// Its grant names the store and no tenant (see [`crate::service`]). It has no store verb, because the kinds of KV have no tenant
+/// and store@ asks no grant for them, and never `mac`, which key@ refuses in a grant for a store.
+const fn kv_action(name: &'static str, place: Place, ops: &'static [&'static str]) -> Spec {
     Spec {
         name,
         principals: &["Person"],
@@ -50,7 +55,7 @@ const fn kv_action(name: &'static str, place: Place) -> Spec {
         token: false,
         kv: Some(place),
         verbs: &[],
-        ops: &[],
+        ops,
     }
 }
 
@@ -109,15 +114,15 @@ const ACTIONS: [Spec; 14] = [
         verbs: &[],
         ops: &["open"],
     },
-    kv_action("kv.read", Place::Secret),
-    kv_action("kv.list", Place::Folder),
-    kv_action("kv.metadata.read", Place::Secret),
-    kv_action("kv.write", Place::Secret),
-    kv_action("kv.metadata.write", Place::Secret),
-    kv_action("kv.delete", Place::Secret),
-    kv_action("kv.undelete", Place::Secret),
-    kv_action("kv.destroy", Place::Secret),
-    kv_action("kv.rewrap", Place::Store),
+    kv_action("kv.read", Place::Secret, KV_READS),
+    kv_action("kv.list", Place::Folder, KV_READS),
+    kv_action("kv.metadata.read", Place::Secret, KV_READS),
+    kv_action("kv.write", Place::Secret, KV_CHANGES),
+    kv_action("kv.metadata.write", Place::Secret, KV_CHANGES),
+    kv_action("kv.delete", Place::Secret, KV_CHANGES),
+    kv_action("kv.undelete", Place::Secret, KV_CHANGES),
+    kv_action("kv.destroy", Place::Secret, KV_CHANGES),
+    kv_action("kv.rewrap", Place::Store, KV_CHANGES),
 ];
 
 /// The most a request may carry of each repeated or long field.
@@ -177,6 +182,7 @@ pub struct Verdict {
     /// Empty for Cedar's own answer. `evaluation` when Cedar allowed past a policy that errored:
     /// the answer is a denial, and the audit record says why. `unknown_store` for a KV store that the configuration does not
     /// declare: the answer is the denial that a store the person may not use gets, and only the audit record tells them apart.
+    /// `account_rule` for a KV question without the person's accounts, while a `forbid` that covers KV names an account.
     pub why: &'static str,
     /// The store and the path of a KV action.
     pub kv: Option<Target>,
@@ -242,6 +248,8 @@ struct Person {
     /// The tenant the person belongs to. The contract carries it; it is never taken from the
     /// tenant of the question.
     org: String,
+    /// The grant names of the access token, for an asker of a KV action that has the token and not the accounts.
+    token_grants: Vec<String>,
 }
 
 fn person_of(req: &DecideRequest) -> Result<Person, Refused> {
@@ -269,11 +277,19 @@ fn person_of(req: &DecideRequest) -> Result<Person, Refused> {
             accounts.push((a.clone(), up.to_owned()));
         }
     }
+    // They stand in for the accounts and never add to them, so that no question has two sources of what a person holds.
+    if p.token_grants.len() > REQUIRES_MAX
+        || !p.token_grants.iter().all(|g| text_ok(g))
+        || !(p.token_grants.is_empty() || accounts.is_empty())
+    {
+        return Err(invalid("person.token_grants"));
+    }
     Ok(Person {
         subject: p.subject.clone(),
         accounts,
         state: p.state.clone(),
         org: p.org.clone(),
+        token_grants: p.token_grants.clone(),
     })
 }
 
@@ -329,6 +345,9 @@ impl Engine {
             // No tenant owns a store, so the tenant of a KV question is the one of the person who asks (REQ-KV-019).
             if target.is_some() && pf.org != tenant {
                 return Err(invalid("tenant"));
+            }
+            if target.is_none() && !pf.token_grants.is_empty() {
+                return Err(invalid("person.token_grants"));
             }
             let u = uid_of("Person", &pf.subject);
             person = Some(pf);
@@ -462,7 +481,15 @@ impl Engine {
                     "parents": [],
                 }));
             }
-            let held = if spec.token || spec.kv.is_some() {
+            let held = if spec.kv.is_some() && pf.accounts.is_empty() {
+                // What the token says was decided when it was issued. A name that is not in the vocabulary any more gives nothing.
+                let named = pf
+                    .token_grants
+                    .iter()
+                    .filter_map(|n| self.vocab.parse_name(n))
+                    .collect();
+                Some(self.vocab.expand(&named))
+            } else if spec.token || spec.kv.is_some() {
                 Some(
                     self.held_grants(pf, &entities)
                         .map_err(|()| invalid("request"))?,
@@ -485,7 +512,13 @@ impl Engine {
         let past_error = e.allow && e.errors > 0;
         // An allow of a rule that covers every store does not reach one that does not exist. The answer names no rule, so that
         // it is the one of a store that no rule opens to the person.
-        let withdrawn = past_error || (e.allow && !known);
+        // A `forbid` that names an account says nothing about a person whose accounts the asker does not know. It may be about this
+        // person, so no KV question passes it.
+        let blind = e.allow
+            && spec.kv.is_some()
+            && person.as_ref().is_some_and(|p| p.accounts.is_empty())
+            && self.kv_forbids_accounts;
+        let withdrawn = past_error || blind || (e.allow && !known);
         Ok(Verdict {
             allow: e.allow && !withdrawn,
             action: spec.name,
@@ -496,6 +529,8 @@ impl Engine {
                 "unknown_store"
             } else if past_error {
                 "evaluation"
+            } else if blind {
+                "account_rule"
             } else {
                 ""
             },

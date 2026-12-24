@@ -110,8 +110,8 @@ pub fn timestamp(t: SystemTime) -> Timestamp {
 pub enum Subject<'a> {
     /// The tenant of the question, or `*`.
     Tenant(&'a str),
-    /// The names of KV stores, each once and at most 16 (`type.proto`, `Grant`). No decision makes such
-    /// a grant yet.
+    /// The names of KV stores, each once and at most 16 (`type.proto`, `Grant`). A decision about a KV
+    /// action names one, the store it was about.
     Stores(Vec<String>),
 }
 

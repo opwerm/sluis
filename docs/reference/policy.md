@@ -224,6 +224,8 @@ The key-value stores of an installation ([0047](/decisions/0047-kv-is-a-core-ser
 - **A KV name in a rule must be one a request can have.** `KvNode::"dev/team/"` would never match, and a `forbid` that never matches forbids nothing, so `policy` refuses the set and names the rule.
 - **A rule names only stores and groups that a `KvStore` document declares.** A misspelt name would never match either. store@ holds the whole config set, so store@ refuses it, and `sluis config check` before it: the refusal names the rule and the name ([REQ-KV-040](/requirements/kv/#REQ-KV-040)). The store of a path in `KvNode::"dev/team"` counts too. So a store that goes takes the rules that name it with it, in the same change of the configuration.
 - **No tenant owns a store.** The tenant of the question is the tenant of the person who asks, and another one is refused.
+- **What a person holds comes from the access token.** `kv` has the person's token for the audience `kv` and not their accounts, so it sends the grant names of the token's `groups`, which `policy` found when the token was issued. A role that is taken away, or a hold on the person, works in KV when the token ends.
+- **Write a KV rule on a role or on every person, not on an `Account`.** A `permit` that names an account gives nothing here. A `forbid` that names one could be about the person who asks, and `policy` cannot tell, so while one covers KV, `policy` denies every such question; the audit record has the status code `account_rule`.
 
 ### What comes with parity
 
@@ -304,7 +306,7 @@ The context of `token.issue`, `token.exchange` and the KV actions is the same re
 | The grant names | For a person: the full set of held grant names, after the ladder |
 | The digest | The digest of the effective policy set, the vocabulary, the KV stores with their groups and the schema version, for the audit record |
 | The store and the path | For a KV action: what was decided on, for the audit record of `kv` |
-| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). A KV action gets none yet: its grant must name the store, and that field is planned ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#storage-and-encryption)) |
+| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). The grant of a KV action names the store that was decided on and no tenant ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#storage-and-encryption)); an action that only reads gets no `seal` in it |
 
 The `proto/` file is written with the first code. Every decision is audited with its reasons and the digest.
 
