@@ -371,27 +371,84 @@ func (x *ActorFacts) GetName() string {
 	return ""
 }
 
+// KvTarget is what a KV action asks about: a secret, a folder or a whole store (0047). The names follow the rules of
+// sluis.kv.v2alpha1, and a target that breaks them is refused, not decided.
+type KvTarget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"` // the name of the KvStore; one that no KvStore document declares is denied like one the person may not use
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`   // the secret or the folder; empty is the store itself, which only kv.list and kv.rewrap ask about
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KvTarget) Reset() {
+	*x = KvTarget{}
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KvTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KvTarget) ProtoMessage() {}
+
+func (x *KvTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KvTarget.ProtoReflect.Descriptor instead.
+func (*KvTarget) Descriptor() ([]byte, []int) {
+	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *KvTarget) GetStore() string {
+	if x != nil {
+		return x.Store
+	}
+	return ""
+}
+
+func (x *KvTarget) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
 // DecideRequest asks a question of policy.
 type DecideRequest struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Action          string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`                                            // "token.issue", "token.exchange", "audit.seal", "audit.index" or "audit.read"
-	Principal       *EntityRef             `protobuf:"bytes,2,opt,name=principal,proto3" json:"principal,omitempty"`                                      // who asks
-	Resource        *EntityRef             `protobuf:"bytes,3,opt,name=resource,proto3" json:"resource,omitempty"`                                        // what it asks about
-	Tenant          string                 `protobuf:"bytes,4,opt,name=tenant,proto3" json:"tenant,omitempty"`                                            // the tenant the question is about; "*" only for audit.index and audit.read
-	Context         *Authentication        `protobuf:"bytes,5,opt,name=context,proto3" json:"context,omitempty"`                                          // how the person signed in
-	Person          *PersonFacts           `protobuf:"bytes,6,opt,name=person,proto3" json:"person,omitempty"`                                            // facts about the person, if the principal is one
-	Client          *ClientFacts           `protobuf:"bytes,7,opt,name=client,proto3" json:"client,omitempty"`                                            // facts about the client, if there is one
-	Actor           *ActorFacts            `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`                                              // facts about the actor, if the principal is one
-	GrantStoreVerbs []string               `protobuf:"bytes,9,rep,name=grant_store_verbs,json=grantStoreVerbs,proto3" json:"grant_store_verbs,omitempty"` // what the asker needs the grant to allow; policy narrows, never widens
-	GrantKeyOps     []string               `protobuf:"bytes,10,rep,name=grant_key_ops,json=grantKeyOps,proto3" json:"grant_key_ops,omitempty"`            // the key operations the asker needs the grant to allow
-	Requester       *ClientFacts           `protobuf:"bytes,11,opt,name=requester,proto3" json:"requester,omitempty"`                                     // token.exchange only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "token.issue", "token.exchange", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
+	// "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap"
+	Action          string          `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Principal       *EntityRef      `protobuf:"bytes,2,opt,name=principal,proto3" json:"principal,omitempty"`                                      // who asks
+	Resource        *EntityRef      `protobuf:"bytes,3,opt,name=resource,proto3" json:"resource,omitempty"`                                        // what it asks about; unset for a KV action, whose resource is `kv`
+	Tenant          string          `protobuf:"bytes,4,opt,name=tenant,proto3" json:"tenant,omitempty"`                                            // the tenant the question is about; "*" only for audit.index and audit.read; the person's own for a KV action
+	Context         *Authentication `protobuf:"bytes,5,opt,name=context,proto3" json:"context,omitempty"`                                          // how the person signed in
+	Person          *PersonFacts    `protobuf:"bytes,6,opt,name=person,proto3" json:"person,omitempty"`                                            // facts about the person, if the principal is one
+	Client          *ClientFacts    `protobuf:"bytes,7,opt,name=client,proto3" json:"client,omitempty"`                                            // facts about the client, if there is one
+	Actor           *ActorFacts     `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`                                              // facts about the actor, if the principal is one
+	GrantStoreVerbs []string        `protobuf:"bytes,9,rep,name=grant_store_verbs,json=grantStoreVerbs,proto3" json:"grant_store_verbs,omitempty"` // what the asker needs the grant to allow; policy narrows, never widens
+	GrantKeyOps     []string        `protobuf:"bytes,10,rep,name=grant_key_ops,json=grantKeyOps,proto3" json:"grant_key_ops,omitempty"`            // the key operations the asker needs the grant to allow
+	Requester       *ClientFacts    `protobuf:"bytes,11,opt,name=requester,proto3" json:"requester,omitempty"`                                     // token.exchange only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
+	Kv              *KvTarget       `protobuf:"bytes,12,opt,name=kv,proto3" json:"kv,omitempty"`                                                   // a KV action only, and required there: the store and the path
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DecideRequest) Reset() {
 	*x = DecideRequest{}
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[5]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -403,7 +460,7 @@ func (x *DecideRequest) String() string {
 func (*DecideRequest) ProtoMessage() {}
 
 func (x *DecideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[5]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -416,7 +473,7 @@ func (x *DecideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideRequest.ProtoReflect.Descriptor instead.
 func (*DecideRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{5}
+	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DecideRequest) GetAction() string {
@@ -496,6 +553,13 @@ func (x *DecideRequest) GetRequester() *ClientFacts {
 	return nil
 }
 
+func (x *DecideRequest) GetKv() *KvTarget {
+	if x != nil {
+		return x.Kv
+	}
+	return nil
+}
+
 // Reason names a policy that decided.
 type Reason struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -508,7 +572,7 @@ type Reason struct {
 
 func (x *Reason) Reset() {
 	*x = Reason{}
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[6]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -520,7 +584,7 @@ func (x *Reason) String() string {
 func (*Reason) ProtoMessage() {}
 
 func (x *Reason) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[6]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -533,7 +597,7 @@ func (x *Reason) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reason.ProtoReflect.Descriptor instead.
 func (*Reason) Descriptor() ([]byte, []int) {
-	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{6}
+	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Reason) GetPolicyId() string {
@@ -563,17 +627,18 @@ type DecideResponse struct {
 	Decision      Decision               `protobuf:"varint,1,opt,name=decision,proto3,enum=sluis.policy.v2alpha1.Decision" json:"decision,omitempty"` // ALLOW or DENY
 	Reasons       []*Reason              `protobuf:"bytes,2,rep,name=reasons,proto3" json:"reasons,omitempty"`                                        // the policies that decided
 	GrantNames    []string               `protobuf:"bytes,3,rep,name=grant_names,json=grantNames,proto3" json:"grant_names,omitempty"`                // the full held set after the ladder (policy.md "How a person's grants are found")
-	Digest        string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`                                          // SHA-384 hex of the effective set, the vocabulary and the schema version
-	SealedGrant   []byte                 `protobuf:"bytes,5,opt,name=sealed_grant,json=sealedGrant,proto3" json:"sealed_grant,omitempty"`             // on ALLOW only
+	Digest        string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`                                          // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups and the schema version
+	SealedGrant   []byte                 `protobuf:"bytes,5,opt,name=sealed_grant,json=sealedGrant,proto3" json:"sealed_grant,omitempty"`             // on ALLOW only; empty for a KV action, until a grant can name the store it is for (0047)
 	DecisionId    string                 `protobuf:"bytes,6,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`                // UUIDv7, also in the audit record of the decision
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                   // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
+	Kv            *KvTarget              `protobuf:"bytes,8,opt,name=kv,proto3" json:"kv,omitempty"`                                                  // for a KV action, the store and the path that were decided on, for the asker's audit record
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DecideResponse) Reset() {
 	*x = DecideResponse{}
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[7]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -585,7 +650,7 @@ func (x *DecideResponse) String() string {
 func (*DecideResponse) ProtoMessage() {}
 
 func (x *DecideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[7]
+	mi := &file_sluis_policy_v2alpha1_policy_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -598,7 +663,7 @@ func (x *DecideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideResponse.ProtoReflect.Descriptor instead.
 func (*DecideResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{7}
+	return file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DecideResponse) GetDecision() Decision {
@@ -650,6 +715,13 @@ func (x *DecideResponse) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *DecideResponse) GetKv() *KvTarget {
+	if x != nil {
+		return x.Kv
+	}
+	return nil
+}
+
 var File_sluis_policy_v2alpha1_policy_proto protoreflect.FileDescriptor
 
 const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
@@ -677,7 +749,10 @@ const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\" \n" +
 	"\n" +
 	"ActorFacts\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xc1\x04\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"4\n" +
+	"\bKvTarget\x12\x14\n" +
+	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xf2\x04\n" +
 	"\rDecideRequest\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12>\n" +
 	"\tprincipal\x18\x02 \x01(\v2 .sluis.policy.v2alpha1.EntityRefR\tprincipal\x12<\n" +
@@ -690,14 +765,15 @@ const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
 	"\x11grant_store_verbs\x18\t \x03(\tR\x0fgrantStoreVerbs\x12\"\n" +
 	"\rgrant_key_ops\x18\n" +
 	" \x03(\tR\vgrantKeyOps\x12@\n" +
-	"\trequester\x18\v \x01(\v2\".sluis.policy.v2alpha1.ClientFactsR\trequester\"\xcd\x01\n" +
+	"\trequester\x18\v \x01(\v2\".sluis.policy.v2alpha1.ClientFactsR\trequester\x12/\n" +
+	"\x02kv\x18\f \x01(\v2\x1f.sluis.policy.v2alpha1.KvTargetR\x02kv\"\xcd\x01\n" +
 	"\x06Reason\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x14\n" +
 	"\x05layer\x18\x02 \x01(\tR\x05layer\x12P\n" +
 	"\vannotations\x18\x03 \x03(\v2..sluis.policy.v2alpha1.Reason.AnnotationsEntryR\vannotations\x1a>\n" +
 	"\x10AnnotationsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbe\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xef\x02\n" +
 	"\x0eDecideResponse\x12;\n" +
 	"\bdecision\x18\x01 \x01(\x0e2\x1f.sluis.policy.v2alpha1.DecisionR\bdecision\x127\n" +
 	"\areasons\x18\x02 \x03(\v2\x1d.sluis.policy.v2alpha1.ReasonR\areasons\x12\x1f\n" +
@@ -708,7 +784,8 @@ const file_sluis_policy_v2alpha1_policy_proto_rawDesc = "" +
 	"\vdecision_id\x18\x06 \x01(\tR\n" +
 	"decisionId\x129\n" +
 	"\n" +
-	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt*9\n" +
+	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12/\n" +
+	"\x02kv\x18\b \x01(\v2\x1f.sluis.policy.v2alpha1.KvTargetR\x02kv*9\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05ALLOW\x10\x01\x12\b\n" +
@@ -730,7 +807,7 @@ func file_sluis_policy_v2alpha1_policy_proto_rawDescGZIP() []byte {
 }
 
 var file_sluis_policy_v2alpha1_policy_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_sluis_policy_v2alpha1_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_sluis_policy_v2alpha1_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_sluis_policy_v2alpha1_policy_proto_goTypes = []any{
 	(Decision)(0),                 // 0: sluis.policy.v2alpha1.Decision
 	(*EntityRef)(nil),             // 1: sluis.policy.v2alpha1.EntityRef
@@ -738,11 +815,12 @@ var file_sluis_policy_v2alpha1_policy_proto_goTypes = []any{
 	(*PersonFacts)(nil),           // 3: sluis.policy.v2alpha1.PersonFacts
 	(*ClientFacts)(nil),           // 4: sluis.policy.v2alpha1.ClientFacts
 	(*ActorFacts)(nil),            // 5: sluis.policy.v2alpha1.ActorFacts
-	(*DecideRequest)(nil),         // 6: sluis.policy.v2alpha1.DecideRequest
-	(*Reason)(nil),                // 7: sluis.policy.v2alpha1.Reason
-	(*DecideResponse)(nil),        // 8: sluis.policy.v2alpha1.DecideResponse
-	nil,                           // 9: sluis.policy.v2alpha1.Reason.AnnotationsEntry
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*KvTarget)(nil),              // 6: sluis.policy.v2alpha1.KvTarget
+	(*DecideRequest)(nil),         // 7: sluis.policy.v2alpha1.DecideRequest
+	(*Reason)(nil),                // 8: sluis.policy.v2alpha1.Reason
+	(*DecideResponse)(nil),        // 9: sluis.policy.v2alpha1.DecideResponse
+	nil,                           // 10: sluis.policy.v2alpha1.Reason.AnnotationsEntry
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_sluis_policy_v2alpha1_policy_proto_depIdxs = []int32{
 	1,  // 0: sluis.policy.v2alpha1.DecideRequest.principal:type_name -> sluis.policy.v2alpha1.EntityRef
@@ -752,17 +830,19 @@ var file_sluis_policy_v2alpha1_policy_proto_depIdxs = []int32{
 	4,  // 4: sluis.policy.v2alpha1.DecideRequest.client:type_name -> sluis.policy.v2alpha1.ClientFacts
 	5,  // 5: sluis.policy.v2alpha1.DecideRequest.actor:type_name -> sluis.policy.v2alpha1.ActorFacts
 	4,  // 6: sluis.policy.v2alpha1.DecideRequest.requester:type_name -> sluis.policy.v2alpha1.ClientFacts
-	9,  // 7: sluis.policy.v2alpha1.Reason.annotations:type_name -> sluis.policy.v2alpha1.Reason.AnnotationsEntry
-	0,  // 8: sluis.policy.v2alpha1.DecideResponse.decision:type_name -> sluis.policy.v2alpha1.Decision
-	7,  // 9: sluis.policy.v2alpha1.DecideResponse.reasons:type_name -> sluis.policy.v2alpha1.Reason
-	10, // 10: sluis.policy.v2alpha1.DecideResponse.expires_at:type_name -> google.protobuf.Timestamp
-	6,  // 11: sluis.policy.v2alpha1.PolicyService.Decide:input_type -> sluis.policy.v2alpha1.DecideRequest
-	8,  // 12: sluis.policy.v2alpha1.PolicyService.Decide:output_type -> sluis.policy.v2alpha1.DecideResponse
-	12, // [12:13] is the sub-list for method output_type
-	11, // [11:12] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	6,  // 7: sluis.policy.v2alpha1.DecideRequest.kv:type_name -> sluis.policy.v2alpha1.KvTarget
+	10, // 8: sluis.policy.v2alpha1.Reason.annotations:type_name -> sluis.policy.v2alpha1.Reason.AnnotationsEntry
+	0,  // 9: sluis.policy.v2alpha1.DecideResponse.decision:type_name -> sluis.policy.v2alpha1.Decision
+	8,  // 10: sluis.policy.v2alpha1.DecideResponse.reasons:type_name -> sluis.policy.v2alpha1.Reason
+	11, // 11: sluis.policy.v2alpha1.DecideResponse.expires_at:type_name -> google.protobuf.Timestamp
+	6,  // 12: sluis.policy.v2alpha1.DecideResponse.kv:type_name -> sluis.policy.v2alpha1.KvTarget
+	7,  // 13: sluis.policy.v2alpha1.PolicyService.Decide:input_type -> sluis.policy.v2alpha1.DecideRequest
+	9,  // 14: sluis.policy.v2alpha1.PolicyService.Decide:output_type -> sluis.policy.v2alpha1.DecideResponse
+	14, // [14:15] is the sub-list for method output_type
+	13, // [13:14] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_sluis_policy_v2alpha1_policy_proto_init() }
@@ -777,7 +857,7 @@ func file_sluis_policy_v2alpha1_policy_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_policy_v2alpha1_policy_proto_rawDesc), len(file_sluis_policy_v2alpha1_policy_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

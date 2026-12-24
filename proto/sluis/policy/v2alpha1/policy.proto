@@ -44,12 +44,21 @@ message ActorFacts {
   string name = 1;  // the actor's name
 }
 
+// KvTarget is what a KV action asks about: a secret, a folder or a whole store (0047). The names follow the rules of
+// sluis.kv.v2alpha1, and a target that breaks them is refused, not decided.
+message KvTarget {
+  string store = 1;  // the name of the KvStore; one that no KvStore document declares is denied like one the person may not use
+  string path = 2;   // the secret or the folder; empty is the store itself, which only kv.list and kv.rewrap ask about
+}
+
 // DecideRequest asks a question of policy.
 message DecideRequest {
-  string action = 1;                        // "token.issue", "token.exchange", "audit.seal", "audit.index" or "audit.read"
+  // "token.issue", "token.exchange", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
+  // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap"
+  string action = 1;
   EntityRef principal = 2;                  // who asks
-  EntityRef resource = 3;                   // what it asks about
-  string tenant = 4;                        // the tenant the question is about; "*" only for audit.index and audit.read
+  EntityRef resource = 3;                   // what it asks about; unset for a KV action, whose resource is `kv`
+  string tenant = 4;                        // the tenant the question is about; "*" only for audit.index and audit.read; the person's own for a KV action
   Authentication context = 5;               // how the person signed in
   PersonFacts person = 6;                   // facts about the person, if the principal is one
   ClientFacts client = 7;                   // facts about the client, if there is one
@@ -57,6 +66,7 @@ message DecideRequest {
   repeated string grant_store_verbs = 9;    // what the asker needs the grant to allow; policy narrows, never widens
   repeated string grant_key_ops = 10;       // the key operations the asker needs the grant to allow
   ClientFacts requester = 11;               // token.exchange only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
+  KvTarget kv = 12;                         // a KV action only, and required there: the store and the path
 }
 
 // Decision is the verdict.
@@ -78,8 +88,9 @@ message DecideResponse {
   Decision decision = 1;               // ALLOW or DENY
   repeated Reason reasons = 2;         // the policies that decided
   repeated string grant_names = 3;     // the full held set after the ladder (policy.md "How a person's grants are found")
-  string digest = 4;                   // SHA-384 hex of the effective set, the vocabulary and the schema version
-  bytes sealed_grant = 5;              // on ALLOW only
+  string digest = 4;                   // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups and the schema version
+  bytes sealed_grant = 5;              // on ALLOW only; empty for a KV action, until a grant can name the store it is for (0047)
   string decision_id = 6;              // UUIDv7, also in the audit record of the decision
   google.protobuf.Timestamp expires_at = 7;  // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
+  KvTarget kv = 8;                     // for a KV action, the store and the path that were decided on, for the asker's audit record
 }
