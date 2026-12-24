@@ -144,7 +144,7 @@ The algorithm is an exception to the FIPS-approved default; each purpose has a d
 
 ## Data keys
 
-Data keys are software AES-256 keys that key generates and wraps; they are stored only as `DataKeyWrap` items ([data keys](/decisions/0006-keys-and-sealing/#data-keys), [DataKeyWrap](/decisions/0006-keys-and-sealing/#datakeywrap)). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased.
+Data keys are software AES-256 keys that key generates and wraps; they are stored only as `DataKeyWrap` items ([data keys](/decisions/0006-keys-and-sealing/#data-keys), [DataKeyWrap](/decisions/0006-keys-and-sealing/#datakeywrap)). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased; the key of a KV store is erased with the store.
 
 ### Per tenant
 
@@ -164,6 +164,12 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 | <a id="boundary-data-key-cookie"></a>`cookie` | `seal`, `open` | [`signin`](/reference/actors/#signin) | never | Seals and opens the session cookie and the sign-in cookie, per request, batched. |
 | <a id="boundary-data-key-mac"></a>`mac` | `mac` | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`kv`](/reference/actors/#kv), [`ca`](/reference/actors/#ca), [`adapter-github`](/reference/actors/#adapter-github) | never | The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV (planned). |
 | <a id="boundary-data-key-data"></a>`data` | `seal`, `open` | [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console) | never | Seals a sealed kind that has no tenant in its address (tenant `-`). Every other sealed kind is sealed under its tenant's `data` key, so after the tenant-scoped connections and directory kinds these are EnrolmentToken and PendingEnrolment. The wrap has the same purpose name as the tenant's `data` key and a different address. |
+
+### Per KV store
+
+| Data key | Ops | Used by | Erased | Notes |
+|---|---|---|---|---|
+| <a id="kv-store-data-key-secret"></a>`secret` | `seal`, `open` | [`kv`](/reference/actors/#kv) | store erasure | Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names, so a rewrap can move the values to the newest. |
 
 ### How a data key is wrapped
 
@@ -213,7 +219,7 @@ From the actor registry; the key registry names the same pairs from the other si
 | [`exchange`](/reference/actors/#exchange) | `chain` (open), `enrolment` (open, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`signer`](/reference/actors/#signer) | `token-signing` (sign, public-key), `token-signing-ps256` (sign, public-key), `token-signing-es256` (sign, public-key), `token-signing-eddsa` (sign, public-key), `token-signing-rs256` (sign, public-key), `release-signing` (sign, public-key), `grant` (open), `data` (open), `pseudonym` (mac) |
 | [`policy`](/reference/actors/#policy) | `grant` (seal), `data` (open), `pseudonym` (mac) |
-| [`kv`](/reference/actors/#kv) | `mac` (mac), `pseudonym` (mac) |
+| [`kv`](/reference/actors/#kv) | `secret` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`ca`](/reference/actors/#ca) | `x509-intermediate` (sign, certify), `grant` (open), `data` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | `ssh-user` (sign, public-key), `ssh-host` (sign, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | `data` (seal, open), `pseudonym` (mac) |

@@ -85,13 +85,13 @@ function render() {
   out.push(...table(['Purpose', 'Algorithm', 'AWS key', 'Board', 'Used by'], named.map((p) => [`[${code(p.name)}](#${p.name})`, algo(p.algorithm), awsText(p), boardText(p), users(p.users)])), '');
 
   out.push(heading(2, 'Data keys'), '',
-    `Data keys are software AES-256 keys that key generates and wraps; they are stored only as \`DataKeyWrap\` items ([data keys](${adrHref('0006', 'data-keys')}), [DataKeyWrap](${adrHref('0006', 'datakeywrap')})). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased.`, '');
-  for (const [scope, label] of [['tenant', 'Per tenant'], ['boundary', 'Per boundary']]) {
+    `Data keys are software AES-256 keys that key generates and wraps; they are stored only as \`DataKeyWrap\` items ([data keys](${adrHref('0006', 'data-keys')}), [DataKeyWrap](${adrHref('0006', 'datakeywrap')})). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased; the key of a KV store is erased with the store.`, '');
+  for (const [scope, label] of [['tenant', 'Per tenant'], ['boundary', 'Per boundary'], ['kv_store', 'Per KV store']]) {
     const dk = reg.data_keys?.[scope] ?? {};
     out.push(heading(3, label), '');
     out.push(...table(['Data key', 'Ops', 'Used by', 'Erased', 'Notes'], Object.entries(dk).map(([n, d]) => {
-      const id = `${scope}-data-key-${n}`;
-      claim(id, `the ${scope} data key ${n}`);
+      const id = `${scope.replace('_', '-')}-data-key-${n}`;
+      claim(id, `the ${scope.replace('_', ' ')} data key ${n}`);
       return [`${anchor(id)}${code(n)}`, ops(d.ops), users(d.users), md(d.erased), md(d.notes)];
     })), '');
   }

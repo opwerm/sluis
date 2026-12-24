@@ -125,18 +125,20 @@ func IsWriter(actor, segment string) bool {
 }
 
 // The scope of a key purpose (docs/architecture/keys.yaml): the keys of the key store and the boundary data keys
-// are the boundary's, the tenant data keys a tenant's. The purpose name "data" is both, with different users, so
-// a rule is about the purpose in a scope.
+// are the boundary's, the tenant data keys a tenant's, and the data key of a KV store the store's: no tenant owns a
+// store (ADR 0047). The purpose name "data" is the boundary's and a tenant's, with different users, so a rule is about
+// the purpose in a scope.
 const (
 	ScopeBoundary = "boundary"
 	ScopeTenant   = "tenant"
+	ScopeKvStore  = "kv-store"
 )
 
 // KeyUse names a key purpose in a scope: the second part of the key of a key rule.
 type KeyUse struct{ Scope, Purpose string }
 
 // KeyAllows says whether the actor may ask key for the op (seal, open, sign, mac, public-key, wrap or unwrap)
-// under the key purpose in the scope (ScopeBoundary or ScopeTenant). An actor allowed the tenant "data" key has
+// under the key purpose in the scope (ScopeBoundary, ScopeTenant or ScopeKvStore). An actor allowed the tenant "data" key has
 // no right to the boundary "data" key unless keys.yaml lists it as a user there too.
 func KeyAllows(actor, scope, purpose, op string) bool {
 	ops, ok := keyRules[actor][KeyUse{Scope: scope, Purpose: purpose}]

@@ -57,7 +57,7 @@ func fixture(t *testing.T) *inputs {
 	const actors = `
 schema: 1
 actors:
-  - {name: entry, family: work, language: Rust, ports: [data, keys, audit-emit], calls: [session, adapter-<vendor>], key_purposes: [{purpose: mac, ops: [mac]}]}
+  - {name: entry, family: work, language: Rust, ports: [data, keys, audit-emit], calls: [session, adapter-<vendor>], key_purposes: [{purpose: mac, ops: [mac]}, {purpose: secret, ops: [open]}]}
   - {name: session, family: work, language: Go, ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: cookie, ops: [seal, open]}, {purpose: data, ops: [seal, open]}]}
   - {name: adapter-x, family: work, language: Go, contracts: [FactsSource], ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: data, ops: [open]}]}
   - {name: exporter, family: data, holder: true, language: Rust, ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: data, ops: [seal, open]}]}
@@ -86,6 +86,8 @@ data_keys:
     cookie: {ops: [seal, open], users: [session]}
     mac: {ops: [mac], users: [entry]}
     data: {ops: [seal, open], users: [session]}
+  kv_store:
+    secret: {ops: [seal, open], users: [entry]}
 `
 	const uids = `
 names: [entry, session, adapter-x, exporter, store, key, sluis-node, driver-store-rqlite]
@@ -171,6 +173,10 @@ func TestBuildFixture(t *testing.T) {
 		if got := [2]uint8{m.keys[keyUse{actor, "tenant", "data"}], m.keys[keyUse{actor, "boundary", "data"}]}; got != want {
 			t.Errorf("%s: tenant and boundary data rules %v, want %v", actor, got, want)
 		}
+	}
+	// the key of a KV store is a scope of its own, and the actor gets the ops it lists and no more
+	if m.keys[keyUse{"entry", "kv-store", "secret"}] != 0b10 || m.keys[keyUse{"entry", "boundary", "secret"}] != 0 || m.keys[keyUse{"entry", "tenant", "secret"}] != 0 {
+		t.Errorf("key rules of a KV store %v", m.keys)
 	}
 }
 
@@ -286,7 +292,7 @@ func TestRealRegistries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.kinds) != 112 {
+	if len(m.kinds) != 114 {
 		t.Errorf("%d kinds", len(m.kinds))
 	}
 	joined := strings.Join(m.ttlNotes, "\n")
@@ -549,7 +555,7 @@ func TestDeclarationsRefuseAStaleList(t *testing.T) {
 	}
 }
 
-// The declarations of the real registry: 112 kinds, the four of `owned_by: audit` in audit's declaration and every other in
+// The declarations of the real registry: 114 kinds, the four of `owned_by: audit` in audit's declaration and every other in
 // sluis's, the three kinds of either scope, the three opaque config kinds, and no default for a temp kind whose default is prose.
 func TestRealDeclarations(t *testing.T) {
 	in, err := load("../../..")
@@ -568,7 +574,7 @@ func TestRealDeclarations(t *testing.T) {
 	if len(decls) != 2 || decls[0].Name != "sluis" || decls[1].Name != "audit" {
 		t.Fatalf("%d declarations", len(decls))
 	}
-	if n := len(decls[0].Kinds) + len(decls[1].Kinds); n != 112 {
+	if n := len(decls[0].Kinds) + len(decls[1].Kinds); n != 114 {
 		t.Errorf("%d kinds declared", n)
 	}
 	var audit []string

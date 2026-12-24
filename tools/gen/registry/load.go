@@ -96,6 +96,7 @@ type keysDoc struct {
 	DataKeys struct {
 		Tenant   map[string]dataKeyDoc `yaml:"tenant"`
 		Boundary map[string]dataKeyDoc `yaml:"boundary"`
+		KvStore  map[string]dataKeyDoc `yaml:"kv_store"`
 	} `yaml:"data_keys"`
 }
 
@@ -181,7 +182,7 @@ func (in *inputs) toExecutables() {
 	for i := range in.keys.Purposes {
 		in.keys.Purposes[i].Users = mapNames(in.keys.Purposes[i].Users, exe)
 	}
-	for _, m := range []map[string]dataKeyDoc{in.keys.DataKeys.Tenant, in.keys.DataKeys.Boundary} {
+	for _, m := range []map[string]dataKeyDoc{in.keys.DataKeys.Tenant, in.keys.DataKeys.Boundary, in.keys.DataKeys.KvStore} {
 		for n, d := range m {
 			d.Users = mapNames(d.Users, exe)
 			m[n] = d

@@ -96,6 +96,13 @@ func TestKeyGolden(t *testing.T) {
 		{"policy", ScopeBoundary, "no-such-purpose", "seal", false},
 		// a purpose in the wrong scope is not the purpose: grant is the boundary's, evidence a tenant's
 		{"policy", ScopeTenant, "grant", "seal", false},
+		// the key of a KV store is its own scope, and kv's alone
+		{"kv", ScopeKvStore, "secret", "seal", true},
+		{"kv", ScopeKvStore, "secret", "open", true},
+		{"kv", ScopeKvStore, "secret", "mac", false},
+		{"kv", ScopeBoundary, "secret", "open", false},
+		{"kv", ScopeTenant, "secret", "open", false},
+		{"policy", ScopeKvStore, "secret", "open", false},
 		{"writer", ScopeBoundary, "evidence", "seal", false},
 		{"policy", "", "grant", "seal", false},
 		{"policy", "no-such-scope", "grant", "seal", false},
@@ -335,8 +342,8 @@ func TestActors(t *testing.T) {
 		t.Error("an external caller is not an actor")
 	}
 	// The sizes of the registries, the same numbers as the Rust crate asserts.
-	if got := len(Kinds()); got != 112 {
-		t.Errorf("%d kinds, want 112", got)
+	if got := len(Kinds()); got != 114 {
+		t.Errorf("%d kinds, want 114", got)
 	}
 	if got := len(Actors()); got != 20 {
 		t.Errorf("%d actors and platform pieces, want 20", got)
@@ -370,7 +377,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 488 || verbs != 1760 || selfMarks != 704 || keyEntries != 64 || keyOps != 93 {
+	if entries != 492 || verbs != 1776 || selfMarks != 704 || keyEntries != 65 || keyOps != 95 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }
@@ -501,7 +508,7 @@ func TestNoNotaryActor(t *testing.T) {
 func TestOnlyCaCertifies(t *testing.T) {
 	var holders []string
 	for _, a := range Actors() {
-		for _, scope := range []string{ScopeBoundary, ScopeTenant} {
+		for _, scope := range []string{ScopeBoundary, ScopeTenant, ScopeKvStore} {
 			for _, purpose := range []string{"x509-intermediate", "token-signing", "ssh-user", "ssh-host", "audit-log", "workload-issuer", "data", "grant"} {
 				if KeyAllows(a.Name, scope, purpose, "certify") {
 					holders = append(holders, a.Name+"/"+scope+"/"+purpose)

@@ -32,7 +32,8 @@
 #               the whole installation (SlackApp, Upstream) and its secret stay config and secret and have
 #               no tenant.
 #               A sealed kind that still has no tenant (EnrolmentToken, PendingEnrolment) is sealed under the boundary's
-#               `data` key (tenant `-`).
+#               `data` key (tenant `-`). The two kinds of a KV store (KvSecret, KvVersion) have no tenant either,
+#               and are sealed under the key of their store (`sealed_under: secret`).
 #   class       config | secret | durable | temp
 #   treatment   hashed | sealed | plain   (sealed is the default; config and secret kinds: plain, they
 #               are plain documents of the config source or held by the secret source). A kind that holds personal data or free text
@@ -84,6 +85,8 @@
 #               swept (see Lease)
 #   indexes     declared indexes besides listing by tenant
 #   purposes    DataKeyWrap only: the data key purposes, which docs/architecture/keys.yaml defines
+#   sealed_under sealed kinds only: the data key purpose that seals the kind, when it is not `data`. key@ and store@
+#               refuse the kind under any other purpose
 #   self_scoped true on a kind written by several actors, each under ids that start with its own name
 #   create_only true on a kind that only grows: its writer gets create, get and list, and no actor may update, delete
 #               or apply an item (KeyRevocation); store@ enforces it and the generated rule table says it
@@ -574,7 +577,36 @@ kinds:
     readers: [kv, policy]
     exportable: no
     backed_up: no
-    notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups. Planned: the actor `kv` that serves it, the kinds of its secrets and versions, and the store's own data key, which the registries gain with the code of key@ that enforces it."
+    notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups. The store has a data key of its own, purpose `secret`. Planned: the actor `kv` that serves it."
+
+  - name: KvSecret
+    serves: work
+    scope: boundary
+    class: durable
+    treatment: sealed
+    sealed_under: secret
+    personal: true
+    profile: "-"
+    writer: kv
+    readers: [kv]
+    exportable: no
+    backed_up: yes
+    indexes: [by_ancestor]
+    notes: "The metadata of one path of a KV store (ADR 0047): the path, the current and the oldest version, the times and the custom metadata, which is free text. Id <store>.<h>, where h is the base32 of a keyed hash of the store and the path (key@ Mac, purpose `mac`), so no path is in an id. by_ancestor holds one keyed hash for each folder above the path. Sealed under the store's own `secret` key and no other; the path is inside the envelope too, and kv compares it on open. A tenant's exit does not delete it: no tenant owns a store. Planned: the actor `kv` that writes it."
+
+  - name: KvVersion
+    serves: work
+    scope: boundary
+    class: durable
+    treatment: sealed
+    sealed_under: secret
+    personal: true
+    profile: "-"
+    writer: kv
+    readers: [kv]
+    exportable: no
+    backed_up: yes
+    notes: "The value of one version of a path of a KV store (ADR 0047), one item for each version, so that to destroy a version is to delete one item. Id <store>.<h>.<n>: the id of its KvSecret and the version. Sealed under the store's own `secret` key and no other, and bound to the full id, so a value cannot be moved to another store, path or version. Planned: the actor `kv` that writes it."
 
   - name: ExportDestination
     serves: data
@@ -680,7 +712,8 @@ kinds:
     purposes:
       per_tenant: [data, pseudonym, evidence, chain, credential]
       boundary: [grant, cookie, mac, data]
-    notes: "Id <purpose>/<generation>/<recipient>. Each tenant has five data keys, one per purpose: `data` (personal and operational data), `pseudonym` (keyed hashes, rolled by epoch), `evidence` (audit and usage), `chain` (the facts of a session chain, which signin seals and opens and exchange opens) and `credential` (the StaffPasskey kind, which signin seals and opens). Boundary purposes (tenant `-`): `grant`, `cookie`, `mac` (the key behind key@'s Mac operation) and `data` (the kinds that are sealed and have no tenant: EnrolmentToken, PendingEnrolment). They are generated software data keys, not KMS keys: on AWS key@ calls GenerateDataKey under the boundary's one symmetric KMS key with the encryption context {boundary, tenant, purpose} and stores only the wrapped copy; on boards key@ generates them in software and wraps them by ECDH for each board's card and the backup recovery key. A tenant declared to keep its keys in a customer account has its wraps made under KMS keys of that account (ADR 0006). The value is already ciphertext, so the treatment is plain. A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps at once (crypto-shred); the `evidence` wrap is deleted when the evidence retention ends, because evidence never shares a key with personal data and outlives it."
+      per_kv_store: [secret]
+    notes: "Id <purpose>/<generation>/<recipient>, and secret/<store>/<generation>/<recipient> for the key of a KV store. Each tenant has five data keys, one per purpose: `data` (personal and operational data), `pseudonym` (keyed hashes, rolled by epoch), `evidence` (audit and usage), `chain` (the facts of a session chain, which signin seals and opens and exchange opens) and `credential` (the StaffPasskey kind, which signin seals and opens). Boundary purposes (tenant `-`): `grant`, `cookie`, `mac` (the key behind key@'s Mac operation) and `data` (the kinds that are sealed and have no tenant: EnrolmentToken, PendingEnrolment). Each KV store has one, `secret` (its KvSecret and KvVersion items), with its wraps at tenant `-` too. They are generated software data keys, not KMS keys: on AWS key@ calls GenerateDataKey under the boundary's one symmetric KMS key with the encryption context {boundary, tenant, purpose} and stores only the wrapped copy; on boards key@ generates them in software and wraps them by ECDH for each board's card and the backup recovery key. A tenant declared to keep its keys in a customer account has its wraps made under KMS keys of that account (ADR 0006). The value is already ciphertext, so the treatment is plain. A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps at once (crypto-shred); the `evidence` wrap is deleted when the evidence retention ends, because evidence never shares a key with personal data and outlives it. A KV store is erased by the deletion of its `secret` wraps."
 
   - name: KeyRevocation
     serves: keys
@@ -805,6 +838,7 @@ kinds:
     scope: boundary+tenant
     class: durable
     treatment: sealed
+    sealed_under: credential
     personal: true
     profile: "-"
     writer: signin
@@ -1250,6 +1284,7 @@ kinds:
     scope: boundary+tenant
     class: temp
     treatment: sealed
+    sealed_under: chain
     personal: true
     profile: "-"
     writer: signin

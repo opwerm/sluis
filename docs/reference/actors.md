@@ -165,7 +165,7 @@ Versioned static secrets in stores that no tenant owns: it applies policy by pat
 - **Ports:** `data`, `keys`, `audit-emit`.
 - **Calls:** `policy`.
 - **Egress:** none.
-- **Key purposes:** `mac` (mac), `pseudonym` (mac).
+- **Key purposes:** `secret` (seal, open), `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/), [ADR 0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/).
 - **Requirement areas:** [KV](/requirements/kv/).
 - **Standards:** none.
@@ -272,7 +272,7 @@ The only holder of storage credentials: one generic store service over four port
 - **Egress:** `engine`, `config-store`, `secret-store`.
 - **Key purposes:** `grant` (open), `backup-archive` (unwrap).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0004](/decisions/0004-the-data-model/), [ADR 0005](/decisions/0005-the-store/), [ADR 0010](/decisions/0010-backup-and-recovery/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/).
-- **Requirement areas:** [ISO](/requirements/iso/), [OPS](/requirements/ops/), [DATA](/requirements/data/), [BACKUP](/requirements/backup/), [EXCH](/requirements/exch/), [KEYS](/requirements/keys/).
+- **Requirement areas:** [ISO](/requirements/iso/), [OPS](/requirements/ops/), [DATA](/requirements/data/), [BACKUP](/requirements/backup/), [EXCH](/requirements/exch/), [KEYS](/requirements/keys/), [KV](/requirements/kv/).
 - **Standards:** none.
 - **Issues:** none; label `actor:store`.
 
@@ -306,7 +306,7 @@ Holds a boundary's keys: it seals, opens, signs and makes keyed hashes in place,
 - **Egress:** `key-service`.
 - **Key purposes:** `wrapping` (wrap, unwrap, public-key), `grant` (open), `pin-release` (sign, public-key).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0006](/decisions/0006-keys-and-sealing/), [ADR 0010](/decisions/0010-backup-and-recovery/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/).
-- **Requirement areas:** [KEYS](/requirements/keys/), [SEC](/requirements/sec/), [ISO](/requirements/iso/), [BACKUP](/requirements/backup/), [AUDIT](/requirements/audit/).
+- **Requirement areas:** [KEYS](/requirements/keys/), [SEC](/requirements/sec/), [ISO](/requirements/iso/), [BACKUP](/requirements/backup/), [AUDIT](/requirements/audit/), [KV](/requirements/kv/).
 - **Standards:** NC-10 PIV (NIST SP 800-73) and OpenPGP card on YubiKey; ST-83 RFC 9580 OpenPGP.
 - **Issues:** [#951](https://github.com/truvity/sluis/issues/951), [#1067](https://github.com/truvity/sluis/issues/1067), [#914](https://github.com/truvity/sluis/issues/914); label `actor:key`.
 
