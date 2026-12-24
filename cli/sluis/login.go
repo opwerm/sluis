@@ -20,9 +20,13 @@ import (
 // client (an InstallationClient, ADR 0021); until the CLI reads that declaration, the flag names it.
 const defaultClientID = "sluis-cli"
 
+// browserTimeout is how long a sign-in waits for the browser unless --timeout says otherwise.
+const browserTimeout = 5 * time.Minute
+
 type loginFlags struct {
 	issuer, clientID string
 	noBrowser        bool
+	device           bool
 	secretFd         int
 	timeout          time.Duration
 }
@@ -32,7 +36,8 @@ func (f *loginFlags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.clientID, "client-id", defaultClientID, "the client the CLI signs in as")
 	fs.BoolVar(&f.noBrowser, "no-browser", false, "print the sign-in URL and do not open a browser")
 	fs.IntVar(&f.secretFd, "secret-fd", -1, "read the client secret from this descriptor, for an issuer that registers the CLI as a confidential client")
-	fs.DurationVar(&f.timeout, "timeout", 5*time.Minute, "how long to wait for the browser")
+	fs.BoolVar(&f.device, "device", false, "sign in without a browser on this machine: print an address and a code (RFC 8628)")
+	fs.DurationVar(&f.timeout, "timeout", 0, "how long to wait; by default 5m for the browser, and with --device as long as the code lives")
 }
 
 // readSecret reads the client secret from the descriptor, or returns "" when none is named.
@@ -65,7 +70,7 @@ func (a *app) loginCommand() command {
 	}
 }
 
-// login is the authorization code flow with PKCE S256 and a loopback redirect (RFC 6749 section 4.1; RFC 7636; RFC 8252 section 7.3).
+// login signs in by the browser on this machine, or with --device by a browser anywhere (device.go).
 func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 	issuer := f.issuer
 	if issuer == "" {
@@ -87,6 +92,24 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 	if err != nil {
 		return err
 	}
+	c := &client{hc: a.hc, id: f.clientID, secret: secret, endpoint: prov.TokenEndpoint}
+	if f.device {
+		if prov.DeviceAuthorizationEndpoint == "" {
+			return refused("login.device_not_served")
+		}
+		tr, err := a.deviceTokens(ctx, prov, c, f.timeout)
+		if err != nil {
+			return err
+		}
+		// A device sign-in sends no authorization request, so its identity token has no nonce (RFC 8628 section 3.5).
+		return a.keepSignIn(ctx, dir, prov, f.clientID, tr, "", res)
+	}
+	return a.loginByBrowser(ctx, f, dir, prov, c, res)
+}
+
+// loginByBrowser is the authorization code flow with PKCE S256 and a loopback redirect (RFC 6749 section 4.1; RFC 7636;
+// RFC 8252 section 7.3).
+func (a *app) loginByBrowser(ctx context.Context, f loginFlags, dir string, prov *provider, c *client, res *result) error {
 	k, err := newPKCE()
 	if err != nil {
 		return err
@@ -127,7 +150,11 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 		_, _ = fmt.Fprintf(a.stderr, "Open this URL in a browser to sign in:\n%s\n", target)
 	}
 
-	wait, cancel := context.WithTimeout(ctx, f.timeout)
+	timeout := f.timeout
+	if timeout == 0 {
+		timeout = browserTimeout
+	}
+	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var got callback
 	select {
@@ -142,7 +169,6 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 		return refused("login." + got.errCode)
 	}
 
-	c := &client{hc: a.hc, id: f.clientID, secret: secret, endpoint: prov.TokenEndpoint}
 	tr, err := c.post(ctx, url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {got.code},
@@ -152,16 +178,22 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 	if err != nil {
 		return tokenError(err, "login.token")
 	}
+	return a.keepSignIn(ctx, dir, prov, f.clientID, tr, nonce, res)
+}
+
+// keepSignIn verifies the identity token of a sign-in and writes its tokens to the cache: the one way both sign-ins end.
+func (a *app) keepSignIn(ctx context.Context, dir string, prov *provider, clientID string, tr *tokenResponse, nonce string, res *result) error {
+	issuer := prov.Issuer
 	if tr.IDToken == "" {
 		return refused("login.id_token")
 	}
-	sub, err := verifyIDToken(ctx, a.hc, prov.JWKSURI, tr.IDToken, issuer, f.clientID, nonce, a.now())
+	sub, err := verifyIDToken(ctx, a.hc, prov.JWKSURI, tr.IDToken, issuer, clientID, nonce, a.now())
 	if err != nil {
 		return err
 	}
 	set := &tokenSet{
 		Issuer:        issuer,
-		ClientID:      f.clientID,
+		ClientID:      clientID,
 		TokenEndpoint: prov.TokenEndpoint,
 		Subject:       sub,
 		AccessToken:   tr.AccessToken,
@@ -177,7 +209,7 @@ func (a *app) login(ctx context.Context, f loginFlags, res *result) error {
 	if err := writeSet(dir, set); err != nil {
 		return fmt.Errorf("token cache: %w", err)
 	}
-	res.Login = &loginOut{Issuer: issuer, ClientID: f.clientID, Subject: sub, ExpiresAt: set.ExpiresAt.Format(time.RFC3339)}
+	res.Login = &loginOut{Issuer: issuer, ClientID: clientID, Subject: sub, ExpiresAt: set.ExpiresAt.Format(time.RFC3339)}
 	res.Text = fmt.Sprintf("signed in at %s as %s; the access token is valid until %s", issuer, sub, res.Login.ExpiresAt)
 	return nil
 }

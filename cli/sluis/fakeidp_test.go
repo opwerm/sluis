@@ -53,6 +53,12 @@ type fakeIDP struct {
 	rawIDToken func(claims []byte) string
 	// issuedType replaces issued_token_type of an exchange; "-" leaves it out.
 	issuedType string
+	// devicePolls are the answers to the polls of a device sign-in, in order, as error codes; "" is the tokens. With
+	// noDevice the metadata names no device authorization endpoint, and deviceAnswer replaces fields of its answer.
+	devicePolls  []string
+	noDevice     bool
+	deviceAnswer map[string]any
+	deviceReqs   []url.Values
 }
 
 const fakeKeyID = "k1"
@@ -87,6 +93,9 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 			"code_challenge_methods_supported": []string{"S256"},
 			"revocation_endpoint":              f.srv.URL + "/revoke",
 		}
+		if !f.noDevice {
+			doc["device_authorization_endpoint"] = f.srv.URL + "/device_authorization"
+		}
 		switch f.revocation {
 		case "":
 		case "-":
@@ -102,6 +111,7 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	mux.HandleFunc("/auth", f.auth)
 	mux.HandleFunc("/token", f.token)
 	mux.HandleFunc("/revoke", f.revoke)
+	mux.HandleFunc("/device_authorization", f.deviceAuthorization)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -152,6 +162,27 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.PostForm.Get("grant_type") {
+	case "urn:ietf:params:oauth:grant-type:device_code":
+		if r.PostForm.Get("device_code") != "the-device-code" || len(f.devicePolls) == 0 {
+			jsonError(w, http.StatusBadRequest, "invalid_grant")
+			return
+		}
+		code := f.devicePolls[0]
+		f.devicePolls = f.devicePolls[1:]
+		switch code {
+		case "":
+		case "server_error":
+			jsonError(w, http.StatusServiceUnavailable, code)
+			return
+		default:
+			jsonError(w, http.StatusBadRequest, code)
+			return
+		}
+		f.access, f.refresh = "access-1", "refresh-1"
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": f.access, "token_type": "Bearer", "expires_in": f.expiresIn,
+			"refresh_token": f.refresh, "id_token": f.idToken("sluis-cli", f.idTokenNonce),
+		})
 	case "authorization_code":
 		ar, ok := f.codes[r.PostForm.Get("code")]
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
@@ -194,6 +225,25 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 	default:
 		jsonError(w, http.StatusBadRequest, "unsupported_grant_type")
 	}
+}
+
+// deviceAuthorization is the device authorization endpoint (RFC 8628 section 3.2).
+func (f *fakeIDP) deviceAuthorization(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad", http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deviceReqs = append(f.deviceReqs, r.PostForm)
+	answer := map[string]any{
+		"device_code": "the-device-code", "user_code": "BCDF-GHJK", "verification_uri": f.srv.URL + "/device",
+		"verification_uri_complete": f.srv.URL + "/device?user_code=BCDF-GHJK", "expires_in": 600, "interval": 5,
+	}
+	for k, v := range f.deviceAnswer {
+		answer[k] = v
+	}
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // revoke is the revocation endpoint (RFC 7009): it ends the refresh token, and answers 200 for any other.
