@@ -1,5 +1,5 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, audit verify, config check and explain, doctor, node unlock and status, key request, install,
+// kube, kubeconfig, aws, kv get, put, list and metadata, audit verify, config check and explain, doctor, node unlock and status, key request, install,
 // status and revoke and version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
@@ -90,6 +90,10 @@ commands:
   kubeconfig               print a kubeconfig that runs sluis kube (--audience, --server, --certificate-authority, --name)
   aws                      print AWS credentials of a role for credential_process (--audience, --role-arn, --region,
                            --duration, --sts-endpoint)
+  kv get STORE PATH        print a secret of a key-value store (--version N)
+  kv put STORE PATH        write the next version from standard input or --file, one JSON object (--cas N)
+  kv list STORE [FOLDER]   print the names directly below a folder
+  kv metadata STORE PATH   print the version table and the settings of a secret
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -139,6 +143,21 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.exec(ctx, a.kubeconfigCommand(), args[1:])
 	case "aws":
 		return a.exec(ctx, a.awsCommand(), args[1:])
+	case "kv":
+		if len(args) > 1 {
+			switch args[1] {
+			case "get":
+				return a.exec(ctx, a.kvGetCommand(), args[2:])
+			case "put":
+				return a.exec(ctx, a.kvPutCommand(), args[2:])
+			case "list":
+				return a.exec(ctx, a.kvListCommand(), args[2:])
+			case "metadata":
+				return a.exec(ctx, a.kvMetadataCommand(), args[2:])
+			}
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: kv: expected the command get, put, list or metadata\n\n%s", usageText)
+		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {
 			return a.exec(ctx, a.auditVerifyCommand(), args[2:])

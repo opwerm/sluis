@@ -18,7 +18,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 - **Long flags only,** written `--flag value` or `--flag=value`. Positional arguments are used only where this page shows one.
 - **Results go to standard output, everything a person reads goes to standard error:** prompts, progress, warnings. A script reads standard output and the exit code.
 - **A PIN, a passphrase or a secret is never a flag or an environment variable.** It is typed at the terminal, or read from a file descriptor the caller names (`--secret-fd N`). A command that needs one and has no terminal and no descriptor exits 2.
-- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
+- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
 - **Colour** is off when standard output is not a terminal, with `--no-color`, or when `NO_COLOR` is set.
 - **Errors name a path, never a value** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)): `clients.example-app.redirects[0]: not an https URL`, not the URL.
 
@@ -258,6 +258,29 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **`sluis aws`** exchanges for the audience and calls [`AssumeRoleWithWebIdentity`](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithWebIdentity.html) at `https://sts.REGION.amazonaws.com` with that token; the call is an unsigned HTTPS `POST`. `--sts-endpoint` names another endpoint, for another partition: `https`, or `http` on `127.0.0.1` or `[::1]`. A redirect is not followed and an answer above 64 KiB is refused. The role session name is `sluis-` and 32 hex digits of the SHA-256 of the subject: stable for a person and saying nothing about them. No session tags and no session policy are sent. `--duration` is 15 minutes to 12 hours; without it STS decides, and the role's own maximum may be lower. The AWS credentials are kept nowhere; the AWS tools cache them until their expiry. They do not end when the sluis token ends.
 - **STS errors** become a closed list and STS's own text is dropped: exit 3 with `aws.access_denied`, `aws.invalid_identity_token`, `aws.token_expired`, `aws.claim_rejected`, `aws.request_invalid`, `aws.region_disabled` or `aws.refused`; exit 1 when AWS could not read the issuer's keys, throttled the call, or did not answer.
 
+## The key-value store
+
+`sluis kv` reads and writes the [KV stores](/reference/policy/#kv-stores-and-paths) as the signed-in person. It exchanges the sign-in for an access token for the audience `kv`, as [`sluis token`](#sluis-login-sluis-token-and-sluis-logout) does, and calls `sluis.kv.v2alpha1.KvService` at the issuer's address, through `entry` ([0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/)). What a person may do is policy's, and `kv` records every call.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis kv get STORE PATH [--version N] [--issuer URL]` | Prints the value of the current version, or of version `N` | 0, 1, 2, 3 |
+| `sluis kv put STORE PATH [--file FILE] [--cas N] [--issuer URL]` | Writes the next version of the secret | 0, 1, 2, 3 |
+| `sluis kv list STORE [FOLDER] [--issuer URL]` | Prints the names directly below the folder, one a line; a folder ends in `/`. Every page is read | 0, 1, 2, 3 |
+| `sluis kv metadata STORE PATH [--issuer URL]` | Prints the version table and the settings of the secret, never a value | 0, 1, 2, 3 |
+
+`delete`, `undelete`, `destroy`, the change of settings and `rewrap` are planned ([#798](https://github.com/truvity/sluis/issues/798)).
+
+- **The value is never an argument,** because an argument stays in the shell history and shows in the process list. `put` reads it from standard input, or from the file of `--file` (`-` is standard input). It is one JSON object of at most 256 KiB, and it is stored byte for byte, a last newline included.
+
+  ```sh
+  sluis kv put dev team/db < value.json
+  ```
+
+- **`--cas N`** writes only when the current version is `N`; `0` writes only when there is no secret at the path. A store or a secret may require it.
+- **A write is sent again when its outcome is open.** `put` makes one request id, and after `unavailable`, `aborted`, a passed deadline or a cut connection it sends the same request up to three more times, so that at most one version is written ([0085](/decisions/0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again/)). A write can be stored and still be answered with `unavailable`, when its audit record could not be written. When the attempts run out, the command says that the write is not confirmed: read the [metadata](#the-key-value-store) before writing again, because a new run is a new write.
+- **A refusal says no more than sluis does.** A path that is not there and a path that a rule closes give the same answer, unless policy allows the caller the path. No message holds a value or a token.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -300,6 +323,7 @@ And these where they apply:
 | `exec_credential` | `kube` | The `ExecCredential` object, with its own member names. Text output prints it alone. |
 | `kubeconfig` | `kubeconfig` | The kubeconfig, as one string of YAML. Text output prints it alone. |
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
+| `kv` | `kv get`, `kv put`, `kv list`, `kv metadata` | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`). Text output of `get` is the value alone. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |
