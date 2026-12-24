@@ -59,7 +59,7 @@
     {
       "description": "Pinned on purpose: the atoom pin moves with a checked change (`just atoom-sync`), not with a bot, under its old and its new module path. sluis.id is this repository itself",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/truvity/**", "atoom.id/**", "sluis.id/**", "github.com/opwerm/sluis/**"],
+      "matchPackageNames": ["github.com/truvity/**", "atoom.id/**", "sluis.id/**"],
       "enabled": false
     },
     {
