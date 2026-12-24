@@ -7,6 +7,7 @@ import (
 	"errors"
 	"html"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,13 +194,16 @@ func (s *Service) PasskeyAdd(ctx context.Context, _ *connect.Request[sessionv2al
 // cookie; nothing is written for a refusal except the ceremony's user handle after all the checks passed.
 func (s *Service) enrolCallback(ctx context.Context, r *sessionv2alpha1.CallbackRequest, pending *sessionv2alpha1.PendingSignIn, b *configv2alpha1.Boundary, now time.Time) (*connect.Response[typev2alpha1.HttpReply], error) {
 	tenant := pending.GetTenant()
-	page := func(reason string, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
+	refuse := func(reason string, pol *verdict) error {
 		logRefusal(actionPasskeyEnrol, "access_denied", reason, pending.GetClientId())
 		a := audited{action: actionPasskeyEnrol, tenant: tenant, subject: clientSubject(tenant, pending.GetClientId()), reason: reason}
 		if pol != nil {
 			a.policy = pol.ref()
 		}
-		if aerr := s.record(ctx, a); aerr != nil {
+		return s.record(ctx, a)
+	}
+	page := func(reason string, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
+		if aerr := refuse(reason, pol); aerr != nil {
 			return nil, aerr
 		}
 		return passkeyErrorPage(ctx, clearCookie()), nil
@@ -291,8 +295,11 @@ func (s *Service) enrolCallback(ctx context.Context, r *sessionv2alpha1.Callback
 		return page(reasonHeld, &v)
 	case errors.Is(err, errPasskeysOff):
 		return page(reasonPasskeysOff, &v)
-	case errors.Is(err, errPasskeyTaken):
-		return page(reasonPasskey, &v)
+	case errors.Is(err, errPasskeyLimit):
+		if aerr := refuse(reasonPasskey, &v); aerr != nil {
+			return nil, aerr
+		}
+		return passkeyLimitPage(ctx, clearCookie()), nil
 	case err != nil:
 		return nil, err
 	}
@@ -324,13 +331,16 @@ func (s *Service) PasskeyRegister(ctx context.Context, req *connect.Request[sess
 		return nil, unavailable("boundary", err)
 	}
 	tenant := b.GetDefaultTenant()
-	fail := func(reason string, subject *audit.Subject, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
+	refuse := func(reason string, subject *audit.Subject, pol *verdict) error {
 		logRefusal(actionPasskeyRegister, "access_denied", reason, "")
 		a := audited{action: actionPasskeyRegister, tenant: tenant, subject: subject, reason: reason}
 		if pol != nil {
 			a.policy = pol.ref()
 		}
-		if aerr := s.record(ctx, a); aerr != nil {
+		return s.record(ctx, a)
+	}
+	fail := func(reason string, subject *audit.Subject, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
+		if aerr := refuse(reason, subject, pol); aerr != nil {
 			return nil, aerr
 		}
 		return passkeyErrorPage(ctx, clearCeremonyCookie()), nil
@@ -402,6 +412,11 @@ func (s *Service) PasskeyRegister(ctx context.Context, req *connect.Request[sess
 		return fail(reasonReuse, person, &v)
 	case errors.Is(err, errPasskeyHeld):
 		return fail(reasonHeld, person, &v)
+	case errors.Is(err, errPasskeyLimit):
+		if aerr := refuse(reasonPasskey, person, &v); aerr != nil {
+			return nil, aerr
+		}
+		return passkeyLimitPage(ctx, clearCeremonyCookie()), nil
 	case errors.Is(err, errPasskeyResponse), errors.Is(err, errPasskeyTaken), errors.Is(err, errPasskeyBadID), errors.Is(err, errPasskeyExpired):
 		return fail(reasonPasskey, person, &v)
 	case err != nil:
@@ -473,6 +488,19 @@ func passkeyErrorPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.R
 <html lang="en"><head><meta charset="utf-8"><title>The passkey could not be added</title></head>
 <body data-sluis-page="passkey-error"><h1>The passkey could not be added</h1>
 <p>The request was not valid, or it took too long. Start again from the page that sent you here.</p>
+`+requestRef(ctx)+`</body></html>
+`), append(hs, h...)...)
+}
+
+// passkeyLimitPage tells a person that they have the most passkeys a person may have. Only a person who has just proved who they
+// are gets it, so it tells nobody else anything. There is no way to remove a passkey yet, and the page says whom to ask.
+func passkeyLimitPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
+	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
+	return reply(http.StatusBadRequest, []byte(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>You have the most passkeys</title></head>
+<body data-sluis-page="passkey-limit"><h1>You have the most passkeys</h1>
+<p>You already have `+strconv.Itoa(maxPasskeys)+` passkeys, the most one person can have, so this one was not added. The passkeys you have keep working.</p>
+<p>You cannot remove a passkey yourself yet. Ask the administrator who runs this sign-in.</p>
 `+requestRef(ctx)+`</body></html>
 `), append(hs, h...)...)
 }

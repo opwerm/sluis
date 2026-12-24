@@ -380,6 +380,53 @@ func TestAHeldPersonAddsNoPasskey(t *testing.T) {
 	}
 }
 
+// A person who has ten passkeys is told so, at the callback and at the finish, on a page of its own: the page of the other
+// refusals says to start again, which would not help.
+//
+// verifies: REQ-AUTHN-080
+func TestAPersonWithTheMostPasskeysIsToldSo(t *testing.T) {
+	limit := func(t *testing.T, r *typev2alpha1.HttpReply) {
+		t.Helper()
+		body := string(r.GetBody())
+		if r.GetStatus() != http.StatusBadRequest || r.GetPage() != "" || !strings.Contains(body, `data-sluis-page="passkey-limit"`) {
+			t.Fatalf("status %d page %q body %q", r.GetStatus(), r.GetPage(), body)
+		}
+		if !strings.Contains(body, "You already have 10 passkeys") {
+			t.Errorf("the page does not say the limit: %q", body)
+		}
+	}
+
+	e := passkeyEnv(t)
+	subject := e.signedUp()
+	for range 10 {
+		e.mustRegister(newSoftKey(t, 32, false), subject)
+	}
+	e.upstream.assertion = e.freshAssertion()
+	cb, _ := e.enrolBack()
+	limit(t, e.callback(cb))
+	if !failedWith(e, "session.passkey_enrol", "passkey") {
+		t.Errorf("no record of the refusal: %v", e.records())
+	}
+
+	// The tenth is added in another browser while this page is open.
+	e2 := passkeyEnv(t)
+	subject2 := e2.signedUp()
+	for range 9 {
+		e2.mustRegister(newSoftKey(t, 32, false), subject2)
+	}
+	opts, cookie, _ := e2.registrationPage()
+	e2.mustRegister(newSoftKey(t, 32, false), subject2)
+	k := newSoftKey(t, 32, false)
+	k.origin = passkeyOrigin
+	limit(t, e2.passkeyRegister(string(k.Create(opts)), cookie))
+	if !failedWith(e2, "session.passkey_register", "passkey") {
+		t.Errorf("no record of the refusal: %v", e2.records())
+	}
+	if n := len(e2.stored(subject2)); n != 10 {
+		t.Errorf("%d passkeys", n)
+	}
+}
+
 // Policy decides twice: at the callback, and again at the finish with the facts sealed into the ceremony. A denial at either
 // stores nothing.
 //

@@ -80,8 +80,10 @@ var (
 	errPasskeyUnknown = errors.New("sessiond: no such passkey")
 	// errPasskeyClone: a counter that did not rise on a credential that is not synced.
 	errPasskeyClone = errors.New("sessiond: the signature counter went back")
-	// errPasskeyTaken: the credential id is registered already, or the person has the most passkeys.
+	// errPasskeyTaken: the credential id is registered already.
 	errPasskeyTaken = errors.New("sessiond: the passkey cannot be added")
+	// errPasskeyLimit: the person has the most passkeys a person may have (maxPasskeys).
+	errPasskeyLimit = errors.New("sessiond: the person has the most passkeys")
 	// errPasskeyHeld: the person is under an operator's hold, and may neither register nor use a passkey.
 	errPasskeyHeld = errors.New("sessiond: the person is held")
 	// errPasskeyBadID: a credential id longer than session stores.
@@ -300,7 +302,7 @@ func (s *Service) beginRegistration(pk *PasskeyConfig, subject, account string, 
 		return nil, nil, internal("passkey", errors.New("user handle"))
 	}
 	if len(existing) >= maxPasskeys {
-		return nil, nil, errPasskeyTaken
+		return nil, nil, errPasskeyLimit
 	}
 	wa, err := pk.relyingParty()
 	if err != nil {
@@ -719,7 +721,7 @@ func (s *Service) registerFinish(ctx context.Context, tenant string, sealed, bod
 	if existing, err := s.passkeysOf(ctx, tenant, rec.GetSubject()); err != nil {
 		return nil, err
 	} else if len(existing) >= maxPasskeys {
-		return nil, errPasskeyTaken
+		return nil, errPasskeyLimit
 	}
 	if err := s.settleUserHandle(ctx, tenant, rec.GetSubject(), c.GetUserHandle(), grant); err != nil {
 		return nil, err
