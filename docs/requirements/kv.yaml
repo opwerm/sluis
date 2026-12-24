@@ -1,4 +1,4 @@
-# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` serves every method of its contract. `entry` routes the service and `sluis kv` has get, put, list and metadata. The sweep of deleted values and the erase of a store are not built.
+# KV: the key-value secret service of the core (ADR 0047), built before parity; the External Secrets facade is built with the first installation that moves its secrets (ADR 0075, ADR 0051). A row is planned until its code is built: key@, store@ and `policy` do their part already, and the actor `kv` serves every method of its contract. `entry` routes the service and `sluis kv` has a command for every method. The sweep of deleted values and the erase of a store are not built.
 schema: 1
 area: KV
 requirements:
@@ -452,15 +452,14 @@ requirements:
     rationale: "Staff reach KV with the identity they signed in with (ADR 0047, K5)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [798]
-    tests: [cli/sluis/kv_test.go]
+    tests: [cli/sluis/kv_test.go, cli/sluis/kvchange_test.go]
     verification:
-      - {kind: integration-test, ref: "each command reads or writes as the signed-in person and leaves a record; get, put, list and metadata are tested on a fake service, `just local-kv-smoke` is not in CI"}
+      - {kind: integration-test, ref: "each command works as the signed-in person and leaves a record: Go tests against a fake service, and `just local-kv-smoke` against the local installation"}
   - id: REQ-KV-033
     area: KV
     statement: "sluis kv put MUST take values from standard input or a file by default and not from its arguments."

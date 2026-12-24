@@ -57,6 +57,25 @@ type kvOut struct {
 	CustomMetadata map[string]string `json:"custom_metadata,omitempty"`
 	Names          []string          `json:"names,omitempty"`
 	Metadata       json.RawMessage   `json:"metadata,omitempty"`
+	// Versions are the versions that delete, undelete or destroy named, as they are now.
+	Versions []kvVersionOut `json:"versions,omitempty"`
+	// SecretDestroyed is set when destroy --secret took the whole secret.
+	SecretDestroyed bool         `json:"secret_destroyed,omitempty"`
+	Rewrap          *kvRewrapOut `json:"rewrap,omitempty"`
+}
+
+// kvWords are the words of a command for the outcomes that only the command can explain.
+type kvWords struct {
+	// open is said when every attempt left open whether the call was done. A command without it is sent once: a read, which
+	// a person runs again.
+	open string
+	// precondition explains `failed_precondition`.
+	precondition string
+}
+
+var kvWrite = kvWords{
+	open:         "the write is not confirmed, and an attempt may have stored it: check with sluis kv metadata before writing again",
+	precondition: "the secret is not as the write expects: --cas is not the current version, or the store or the secret requires --cas",
 }
 
 func (a *app) kvGetCommand() command {
@@ -130,14 +149,37 @@ func (a *app) kvListCommand() command {
 
 func (a *app) kvMetadataCommand() command {
 	var issuer string
+	var settings kvv2alpha1.PutMetadataRequest
+	var noCustom bool
 	return command{
-		name:  "kv metadata",
-		flags: func(fs *flag.FlagSet) { kvIssuerFlag(fs, &issuer) },
+		name: "kv metadata",
+		flags: func(fs *flag.FlagSet) {
+			kvIssuerFlag(fs, &issuer)
+			kvSettingsFlags(fs, &settings)
+			fs.BoolVar(&noCustom, "no-custom", false, "remove all custom metadata")
+		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 2 {
 				return cli.Usage(errors.New("kv metadata takes a store and a path"))
 			}
-			return a.kvMetadata(ctx, issuer, positional[0], positional[1], res)
+			if noCustom {
+				if settings.GetCustomMetadata() != nil {
+					return cli.Usage(errors.New("give --custom or --no-custom, and not both"))
+				}
+				// A message with no pair removes them all (kv.proto).
+				settings.CustomMetadata = &kvv2alpha1.CustomMetadata{}
+			}
+			change := kvSettingsGiven(&settings)
+			switch {
+			case !change && settings.GetIfMatch() == "":
+				return a.kvMetadata(ctx, issuer, positional[0], positional[1], res)
+			case !change:
+				return cli.Usage(errors.New("--if-match goes with a setting to change"))
+			case settings.GetIfMatch() == "":
+				return cli.Usage(errors.New("a change of settings needs --if-match with the etag that sluis kv metadata prints"))
+			}
+			settings.Store, settings.Path = positional[0], positional[1]
+			return a.kvPutMetadata(ctx, issuer, &settings, res)
 		},
 	}
 }
@@ -149,7 +191,7 @@ func kvIssuerFlag(fs *flag.FlagSet, issuer *string) {
 func (a *app) kvGet(ctx context.Context, issuer, store, path string, version uint64, res *result) error {
 	var reply kvv2alpha1.GetResponse
 	req := &kvv2alpha1.GetRequest{Store: store, Path: path, Version: version}
-	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceGetProcedure, req, &reply, false); err != nil {
+	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceGetProcedure, req, &reply, kvWords{}); err != nil {
 		return err
 	}
 	data := reply.GetData()
@@ -176,7 +218,7 @@ func (a *app) kvPut(ctx context.Context, issuer, store, path, file string, cas *
 	}
 	req := &kvv2alpha1.PutRequest{Store: store, Path: path, Data: data, Cas: cas, RequestId: hex.EncodeToString(id)}
 	var reply kvv2alpha1.PutResponse
-	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServicePutProcedure, req, &reply, true); err != nil {
+	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServicePutProcedure, req, &reply, kvWrite); err != nil {
 		return err
 	}
 	v := reply.GetInfo().GetVersion()
@@ -224,7 +266,7 @@ func (a *app) kvList(ctx context.Context, issuer, store, folder string, res *res
 	for range kvPagesMax {
 		var reply kvv2alpha1.ListResponse
 		req := &kvv2alpha1.ListRequest{Store: store, Folder: folder, PageSize: kvPageSize, PageToken: token}
-		if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceListProcedure, req, &reply, false); err != nil {
+		if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceListProcedure, req, &reply, kvWords{}); err != nil {
 			return err
 		}
 		names = append(names, reply.GetNames()...)
@@ -240,10 +282,13 @@ func (a *app) kvList(ctx context.Context, issuer, store, folder string, res *res
 func (a *app) kvMetadata(ctx context.Context, issuer, store, path string, res *result) error {
 	var reply kvv2alpha1.GetMetadataResponse
 	req := &kvv2alpha1.GetMetadataRequest{Store: store, Path: path}
-	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceGetMetadataProcedure, req, &reply, false); err != nil {
+	if err := a.kvCall(ctx, issuer, kvv2alpha1connect.KvServiceGetMetadataProcedure, req, &reply, kvWords{}); err != nil {
 		return err
 	}
-	m := reply.GetMetadata()
+	return kvMetadataResult(store, path, reply.GetMetadata(), res)
+}
+
+func kvMetadataResult(store, path string, m *kvv2alpha1.Metadata, res *result) error {
 	if m == nil {
 		return errors.New("kv: the answer holds no metadata")
 	}
@@ -276,13 +321,22 @@ func kvMetadataText(m *kvv2alpha1.Metadata) string {
 	}
 	b.WriteString("versions:")
 	for _, v := range m.GetVersions() {
-		state := strings.ToLower(strings.TrimPrefix(v.GetState().String(), "VERSION_STATE_"))
-		fmt.Fprintf(&b, "\n  %d %s %s", v.GetVersion(), state, kvTime(v.GetCreatedAt()))
-		if v.GetDeletedAt() != nil {
-			b.WriteString(" deleted_at " + kvTime(v.GetDeletedAt()))
-		}
+		b.WriteString("\n  " + kvVersionText(v))
 	}
 	return b.String()
+}
+
+// kvVersionText is a row of the version table.
+func kvVersionText(v *kvv2alpha1.VersionInfo) string {
+	row := fmt.Sprintf("%d %s %s", v.GetVersion(), kvState(v), kvTime(v.GetCreatedAt()))
+	if v.GetDeletedAt() != nil {
+		row += " deleted_at " + kvTime(v.GetDeletedAt())
+	}
+	return row
+}
+
+func kvState(v *kvv2alpha1.VersionInfo) string {
+	return strings.ToLower(strings.TrimPrefix(v.GetState().String(), "VERSION_STATE_"))
 }
 
 func kvTime(t *timestamppb.Timestamp) string {
@@ -292,10 +346,11 @@ func kvTime(t *timestamppb.Timestamp) string {
 	return t.AsTime().UTC().Format(time.RFC3339)
 }
 
-// kvCall makes one call of KvService. With repeat the request is safe to send again (it carries a request id), and it is
-// sent again while the answer leaves open whether it was done: `unavailable`, `aborted`, a passed deadline or a cut
-// connection. A Put can be stored and still answer `unavailable`, when its audit record could not be written (ADR 0047).
-func (a *app) kvCall(ctx context.Context, issuer, procedure string, req, reply proto.Message, repeat bool) error {
+// kvCall makes one call of KvService. With words for an open outcome the request is safe to send again (kv.proto, "Safe
+// repeats"), and it is sent again while the answer leaves open whether it was done: `unavailable`, `aborted`, a passed
+// deadline or a cut connection. A Put can be stored and still answer `unavailable`, when its audit record could not be
+// written (ADR 0047).
+func (a *app) kvCall(ctx context.Context, issuer, procedure string, req, reply proto.Message, words kvWords) error {
 	e, set, err := a.accessToken(ctx, issuer, kvAudience, "")
 	if err != nil {
 		return err
@@ -307,29 +362,29 @@ func (a *app) kvCall(ctx context.Context, issuer, procedure string, req, reply p
 	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(req)
 	if err != nil {
 		// The message of the encoder may quote a field.
-		return cli.Usage(errors.New("the store and the path must be UTF-8"))
+		return cli.Usage(errors.New("the store, the path and the values given must be UTF-8"))
 	}
 	url := strings.TrimSuffix(base.String(), "/") + procedure
 	for attempt := 0; ; attempt++ {
-		open, err := a.kvSend(ctx, url, e.AccessToken, body, reply)
+		open, err := a.kvSend(ctx, url, e.AccessToken, body, reply, words)
 		switch {
 		case err == nil:
 			return nil
-		case !repeat:
+		case words.open == "":
 			return err
 		case !open && attempt == 0:
 			return err
 		case !open || attempt == len(kvPauses) || ctx.Err() != nil:
-			return fmt.Errorf("the write is not confirmed, and an attempt may have stored it: check with sluis kv metadata before writing again: %w", err)
+			return fmt.Errorf("%s: %w", words.open, err)
 		}
 		if err := a.pause(ctx, kvPauses[attempt]); err != nil {
-			return fmt.Errorf("the write is not confirmed, and an attempt may have stored it: %w", err)
+			return fmt.Errorf("%s: %w", words.open, err)
 		}
 	}
 }
 
 // kvSend is one attempt. open is true when the request may have been done although it failed.
-func (a *app) kvSend(ctx context.Context, url, token string, body []byte, reply proto.Message) (open bool, err error) {
+func (a *app) kvSend(ctx context.Context, url, token string, body []byte, reply proto.Message, words kvWords) (open bool, err error) {
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return false, errors.New("kv: cannot make the request")
@@ -352,7 +407,7 @@ func (a *app) kvSend(ctx context.Context, url, token string, body []byte, reply 
 	case len(answer) > kvAnswerMax:
 		return false, errors.New("kv: the answer is too large")
 	case resp.StatusCode != http.StatusOK:
-		return kvFailure(resp.StatusCode, answer)
+		return kvFailure(resp.StatusCode, answer, words)
 	}
 	proto.Reset(reply)
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(answer, reply); err != nil {
@@ -363,7 +418,7 @@ func (a *app) kvSend(ctx context.Context, url, token string, body []byte, reply 
 
 // kvFailure says in plain words what a refusal of `entry` means. Of the answer only the Connect code is read, and only
 // the two codes that share the status 400 are told apart by it.
-func kvFailure(status int, answer []byte) (open bool, err error) {
+func kvFailure(status int, answer []byte, words kvWords) (open bool, err error) {
 	var p struct {
 		Code string `json:"code"`
 	}
@@ -371,10 +426,13 @@ func kvFailure(status int, answer []byte) (open bool, err error) {
 	switch status {
 	case http.StatusBadRequest:
 		if p.Code == "failed_precondition" {
-			return false, kvRefused("kv.precondition",
-				"the secret is not as the write expects: --cas is not the current version, or the store or the secret requires --cas")
+			why := words.precondition
+			if why == "" {
+				why = "sluis cannot do this as things are now"
+			}
+			return false, kvRefused("kv.precondition", why)
 		}
-		return false, kvRefused("kv.invalid", "sluis refused the request: check the store, the path and the value")
+		return false, kvRefused("kv.invalid", "sluis refused the request: check the store, the path and the values given")
 	case http.StatusUnauthorized:
 		return false, kvRefused("kv.token", "sluis refused the token: sign in again with sluis login")
 	case http.StatusForbidden:
