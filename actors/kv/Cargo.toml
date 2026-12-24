@@ -42,7 +42,9 @@ atoom-blocks-state.workspace = true
 atoom-socket.workspace = true
 atoom-source-file.workspace = true
 atoom-store-memory.workspace = true
+atoom-store.workspace = true
 policy = { path = "../policy" }
+sluis-registry = { path = "../../kits/rust/sluis-registry" }
 store = { path = "../store" }
 # Only a dev-dependency turns the test uid table on, so no product build has it (just rust-feature-guard).
 sluis-kit = { path = "../../kits/rust/sluis-kit", features = ["test-identities"] }

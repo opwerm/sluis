@@ -240,6 +240,7 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundary},
 		limits:   newLimiters(now)}
 	srv.refusals.Store(srv.newRefusalLimiters())
+	withTestCallers(srv)
 	return srv, nil
 }
 
