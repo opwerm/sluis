@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -151,6 +152,45 @@ func (s *session) token(ctx context.Context, aud string) (string, error) {
 		return "", fmt.Errorf("sluis token: %w: %s", err, firstLine(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// logout runs `sluis logout` and checks that the session is over at the issuer, not only in the cache: the refresh token
+// that the CLI held is refused.
+func (s *session) logout(ctx context.Context) error {
+	files, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*.json"))
+	if len(files) != 1 {
+		return fmt.Errorf("the CLI's token cache holds %d files, want 1", len(files))
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		return err
+	}
+	var set struct {
+		RefreshToken  string `json:"refresh_token"`
+		TokenEndpoint string `json:"token_endpoint"`
+	}
+	if json.Unmarshal(b, &set) != nil || set.RefreshToken == "" {
+		return errors.New("the CLI's token cache holds no refresh token")
+	}
+	cmd := s.cliCmd(ctx, "logout", "--issuer", issuer)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sluis logout: %w: %s", err, firstLine(stderr.String()))
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*")); len(left) != 0 {
+		return fmt.Errorf("sluis logout left %d files in the token cache", len(left))
+	}
+	st, body, err := s.post(ctx, set.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.RefreshToken}, "client_id": {cliID}})
+	if err != nil {
+		return err
+	}
+	if st != http.StatusBadRequest || !strings.Contains(string(body), "invalid_grant") {
+		return fmt.Errorf("the refresh token answered %d after sluis logout, want 400 invalid_grant", st)
+	}
+	fmt.Println(strings.TrimSpace(stdout.String()))
+	fmt.Println("the refresh token is refused, and the cache is empty")
+	return nil
 }
 
 // authRequest is an authorization request of the CLI's client, as a protocol client makes it: the state, the nonce and the

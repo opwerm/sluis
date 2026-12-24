@@ -165,6 +165,12 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("revocation: %w", err)
 	}
 
+	// --- 2e. The CLI's sign-out: the last step that needs its session.
+	fmt.Println("\n== 2e. sluis logout")
+	if err := s.logout(ctx); err != nil {
+		return err
+	}
+
 	if remote {
 		skipped("3. the records of every step in the audit log", "it reads the writer's volume and containers")
 		skipped("sluis audit verify", "it needs a copy of the writer's volume and its log")

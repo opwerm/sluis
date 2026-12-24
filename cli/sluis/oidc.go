@@ -59,11 +59,13 @@ func isLoopback(host string) bool {
 
 // provider is the part of the issuer's metadata that the CLI uses (OpenID Connect Discovery 1.0 section 3).
 type provider struct {
-	Issuer                string   `json:"issuer"`
-	AuthorizationEndpoint string   `json:"authorization_endpoint"`
-	TokenEndpoint         string   `json:"token_endpoint"`
-	JWKSURI               string   `json:"jwks_uri"`
-	CodeChallengeMethods  []string `json:"code_challenge_methods_supported"`
+	Issuer                string `json:"issuer"`
+	AuthorizationEndpoint string `json:"authorization_endpoint"`
+	TokenEndpoint         string `json:"token_endpoint"`
+	JWKSURI               string `json:"jwks_uri"`
+	// RevocationEndpoint is optional (RFC 8414 section 2); only logout needs it, and checks it.
+	RevocationEndpoint   string   `json:"revocation_endpoint"`
+	CodeChallengeMethods []string `json:"code_challenge_methods_supported"`
 }
 
 // discover reads the issuer's metadata. The issuer in the document must equal the one asked for (OpenID Connect
@@ -173,18 +175,20 @@ type tokenResponse struct {
 	IssuedTokenType string `json:"issued_token_type"`
 }
 
-// oauthError is an error answer of the token endpoint (RFC 6749 section 5.2). It keeps the code, which is a short
+// oauthError is an error answer of the token endpoint (RFC 6749 section 5.2) or of the revocation endpoint, which has the
+// same form (RFC 7009 section 2.2.1). It keeps the code, which is a short
 // registered word, and drops the description, which the issuer writes freely.
 type oauthError struct {
-	status int
-	code   string
+	endpoint string
+	status   int
+	code     string
 }
 
 func (e *oauthError) Error() string {
 	if e.code != "" {
-		return fmt.Sprintf("the token endpoint refused the request (%s)", e.code)
+		return fmt.Sprintf("the %s refused the request (%s)", e.endpoint, e.code)
 	}
-	return fmt.Sprintf("the token endpoint answered %d", e.status)
+	return fmt.Sprintf("the %s answered %d", e.endpoint, e.status)
 }
 
 // client is the CLI as a client of the issuer. A public client sends client_id in the body; a confidential one
@@ -196,7 +200,22 @@ type client struct {
 	endpoint string
 }
 
+// post asks the token endpoint for a token.
 func (c *client) post(ctx context.Context, form url.Values) (*tokenResponse, error) {
+	body, err := c.send(ctx, "token endpoint", form)
+	if err != nil {
+		return nil, err
+	}
+	var tr tokenResponse
+	if err := json.Unmarshal(body, &tr); err != nil || tr.AccessToken == "" {
+		return nil, errors.New("token endpoint: the answer holds no access token")
+	}
+	return &tr, nil
+}
+
+// send posts a form to the client's endpoint as the client, and returns the body of a 200. name is what an error calls
+// the endpoint.
+func (c *client) send(ctx context.Context, name string, form url.Values) ([]byte, error) {
 	if c.secret == "" {
 		form.Set("client_id", c.id)
 	}
@@ -212,15 +231,15 @@ func (c *client) post(ctx context.Context, form url.Values) (*tokenResponse, err
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("token endpoint: %w", urlErrorWithoutURL(err))
+		return nil, fmt.Errorf("%s: %w", name, urlErrorWithoutURL(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, fmt.Errorf("token endpoint: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		oe := &oauthError{status: resp.StatusCode}
+		oe := &oauthError{endpoint: name, status: resp.StatusCode}
 		var e struct {
 			Error string `json:"error"`
 		}
@@ -229,11 +248,7 @@ func (c *client) post(ctx context.Context, form url.Values) (*tokenResponse, err
 		}
 		return nil, oe
 	}
-	var tr tokenResponse
-	if err := json.Unmarshal(body, &tr); err != nil || tr.AccessToken == "" {
-		return nil, errors.New("token endpoint: the answer holds no access token")
-	}
-	return &tr, nil
+	return body, nil
 }
 
 // validErrorCode accepts the characters of RFC 6749 section 5.2's error codes.

@@ -1,4 +1,4 @@
-// Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token,
+// Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
 // audit verify, config check and explain, doctor, node unlock and status, key request, install, status and revoke and version; the rest of the tree belongs to later
 // milestones.
 //
@@ -80,6 +80,7 @@ const usageText = `usage: sluis <command> [flags]
 commands:
   login                    sign in at an OpenID Connect issuer
   token --audience ID      print an access token for an audience
+  logout                   end the session at the issuer and remove its tokens from the cache (--local: only remove them)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -121,6 +122,8 @@ func (a *app) run(ctx context.Context, args []string) int {
 		return a.exec(ctx, a.loginCommand(), args[1:])
 	case "token":
 		return a.exec(ctx, a.tokenCommand(), args[1:])
+	case "logout":
+		return a.exec(ctx, a.logoutCommand(), args[1:])
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {
 			return a.exec(ctx, a.auditVerifyCommand(), args[2:])

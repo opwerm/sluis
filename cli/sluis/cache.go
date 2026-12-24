@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -147,32 +146,48 @@ func writeSet(dir string, s *tokenSet) error {
 	return nil
 }
 
-// loadSet finds the token set of an issuer. With no issuer named, the cache must hold exactly one (cli.md:
-// "afterwards it comes from the cache").
+// loadSet reads the token set of an issuer, which findSet finds.
 func (a *app) loadSet(issuer string) (string, *tokenSet, error) {
-	dir, err := a.cacheDir()
+	path, err := a.findSet(issuer)
 	if err != nil {
 		return "", nil, err
 	}
+	s, err := readSet(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, refused("cache.login")
+	}
+	return filepath.Dir(path), s, err
+}
+
+// findSet finds the cache file of an issuer. With no issuer named, the cache must hold exactly one (cli.md:
+// "afterwards it comes from the cache"). A cache without the file is refused as cache.login.
+func (a *app) findSet(issuer string) (string, error) {
+	dir, err := a.cacheDir()
+	if err != nil {
+		return "", err
+	}
 	if err := checkDir(dir); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return dir, nil, refused("cache.login")
+			return "", refused("cache.login")
 		}
-		return dir, nil, err
+		return "", err
 	}
 	if issuer != "" {
-		s, err := readSet(cacheFile(dir, issuer))
-		if errors.Is(err, os.ErrNotExist) {
-			return dir, nil, refused("cache.login")
+		path := cacheFile(dir, issuer)
+		if _, err := os.Lstat(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", refused("cache.login")
+			}
+			return "", err
 		}
-		return dir, s, err
+		return path, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return dir, nil, refused("cache.login")
+		return "", refused("cache.login")
 	}
 	if err != nil {
-		return dir, nil, err
+		return "", err
 	}
 	var names []string
 	for _, e := range entries {
@@ -180,14 +195,12 @@ func (a *app) loadSet(issuer string) (string, *tokenSet, error) {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Strings(names)
 	switch len(names) {
 	case 0:
-		return dir, nil, refused("cache.login")
+		return "", refused("cache.login")
 	case 1:
-		s, err := readSet(filepath.Join(dir, names[0]))
-		return dir, s, err
+		return filepath.Join(dir, names[0]), nil
 	default:
-		return dir, nil, cli.Usage(fmt.Errorf("%d issuers are signed in: name one with --issuer", len(names)))
+		return "", cli.Usage(fmt.Errorf("%d issuers are signed in: name one with --issuer", len(names)))
 	}
 }
