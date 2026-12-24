@@ -539,8 +539,9 @@ impl Engine {
                 }
             }
         }
-        // A KV name in a policy is one that a request can have (policy.md "KV stores and paths"). Whether a document declares the store
-        // or the group is not checked.
+        // A KV name in a policy is one that a request can have (policy.md "KV stores and paths"). That a document declares the store or
+        // the group is store@'s rule (REQ-KV-040): the policy and the stores are read here one after the other, so a set in the middle of
+        // a change would be refused.
         let kv_ids = set
             .policies()
             .map(|p| (p.id().to_string(), p.to_json().ok()))

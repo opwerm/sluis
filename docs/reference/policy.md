@@ -221,7 +221,8 @@ The key-value stores of an installation ([0047](/decisions/0047-kv-is-a-core-ser
 - **A rule on a group holds for every store whose `KvStore` document names the group.** `policy` reads those documents itself, as it reads the vocabulary, so the asker cannot say which groups a store is in. The stores and their groups are part of the digest.
 - **With no KV rule, nothing is allowed.** The built-in layer opens no store.
 - **A store that no `KvStore` document declares is denied,** also when a rule covers every store. The answer is the one that a store without a rule gets. Only the audit record tells the two apart, with the status code `unknown_store`.
-- **A KV name in a rule must be one a request can have.** `KvNode::"dev/team/"` would never match, and a `forbid` that never matches forbids nothing, so `policy` refuses the set and names the rule. It does not refuse a rule for a store or a group that no document declares.
+- **A KV name in a rule must be one a request can have.** `KvNode::"dev/team/"` would never match, and a `forbid` that never matches forbids nothing, so `policy` refuses the set and names the rule.
+- **A rule names only stores and groups that a `KvStore` document declares.** A misspelt name would never match either. store@ holds the whole config set, so store@ refuses it, and `sluis config check` before it: the refusal names the rule and the name ([REQ-KV-040](/requirements/kv/#REQ-KV-040)). The store of a path in `KvNode::"dev/team"` counts too. So a store that goes takes the rules that name it with it, in the same change of the configuration.
 - **No tenant owns a store.** The tenant of the question is the tenant of the person who asks, and another one is refused.
 
 ### What comes with parity
@@ -781,6 +782,7 @@ Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis
 - every policy and template has a unique `@id`, and every `@step_up` is on a `forbid` and holds well-formed `acr_values` and `max_age`;
 - every `Grant::"…"` in a policy document and every grant name in a client's `requires` is a name the vocabulary declares, and each binding passes the probe of [How a person's grants are found](#how-a-persons-grants-are-found);
 - every `Client` the policy names is one the config declares, every `Boundary` a declared boundary, and every `Account` whose upstream part names an `Upstream` of the config is checked against that upstream. Any other account names an upstream that no `Upstream` declares, and the check refuses it;
+- every KV store and group that a rule names is one a `KvStore` document declares ([KV stores and paths](#kv-stores-and-paths));
 - every link names a template that a `Policy` document has.
 
 The check does not yet refuse a client whose `requires` is empty; nothing enforces that.
