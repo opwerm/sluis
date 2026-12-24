@@ -113,8 +113,8 @@ func jobText(t *testing.T, workflow, name string) string {
 func TestEveryRowOfTheFirstVersionCommandTableHasATestInCI(t *testing.T) {
 	root := repoRootT(t)
 	rows := rowCommands(t, readT(t, root, "docs/reference/cli.md"))
-	if len(rows) != 16 {
-		t.Fatalf("the table has %d rows, want 16: %q", len(rows), rows)
+	if len(rows) != 17 {
+		t.Fatalf("the table has %d rows, want 17: %q", len(rows), rows)
 	}
 	var keys []string
 	for k := range firstVersion {

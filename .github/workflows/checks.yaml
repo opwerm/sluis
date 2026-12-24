@@ -451,7 +451,7 @@ jobs:
       - run: devbox run -- just rqlite-fetch local-up
       - run: devbox run -- just local-smoke
       - run: devbox run -- just local-person-smoke
-      # The key-value store (M3): alice writes and reads a secret with `sluis kv`, and its records are in the audit log.
+      # The key-value store (M3): every command of `sluis kv`, a new key for the store, and the records in the audit log.
       - run: devbox run -- just local-kv-smoke
       # A real Kubernetes API server and a fake STS take the tokens of a person's sign-in (tests/e2e/kube). About a minute, most of
       # it the three images.
