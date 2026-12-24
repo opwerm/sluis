@@ -176,8 +176,8 @@ func TestARegistrationRunsFromTheRequestToThePasskey(t *testing.T) {
 	if c := ceremonyCookieValue(t, done); c != "" {
 		t.Errorf("the ceremony cookie is not cleared: %q", c)
 	}
-	if h := headerOf(done, "Set-Cookie"); len(h) != 1 || !strings.HasPrefix(h[0], sessiond.CeremonyCookie+"=;") || !strings.Contains(h[0], "Max-Age=0") {
-		t.Errorf("the done page sets %v: it clears the ceremony cookie and nothing else", h)
+	if set, cleared := cookiesOf(done); !slices.Equal(set, []string{sessiond.PasskeyCookie}) || !slices.Equal(cleared, []string{sessiond.CeremonyCookie}) {
+		t.Errorf("the done page sets %v and clears %v: it clears the ceremony cookie and marks the browser", set, cleared)
 	}
 	got := e.stored(subject)
 	if len(got) != 1 || got[0].GetClass() != "hardware" || !slices.Equal(got[0].GetCredentialId(), k.id) {
@@ -266,22 +266,24 @@ func TestTheRegistrationPageHoldsOneConstantScriptAndTheOptionsAsText(t *testing
 	}
 }
 
-// The hash that entry allows in the policy of the page is the hash of the script this page serves.
+// The hashes that entry allows in the policies of the two passkey pages are the hashes of the scripts these pages serve.
 //
 // verifies: REQ-AUTHN-018
 func TestThePasskeyScriptIsTheOneEntryAllowsByHash(t *testing.T) {
-	sum := sha256.Sum256([]byte(sessiond.PasskeyScript))
-	served := base64.StdEncoding.EncodeToString(sum[:])
 	src, err := os.ReadFile("../../../entry/src/pages.rs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	all := entryScript.FindAllStringSubmatch(string(src), -1)
-	if len(all) != 1 {
-		t.Fatalf("entry's pages.rs holds %d script-src hashes, want 1", len(all))
+	scripts := []string{sessiond.PasskeyScript, sessiond.PasskeySigninScript} // the order of pages.rs
+	if len(all) != len(scripts) {
+		t.Fatalf("entry's pages.rs holds %d script-src hashes, want %d", len(all), len(scripts))
 	}
-	if all[0][1] != served {
-		t.Errorf("entry allows sha256-%s, the page serves a script with sha256-%s", all[0][1], served)
+	for i, script := range scripts {
+		sum := sha256.Sum256([]byte(script))
+		if served := base64.StdEncoding.EncodeToString(sum[:]); all[i][1] != served {
+			t.Errorf("entry allows sha256-%s, page %d serves a script with sha256-%s", all[i][1], i, served)
+		}
 	}
 }
 

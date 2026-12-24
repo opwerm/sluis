@@ -1,0 +1,202 @@
+package sessiond
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
+	"github.com/opwerm/sluis/v2/kits/go/store"
+)
+
+// admission is a person who has authenticated, on the way to a code for the client that asked. The two ways in fill it, the
+// callback of the upstream (Callback) and the assertion of a passkey (PasskeySignIn), and admit is the one place that holds the
+// authentication to what the client asked, asks policy, and writes the code.
+type admission struct {
+	action   audit.Action
+	boundary *configv2alpha1.Boundary
+	pending  *sessionv2alpha1.PendingSignIn
+	client   *configv2alpha1.InstallationClient
+	now      time.Time
+
+	// who is whom a refusal is recorded about: the client while the person is not known, and the person once they are.
+	who *audit.Subject
+	// spent are the headers of every answer to the client: they clear the cookies of this sign-in.
+	spent []*typev2alpha1.Header
+
+	// The authentication: what it assures, the account policy decides on ("<upstream>/<subject claim value>"), and the subject
+	// policy decides about, which is a candidate while the person is not known.
+	assure           assurance
+	account, subject string
+	// verbs are the store verbs that the grant of the decision must allow.
+	verbs []string
+	// person is the person of the account, under the grant. create says whether one may be made. errNoPerson says there is none,
+	// and errPinContradicted that the upstream's subject claim is not the pinned one.
+	person func(ctx context.Context, grant []byte, create bool) (subject string, created bool, err error)
+	// settle writes what the authentication changed, under the grant, before the code is made. An error of it ends the sign-in
+	// and is returned as it is.
+	settle func(ctx context.Context, subject string, created bool, grant []byte) error
+	// recorded is what the audit record of a success adds.
+	recorded func(created bool) map[string]any
+	// extra are headers of a success, after spent.
+	extra []*typev2alpha1.Header
+}
+
+// pendingClient reads the client a pending sign-in is for and holds it to the request again. The pending sign-in is ours, so the
+// redirect_uri inside is the one the client registered at authorize; the client may have been changed since. A reason that is not
+// empty says the declaration no longer allows the request, and the browser gets a page and is not redirected.
+func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.PendingSignIn) (cl *configv2alpha1.InstallationClient, reason string, err error) {
+	cl, err = s.opts.Config.Client(ctx, pending.GetClientId())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, reasonClient, nil
+	case err != nil:
+		return nil, "", unavailable("client", err)
+	}
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !redirectRegistered(cl.GetRedirects(), pending.GetRedirectUri()) {
+		return nil, reasonRedirectURI, nil
+	}
+	// A sign-in that began without PKCE was held by the nonce; it goes on only while the client is still set to it.
+	if pending.GetCodeChallenge() == "" && !takesNonce(cl) {
+		return nil, reasonPKCE, nil
+	}
+	return cl, "", nil
+}
+
+// deny sends the client an error (RFC 6749 section 4.1.2.1) at the redirect_uri of the pending sign-in, and records the reason.
+func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason string, pol *verdict) (*connect.Response[typev2alpha1.HttpReply], error) {
+	logRefusal(a.action, code, reason, a.client.GetId())
+	p := a.pending
+	out, err := clientRedirect(p.GetResponseMode(), p.GetRedirectUri(), p.GetState(), a.boundary.GetIssuer(), url.Values{"error": {code}, "error_description": {desc}}, a.spent...)
+	if err != nil {
+		return nil, internal("redirect", err)
+	}
+	rec := audited{action: a.action, tenant: p.GetTenant(), subject: a.who, reason: reason}
+	if pol != nil {
+		rec.policy = pol.ref()
+	}
+	if aerr := s.record(ctx, rec); aerr != nil {
+		return nil, aerr
+	}
+	return out, nil
+}
+
+// admit decides about a person who has authenticated and answers the client: with a code, or with the error that says what
+// was not met. The order matters: what the client asked of the authentication first, then policy, and only then is anything
+// written, so nothing is created for a refused sign-in (0019 "Assigning a subject").
+func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[typev2alpha1.HttpReply], error) {
+	pending, assure, now, tenant := a.pending, a.assure, a.now, a.pending.GetTenant()
+	// acr_values (RFC 9470, REQ-AUTHN-009): the authentication must be one of the classes the client asked for, or the
+	// client is told that nothing met them. It is never answered with a lower class passed off as met, and nothing is
+	// written for it: it is decided before policy and before a person is linked.
+	if v := pending.GetAcrValues(); v != "" && !acrMet(v, assure) {
+		return s.deny(ctx, a, "unmet_authentication_requirements", "the authentication does not meet the requested acr_values", reasonACR, nil)
+	}
+	// max_age (OpenID Connect Core section 3.1.2.1): the authentication must be no older than the client asked, and the
+	// upstream must say when it happened; an upstream that sends no auth_time cannot show it, so it is refused. This
+	// is also what makes auth_time reach the ID token whenever a client asked for max_age.
+	if m := pending.MaxAge; m != nil && *m > 0 {
+		if age, ok := assure.authAge(now); !ok || age > *m {
+			return s.deny(ctx, a, "login_required", "a fresher authentication is needed", reasonMaxAge, nil)
+		}
+	}
+	// prompt=login and max_age=0 ask for an authentication that happened because of this request (OpenID Connect Core
+	// section 3.1.2.1). The upstream was asked to authenticate the person again; an upstream that answered from its
+	// single sign-on session instead is held to it here, by the time of the authentication it reports. The assertion of a
+	// passkey is made for this request, so it meets both.
+	if pending.GetPrompt() == "login" || (pending.MaxAge != nil && *pending.MaxAge == 0) {
+		if !assure.authenticatedSince(pending.GetCreatedAt().AsTime(), now, freshSkew) {
+			return s.deny(ctx, a, "login_required", "a fresher authentication is needed", reasonFresh, nil)
+		}
+	}
+
+	// The decision is the sign-in's admission: may a person with this account have a token for this client, with how
+	// they just authenticated. Its grant (about a minute) lets session open the link and write what follows. The
+	// subject is the person's own when they are known, and at the callback a candidate, the one a new person will get:
+	// policy decides on the account and the client, so the answer is the same for either, but the record of this
+	// decision names the candidate; the token endpoint decides again with the person's own subject.
+	v, err := s.decide(ctx, question{
+		tenant: tenant, subject: a.subject, accounts: []string{a.account}, state: stateLive,
+		client: a.client, assure: assure, now: now, verbs: a.verbs, ops: []string{"seal", "open"},
+	})
+	if err != nil {
+		return nil, unavailable("policy", err)
+	}
+	if !v.allow {
+		return s.deny(ctx, a, "access_denied", "the person may not sign in to this client", reasonDenied, &v)
+	}
+
+	// The client's id_token_hint names a person: the sign-in must be that person's, and nothing is written for another. The
+	// person is read without making one (a person who is new to sluis is not the hint's), and the sub is made as a token's is.
+	if want := pending.GetHintSubject(); want != "" {
+		known, _, err := a.person(ctx, v.grant, false)
+		switch {
+		case errors.Is(err, errNoPerson):
+			return s.deny(ctx, a, "login_required", "the person is not the one the hint names", reasonHint, &v)
+		case errors.Is(err, errPinContradicted):
+			return s.deny(ctx, a, "access_denied", "the person may not sign in", reasonPin, &v)
+		case err != nil:
+			return nil, err
+		}
+		if !equal(known, want) {
+			return s.deny(ctx, a, "login_required", "the person is not the one the hint names", reasonHint, &v)
+		}
+	}
+
+	subject, created, err := a.person(ctx, v.grant, true)
+	if errors.Is(err, errPinContradicted) {
+		return s.deny(ctx, a, "access_denied", "the person may not sign in", reasonPin, &v)
+	}
+	if err != nil {
+		return nil, err
+	}
+	hold, err := s.sealed.held(ctx, tenant, subject)
+	if err != nil {
+		return nil, unavailable("store", err)
+	}
+	if hold {
+		return s.deny(ctx, a, "access_denied", "the person may not sign in", reasonHeld, &v)
+	}
+	if err := a.settle(ctx, subject, created, v.grant); err != nil {
+		return nil, err
+	}
+
+	// The code is a secret the client holds: the item is found by its hash. The facts policy will need again at the
+	// token endpoint are sealed into it.
+	code, err := randomToken()
+	if err != nil {
+		return nil, internal("random", err)
+	}
+	id := secretID(code)
+	facts, err := s.keys.sealFlow(ctx, authCodeKind, id, &sessionv2alpha1.SignInFacts{Accounts: []string{a.account}})
+	if err != nil {
+		return nil, unavailable("key", err)
+	}
+	item := &sessionv2alpha1.AuthCode{
+		ClientId: a.client.GetId(), RedirectUri: pending.GetRedirectUri(), Scope: pending.GetScope(), Nonce: pending.GetNonce(),
+		CodeChallenge: pending.GetCodeChallenge(), Subject: subject, AuthenticatedAt: timestamppb.New(now),
+		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts,
+	}
+	if assure.hasAuthTime {
+		item.AuthTime = timestamppb.New(assure.authTime)
+	}
+	if _, err := s.codes.Create(ctx, tenant, id, item, store.WithGrant(v.grant)); err != nil {
+		return nil, unavailable("store", err)
+	}
+	hs := append(append([]*typev2alpha1.Header{}, a.spent...), a.extra...)
+	out, err := clientRedirect(pending.GetResponseMode(), pending.GetRedirectUri(), pending.GetState(), a.boundary.GetIssuer(), url.Values{"code": {code}}, hs...)
+	if err != nil {
+		return nil, internal("redirect", err)
+	}
+	if aerr := s.record(ctx, audited{action: a.action, tenant: tenant, subject: personSubject(tenant, subject), policy: v.ref(), sluis: a.recorded(created)}); aerr != nil {
+		return nil, aerr
+	}
+	return out, nil
+}

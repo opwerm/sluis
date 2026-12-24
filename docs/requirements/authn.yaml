@@ -886,13 +886,13 @@ requirements:
     rationale: "A sign-in with a discoverable credential has no username to probe, and options that are the same for everyone leave nothing to tell accounts apart (ADR 0017, decided 2026-11-07)."
     level: MUST
     source: design-decision
-    status: partial
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-59, section: "5", depth: Partial}
     issues: [885]
-    gap: partly-built
+    tests: [actors/session/internal/sessiond/passkey_signin_test.go, actors/session/internal/sessiond/passkey_test.go]
     verification:
       - {kind: integration-test, ref: "the assertion options are the same but for the challenge whether or not the installation has passkeys, carry no allowed credential and no user handle; the sign-in page asks for no identifier"}
   - id: REQ-AUTHN-021
@@ -1141,12 +1141,13 @@ requirements:
     level: MUST
     source: security-review
     status: partial
-    gap: no-proving-test
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [796]
+    tests: [actors/session/internal/sessiond/passkey_signin_test.go]
     verification:
       - {kind: integration-test, ref: "differential response test"}
   - id: REQ-AUTHN-057
@@ -1407,12 +1408,13 @@ requirements:
     rationale: "Ordinary access needs a phishing-resistant method, not a hardware key, and a synced passkey gives no attestation (ADR 0017)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: NC-16, section: "800-63B-4 AAL2", depth: Partial}
     issues: [885]
+    tests: [actors/session/internal/sessiond/passkey_signin_test.go, actors/session/internal/sessiond/passkey_test.go]
     verification:
       - {kind: integration-test, ref: "sign-in test with a synced and an unattested passkey for a client whose policy has no hardware-tier rule"}
   - id: REQ-AUTHN-084
@@ -1435,12 +1437,14 @@ requirements:
     rationale: "A token must not claim a hardware key that sluis did not verify (ADR 0017)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: NC-01, section: "8176", depth: Partial}
     issues: [885]
+    tests: [actors/session/internal/sessiond/passkey_signin_test.go]
     verification:
       - {kind: integration-test, ref: "token test for each class: only a hardware-attested assertion yields hwk"}
   - id: REQ-AUTHN-086
@@ -1479,12 +1483,13 @@ requirements:
     rationale: "A token must say a software-secured key only for a credential that sluis knows is backed up (ADR 0017)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: NC-01, section: "8176", depth: Partial}
     issues: [885]
+    tests: [actors/session/internal/sessiond/passkey_signin_test.go]
     verification:
       - {kind: integration-test, ref: "token test for each class: only a synced assertion yields swk"}
   - id: REQ-AUTHN-089
@@ -1493,12 +1498,13 @@ requirements:
     rationale: "The backup eligible flag is fixed for the life of a credential, so a change shows a fault or a forgery, and a class that could drift would be no control (ADR 0017)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-59, section: "6.1.3", depth: Partial}
     issues: [885]
+    tests: [actors/session/internal/sessiond/passkey_test.go]
     verification:
       - {kind: integration-test, ref: "registration and assertion tests with the backup state flag set alone, and an assertion test with a changed backup eligible flag"}
   - id: REQ-AUTHN-091

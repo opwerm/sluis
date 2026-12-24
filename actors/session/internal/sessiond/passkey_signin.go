@@ -1,0 +1,276 @@
+package sessiond
+
+import (
+	"context"
+	"errors"
+	"html"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	sessionv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/type/v2alpha1"
+	"github.com/opwerm/sluis/v2/kits/go/audit"
+)
+
+// The sign-in with a passkey (0017 "Passkeys").
+//
+//  1. GET /authorize (Authorize) checks the request and begins the upstream sign-in as for everyone. When passkeyOffered says so,
+//     the browser gets a page in place of the redirect: a button for the passkey, and a link to where the redirect would have gone.
+//     The pending sign-in is in the sign-in cookie as always, and the ceremony cookie holds the ceremony, which names it.
+//  2. POST /passkeys/signin (PasskeySignIn) takes the browser's answer, verifies it and goes on with the pending sign-in where the
+//     callback would have: the person is admitted by the same code (admit), and the client gets its code or its error.
+//
+// The person who takes the link is in the ordinary sign-in, and the callback does not know that there was a page.
+
+// passkeyOffered says whether /authorize shows the page, and gives the passkey configuration when it does. Everything else is the
+// redirect to the upstream, as if there were no passkeys:
+//
+//   - prompt=none asks for no interaction, and a passkey is one;
+//   - a browser without the marker, for a request that does not ask for a passkey, is somebody who has none here;
+//   - a request whose acr_values this boundary enforces and that does not list the passkey acr cannot be met by one;
+//   - an installation may have passkeys off.
+//
+// The configuration is read only when the first three leave a use for it, so a sign-in with no passkey costs no more than before.
+func (s *Service) passkeyOffered(ctx context.Context, marker, prompt, acrValues string) (*PasskeyConfig, error) {
+	if prompt == "none" || (marker != passkeyMark && acrValues == "") {
+		return nil, nil //nolint:nilnil // nil is "no page"
+	}
+	pk, err := s.opts.Config.Passkeys(ctx)
+	switch {
+	case errors.Is(err, errPasskeysOff):
+		return nil, nil //nolint:nilnil // nil is "no page"
+	case err != nil:
+		return nil, unavailable("config", err)
+	}
+	if acrValues != "" && !slices.Contains(strings.Split(acrValues, " "), pk.ACR()) {
+		return nil, nil //nolint:nilnil // nil is "no page"
+	}
+	return pk, nil
+}
+
+// passkeySignInPage begins an assertion for the pending sign-in of the cookie id pendingID and gives the page. location is the
+// upstream's authorization request, and h the headers that the redirect to it would have had.
+func (s *Service) passkeySignInPage(ctx context.Context, pk *PasskeyConfig, pendingID, location string, h ...*typev2alpha1.Header) (*connect.Response[typev2alpha1.HttpReply], error) {
+	options, sealed, err := s.assertBegin(ctx, pk, pendingID)
+	if err != nil {
+		return nil, err
+	}
+	cookie, ok := cookieOfCeremony(sealed)
+	if !ok {
+		return nil, internal("ceremony", errors.New("cookie"))
+	}
+	return passkeySigninHTML(ctx, options, location, append(h, setCeremonyCookie(cookie, int(ceremonyLife/time.Second)))...), nil
+}
+
+// passkeyRefusal is the closed audit reason of an assertion that is refused, and false for an error that is not a refusal.
+func passkeyRefusal(err error) (string, bool) {
+	switch {
+	case errors.Is(err, errPasskeyExpired):
+		return reasonCookie, true
+	case errors.Is(err, errPasskeyOther):
+		return reasonState, true
+	case errors.Is(err, errPasskeyReplay):
+		return reasonReuse, true
+	case errors.Is(err, errPasskeyUnknown):
+		return reasonPasskeyUnknown, true
+	case errors.Is(err, errPasskeyClone):
+		return reasonPasskeyClone, true
+	case errors.Is(err, errPasskeyHeld):
+		return reasonHeld, true
+	case errors.Is(err, errPasskeyResponse):
+		return reasonPasskey, true
+	}
+	return "", false
+}
+
+// PasskeySignIn takes the browser's answer to the sign-in page. The two cookies hold everything it believes: the ceremony with the
+// challenge, and the pending sign-in that the ceremony names. A refusal of the assertion is one page and one status whatever the
+// reason is, an unknown credential, a held person, another origin, a copied key or an expired ceremony, so the answer tells nobody
+// which passkeys and people exist (REQ-AUTHN-024); the reason is in the audit record. After the assertion the sign-in is the
+// callback's: admit holds it to what the client asked, asks policy and writes the code.
+//
+// Every answer is made fit for a form post (afterPost), because the redirects of admit go to other origins.
+func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessionv2alpha1.PasskeySignInRequest]) (*connect.Response[typev2alpha1.HttpReply], error) {
+	r := req.Msg
+	now := s.now()
+	b, err := s.opts.Config.Boundary(ctx)
+	if err != nil {
+		return nil, unavailable("boundary", err)
+	}
+	// who is whom the record is about: nobody, then the client of the pending sign-in, then the person of a verified passkey.
+	tenant, who := b.GetDefaultTenant(), (*audit.Subject)(nil)
+	// The ceremony is spent by its answer. The sign-in cookie is not cleared: it may be of another request that this browser began
+	// since, and a refusal here must not end that one.
+	refuse := func(reason string) (*connect.Response[typev2alpha1.HttpReply], error) {
+		logRefusal(actionPasskeySignin, "access_denied", reason, "")
+		if aerr := s.record(ctx, audited{action: actionPasskeySignin, tenant: tenant, subject: who, reason: reason}); aerr != nil {
+			return nil, aerr
+		}
+		return passkeyRefusedPage(ctx, clearCeremonyCookie()), nil
+	}
+	pending, err := s.openPending(ctx, r.GetSigninCookie(), now)
+	switch {
+	case errors.Is(err, errNotOurs):
+		return refuse(reasonCookie)
+	case err != nil:
+		return nil, unavailable("key", err)
+	}
+	pendingID, _, _ := strings.Cut(r.GetSigninCookie(), ".")
+	tenant = pending.GetTenant()
+	who = clientSubject(tenant, pending.GetClientId())
+	// A pending registration has no client to answer: it ends in the callback and nowhere else.
+	if pending.GetEnrol() {
+		return refuse(reasonState)
+	}
+	sealed, ok := ceremonyOfCookie(r.GetCookie())
+	if !ok {
+		return refuse(reasonCookie)
+	}
+	cl, reason, err := s.pendingClient(ctx, pending)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		return refuse(reason)
+	}
+	pk, err := s.opts.Config.Passkeys(ctx)
+	switch {
+	case errors.Is(err, errPasskeysOff):
+		return refuse(reasonPasskeysOff)
+	case err != nil:
+		return nil, unavailable("config", err)
+	}
+	l, err := s.assertFinish(ctx, pk, tenant, pendingID, sealed, []byte(r.GetResponse()), now)
+	if l != nil {
+		who = personSubject(tenant, l.rec.GetSubject())
+	}
+	if err != nil {
+		if reason, ok := passkeyRefusal(err); ok {
+			return refuse(reason)
+		}
+		return nil, err
+	}
+
+	// A passkey says that the person is here, and nothing about whether the organisation still knows them: past upstream_recheck the
+	// upstream is asked again. The browser goes there for the same pending sign-in, so the client gets its answer from the callback.
+	// Nothing is written: the passkey signed nobody in.
+	if seen := l.rec.GetUpstreamCheckedAt(); seen == nil || now.Sub(seen.AsTime()) > pk.UpstreamRecheck() {
+		location, err := s.beginUpstream(ctx, b, pending)
+		switch {
+		case errors.Is(err, errUpstreamRefused):
+			return refuse(reasonUpstream)
+		case err != nil:
+			return nil, err
+		}
+		logRefusal(actionPasskeySignin, "login_required", reasonUpstreamRecheck, cl.GetId())
+		if aerr := s.record(ctx, audited{action: actionPasskeySignin, tenant: tenant, subject: who, reason: reasonUpstreamRecheck}); aerr != nil {
+			return nil, aerr
+		}
+		return afterPost(redirect(location, clearCeremonyCookie())), nil
+	}
+
+	acr := pk.ACR()
+	out, err := s.admit(ctx, &admission{
+		action: actionPasskeySignin, boundary: b, pending: pending, client: cl, now: now, who: who,
+		spent: []*typev2alpha1.Header{clearCookie(), clearCeremonyCookie()},
+		// What sluis verified itself, a moment ago: the acr the operator gave passkeys, the methods of the class, and now. The class
+		// never makes hwk, because no attestation is verified (REQ-AUTHN-085).
+		assure:  assurance{acr: &acr, amr: amrOf(l.rec.GetClass()), amrPresent: true, authTime: now, hasAuthTime: true},
+		account: l.rec.GetAccount(), subject: l.rec.GetSubject(),
+		verbs: []string{"create", "update"},
+		person: func(context.Context, []byte, bool) (string, bool, error) {
+			return l.rec.GetSubject(), false, nil
+		},
+		settle: func(ctx context.Context, _ string, _ bool, grant []byte) error {
+			return s.touchPasskey(ctx, tenant, grant, l)
+		},
+		recorded: func(bool) map[string]any { return map[string]any{"passkey_class": l.rec.GetClass()} },
+		extra:    []*typev2alpha1.Header{setPasskeyCookie()},
+	})
+	switch {
+	case errors.Is(err, errPasskeyReplay):
+		// Another assertion with this passkey was written between the read and the write of this one.
+		return refuse(reasonReuse)
+	case err != nil:
+		return nil, err
+	}
+	return afterPost(out), nil
+}
+
+// passkeysOn says whether the installation has passkeys, for a step that works without the answer: a configuration that cannot be
+// read is logged and is "no" here.
+func (s *Service) passkeysOn(ctx context.Context) bool {
+	_, err := s.opts.Config.Passkeys(ctx)
+	if err != nil && !errors.Is(err, errPasskeysOff) {
+		slog.Error("passkey configuration not read", "code", connect.CodeOf(err).String())
+	}
+	return err == nil
+}
+
+// sawUpstream keeps in a person's passkeys that they signed in at the upstream now, under the grant of that sign-in: a passkey
+// signs in for upstream_recheck after it. Only the passkeys of this account are written, because each is decided on the account it
+// was registered after. The time is when sluis saw the sign-in, and not the upstream's auth_time: an upstream that answers from its
+// single sign-on session still says, now, that the account is one of its own.
+//
+// It never fails the sign-in, which is good without it: a failure is logged, and leaves the passkey with the earlier time, so the
+// person is sent to the upstream sooner. A passkey that was used at the same moment keeps that write; this one is dropped.
+func (s *Service) sawUpstream(ctx context.Context, tenant, subject, account string, grant []byte, now time.Time) {
+	list, err := s.passkeysOf(ctx, tenant, subject)
+	if err != nil {
+		return // logged where it failed
+	}
+	for _, p := range list {
+		if p.rec.GetAccount() != account || !p.rec.GetUpstreamCheckedAt().AsTime().Before(now) {
+			continue
+		}
+		next := proto.Clone(p.rec).(*sessionv2alpha1.StaffPasskey)
+		next.UpstreamCheckedAt = timestamppb.New(now)
+		if err := s.touchPasskey(ctx, tenant, grant, &passkeyLogin{stored: p, next: next}); err != nil {
+			slog.Info("the upstream sign-in was not kept in a passkey", "code", connect.CodeOf(err).String())
+		}
+	}
+}
+
+// passkeySigninScript is the one inline script of the sign-in page, byte for byte, and it holds no data, as passkeyScript: entry
+// allows exactly this text by its hash (actors/entry/src/pages.rs, PASSKEY_SIGNIN_SCRIPT), and a test compares the two.
+const passkeySigninScript = `(function(){var f=document.forms[0],m=document.getElementById("message");f.addEventListener("submit",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseRequestOptionsFromJSON){m.textContent="This browser cannot use a passkey here. Continue with your organisation.";return}var o;try{o=PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent="The passkey could not be started. Continue with your organisation.";return}navigator.credentials.get({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent="The passkey was not used. You can try again, or continue with your organisation."})})})();` //nolint:gosec // a script, not a credential
+
+// passkeySigninHTML is the sign-in page. It asks for no identifier, and its options are the same for everyone but for the challenge
+// (REQ-AUTHN-020): it does not say who has a passkey. The way to the upstream is a plain link, so it works in a browser that runs no
+// scripts.
+func passkeySigninHTML(ctx context.Context, options []byte, location string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
+	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
+	out := reply(http.StatusOK, []byte(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in</title></head>
+<body data-sluis-page="passkey-signin"><h1>Sign in</h1>
+<form method="post" action="/passkeys/signin" data-sluis-action="passkey-signin" data-options="`+html.EscapeString(string(options))+`">
+<input type="hidden" name="response" value="">
+<button type="submit">Use a passkey</button>
+</form>
+<p><a href="`+html.EscapeString(location)+`" data-sluis-action="upstream">Continue with your organisation</a></p>
+<p id="message" role="status"></p>
+<noscript><p>A passkey needs a browser that runs scripts. You can continue with your organisation.</p></noscript>
+`+requestRef(ctx)+`<script>`+passkeySigninScript+`</script>
+</body></html>
+`), append(hs, h...)...)
+	out.Msg.Page = pagePasskeySignin
+	return out
+}
+
+// passkeyRefusedPage is the one answer to an assertion that is refused. It holds no value of the request and does not say why.
+func passkeyRefusedPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
+	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
+	return reply(http.StatusBadRequest, []byte(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>The passkey did not sign you in</title></head>
+<body data-sluis-page="passkey-signin-error"><h1>The passkey did not sign you in</h1>
+<p>Go back to the application and start again. If it happens again, continue with your organisation.</p>
+`+requestRef(ctx)+`</body></html>
+`), append(hs, h...)...)
+}

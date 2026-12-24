@@ -29,6 +29,10 @@ const (
 	ActionPasskeyAdd      = "session.passkey_add"
 	ActionPasskeyEnrol    = "session.passkey_enrol"
 	ActionPasskeyRegister = "session.passkey_register"
+
+	// ActionPasskeySignin is a sign-in with a passkey, without the upstream: a logon like ActionSignin, and an action of its own
+	// so that an operator can tell what each person was signed in by.
+	ActionPasskeySignin = "session.passkey_signin"
 )
 
 var (
@@ -43,6 +47,7 @@ var (
 	actionPasskeyAdd      = audit.Action{Name: ActionPasskeyAdd, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Add"}
 	actionPasskeyEnrol    = audit.Action{Name: ActionPasskeyEnrol, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Enrol"}
 	actionPasskeyRegister = audit.Action{Name: ActionPasskeyRegister, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Register"}
+	actionPasskeySignin   = audit.Action{Name: ActionPasskeySignin, ClassUID: classAuthentication, ActivityID: 1}
 )
 
 // The kinds of identity session names in a record (0029 "Pseudonyms": the kind is part of the pseudonym's input). A
@@ -70,7 +75,7 @@ const (
 	reasonConsentRequired          = "consent_required"
 	reasonAccountSelectionRequired = "account_selection_required"
 	reasonCookie                   = "cookie"         // the sign-in cookie is missing, altered or expired
-	reasonState                    = "state"          // the callback's state is not the one sent
+	reasonState                    = "state"          // the callback's state is not the one sent, or the passkey ceremony is of another request
 	reasonUpstream                 = "upstream"       // the upstream refused or failed the sign-in
 	reasonDenied                   = "denied"         // policy denied
 	reasonHeld                     = "held"           // the person is held
@@ -90,7 +95,12 @@ const (
 	reasonRevoked                  = "revoked"        // the client revoked a refresh token of the chain
 	reasonPasskeysOff              = "passkeys_off"   // the installation has no FrontHost or no SignInMethods: passkeys are off
 	reasonNoPerson                 = "no_person"      // the account has no person yet: a passkey is added to a person who has signed in before
-	reasonPasskey                  = "passkey"        // the browser's answer is not a registration of this ceremony, or the credential is taken
+	reasonPasskey                  = "passkey"        // the browser's answer is not an answer to this ceremony, or the credential is taken
+
+	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
+	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
+	reasonPasskeyClone    = "passkey_clone"    // the counter of a device-bound passkey did not rise
+	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 )
 
 // reasons is the closed list of the words above: the only reasons a refusal is logged or audited with.
@@ -99,7 +109,7 @@ var reasons = []string{
 	reasonClient, reasonRedirectURI, reasonRequest, reasonPKCE, reasonACR, reasonMaxAge, reasonCookie, reasonState, reasonUpstream,
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
-	reasonPasskeysOff, reasonNoPerson, reasonPasskey,
+	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

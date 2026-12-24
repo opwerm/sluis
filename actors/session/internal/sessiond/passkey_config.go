@@ -3,6 +3,7 @@ package sessiond
 import (
 	"context"
 	"errors"
+	"time"
 
 	configv2alpha1 "github.com/opwerm/sluis/v2/gen/go/sluis/config/v2alpha1"
 	"github.com/opwerm/sluis/v2/kits/go/store"
@@ -51,3 +52,19 @@ func (c *Config) Passkeys(ctx context.Context) (*PasskeyConfig, error) {
 // decision 10 of 2026-11-08). The set is refused at load when it names none that signs people in, so an empty answer or an
 // unknown client here is a configuration that changed under a running instance, and the registration is refused.
 func (p *PasskeyConfig) RegistrationClient() string { return p.methods.GetRegistrationClient() }
+
+// ACR is the acr that a passkey sign-in states in its tokens, and that a request asks for in acr_values.
+func (p *PasskeyConfig) ACR() string { return p.methods.GetPasskeyAcr() }
+
+// defaultUpstreamRecheck is the longest a person may sign in with a passkey without a sign-in at the upstream, when
+// SignInMethods does not say: someone who has left the directory is out within this time.
+const defaultUpstreamRecheck = 14 * 24 * time.Hour
+
+// UpstreamRecheck is the longest a passkey sign-in may go without a sign-in at the upstream. The loader holds the value between
+// 1 hour and 90 days; one that is not positive got past it, and is read as the default and not as "never".
+func (p *PasskeyConfig) UpstreamRecheck() time.Duration {
+	if d := p.methods.GetUpstreamRecheck(); d != nil && d.AsDuration() > 0 {
+		return d.AsDuration()
+	}
+	return defaultUpstreamRecheck
+}

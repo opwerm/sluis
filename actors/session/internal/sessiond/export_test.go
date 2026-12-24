@@ -11,7 +11,7 @@ import (
 // Reasons is the closed list of reasons for the tests of package sessiond_test.
 var Reasons = reasons
 
-// The steps of the passkey ceremonies, for the tests of package sessiond_test. The RPCs that call them come with the pages.
+// The steps of the passkey ceremonies, for the tests of package sessiond_test that check a ceremony apart from its page.
 
 // Credentials the ceremonies return, as the tests read them.
 type PasskeyRecord = sessionv2alpha1.StaffPasskey
@@ -25,6 +25,7 @@ var (
 	ErrPasskeyExpired = errPasskeyExpired
 	ErrPasskeyHeld    = errPasskeyHeld
 	ErrPasskeyResp    = errPasskeyResponse
+	ErrPasskeyUnknown = errPasskeyUnknown
 )
 
 func (s *Service) RegisterBegin(ctx context.Context, tenant, subject, account string, grant []byte) ([]byte, []byte, error) {
@@ -35,11 +36,22 @@ func (s *Service) RegisterFinish(ctx context.Context, tenant string, sealed, bod
 	return s.registerFinish(ctx, tenant, sealed, body, grant)
 }
 
-func (s *Service) AssertBegin(ctx context.Context) ([]byte, []byte, error) { return s.assertBegin(ctx) }
+// AssertBegin begins an assertion that is of no authorization request, for the tests of the ceremony alone.
+func (s *Service) AssertBegin(ctx context.Context) ([]byte, []byte, error) {
+	pk, err := s.opts.Config.Passkeys(ctx)
+	if err != nil {
+		return nil, nil, passkeysConfigError(err)
+	}
+	return s.assertBegin(ctx, pk, "")
+}
 
 // AssertFinish verifies the response and, as the sign-in does once policy has allowed it, writes the counter.
 func (s *Service) AssertFinish(ctx context.Context, tenant string, sealed, body, grant []byte) (*PasskeyRecord, error) {
-	l, err := s.assertFinish(ctx, tenant, sealed, body)
+	pk, err := s.opts.Config.Passkeys(ctx)
+	if err != nil {
+		return nil, passkeysConfigError(err)
+	}
+	l, err := s.assertFinish(ctx, pk, tenant, "", sealed, body, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -52,5 +64,8 @@ func (s *Service) AssertFinish(ctx context.Context, tenant string, sealed, body,
 // AMROfClass is the amr a passkey of the class adds to a token.
 func AMROfClass(class string) []string { return amrOf(class) }
 
-// PasskeyScript is the one inline script of the registration page.
-const PasskeyScript = passkeyScript
+// PasskeyScript and PasskeySigninScript are the one inline script of the registration page and of the sign-in page.
+const (
+	PasskeyScript       = passkeyScript
+	PasskeySigninScript = passkeySigninScript
+)
