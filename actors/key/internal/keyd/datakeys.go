@@ -30,13 +30,14 @@ var errNoKey = errors.New("keyd: no such data key")
 // split the tenant's data across two keys at worst.
 var errNotWrapped = errors.New("keyd: the data key has no wrap for this node yet")
 
-// wrapContext is what a wrap is bound to.
+// wrapContext is what a wrap is bound to. The wrap of a KV store's key is bound to the store as well as to the purpose
+// (keyName), so a wrap that is copied to the id of another store does not open there.
 func (s *Server) wrapContext(ref keyRef, recipient string) wrap.Context {
 	t := ref.tenant
 	if t == "" {
 		t = envelope.NoTenant
 	}
-	return wrap.Context{Boundary: s.cfg.Boundary, Tenant: t, Purpose: ref.purpose, Generation: ref.generation, Recipient: recipient}
+	return wrap.Context{Boundary: s.cfg.Boundary, Tenant: t, Purpose: keyName(ref), Generation: ref.generation, Recipient: recipient}
 }
 
 // withKey runs fn with the data key of ref, opened from this node's wrap and cached. With create, a key that has
@@ -259,7 +260,7 @@ func (s *Server) loadLocked(ctx context.Context, ref keyRef, create bool) (*entr
 // openOwn reads this node's wrap of ref and opens it. errNoKey when there is no wrap of the key at all,
 // errNotWrapped when there are wraps and none is ours.
 func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
-	id := wrapID(ref.purpose, ref.generation, s.recipient)
+	id := wrapID(ref, s.recipient)
 	w, found, err := s.getWrap(ctx, ref.tenant, id)
 	if err != nil {
 		return nil, unavailable(reasonStore)
@@ -271,7 +272,7 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 	if err != nil {
 		return nil, unavailable(reasonStore)
 	}
-	prefix := fmt.Sprintf("%s/%d/", ref.purpose, ref.generation)
+	prefix := wrapID(ref, "")
 	var ofKey []wrapItem
 	for _, o := range others {
 		if strings.HasPrefix(o.ID, prefix) {
@@ -316,7 +317,7 @@ func (s *Server) wrapFor(ref keyRef, r recipient, dataKey []byte) (wrapItem, err
 		return wrapItem{}, err
 	}
 	return wrapItem{
-		ID: wrapID(ref.purpose, ref.generation, r.label),
+		ID: wrapID(ref, r.label),
 		Wrap: &keyv2alpha1.DataKeyWrap{
 			Purpose: ref.purpose, Generation: ref.generation, Recipient: r.label, EphemeralPublic: eph, WrappedKey: wrapped,
 		},
@@ -363,9 +364,9 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 		return nil, set.events, unavailable(reasonStore)
 	}
 	events := append([]Event(nil), set.events...)
-	events = append(events, Event{Action: ActionDataKeyMake, Tenant: ref.tenant, Fields: map[string]any{
+	events = append(events, Event{Action: ActionDataKeyMake, Tenant: ref.tenant, Fields: withStore(map[string]any{
 		"purpose": ref.purpose, "generation": int64(ref.generation), "recipients": int64(len(items)),
-	}})
+	}, ref.store)})
 	for _, it := range items {
 		events = append(events, wrapEvent(ref, it.Wrap.GetRecipient()))
 	}
@@ -373,9 +374,17 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 }
 
 func wrapEvent(ref keyRef, recipient string) Event {
-	return Event{Action: ActionWrapWrite, Tenant: ref.tenant, Fields: map[string]any{
+	return Event{Action: ActionWrapWrite, Tenant: ref.tenant, Fields: withStore(map[string]any{
 		"purpose": ref.purpose, "generation": int64(ref.generation), "recipient": recipient,
-	}}
+	}, ref.store)}
+}
+
+// withStore adds the KV store to the members of a fact about the key of one.
+func withStore(fields map[string]any, store string) map[string]any {
+	if store != "" {
+		fields["kv_store"] = store
+	}
+	return fields
 }
 
 func (s *Server) auditWrap(ctx context.Context, ref keyRef, recipient string) {
@@ -413,20 +422,23 @@ func (s *Server) rewrapTenant(ctx context.Context, tenant string, recips []recip
 		return err
 	}
 	s.warnLegacy(legacyLabels(all))
-	// Group the wraps by key (purpose and generation): who has one.
+	// Group the wraps by key (purpose, generation and KV store): who has one.
 	have := map[keyRef]map[string]bool{}
 	for _, it := range all {
-		p, g, r, ok := parseWrapID(it.ID)
+		ref, r, ok := parseWrapID(it.ID)
 		if !ok {
 			continue
 		}
-		ref := keyRef{tenant: tenant, purpose: p, generation: g}
+		ref.tenant = tenant
 		if have[ref] == nil {
 			have[ref] = map[string]bool{}
 		}
 		have[ref][r] = true
 	}
 	s.dropErased(tenant, have)
+	if tenant == "" {
+		s.cache.setNewest(newestGenerations(all)) // the wraps of the KV stores have no tenant
+	}
 	var errs []error
 	for ref, got := range have {
 		if !got[s.recipient] {
@@ -458,7 +470,7 @@ func (s *Server) rewrapTenant(ctx context.Context, tenant string, recips []recip
 			return nil
 		})
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s/%d: %w", ref.purpose, ref.generation, err))
+			errs = append(errs, fmt.Errorf("%s/%d: %w", keyName(ref), ref.generation, err))
 		}
 	}
 	return errors.Join(errs...)

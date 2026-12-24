@@ -5,10 +5,21 @@ import (
 	"time"
 )
 
-// keyRef names a data key: the tenant ("" for a boundary purpose), the purpose and the generation.
+// keyRef names a data key: the tenant ("" for a boundary purpose), the purpose and the generation, and for the key of a KV
+// store (the purpose `secret`, which has no tenant) the store.
 type keyRef struct {
 	tenant, purpose string
 	generation      uint32
+	store           string
+}
+
+// owner is whose key the ref names.
+func (r keyRef) owner() owner { return owner{tenant: r.tenant, store: r.store} }
+
+// newest is the newest generation of the key of a KV store, as this node last saw it.
+type newest struct {
+	generation uint32
+	expires    time.Time
 }
 
 // entry is an opened data key in the cache. Users hold the read lock while they use the bytes, so the key is
@@ -44,17 +55,19 @@ func (e *entry) wipe() {
 // cache holds opened data keys, and data keys only: never a wrapping key or an authority key. Each entry has
 // the time to live of the KeyPlan, under the built-in maximum (ADR 0006, "The cache").
 type cache struct {
-	mu  sync.Mutex
-	m   map[keyRef]*entry
-	ttl time.Duration
-	now func() time.Time
+	mu sync.Mutex
+	m  map[keyRef]*entry
+	// newest holds, for each KV store, the generation that Seal uses. An entry lives as long as a key does.
+	newest map[string]newest
+	ttl    time.Duration
+	now    func() time.Time
 	// closed is set when the server shuts down: a key put after it is wiped and not kept, so nothing refills the cache that
 	// wipeAll has emptied.
 	closed bool
 }
 
 func newCache(ttl time.Duration, now func() time.Time) *cache {
-	return &cache{m: map[keyRef]*entry{}, ttl: ttl, now: now}
+	return &cache{m: map[keyRef]*entry{}, newest: map[string]newest{}, ttl: ttl, now: now}
 }
 
 // get returns the live entry of ref, or nil. An expired entry is wiped and dropped.
@@ -89,6 +102,37 @@ func (c *cache) put(ref keyRef, key []byte) *entry {
 		go old.wipe()
 	}
 	return e
+}
+
+// newestOf returns the newest generation of the key of a KV store, when this node looked within the time to live.
+func (c *cache) newestOf(store string) (uint32, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.newest[store]
+	if !ok || !c.now().Before(n.expires) {
+		return 0, false
+	}
+	return n.generation, true
+}
+
+// putNewest notes the newest generation of the key of one KV store.
+func (c *cache) putNewest(store string, generation uint32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.newest[store] = newest{generation: generation, expires: c.now().Add(c.ttl)}
+}
+
+// setNewest replaces what is known of every KV store by what one listing of the wraps says: a store that is not in it has no
+// key any more.
+func (c *cache) setNewest(all map[string]uint32) {
+	expires := c.now().Add(c.ttl)
+	m := make(map[string]newest, len(all))
+	for store, g := range all {
+		m[store] = newest{generation: g, expires: expires}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.newest = m
 }
 
 // sweep drops and wipes the expired entries.
@@ -144,6 +188,7 @@ func (c *cache) wipeAll() {
 	c.mu.Lock()
 	all := c.m
 	c.m = map[keyRef]*entry{}
+	c.newest = map[string]newest{}
 	c.mu.Unlock()
 	for _, e := range all {
 		e.wipe()

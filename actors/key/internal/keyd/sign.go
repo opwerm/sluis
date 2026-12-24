@@ -330,8 +330,8 @@ func (s *Server) Mac(ctx context.Context, req *connect.Request[keyv2alpha1.MacRe
 		tag = macTag(key, m.GetLabel(), m.GetInput())
 		return nil
 	}
-	if err = s.withKey(ctx, keyRef{tenant, purpose, generation}, true, mac); err != nil {
-		return nil, s.keyFailure(ctx, caller, "mac", purpose, tenant, err, false)
+	if err = s.withKey(ctx, keyRef{tenant: tenant, purpose: purpose, generation: generation}, true, mac); err != nil {
+		return nil, s.keyFailure(ctx, caller, "mac", purpose, owner{tenant: tenant}, err, false)
 	}
 	return connect.NewResponse(&keyv2alpha1.MacResponse{Mac: tag}), nil
 }

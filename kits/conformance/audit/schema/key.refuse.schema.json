@@ -152,6 +152,9 @@
       "keeps_the_verified_one": {
        "$ref": "defs.schema.json#/$defs/bool"
       },
+      "kv_store": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },

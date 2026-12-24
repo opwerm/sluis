@@ -93,7 +93,7 @@ func TestMacVectors(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	for _, c := range f.Cases {
-		n.srv.cache.put(keyRef{c.Tenant, c.Purpose, c.Generation}, unhex(t, c.Key))
+		n.srv.cache.put(keyRef{tenant: c.Tenant, purpose: c.Purpose, generation: c.Generation}, unhex(t, c.Key))
 	}
 	seen := map[string]string{}
 	for _, c := range f.Cases {
@@ -145,7 +145,7 @@ func TestPseudonymIsMacUnderTheTenantKeyOfItsEpoch(t *testing.T) {
 	keyOf := func(tenant string, epoch uint32) []byte {
 		t.Helper()
 		var key []byte
-		if err := n.srv.withKey(ctx, keyRef{tenant, "pseudonym", epoch}, false, func(k []byte) error {
+		if err := n.srv.withKey(ctx, keyRef{tenant: tenant, purpose: "pseudonym", generation: epoch}, false, func(k []byte) error {
 			key = bytes.Clone(k)
 			return nil
 		}); err != nil {

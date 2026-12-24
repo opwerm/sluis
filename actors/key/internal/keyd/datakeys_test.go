@@ -158,7 +158,7 @@ func TestATenantHasFiveDataKeysAndABoundaryFour(t *testing.T) {
 
 	// Every purpose name, by every actor that can call key@, with a grant that would pass for a tenant call. The
 	// calls that the rules and the address checks refuse make no key; the others are the nine above.
-	candidates := []string{"data", "pseudonym", "pairwise", "evidence", "chain", "credential", "grant", "cookie", "mac", "wrapping", "token-signing", "audit-log",
+	candidates := []string{"data", "pseudonym", "pairwise", "evidence", "chain", "credential", "secret", "grant", "cookie", "mac", "wrapping", "token-signing", "audit-log",
 		"release-signing", "x509-intermediate", "ssh-user", "ssh-host", "issuance-log", "workload-issuer", "pin-release", "archive", "recovery", "tenant", ""}
 	refused, answered := 0, 0
 	for _, actor := range registry.CallersOf("key") {

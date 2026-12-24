@@ -59,15 +59,15 @@ func (s *Server) grantOf(ctx context.Context, st *grantState) (*typev2alpha1.Gra
 }
 
 // checkGrant is the third check of ADR 0006: the grant must be sealed by this boundary, made for the caller,
-// name the address's tenant (or every tenant), name the operation and not be expired (ADR 0007, "Two
+// name the address's tenant (or every tenant) or its KV store, name the operation and not be expired (ADR 0007, "Two
 // independent checks"). A refusal is permission_denied/grant.
-func (s *Server) checkGrant(ctx context.Context, st *grantState, caller, op, purpose, tenant string) error {
-	ok, err := s.grantOK(ctx, st, caller, op, tenant)
+func (s *Server) checkGrant(ctx context.Context, st *grantState, caller, op, purpose string, of owner) error {
+	ok, err := s.grantOK(ctx, st, caller, op, of)
 	switch {
 	case err != nil:
-		return s.keyFailure(ctx, caller, op, purpose, tenant, err, false)
+		return s.keyFailure(ctx, caller, op, purpose, of, err, false)
 	case !ok:
-		return s.refuse(ctx, caller, op, purpose, tenant, connect.CodePermissionDenied, reasonGrant, "grant")
+		return s.refuseFor(ctx, caller, op, purpose, of, connect.CodePermissionDenied, reasonGrant, "grant")
 	}
 	return nil
 }
@@ -75,7 +75,7 @@ func (s *Server) checkGrant(ctx context.Context, st *grantState, caller, op, pur
 // grantOK says whether the grant passes the checks of checkGrant, and refuses nothing and audits nothing: for the call
 // that needs a grant only to make a key (mayMake), where a missing grant is the ordinary case of a key that exists.
 // The error is a failure of the key lookup, never a verdict on the grant.
-func (s *Server) grantOK(ctx context.Context, st *grantState, caller, op, tenant string) (bool, error) {
+func (s *Server) grantOK(ctx context.Context, st *grantState, caller, op string, of owner) (bool, error) {
 	if len(st.sealed) == 0 {
 		return false, nil
 	}
@@ -89,7 +89,7 @@ func (s *Server) grantOK(ctx context.Context, st *grantState, caller, op, tenant
 	switch {
 	case g.GetBoundary() != s.cfg.Boundary,
 		g.GetHolder() != caller,
-		!slices.Contains(g.GetTenants(), tenant) && !slices.Contains(g.GetTenants(), "*"),
+		!grantNames(g, of),
 		!slices.Contains(g.GetKeyOps(), op),
 		g.GetExpiresAt() == nil || !g.GetExpiresAt().AsTime().After(s.now()),
 		!s.grantBounded(g):
@@ -98,16 +98,28 @@ func (s *Server) grantOK(ctx context.Context, st *grantState, caller, op, tenant
 	return true, nil
 }
 
+// grantNames says whether the grant is for the owner of the key: the tenant, which "*" names too, or exactly the KV store,
+// which nothing else names. A grant is for tenants or for KV stores and never for both (SealGrant), and one that holds both is
+// good for neither here: so a grant for a store opens no key of a tenant, and a grant for a tenant, or for every tenant, opens
+// no key of a store (ADR 0047, REQ-KV-003).
+func grantNames(g *typev2alpha1.Grant, of owner) bool {
+	if of.store != "" {
+		return len(g.GetTenants()) == 0 && slices.Contains(g.GetStores(), of.store)
+	}
+	return len(g.GetStores()) == 0 && (slices.Contains(g.GetTenants(), of.tenant) || slices.Contains(g.GetTenants(), "*"))
+}
+
 // mayMake says whether a call may make the data key of a tenant that has none. A tenant's first key is made only under a
-// grant that names the tenant, for the operation and for the caller (the owner's decision of 2026-11-07: a name that
-// nobody checked must not get a key by being named; ADR 0006, "Data keys"). A boundary key is made on its first need, as
-// before. A key that exists is used by rule alone where the purpose is checked by rule, so this decides only whether a
-// missing key is made. The purposes `data` and `evidence` check the grant before anything else; the others pass it here.
-func (s *Server) mayMake(ctx context.Context, st *grantState, caller, op, tenant string) (bool, error) {
-	if tenant == "" {
+// grant that names the tenant, for the operation and for the caller (the owner's decision of 2026-11-07: a name that nobody
+// checked must not get a key by being named; ADR 0006, "Data keys"), and so is the first key of a KV store, under one that
+// names the store. A boundary key is made on its first need, as before. A key that exists is used by rule alone where the
+// purpose is checked by rule, so this decides only whether a missing key is made. The purposes `data`, `evidence` and
+// `secret` check the grant before anything else; the others pass it here.
+func (s *Server) mayMake(ctx context.Context, st *grantState, caller, op string, of owner) (bool, error) {
+	if of == (owner{}) {
 		return true, nil
 	}
-	return s.grantOK(ctx, st, caller, op, tenant)
+	return s.grantOK(ctx, st, caller, op, of)
 }
 
 // openGrant opens a sealed grant: the wire form is u16 length | decision_id | envelope, and the grant is bound to
@@ -129,7 +141,7 @@ func (s *Server) openGrant(ctx context.Context, sealed []byte) (*typev2alpha1.Gr
 		return nil, errBadGrant
 	}
 	var pt []byte
-	err = s.withKey(ctx, keyRef{"", "grant", h.Generation}, false, func(key []byte) error {
+	err = s.withKey(ctx, keyRef{purpose: "grant", generation: h.Generation}, false, func(key []byte) error {
 		var e error
 		pt, e = envelope.Open(key, env, envelope.Address{Boundary: s.cfg.Boundary, Tenant: envelope.NoTenant, Kind: grantKind, ID: id})
 		return e
@@ -168,8 +180,12 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	switch {
 	case g.GetHolder() == "":
 		return nil, bad("grant.holder")
-	case len(g.GetTenants()) == 0:
+	case len(g.GetTenants()) == 0 && len(g.GetStores()) == 0:
 		return nil, bad("grant.tenants")
+	case len(g.GetTenants()) != 0 && len(g.GetStores()) != 0, !storesOK(g.GetStores()):
+		return nil, bad("grant.stores")
+	case len(g.GetStores()) != 0 && slices.ContainsFunc(g.GetKeyOps(), func(op string) bool { return op != "seal" && op != "open" }):
+		return nil, bad("grant.key_ops")
 	case g.GetIssuedAt() == nil || g.GetExpiresAt() == nil:
 		return nil, bad("grant.expires_at")
 	}
@@ -204,14 +220,14 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	}
 	defer clear(pt)
 	var env []byte
-	err = s.withKey(ctx, keyRef{"", "grant", sealGeneration}, true, func(key []byte) error {
+	err = s.withKey(ctx, keyRef{purpose: "grant", generation: sealGeneration}, true, func(key []byte) error {
 		var e error
 		env, e = envelope.Seal(key, envelope.CodeGrant, sealGeneration,
 			envelope.Address{Boundary: s.cfg.Boundary, Tenant: envelope.NoTenant, Kind: grantKind, ID: id}, pt)
 		return e
 	})
 	if err != nil {
-		return nil, s.keyFailure(ctx, caller, "seal", "grant", "", err, false)
+		return nil, s.keyFailure(ctx, caller, "seal", "grant", owner{}, err, false)
 	}
 	out := binary.BigEndian.AppendUint16(nil, uint16(len(id))) //nolint:gosec // bounded above
 	out = append(out, id...)
@@ -234,7 +250,7 @@ func (s *Server) OpenGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	case errors.Is(err, errBadGrant):
 		return nil, s.refuse(ctx, caller, "open", "grant", "", connect.CodePermissionDenied, reasonGrant, "sealed_grant")
 	case err != nil:
-		return nil, s.keyFailure(ctx, caller, "open", "grant", "", err, false)
+		return nil, s.keyFailure(ctx, caller, "open", "grant", owner{}, err, false)
 	}
 	if !s.grantBounded(g) {
 		return nil, s.refuse(ctx, caller, "open", "grant", "", connect.CodePermissionDenied, reasonGrant, "sealed_grant")

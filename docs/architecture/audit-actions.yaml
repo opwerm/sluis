@@ -148,6 +148,8 @@ actions:
       purpose: {type: ident}
       code: {type: word}
       path: {type: text}
+      # The KV store whose key the call named (purpose secret), once its name is known to be one.
+      kv_store: {type: ident}
       why: {type: text}
       node: {type: ident}
       request: {type: ident}
@@ -179,6 +181,8 @@ actions:
       purpose: {type: ident, required: true}
       generation: {type: uint, required: true}
       recipients: {type: uint, required: true}
+      # The KV store the key is for, when the purpose is secret.
+      kv_store: {type: ident}
     example:
       entity: {name: data, version: "1"}
       tenant: acme
@@ -195,6 +199,8 @@ actions:
       purpose: {type: ident, required: true}
       generation: {type: uint, required: true}
       recipient: {type: ident, required: true}
+      # The KV store the key is for, when the purpose is secret.
+      kv_store: {type: ident}
     example:
       entity: {name: data, uid: wrap-key-1, version: "1"}
       tenant: acme

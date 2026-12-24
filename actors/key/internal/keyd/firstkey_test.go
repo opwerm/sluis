@@ -277,7 +277,7 @@ func flightSetup(t *testing.T) (*node, keyRef) {
 		t.Fatal(err)
 	}
 	n.srv.cache.wipeAll()
-	return n, keyRef{"acme", "credential", 1}
+	return n, keyRef{tenant: "acme", purpose: "credential", generation: 1}
 }
 
 func flightsLeft(n *node) int {
@@ -385,7 +385,7 @@ func TestAStuckDriverEndsTheFlightAndDoesNotHoldAnotherKey(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond) // the flight is stuck in the driver
 	t1 := time.Now()
-	if err := use(context.Background(), n, keyRef{"ghost-corp", "credential", 1}); err == nil || time.Since(t1) > 150*time.Millisecond {
+	if err := use(context.Background(), n, keyRef{tenant: "ghost-corp", purpose: "credential", generation: 1}); err == nil || time.Since(t1) > 150*time.Millisecond {
 		t.Errorf("another key was held up by the stuck flight: %v after %v", err, time.Since(t1))
 	}
 	for range 3 {
@@ -484,8 +484,8 @@ func TestAClosedCacheKeepsNoKey(t *testing.T) {
 	c := newCache(time.Minute, time.Now)
 	c.close()
 	key := []byte("0123456789abcdef0123456789abcdef")
-	e := c.put(keyRef{"acme", "chain", 1}, key)
-	if c.get(keyRef{"acme", "chain", 1}) != nil {
+	e := c.put(keyRef{tenant: "acme", purpose: "chain", generation: 1}, key)
+	if c.get(keyRef{tenant: "acme", purpose: "chain", generation: 1}) != nil {
 		t.Error("a closed cache kept a key")
 	}
 	if used, _ := e.use(func([]byte) error { return nil }); used {

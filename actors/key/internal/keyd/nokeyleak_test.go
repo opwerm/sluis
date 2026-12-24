@@ -193,12 +193,16 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref := keyRef{tenant: it.GetAddress().GetTenant(), purpose: w.GetPurpose(), generation: w.GetGeneration()}
+		ref, _, ok := parseWrapID(it.GetAddress().GetId())
+		if !ok || ref.purpose != w.GetPurpose() || ref.generation != w.GetGeneration() {
+			t.Fatalf("the wrap id %q does not name the key of its value", it.GetAddress().GetId())
+		}
+		ref.tenant = it.GetAddress().GetTenant()
 		tenant := ref.tenant
 		if tenant == "" {
 			tenant = envelope.NoTenant
 		}
-		key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: tenant, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.recipient}, secret, w.GetWrappedKey())
+		key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: tenant, Purpose: keyName(ref), Generation: ref.generation, Recipient: n.srv.recipient}, secret, w.GetWrappedKey())
 		if err != nil {
 			t.Fatalf("the node's own wrap of %v does not open: %v", ref, err)
 		}
@@ -290,6 +294,22 @@ func exercise(t *testing.T, n *node) *exercised {
 	mustOpen("cookie", "session", "cookie", "cookie", "", nil)
 	mustSeal("boundary-data", "exchange", "data", "person", "", nil)
 	mustOpen("boundary-data", "exchange", "data", "person", "", nil)
+	kv := n.storeGrant("kv", []string{"team"}, []string{"seal", "open"}, time.Minute)
+	sealed, err := n.client("kv").Seal(ctx, connect.NewRequest(&keyv2alpha1.SealRequest{
+		Purpose: "secret", Address: addr("kv-version", "", "team.abc234.1"), Plaintext: []byte("plaintext of secret"), Grant: kv,
+	}))
+	if err != nil {
+		t.Fatalf("Seal secret: %v", err)
+	}
+	x.say(sealed.Msg)
+	opened, err := n.client("kv").Open(ctx, connect.NewRequest(&keyv2alpha1.OpenRequest{
+		Items: []*keyv2alpha1.OpenItem{{Purpose: "secret", Address: addr("kv-version", "", "team.abc234.1"), Envelope: sealed.Msg.GetEnvelope()}}, Grant: kv,
+	}))
+	if err != nil || string(opened.Msg.GetPlaintexts()[0]) != "plaintext of secret" {
+		t.Fatalf("Open secret: %v", err)
+	}
+	x.say(opened.Msg)
+	x.responses = append(x.responses, kv)
 	mustMac("mac", "session", "mac", "", "")
 	mustMac("pseudonym", "reader", "pseudonym", "acme", "202611")
 
@@ -397,7 +417,7 @@ func trafficBytes(s *spyDriver) []byte {
 // kind, indexes included, and the signed documents), at the audit facts, at the log, at every response of the whole
 // API and every refusal's text, at the messages between key@ and its driver and at the files of its state
 // directory. The test learns the bytes of each key by opening the node's own wrap, as the node does; every one of the
-// nine keys (the five of a tenant that were used and the four of the boundary that were) is found, and the scan is
+// ten keys (the five of a tenant that were used, the four of the boundary that were and the one of a KV store) is found, and the scan is
 // shown to find a key where one is. What the scan cannot see is the memory of the process, and a place that this
 // list does not name; the part of the claim about memory is the next test (the key is wiped when its time to live is
 // over) and the tripwire on the API.
@@ -427,8 +447,11 @@ func TestNoDataKeyIsWrittenOrSaidOutsideItsWrap(t *testing.T) {
 
 	keys := recoverKeys(t, e, a)
 	want := []keyRef{
-		{"acme", "data", 1}, {"acme", "evidence", 1}, {"acme", "chain", 1}, {"acme", "credential", 1}, {"acme", "pseudonym", 202611},
-		{"", "grant", 1}, {"", "cookie", 1}, {"", "mac", 1}, {"", "data", 1},
+		{tenant: "acme", purpose: "data", generation: 1}, {tenant: "acme", purpose: "evidence", generation: 1},
+		{tenant: "acme", purpose: "chain", generation: 1}, {tenant: "acme", purpose: "credential", generation: 1},
+		{tenant: "acme", purpose: "pseudonym", generation: 202611},
+		{purpose: "grant", generation: 1}, {purpose: "cookie", generation: 1}, {purpose: "mac", generation: 1}, {purpose: "data", generation: 1},
+		{purpose: "secret", generation: 1, store: "team"},
 	}
 	for _, ref := range want {
 		if k, ok := keys[ref]; !ok || len(k) != 32 {
@@ -436,11 +459,11 @@ func TestNoDataKeyIsWrittenOrSaidOutsideItsWrap(t *testing.T) {
 		}
 	}
 	// The recovered key is the key that sealed: it opens a sealed value, and it is the one Mac answers with.
-	pt, err := envelope.Open(keys[keyRef{"acme", "data", 1}], x.envs["tenant-data"], envelope.Address{Boundary: testBoundary, Tenant: "acme", Kind: "person", ID: vecID})
+	pt, err := envelope.Open(keys[keyRef{tenant: "acme", purpose: "data", generation: 1}], x.envs["tenant-data"], envelope.Address{Boundary: testBoundary, Tenant: "acme", Kind: "person", ID: vecID})
 	if err != nil || string(pt) != "plaintext of tenant-data" {
 		t.Fatalf("the recovered tenant data key does not open the tenant's value: %q, %v", pt, err)
 	}
-	if got := macTag(keys[keyRef{"", "mac", 1}], "mac", []byte("input of mac")); !bytes.Equal(got, x.macs["mac"]) {
+	if got := macTag(keys[keyRef{purpose: "mac", generation: 1}], "mac", []byte("input of mac")); !bytes.Equal(got, x.macs["mac"]) {
 		t.Fatal("the recovered mac key is not the key Mac answered with")
 	}
 
@@ -472,7 +495,7 @@ func TestNoDataKeyIsWrittenOrSaidOutsideItsWrap(t *testing.T) {
 
 	// The control: the scan finds a key that is there, in each sink and in each form. Without it, an empty result
 	// above could be a scan that sees nothing.
-	probe := keys[keyRef{"acme", "data", 1}]
+	probe := keys[keyRef{tenant: "acme", purpose: "data", generation: 1}]
 	for sink := range sinks {
 		for form, needle := range secretForms(probe) {
 			planted := map[string][]byte{sink: append([]byte("noise "), needle...)}
@@ -497,7 +520,7 @@ func TestAnExpiredDataKeyIsZeroedInMemory(t *testing.T) {
 	if _, err := seal1(n.client("session"), "cookie", "cookie", "", "s1", []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
-	ref := keyRef{"", "cookie", 1}
+	ref := keyRef{purpose: "cookie", generation: 1}
 	ent := n.srv.cache.get(ref)
 	if ent == nil {
 		t.Fatal("the key is not in the cache after a Seal")

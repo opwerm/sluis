@@ -138,7 +138,7 @@ func ownWrapOf(t *testing.T, e *testEnv, tenant, purpose, label string) *keyv2al
 	t.Helper()
 	e.store.mu.Lock()
 	defer e.store.mu.Unlock()
-	it, ok := e.store.items[tenant+"|data-key-wrap|"+wrapID(purpose, 1, label)]
+	it, ok := e.store.items[tenant+"|data-key-wrap|"+wrapID(keyRef{purpose: purpose, generation: 1}, label)]
 	if !ok {
 		t.Fatalf("no wrap of %s/%s for %s", tenant, purpose, label)
 	}

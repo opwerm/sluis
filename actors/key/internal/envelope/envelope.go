@@ -41,6 +41,8 @@ const (
 	CodeChain    byte = 0x05
 	// CodeCredential seals the StaffPasskey kind under the tenant's credential key (ADR 0006, "Data keys").
 	CodeCredential byte = 0x06
+	// CodeSecret seals the KvSecret and KvVersion kinds under the key of their KV store (ADR 0047).
+	CodeSecret byte = 0x07
 )
 
 // Code returns the envelope code of a purpose name. It is false for a purpose that is not sealed.
@@ -58,6 +60,8 @@ func Code(purpose string) (byte, bool) {
 		return CodeChain, true
 	case "credential":
 		return CodeCredential, true
+	case "secret":
+		return CodeSecret, true
 	}
 	return 0, false
 }
