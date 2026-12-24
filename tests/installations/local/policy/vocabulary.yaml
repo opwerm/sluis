@@ -17,3 +17,8 @@ things:
       user: []
       operator: [user]
       admin: [operator]
+  kv:                       # the key-value stores of the group `local`, in the scope `dev` only
+    roles:
+      reader: { scopes: [dev] }
+      writer: { implies: [reader], scopes: [dev] }
+      operator: { implies: [writer], scopes: [dev] }

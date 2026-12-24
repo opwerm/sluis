@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use sluis_proto::sluis::policy::v2alpha1::{Authentication, DecideRequest};
 
 use crate::engine::{Engine, Reason, uid_of};
+use crate::kv::{Place, Target};
 use crate::vocab::GrantName;
 
 /// What an action asks about and who may ask it.
@@ -27,6 +28,8 @@ struct Spec {
     every_tenant: bool,
     /// Whether the question is about a person's token (their grant names are found first).
     token: bool,
+    /// What a KV action is asked about; `None` for every other action. The person's grant names are found first here too.
+    kv: Option<Place>,
     /// The most a grant of this action may allow, whatever the asker asks and the registry gives
     /// the asker: an action cannot widen its own grant (ADR 0007 "Sealed grants"). The store verbs
     /// and key operations are those the action's work needs and no more.
@@ -34,15 +37,33 @@ struct Spec {
     ops: &'static [&'static str],
 }
 
+/// A KV action (ADR 0047): a person's, asked by `kv`.
+///
+/// Its grant may allow nothing yet, and none is sealed (see [`crate::service`]): the operations `seal` and `open` join when a
+/// grant can name the store whose data key it is for.
+const fn kv_action(name: &'static str, place: Place) -> Spec {
+    Spec {
+        name,
+        principals: &["Person"],
+        askers: &["kv"],
+        every_tenant: false,
+        token: false,
+        kv: Some(place),
+        verbs: &[],
+        ops: &[],
+    }
+}
+
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 5] = [
+const ACTIONS: [Spec; 14] = [
     Spec {
         name: "token.issue",
         principals: &["Person"],
         askers: &["session"],
         every_tenant: false,
         token: true,
+        kv: None,
         verbs: &["get", "list", "create", "update", "delete", "apply"],
         // No mac: a person's subject is made of no key (ADR 0019), and the boundary's mac key and the tenant's
         // pseudonym key are used by rule alone.
@@ -54,6 +75,7 @@ const ACTIONS: [Spec; 5] = [
         askers: &["exchange"],
         every_tenant: false,
         token: true,
+        kv: None,
         verbs: &["get", "list", "create", "update"],
         ops: &["seal", "open"],
     },
@@ -63,6 +85,7 @@ const ACTIONS: [Spec; 5] = [
         askers: &["writer"],
         every_tenant: false,
         token: false,
+        kv: None,
         verbs: &[],
         ops: &["seal"],
     },
@@ -72,6 +95,7 @@ const ACTIONS: [Spec; 5] = [
         askers: &["indexer"],
         every_tenant: true,
         token: false,
+        kv: None,
         verbs: &[],
         ops: &["open"],
     },
@@ -81,9 +105,19 @@ const ACTIONS: [Spec; 5] = [
         askers: &["reader", "console"],
         every_tenant: true,
         token: false,
+        kv: None,
         verbs: &[],
         ops: &["open"],
     },
+    kv_action("kv.read", Place::Secret),
+    kv_action("kv.list", Place::Folder),
+    kv_action("kv.metadata.read", Place::Secret),
+    kv_action("kv.write", Place::Secret),
+    kv_action("kv.metadata.write", Place::Secret),
+    kv_action("kv.delete", Place::Secret),
+    kv_action("kv.undelete", Place::Secret),
+    kv_action("kv.destroy", Place::Secret),
+    kv_action("kv.rewrap", Place::Store),
 ];
 
 /// The most a request may carry of each repeated or long field.
@@ -136,13 +170,16 @@ pub struct Verdict {
     /// The Cedar action.
     pub action: &'static str,
     pub reasons: Vec<Reason>,
-    /// For a token action, the full set of held grant names after the ladder (sorted).
+    /// For a token or a KV action, the full set of held grant names after the ladder (sorted).
     pub grant_names: Vec<String>,
     /// The tenant a grant would name: the tenant of the question.
     pub tenant: String,
     /// Empty for Cedar's own answer. `evaluation` when Cedar allowed past a policy that errored:
-    /// the answer is a denial, and the audit record says why.
+    /// the answer is a denial, and the audit record says why. `unknown_store` for a KV store that the configuration does not
+    /// declare: the answer is the denial that a store the person may not use gets, and only the audit record tells them apart.
     pub why: &'static str,
+    /// The store and the path of a KV action.
+    pub kv: Option<Target>,
     /// Policies that errored while deciding.
     pub errors: usize,
 }
@@ -263,9 +300,13 @@ impl Engine {
         if !tenant_ok(tenant, spec.every_tenant) {
             return Err(invalid("tenant"));
         }
-        let (Some(p), Some(r)) = (req.principal.as_option(), req.resource.as_option()) else {
-            return Err(invalid("principal"));
-        };
+        let target = kv_target(spec, req)?;
+        let p = req.principal.as_option().ok_or(invalid("principal"))?;
+        // The resource of a KV action is `kv`, and a second name for it could say something else.
+        if req.resource.is_set() == target.is_some() {
+            return Err(invalid("resource"));
+        }
+        let r = req.resource.as_option().cloned().unwrap_or_default();
         if !spec.principals.contains(&p.r#type.as_str()) {
             return Err(invalid("principal.type"));
         }
@@ -285,11 +326,25 @@ impl Engine {
             if pf.subject != p.id {
                 return Err(invalid("person.subject"));
             }
+            // No tenant owns a store, so the tenant of a KV question is the one of the person who asks (REQ-KV-019).
+            if target.is_some() && pf.org != tenant {
+                return Err(invalid("tenant"));
+            }
             let u = uid_of("Person", &pf.subject);
             person = Some(pf);
             u
         };
+        // A store that is not declared has no groups, and is denied below whatever Cedar says.
+        let known = target
+            .as_ref()
+            .is_none_or(|t| self.stores.contains_key(&t.store));
         let (resource_type, resource_id) = match r.r#type.as_str() {
+            _ if let Some(t) = &target => {
+                let none = BTreeSet::new();
+                let groups = self.stores.get(&t.store).unwrap_or(&none);
+                entities.extend(t.entities(&self.boundary, groups));
+                t.resource()
+            }
             // A read is of one log (`<project>/<kind>`), never of the boundary at large: the project and the log kind
             // are two of the three things a binding decides on (ADR 0028 "Access", REQ-AUDIT-073).
             "Boundary" if spec.name == "audit.read" => return Err(invalid("resource.type")),
@@ -407,7 +462,7 @@ impl Engine {
                     "parents": [],
                 }));
             }
-            let held = if spec.token {
+            let held = if spec.token || spec.kv.is_some() {
                 Some(
                     self.held_grants(pf, &entities)
                         .map_err(|()| invalid("request"))?,
@@ -428,13 +483,23 @@ impl Engine {
         // reached past an error is not one (ADR 0007: an evaluation that cannot be completed is a
         // denial). That is Cedar's answer, so it is a denial and not an error.
         let past_error = e.allow && e.errors > 0;
+        // An allow of a rule that covers every store does not reach one that does not exist. The answer names no rule, so that
+        // it is the one of a store that no rule opens to the person.
+        let withdrawn = past_error || (e.allow && !known);
         Ok(Verdict {
-            allow: e.allow && !past_error,
+            allow: e.allow && !withdrawn,
             action: spec.name,
-            reasons: if past_error { Vec::new() } else { e.reasons },
-            grant_names: if past_error { Vec::new() } else { grant_names },
+            reasons: if withdrawn { Vec::new() } else { e.reasons },
+            grant_names: if withdrawn { Vec::new() } else { grant_names },
             tenant: tenant.to_owned(),
-            why: if past_error { "evaluation" } else { "" },
+            why: if !known {
+                "unknown_store"
+            } else if past_error {
+                "evaluation"
+            } else {
+                ""
+            },
+            kv: target,
             errors: e.errors,
         })
     }
@@ -476,6 +541,17 @@ impl Engine {
             held.insert(g);
         }
         Ok(self.vocab.expand(&held))
+    }
+}
+
+/// The store and the path of a KV action, checked; `None` for every other action, which may carry none.
+fn kv_target(spec: &Spec, req: &DecideRequest) -> Result<Option<Target>, Refused> {
+    match (spec.kv, req.kv.as_option()) {
+        (None, None) => Ok(None),
+        (Some(place), Some(t)) => Target::new(place, &t.store, &t.path)
+            .map(Some)
+            .map_err(invalid),
+        _ => Err(invalid("kv")),
     }
 }
 

@@ -67,6 +67,19 @@ entity AuditLog in [Boundary] = {
   kind: String,
 };
 
+// A group of KV stores: a label that a `KvStore` document names, so that one rule covers several stores
+// (ADR 0047). It owns nothing.
+entity KvGroup;
+
+// A KV store, named as in its `KvStore` document. No tenant owns it. It is in its boundary and in the groups
+// that its document names.
+entity KvStore in [KvGroup, Boundary];
+
+// A path in a KV store, `<store>/<path>`: a secret or a folder. Each prefix of a path is a node of its own, and a
+// node is in the node above it, up to the store. So a rule on `infra/apps` holds for everything below that
+// folder, and not for `infra/apps2`.
+entity KvNode in [KvNode, KvStore];
+
 // What the asking actor knows about how the person signed in. A name that the upstream did not
 // send is absent, which a policy reads as unknown.
 type Authentication = {
@@ -77,6 +90,28 @@ type Authentication = {
   // For `token.exchange`: the client that asks for the exchange. A confidential client that authenticated, or the
   // public client that exchanges its own token (ADR 0022). Absent for `token.issue`.
   requester?: Client,
+};
+
+// A person asks `kv` for something in a KV store. There is one action for each kind of access, and a
+// rule that names one of them says nothing about the others.
+action "kv.read", "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" appliesTo {
+  principal: Person,
+  resource: KvNode,
+  context: Authentication,
+};
+
+// A list is asked on the folder whose names it returns, or on the store for the names at its top.
+action "kv.list" appliesTo {
+  principal: Person,
+  resource: [KvNode, KvStore],
+  context: Authentication,
+};
+
+// A rewrap seals a whole store under its newest key, so it is asked on the store.
+action "kv.rewrap" appliesTo {
+  principal: Person,
+  resource: KvStore,
+  context: Authentication,
 };
 
 // Whether a person holds a grant. The policy files bind accounts to grant names with this action.

@@ -14,7 +14,8 @@ use sluis_audit::{Decision, Emitter, new_uuid_v7};
 use sluis_kit::{Peer, Transport, refusal};
 use sluis_proto::sluis::key::v2alpha1::{KeyServiceClient, SealGrantRequest};
 use sluis_proto::sluis::policy::v2alpha1::{
-    DecideRequest, DecideResponse, Decision as WireDecision, PolicyService, Reason as WireReason,
+    DecideRequest, DecideResponse, Decision as WireDecision, KvTarget, PolicyService,
+    Reason as WireReason,
 };
 
 use crate::audit::{self, Outcome};
@@ -93,6 +94,15 @@ fn wire_reasons(v: &Verdict) -> Vec<WireReason> {
             ..WireReason::default()
         })
         .collect()
+}
+
+/// The store and the path that were decided on, for the audit record of the asker.
+fn wire_kv(v: &Verdict) -> Option<KvTarget> {
+    v.kv.as_ref().map(|t| KvTarget {
+        store: t.store.clone(),
+        path: t.path.clone(),
+        ..KvTarget::default()
+    })
 }
 
 /// The store verbs and key operations of a grant: what the asker asked for, cut to what its action
@@ -235,6 +245,7 @@ impl Service {
                 reasons: wire_reasons(&verdict),
                 digest,
                 decision_id,
+                kv: wire_kv(&verdict).into(),
                 ..DecideResponse::default()
             }));
         };
@@ -244,6 +255,21 @@ impl Service {
         if let Err(e) = self.audit.emit_blocking(event).await {
             tracing::error!(code = e.code.as_str(), "the allow could not be audited");
             return Err(refusal(ErrorCode::Unavailable, "audit", ""));
+        }
+        // The seam of the store grant. The grant of a KV allow names the store whose data key it opens (ADR 0047 "The sealed grant
+        // names stores"), and `Grant` has no field for it yet. One without the name would say less than was decided, so none is
+        // sealed: the asker gets the decision, and a key operation that needs a grant has none. When `Grant` has the field, this
+        // return goes, `kv_action` in decide.rs gets the operations, and `verdict.kv` names the store.
+        if verdict.kv.is_some() {
+            return Ok(Response::new(DecideResponse {
+                decision: WireDecision::ALLOW.into(),
+                reasons: wire_reasons(&verdict),
+                grant_names: verdict.grant_names.clone(),
+                digest,
+                decision_id,
+                kv: wire_kv(&verdict).into(),
+                ..DecideResponse::default()
+            }));
         }
         let g = grant::build(grant::Parts {
             boundary: &engine.boundary,

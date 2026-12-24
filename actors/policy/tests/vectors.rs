@@ -42,6 +42,7 @@ fn engine(links: Vec<Link>) -> Engine {
         }],
         vocabulary: read("vocabulary.yaml").into_bytes(),
         links,
+        stores: policy::kv::Stores::new(),
     })
     .unwrap_or_else(|e| panic!("the local policy does not load: {e}"))
 }

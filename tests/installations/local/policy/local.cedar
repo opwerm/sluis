@@ -107,6 +107,55 @@ unless {
   context has auth_age && context.auth_age <= 900
 };
 
+// ---- KV --------------------------------------------------------------------------------
+
+// The key-value stores of the installation (ADR 0047): `config/kv-store.json` declares the store `dev` in the group `local`.
+// With no rule here, nobody reaches a store. The roles are those of the thing `kv` in the vocabulary, and each one holds the
+// one before it. The account `u-6001` reads, `u-6002` writes, and the test user `alice` may do everything.
+@id("bind-kv-reader")
+permit (principal in Account::"workforce/u-6001", action == Action::"grant.hold", resource == Grant::"dev:kv:reader");
+
+@id("bind-kv-writer")
+permit (principal in Account::"workforce/u-6002", action == Action::"grant.hold", resource == Grant::"dev:kv:writer");
+
+@id("bind-alice-kv-operator")
+permit (principal in Account::"workforce/{{sub:alice}}", action == Action::"grant.hold", resource == Grant::"dev:kv:operator");
+
+// A reader reads every store of the group `local`: a store that joins the group needs no rule of its own.
+@id("kv-read")
+permit (
+  principal is Person,
+  action in [Action::"kv.read", Action::"kv.list", Action::"kv.metadata.read"],
+  resource in KvGroup::"local"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:reader") };
+
+// A writer writes the store `dev`, and hides versions and brings them back.
+@id("kv-write")
+permit (
+  principal is Person,
+  action in [Action::"kv.write", Action::"kv.metadata.write", Action::"kv.delete", Action::"kv.undelete"],
+  resource in KvStore::"dev"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:writer") };
+
+// What cannot be undone, and the work on the whole store.
+@id("kv-operate")
+permit (
+  principal is Person,
+  action in [Action::"kv.destroy", Action::"kv.rewrap"],
+  resource in KvStore::"dev"
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:kv:operator") };
+
+// Everything below `restricted` in the store `dev` needs a sign-in of the last five minutes, whoever asks and whatever for. A
+// request that does not say how old the sign-in is, is refused too: a rule about age is a `forbid` with `unless`, never a
+// `when` that tests for an old one.
+@id("kv-restricted-fresh")
+@step_up("max_age=300")
+forbid (principal is Person, action, resource in KvNode::"dev/restricted")
+unless { context has auth_age && context.auth_age <= 300 };
+
 // ---- Signing a release ------------------------------------------------------------------
 
 // The release workflow of one repository, on a version tag, in the `release` environment, may

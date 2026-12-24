@@ -1,4 +1,4 @@
-//! Where the policy comes from: the config kinds `Policy` and `GrantVocabulary`, read through
+//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary` and `KvStore`, read through
 //! store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
 //!
 //! store@ has verified the signature of each config document before it serves it (ADR 0005
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use sluis_kit::Client;
 use sluis_proto::sluis::config::v2alpha1 as pb;
-use sluis_store::{Error, Kind, Store};
+use sluis_store::{Error, Item, Kind, Store};
 
 use crate::audit;
 use crate::engine::{Engine, Inputs, LoadError, PolicyDoc};
@@ -21,7 +21,7 @@ use crate::service::Service;
 
 /// How often the config kinds are read again.
 pub const RELOAD_EVERY: Duration = Duration::from_secs(30);
-/// The most pages of the `Policy` kind that are read: a kind of more is not a policy, it is a fault.
+/// The most pages of a kind that are read: a kind of more is not a policy, it is a fault.
 const PAGES_MAX: usize = 64;
 
 /// The config kind `Policy`: one Cedar file, the id is the file's id.
@@ -42,6 +42,15 @@ impl Kind for VocabularyKind {
     const NAME: &'static str = "GrantVocabulary";
 }
 
+/// The config kind `KvStore`: one KV store, the id is its name. Only the groups are read here.
+pub struct KvStoreKind;
+
+impl Kind for KvStoreKind {
+    type Id = String;
+    type Value = pb::KvStore;
+    const NAME: &'static str = "KvStore";
+}
+
 /// Why the kinds could not be read: store@ is down, has no such document, or answered something
 /// that is not the kind. Never a decision to run without.
 #[derive(Debug)]
@@ -60,10 +69,32 @@ pub struct StoreSource {
     boundary: String,
     policies: Store<PolicyKind>,
     vocabulary: Store<VocabularyKind>,
+    kv_stores: Store<KvStoreKind>,
 }
 
 fn failed(what: &str, e: &Error) -> Unavailable {
     Unavailable(format!("{what}: {e}"))
+}
+
+/// Every item of a config kind.
+async fn all<K: Kind>(store: &Store<K>) -> Result<Vec<Item<K>>, Unavailable> {
+    let mut out = Vec::new();
+    let mut page = None;
+    for _ in 0..PAGES_MAX {
+        let (items, next) = store
+            .list("", page.take())
+            .await
+            .map_err(|e| failed(K::NAME, &e))?;
+        out.extend(items);
+        match next {
+            Some(t) => page = Some(t),
+            None => return Ok(out),
+        }
+    }
+    Err(Unavailable(format!(
+        "{}: more pages than a policy has",
+        K::NAME
+    )))
 }
 
 impl StoreSource {
@@ -77,48 +108,43 @@ impl StoreSource {
             boundary: boundary.to_owned(),
             policies: Store::new(client.clone())?,
             vocabulary: Store::new(client.clone())?,
+            kv_stores: Store::new(client.clone())?,
         })
     }
 
-    /// Reads the vocabulary and every `Policy` item.
+    /// Reads the vocabulary, every `Policy` item and the KV stores.
     ///
     /// # Errors
     ///
     /// [`Unavailable`] when store@ does not serve them. A boundary with no `Policy` item is a set of
-    /// the built-in layer alone, which is valid; a boundary with no vocabulary is not.
+    /// the built-in layer alone, which is valid; a boundary with no vocabulary is not. No `KvStore`
+    /// means that no KV store exists.
     pub async fn fetch(&self) -> Result<Inputs, Unavailable> {
         let vocab = self
             .vocabulary
             .get("", "default")
             .await
             .map_err(|e| failed("GrantVocabulary", &e))?;
-        let mut policies = Vec::new();
-        let mut page = None;
-        for _ in 0..PAGES_MAX {
-            let (items, next) = self
-                .policies
-                .list("", page.take())
-                .await
-                .map_err(|e| failed("Policy", &e))?;
-            policies.extend(items.into_iter().map(|i| PolicyDoc {
-                file: i.id,
-                cedar: i.value.cedar,
-            }));
-            match next {
-                Some(t) => page = Some(t),
-                None => {
-                    return Ok(Inputs {
-                        boundary: self.boundary.clone(),
-                        policies,
-                        vocabulary: vocab.value.document,
-                        // planned: the links of the operator and tenant layers (PolicyLink,
-                        // PredefinedPolicyLink) come with their first writer, exchange (#892).
-                        links: Vec::new(),
-                    });
-                }
-            }
-        }
-        Err(Unavailable("Policy: more pages than a policy has".into()))
+        let policies = all(&self.policies).await?;
+        let stores = all(&self.kv_stores).await?;
+        Ok(Inputs {
+            boundary: self.boundary.clone(),
+            policies: policies
+                .into_iter()
+                .map(|i| PolicyDoc {
+                    file: i.id,
+                    cedar: i.value.cedar,
+                })
+                .collect(),
+            vocabulary: vocab.value.document,
+            // planned: the links of the operator and tenant layers (PolicyLink,
+            // PredefinedPolicyLink) come with their first writer, exchange (#892).
+            links: Vec::new(),
+            stores: stores
+                .into_iter()
+                .map(|i| (i.id, i.value.groups.into_iter().collect()))
+                .collect(),
+        })
     }
 }
 
