@@ -520,3 +520,24 @@ func TestOnlyCaCertifies(t *testing.T) {
 		t.Fatalf("holders of certify: %v", holders)
 	}
 }
+
+// verifies: REQ-BACKUP-061
+// Every backed-up kind has a merge rule and no other kind has one, as the compiled table has it; the kind that nobody may update
+// or delete only grows.
+func TestEveryBackedUpKindHasAMergeRule(t *testing.T) {
+	backedUp := 0
+	for _, k := range Kinds() {
+		if k.BackedUp {
+			backedUp++
+		}
+		if known := k.Merge == "union" || k.Merge == "tighten" || k.Merge == "latest"; known != k.BackedUp {
+			t.Errorf("%s: backed up %t, merge rule %q", k.Name, k.BackedUp, k.Merge)
+		}
+	}
+	if backedUp == 0 {
+		t.Fatal("no kind is backed up")
+	}
+	if k, _ := KindByName("KeyRevocation"); k.Merge != "union" {
+		t.Errorf("KeyRevocation: merge rule %q", k.Merge)
+	}
+}

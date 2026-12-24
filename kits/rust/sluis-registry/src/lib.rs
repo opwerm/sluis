@@ -52,6 +52,18 @@ pub enum Scope {
     BoundaryTenant,
 }
 
+/// The merge rule of a backed-up kind: how a restore applies the audit facts that are newer than the archive (ADR 0010,
+/// "Roll-forward"; `merge_rules` of `docs/architecture/kinds.yaml`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Merge {
+    /// The kind only grows: nothing in the archive or in a newer fact is changed or removed.
+    Union,
+    /// A newer fact that tightens is applied, and one that loosens is listed for its owner.
+    Tighten,
+    /// The newest fact about an item decides.
+    Latest,
+}
+
 /// A row of the kind registry (`docs/architecture/kinds.yaml`).
 #[derive(Debug)]
 pub struct Kind {
@@ -67,6 +79,8 @@ pub struct Kind {
     pub personal: bool,
     pub exportable: bool,
     pub backed_up: bool,
+    /// How a restore rolls the kind forward; `Some` exactly when the kind is backed up (REQ-BACKUP-061).
+    pub merge: Option<Merge>,
     /// Some actor may watch the kind.
     pub watched: bool,
     /// The default lifetime. `Duration::ZERO` means the writer must give a TTL.

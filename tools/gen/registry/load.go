@@ -65,6 +65,7 @@ type kindDoc struct {
 	WatchedBy  []string `yaml:"watched_by"`
 	Exportable string   `yaml:"exportable"`
 	BackedUp   string   `yaml:"backed_up"`
+	Merge      string   `yaml:"merge"`
 	TTL        *ttlDoc  `yaml:"ttl"`
 	Indexes    []string `yaml:"indexes"`
 	SelfScoped bool     `yaml:"self_scoped"`

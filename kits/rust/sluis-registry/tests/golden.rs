@@ -238,3 +238,15 @@ fn kinds_and_actors() {
     assert!(actor_by_name("sluis-node").is_some_and(|a| a.family == "platform"));
     assert!(actor_by_name("product-emitter").is_none());
 }
+
+/// verifies: REQ-BACKUP-061
+#[test]
+fn every_backed_up_kind_has_a_merge_rule_and_no_other_kind_has_one() {
+    for k in sluis_registry::kinds() {
+        assert_eq!(k.backed_up, k.merge.is_some(), "{}", k.name);
+    }
+    let rule = |kind| sluis_registry::kind_by_name(kind).unwrap().merge;
+    assert_eq!(rule("KeyRevocation"), Some(sluis_registry::Merge::Union));
+    assert_eq!(rule("Tenant"), Some(sluis_registry::Merge::Tighten));
+    assert_eq!(rule("UpstreamPin"), Some(sluis_registry::Merge::Latest));
+}

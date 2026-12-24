@@ -21,6 +21,9 @@ type Kind struct {
 	Name, Segment, Class, Scope, Treatment, Writer string // Class: config|secret|durable|temp; Scope: boundary|boundary+tenant
 	SelfScoped, Personal, Exportable, BackedUp     bool
 	Watched                                        bool // some actor may watch the kind
+	// Merge is how a restore applies the audit facts that are newer than its archive to a backed-up kind (ADR 0010, "Roll-forward"):
+	// "union", "tighten" or "latest" (`merge_rules` of kinds.yaml). It is "" exactly when BackedUp is false (REQ-BACKUP-061).
+	Merge string
 	// TTLDefault and TTLMax are the lifetime of a temp kind, and of a durable kind that carries an expiry. A default
 	// of 0 means "the writer must give a TTL"; the store enforces that.
 	TTLDefault, TTLMax time.Duration
