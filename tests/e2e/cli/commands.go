@@ -1,7 +1,7 @@
 package main
 
 // The command table of the first working version (docs/reference/cli.md, "The first working version's commands") has
-// sixteen rows. This file says, for each row, which test runs it in CI against the local installation, and
+// seventeen rows. This file says, for each row, which test runs it in CI against the local installation, and
 // commands_test.go holds the table against that list, so a row without a test, and a test of a row that is gone, fail
 // `just go-test`.
 //
@@ -67,6 +67,7 @@ type coverage struct {
 
 const (
 	personSmoke = "tests/e2e/person/smoke.go"
+	kvSmoke     = "tests/e2e/person/kv.go"
 	spineSmoke  = "tests/e2e/spine/smoke.go"
 	localSh     = "deploy/local/local.sh"
 )
@@ -104,4 +105,7 @@ var firstVersion = map[string]coverage{
 	"key revoke --kid":         {Step: "key revoke"},
 	"key revoke --declaration": {Step: "key revoke"},
 	"key revoke --check":       {Step: "key revoke"},
+	"key rotate": {Elsewhere: []proof{
+		{File: kvSmoke, Needle: `"key", "rotate"`, Recipe: "local-kv-smoke", Ref: "./tests/e2e/person"},
+	}},
 }

@@ -7,21 +7,32 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// The KV smoke (`just local-kv-smoke`): alice signs in, writes a secret into the store `dev` from standard input, reads it,
-// lists its folder and reads its metadata, each with the real `sluis kv`, through the forwarder, entry and kv. The records
-// of the run are found in the audit log and `sluis audit verify` checks the log.
+// The KV smoke (`just local-kv-smoke`): alice signs in and runs each command of the real `sluis kv` on a secret of the store
+// `dev`, through the forwarder, entry and kv: put, get, list, metadata and a change of its settings, delete and undelete.
+// Then root starts a new generation of the store's key with `sluis key rotate`, alice rewraps the store and reads the values
+// back, and the secret is destroyed, a version first. The records of the run are found in the audit log and `sluis audit
+// verify` checks the log.
 
 // kvWanted are the records of the run that must be in the log.
-var kvWanted = []string{"entry.kv", "exchange.token", "kv.write", "kv.read", "kv.list", "kv.metadata.read"}
+var kvWanted = []string{
+	"entry.kv", "exchange.token", "kv.write", "kv.read", "kv.list", "kv.metadata.read", "kv.metadata.write", "kv.delete",
+	"kv.undelete", "kv.rewrap", "kv.destroy", "key.store_key.rotate",
+}
 
 const (
-	kvStore  = "dev" // tests/installations/local/config/kv-store.json
-	kvFolder = "smoke"
+	kvStore    = "dev" // tests/installations/local/config/kv-store.json
+	kvBoundary = "dev"
+	kvFolder   = "smoke"
+	// kvNewKeyWait is how long a key@ may still seal under the older generation (docs/reference/cli.md, `sluis key rotate`),
+	// with margin.
+	kvNewKeyWait = 75 * time.Second
 )
 
 func kvSmoke() error {
@@ -69,45 +80,202 @@ func kvSmoke() error {
 	if err != nil {
 		return err
 	}
-	path := kvFolder + "/" + name
-	value := `{"note":"made by the KV smoke ` + name + `"}`
+	k := &kvSecret{s: s, name: name, path: kvFolder + "/" + name}
+	for _, step := range []func(context.Context) error{k.write, k.settings, k.deleteAndBack, k.rotate, k.destroy} {
+		if err := step(ctx); err != nil {
+			return err
+		}
+	}
+	return auditTrail(cfg, logCopy, from, kvWanted, "the KV smoke passed")
+}
 
-	fmt.Println("== 2. sluis kv put (the value on standard input)")
-	out, err := s.kv(ctx, value, "put", kvStore, path, "--cas", "0")
+// kvSecret is the secret of one run. It has two versions.
+type kvSecret struct {
+	s          *session
+	name, path string
+}
+
+func (k *kvSecret) value(version int) string {
+	return fmt.Sprintf(`{"note":"made by the KV smoke %s","version":%d}`, k.name, version)
+}
+
+// reads checks that both versions can be read and are what was written.
+func (k *kvSecret) reads(ctx context.Context) error {
+	for v := 1; v <= 2; v++ {
+		out, err := k.s.kv(ctx, "", "get", kvStore, k.path, "--version", strconv.Itoa(v))
+		if err != nil {
+			return err
+		}
+		if out != k.value(v)+"\n" {
+			return fmt.Errorf("sluis kv get --version %d did not print the value that was written", v)
+		}
+	}
+	return nil
+}
+
+func (k *kvSecret) write(ctx context.Context) error {
+	fmt.Println("== 2. sluis kv put (the value on standard input), get and list")
+	for v := 1; v <= 2; v++ {
+		out, err := k.s.kv(ctx, k.value(v), "put", kvStore, k.path, "--cas", strconv.Itoa(v-1))
+		if err != nil {
+			return err
+		}
+		if want := fmt.Sprintf("version %d\n", v); out != want {
+			return fmt.Errorf("sluis kv put printed %q, want %q", out, want)
+		}
+	}
+	if err := k.reads(ctx); err != nil {
+		return err
+	}
+	out, err := k.s.kv(ctx, "", "list", kvStore, kvFolder)
 	if err != nil {
 		return err
 	}
-	if out != "version 1\n" {
-		return fmt.Errorf("sluis kv put printed %q, want version 1", out)
-	}
-
-	fmt.Println("== 3. sluis kv get, list and metadata")
-	if out, err = s.kv(ctx, "", "get", kvStore, path); err != nil {
-		return err
-	}
-	if out != value+"\n" {
-		return errors.New("sluis kv get did not print the value that was written")
-	}
-	if out, err = s.kv(ctx, "", "list", kvStore, kvFolder); err != nil {
-		return err
-	}
-	if !slices.Contains(strings.Split(out, "\n"), name) {
+	if !slices.Contains(strings.Split(out, "\n"), k.name) {
 		return fmt.Errorf("sluis kv list %s does not name the secret", kvFolder)
 	}
-	if out, err = s.kv(ctx, "", "metadata", kvStore, path, "--output", "json"); err != nil {
+	return nil
+}
+
+func (k *kvSecret) settings(ctx context.Context) error {
+	fmt.Println("== 3. sluis kv metadata: read, and change a setting")
+	m, err := k.metadata(ctx)
+	if err != nil {
 		return err
 	}
-	var meta struct {
+	if m.CurrentVersion != "2" || m.Etag == "" {
+		return fmt.Errorf("sluis kv metadata says current version %q and etag %q, want 2 and an etag", m.CurrentVersion, m.Etag)
+	}
+	changed, err := k.metadata(ctx, "--if-match", m.Etag, "--max-versions", "5", "--custom", "owner=smoke")
+	if err != nil {
+		return err
+	}
+	if changed.MaxVersions != 5 || changed.CustomMetadata["owner"] != "smoke" || changed.Etag == m.Etag {
+		return errors.New("sluis kv metadata does not show the settings that were given")
+	}
+	// Another change under the etag that is old now is refused.
+	return k.s.kvExits(ctx, 3, "metadata", kvStore, k.path, "--if-match", m.Etag, "--max-versions", "6")
+}
+
+func (k *kvSecret) deleteAndBack(ctx context.Context) error {
+	fmt.Println("== 4. sluis kv delete and undelete")
+	if _, err := k.s.kv(ctx, "", "delete", kvStore, k.path, "--versions", "1"); err != nil {
+		return err
+	}
+	if err := k.s.kvExits(ctx, 1, "get", kvStore, k.path, "--version", "1"); err != nil {
+		return fmt.Errorf("a deleted version: %w", err)
+	}
+	if _, err := k.s.kv(ctx, "", "undelete", kvStore, k.path, "--versions", "1"); err != nil {
+		return err
+	}
+	return k.reads(ctx)
+}
+
+func (k *kvSecret) rotate(ctx context.Context) error {
+	fmt.Println("== 5. sluis key rotate (root), sluis kv rewrap, and the values read back")
+	generation, err := k.s.cfg.rotateStoreKey(ctx)
+	if err != nil {
+		return err
+	}
+	moved, err := k.rewrap(ctx, generation)
+	if err != nil {
+		return err
+	}
+	// Both versions of this run were sealed under the older generation.
+	if moved < 2 {
+		return fmt.Errorf("sluis kv rewrap moved %d versions, want at least the two of this run", moved)
+	}
+	if moved, err = k.rewrap(ctx, generation); err != nil {
+		return err
+	}
+	if moved != 0 {
+		return fmt.Errorf("a second sluis kv rewrap moved %d versions, want none", moved)
+	}
+	fmt.Printf("store %s: generation %d\n", kvStore, generation)
+	return k.reads(ctx)
+}
+
+// rewrap runs the command until every page is sealed under the generation, and returns how many versions moved.
+func (k *kvSecret) rewrap(ctx context.Context, generation uint32) (moved uint64, err error) {
+	for deadline := time.Now().Add(kvNewKeyWait); ; {
+		// The object is printed for a run that is not complete too.
+		out, err := k.s.kv(ctx, "", "rewrap", kvStore, "--generation", strconv.FormatUint(uint64(generation), 10), "--output", "json")
+		var o struct {
+			KV struct {
+				Rewrap *struct {
+					Rewrapped  uint64 `json:"versions_rewrapped"`
+					Generation uint32 `json:"generation"`
+				} `json:"rewrap"`
+			} `json:"kv"`
+		}
+		if json.Unmarshal([]byte(out), &o) != nil || o.KV.Rewrap == nil {
+			return moved, errors.Join(errors.New("sluis kv rewrap did not say what it did"), err)
+		}
+		moved += o.KV.Rewrap.Rewrapped
+		switch {
+		case err == nil && o.KV.Rewrap.Generation < generation:
+			return moved, fmt.Errorf("sluis kv rewrap ended well under generation %d, want %d", o.KV.Rewrap.Generation, generation)
+		case err == nil:
+			return moved, nil
+		case o.KV.Rewrap.Generation >= generation || !time.Now().Before(deadline):
+			return moved, err
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+func (k *kvSecret) destroy(ctx context.Context) error {
+	fmt.Println("== 6. sluis kv destroy: a version, then the whole secret")
+	if _, err := k.s.kv(ctx, "", "destroy", kvStore, k.path, "--versions", "1"); err != nil {
+		return err
+	}
+	if err := k.s.kvExits(ctx, 3, "undelete", kvStore, k.path, "--versions", "1"); err != nil {
+		return fmt.Errorf("a destroyed version: %w", err)
+	}
+	m, err := k.metadata(ctx)
+	if err != nil {
+		return err
+	}
+	if len(m.Versions) != 2 || m.Versions[0].State != "VERSION_STATE_DESTROYED" || m.Versions[1].State != "VERSION_STATE_LIVE" {
+		return fmt.Errorf("the version table is %v, want version 1 destroyed and version 2 live", m.Versions)
+	}
+	if err := k.s.kvExits(ctx, 2, "destroy", kvStore, k.path, "--secret"); err != nil {
+		return fmt.Errorf("a whole secret with no etag: %w", err)
+	}
+	if _, err := k.s.kv(ctx, "", "destroy", kvStore, k.path, "--secret", "--if-match", m.Etag); err != nil {
+		return err
+	}
+	if err := k.s.kvExits(ctx, 1, "metadata", kvStore, k.path); err != nil {
+		return fmt.Errorf("a destroyed secret: %w", err)
+	}
+	return nil
+}
+
+// kvMeta is what the smoke reads of the metadata in the JSON output.
+type kvMeta struct {
+	CurrentVersion string            `json:"current_version"`
+	MaxVersions    int               `json:"max_versions"`
+	CustomMetadata map[string]string `json:"custom_metadata"`
+	Etag           string            `json:"etag"`
+	Versions       []struct {
+		State string `json:"state"`
+	} `json:"versions"`
+}
+
+func (k *kvSecret) metadata(ctx context.Context, flags ...string) (*kvMeta, error) {
+	out, err := k.s.kv(ctx, "", append([]string{"metadata", kvStore, k.path, "--output", "json"}, flags...)...)
+	if err != nil {
+		return nil, err
+	}
+	var o struct {
 		KV struct {
-			Metadata struct {
-				CurrentVersion string `json:"current_version"`
-			} `json:"metadata"`
+			Metadata *kvMeta `json:"metadata"`
 		} `json:"kv"`
 	}
-	if json.Unmarshal([]byte(out), &meta) != nil || meta.KV.Metadata.CurrentVersion != "1" {
-		return errors.New("sluis kv metadata does not say that the current version is 1")
+	if json.Unmarshal([]byte(out), &o) != nil || o.KV.Metadata == nil {
+		return nil, errors.New("sluis kv metadata printed no metadata")
 	}
-	return auditTrail(cfg, logCopy, from, kvWanted, "the KV smoke passed")
+	return o.KV.Metadata, nil
 }
 
 // kv runs `sluis kv` with stdin on its standard input and returns what it printed on standard output.
@@ -116,7 +284,44 @@ func (s *session) kv(ctx context.Context, stdin string, args ...string) (string,
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("sluis kv %s: %w: %s", args[0], err, firstLine(stderr.String()))
+		// With --output json the reason is in the object. A command that failed prints no value.
+		return stdout.String(), fmt.Errorf("sluis kv %s: %w: %s", args[0], err, firstLine(stderr.String()+stdout.String()))
 	}
 	return stdout.String(), nil
+}
+
+// kvExits runs `sluis kv` and wants it to fail with the exit code.
+func (s *session) kvExits(ctx context.Context, code int, args ...string) error {
+	_, err := s.kv(ctx, "", args...)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return fmt.Errorf("sluis kv %s ended well, want exit %d", args[0], code)
+	case errors.As(err, &exit) && exit.ExitCode() == code:
+		return nil
+	}
+	return fmt.Errorf("want exit %d: %w", code, err)
+}
+
+// rotateStoreKey runs `sluis key rotate` as root in a container that has key@'s admin socket, which serves root only, and
+// returns the new generation of the key of the store. The capability opens a socket that key@'s user owns.
+func (c *config) rotateStoreKey(ctx context.Context) (uint32, error) {
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", //nolint:gosec // the arguments are built here
+		"--security-opt", "no-new-privileges:true", "--user", "0:0", "-v", c.project+"_run-key:/run/sluis/key:ro", "-v", c.cli+":/sluis:ro",
+		"--entrypoint", "/sluis", c.image(), "key", "rotate", "--boundary", kvBoundary, "--store", kvStore, "--output", "json")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return 0, fmt.Errorf("sluis key rotate: %w: %s", err, firstLine(stderr.String()+stdout.String()))
+	}
+	var o struct {
+		Rotate struct {
+			Generation uint32 `json:"generation"`
+			Already    bool   `json:"already"`
+		} `json:"rotate"`
+	}
+	if json.Unmarshal(stdout.Bytes(), &o) != nil || o.Rotate.Generation < 2 || o.Rotate.Already {
+		return 0, fmt.Errorf("sluis key rotate printed %s, want a new generation from 2", firstLine(stdout.String()))
+	}
+	return o.Rotate.Generation, nil
 }
