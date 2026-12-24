@@ -77,7 +77,7 @@ func refusalFields(m map[string]any) map[string]any {
 	return m
 }
 
-// adminCaller is the name the declarations on the root-only socket are refused under.
+// adminCaller is the name the calls on the root-only socket are refused under.
 const adminCaller = "admin"
 
 // refusalLimiters are the limiters of the handlers' refusals, one for each caller (and one for "admin", the root-only
