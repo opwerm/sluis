@@ -142,6 +142,10 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "device_entry_address.window", Duration),
     ("RateBound", "device_user_code.limit", Show),
     ("RateBound", "device_user_code.window", Duration),
+    ("KvStore", "groups[]", Show),
+    ("KvStore", "max_versions", Show),
+    ("KvStore", "cas_required", Show),
+    ("KvStore", "soft_delete_retention", Duration),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),
@@ -794,6 +798,10 @@ mod tests {
             (
                 "RateBound",
                 include_str!("../../../../schema/rate-bound/v1/rate-bound.schema.json"),
+            ),
+            (
+                "KvStore",
+                include_str!("../../../../schema/kv-store/v1/kv-store.schema.json"),
             ),
         ];
         SCHEMAS

@@ -1,0 +1,196 @@
+// The key-value service: versioned static secrets in stores that no tenant owns (0047, 0081). Unary calls only, like every
+// public sluis API. `sluis kv` is the only client outside the node: entry routes the service, and the caller's access token for
+// the audience `kv` travels in the Authorization header and never in a message.
+//
+// Names, in every request:
+//   store    the name of a KvStore of the configuration: 1 to 32 characters of a-z, 0-9, "-" and "_"
+//   path     the secret in the store: at most 16 segments of A-Z, a-z, 0-9, ".", "_" and "-", separated by "/", at most 512 bytes
+//            in all, case-sensitive; no segment is "." or "..", and no path begins or ends with "/"
+//   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
+//            destroyed. A secret that was destroyed as a whole and is written again starts at 1
+//
+// A secret that does not exist and one the caller may not touch get the same answer, `permission_denied`, unless policy allows
+// the caller the action on the path: only then does a missing secret say `not_found`. A call that succeeds has left a durable
+// audit record; when that record cannot be made, the call fails with `unavailable` (REQ-KV-015).
+syntax = "proto3";
+
+package sluis.kv.v2alpha1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// KvService has one call for each command of `sluis kv` (REQ-KV-032); `metadata` reads and writes, so it has two.
+service KvService {
+  rpc Get(GetRequest) returns (GetResponse);                          // one version of a secret, opened (kv.read)
+  rpc Put(PutRequest) returns (PutResponse);                          // the next version of a secret (kv.write)
+  rpc List(ListRequest) returns (ListResponse);                       // the names directly below a folder (kv.list)
+  rpc Delete(DeleteRequest) returns (DeleteResponse);                 // hides versions, and keeps their sealed values for a time (kv.delete)
+  rpc Undelete(UndeleteRequest) returns (UndeleteResponse);           // brings hidden versions back (kv.undelete)
+  rpc Destroy(DestroyRequest) returns (DestroyResponse);              // removes sealed values for good (kv.destroy)
+  rpc GetMetadata(GetMetadataRequest) returns (GetMetadataResponse);  // the settings and the version table, never a value (kv.metadata.read)
+  rpc PutMetadata(PutMetadataRequest) returns (PutMetadataResponse);  // changes the settings of a secret (kv.metadata.write)
+  rpc Rewrap(RewrapRequest) returns (RewrapResponse);                 // seals one page of a store under its newest key (kv.rewrap)
+}
+
+// VersionState is what is left of a version.
+enum VersionState {
+  VERSION_STATE_UNSPECIFIED = 0;  // not set
+  VERSION_STATE_LIVE = 1;         // its value can be read
+  VERSION_STATE_DELETED = 2;      // hidden: the sealed value is kept until the store's soft_delete_retention has passed
+  VERSION_STATE_DESTROYED = 3;    // the sealed value is gone for good
+}
+
+// VersionInfo is a row of the version table of a secret. It says nothing of the value, not even its length.
+message VersionInfo {
+  uint64 version = 1;                         // the number of the version
+  VersionState state = 2;                     // LIVE, DELETED or DESTROYED
+  google.protobuf.Timestamp created_at = 3;   // when it was written
+  google.protobuf.Timestamp deleted_at = 4;   // when it was hidden or, with delete_version_after, will be; unset for neither
+}
+
+// GetRequest reads one version.
+message GetRequest {
+  string store = 1;    // the store
+  string path = 2;     // the secret
+  uint64 version = 3;  // the version; 0 is the current one
+}
+
+// GetResponse is the value. A version that is deleted or destroyed is `not_found`, and GetMetadata says which of the two it is.
+message GetResponse {
+  bytes data = 1;                           // the JSON object, byte for byte as it was written
+  VersionInfo info = 2;                     // the version that was read
+  map<string, string> custom_metadata = 3;  // of the secret, not of the version
+}
+
+// PutRequest writes the next version, and the first one makes the secret.
+message PutRequest {
+  string store = 1;         // the store
+  string path = 2;          // the secret
+  bytes data = 3;           // one JSON object in UTF-8 whose names are not repeated; at most 256 KiB
+  // Check and set: the write happens only when the current version is this one, and 0 means only when there is no secret
+  // at the path. Any other current version refuses the write with `failed_precondition`. Unset asks for no check, and is refused
+  // where the store or the secret requires one.
+  optional uint64 cas = 4;
+  // Chosen by the client for this one write, 16 to 64 characters of A-Z, a-z, 0-9 and "-"; required. A repeat with the same id
+  // and the same data returns the version the first one made, and the same id with other data is `failed_precondition`. The id
+  // is remembered as long as the version it made.
+  string request_id = 5;
+}
+
+// PutResponse names the version that was written.
+message PutResponse {
+  VersionInfo info = 1;  // the new version
+}
+
+// ListRequest reads the names directly below a folder.
+message ListRequest {
+  string store = 1;      // the store
+  string folder = 2;     // the folder, in the form of a path; empty is the top of the store
+  int32 page_size = 3;   // names per page; 0 is 100, at most 500
+  bytes page_token = 4;  // from the previous page; opaque, bound to the folder and to the caller
+}
+
+// ListResponse is one page of names, in the order of their bytes. A folder with nothing below it is `not_found`.
+message ListResponse {
+  repeated string names = 1;  // one segment each; a folder ends in "/", and a name that is both a secret and a folder is there twice
+  bytes next_page_token = 2;  // empty on the last page
+}
+
+// DeleteRequest hides versions. A repeat changes nothing, so it takes no request id.
+message DeleteRequest {
+  string store = 1;              // the store
+  string path = 2;               // the secret
+  repeated uint64 versions = 3;  // at most 100; empty is the current version
+}
+
+// DeleteResponse is what the versions are now.
+message DeleteResponse {
+  repeated VersionInfo versions = 1;  // the versions that were named
+}
+
+// UndeleteRequest brings hidden versions back. A repeat changes nothing.
+message UndeleteRequest {
+  string store = 1;              // the store
+  string path = 2;               // the secret
+  repeated uint64 versions = 3;  // 1 to 100; a destroyed one refuses the whole call with `failed_precondition`
+}
+
+// UndeleteResponse is what the versions are now.
+message UndeleteResponse {
+  repeated VersionInfo versions = 1;  // the versions that were named
+}
+
+// DestroyRequest removes sealed values for good. The audit record comes first: a destroy that cannot be recorded does not
+// happen. A repeat changes nothing.
+message DestroyRequest {
+  string store = 1;              // the store
+  string path = 2;               // the secret
+  repeated uint64 versions = 3;  // at most 100; empty only with `secret`
+  bool secret = 4;               // the whole secret: every version and its metadata. Refused together with `versions`
+}
+
+// DestroyResponse is what the versions are now.
+message DestroyResponse {
+  repeated VersionInfo versions = 1;  // the versions that were named; empty when the whole secret went
+}
+
+// Metadata is what a secret has besides its values.
+message Metadata {
+  uint64 current_version = 1;                         // the newest version, whatever its state
+  uint64 oldest_version = 2;                          // the oldest one the table still holds
+  google.protobuf.Timestamp created_at = 3;           // when the first version was written
+  google.protobuf.Timestamp updated_at = 4;           // the last write of a version or of these settings
+  uint32 max_versions = 5;                            // versions kept; 0 is the store's own number
+  bool cas_required = 6;                              // whether every write must carry `cas`; true wherever the store says so
+  google.protobuf.Duration delete_version_after = 7;  // a new version is hidden this long after it was written; unset is never
+  map<string, string> custom_metadata = 8;            // at most 64 pairs, a name of at most 128 bytes and a value of at most 512
+  repeated VersionInfo versions = 9;                  // the version table, the oldest first
+}
+
+// GetMetadataRequest reads the metadata of a secret.
+message GetMetadataRequest {
+  string store = 1;  // the store
+  string path = 2;   // the secret
+}
+
+// GetMetadataResponse is the metadata.
+message GetMetadataResponse {
+  Metadata metadata = 1;  // the settings and the version table
+}
+
+// PutMetadataRequest changes settings of a secret that exists. A field that is left out stays as it is. A repeat changes
+// nothing.
+message PutMetadataRequest {
+  string store = 1;                                   // the store
+  string path = 2;                                    // the secret
+  optional uint32 max_versions = 3;                   // at most 100; 0 goes back to the store's number. The next write prunes
+  optional bool cas_required = 4;                     // false is refused where the store requires `cas`
+  google.protobuf.Duration delete_version_after = 5;  // 0 seconds is never. It holds for versions written from now on
+  CustomMetadata custom_metadata = 6;                 // replaces all pairs; a message with no pair removes them
+}
+
+// CustomMetadata is the pairs of a secret, in a message of their own so that "none" and "not said" differ.
+message CustomMetadata {
+  map<string, string> pairs = 1;  // the names and their values
+}
+
+// PutMetadataResponse is the metadata after the change.
+message PutMetadataResponse {
+  Metadata metadata = 1;  // the settings and the version table
+}
+
+// RewrapRequest seals one page of a store's live and deleted versions under the newest generation of the store's key
+// (REQ-KV-034). The client calls until there is no next page. A page that was done before changes nothing, so a run that was
+// interrupted starts again from the beginning or from the last token it holds.
+message RewrapRequest {
+  string store = 1;      // the store
+  int32 page_size = 2;   // secrets per page; 0 is 50, at most 200
+  bytes page_token = 3;  // from the previous page; opaque
+}
+
+// RewrapResponse is what the page did.
+message RewrapResponse {
+  uint32 versions_seen = 1;      // the versions of the page that hold a value
+  uint32 versions_rewrapped = 2; // those that were under an older generation
+  bytes next_page_token = 3;     // empty on the last page
+}

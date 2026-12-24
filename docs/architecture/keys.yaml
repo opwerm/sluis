@@ -355,9 +355,9 @@ data_keys:
       notes: "Seals and opens the session cookie and the sign-in cookie, per request, batched."
     mac:
       ops: [mac]
-      users: [entry, signin, ca, adapter-github]
+      users: [entry, signin, kv, ca, adapter-github]
       erased: never
-      notes: "The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes."
+      notes: "The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV (planned)."
     data:
       ops: [seal, open]
       users: [exchange, console]

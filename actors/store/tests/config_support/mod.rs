@@ -12,7 +12,7 @@ use store::bootstrap::{Bootstrap, Destination};
 /// loads every config kind, and `{}` is a kind the boundary does not configure), in the order of the declarations. The
 /// items kinds are JSON in the Protobuf JSON mapping; `Policy` and `RegulatedPartyPolicy` are Cedar texts and
 /// `GrantVocabulary` is YAML, each the opaque payload of its one item.
-pub const LOCAL: [(&str, &str); 33] = [
+pub const LOCAL: [(&str, &str); 34] = [
     (
         "boundary",
         include_str!("../../../../tests/installations/local/config/boundary.json"),
@@ -120,6 +120,10 @@ pub const LOCAL: [(&str, &str); 33] = [
     (
         "rate-bound",
         include_str!("../../../../tests/installations/local/config/rate-bound.json"),
+    ),
+    (
+        "kv-store",
+        include_str!("../../../../tests/installations/local/config/kv-store.json"),
     ),
     (
         "export-destination",

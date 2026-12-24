@@ -56,3 +56,5 @@ names:
   - driver-key-yubikey-piv
   # the directory destination driver of exporter: public documents at static paths on a file system (ADR 0009); named dir so that its user, sluis-drv-exporter-dir-dev, fits the 31 characters of sysusers
   - driver-exporter-dir
+  # the key-value service (ADR 0047), added after the list was first made
+  - kv

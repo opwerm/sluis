@@ -7275,6 +7275,232 @@
      "want": "<key>: unknown key"
     }
    ]
+  },
+  {
+   "schema": "kv-store/v1/kv-store.schema.json",
+   "kind": "KvStore",
+   "base": {
+    "infra": {
+     "groups": [
+      "platform"
+     ],
+     "max_versions": 20,
+     "cas_required": true,
+     "soft_delete_retention": "30d"
+    }
+   },
+   "cases": [
+    {
+     "name": "the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "a store with every default",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/apps",
+       "value": {}
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a name of 32 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9",
+       "value": {}
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a name with a dot",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/in.fra",
+       "value": {}
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "a name of 33 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {}
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "a group with a capital",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/groups",
+       "value": [
+        "Infra"
+       ]
+      }
+     ],
+     "want": "infra.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a group twice",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/groups",
+       "value": [
+        "a",
+        "a"
+       ]
+      }
+     ],
+     "want": "infra.groups: items are not unique"
+    },
+    {
+     "name": "sixteen groups, the most",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/groups",
+       "value": [
+        "g0",
+        "g1",
+        "g2",
+        "g3",
+        "g4",
+        "g5",
+        "g6",
+        "g7",
+        "g8",
+        "g9",
+        "g10",
+        "g11",
+        "g12",
+        "g13",
+        "g14",
+        "g15"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "seventeen groups",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/groups",
+       "value": [
+        "g0",
+        "g1",
+        "g2",
+        "g3",
+        "g4",
+        "g5",
+        "g6",
+        "g7",
+        "g8",
+        "g9",
+        "g10",
+        "g11",
+        "g12",
+        "g13",
+        "g14",
+        "g15",
+        "g16"
+       ]
+      }
+     ],
+     "want": "infra.groups: too many items"
+    },
+    {
+     "name": "100 versions, the most",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/max_versions",
+       "value": 100
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "101 versions, which the loader refuses and the form allows",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/max_versions",
+       "value": 101
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "cas_required as a string",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/cas_required",
+       "value": "yes"
+      }
+     ],
+     "want": "infra.cas_required: must be a boolean"
+    },
+    {
+     "name": "a retention with two units",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/soft_delete_retention",
+       "value": "1d12h"
+      }
+     ],
+     "want": "infra.soft_delete_retention: not in the form the schema requires"
+    },
+    {
+     "name": "a retention the loader refuses, which the form allows",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/soft_delete_retention",
+       "value": "1s"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a field that does not exist",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/step_up",
+       "value": true
+      }
+     ],
+     "want": "infra.<key>: unknown key"
+    },
+    {
+     "name": "versions below zero",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/infra/max_versions",
+       "value": -1
+      }
+     ],
+     "want": "infra.max_versions: too low"
+    }
+   ]
   }
  ]
 }

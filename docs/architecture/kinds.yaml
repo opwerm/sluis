@@ -564,6 +564,18 @@ kinds:
     backed_up: no
     notes: "The limits of entry's token buckets (ADR 0036): per client and per source address on /token and /authorize, per source address on the recovery routes, each a count and a window. One optional document: a limit it names replaces the built-in default, one it leaves out keeps it, and the loader refuses a count above 100000 or a window above an hour. Not quota."
 
+  - name: KvStore
+    serves: work
+    scope: boundary
+    class: config
+    treatment: plain
+    profile: Fixed
+    writer: IaC
+    readers: [kv, policy]
+    exportable: no
+    backed_up: no
+    notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups. Planned: the actor `kv` that serves it, the kinds of its secrets and versions, and the store's own data key, which the registries gain with the code of key@ that enforces it."
+
   - name: ExportDestination
     serves: data
     scope: boundary

@@ -47,8 +47,8 @@ func TestMatchesRulesPage(t *testing.T) {
 		t.Fatal("the kind registry no longer marks KeyRevocation create_only")
 	}
 	want := parseRulesPage(t, string(page), contracts)
-	if len(want.names) != 18 {
-		t.Fatalf("the page names %d actors, want 18", len(want.names))
+	if len(want.names) != 19 {
+		t.Fatalf("the page names %d actors, want 19", len(want.names))
 	}
 
 	var problems []string
@@ -92,7 +92,7 @@ func TestMatchesRulesPage(t *testing.T) {
 			}
 		}
 	}
-	if checked < 18*111*7 {
+	if checked < 19*112*7 {
 		t.Fatalf("only %d verb checks ran", checked)
 	}
 	// the tables name no actor or kind the page does not have
