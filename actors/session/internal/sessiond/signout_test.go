@@ -190,7 +190,7 @@ func TestSignOutNeedsTheFormThatWasShown(t *testing.T) {
 		"another token":  func(_ *env, p *pageBrowser) { p.csrf += "x" },
 		"no form cookie": func(_ *env, p *pageBrowser) { p.form = "" },
 		"no session":     func(_ *env, p *pageBrowser) { p.session = "" },
-		"an old form":    func(e *env, p *pageBrowser) { e.clk.advance(5 * time.Minute) },
+		"an old form":    func(e *env, _ *pageBrowser) { e.clk.advance(5 * time.Minute) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, nil)
