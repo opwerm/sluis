@@ -3,7 +3,7 @@
 
 package audit
 
-// sluisRows are the actions of sluis (78).
+// sluisRows are the actions of sluis (79).
 var sluisRows = []Row{
 	{Name: "key.start", Component: "key", Class: 6002, Activities: []Activity{{ID: 3, Name: ""}}, Outcomes: []Status{StatusSuccess}},
 	{Name: "key.refuse", Component: "key", Class: 6003, Activities: []Activity{{ID: 99, Name: "Refuse"}}, Outcomes: []Status{StatusFailure}},
