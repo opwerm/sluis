@@ -86,12 +86,21 @@ A reader builds each header from the manifest and compares it. A file is at most
 |---|---|
 | `format_version` | `1`. A reader looks at it first and refuses another version by its number ([REQ-BACKUP-044](/requirements/backup/#REQ-BACKUP-044)) |
 | `boundary` | The boundary, the same as in the header |
-| `created_at` | The time the archive is of |
+| `created_at` | When the reading of the store began: everything acknowledged before it is in the archive |
+| `read_until` | When the last item was read, in the same form as `created_at`. A writer and a reader refuse one that is earlier than `created_at`, compared as times and not as text |
 | `release` | The release that wrote it |
 | `config_digest` | The SHA-384 of the config snapshot in force |
 | `schema_version` | The version of the schemas of the kinds, which says how a value is read |
 | `recipients` | The thumbprints of the header's recipients, in its order |
 | `files` | For each kind, sorted by kind: `kind`, the number of `items`, the `bytes` of its file, and its `sha384` |
+
+**The store has no read at one point in time,** so a writer reads item by item between `created_at` and `read_until`, in this order:
+
+1. the values;
+2. the data key wraps, so that the wrap of a value that was read is read after it;
+3. the revocations and deletions, last, so that the archive has as late a state of them as the read allows.
+
+The order of reading is not the order in the tar, which has the kinds sorted by name.
 
 **A kind that had no item has an empty file,** so that the manifest shows it was read. The writer refuses an archive that leaves out a kind which the [kind registry](/reference/kinds/) marks backed up, and one that holds another kind ([REQ-BACKUP-045](/requirements/backup/#REQ-BACKUP-045)). A reader does not ask the registry: which kinds a release can restore is for the restore to decide.
 
@@ -110,6 +119,7 @@ Each line of a kind's file is one item and a newline, at most 4 MiB. The lines a
 ## What a reader may conclude
 
 - **An archive that was read to its end is whole:** every chunk opened, every count and digest is the manifest's, and nothing is missing or added. Until then an item that was read is authentic, and the archive may still be refused. A restore therefore reads the whole archive once before it writes anything ([REQ-BACKUP-003](/requirements/backup/#REQ-BACKUP-003)).
+- **An archive is not one moment.** Each item is right by itself: it is what the store held when it was read. Two items that were written together may be one from before the change and one from after it, and an item that was added or deleted while the store was read may be there or not. So a restore replays the audit facts from `created_at`, not from `read_until`: a change after `created_at` may be missing from the archive, and applying again one that the archive already has is for the [merge rule of its kind](/decisions/0010-backup-and-recovery/#roll-forward) to settle. The restore is planned.
 - **It does not say who wrote it.** Anyone with a recipient's public key can make an archive that opens, and anyone who holds an archive's key can write another one with it. The SHA-384 of the whole file, which the reader gives, is compared with the audit fact `backup.completed` ([REQ-BACKUP-009](/requirements/backup/#REQ-BACKUP-009), planned).
 - **The lengths are visible.** The size of an archive tells the size of the state, and the chunks tell nothing more.
 
@@ -129,4 +139,4 @@ Each line of a kind's file is one item and a newline, at most 4 MiB. The lines a
 
 - cut off before, between and inside chunks; chunks missing, swapped or repeated; a chunk or all the chunks of another archive; a changed nonce, byte or tag; bytes after the end;
 - a changed salt, boundary, recipient, wrap, ephemeral key or MAC; another key; a header that is not canonical or is outside its bounds; another version;
-- by a writer who holds the archive key: a manifest with a wrong count, size, digest, boundary, recipient or version, one that is not canonical, files that are not the manifest's, a tar with another spelling, and items that are not sorted, not canonical, or of another kind or boundary.
+- by a writer who holds the archive key: a manifest with a wrong count, size, digest, boundary, recipient or version, one without `read_until` or with one that is not a time, a `read_until` earlier than `created_at` (refused as `read-window`), one that is not canonical, files that are not the manifest's, a tar with another spelling, and items that are not sorted, not canonical, or of another kind or boundary.

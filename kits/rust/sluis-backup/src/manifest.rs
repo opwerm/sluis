@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::FORMAT_VERSION;
 use crate::error::{Error, Result};
 use crate::header::RECIPIENTS_MAX;
-use crate::item::{valid_part, valid_time};
+use crate::item::{instant, valid_part, valid_time};
 use crate::json;
 use crate::key::is_thumbprint;
 use crate::tar::FILE_MAX;
@@ -21,11 +21,13 @@ pub struct Manifest {
     pub boundary: String,
     /// The SHA-384 of the config snapshot in force, in lower-case hex.
     pub config_digest: String,
-    /// When the archive was taken, as RFC 3339 in UTC.
+    /// When the reading of the store began, as RFC 3339 in UTC: everything acknowledged before it is in the archive.
     pub created_at: String,
     /// One file for each kind, sorted by kind.
     pub files: Vec<File>,
     pub format_version: u32,
+    /// When the last item was read, in the form of `created_at` and not before it.
+    pub read_until: String,
     /// The thumbprints of the recipients, in the order of the header.
     pub recipients: Vec<String>,
     /// The release that wrote the archive.
@@ -77,6 +79,12 @@ impl Manifest {
         }
         if !valid_time(&self.created_at) {
             return no("created_at is not a time in UTC");
+        }
+        if !valid_time(&self.read_until) {
+            return no("read_until is not a time in UTC");
+        }
+        if instant(&self.read_until) < instant(&self.created_at) {
+            return Err(Error::ReadWindow);
         }
         let name =
             |s: &str| (1..=128).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_graphic());

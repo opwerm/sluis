@@ -5,17 +5,15 @@ use std::io::Read;
 use aws_lc_rs::hmac;
 use serde::{Deserialize, Serialize};
 
-use crate::FORMAT_VERSION;
 use crate::chunks::Source;
 use crate::error::{Error, Result};
 use crate::item::valid_part;
 use crate::json::{self, B64};
 use crate::key::{ArchiveKey, Identity, is_thumbprint};
+use crate::{FORMAT_VERSION, Labels};
 
 /// The most recipients of an archive.
 pub const RECIPIENTS_MAX: usize = 16;
-/// The start of the first line; the version follows.
-const MAGIC: &str = "sluis-backup-archive/v";
 /// The longest header line, with its newline.
 const HEADER_MAX: usize = 64 * 1024;
 /// The longest `enc` and `wrapped` of a recipient.
@@ -166,11 +164,11 @@ impl Header {
     }
 
     /// The three lines of the header, the last its MAC.
-    pub(crate) fn encode(&self, key: &ArchiveKey) -> Result<Vec<u8>> {
-        let mut out = format!("{MAGIC}{FORMAT_VERSION}\n").into_bytes();
+    pub(crate) fn encode(&self, labels: &Labels, key: &ArchiveKey) -> Result<Vec<u8>> {
+        let mut out = format!("{}{FORMAT_VERSION}\n", magic(labels)).into_bytes();
         out.extend(json::canonical(self).ok_or(Error::Header("has no canonical form"))?);
         out.push(b'\n');
-        let mac = hmac::sign(&key.header_key(self.salt())?, &out);
+        let mac = hmac::sign(&key.header_key(labels, self.salt())?, &out);
         out.extend(json::base64(mac.as_ref()).into_bytes());
         out.push(b'\n');
         Ok(out)
@@ -179,12 +177,14 @@ impl Header {
     /// Reads the header, opens the archive key with `identity` and checks the header with it.
     pub(crate) fn read<R: Read>(
         src: &mut Source<R>,
+        labels: &Labels,
         identity: &dyn Identity,
     ) -> Result<(Self, ArchiveKey)> {
-        let mut signed = src.line(MAGIC.len() + 11)?.ok_or(Error::NotAnArchive)?;
+        let magic = magic(labels);
+        let mut signed = src.line(magic.len() + 11)?.ok_or(Error::NotAnArchive)?;
         let version = std::str::from_utf8(&signed)
             .ok()
-            .and_then(|l| l.strip_prefix(MAGIC))
+            .and_then(|l| l.strip_prefix(&magic))
             .filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
             .ok_or(Error::NotAnArchive)?;
         if version != FORMAT_VERSION.to_string() {
@@ -208,10 +208,15 @@ impl Header {
         let key = header
             .recipients
             .iter()
-            .find_map(|s| identity.open(s, &header.boundary).transpose())
+            .find_map(|s| identity.open(labels, s, &header.boundary).transpose())
             .ok_or(Error::NoKey)??;
-        hmac::verify(&key.header_key(header.salt())?, &signed, &mac)
+        hmac::verify(&key.header_key(labels, header.salt())?, &signed, &mac)
             .map_err(|_| Error::HeaderMac)?;
         Ok((header, key))
     }
+}
+
+/// The start of the first line; the version follows.
+fn magic(labels: &Labels) -> String {
+    format!("{}/v", labels.format)
 }

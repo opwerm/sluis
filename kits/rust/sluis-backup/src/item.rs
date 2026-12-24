@@ -141,6 +141,14 @@ pub fn valid_address(a: &str) -> bool {
             .all(|p| p.len() <= PART_MAX && p.split(':').all(valid_part))
 }
 
+/// What orders two times that [`valid_time`] accepts: the text to the second, which has one width, and the fraction in
+/// nanoseconds. The texts themselves do not sort, since `Z` comes after `.`.
+pub(crate) fn instant(s: &str) -> (&str, u32) {
+    let s = s.strip_suffix('Z').unwrap_or(s);
+    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
+    (whole, format!("{fraction:0<9}").parse().unwrap_or(0))
+}
+
 /// A time as the Protobuf JSON mapping writes a Timestamp: `2026-12-24T17:00:00Z`, with 3, 6 or 9 digits of a fraction when it has
 /// one, and no more than it needs.
 pub fn valid_time(s: &str) -> bool {
