@@ -34,7 +34,7 @@ sluis does **not** call `TokenReview`, which would need a kubeconfig per cluster
 
 **For the API server sign-in:** nothing from the cluster. The cluster's owner points the API server at sluis's issuer URL, the client id, the username claim and the `groups` claim, and binds RBAC to the group names.
 
-The signing algorithm has to match. sluis signs with ES384 by default, and some API servers accept only RS256; the per-audience RS256 exception covers them with its own RSA key ([0006](/decisions/0006-keys-and-sealing/#named-exceptions)).
+The signing algorithm has to match, so the API server must accept ES384. An `AuthenticationConfiguration` file does; with the older flags, set `--oidc-signing-algs=ES384`. Access and exchanged tokens are always ES384, and the per-audience RS256 exception changes only the ID tokens of a client, so it does not help an API server that accepts nothing but RS256 ([0006](/decisions/0006-keys-and-sealing/#named-exceptions)).
 
 ## What policy controls
 
@@ -67,7 +67,6 @@ clusters:
 client:
   id: k8s:prod
   groups_claim: groups
-  signing_alg: ES384        # or RS256 for an API server that accepts nothing else
 ```
 
 Keep the cloud's own cluster access as the cluster's break-glass path until a policy-granted admin has used the cluster, and test it on a schedule.
