@@ -288,6 +288,90 @@
         }
       }
     },
+    "chromium@159.0.8154.107": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#chromium",
+      "source": "devbox-search",
+      "version": "159.0.8154.107",
+      "systems": {
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/wkpvyvpb8k514bm8nzlynwwyq76pmwci-chromium-159.0.8154.107",
+              "default": true
+            },
+            {
+              "name": "sandbox",
+              "path": "/nix/store/f4b2w0dr38zqxqij8aa8ih4dz4l6i96p-chromium-159.0.8154.107-sandbox"
+            }
+          ],
+          "store_path": "/nix/store/wkpvyvpb8k514bm8nzlynwwyq76pmwci-chromium-159.0.8154.107"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/swyvvpx6r2hn4vi0g17bry5sjniafbi9-chromium-159.0.8154.107",
+              "default": true
+            },
+            {
+              "name": "sandbox",
+              "path": "/nix/store/lynjfx1cm99qlmrh0hjapf2qza9py8vx-chromium-159.0.8154.107-sandbox"
+            }
+          ],
+          "store_path": "/nix/store/swyvvpx6r2hn4vi0g17bry5sjniafbi9-chromium-159.0.8154.107"
+        }
+      }
+    },
+    "dejavu_fonts@2.37": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#dejavu_fonts",
+      "source": "devbox-search",
+      "version": "2.37",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/nhc300z0yd8hwxrh6619725xd436d18b-dejavu-fonts-2.37",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/nhc300z0yd8hwxrh6619725xd436d18b-dejavu-fonts-2.37"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/dykyhj6v43xjlajwsr3frhkblwha86r7-dejavu-fonts-2.37",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/dykyhj6v43xjlajwsr3frhkblwha86r7-dejavu-fonts-2.37"
+        },
+        "x86_64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/498mb4dcz4dqm5fxirgfdphwndhndhk1-dejavu-fonts-2.37",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/498mb4dcz4dqm5fxirgfdphwndhndhk1-dejavu-fonts-2.37"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/71ypi9h92rrm0dnj3ag4vxpfmmrgxfaa-dejavu-fonts-2.37",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/71ypi9h92rrm0dnj3ag4vxpfmmrgxfaa-dejavu-fonts-2.37"
+        }
+      }
+    },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
       "last_modified": "2026-10-20T09:20:32Z",
       "resolved": "github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944?lastModified=1792488032"
