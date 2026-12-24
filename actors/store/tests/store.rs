@@ -2242,3 +2242,35 @@ async fn the_vectors_of_what_session_meets_in_store_hold_for_the_real_service() 
     }
     assert!(steps >= 30, "{steps} steps: the vectors lost a case");
 }
+
+/// The redemption of a device code (RFC 8628) is one write of session: the item of the boundary moves on, and the chain of the
+/// tenant begins under the grant of the decision. Of two redemptions one is accepted, and with the other no chain begins. No
+/// write gives the item more than the 10 minutes that a device code may live (REQ-AUTHN-049).
+#[tokio::test]
+async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
+    let f = F::new().await;
+    f.as_("session");
+    let device = |verb, ttl| with_ttl(op(verb, "device-code", "", "d1", b"x"), ttl);
+    let refused = said(f.write(vec![device(Verb::CREATE, 601)], b"").await);
+    assert_eq!(refused, "invalid_argument/ttl");
+    let made = f.write(vec![device(Verb::CREATE, 600)], b"").await.unwrap();
+    let read = made.items[0].version;
+    let redeem = |sid: &str| {
+        vec![
+            with_version(device(Verb::UPDATE, 300), read),
+            with_ttl(op(Verb::CREATE, "session-chain", "acme", sid, b"x"), 3600),
+        ]
+    };
+    assert_eq!(
+        said(f.write(redeem("s0"), b"").await),
+        "permission_denied/grant"
+    );
+    let grant = f.grant("session", &["acme"], &["create", "update"], 60);
+    f.write(redeem("s1"), &grant).await.unwrap();
+    assert_eq!(said(f.write(redeem("s2"), &grant).await), "aborted/version");
+    assert!(f.get("session-chain", "acme", "s1").await.is_ok());
+    assert_eq!(
+        said(f.get("session-chain", "acme", "s2").await),
+        "not_found/absent"
+    );
+}

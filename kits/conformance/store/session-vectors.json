@@ -2,6 +2,59 @@
  "about": "What store@ does with an address, a grant, an index and a version, as session meets it (caller session; tenant acme with a grant for create and update when `grant` is true). The Rust test (actors/store/tests/session_fidelity.rs) runs every case against the real service and the Go fake of session's tests (actors/session/internal/sessiond/fakes_test.go) runs the same, so the fake cannot drift from store@. A `?` in `want` is filled with the code and reason store@ gives; `want_ids` of `?` is a refusal. Index values are `v:<name>`. `ttl` is in seconds, and a write without it sends none.",
  "cases": [
   {
+   "name": "a device code is the boundary's: no tenant, no grant, one item of an id, and no write over a newer one",
+   "steps": [
+    {
+     "write": {
+      "verb": "create",
+      "kind": "device-code",
+      "tenant": "",
+      "id": "d1",
+      "indexes": [],
+      "if_version": 0
+     },
+     "grant": false,
+     "want": "ok"
+    },
+    {
+     "write": {
+      "verb": "create",
+      "kind": "device-code",
+      "tenant": "",
+      "id": "d1",
+      "indexes": [],
+      "if_version": 0
+     },
+     "grant": false,
+     "want": "already_exists/taken"
+    },
+    {
+     "write": {
+      "verb": "update",
+      "kind": "device-code",
+      "tenant": "",
+      "id": "d1",
+      "indexes": [],
+      "if_version": 7
+     },
+     "grant": false,
+     "want": "aborted/version"
+    },
+    {
+     "write": {
+      "verb": "create",
+      "kind": "device-code",
+      "tenant": "acme",
+      "id": "d1",
+      "indexes": [],
+      "if_version": 0
+     },
+     "grant": true,
+     "want": "invalid_argument/address"
+    }
+   ]
+  },
+  {
    "name": "a boundary-scoped kind is written at no tenant and needs no grant",
    "steps": [
     {
