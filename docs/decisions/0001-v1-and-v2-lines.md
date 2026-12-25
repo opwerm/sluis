@@ -9,6 +9,8 @@ Proposal: [issue #771](https://github.com/truvity/sluis/issues/771).
 
 > **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "N and N-1 inside a major version", the rule holds from 0.1.0, not from v2.0.0, and a client library built with N-1 is sure to work against a server of N only from 1.0.0 on.
 
+> **Amended 2026-12-25.** The two lines are in two repositories: v2 is on `main` of [opwerm/sluis](https://github.com/opwerm/sluis), and v1 stays on `master` of [truvity/sluis](https://github.com/truvity/sluis). Under "The two lines", new issues of v2 are opened in opwerm/sluis and issues of v1 in truvity/sluis, so the bug form no longer asks for the version. The earlier issues of both lines stay in truvity/sluis, with their labels.
+
 ## Context
 
 v1 lives on `master` and is in production use. v2 is built from scratch on `main` and shares no history with v1. v2 has to cover what v1 does before v1 can be switched off.
