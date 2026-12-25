@@ -3,19 +3,21 @@
 [Unit]
 Description=sluis exporter (%i)
 Documentation=https://sluis.id/runtimes/bare-metal/
-Requires=sluis-drv-exporter-dir@%i.service
-After=sluis-drv-exporter-dir@%i.service
+Requires=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service
+After=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=sluis-exporter-%i
 Group=sluis-exporter-%i
-SupplementaryGroups=sluis-drv-exporter-dir-%i sluis-drv-writer-spool-%i sluis-key-%i sluis-policy-%i sluis-store-%i sluis-keyc-013-%i
-ExecStart=/usr/libexec/sluis/actors/exporter serve --boundary %i
+SupplementaryGroups=sluis-drv-exporter-dir-%i sluis-drv-exporter-fs-%i sluis-drv-writer-spool-%i sluis-key-%i sluis-policy-%i sluis-store-%i sluis-keyc-013-%i
+ExecStart=/usr/libexec/sluis/actors/exporter serve --boundary %i --state-dir /var/lib/sluis-state/%i/exporter
 Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/exporter/restarts-sluis-exporter-%i
+StateDirectory=sluis-state/%i/exporter
+StateDirectoryMode=0700
 
 # Memory (docs/runtimes/bare-metal.md, "The memory limits")
 MemoryMax=96M
@@ -50,7 +52,7 @@ KeyringMode=private
 RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
-NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/exporter -/tmp -/var/tmp -/dev/shm
+NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/exporter -/tmp -/var/tmp -/dev/shm -/var/lib/sluis-state/%i/exporter
 ReadWritePaths=/run/sluis/exporter
 
 [Install]

@@ -29,6 +29,13 @@ services:
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/exporter/dir", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/directory.sock", "--root", "/srv/public", "--state-dir", "/var/lib/sluis-state/dev/drv-exporter-dir", "--socket-gid", "61031"]
 
+  drv-exporter-fs:
+    image: ${SLUIS_IMAGE_driver_exporter_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-exporter-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    entrypoint: ["/usr/libexec/sluis/drivers/exporter/fs"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/drivers/exporter/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
+
   drv-indexer-fs:
     image: ${SLUIS_IMAGE_driver_indexer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-indexer-fs:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
@@ -116,7 +123,7 @@ services:
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/exporter"]
     healthcheck:
-      test: ["CMD", "/usr/libexec/sluis/actors/exporter", "check", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json"]
+      test: ["CMD", "/usr/libexec/sluis/actors/exporter", "check", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json", "--state-dir", "/var/lib/sluis-state/dev/exporter"]
 
   indexer:
     image: ${SLUIS_IMAGE_actor_indexer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-indexer:${SLUIS_LOCAL_VERSION:-unset}}

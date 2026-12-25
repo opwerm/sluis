@@ -138,6 +138,9 @@ func Targets(boundary string) []Target {
 		// The directory destination of exporter@: List of an empty prefix answers harmlessly to its one caller.
 		drv("drv-exporter", "drv-exporter-dir", fmt.Sprintf("/run/sluis/exporter/%s/directory.sock", b),
 			destinationv1alpha1connect.DestinationServiceListProcedure, "driver-exporter-dir"),
+		// The blob store of exporter@'s backup job: Get of an absent object answers harmlessly to its one caller.
+		drv("drv-backup", "drv-exporter-fs", fmt.Sprintf("/run/sluis/exporter/%s/blob.sock", b),
+			blobv1alpha1connect.BlobServiceGetProcedure, "driver-exporter-fs"),
 	)
 	return ts
 }

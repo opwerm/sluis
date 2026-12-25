@@ -24,6 +24,7 @@ exchange -> policy
 exchange -> signer
 exchange -> spool-emit
 exchange -> store
+exporter -> drv-backup
 exporter -> drv-exporter
 exporter -> key/exporter
 exporter -> policy

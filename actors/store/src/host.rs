@@ -52,8 +52,8 @@ pub fn reads_document(caller: &str, kind: &sluis_registry::Kind) -> bool {
         && !sluis_registry::store_self_scoped_for(caller, kind.segment, "get")
 }
 
-/// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`,
-/// `ListTenants`: nothing uses it yet).
+/// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`:
+/// nothing uses them yet).
 fn verb_word(v: Verb) -> Option<&'static str> {
     match v {
         Verb::Get => Some("get"),
@@ -63,6 +63,7 @@ fn verb_word(v: Verb) -> Option<&'static str> {
         Verb::Update => Some("update"),
         Verb::Delete => Some("delete"),
         Verb::Apply => Some("apply"),
+        Verb::ListTenants => Some("list_tenants"),
         _ => None,
     }
 }
@@ -91,8 +92,7 @@ impl<G: GrantOpener> SluisRules<G> {
 
     async fn decide(&self, call: Call<'_>) -> Result<Allow, Refusal> {
         let caller = call.caller;
-        // `Describe`, `Count` and `ListTenants` are no actor's: the registry has no rule for them, and sluis declares no counter
-        // kind yet.
+        // `Describe` and `Count` are no actor's: the registry has no rule for them, and sluis declares no counter kind yet.
         let Some(verb) = verb_word(call.verb) else {
             return Err(Refusal::denied("rule"));
         };
@@ -132,6 +132,15 @@ impl<G: GrantOpener> SluisRules<G> {
         // but a delete followed by a create would start the version over at 1, and an apply would take the lease without naming
         // the version it read. So a lease is created once and then taken over by a conditional update, and nothing else.
         if kind.name == "Lease" && matches!(verb, "delete" | "apply") {
+            return Err(Refusal::denied("rule"));
+        }
+        // One lease is declared, the backup job's (kinds.yaml, `Lease`): every other write of a lease is refused. A lease is
+        // released by letting it end.
+        if kind.name == "Lease"
+            && write
+            && !(caller == sluis_store::BACKUP_LEASE_HOLDER
+                && call.id == Some(sluis_store::BACKUP_LEASE))
+        {
             return Err(Refusal::denied("rule"));
         }
         // A revocation only grows (ADR 0041; REQ-KEYS-091): for every caller, key@ included, an update, a delete and an apply of a

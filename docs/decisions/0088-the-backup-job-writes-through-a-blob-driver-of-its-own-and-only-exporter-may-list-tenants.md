@@ -1,0 +1,38 @@
+# 0088 — The backup job writes through a blob driver of its own, and only exporter@ may list the tenants of a backed-up kind
+
+**Status:** Proposed
+**Layer:** core
+**Date:** 2026-12-25
+
+Proposal: [issue #834](https://github.com/truvity/sluis/issues/834).
+
+## Context
+
+[0076](/decisions/0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity/) writes the archive once through the `blob` port. The actor registry gives that port to the audit family alone, and exporter@ is in the data family.
+
+The job reads every backed-up kind in full. A tenant kind is listed one tenant at a time, and no actor may ask the store which tenants have items. The job also takes a lease, and a lease whose version can start again is no fencing token.
+
+## Decision
+
+- **A port may name the actors of another family that have it too.** `blob` names exporter@. The protocol is shared, never a driver: exporter@'s driver is `drivers/exporter/fs`, with its own user, socket and directory. It declares no pointer, so an object is written once, and the port has no delete.
+- **The rule table gains the verb `list_tenants`.** exporter@ has it on each backed-up kind that has tenants. No other actor has it on any kind. The answer is tenant ids and no item.
+- **`Lease` is a lease kind of the state block** (atoom record 0042), with a hold longer than the longest backup interval.
+- **One lease is declared:** the id `exporter/backup`, held by exporter@. store@ refuses every other write of a lease.
+
+## Consequences
+
+- exporter@'s unit requires the driver. It is idle until a backup plan is configured.
+- A second holder of a lease changes the rule of store@.
+- A compromised exporter@ learns the tenant ids, which it can read as items of the `Tenant` kind already.
+- The `blob` port carries an object in one message. An archive larger than the message limit needs more than this record.
+
+## Roads not taken
+
+- **A port of its own, `backup-blob`.** Two names for one protocol and one set of drivers.
+- **The `blob` port for the data family.** store@ would have it too, and it needs no blob.
+- **The job walks the `Tenant` kind instead of asking for tenants.** Items of a tenant that has no `Tenant` item would be missed, and a backup must not depend on that.
+- **Every actor keeps the lease.** No other job holds one today.
+
+## Follow-ups
+
+- The backup job itself ([#834](https://github.com/truvity/sluis/issues/834)).

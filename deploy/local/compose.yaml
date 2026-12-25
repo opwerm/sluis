@@ -59,8 +59,10 @@ services:
       - run-session:/v/run-session
       - run-signer:/v/run-signer
       - run-store:/v/run-store
+      - state-backup:/v/state-backup
       - state-blob:/v/state-blob
       - state-export:/v/state-export
+      - state-exporter:/v/state-exporter
       - state-index:/v/state-index
       - state-key:/v/state-key
       - state-key-software:/v/state-key-software
@@ -162,6 +164,35 @@ services:
     tmpfs: ["/tmp"]
     healthcheck:
       test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/directory.sock", "--root", "/srv/public", "--state-dir", "/var/lib/sluis-state/dev/drv-exporter-dir", "--socket-gid", "61031"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  drv-exporter-fs:
+    image: sluis-local/drv-exporter-fs:${SLUIS_LOCAL_TAG:-dev}
+    build:
+      context: ../../dist/local/bin
+      dockerfile: ../../../deploy/local/Dockerfile
+      args:
+        BINARY: drivers/exporter/fs
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
+    user: "61033:61033"
+    group_add:
+      - "61513"
+    network_mode: none
+    volumes:
+      - drv-exporter:/run/sluis/exporter/dev
+      - state-backup:/var/lib/sluis-state/dev/drv-exporter-fs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -546,13 +577,14 @@ services:
       dockerfile: ../../../deploy/local/Dockerfile
       args:
         BINARY: actors/exporter
-    command: ["serve", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json"]
+    command: ["serve", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json", "--state-dir", "/var/lib/sluis-state/dev/exporter"]
     user: "61013:61013"
     group_add:
       - "61005"
       - "61012"
       - "61024"
       - "61031"
+      - "61033"
       - "61713"
     network_mode: none
     volumes:
@@ -562,12 +594,13 @@ services:
       - key-exporter:/run/sluis/key/dev/exporter:ro
       - audit:/run/sluis/audit/dev:ro
       - run-policy:/run/sluis/policy:ro
+      - state-exporter:/var/lib/sluis-state/dev/exporter
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     healthcheck:
-      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json"]
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json", "--state-dir", "/var/lib/sluis-state/dev/exporter"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -577,6 +610,7 @@ services:
       init: { condition: service_completed_successfully }
       store: { condition: service_healthy }
       drv-exporter-dir: { condition: service_healthy }
+      drv-exporter-fs: { condition: service_healthy }
 
   forwarder:
     image: caddy@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
@@ -1063,8 +1097,10 @@ volumes:
   run-session: {}
   run-signer: {}
   run-store: {}
+  state-backup: {}
   state-blob: {}
   state-export: {}
+  state-exporter: {}
   state-index: {}
   state-key: {}
   state-key-software: {}

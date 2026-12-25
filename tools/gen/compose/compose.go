@@ -133,8 +133,9 @@ var actorSpecs = map[string]actorSpec{
 	// the plan (index-ro and blob-ro in the indexer's directory, which it reads).
 	"reader": {Socket: true, Check: true, ReadsDrivers: "indexer"},
 	// exporter serves no socket: it follows SigningRing and KeyRevocation through store@, writes through the directory driver
-	// it owns and reports to ExportReport. The sockets of store@, the audit transport and the driver have the defaults.
-	"exporter": {Check: true, Destinations: true, Args: []string{"--destinations", exporterDestinations}},
+	// it owns and reports to ExportReport. The sockets of store@, the audit transport and the drivers have the defaults. Its
+	// state volume holds the working files of the backup job.
+	"exporter": {Check: true, Destinations: true, State: "state-exporter", Args: []string{"--destinations", exporterDestinations, "--state-dir", "/var/lib/sluis-state/%B/exporter"}},
 	// ca serves no socket: it follows the installed intermediate through store@, asks key@ to sign the token certificate and hands
 	// the certificate back. The sockets of store@, key@ and the audit transport have the defaults of the plan. It is an add-on
 	// and the core leaves the token certificate off, so it runs only under the profile `certificate`, which local.sh names
@@ -200,6 +201,11 @@ var driverSpecs = map[string]driverSpec{
 		Service: "drv-exporter-dir", Socket: "/run/sluis/exporter/%B/directory.sock", Flag: "--socket",
 		Args:  []string{"--root", publicDir, "--state-dir", "/var/lib/sluis-state/%B/drv-exporter-dir"},
 		State: "state-export", Public: "export-public", Health: true, Gid: true,
+	}}},
+	// The blob store of exporter@'s backup job, write once, in a volume of its own.
+	"driver-exporter-fs": {Units: []driverProc{{
+		Service: "drv-exporter-fs", Socket: "/run/sluis/exporter/%B/blob.sock", Flag: "--socket",
+		Args: []string{"--root", "/var/lib/sluis-state/%B/drv-exporter-fs"}, State: "state-backup", Health: true, Gid: true,
 	}}},
 	"driver-writer-spool": {Units: []driverProc{{
 		Service: "drv-writer-spool", Socket: "/run/sluis/audit/%B", Flag: "--socket-dir",
@@ -827,7 +833,7 @@ func (p *plan) deps() {
 		"indexer":        {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"reader":         {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"entry-audit":    {"reader"},
-		"exporter":       {"store", "drv-exporter-dir"},
+		"exporter":       {"store", "drv-exporter-dir", "drv-exporter-fs"},
 		"ca":             {"store", "key"},
 		"forwarder":      {"entry", "entry-audit"},
 	}

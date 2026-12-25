@@ -104,10 +104,17 @@ pub struct Actor {
 
 /// The bit of each verb in a store rule is its index here; bit `SELF_SHIFT + i` marks the verb as
 /// self-scoped.
-const VERBS: [&str; 7] = [
-    "get", "list", "create", "update", "delete", "apply", "watch",
+const VERBS: [&str; 8] = [
+    "get",
+    "list",
+    "create",
+    "update",
+    "delete",
+    "apply",
+    "watch",
+    "list_tenants",
 ];
-const SELF_SHIFT: usize = 7;
+const SELF_SHIFT: usize = 8;
 const CREATE: usize = 2;
 
 /// The bit of each op in a key rule is its index here.
@@ -152,8 +159,9 @@ fn store_rule(actor: &str, segment: &str) -> Option<u16> {
     STORE_RULES.get(i).map(|r| r.2)
 }
 
-/// Whether the actor may use the verb (`get`, `list`, `create`, `update`, `delete`, `apply` or
-/// `watch`) on the kind with the address segment. Everything the registries do not allow is denied.
+/// Whether the actor may use the verb (`get`, `list`, `create`, `update`, `delete`, `apply`,
+/// `watch` or `list_tenants`) on the kind with the address segment. Everything the registries do not
+/// allow is denied.
 #[must_use]
 pub fn store_allows(actor: &str, segment: &str, verb: &str) -> bool {
     let (Some(bits), Some(i)) = (
@@ -368,12 +376,12 @@ mod tests {
         assert_eq!(ACTORS.len(), 20);
         assert_eq!(STORE_RULES.len(), 494);
         assert_eq!(KEY_RULES.len(), 65);
-        let verbs: u32 = STORE_RULES.iter().map(|r| (r.2 & 0x7f).count_ones()).sum();
+        let verbs: u32 = STORE_RULES.iter().map(|r| (r.2 & 0xff).count_ones()).sum();
         let self_marks: u32 = STORE_RULES
             .iter()
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1780, 704, 95));
+        assert_eq!((verbs, self_marks, ops), (1814, 704, 95));
     }
 }

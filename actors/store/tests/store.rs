@@ -757,25 +757,82 @@ async fn the_kv_kinds_take_the_secret_purpose_and_a_store_grant_writes_no_tenant
 #[tokio::test]
 async fn an_unmapped_plain_kind_passes_its_bytes() {
     let f = F::new().await;
-    f.as_("exchange");
+    f.as_("exporter");
     f.write(
-        vec![op(Verb::CREATE, "lease", "", "exchange/job", &[0xff, 0xfe])],
+        vec![op(
+            Verb::CREATE,
+            "lease",
+            "",
+            "exporter/backup",
+            &[0xff, 0xfe],
+        )],
         &[],
     )
     .await
     .unwrap();
     assert_eq!(
-        f.get("lease", "", "exchange/job").await.unwrap().item.value,
+        f.get("lease", "", "exporter/backup")
+            .await
+            .unwrap()
+            .item
+            .value,
         [0xff, 0xfe]
     );
+}
+
+/// One lease is declared, the backup job's: every other write of a lease is refused, for every actor.
+#[tokio::test]
+async fn only_exporter_holds_a_lease_and_only_the_backup_jobs() {
+    let f = F::new().await;
+    for (caller, id) in [
+        ("exchange", "exchange/job"),
+        ("exchange", "exporter/backup"),
+        ("exporter", "exporter/other"),
+    ] {
+        f.as_(caller);
+        for verb in [Verb::CREATE, Verb::UPDATE] {
+            refused(
+                f.write(vec![op(verb, "lease", "", id, b"x")], &[]).await,
+                ErrorCode::PermissionDenied,
+                "rule",
+            );
+        }
+    }
+    assert!(f.temp_keys().await.is_empty());
+}
+
+/// The version of a lease goes on growing across the end of a lease: an ended lease reads as absent, and the store keeps it
+/// for `lease_hold` (atoom record 0042).
+#[tokio::test]
+async fn a_leases_version_grows_across_its_end() {
+    let f = F::new().await;
+    f.as_("exporter");
+    let lease = |verb, v| with_version(op(verb, "lease", "", "exporter/backup", b"a"), v);
+    let first = f.write(vec![lease(Verb::CREATE, 0)], &[]).await.unwrap();
+    assert_eq!(first.items[0].version, 1);
+    // Past the lease's end by more than the longest TTL, and short of the hold.
+    f.advance(31 * 24 * 3600);
+    refused(
+        f.get("lease", "", "exporter/backup").await,
+        ErrorCode::NotFound,
+        "absent",
+    );
+    refused(
+        f.write(vec![lease(Verb::UPDATE, 1)], &[]).await,
+        ErrorCode::Aborted,
+        "version",
+    );
+    let again = f.write(vec![lease(Verb::CREATE, 0)], &[]).await.unwrap();
+    assert_eq!(again.items[0].version, 2);
 }
 
 /// verifies: REQ-DATA-097, REQ-DATA-050, REQ-DATA-063
 #[tokio::test]
 async fn a_leases_version_only_grows_and_a_stale_holder_loses() {
     let f = F::new().await;
-    f.as_("exchange");
-    let lease = |verb, v, who: &[u8]| with_version(op(verb, "lease", "", "exchange/job", who), v);
+    f.as_("exporter");
+    let lease =
+        |verb, v, who: &[u8]| with_version(op(verb, "lease", "", "exporter/backup", who), v);
 
     let a = f
         .write(vec![lease(Verb::CREATE, 0, b"a")], &[])
@@ -798,7 +855,11 @@ async fn a_leases_version_only_grows_and_a_stale_holder_loses() {
         "version",
     );
     assert_eq!(
-        f.get("lease", "", "exchange/job").await.unwrap().item.value,
+        f.get("lease", "", "exporter/backup")
+            .await
+            .unwrap()
+            .item
+            .value,
         b"b"
     );
     // A takes it back at the version it reads now, and the token goes on growing.
@@ -846,7 +907,7 @@ async fn a_leases_version_only_grows_and_a_stale_holder_loses() {
         "rule",
     );
 
-    let held = f.get("lease", "", "exchange/job").await.unwrap().item;
+    let held = f.get("lease", "", "exporter/backup").await.unwrap().item;
     assert_eq!(
         (held.version, held.value.clone()),
         (3, b"a".to_vec()),
@@ -1290,7 +1351,7 @@ async fn an_actor_that_is_not_the_writer_of_a_kind_is_refused_every_write() {
 
     // A self-scoped kind has every actor as a writer, each under its own id and no other: the actor named in the id.
     // Every write verb the caller holds a rule for is refused with `writer` on another actor's id, and on an id that
-    // names no actor; a lease's delete and apply are refused by the rule for everyone.
+    // names no actor; every write of a lease here is refused by the rule, which allows one lease alone.
     let (mut self_scoped_kinds, mut by_writer) = (0, 0);
     for kind in sluis_registry::kinds()
         .iter()
@@ -1320,7 +1381,7 @@ async fn an_actor_that_is_not_the_writer_of_a_kind_is_refused_every_write() {
                     if verb != Verb::DELETE {
                         o = with_ttl(o, 30);
                     }
-                    let why = if kind.name == "Lease" && matches!(name, "delete" | "apply") {
+                    let why = if kind.name == "Lease" {
                         "rule"
                     } else {
                         by_writer += 1;
@@ -1586,18 +1647,17 @@ async fn the_boundary_and_the_caller_never_come_from_a_field_of_the_request() {
 
 /// verifies: REQ-DATA-064, REQ-DATA-063
 /// A lease is created once and then taken over by a conditional update at the version its holder read; its TTL is the kind's,
-/// 30 s by default and 10 min at most. The block keeps that expiry in the store as it does for every temp kind (store@ before
-/// ADR 0066 kept none for a lease, and kept a lease that ran out until an update took it over).
+/// 30 s by default and 10 min at most. The answer names the end of the lease; the store keeps the item `lease_hold` longer.
 #[tokio::test]
 async fn a_lease_is_taken_over_by_a_conditional_update_and_carries_the_kinds_ttl() {
     let f = F::new().await;
-    f.as_("exchange");
-    let lease = |verb, v| with_version(op(verb, "lease", "", "exchange/job", b"holder-a"), v);
+    f.as_("exporter");
+    let lease = |verb, v| with_version(op(verb, "lease", "", "exporter/backup", b"holder-a"), v);
     let done = f.write(vec![lease(Verb::CREATE, 0)], &[]).await.unwrap();
     assert_eq!(done.items[0].expires_at.seconds, t0() + 30);
     assert_eq!(
-        f.temp_expiry("dev/-/lease/exchange/job").await,
-        Some(t0() + 30)
+        f.temp_expiry("dev/-/lease/exporter/backup").await,
+        Some(t0() + 30 + 32 * 24 * 3600)
     );
     refused(
         f.write(vec![with_ttl(lease(Verb::UPDATE, 1), 601)], &[])
@@ -2389,12 +2449,14 @@ async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
 }
 
 /// verifies: REQ-DATA-047
-/// The block's `ListTenants` names the tenants of a kind (atoom 0064). The registry's rule table has no such verb, so it is
-/// refused for every actor on every kind, and the rules' refusal is an audit fact that names the verb. A kind of the boundary
-/// alone has no tenants: the block refuses its address before the rules are asked.
+/// The block's `ListTenants` names the tenants of a kind (atoom 0064). The rule table gives the verb to `exporter` alone, on
+/// the backed-up kinds that have tenants; every other actor, and exporter on every other kind, is refused, and the rules'
+/// refusal is an audit fact that names the verb. A kind of the boundary alone has no tenants: the block refuses its address
+/// before the rules are asked.
 #[tokio::test]
-async fn list_tenants_is_refused_for_every_actor() {
+async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
     let f = F::new().await;
+    let mut allowed = 0;
     // Every actor the call graph lets reach store@; the guard answers anyone else before the block.
     for actor in sluis_registry::actors()
         .iter()
@@ -2402,15 +2464,20 @@ async fn list_tenants_is_refused_for_every_actor() {
     {
         f.as_(actor.name);
         for kind in sluis_registry::kinds() {
-            let e = f
+            let answer = f
                 .state
                 .list_tenants(ListTenantsRequest {
                     kind: kind.segment.into(),
                     ..ListTenantsRequest::default()
                 })
                 .await
-                .map(|_| ())
-                .unwrap_err();
+                .map(|_| ());
+            if actor.name == "exporter" && kind.backed_up && kind.scope == Scope::BoundaryTenant {
+                assert!(answer.is_ok(), "{}: {answer:?}", kind.segment);
+                allowed += 1;
+                continue;
+            }
+            let e = answer.unwrap_err();
             let want = match kind.scope {
                 Scope::BoundaryTenant => (ErrorCode::PermissionDenied, "rule"),
                 Scope::Boundary => (ErrorCode::InvalidArgument, "address"),
@@ -2424,6 +2491,12 @@ async fn list_tenants_is_refused_for_every_actor() {
             );
         }
     }
+    let backed_up = sluis_registry::kinds()
+        .iter()
+        .filter(|k| k.backed_up && k.scope == Scope::BoundaryTenant)
+        .count();
+    assert!(backed_up > 0);
+    assert_eq!(allowed, backed_up, "exporter reaches store@");
     let events = f.audit();
     assert!(
         events.iter().any(|e| e.action == "store.refused"

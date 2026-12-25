@@ -63,6 +63,7 @@ type declaredKind struct {
 	Treatment  string   `json:"treatment"`
 	TTLDefault string   `json:"ttlDefault,omitempty"`
 	TTLMax     string   `json:"ttlMax,omitempty"`
+	LeaseHold  string   `json:"leaseHold,omitempty"`
 	Indexes    []string `json:"indexes,omitempty"`
 	Watchable  bool     `json:"watchable,omitempty"`
 	SelfScoped bool     `json:"selfScoped,omitempty"`
@@ -119,6 +120,7 @@ func declare(k kind, messages map[string]bool, l lists) (declaredKind, error) {
 			d.TTLDefault = pbDuration(k.TTLDefault)
 		}
 		d.TTLMax = pbDuration(k.TTLMax)
+		d.LeaseHold = pbDuration(k.LeaseHold)
 	}
 	_, opaque := l.opaque[k.Name]
 	if opaque && k.Class != "config" {

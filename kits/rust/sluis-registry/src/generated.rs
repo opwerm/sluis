@@ -2191,92 +2191,92 @@ pub(crate) static KIND_BY_SEGMENT: &[(&str, usize)] = &[
     ("web-authn-challenge", 86),
 ];
 
-// (actor, kind segment, verbs): bit i is the verb at index i of VERBS in lib.rs; bit 7+i marks that verb as
+// (actor, kind segment, verbs): bit i is the verb at index i of VERBS in lib.rs; bit 8+i marks that verb as
 // self-scoped.
 pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("adapter-github", "boundary", 0x0043), // get list watch
-    ("adapter-github", "console-channel", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "desired-state", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "directory-connection", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "directory-group", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "directory-membership", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "directory-user", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "console-channel", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "desired-state", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "directory-connection", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "directory-group", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "directory-membership", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "directory-user", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-github", "git-hub-account-link", 0x0003), // get list
     ("adapter-github", "git-hub-app", 0x003f), // get list create update delete apply
     ("adapter-github", "git-hub-installation", 0x003f), // get list create update delete apply
     ("adapter-github", "git-hub-manifest-state", 0x003f), // get list create update delete apply
-    ("adapter-github", "held-change", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "integration", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-github", "integration-secret", 0x0183), // get(self) list(self)
-    ("adapter-github", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-github", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-github", "held-change", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "integration", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-github", "integration-secret", 0x0303), // get(self) list(self)
+    ("adapter-github", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-github", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("adapter-github", "maintenance-mode", 0x0003), // get list
     ("adapter-github", "meter", 0x0043), // get list watch
     ("adapter-github", "minter-bounds", 0x0043), // get list watch
-    ("adapter-github", "minter-connection", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "minter-connection", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-github", "minter-secret", 0x0003), // get list
-    ("adapter-github", "minter-target", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "reconcile-target", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-github", "switch", 0x0183), // get(self) list(self)
+    ("adapter-github", "minter-target", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "reconcile-target", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-github", "switch", 0x0303), // get(self) list(self)
     ("adapter-github", "tenant", 0x0003), // get list
-    ("adapter-github", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-github", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("adapter-github", "usage-emitter", 0x0043), // get list watch
     ("adapter-slack", "boundary", 0x0043), // get list watch
-    ("adapter-slack", "console-channel", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "desired-state", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "directory-connection", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "directory-group", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "directory-membership", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "directory-user", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "held-change", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "integration", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-slack", "integration-secret", 0x0183), // get(self) list(self)
-    ("adapter-slack", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-slack", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-slack", "console-channel", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "desired-state", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "directory-connection", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "directory-group", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "directory-membership", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "directory-user", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "held-change", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "integration", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-slack", "integration-secret", 0x0303), // get(self) list(self)
+    ("adapter-slack", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-slack", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("adapter-slack", "maintenance-mode", 0x0003), // get list
     ("adapter-slack", "meter", 0x0043), // get list watch
-    ("adapter-slack", "minter-connection", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "minter-target", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "reconcile-target", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "minter-connection", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "minter-target", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "reconcile-target", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("adapter-slack", "slack-app", 0x0043), // get list watch
     ("adapter-slack", "slack-app-secret", 0x0003), // get list
     ("adapter-slack", "slack-connection", 0x003f), // get list create update delete apply
     ("adapter-slack", "slack-install-state", 0x003f), // get list create update delete apply
-    ("adapter-slack", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-slack", "switch", 0x0183), // get(self) list(self)
+    ("adapter-slack", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-slack", "switch", 0x0303), // get(self) list(self)
     ("adapter-slack", "tenant", 0x0003), // get list
-    ("adapter-slack", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-slack", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("adapter-slack", "usage-emitter", 0x0043), // get list watch
     ("adapter-upstream-oidc", "boundary", 0x0043), // get list watch
-    ("adapter-upstream-oidc", "console-channel", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "desired-state", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "directory-connection", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "directory-group", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "directory-membership", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "directory-user", 0x1e3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "console-channel", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "desired-state", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "directory-connection", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "directory-group", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "directory-membership", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "directory-user", 0x3c3f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-upstream-oidc", "entra-connection", 0x003f), // get list create update delete apply
     ("adapter-upstream-oidc", "entra-consent-state", 0x003f), // get list create update delete apply
-    ("adapter-upstream-oidc", "held-change", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "integration", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-upstream-oidc", "integration-secret", 0x0183), // get(self) list(self)
-    ("adapter-upstream-oidc", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("adapter-upstream-oidc", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-upstream-oidc", "held-change", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "integration", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-upstream-oidc", "integration-secret", 0x0303), // get(self) list(self)
+    ("adapter-upstream-oidc", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("adapter-upstream-oidc", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("adapter-upstream-oidc", "maintenance-mode", 0x0003), // get list
     ("adapter-upstream-oidc", "meter", 0x0043), // get list watch
-    ("adapter-upstream-oidc", "minter-connection", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "minter-target", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "reconcile-target", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("adapter-upstream-oidc", "switch", 0x0183), // get(self) list(self)
+    ("adapter-upstream-oidc", "minter-connection", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "minter-target", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "reconcile-target", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-upstream-oidc", "switch", 0x0303), // get(self) list(self)
     ("adapter-upstream-oidc", "tenant", 0x0003), // get list
-    ("adapter-upstream-oidc", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("adapter-upstream-oidc", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("adapter-upstream-oidc", "upstream", 0x0043), // get list watch
     ("adapter-upstream-oidc", "upstream-metadata", 0x003f), // get list create update delete apply
     ("adapter-upstream-oidc", "upstream-secret", 0x0003), // get list
@@ -2287,20 +2287,20 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("ca", "key-certificate", 0x0003), // get list
     ("ca", "key-plan", 0x0043), // get list watch
     ("ca", "key-revocation", 0x0043), // get list watch
-    ("ca", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("ca", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("ca", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("ca", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ca", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("ca", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("ca", "maintenance-mode", 0x0003), // get list
     ("ca", "meter", 0x0043), // get list watch
     ("ca", "pki-profile", 0x0043), // get list watch
-    ("ca", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ca", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("ca", "revocation", 0x003f), // get list create update delete apply
-    ("ca", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("ca", "switch", 0x0183), // get(self) list(self)
+    ("ca", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ca", "switch", 0x0303), // get(self) list(self)
     ("ca", "tenant", 0x0003), // get list
     ("ca", "trust-anchors", 0x0043), // get list watch
     ("ca", "trust-bundle", 0x003f), // get list create update delete apply
-    ("ca", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("ca", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("ca", "usage-emitter", 0x0043), // get list watch
     ("console", "boundary", 0x0043), // get list watch
     ("console", "branding", 0x0043), // get list watch
@@ -2315,9 +2315,9 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("console", "held-change", 0x0003), // get list
     ("console", "issued-certificate", 0x0003), // get list
     ("console", "issued-ssh-certificate", 0x0003), // get list
-    ("console", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("console", "log-level-override", 0x207f), // get list create update delete apply watch(self)
-    ("console", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("console", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("console", "log-level-override", 0x407f), // get list create update delete apply watch(self)
+    ("console", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("console", "maintenance-mode", 0x0003), // get list
     ("console", "meter", 0x0043), // get list watch
     ("console", "pending-enrolment", 0x0003), // get list
@@ -2326,33 +2326,33 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("console", "predefined-policy-link", 0x0003), // get list
     ("console", "predefined-policy-link-temporary", 0x0003), // get list
     ("console", "reconcile-target", 0x0003), // get list
-    ("console", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("console", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("console", "session-chain", 0x0003), // get list
-    ("console", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("console", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("console", "switch", 0x003f), // get list create update delete apply
     ("console", "tenant", 0x0003), // get list
     ("console", "tenant-branding", 0x0003), // get list
     ("console", "tenant-client", 0x0003), // get list
-    ("console", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("console", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("console", "usage-emitter", 0x0043), // get list watch
     ("entry", "boundary", 0x0043), // get list watch
     ("entry", "front-host", 0x0043), // get list watch
     ("entry", "installation-client", 0x0043), // get list watch
     ("entry", "key-certificate", 0x0003), // get list
     ("entry", "key-revocation", 0x0043), // get list watch
-    ("entry", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("entry", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("entry", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("entry", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("entry", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("entry", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("entry", "maintenance-mode", 0x0003), // get list
     ("entry", "meter", 0x0043), // get list watch
     ("entry", "rate-bound", 0x0043), // get list watch
     ("entry", "rate-window", 0x003f), // get list create update delete apply
-    ("entry", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("entry", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("entry", "signing-ring", 0x0003), // get list
-    ("entry", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("entry", "switch", 0x0183), // get(self) list(self)
+    ("entry", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("entry", "switch", 0x0303), // get(self) list(self)
     ("entry", "tenant", 0x0003), // get list
-    ("entry", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("entry", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("entry", "usage-emitter", 0x0043), // get list watch
     ("exchange", "boundary", 0x0043), // get list watch
     ("exchange", "client-document", 0x0003), // get list
@@ -2369,9 +2369,9 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("exchange", "grant-vocabulary", 0x0043), // get list watch
     ("exchange", "installation-client", 0x0043), // get list watch
     ("exchange", "installation-client-secret", 0x0003), // get list
-    ("exchange", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("exchange", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("exchange", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("exchange", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exchange", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("exchange", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("exchange", "maintenance-mode", 0x0003), // get list
     ("exchange", "meter", 0x0043), // get list watch
     ("exchange", "pending-enrolment", 0x003f), // get list create update delete apply
@@ -2382,12 +2382,12 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("exchange", "predefined-policy-link", 0x003f), // get list create update delete apply
     ("exchange", "predefined-policy-link-temporary", 0x003f), // get list create update delete apply
     ("exchange", "regulated-party", 0x0043), // get list watch
-    ("exchange", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exchange", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("exchange", "seen-instance-identity", 0x003f), // get list create update delete apply
     ("exchange", "session-chain", 0x0003), // get list
     ("exchange", "sign-in-methods-tenant", 0x003f), // get list create update delete apply
-    ("exchange", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("exchange", "switch", 0x0183), // get(self) list(self)
+    ("exchange", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exchange", "switch", 0x0303), // get(self) list(self)
     ("exchange", "tenant", 0x003f), // get list create update delete apply
     ("exchange", "tenant-branding", 0x003f), // get list create update delete apply
     ("exchange", "tenant-client", 0x003f), // get list create update delete apply
@@ -2395,129 +2395,129 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("exchange", "token-lifetime-tenant", 0x003f), // get list create update delete apply
     ("exchange", "trust-anchors", 0x0043), // get list watch
     ("exchange", "trust-bundle", 0x0003), // get list
-    ("exchange", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("exchange", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("exchange", "upstream-link", 0x0003), // get list
     ("exchange", "usage-emitter", 0x0043), // get list watch
     ("exchange", "verifier-key-cache", 0x003f), // get list create update delete apply
     ("exporter", "backup-plan", 0x0043), // get list watch
     ("exporter", "boundary", 0x0043), // get list watch
-    ("exporter", "client-secret", 0x0003), // get list
-    ("exporter", "client-secret-export", 0x0003), // get list
-    ("exporter", "console-channel", 0x0003), // get list
+    ("exporter", "client-secret", 0x0083), // get list list_tenants
+    ("exporter", "client-secret-export", 0x0083), // get list list_tenants
+    ("exporter", "console-channel", 0x0083), // get list list_tenants
     ("exporter", "crl", 0x0043), // get list watch
-    ("exporter", "data-key-wrap", 0x0003), // get list
-    ("exporter", "directory-connection", 0x0003), // get list
+    ("exporter", "data-key-wrap", 0x0083), // get list list_tenants
+    ("exporter", "directory-connection", 0x0083), // get list list_tenants
     ("exporter", "enrolment-token", 0x0003), // get list
-    ("exporter", "entra-connection", 0x0003), // get list
-    ("exporter", "erasure-hold", 0x0003), // get list
+    ("exporter", "entra-connection", 0x0083), // get list list_tenants
+    ("exporter", "erasure-hold", 0x0083), // get list list_tenants
     ("exporter", "export-cursor", 0x003f), // get list create update delete apply
     ("exporter", "export-destination", 0x0043), // get list watch
     ("exporter", "export-manifest", 0x003f), // get list create update delete apply
     ("exporter", "export-report", 0x003f), // get list create update delete apply
-    ("exporter", "git-hub-account-link", 0x0003), // get list
-    ("exporter", "git-hub-app", 0x0003), // get list
-    ("exporter", "git-hub-installation", 0x0003), // get list
-    ("exporter", "held-change", 0x0003), // get list
-    ("exporter", "issued-certificate", 0x0003), // get list
-    ("exporter", "issued-ssh-certificate", 0x0003), // get list
+    ("exporter", "git-hub-account-link", 0x0083), // get list list_tenants
+    ("exporter", "git-hub-app", 0x0083), // get list list_tenants
+    ("exporter", "git-hub-installation", 0x0083), // get list list_tenants
+    ("exporter", "held-change", 0x0083), // get list list_tenants
+    ("exporter", "issued-certificate", 0x0083), // get list list_tenants
+    ("exporter", "issued-ssh-certificate", 0x0083), // get list list_tenants
     ("exporter", "key-certificate", 0x0043), // get list watch
-    ("exporter", "key-revocation", 0x0043), // get list watch
+    ("exporter", "key-revocation", 0x00c3), // get list watch list_tenants
     ("exporter", "krl", 0x0043), // get list watch
     ("exporter", "kv-secret", 0x0003), // get list
     ("exporter", "kv-version", 0x0003), // get list
-    ("exporter", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("exporter", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("exporter", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("exporter", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exporter", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("exporter", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("exporter", "maintenance-mode", 0x0003), // get list
     ("exporter", "meter", 0x0043), // get list watch
-    ("exporter", "minter-connection", 0x0003), // get list
-    ("exporter", "minter-target", 0x0003), // get list
+    ("exporter", "minter-connection", 0x0083), // get list list_tenants
+    ("exporter", "minter-target", 0x0083), // get list list_tenants
     ("exporter", "open-pgp-binding", 0x0003), // get list
-    ("exporter", "person", 0x0003), // get list
-    ("exporter", "person-hold", 0x0003), // get list
-    ("exporter", "person-status", 0x0003), // get list
-    ("exporter", "policy-link", 0x0003), // get list
-    ("exporter", "predefined-policy-link", 0x0003), // get list
-    ("exporter", "reconcile-target", 0x0003), // get list
-    ("exporter", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exporter", "person", 0x0083), // get list list_tenants
+    ("exporter", "person-hold", 0x0083), // get list list_tenants
+    ("exporter", "person-status", 0x0083), // get list list_tenants
+    ("exporter", "policy-link", 0x0083), // get list list_tenants
+    ("exporter", "predefined-policy-link", 0x0083), // get list list_tenants
+    ("exporter", "reconcile-target", 0x0083), // get list list_tenants
+    ("exporter", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("exporter", "retention", 0x0043), // get list watch
-    ("exporter", "revocation", 0x0003), // get list
+    ("exporter", "revocation", 0x0083), // get list list_tenants
     ("exporter", "seen-instance-identity", 0x0003), // get list
-    ("exporter", "sign-in-methods-tenant", 0x0003), // get list
+    ("exporter", "sign-in-methods-tenant", 0x0083), // get list list_tenants
     ("exporter", "signing-ring", 0x0043), // get list watch
-    ("exporter", "slack-connection", 0x0003), // get list
-    ("exporter", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("exporter", "ssh-revocation", 0x0003), // get list
-    ("exporter", "staff-passkey", 0x0003), // get list
+    ("exporter", "slack-connection", 0x0083), // get list list_tenants
+    ("exporter", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("exporter", "ssh-revocation", 0x0083), // get list list_tenants
+    ("exporter", "staff-passkey", 0x0083), // get list list_tenants
     ("exporter", "switch", 0x0003), // get list
-    ("exporter", "tenant", 0x0003), // get list
-    ("exporter", "tenant-branding", 0x0003), // get list
-    ("exporter", "tenant-client", 0x0003), // get list
-    ("exporter", "token-lifetime-tenant", 0x0003), // get list
-    ("exporter", "tombstone", 0x0003), // get list
+    ("exporter", "tenant", 0x0083), // get list list_tenants
+    ("exporter", "tenant-branding", 0x0083), // get list list_tenants
+    ("exporter", "tenant-client", 0x0083), // get list list_tenants
+    ("exporter", "token-lifetime-tenant", 0x0083), // get list list_tenants
+    ("exporter", "tombstone", 0x0083), // get list list_tenants
     ("exporter", "trust-anchors", 0x0043), // get list watch
     ("exporter", "trust-bundle", 0x0043), // get list watch
-    ("exporter", "tunables", 0x21c3), // get(self) list(self) watch(self)
-    ("exporter", "upstream-link", 0x0003), // get list
-    ("exporter", "upstream-pin", 0x0003), // get list
+    ("exporter", "tunables", 0x4343), // get(self) list(self) watch(self)
+    ("exporter", "upstream-link", 0x0083), // get list list_tenants
+    ("exporter", "upstream-pin", 0x0083), // get list list_tenants
     ("exporter", "usage-emitter", 0x0043), // get list watch
     ("indexer", "audit-catalogue", 0x0043), // get list watch
     ("indexer", "audit-log", 0x0043), // get list watch
     ("indexer", "boundary", 0x0043), // get list watch
-    ("indexer", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("indexer", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("indexer", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("indexer", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("indexer", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("indexer", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("indexer", "maintenance-mode", 0x0003), // get list
     ("indexer", "meter", 0x0043), // get list watch
-    ("indexer", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("indexer", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("indexer", "switch", 0x0183), // get(self) list(self)
+    ("indexer", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("indexer", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("indexer", "switch", 0x0303), // get(self) list(self)
     ("indexer", "tenant", 0x0003), // get list
-    ("indexer", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("indexer", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("indexer", "usage-emitter", 0x0043), // get list watch
     ("key", "boundary", 0x0043), // get list watch
     ("key", "data-key-wrap", 0x007f), // get list create update delete apply watch
     ("key", "key-certificate", 0x003f), // get list create update delete apply
     ("key", "key-plan", 0x0043), // get list watch
     ("key", "key-revocation", 0x0047), // get list create watch
-    ("key", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("key", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("key", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("key", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("key", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("key", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("key", "maintenance-mode", 0x0003), // get list
     ("key", "meter", 0x0043), // get list watch
     ("key", "pin-release", 0x007f), // get list create update delete apply watch
     ("key", "pin-release-request", 0x007f), // get list create update delete apply watch
-    ("key", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("key", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("key", "signing-ring", 0x0003), // get list
-    ("key", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("key", "switch", 0x0183), // get(self) list(self)
+    ("key", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("key", "switch", 0x0303), // get(self) list(self)
     ("key", "tenant", 0x0003), // get list
     ("key", "trust-anchors", 0x0043), // get list watch
-    ("key", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("key", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("key", "usage-emitter", 0x0043), // get list watch
     ("kv", "boundary", 0x0043), // get list watch
     ("kv", "key-revocation", 0x0003), // get list
     ("kv", "kv-secret", 0x003f), // get list create update delete apply
     ("kv", "kv-store", 0x0043), // get list watch
     ("kv", "kv-version", 0x003f), // get list create update delete apply
-    ("kv", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("kv", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("kv", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("kv", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("kv", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("kv", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("kv", "maintenance-mode", 0x0003), // get list
     ("kv", "meter", 0x0043), // get list watch
-    ("kv", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("kv", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("kv", "signing-ring", 0x0003), // get list
-    ("kv", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("kv", "switch", 0x0183), // get(self) list(self)
+    ("kv", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("kv", "switch", 0x0303), // get(self) list(self)
     ("kv", "tenant", 0x0003), // get list
-    ("kv", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("kv", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("kv", "usage-emitter", 0x0043), // get list watch
     ("policy", "boundary", 0x0043), // get list watch
     ("policy", "grant-vocabulary", 0x0043), // get list watch
     ("policy", "kv-store", 0x0043), // get list watch
-    ("policy", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("policy", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("policy", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("policy", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("policy", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("policy", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("policy", "maintenance-mode", 0x0003), // get list
     ("policy", "meter", 0x0043), // get list watch
     ("policy", "minter-bounds", 0x0043), // get list watch
@@ -2529,25 +2529,25 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("policy", "predefined-policy-link-temporary", 0x0043), // get list watch
     ("policy", "reconcile-target", 0x0003), // get list
     ("policy", "regulated-party-policy", 0x0043), // get list watch
-    ("policy", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("policy", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("policy", "switch", 0x0183), // get(self) list(self)
+    ("policy", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("policy", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("policy", "switch", 0x0303), // get(self) list(self)
     ("policy", "tenant", 0x0003), // get list
-    ("policy", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("policy", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("policy", "usage-emitter", 0x0043), // get list watch
     ("reader", "audit-catalogue", 0x0043), // get list watch
     ("reader", "audit-log", 0x0043), // get list watch
     ("reader", "boundary", 0x0043), // get list watch
-    ("reader", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("reader", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("reader", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("reader", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("reader", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("reader", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("reader", "maintenance-mode", 0x0003), // get list
     ("reader", "meter", 0x0043), // get list watch
-    ("reader", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("reader", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("reader", "switch", 0x0183), // get(self) list(self)
+    ("reader", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("reader", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("reader", "switch", 0x0303), // get(self) list(self)
     ("reader", "tenant", 0x0003), // get list
-    ("reader", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("reader", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("reader", "usage-emitter", 0x0043), // get list watch
     ("session", "auth-code", 0x003f), // get list create update delete apply
     ("session", "boundary", 0x0043), // get list watch
@@ -2569,30 +2569,30 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("session", "grant-vocabulary", 0x0043), // get list watch
     ("session", "installation-client", 0x0043), // get list watch
     ("session", "installation-client-secret", 0x0003), // get list
-    ("session", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("session", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("session", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("session", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("session", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("session", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("session", "maintenance-mode", 0x0003), // get list
     ("session", "meter", 0x0043), // get list watch
     ("session", "person", 0x003f), // get list create update delete apply
     ("session", "person-hold", 0x003f), // get list create update delete apply
     ("session", "person-status", 0x003f), // get list create update delete apply
     ("session", "regulated-party", 0x0043), // get list watch
-    ("session", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("session", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("session", "retention", 0x0043), // get list watch
     ("session", "session-chain", 0x003f), // get list create update delete apply
     ("session", "sign-in-methods", 0x0043), // get list watch
     ("session", "sign-in-methods-tenant", 0x0003), // get list
-    ("session", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("session", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("session", "staff-passkey", 0x003f), // get list create update delete apply
-    ("session", "switch", 0x0183), // get(self) list(self)
+    ("session", "switch", 0x0303), // get(self) list(self)
     ("session", "tenant", 0x0003), // get list
     ("session", "tenant-branding", 0x0003), // get list
     ("session", "tenant-client", 0x0003), // get list
     ("session", "token-lifetime", 0x0043), // get list watch
     ("session", "token-lifetime-tenant", 0x0003), // get list
     ("session", "tombstone", 0x003f), // get list create update delete apply
-    ("session", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("session", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("session", "upstream", 0x0043), // get list watch
     ("session", "upstream-link", 0x003f), // get list create update delete apply
     ("session", "upstream-metadata", 0x0003), // get list
@@ -2609,84 +2609,84 @@ pub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[
     ("signer", "key-certificate", 0x0003), // get list
     ("signer", "key-plan", 0x0043), // get list watch
     ("signer", "key-revocation", 0x0043), // get list watch
-    ("signer", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("signer", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("signer", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("signer", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("signer", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("signer", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("signer", "maintenance-mode", 0x0003), // get list
     ("signer", "meter", 0x0043), // get list watch
     ("signer", "open-pgp-binding", 0x003f), // get list create update delete apply
     ("signer", "person", 0x0003), // get list
     ("signer", "regulated-party", 0x0043), // get list watch
-    ("signer", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("signer", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("signer", "signing-ring", 0x003f), // get list create update delete apply
-    ("signer", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("signer", "switch", 0x0183), // get(self) list(self)
+    ("signer", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("signer", "switch", 0x0303), // get(self) list(self)
     ("signer", "tenant", 0x0003), // get list
     ("signer", "tenant-client", 0x0003), // get list
     ("signer", "token-lifetime", 0x0043), // get list watch
     ("signer", "token-lifetime-tenant", 0x0003), // get list
     ("signer", "trust-anchors", 0x0043), // get list watch
-    ("signer", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("signer", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("signer", "usage-emitter", 0x0043), // get list watch
     ("ssh-ca", "boundary", 0x0043), // get list watch
     ("ssh-ca", "issued-ssh-certificate", 0x003f), // get list create update delete apply
     ("ssh-ca", "key-certificate", 0x0003), // get list
     ("ssh-ca", "key-plan", 0x0043), // get list watch
     ("ssh-ca", "krl", 0x003f), // get list create update delete apply
-    ("ssh-ca", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("ssh-ca", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("ssh-ca", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("ssh-ca", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ssh-ca", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("ssh-ca", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("ssh-ca", "maintenance-mode", 0x0003), // get list
     ("ssh-ca", "meter", 0x0043), // get list watch
     ("ssh-ca", "pki-profile", 0x0043), // get list watch
-    ("ssh-ca", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("ssh-ca", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ssh-ca", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("ssh-ca", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("ssh-ca", "ssh-revocation", 0x003f), // get list create update delete apply
-    ("ssh-ca", "switch", 0x0183), // get(self) list(self)
+    ("ssh-ca", "switch", 0x0303), // get(self) list(self)
     ("ssh-ca", "tenant", 0x0003), // get list
     ("ssh-ca", "trust-anchors", 0x0043), // get list watch
-    ("ssh-ca", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("ssh-ca", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("ssh-ca", "usage-emitter", 0x0043), // get list watch
     ("store", "boundary", 0x0043), // get list watch
-    ("store", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("store", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("store", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("store", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("store", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("store", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("store", "maintenance-mode", 0x003f), // get list create update delete apply
     ("store", "meter", 0x0043), // get list watch
-    ("store", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("store", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("store", "switch", 0x0183), // get(self) list(self)
+    ("store", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("store", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("store", "switch", 0x0303), // get(self) list(self)
     ("store", "tenant", 0x0003), // get list
-    ("store", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("store", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("store", "usage-emitter", 0x0043), // get list watch
     ("witness", "audit-log", 0x0043), // get list watch
     ("witness", "audit-witnesses", 0x0043), // get list watch
     ("witness", "boundary", 0x0043), // get list watch
-    ("witness", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("witness", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("witness", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("witness", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("witness", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("witness", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("witness", "maintenance-mode", 0x0003), // get list
     ("witness", "meter", 0x0043), // get list watch
-    ("witness", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("witness", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("witness", "switch", 0x0183), // get(self) list(self)
+    ("witness", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("witness", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("witness", "switch", 0x0303), // get(self) list(self)
     ("witness", "tenant", 0x0003), // get list
-    ("witness", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("witness", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("witness", "usage-emitter", 0x0043), // get list watch
     ("writer", "audit-catalogue", 0x0043), // get list watch
     ("writer", "audit-log", 0x0043), // get list watch
     ("writer", "audit-witnesses", 0x0043), // get list watch
     ("writer", "boundary", 0x0043), // get list watch
-    ("writer", "lease", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("writer", "log-level-override", 0x21c3), // get(self) list(self) watch(self)
-    ("writer", "log-settings", 0x21c3), // get(self) list(self) watch(self)
+    ("writer", "lease", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("writer", "log-level-override", 0x4343), // get(self) list(self) watch(self)
+    ("writer", "log-settings", 0x4343), // get(self) list(self) watch(self)
     ("writer", "maintenance-mode", 0x0003), // get list
     ("writer", "meter", 0x0043), // get list watch
-    ("writer", "replay-guard", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("writer", "spent-grant", 0x1fbf), // get(self) list(self) create(self) update(self) delete(self) apply(self)
-    ("writer", "switch", 0x0183), // get(self) list(self)
+    ("writer", "replay-guard", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("writer", "spent-grant", 0x3f3f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("writer", "switch", 0x0303), // get(self) list(self)
     ("writer", "tenant", 0x0003), // get list
-    ("writer", "tunables", 0x21c3), // get(self) list(self) watch(self)
+    ("writer", "tunables", 0x4343), // get(self) list(self) watch(self)
     ("writer", "usage-emitter", 0x0043), // get list watch
 ];
 
@@ -2803,11 +2803,12 @@ pub(crate) static CALLERS: &[(&str, &[&str])] = &[
 ];
 
 // The append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv"];
+pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs"];
 
 // (driver user, owning actor), sorted by driver.
 pub(crate) static DRIVER_OWNERS: &[(&str, &str)] = &[
     ("driver-exporter-dir", "exporter"),
+    ("driver-exporter-fs", "exporter"),
     ("driver-indexer-fs", "indexer"),
     ("driver-indexer-sqlite", "indexer"),
     ("driver-key-software", "key"),
@@ -2942,7 +2943,7 @@ pub(crate) static ACTORS: &[Actor] = &[
         family: "data",
         language: "Rust",
         holder: true,
-        ports: &["data", "keys", "audit-emit", "destination"],
+        ports: &["data", "keys", "audit-emit", "destination", "blob"],
         calls: &["policy"],
         egress: &["export-destinations"],
     },

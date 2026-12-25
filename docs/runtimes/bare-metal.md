@@ -277,6 +277,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-ca@.service` | 64 | 12.8 |
 | `sluis-console@.service` | 96 | estimate: as the signer |
 | `sluis-drv-exporter-dir@.service` | 64 | 3.4 |
+| `sluis-drv-exporter-fs@.service` | 64 | estimate: as the writer's blob driver, which is the same driver |
 | `sluis-drv-indexer-fs@.service` | 64 | 4.4 |
 | `sluis-drv-indexer-sqlite@.service` | 64 | 8.7 |
 | `sluis-drv-key-software@.service` | 96 | 26.9 |

@@ -14,11 +14,11 @@ import (
 
 // The verbs of a store rule, as bit positions (the index in this list). The generated tables and the
 // hand-written lookups of both kits use the same positions: kits/go/registry/registry.go and kits/rust/sluis-registry/src/lib.rs.
-var verbNames = []string{"get", "list", "create", "update", "delete", "apply", "watch"}
+var verbNames = []string{"get", "list", "create", "update", "delete", "apply", "watch", "list_tenants"}
 
 // selfShift: bit (selfShift + verb position) says that the rule for that verb holds only for ids that start
 // with "<actor>/".
-const selfShift = 7
+const selfShift = 8
 
 var opNames = []string{"seal", "open", "sign", "mac", "public-key", "wrap", "unwrap", "certify"}
 
@@ -39,6 +39,8 @@ type kind struct {
 	// Merge is the merge rule of a backed-up kind (kinds.yaml, `merge_rules`); "" for every other kind.
 	Merge              string
 	TTLDefault, TTLMax time.Duration
+	// LeaseHold marks a lease kind (kinds.yaml, `lease_hold`): how long an ended lease is kept; 0 for every other kind.
+	LeaseHold time.Duration
 	// TTLDefaultStated: the registry row gives the default as a duration and nothing else ("5m"). A default taken from
 	// prose ("human chain 24h absolute; ...") is in TTLDefault for the tables, and the declaration leaves it out.
 	TTLDefaultStated bool
@@ -335,6 +337,14 @@ func (b *builder) kinds(m *model) {
 			b.errorf("%s: a temp kind needs a ttl", k.Name)
 		}
 
+		if k.LeaseHold != "" {
+			d, ok, whole := parseDuration(k.LeaseHold)
+			if !ok || !whole || k.Class != "temp" || d < row.TTLMax || len(k.Indexes) > 0 {
+				b.errorf("%s: lease_hold %q: a duration of at least ttl.max, on a temp kind with no index", k.Name, k.LeaseHold)
+			}
+			row.LeaseHold = d
+		}
+
 		b.checkKind(k)
 
 		// the rules
@@ -376,6 +386,11 @@ func (b *builder) kinds(m *model) {
 		// ids only (Switch), which would leave the backup unable to read the kind.
 		if k.BackedUp == "yes" {
 			add("exporter", seg, bit("get")|bit("list"), false)
+			// To read a tenant kind in full the job must know which tenants have items of it. No other actor gets the
+			// verb, on any kind.
+			if k.Scope == "boundary+tenant" {
+				add("exporter", seg, bit("list_tenants"), false)
+			}
 		}
 
 		m.kinds = append(m.kinds, row)

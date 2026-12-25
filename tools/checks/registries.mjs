@@ -58,7 +58,7 @@ const PRODUCT_LAYERS = ['core', 'add-on'];
 // How a restore applies the audit facts that are newer than its archive (ADR 0010, REQ-BACKUP-061).
 const MERGE_RULES = ['union', 'tighten', 'latest'];
 const KIND_FIELDS = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'layer', 'links', 'writer', 'readers', 'exportable', 'backed_up', 'merge',
-  'ttl', 'indexes', 'purposes', 'self_scoped', 'create_only', 'status', 'product_layer', 'owned_by', 'watched_by', 'personal', 'sealed_under', 'notes'];
+  'ttl', 'lease_hold', 'indexes', 'purposes', 'self_scoped', 'create_only', 'status', 'product_layer', 'owned_by', 'watched_by', 'personal', 'sealed_under', 'notes'];
 const KIND_REQUIRED = ['name', 'serves', 'scope', 'class', 'treatment', 'profile', 'writer', 'readers', 'exportable', 'backed_up'];
 const KIND_TOP = ['schema', 'checked', 'writers_outside_sluis', 'combine_rules', 'merge_rules', 'layered_groups', 'built_in', 'not_kinds', 'kinds'];
 const OUTSIDE = ['IaC', 'pipeline'];
@@ -328,6 +328,13 @@ for (const [i, k] of list.entries()) {
     }
   }
   if (k.class === 'durable' && 'ttl' in k && (!isObj(k.ttl) || typeof k.ttl.field !== 'string')) error(`${at}: a durable kind's ttl names the expiry field`);
+  if ('lease_hold' in k) {
+    const hold = seconds(k.lease_hold);
+    const max = seconds(k.ttl?.max);
+    if (k.class !== 'temp') error(`${at}: only a temp kind has a lease_hold`);
+    else if (hold === null || max === null || hold < max) error(`${at}: lease_hold must be a duration, at least the kind's ttl.max`);
+    if ('indexes' in k) error(`${at}: a kind with a lease_hold has no index`);
+  }
   // the writer: one
   const w = k.writer;
   if (typeof w !== 'string') error(`${at}: writer must be one actor (a kind has one writer)`);

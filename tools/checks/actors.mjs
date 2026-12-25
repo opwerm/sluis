@@ -184,7 +184,7 @@ function checkActor(a, at, audit) {
   const ports = isStrList(a.ports) ? a.ports : [];
   for (const port of ports) {
     const def = portDefs[port];
-    if (def && def.shared !== true && def.family !== a.family) error(`${at}: port ${port} belongs to the ${def.family} family; a port is never shared between families`);
+    if (def && def.shared !== true && def.family !== a.family && !(isStrList(def.also) && def.also.includes(a.name))) error(`${at}: port ${port} belongs to the ${def.family} family; a port is shared between families only where the port names the actor under \`also\``);
   }
   if (a.family === 'work') {
     for (const port of WORK_PORTS) if (!ports.includes(port)) error(`${at}: a work actor has a ${port} port`);
@@ -203,6 +203,15 @@ function checkActor(a, at, audit) {
 }
 for (const [i, a] of actors.entries()) checkActor(a, `${REGISTRY}: actors[${i}]${a?.name ? ` (${a.name})` : ''}`, false);
 for (const [i, a] of auditPieces.entries()) checkActor(a, `${REGISTRY}: audit_pieces[${i}]${a?.name ? ` (${a.name})` : ''}`, true);
+// an `also` of a port names an actor of another family that lists the port, so that no name outlives its use
+for (const [n, p] of Object.entries(portDefs)) {
+  if (!isObj(p) || !('also' in p)) continue;
+  if (p.shared === true || !isStrList(p.also) || !p.also.length) { error(`${REGISTRY}: ports.${n}: also is a list of actors, on a port of one family`); continue; }
+  for (const name of p.also) {
+    const a = everyone.get(name);
+    if (!a || a.family === p.family || !(isStrList(a.ports) && a.ports.includes(n))) error(`${REGISTRY}: ports.${n}: also names ${name}, which is not an actor of another family with the port`);
+  }
+}
 // calls resolve after every actor is known
 for (const a of [...actors, ...auditPieces, ...platform]) {
   if (!isStrList(a?.calls)) continue;

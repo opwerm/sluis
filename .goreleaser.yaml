@@ -192,6 +192,17 @@ builds:
       - "SLUIS_VERSION={{ .Version }}"
       - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
     targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+  - id: driver-exporter-fs
+    builder: rust
+    dir: .
+    binary: driver-exporter-fs
+    tool: ./tools/release/cargo-auditable.sh
+    command: zigbuild
+    flags: [--release, --locked, --package=sluis-driver-exporter-fs]
+    env:
+      - "SLUIS_VERSION={{ .Version }}"
+      - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
+    targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
   - id: driver-indexer-fs
     builder: rust
     dir: .
@@ -360,6 +371,11 @@ archives:
     ids: [driver-exporter-dir]
     formats: [tar.gz]
     name_template: "sluis-driver-exporter-dir_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: driver-exporter-fs
+    ids: [driver-exporter-fs]
+    formats: [tar.gz]
+    name_template: "sluis-driver-exporter-fs_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: driver-indexer-fs
     ids: [driver-indexer-fs]

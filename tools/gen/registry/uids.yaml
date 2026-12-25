@@ -58,3 +58,5 @@ names:
   - driver-exporter-dir
   # the key-value service (ADR 0047), added after the list was first made
   - kv
+  # the file blob driver of exporter's backup job: write once, in a directory of its own (ADR 0010)
+  - driver-exporter-fs

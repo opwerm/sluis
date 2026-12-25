@@ -889,6 +889,54 @@ actions:
       status_code: not_exportable
       sluis: {destination: edge, document: bundle}
 
+  # exporter@'s backup job (ADR 0010): one record for every run that ends, with its archive as the entity. It holds the
+  # names of kinds, counts, digests and the ids of keys, and no item, no value and no person.
+  - name: backup.completed
+    actor: exporter
+    class: 3004
+    activity: {id: 1}
+    outcomes: [success]
+    entity: {type: backup_archive, name: true}
+    fields:
+      archive: {type: ident, required: true}
+      destination: {type: ident, required: true}
+      started_at: {type: uint, required: true}
+      ended_at: {type: uint, required: true}
+      kinds:
+        map: {fields: {items: {type: uint, required: true}}}
+        key: {type: ident}
+        max: 64
+        required: true
+      bytes: {type: uint, required: true}
+      sha384: {type: hex96, required: true}
+      recipients: {items: ident, max: 16, required: true}
+    example:
+      entity: {name: a1b2c3}
+      sluis: {archive: a1b2c3, destination: local, started_at: 1794000000, ended_at: 1794000042, kinds: {Person: {items: 2}}, bytes: 4096, sha384: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", recipients: [restore-key, recovery-key]}
+
+  - name: backup.failed
+    actor: exporter
+    class: 3004
+    activity: {id: 1}
+    outcomes: [failure]
+    entity: {type: backup_archive, name: true}
+    fields:
+      archive: {type: ident, required: true}
+      destination: {type: ident, required: true}
+      started_at: {type: uint, required: true}
+      ended_at: {type: uint, required: true}
+      kinds:
+        map: {fields: {items: {type: uint, required: true}}}
+        key: {type: ident}
+        max: 64
+      bytes: {type: uint}
+      sha384: {type: hex96}
+      recipients: {items: ident, max: 16}
+    example:
+      entity: {name: a1b2c3}
+      status_code: destination_unavailable
+      sluis: {archive: a1b2c3, destination: local, started_at: 1794000000, ended_at: 1794000005}
+
   # exchange (actors/exchange/internal/exchanged/audit.go): one record for every exchange.
   - name: exchange.token
     actor: exchange

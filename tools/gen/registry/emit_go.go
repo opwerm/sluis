@@ -109,7 +109,7 @@ func emitGo(m *model) ([]byte, error) {
 		}
 		perActor[k.Actor][k.Segment] = bits
 	}
-	p("// storeRules: actor, then kind segment, then the verbs (bit i is verbNames[i]; bit 7+i marks the verb as\n// self-scoped).\nvar storeRules = map[string]map[string]uint16{\n")
+	p("// storeRules: actor, then kind segment, then the verbs (bit i is verbNames[i]; bit 8+i marks the verb as\n// self-scoped).\nvar storeRules = map[string]map[string]uint16{\n")
 	for _, a := range sortedKeys(perActor) {
 		p("\t%q: {\n", a)
 		for _, s := range sortedKeys(perActor[a]) {
