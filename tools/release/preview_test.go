@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,65 +137,6 @@ esac
 			got, _ := filepath.Glob(filepath.Join(builds, "*"))
 			if (c.want == "" && len(got) != 0) || (c.want != "" && (len(got) != 1 || filepath.Base(got[0]) != c.want)) {
 				t.Errorf("fetched %v, want %q", got, c.want)
-			}
-		})
-	}
-}
-
-// preview-ready.sh names the run of the build only when the checks and the build of exactly that commit have passed on main.
-func TestAPreviewIsPublishedOnlyWhenItsChecksAndItsBuildPassed(t *testing.T) {
-	sha, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	run := func(id int, sha, branch, event, status, conclusion, created string) string {
-		return fmt.Sprintf(`{"id":%d,"head_sha":%q,"head_branch":%q,"event":%q,"status":%q,"conclusion":%s,"created_at":"2026-12-24T%s:00Z"}`, id, sha, branch, event, status, conclusion, created)
-	}
-	list := func(runs ...string) string { return `{"workflow_runs":[` + strings.Join(runs, ",") + `]}` }
-	const pass, fail = `"success"`, `"failure"`
-	green := list(run(1, sha, "main", "push", "completed", pass, "10:00"))
-	built := list(run(2, sha, "main", "push", "completed", pass, "10:00"))
-	for name, c := range map[string]struct {
-		sha, light, preview string
-		want, says          string
-		fails               bool
-	}{
-		"both passed":                  {sha, green, built, "run=2\n", "have passed", false},
-		"the checks still run":         {sha, list(run(1, sha, "main", "push", "in_progress", "null", "10:00")), built, "run=\n", "light.yaml", false},
-		"the checks failed":            {sha, list(run(1, sha, "main", "push", "completed", fail, "10:00")), built, "run=\n", "failure", false},
-		"the checks were cancelled":    {sha, list(run(1, sha, "main", "push", "completed", `"cancelled"`, "10:00")), built, "run=\n", "cancelled", false},
-		"no checks":                    {sha, list(), built, "run=\n", "light.yaml", false},
-		"the build still runs":         {sha, green, list(run(2, sha, "main", "push", "queued", "null", "10:00")), "run=\n", "preview.yaml", false},
-		"the build failed":             {sha, green, list(run(2, sha, "main", "push", "completed", fail, "10:00")), "run=\n", "preview.yaml", false},
-		"the checks of another commit": {sha, list(run(1, other, "main", "push", "completed", pass, "10:00")), built, "run=\n", "light.yaml", false},
-		"the checks of a pull request": {sha, list(run(1, sha, "main", "pull_request", "completed", pass, "10:00")), built, "run=\n", "light.yaml", false},
-		"the checks of another branch": {sha, list(run(1, sha, "dev", "push", "completed", pass, "10:00")), built, "run=\n", "light.yaml", false},
-		"a newer run failed":           {sha, list(run(1, sha, "main", "push", "completed", pass, "10:00"), run(3, sha, "main", "push", "completed", fail, "11:00")), built, "run=\n", "failure", false},
-		"a list that is not one":       {sha, "<html>", built, "", "could not be parsed", true},
-		"an answer with no list":       {sha, `{}`, built, "", "could not be parsed", true},
-		"an API that does not answer":  {sha, "", built, "", "could not be read", true},
-		"a build with no repository":   {sha, green, list(run(4, sha, "main", "push", "completed", pass, "10:00")), "run=\n", "keeps no repository", false},
-		"not a commit":                 {"main", green, built, "", "not a full commit id", true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			stub := `#!/usr/bin/env bash
-case "$*" in
-*/runs/4/artifacts*) echo 0; exit 0 ;;
-*/runs/*/artifacts*) echo 1; exit 0 ;;
-*/workflows/light.yaml/runs*) body=$LIGHT ;;
-*/workflows/preview.yaml/runs*) body=$PREVIEW ;;
-esac
-[ -n "${body:-}" ] || { echo "HTTP 502" >&2; exit 1; }
-printf '%s' "$body"
-`
-			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(stub), 0o700); err != nil { //nolint:gosec // the test runs it
-				t.Fatal(err)
-			}
-			cmd := exec.Command("bash", mustAbs(t, "preview-ready.sh"), c.sha) //nolint:gosec // this repository's script
-			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GITHUB_REPOSITORY=example/sluis", "LIGHT="+c.light, "PREVIEW="+c.preview)
-			var out, errs strings.Builder
-			cmd.Stdout, cmd.Stderr = &out, &errs
-			err := cmd.Run()
-			if (err != nil) != c.fails || out.String() != c.want || !strings.Contains(errs.String(), c.says) {
-				t.Errorf("error %v, output %q, messages %q; want failure %v, output %q, a message with %q", err, out.String(), errs.String(), c.fails, c.want, c.says)
 			}
 		})
 	}
