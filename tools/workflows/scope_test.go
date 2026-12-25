@@ -13,9 +13,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// The rehearsal is the longest job of the run, so a pull request or a merge group runs its steps only when the change can
-// affect the release; the job itself still runs, because the job `checks` counts a skipped job as a failure. A push to main is
-// never narrowed: the release workflow's gate needs that run to be a full one.
+// The rehearsal is the longest job of the run, so a merge group runs its steps only when the change can affect the release;
+// the job itself still runs, because the job `checks` counts a skipped job as a failure. A push (to main or to a release/**
+// branch) is never narrowed: the release workflow's gate needs the run of main to be a full one.
 
 // scopeStep returns the script of the step `scope` of the job release of checks.yaml, and the job's other steps.
 func scopeStep(t *testing.T) (script string, others []map[string]any) {
@@ -151,35 +151,35 @@ func TestTheRehearsalRunsOnlyWhenTheChangeCanAffectTheRelease(t *testing.T) {
 		change func(string)
 		want   string
 	}{
-		"a markdown file":                     {"pull_request", write(map[string]string{"docs/a.md": "b\n", "README.md": "x\n"}), "false"},
-		"a page of the site":                  {"pull_request", write(map[string]string{"site/src/x.astro": "x\n", "docs/b.mdx": "x\n"}), "false"},
-		"a yaml file in docs":                 {"pull_request", write(map[string]string{"docs/requirements/x.yaml": "x: 1\n"}), "false"},
-		"the code of an actor":                {"pull_request", write(map[string]string{"actors/x/main.go": "package main\n"}), "false"},
-		"a test":                              {"pull_request", write(map[string]string{"kits/go/x/x_test.go": "package x\n"}), "false"},
-		"the code of an actor, a merge group": {"merge_group", write(map[string]string{"actors/x/main.go": "package main\n"}), "false"},
-		"Cargo.lock":                          {"pull_request", write(map[string]string{"Cargo.lock": "x\n"}), "true"},
-		"go.sum":                              {"pull_request", write(map[string]string{"go.sum": "x\n"}), "true"},
-		"a manifest of an actor":              {"pull_request", write(map[string]string{"actors/x/Cargo.toml": "x\n"}), "true"},
-		"a module of a kit":                   {"pull_request", write(map[string]string{"kits/go/x/go.mod": "x\n"}), "true"},
-		"the toolchain":                       {"pull_request", write(map[string]string{"rust-toolchain.toml": "x\n"}), "true"},
-		"the Justfile":                        {"pull_request", write(map[string]string{"Justfile": "x:\n"}), "true"},
-		"devbox":                              {"pull_request", write(map[string]string{"devbox.json": "{}\n"}), "true"},
-		"the GoReleaser configuration":        {"pull_request", write(map[string]string{".goreleaser.yaml": "x: 1\n"}), "true"},
-		"a Dockerfile of the release":         {"pull_request", write(map[string]string{"deploy/release/Dockerfile.x": "x\n"}), "true"},
-		"the local installation":              {"pull_request", write(map[string]string{"deploy/local/local.sh": "x\n"}), "true"},
-		"a smoke":                             {"pull_request", write(map[string]string{"tests/e2e/spine/smoke.go": "x\n"}), "true"},
-		"the release tools":                   {"pull_request", write(map[string]string{"tools/release/publish.go": "x\n"}), "true"},
-		"the version stamp":                   {"pull_request", write(map[string]string{"kits/go/version/version.go": "x\n"}), "true"},
-		"the release workflow":                {"pull_request", write(map[string]string{".github/workflows/release.yaml": "x: 1\n"}), "true"},
-		"the checks workflow":                 {"pull_request", write(map[string]string{".github/workflows/checks.yaml": "x: 1\n"}), "true"},
-		"another workflow":                    {"pull_request", write(map[string]string{".github/workflows/site.yaml": "x: 1\n"}), "false"},
-		"the embedded schema":                 {"pull_request", write(map[string]string{"docs/reference/policy-schema.cedarschema": "x\n"}), "true"},
-		"docs and a release file":             {"pull_request", write(map[string]string{"docs/a.md": "b\n", "Cargo.lock": "x\n"}), "true"},
+		"a markdown file":                     {"merge_group", write(map[string]string{"docs/a.md": "b\n", "README.md": "x\n"}), "false"},
+		"a page of the site":                  {"merge_group", write(map[string]string{"site/src/x.astro": "x\n", "docs/b.mdx": "x\n"}), "false"},
+		"a yaml file in docs":                 {"merge_group", write(map[string]string{"docs/requirements/x.yaml": "x: 1\n"}), "false"},
+		"the code of an actor":                {"merge_group", write(map[string]string{"actors/x/main.go": "package main\n"}), "false"},
+		"a test":                              {"merge_group", write(map[string]string{"kits/go/x/x_test.go": "package x\n"}), "false"},
+		"the main of a driver, not on a list": {"merge_group", write(map[string]string{"drivers/x/main.go": "package main\n"}), "false"},
+		"Cargo.lock":                          {"merge_group", write(map[string]string{"Cargo.lock": "x\n"}), "true"},
+		"go.sum":                              {"merge_group", write(map[string]string{"go.sum": "x\n"}), "true"},
+		"a manifest of an actor":              {"merge_group", write(map[string]string{"actors/x/Cargo.toml": "x\n"}), "true"},
+		"a module of a kit":                   {"merge_group", write(map[string]string{"kits/go/x/go.mod": "x\n"}), "true"},
+		"the toolchain":                       {"merge_group", write(map[string]string{"rust-toolchain.toml": "x\n"}), "true"},
+		"the Justfile":                        {"merge_group", write(map[string]string{"Justfile": "x:\n"}), "true"},
+		"devbox":                              {"merge_group", write(map[string]string{"devbox.json": "{}\n"}), "true"},
+		"the GoReleaser configuration":        {"merge_group", write(map[string]string{".goreleaser.yaml": "x: 1\n"}), "true"},
+		"a Dockerfile of the release":         {"merge_group", write(map[string]string{"deploy/release/Dockerfile.x": "x\n"}), "true"},
+		"the local installation":              {"merge_group", write(map[string]string{"deploy/local/local.sh": "x\n"}), "true"},
+		"a smoke":                             {"merge_group", write(map[string]string{"tests/e2e/spine/smoke.go": "x\n"}), "true"},
+		"the release tools":                   {"merge_group", write(map[string]string{"tools/release/publish.go": "x\n"}), "true"},
+		"the version stamp":                   {"merge_group", write(map[string]string{"kits/go/version/version.go": "x\n"}), "true"},
+		"the release workflow":                {"merge_group", write(map[string]string{".github/workflows/release.yaml": "x: 1\n"}), "true"},
+		"the checks workflow":                 {"merge_group", write(map[string]string{".github/workflows/checks.yaml": "x: 1\n"}), "true"},
+		"another workflow":                    {"merge_group", write(map[string]string{".github/workflows/site.yaml": "x: 1\n"}), "false"},
+		"the embedded schema":                 {"merge_group", write(map[string]string{"docs/reference/policy-schema.cedarschema": "x\n"}), "true"},
+		"docs and a release file":             {"merge_group", write(map[string]string{"docs/a.md": "b\n", "Cargo.lock": "x\n"}), "true"},
 		"a push, docs only":                   {"push", write(map[string]string{"docs/a.md": "b\n"}), "true"},
 		"a push, an actor":                    {"push", write(map[string]string{"actors/x/main.go": "package main\n"}), "true"},
-		"a release file deleted":              {"pull_request", remove("Justfile"), "true"},
-		"a listed file moved into docs":       {"pull_request", func(dir string) { moveInto(t, dir, "Justfile", "docs/Justfile.txt") }, "true"},
-		"a listed file renamed to *.md":       {"pull_request", func(dir string) { moveInto(t, dir, "Justfile", "NOTES.md") }, "true"},
+		"a release file deleted":              {"merge_group", remove("Justfile"), "true"},
+		"a listed file moved into docs":       {"merge_group", func(dir string) { moveInto(t, dir, "Justfile", "docs/Justfile.txt") }, "true"},
+		"a listed file renamed to *.md":       {"merge_group", func(dir string) { moveInto(t, dir, "Justfile", "NOTES.md") }, "true"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -193,7 +193,7 @@ func TestTheRehearsalRunsOnlyWhenTheChangeCanAffectTheRelease(t *testing.T) {
 		})
 	}
 	t.Run("a diff that fails stops the step", func(t *testing.T) {
-		got, err := runScope(t, "pull_request", write(map[string]string{"docs/a.md": "b\n"}), "0000000000000000000000000000000000000000")
+		got, err := runScope(t, "merge_group", write(map[string]string{"docs/a.md": "b\n"}), "0000000000000000000000000000000000000000")
 		if err == nil {
 			t.Fatalf("a failed git diff did not fail the step; run = %s", got)
 		}
@@ -224,7 +224,7 @@ var embedRE = regexp.MustCompile(`(?:include_str!|include_bytes!)\(\s*"([^"]+)"|
 // #[cfg(test)] of a Rust file, and *_test.go files) is not shipped.
 func TestNoShippedCodeEmbedsAFileTheNarrowingWouldSkip(t *testing.T) {
 	for rel, p := range shippedEmbeds(t) {
-		got, err := runScope(t, "pull_request", func(dir string) {
+		got, err := runScope(t, "merge_group", func(dir string) {
 			full := filepath.Join(dir, rel)
 			if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 				t.Fatal(err)

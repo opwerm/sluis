@@ -112,7 +112,7 @@ Anything else is a possible installation: start from the nearest tested one and 
 
 **The reference installations** that the design is checked against are three: a three-board installation, which is the self-hosted one ([boards](#boards)); an internal installation for a company's own staff, on serverless ([lambda](#lambda)); and a Kubernetes installation on AWS (EKS) ([kubernetes](#kubernetes)). The [local](#local) installation is for development and serves no real user ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
-The state of each: local is built, and its smoke tests run in CI on every pull request. The boards installation has its deploy and smoke test built, and its hardening and rehearsals planned. Lambda and kubernetes are planned: no deploy code exists yet ([0011](/decisions/0011-runtimes-and-installations/#installations)).
+The state of each: local is built, and its smoke tests run in CI on every push to `main` and before a release. The boards installation has its deploy and smoke test built, and its hardening and rehearsals planned. Lambda and kubernetes are planned: no deploy code exists yet ([0011](/decisions/0011-runtimes-and-installations/#installations)).
 
 ## The edge and the engines of each installation
 

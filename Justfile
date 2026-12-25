@@ -45,8 +45,8 @@ check-requirements: site-install
 # request for a 5xx (its max_retries covers network errors and timeouts only, with a growing
 # wait), so the links of an external host that failed on a 5xx, a network error or a timeout
 # are checked again here, after 15 s and then 45 s. What still fails then depends on
-# SLUIS_LINKS_MODE (strict when unset; the Checks workflow sets lenient for a pull request and
-# the merge queue, strict for main):
+# SLUIS_LINKS_MODE (strict when unset; the Light workflow sets lenient for a pull request and the
+# Checks workflow for the merge queue; a push and the night are strict):
 #   lenient: a 5xx, a network error or a timeout from an external host is a warning, reported
 #            and not failing (kubernetes.io failed four pull requests on 2026-11-06 and passed
 #            on a rerun);
@@ -1208,8 +1208,8 @@ release-publish stage="all": rqlite-fetch
         go run ./tools/release check-public -list "$dist/release-images.txt"
     fi
 
-# The whole release, rehearsed against a throwaway registry (CI runs this on every pull request: the job `release` of
-# checks.yaml). It is the two halves of a release, `release-build` and `release-publish`, in one job: GoReleaser builds with no
+# The whole release, rehearsed against a throwaway registry (CI runs this on every push to main and to a release/** branch:
+# the job `release` of checks.yaml). It is the two halves of a release, `release-build` and `release-publish`, in one job: GoReleaser builds with no
 # credential, and the images are pushed to a registry that this recipe starts on a free loopback port and removes at the end,
 # with no credential, no token and no GitHub release. It needs Docker, and no tag (the version is v0.1.0-alpha.0). The checks
 # are those of a release: the archives, the list of images, the release test of the images (the version tag alone, both platforms,

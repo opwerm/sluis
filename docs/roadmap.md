@@ -44,7 +44,7 @@ The ports, drivers and blocks that the core hosts are [atoom](https://github.com
 | **Passkeys** | A person adds a passkey and signs in with it, in a real headless Chromium with a virtual authenticator | `local-up`, then `local-passkey-smoke` |
 | **Packages and the release candidate** | `.deb` and `.rpm` packages build, a throwaway apt and dnf repository installs from them, and the `Candidate` workflow builds the release once, so the tag run publishes the candidate's bytes and builds nothing | `release-packages`, `release-repo-smoke` |
 
-The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every pull request. There is no Lambda installation and no Kubernetes installation yet.
+The deny matrix of the local installation also runs (`local-deny`): every caller against every socket, at the socket and at the guard. CI runs it and the smokes of the local installation on every push to `main` and before a release. There is no Lambda installation and no Kubernetes installation yet.
 
 ## The milestones
 

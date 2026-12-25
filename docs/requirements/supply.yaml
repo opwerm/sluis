@@ -483,7 +483,7 @@ requirements:
     tests: [tools/release/candidate_test.go, tools/release/candidate_scripts_test.go, tools/release/recipe_real_test.go, tools/workflows/candidate_rules_test.go]
     verification:
       - {kind: integration-test, ref: "a flipped byte or digit in an archive, package, sums or evidence, a file added or removed, another commit or version: refused, on fixtures. Not met until a real tag run (alpha.2) promotes one"}
-      - {kind: integration-test, ref: "the candidate workflow, rehearsed on every pull request that can affect it: both architectures, the joined evidence, the gate on it, and tools/release/candidate-mutants.sh breaking the real bytes"}
+      - {kind: integration-test, ref: "the candidate workflow, rehearsed on pushes to main and release/**: both architectures, the joined evidence, the gate, and tools/release/candidate-mutants.sh breaking the real bytes"}
 
   # ---- licences (approved libraries)
   - id: REQ-SUPPLY-045
@@ -603,7 +603,7 @@ requirements:
     features: [design]
     tests: [tools/workflows/workflows_test.go]
     verification:
-      - {kind: integration-test, ref: "every workflow that runs on a push to main and is not a serial deploy has a concurrency group per commit for pushes and cancel-in-progress only for pull requests"}
+      - {kind: integration-test, ref: "each non-deploy workflow on a push to main has a group per commit of main, and cancel-in-progress only for pull requests and release/** branches"}
   - id: REQ-SUPPLY-032
     area: SUPPLY
     statement: "A release MUST be published only from a commit that is an ancestor of main and whose continuous-integration run on main concluded successfully."

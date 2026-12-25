@@ -72,9 +72,11 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go` of Checks).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Only main saves a cache (the step at the end): a pull request starts from main's.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &conformance-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -109,3 +111,8 @@ jobs:
         run: |
           devbox run -- just local-status || true
           devbox run -- just local-logs || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *conformance-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -1,25 +1,28 @@
-# Judges pull requests to the sluis.id website: description lint, a strict build,
-# a link check, the workflows themselves, the v1 build under /v1/, and the
-# repository rules (`just check-rules`). It never publishes (site.yaml does), and
-# it is not path-filtered, so it can be made a required check on `main`.
+# The full set: the website (lint, strict build, links, the v1 build under /v1/, the Worker build), the workflows
+# themselves, the repository rules (`just check-rules`), the code gate, the boards' builds, the OS containers, the deny
+# matrix, the smokes of the local installation, the advisories, the release rehearsal and the candidate rehearsal. It
+# runs on every push to main, on every push to a release/** branch (the branch of a release's pull request, so that the
+# full set runs before the merge that starts a candidate), in the merge queue and by hand. A pull request runs the quick
+# set instead (light.yaml, whose job `light` is its required check). It never publishes (site.yaml does). The release
+# gate reads its run on main (tools/release/gate.sh).
 name: Checks
 
 on:
-  pull_request:
   merge_group:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A pull request run cancels the run it supersedes. A push to main never cancels, and never shares a group with the
-# commit before it: a group keeps one running and one pending run and drops an older pending one even without
-# cancel-in-progress, so the group of a push is its own commit. A release gate needs a finished, green run on the
-# commit it publishes (REQ-SUPPLY-031).
+# A newer push to a release/** branch cancels the run of the older one. A run on main is never cancelled, and never
+# shares a group with the commit before it: a group keeps one running and one pending run and drops an older pending one
+# even without cancel-in-progress, so the group of a push to main is its own commit. A release gate needs a finished,
+# green run on the commit it publishes (REQ-SUPPLY-031).
 concurrency:
-  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: checks-${{ startsWith(github.ref, 'refs/heads/release/') && github.ref || github.sha }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
   site:
@@ -49,9 +52,9 @@ jobs:
       # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
       # here. The requirements lint checks the catalogue against it; a pull request from a fork
       # gets no secrets, and the lint then skips that part and says so.
-      # SLUIS_LINKS_MODE: a pull request and the merge queue warn on an external host that stays
+      # SLUIS_LINKS_MODE: the merge queue and a run by hand warn on an external host that stays
       # down (a 5xx, a network error, a timeout) and fail on a 404, a 410 and any internal link;
-      # the run on main fails on those hosts too, so that a link that rots is noticed.
+      # a push (main and release/**) fails on those hosts too, so that a link that rots is noticed.
       # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
       # anonymous requests (lychee --github-token); the token of the run only reads public content here.
       - run: devbox run -c .github/devbox/site-check -- just site-check
@@ -131,13 +134,10 @@ jobs:
       - run: devbox run -- actionlint
 
   # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
-  # over the commit messages and the pull request's title and body (`just check-messages`).
+  # over the commit messages (`just check-messages`; light.yaml also scans a pull request's title and body).
   # PUBLIC_CONTENT_DENYLIST is a repository secret: the private names that must never appear
-  # here. A pull request from a fork gets no secrets, and the checks then skip that part and say
-  # so. On a push to main and in the merge queue an empty list always fails (REQ-SUPPLY-039; no variable can turn that
-  # off). On this repository's own pull requests it fails once the repository variable DENYLIST_REQUIRED is `true`,
-  # except on Dependabot's own runs of its own pull requests: GitHub gives them no Actions secrets, so the list is
-  # not checked there, and the log says so (DENYLIST_EXEMPT).
+  # here. On a push and in the merge queue an empty list always fails (REQ-SUPPLY-039; no variable can turn that
+  # off).
   rules:
     name: rules (decisions, requirements, public content, file names, agent links)
     runs-on: ubuntu-latest
@@ -146,8 +146,7 @@ jobs:
       PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
       # `just atoom-check` reads atoom's CI for the pinned commit from the GitHub API (public data; the token only lifts the rate limit).
       GH_TOKEN: ${{ github.token }}
-      REQUIRE_DENYLIST: ${{ github.event_name == 'merge_group' || github.event_name == 'push' || (vars.DENYLIST_REQUIRED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]')) }}
-      DENYLIST_EXEMPT: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+      REQUIRE_DENYLIST: ${{ github.event_name == 'merge_group' || github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,11 +155,11 @@ jobs:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - run: devbox run -- just check-rules
-      - name: Commit messages and the pull request text
+      - name: Commit messages
         env:
-          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref) }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          # A release branch, and a run by hand of another branch, is compared with main. A push to main is compared with
+          # the commit before the push, and a run by hand of main with its previous commit.
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.ref != 'refs/heads/main' && 'origin/main' || github.event_name == 'push' && github.event.before || 'HEAD^' }}
         run: devbox run -- just check-messages
 
   # The code gate: the Go module and the Cargo workspace (`just check-code`: contracts and registry drift, lint, tests), as
@@ -298,7 +297,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The history, to list the Rust packages that a pull request changes (the last check).
+          # The history, to list the Rust packages that a merge group changes (the last check).
           fetch-depth: 0
           persist-credentials: false
           fetch-tags: true
@@ -336,11 +335,13 @@ jobs:
       # The release builds each executable alone (`cargo zigbuild --package P`), so Cargo resolves the features of P without the
       # features a sibling would add; every job above builds the workspace in one run, which unifies them. A change that
       # compiles only through a sibling's feature would pass them all and fail the release on main. This checks each Rust package
-      # that the change can affect, alone, which finds it without the 30 minutes of the release job.
+      # that the change can affect, alone, which finds it without the 30 minutes of the release job. Here it runs in the
+      # merge queue; light.yaml runs it on a pull request and on main, and on a push the job `release` builds every
+      # package alone.
       - name: Each changed Rust package checks alone, as the release builds it
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        if: ${{ github.event_name == 'merge_group' }}
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE: ${{ github.event.merge_group.base_sha }}
         run: devbox run -c .github/devbox/code-rust -- just rust-check-isolated "$BASE"
       - name: Memory and disk used
         if: ${{ !cancelled() }}
@@ -374,9 +375,10 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &arm64-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -428,6 +430,12 @@ jobs:
           grep -q 'files/uids/uids.env' staged.txt
           # key@ of the card variant requires the card driver, not the software one.
           grep -q '^key@ unit requires: Requires=sluis-drv-key-yubikey-piv@%i.service *$' staged.txt
+      # Only main saves a cache: a release branch and the merge queue start from main's.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *arm64-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The executables that link a C library (deploy/boards/native.list: the card driver) are built natively, on a hosted
   # arm64 runner, inside the Ubuntu 22.04 userland (ADR 0013), whose glibc is older than any supported system's and whose
@@ -480,9 +488,10 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &os-containers-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -501,6 +510,11 @@ jobs:
           SLUIS_OS_IMAGE: ${{ matrix.image }}
           SLUIS_OS_CREDENTIAL_DRIVER: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/release/credential
         run: devbox run -- go test -count=1 -v -run '^TestBoardsDeployOnASystemdContainer$' ./tools/gen/units
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *os-containers-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The deny matrix (ADR 0002, "Enforcement is tested"; REQ-DATA-066, REQ-KEYS-044, REQ-ISO-090): the local installation
   # under Compose, as `just local-deny` runs it, and a probe as each caller's uid, with its unit's groups, at each socket.
@@ -522,7 +536,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The cache of the job `smokes`, which alone saves it: this job builds the same local installation.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
@@ -532,9 +547,9 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: deny-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            deny-${{ runner.os }}-
+            smokes-${{ runner.os }}-
       - name: The upstream, Keycloak 26.8 with an empty realm
         run: |
           set -euo pipefail
@@ -584,9 +599,11 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # This job saves the cache that `smokes-certificate` and `deny` restore (the step at the end).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &smokes-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -597,7 +614,6 @@ jobs:
           key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             smokes-${{ runner.os }}-
-            deny-${{ runner.os }}-
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
@@ -637,6 +653,11 @@ jobs:
         run: |
           devbox run -- just local-status || true
           devbox run -- just local-logs || true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *smokes-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The local installation under the opt-in preset `certificate` (SLUIS_LOCAL_PRESET=certificate; docs/runtimes/local.md, "The
   # hand-off of the intermediate"): the intermediate in the KeyPlan, the Boundary's token certificate on, ca under the Compose
@@ -659,7 +680,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The cache of the job `smokes`, which alone saves it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
@@ -672,7 +694,6 @@ jobs:
           key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             smokes-${{ runner.os }}-
-            deny-${{ runner.os }}-
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
           echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
@@ -694,8 +715,8 @@ jobs:
   # pushed to a registry that the recipe starts on the runner and removes. No tag, no token, nothing published. `tools/release`
   # then checks every archive, its hash, that each executable is a static ELF of its architecture with the version stamped
   # in it, and the release test of the images: the version as the only tag, both platforms, and the executable in each image
-  # is the file of its archive. A change that breaks the release fails here, not on the day of a tag. A pull request has no
-  # id-token permission (REQ-SUPPLY-044); this job reads only.
+  # is the file of its archive. A change that breaks the release fails here, not on the day of a tag. A release/** branch
+  # runs code that is not merged yet, and no job here has an id-token permission (REQ-SUPPLY-044); this job reads only.
   release:
     name: 'release (GoReleaser rehearsal: archives, checksums, images, no tag)'
     runs-on: ubuntu-latest
@@ -707,12 +728,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The history, to list what a pull request changes.
+          # The history, to list what a merge group changes.
           fetch-depth: 0
           persist-credentials: false
       # The cost control. This job is the longest of the run (30 minutes with a warm cache: GoReleaser builds every executable for
       # both architectures one cargo invocation at a time, each of them with its own features, so it cannot be one fast build).
-      # A pull request or a merge group runs its steps only when the change can affect the release machinery or what the
+      # A merge group runs its steps only when the change can affect the release machinery or what the
       # release builds from: GoReleaser's configuration, the packaging files, the recipes, the release tools and workflows,
       # the build inputs (Cargo.lock and go.sum, the manifests and modules, the toolchain, the version stamp, the one docs file
       # an actor embeds), and what the rehearsal runs afterwards (the local installation and its smokes). The code of an actor
@@ -721,17 +742,18 @@ jobs:
       # each package alone, with cargo auditable and remapped paths. A change that compiles only because a sibling enables a
       # feature passes them; the job `code-rust` (`just rust-check-isolated`) checks each changed package alone and
       # finds that one. What is left, a failure of the release build itself on code that every other job builds, shows first on
-      # the push to main, which always runs this job in full; the release workflow's gate then refuses that commit. The job
-      # itself runs and succeeds when it is narrowed, so the job `checks` counts it (a skipped job would fail that gate).
+      # a push, which always runs this job in full (main, and a release/** branch before its merge); the release workflow's
+      # gate then refuses a commit of main that failed it. The job itself runs and succeeds when it is narrowed, so the job
+      # `checks` counts it (a skipped job would fail that gate).
       - name: What the change touches
         id: scope
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           run=true
-          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+          if [ "$EVENT" = merge_group ]; then
             run=
             # No rename detection: a file moved out of a listed place still shows as deleted from it. A failed diff stops the
             # step (set -e), so the job fails and the rehearsal is never skipped by mistake.
@@ -758,10 +780,12 @@ jobs:
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: devbox run -- just rust-toolchain
+      # The job `candidate` restores this cache too (candidate.yaml): the same paths in the same order, or it finds nothing.
       - if: ${{ steps.scope.outputs.run == 'true' }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &release-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -786,15 +810,21 @@ jobs:
         run: devbox run -- just release-rehearsal
         env:
           SLUIS_REHEARSAL_LOCAL: '1'
+      - if: ${{ steps.scope.outputs.run == 'true' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *release-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The release candidate, rehearsed (candidate.yaml; docs/distribution/packages.md, "The release candidate"). The same workflow that builds
   # a candidate when the heading of CHANGELOG.md becomes a version runs here with the next alpha after the latest tag: the packages
   # are built, installed from a throwaway apt and dnf repository on Ubuntu 26.04, Rocky Linux 10 and Amazon Linux 2023 (systemd
   # containers, on an amd64 and an arm64 hosted runner), started, upgraded from the previous release, removed, installed again and
   # downgraded; the evidence of both architectures is joined, the gate of the tag run is held to it, and it is broken on purpose. It
-  # runs when the packaging, the units, the install tier, the release tools or these workflows change (the list is in candidate.yaml);
-  # the push to main always runs it. It runs here and nowhere else: the containers boot systemd and run the packages' scripts, which a
-  # workstation must not do (deploy/verify/run.sh says why). A pull request has no id-token permission (REQ-SUPPLY-044); this reads only.
+  # always runs on a push to main or to a release/** branch; in the merge queue only when the packaging, the units, the install tier,
+  # the release tools or these workflows change (the list is in candidate.yaml). It runs here and nowhere else: the containers boot
+  # systemd and run the packages' scripts, which a workstation must not do (deploy/verify/run.sh says why). No job here has an
+  # id-token permission (REQ-SUPPLY-044); this reads only.
   candidate:
     name: 'candidate (rehearsal: packages, install tier, evidence, gate)'
     uses: ./.github/workflows/candidate.yaml
@@ -825,9 +855,10 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          path: |
+          path: &advisories-go-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
           key: advisories-go-${{ runner.os }}-${{ hashFiles('go.sum') }}
@@ -853,6 +884,11 @@ jobs:
           SLUIS_ADVISORIES_PKG_CONFIG: /usr/bin/pkg-config
       # The licence rule for Rust (REQ-SUPPLY-045), over the same lock file: cargo deny check licenses, about a second.
       - run: devbox run -- just check-licenses
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *advisories-go-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The check named `integration`: it passes when the jobs that run the local installation pass (the smokes, the preset's
   # smokes and the deny matrix). The job has no `name:`, so the check is called by the job id. `checks` still needs the
