@@ -1,4 +1,4 @@
-module sluis.id/v2/tools/release/packages
+module sluis.id/tools/release/packages
 
 go 1.27.4
 
@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/goreleaser/nfpm/v2 v2.49.2
-	sluis.id/v2 v2.0.0
+	sluis.id v0.0.0
 )
 
 require (
@@ -51,4 +51,4 @@ require (
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
 
-replace sluis.id/v2 => ../../..
+replace sluis.id => ../../..

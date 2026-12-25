@@ -24,7 +24,7 @@ import (
 	"golang.org/x/mod/sumdb/note"
 	"golang.org/x/mod/sumdb/tlog"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 // auditOut is what `sluis audit verify` reports.

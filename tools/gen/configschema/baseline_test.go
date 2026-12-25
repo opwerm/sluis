@@ -48,9 +48,10 @@ func baseline(t *testing.T, dir string) (string, int) {
 
 // verifies: REQ-DATA-040
 //
-// The release a compatibility check compares with: none before the first tag; the newest alpha while there are only alphas;
-// the newest stable release once there is one, even when a later alpha exists (alphas promise nothing between them, ADR 0013);
-// and a checkout that has no tag while the remote has some is an error, never "no release".
+// The release a compatibility check compares with: none before the first tag; v2.0.0-alpha.1 while there is no v0 release
+// (ADR 0087); then the newest alpha while there are only alphas; the newest stable release once there is one, even when a later
+// alpha exists (alphas promise nothing between them, ADR 0013); never a v1 tag; and a checkout that has no tag while the remote
+// has some is an error, never "no release".
 func TestTheBaselineIsTheNewestStableReleaseAndNeverAMissingFetch(t *testing.T) {
 	remote := t.TempDir()
 	git(t, remote, "init", "-q", "-b", "main")
@@ -58,16 +59,38 @@ func TestTheBaselineIsTheNewestStableReleaseAndNeverAMissingFetch(t *testing.T) 
 	if tag, code := baseline(t, remote); tag != "" || code != 0 {
 		t.Fatalf("no tag: %q, exit %d", tag, code)
 	}
-	for _, v := range []string{"v2.0.0-alpha.2", "v2.0.0-alpha.10", "v1.9.0"} {
+	git(t, remote, "tag", "-a", "-m", "v1.9.0", "v1.9.0")
+	if tag, code := baseline(t, remote); tag != "" || code != 0 {
+		t.Fatalf("a v1 tag is not of this line: %q, exit %d", tag, code)
+	}
+	git(t, remote, "tag", "-a", "-m", "v2.0.0-alpha.1", "v2.0.0-alpha.1")
+	if tag, code := baseline(t, remote); tag != "v2.0.0-alpha.1" || code != 0 {
+		t.Fatalf("no v0 release yet: %q, exit %d", tag, code)
+	}
+	// Before the first v0 release a checkout without the tags is an error too.
+	early := filepath.Join(t.TempDir(), "early")
+	git(t, filepath.Dir(early), "clone", "-q", "--no-tags", remote, early)
+	if tag, code := baseline(t, early); tag != "" || code != 3 {
+		t.Fatalf("a checkout without the tags, before v0: %q, exit %d, want exit 3", tag, code)
+	}
+	// A v0 tag that is not on this history, as the line of v1 has from before its 1.0.0, is not a release of this line.
+	git(t, remote, "checkout", "-q", "--orphan", "other")
+	git(t, remote, "commit", "-q", "--allow-empty", "-m", "another line")
+	git(t, remote, "tag", "-a", "-m", "v0.17.1", "v0.17.1")
+	git(t, remote, "checkout", "-q", "main")
+	if tag, code := baseline(t, remote); tag != "v2.0.0-alpha.1" || code != 0 {
+		t.Fatalf("a v0 tag of another history: %q, exit %d", tag, code)
+	}
+	for _, v := range []string{"v0.1.0-alpha.2", "v0.1.0-alpha.10"} {
 		git(t, remote, "tag", "-a", "-m", v, v)
 	}
-	if tag, code := baseline(t, remote); tag != "v2.0.0-alpha.10" || code != 0 {
-		t.Fatalf("alphas only (a natural order of 2 and 10; a v1 tag is not of this major): %q, exit %d", tag, code)
+	if tag, code := baseline(t, remote); tag != "v0.1.0-alpha.10" || code != 0 {
+		t.Fatalf("alphas only (a natural order of 2 and 10; the first v0 tag replaces the 2.x alpha): %q, exit %d", tag, code)
 	}
-	for _, v := range []string{"v2.0.0", "v2.1.0-rc.1", "v2.0.1", "v2.0.2-alpha.1"} {
+	for _, v := range []string{"v0.1.0", "v0.2.0-rc.1", "v0.1.1", "v0.1.2-alpha.1", "v1.99.0"} {
 		git(t, remote, "tag", "-a", "-m", v, v)
 	}
-	if tag, code := baseline(t, remote); tag != "v2.0.1" || code != 0 {
+	if tag, code := baseline(t, remote); tag != "v0.1.1" || code != 0 {
 		t.Fatalf("stable releases and later pre-releases: %q, exit %d", tag, code)
 	}
 
@@ -78,7 +101,7 @@ func TestTheBaselineIsTheNewestStableReleaseAndNeverAMissingFetch(t *testing.T) 
 		t.Fatalf("a checkout without the tags: %q, exit %d, want exit 3", tag, code)
 	}
 	git(t, clone, "fetch", "-q", "--tags", "origin")
-	if tag, code := baseline(t, clone); tag != "v2.0.1" || code != 0 {
+	if tag, code := baseline(t, clone); tag != "v0.1.1" || code != 0 {
 		t.Fatalf("a checkout with the tags: %q, exit %d", tag, code)
 	}
 }

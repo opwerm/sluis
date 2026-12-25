@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"sluis.id/v2/gen/go/buf/validate"
+	"sluis.id/gen/go/buf/validate"
 )
 
 const repoRoot = "../../.."

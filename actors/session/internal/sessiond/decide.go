@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	"sluis.id/kits/go/audit"
 )
 
 // The states of a person that policy sees (policy.md "Entity types": live or held in the first version). A person

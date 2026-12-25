@@ -1,6 +1,6 @@
 # 0084 — The Go module path is on the project's own domain
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0087
 **Date:** 2026-12-24
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).

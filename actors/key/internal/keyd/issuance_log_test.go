@@ -14,8 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
 // verifies: REQ-KEYS-063

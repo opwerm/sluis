@@ -14,9 +14,9 @@ import (
 
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/handoff"
-	"sluis.id/v2/kits/go/store"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/handoff"
+	"sluis.id/kits/go/store"
 )
 
 // The hand-off to root custody, on key@'s side (ADR 0024, "The hand-off"): what `sluis key request` and

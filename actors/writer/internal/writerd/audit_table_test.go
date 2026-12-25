@@ -3,8 +3,8 @@ package writerd
 import (
 	"testing"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/audit"
 )
 
 // openAuditTable is the action table of the test emitters: the actions these tests make records of, with schemas that

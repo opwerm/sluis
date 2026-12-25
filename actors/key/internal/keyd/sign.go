@@ -21,9 +21,9 @@ import (
 
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	"sluis.id/v2/actors/key/internal/content"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/actors/key/internal/content"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/registry"
 )
 
 // planned returns the key of a purpose that the KeyPlan enables. A purpose the plan does not list has no key.

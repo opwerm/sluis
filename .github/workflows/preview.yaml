@@ -11,7 +11,7 @@
 # job `packages`, the only one that leaves packages for others to take, never runs for these two.
 #
 # Where they go. `build` hands its files to `smoke` in an artifact of one day. When every arm64 package has been installed, and an older build
-# upgraded to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
+# moved to this one, `packages` keeps them as `preview-packages-<version>`, which holds the directory <version>/ with the packages and
 # their SHA256SUMS. So an artifact of that name is a build of a commit on main that was installed and upgraded to, kept for one day (a build
 # is about 370 MB); its checks may be red.
 # When the repository variable PREVIEW_PUBLISH is set, `packages` also makes the apt and dnf repository of the build, not signed, as the
@@ -284,10 +284,12 @@ jobs:
       - name: Install and upgrade
         env:
           SLUIS_PACKAGES_TOOL: ${{ github.workspace }}/dist/preview-tool/${{ matrix.arch }}/packages
+          # The build under test is named: it is not the highest version in the folder (ADR 0087).
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           chmod +x "$SLUIS_PACKAGES_TOOL"
-          tools/release/preview-smoke.sh dist/preview
+          tools/release/preview-smoke.sh dist/preview "$VERSION"
 
   packages:
     name: packages (keep the tested build, and make its repository)

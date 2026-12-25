@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 func testChecker() checker {

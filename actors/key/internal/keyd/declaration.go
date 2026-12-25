@@ -19,9 +19,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/configpayload"
-	"sluis.id/v2/kits/go/store"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/store"
 )
 
 // Only a person declares a revocation, and key@ writes KeyRevocation only for a declaration (ADR 0041, "A person

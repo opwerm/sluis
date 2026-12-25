@@ -24,7 +24,7 @@ Take `SHA256SUMS` from the GitHub release and check each file against it:
 
 ```sh
 # Example
-gh release download v2.0.0 --repo truvity/sluis --pattern SHA256SUMS
+gh release download v0.1.0 --repo truvity/sluis --pattern SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 

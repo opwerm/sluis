@@ -21,9 +21,9 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"sluis.id/v2/tests/jwtbcp"
-	"sluis.id/v2/tools/mimic"
-	"sluis.id/v2/tools/mimic/mimictest"
+	"sluis.id/tests/jwtbcp"
+	"sluis.id/tools/mimic"
+	"sluis.id/tools/mimic/mimictest"
 )
 
 const (

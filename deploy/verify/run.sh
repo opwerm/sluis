@@ -4,9 +4,10 @@
 #   deploy/verify/run.sh [--arch amd64|arm64] [--nodes ubuntu-26.04,rocky-10,al2023] [--out dist/verify] [--gate]
 #
 # Needs the packages of the release under test in dist/packages (`just release-build release-packages`; built with
-# GORELEASER_CURRENT_TAG=v$(deploy/verify/versions.sh current), because the upgrade must go to a higher version than the previous
-# release's) and those of the previous release in dist/previous/packages (deploy/verify/previous.sh). It makes the throwaway
-# repository of both releases, builds the test image of each system (nodes.tsv), runs the lifecycles side by side, and writes
+# GORELEASER_CURRENT_TAG=v$(deploy/verify/versions.sh current), because the release under test must come after the previous one: have a
+# higher version, or be the one step down that versions.sh allows) and those of the previous release in dist/previous/packages
+# (deploy/verify/previous.sh). It makes the throwaway repository of both releases, builds the test image of each system (nodes.tsv),
+# runs the lifecycles side by side, and writes
 # <out>/evidence-<arch>.json. The exit status is 1 when the evidence is not complete and, with --gate, when a blocking suite did not
 # pass (the evidence is written first, so a failed run leaves it). Needs docker and go. Leaves no container and no process behind.
 #
@@ -50,8 +51,7 @@ prev=$root/dist/previous
 version=$(jq -r .version "$root/dist/release/metadata.json")
 commit=$(jq -r .commit "$root/dist/release/metadata.json")
 pversion=$(jq -r .version "$prev/release/metadata.json")
-[ "$version" != "$pversion" ] || { echo "run: the release under test and the previous release are both $version" >&2; exit 1; }
-[ "$(printf '%s\n%s\n' "${pversion/-/\~}" "${version/-/\~}" | LC_ALL=C sort -V | tail -1)" = "${version/-/\~}" ] || { echo "run: $version is not above the previous release $pversion: build with GORELEASER_CURRENT_TAG=v$("$here/versions.sh" current)" >&2; exit 1; }
+"$here/versions.sh" step "$pversion" "$version" >/dev/null || { echo "run: build the release under test with GORELEASER_CURRENT_TAG=v$("$here/versions.sh" current)" >&2; exit 1; }
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)

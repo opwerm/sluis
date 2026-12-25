@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"sluis.id/v2/tools/verify/evidence"
+	"sluis.id/tools/verify/evidence"
 )
 
 // The install tier (deploy/verify) boots systemd containers and runs the scripts of the packages in them, so it runs in GitHub CI
@@ -127,6 +127,86 @@ func TestTheSmallestInstallStartsItsUnitsWithoutThePackagesThatOwnTheirGroups(t 
 	passes(t, tier(t), "minimal")
 }
 
+// The release under test is above the previous one, with the one exception of ADR 0087.
+func TestOnlyTheStepFromTheAlphaBeforeThisLineGoesDown(t *testing.T) {
+	root := rootDir(t)
+	for _, c := range []struct{ from, to, want string }{
+		{"2.0.0-alpha.1", "2.0.0-alpha.2", "upgrade"},
+		{"0.1.0-alpha.1", "0.1.0-alpha.2", "upgrade"},
+		{"0.1.0-alpha.2", "0.1.0", "upgrade"},
+		{"0.1.0-alpha.9", "0.1.0-alpha.10", "upgrade"},
+		{"2.0.0-alpha.1", "0.1.0-alpha.1", "downgrade"},
+		{"2.0.0-alpha.1", "0.2.0", "downgrade"},
+		{"2.0.0-alpha.1", "1.0.0", ""},
+		{"2.0.0-alpha.2", "0.1.0", ""},
+		{"2.0.0", "0.1.0", ""},
+		{"0.2.0", "0.1.0", ""},
+		{"0.1.0", "0.1.0-alpha.1", ""},
+		{"0.1.0", "0.1.0", ""},
+	} {
+		cmd := exec.Command(filepath.Join(root, "deploy", "verify", "versions.sh"), "step", c.from, c.to) //nolint:gosec // the script of this repository
+		b, err := cmd.Output()
+		if got := strings.TrimSpace(string(b)); got != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("step %s %s: %q (%v), want %q", c.from, c.to, got, err, c.want)
+		}
+	}
+	for _, s := range []string{"run.sh", "lifecycle.sh"} {
+		b, err := os.ReadFile(filepath.Join(root, "deploy", "verify", s)) //nolint:gosec // the script of this repository
+		if err != nil || !strings.Contains(string(b), `"$here/versions.sh" step `) {
+			t.Errorf("%s does not ask versions.sh for the step (%v)", s, err)
+		}
+	}
+}
+
+// replace runs a line of bash with the functions of replace.sh, on a node whose `x` prints the command line it is given.
+func replace(t *testing.T, fam, way, line string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `set -u; fam=$1 way=$2; x() { echo "$*"; }; source "$3"; `+line, "bash", //nolint:gosec // the script of this repository
+		fam, way, filepath.Join(rootDir(t), "deploy", "verify", "replace.sh"))
+	b, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(b)), err
+}
+
+func TestTheStepDownTakesTheDowngradeCommandOfThePackageManager(t *testing.T) {
+	for _, c := range []struct{ fam, way, step, want string }{
+		{"rpm", "upgrade", "upgrade", "dnf -y install a-1 b-1 "},
+		{"rpm", "upgrade", "downgrade", "dnf -y downgrade a-1 b-1 "},
+		{"rpm", "downgrade", "upgrade", "dnf -y downgrade a-1 b-1 "},
+		{"rpm", "downgrade", "downgrade", "dnf -y install a-1 b-1 "},
+		{"deb", "upgrade", "upgrade", "--allow-downgrades a=1 b=1 "},
+		{"deb", "downgrade", "upgrade", "--allow-downgrades a=1 b=1 "},
+		{"deb", "downgrade", "downgrade", "--allow-downgrades a=1 b=1 "},
+	} {
+		out, err := replace(t, c.fam, c.way, "pm_step "+c.step+" 1 a b")
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("%s, the release is a step %s, %s: %q (%v), want %q", c.fam, c.way, c.step, out, err, c.want)
+		}
+	}
+}
+
+func TestAReleaseMayAddPackagesAndMayNotDropOne(t *testing.T) {
+	for _, c := range []struct {
+		name, line, want string
+		fails            bool
+	}{
+		{"the same packages", `new_packages $'a\nb' $'a\nb'`, "", false},
+		{"new ones are named", `new_packages $'sluis\nsluis-cli' $'sluis\nsluis-cli\nsluis-kv\nsluis-z'`, "sluis-kv\nsluis-z", false},
+		{"a dropped one", `new_packages $'sluis\nsluis-old' $'sluis\nsluis-kv'`, "not: sluis-old", true},
+		{"one for one", `replaced $'a=2\nb=2' 2 "a b" ""`, "", false},
+		{"a new one as a dependency", `replaced $'a=2\nc=2' 2 "a" "c"`, "", false},
+		{"a new one that was not brought", `replaced 'a=2' 2 "a" "c"`, "", false},
+		{"one was not replaced", `replaced $'a=2\nb=1' 2 "a b" ""`, "", true},
+		{"one is gone", `replaced 'a=2' 2 "a b" ""`, "", true},
+		{"one that is in neither release", `replaced $'a=2\nz=2' 2 "a" "c"`, "", true},
+		{"a new one at another version", `replaced $'a=2\nc=1' 2 "a" "c"`, "", true},
+	} {
+		out, err := replace(t, "deb", "upgrade", c.line)
+		if (err != nil) != c.fails || !strings.Contains(out, c.want) || (!c.fails && out != c.want) {
+			t.Errorf("%s: %q (%v), want %q, a failure %v", c.name, out, err, c.want, c.fails)
+		}
+	}
+}
+
 // versions.sh names the previous release and the one under test from the tags. It only reads tags of a repository made for the test.
 func TestVersionsSaysWhatTheInstallTierUpgradesFromAndTo(t *testing.T) {
 	root := rootDir(t)
@@ -137,13 +217,15 @@ func TestVersionsSaysWhatTheInstallTierUpgradesFromAndTo(t *testing.T) {
 		prev, current string
 		fails         bool
 	}{
-		{"an alpha", []string{"v1.81.0", "v2.0.0-alpha.1"}, "2.0.0-alpha.1", "2.0.0-alpha.2", false},
-		{"alphas are ordered as numbers", []string{"v2.0.0-alpha.2", "v2.0.0-alpha.10", "v2.0.0-alpha.9"}, "2.0.0-alpha.10", "2.0.0-alpha.11", false},
-		{"the stable release is above its alphas", []string{"v2.0.0-alpha.1", "v2.0.0-alpha.12", "v2.0.0"}, "2.0.0", "2.0.1-alpha.1", false},
-		{"an alpha of the next patch is above the stable release", []string{"v2.0.0", "v2.0.1-alpha.1"}, "2.0.1-alpha.1", "2.0.1-alpha.2", false},
-		{"a release candidate counts like an alpha", []string{"v2.1.0-rc.1", "v2.0.5"}, "2.1.0-rc.1", "2.1.0-rc.2", false},
-		{"a tag with a build metadata or a second hyphen is left out", []string{"v2.0.0", "v2.0.1+build.5", "v2.0.2-alpha-x.1"}, "2.0.0", "2.0.1-alpha.1", false},
-		{"v1 tags are not releases of v2", []string{"v1.81.0", "v1.9.0"}, "", "", true},
+		{"no v0 release yet: the last 2.x alpha", []string{"v1.81.0", "v2.0.0-alpha.1"}, "2.0.0-alpha.1", "0.1.0-alpha.1", false},
+		{"the first v0 release replaces the 2.x alpha, though its number is lower", []string{"v2.0.0-alpha.1", "v0.1.0-alpha.1"}, "0.1.0-alpha.1", "0.1.0-alpha.2", false},
+		{"alphas are ordered as numbers", []string{"v0.1.0-alpha.2", "v0.1.0-alpha.10", "v0.1.0-alpha.9"}, "0.1.0-alpha.10", "0.1.0-alpha.11", false},
+		{"the stable release is above its alphas", []string{"v0.1.0-alpha.1", "v0.1.0-alpha.12", "v0.1.0"}, "0.1.0", "0.1.1-alpha.1", false},
+		{"an alpha of the next patch is above the stable release", []string{"v0.1.0", "v0.1.1-alpha.1"}, "0.1.1-alpha.1", "0.1.1-alpha.2", false},
+		{"a release candidate counts like an alpha", []string{"v0.2.0-rc.1", "v0.1.5"}, "0.2.0-rc.1", "0.2.0-rc.2", false},
+		{"a tag with a build metadata or a second hyphen is left out", []string{"v0.1.0", "v0.1.1+build.5", "v0.1.2-alpha-x.1"}, "0.1.0", "0.1.1-alpha.1", false},
+		{"a v1 tag is never a release of this line", []string{"v0.1.0", "v1.81.0"}, "0.1.0", "0.1.1-alpha.1", false},
+		{"v1 tags alone are no release", []string{"v1.81.0", "v1.9.0"}, "", "", true},
 		{"no tag", nil, "", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -156,11 +238,16 @@ func TestVersionsSaysWhatTheInstallTierUpgradesFromAndTo(t *testing.T) {
 					t.Fatalf("git %v: %v\n%s", args, err, b)
 				}
 			}
-			git("init", "-q")
+			git("init", "-q", "-b", "main")
 			git("commit", "-q", "--allow-empty", "-m", "x")
 			for _, tag := range c.tags {
 				git("tag", tag)
 			}
+			// A v0 tag that is not on this history, as the line of v1 has from before its 1.0.0, changes nothing.
+			git("checkout", "-q", "--orphan", "other")
+			git("commit", "-q", "--allow-empty", "-m", "another line")
+			git("tag", "v0.17.1")
+			git("checkout", "-q", "-f", "main")
 			run := func(what string) (string, error) { // versions.sh runs git: its own configuration is the repository's
 				cmd := exec.Command(script, what) //nolint:gosec // the script of this repository, on a repository made for the test
 				cmd.Dir = dir

@@ -10,10 +10,10 @@ import (
 	"connectrpc.com/connect"
 
 	krefusal "github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/rpc"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/rpc"
 )
 
 // `sluis key rotate` (cli.md, "The key commands"; ADR 0047) asks key@ on this node for the next generation of the data key of

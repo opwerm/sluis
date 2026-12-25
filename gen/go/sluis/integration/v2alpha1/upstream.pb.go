@@ -442,8 +442,8 @@ const file_sluis_integration_v2alpha1_upstream_proto_rawDesc = "" +
 	"\tassertion\x18\x01 \x01(\v2%.sluis.integration.v2alpha1.AssertionR\tassertion2\xd6\x01\n" +
 	"\x0fUpstreamService\x12\\\n" +
 	"\x05Begin\x12(.sluis.integration.v2alpha1.BeginRequest\x1a).sluis.integration.v2alpha1.BeginResponse\x12e\n" +
-	"\bComplete\x12+.sluis.integration.v2alpha1.CompleteRequest\x1a,.sluis.integration.v2alpha1.CompleteResponseB\xfc\x01\n" +
-	"\x1ecom.sluis.integration.v2alpha1B\rUpstreamProtoP\x01ZAsluis.id/v2/gen/go/sluis/integration/v2alpha1;integrationv2alpha1\xa2\x02\x03SIX\xaa\x02\x1aSluis.Integration.V2alpha1\xca\x02\x1aSluis\\Integration\\V2alpha1\xe2\x02&Sluis\\Integration\\V2alpha1\\GPBMetadata\xea\x02\x1cSluis::Integration::V2alpha1b\x06proto3"
+	"\bComplete\x12+.sluis.integration.v2alpha1.CompleteRequest\x1a,.sluis.integration.v2alpha1.CompleteResponseB\xf9\x01\n" +
+	"\x1ecom.sluis.integration.v2alpha1B\rUpstreamProtoP\x01Z>sluis.id/gen/go/sluis/integration/v2alpha1;integrationv2alpha1\xa2\x02\x03SIX\xaa\x02\x1aSluis.Integration.V2alpha1\xca\x02\x1aSluis\\Integration\\V2alpha1\xe2\x02&Sluis\\Integration\\V2alpha1\\GPBMetadata\xea\x02\x1cSluis::Integration::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_integration_v2alpha1_upstream_proto_rawDescOnce sync.Once

@@ -14,9 +14,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/handoff"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/handoff"
 )
 
 // requestOut is one request of the `requests` member of the JSON object of `sluis key request`.

@@ -61,7 +61,7 @@ func runRecipe(t *testing.T, script, failOn string, env ...string) recipeRun {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "dist", "release", "metadata.json"), []byte(`{"version":"2.0.0-alpha.1","commit":"`+strings.Repeat("a", 40)+`"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "dist", "release", "metadata.json"), []byte(`{"version":"0.1.0-alpha.1","commit":"`+strings.Repeat("a", 40)+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	logf := filepath.Join(dir, "log")
@@ -152,22 +152,22 @@ func TestThePublishRecipeStopsAtEveryFailingStepAndChecksTheCatalogueBeforeThePu
 // The build recipe makes the catalogue after it has checked the archives, and a generator that fails fails the build.
 func TestTheBuildRecipeMakesTheCatalogueAndFailsWhenTheGeneratorFails(t *testing.T) {
 	script := recipeScript(t, "release-build skip=")
-	ok := runRecipe(t, script, "", "GORELEASER_CURRENT_TAG=v2.0.0-alpha.1")
+	ok := runRecipe(t, script, "", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1")
 	if ok.fail {
 		t.Fatalf("the build recipe fails with every step passing: %v", ok.log)
 	}
-	gen := lineStarts(ok.log, "go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.json -release 2.0.0-alpha.1")
+	gen := lineStarts(ok.log, "go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.json -release 0.1.0-alpha.1")
 	chk := lineStarts(ok.log, "go run ./tools/release check-dist")
 	if gen < 0 || chk < 0 || gen < chk {
 		t.Fatalf("the catalogue is not made for the version after the archives are checked: %v", ok.log)
 	}
-	if run := runRecipe(t, script, "go run ./tools/gen/audit", "GORELEASER_CURRENT_TAG=v2.0.0-alpha.1"); !run.fail {
+	if run := runRecipe(t, script, "go run ./tools/gen/audit", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail {
 		t.Error("a failing generator does not fail the build recipe")
 	}
-	if run := runRecipe(t, script, "go run ./tools/release check-dist", "GORELEASER_CURRENT_TAG=v2.0.0-alpha.1"); !run.fail || lineStarts(run.log, "go run ./tools/gen/audit") >= 0 {
+	if run := runRecipe(t, script, "go run ./tools/release check-dist", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail || lineStarts(run.log, "go run ./tools/gen/audit") >= 0 {
 		t.Errorf("a failing check-dist does not stop the build recipe before the catalogue: %v", run.log)
 	}
-	if run := runRecipe(t, script, "goreleaser", "GORELEASER_CURRENT_TAG=v2.0.0-alpha.1"); !run.fail || lineStarts(run.log, "go run") >= 0 {
+	if run := runRecipe(t, script, "goreleaser", "GORELEASER_CURRENT_TAG=v0.1.0-alpha.1"); !run.fail || lineStarts(run.log, "go run") >= 0 {
 		t.Errorf("a failing goreleaser does not stop the build recipe: %v", run.log)
 	}
 }

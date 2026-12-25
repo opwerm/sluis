@@ -1,6 +1,6 @@
 package upstreamd
 
-import "sluis.id/v2/kits/go/audit"
+import "sluis.id/kits/go/audit"
 
 // OCSF class 3002 is Authentication (0030 "The class mapping": a sign-in through an upstream is 3002 / 1 Logon).
 // Begin is not a logon: it is activity 99, which names itself. The table is code (0030 "The action table is code").

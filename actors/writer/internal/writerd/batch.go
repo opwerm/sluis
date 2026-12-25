@@ -15,10 +15,10 @@ import (
 
 	"github.com/truvity/atoom/common/refusal"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/audit"
 )
 
 // writerName is the name policy knows the writer by (decision D-6: the audit pieces are principals).

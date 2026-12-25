@@ -151,7 +151,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0012](0012-the-language-follows-the-executable.md) | The language follows the executable: Go by default, Rust at the edge, in the trusted base and on the smallest boards, and the AWS-backed drivers are Go | core | Accepted |
 | [0013](0013-release-train-packaging-and-distribution.md) | One repository, one version, one release train, and packaging follows the runtime | core | Accepted; partly superseded by 0084 |
 | [0080](0080-the-preview-repository-is-signed-with-a-preview-key-of-its-own.md) | The preview repository is signed with a preview key of its own | core | Accepted |
-| [0084](0084-the-go-module-path-is-on-the-projects-own-domain.md) | The Go module path is on the project's own domain | core | Accepted |
+| [0084](0084-the-go-module-path-is-on-the-projects-own-domain.md) | The Go module path is on the project's own domain | core | Accepted; partly superseded by 0087 |
+| [0087](0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md) | The Go module path is `sluis.id`, and the releases of this line restart at 0.1.0 | core | Accepted |
 | [0016](0016-telemetry.md) | Telemetry is OpenTelemetry with fixed conventions, and a log level is raised at run time only with an expiry | core | Accepted |
 | [0037](0037-capacity-is-measured-before-it-is-promised.md) | Capacity is measured before it is promised: a dated spike of the signing path, the hops to store@ and key@ and the engines, and tokens stay signed in place meanwhile | core | Accepted |
 | [0014](0014-the-site-is-static-on-cloudflare-workers.md) | The site is static on Cloudflare Workers, deployed by GitHub Actions, with a live status API, and it serves the whole family | core | Accepted |

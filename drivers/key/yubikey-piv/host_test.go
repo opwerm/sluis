@@ -8,7 +8,7 @@ import (
 
 	"github.com/truvity/atoom/key/yubikeypiv"
 
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/kits/go/rpc"
 )
 
 // Only the owner of the card driver, key, may call it, and the socket is for the driver's user alone.

@@ -37,15 +37,17 @@ func TestAPushIsACandidateWhenTheChangelogHeadBecomesAnUntaggedVersion(t *testin
 		return strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " ")
 	}
 	git(t, root, "tag", "v2.0.0-alpha.1")
+	git(t, root, "tag", "v0.0.1")
 	cases := []struct {
 		name, changelog, want string
 	}{
-		{"the heading becomes a version", "# Changelog\n\n## 2.0.0-alpha.2\n\n- a thing\n\n" + strings.TrimPrefix(old, "# Changelog\n\n"), "run=true version=2.0.0-alpha.2"},
-		{"in brackets, with a date", "# Changelog\n\n## [2.0.0-alpha.2] - 2026-11-09\n\n- a thing\n\n" + strings.TrimPrefix(old, "# Changelog\n\n"), "run=true version=2.0.0-alpha.2"},
-		{"a stable release", "# Changelog\n\n## 2.0.0\n\n- a thing\n", "run=true version=2.0.0"},
+		{"the heading becomes a version", "# Changelog\n\n## 0.1.0-alpha.1\n\n- a thing\n\n" + strings.TrimPrefix(old, "# Changelog\n\n"), "run=true version=0.1.0-alpha.1"},
+		{"in brackets, with a date", "# Changelog\n\n## [0.1.0-alpha.1] - 2027-01-09\n\n- a thing\n\n" + strings.TrimPrefix(old, "# Changelog\n\n"), "run=true version=0.1.0-alpha.1"},
+		{"a stable release", "# Changelog\n\n## 0.1.0\n\n- a thing\n", "run=true version=0.1.0"},
+		{"a 2.x version, which the restart ended", "# Changelog\n\n## 2.0.0-alpha.2\n\n- a thing\n", "run=false reason=the head of CHANGELOG.md is '## 2.0.0-alpha.2': '2.0.0-alpha.2' is not a release version"},
 		{"the heading stays Unreleased", "# Changelog\n\n## Unreleased\n\n- a thing\n- another\n\n" + strings.TrimPrefix(old, "# Changelog\n\n"), "run=false reason=the head of CHANGELOG.md did not change (## Unreleased)"},
-		{"the version is already tagged", "# Changelog\n\n## 2.0.0-alpha.1\n\n- a thing\n", "run=false reason=v2.0.0-alpha.1 is already tagged"},
-		{"a version the tag gate refuses", "# Changelog\n\n## 2.0.0-beta.1\n\n- a thing\n", "run=false reason=the head of CHANGELOG.md is '## 2.0.0-beta.1': '2.0.0-beta.1' is not a release version"},
+		{"the version is already tagged", "# Changelog\n\n## 0.0.1\n\n- a thing\n", "run=false reason=v0.0.1 is already tagged"},
+		{"a version the tag gate refuses", "# Changelog\n\n## 0.1.0-beta.1\n\n- a thing\n", "run=false reason=the head of CHANGELOG.md is '## 0.1.0-beta.1': '0.1.0-beta.1' is not a release version"},
 		{"v1", "# Changelog\n\n## 1.81.0\n\n- a thing\n", "run=false reason=the head of CHANGELOG.md is '## 1.81.0': '1.81.0' is not a release version"},
 		{"a heading that is not a version", "# Changelog\n\n## Next\n\n- a thing\n", "run=false reason=the head of CHANGELOG.md is '## Next': 'Next' is not a release version"},
 	}
@@ -244,13 +246,13 @@ func TestOnlyTheFirstHeadingLineStartsACandidate(t *testing.T) {
 		}
 		return strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " ")
 	}
-	first := commit("# Changelog\n\n## 2.0.0-alpha.2\n\n- a thing\n")
-	edited := commit("# Changelog\n\n## 2.0.0-alpha.2\n\n- a thing\n- a note added under the heading\n")
+	first := commit("# Changelog\n\n## 0.1.0-alpha.2\n\n- a thing\n")
+	edited := commit("# Changelog\n\n## 0.1.0-alpha.2\n\n- a thing\n- a note added under the heading\n")
 	if got := scope(first, edited); !strings.HasPrefix(got, "run=false") {
 		t.Errorf("a note edited under the heading started a candidate: %q", got)
 	}
-	dated := commit("# Changelog\n\n## 2.0.0-alpha.2 - 2026-11-12\n\n- a thing\n- a note added under the heading\n")
-	if got := scope(edited, dated); got != "run=true version=2.0.0-alpha.2" {
+	dated := commit("# Changelog\n\n## 0.1.0-alpha.2 - 2027-01-12\n\n- a thing\n- a note added under the heading\n")
+	if got := scope(edited, dated); got != "run=true version=0.1.0-alpha.2" {
 		t.Errorf("a date appended to the heading did not start a candidate: %q", got)
 	}
 	// The script says the same thing to a person who asks how to build it again.

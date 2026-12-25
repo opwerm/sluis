@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/kits/go/registry"
 )
 
 // allNames are the names of every uid of block 0 of the registry.

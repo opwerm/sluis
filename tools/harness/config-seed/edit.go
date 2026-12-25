@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"sluis.id/v2/tools/internal/jsondoc"
+	"sluis.id/tools/internal/jsondoc"
 )
 
 // Edit changes the harness's copy of the config sources in dir, in place and structurally, for what only a preset or a board

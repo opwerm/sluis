@@ -11,13 +11,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	signerv2alpha1 "sluis.id/v2/gen/go/sluis/signer/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/clientauth"
-	"sluis.id/v2/kits/go/store"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/clientauth"
+	"sluis.id/kits/go/store"
 )
 
 // maxCredential bounds a code or a refresh token a client presents.

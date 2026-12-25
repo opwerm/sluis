@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/subject"
+	"sluis.id/kits/go/subject"
 )
 
 const (

@@ -19,10 +19,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/actors/key/internal/envelope"
-	"sluis.id/v2/actors/key/internal/wrap"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/registry"
 )
 
 // Two ids of the KV kinds in the store "team": the metadata of a path, and its first version.

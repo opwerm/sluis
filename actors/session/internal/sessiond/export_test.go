@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 )
 
 // Reasons is the closed list of reasons for the tests of package sessiond_test.

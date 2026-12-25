@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"sluis.id/v2/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/envelope"
 )
 
 // The data keys of the KV stores (ADR 0047; ADR 0006, "Data keys"). A KV store belongs to no tenant and has a data key of its

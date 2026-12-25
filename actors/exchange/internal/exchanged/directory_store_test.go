@@ -16,15 +16,15 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/actors/exchange/internal/exchanged"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/actors/exchange/internal/exchanged"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/rpc"
 )
 
 // tenantStore is a store@ that keeps items under their tenant, as the kinds of session are.

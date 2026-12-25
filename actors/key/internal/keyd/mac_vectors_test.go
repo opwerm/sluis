@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/registry"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/registry"
 )
 
 // verifies: REQ-KEYS-042

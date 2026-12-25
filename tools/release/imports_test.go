@@ -17,16 +17,16 @@ import (
 // by no program of this one. A new import has to be argued here, not slipped in.
 
 // pkgsPath is an exception, by its exact path.
-const pkgsPath = "sluis.id/v2/tools/release/pkgs"
+const pkgsPath = "sluis.id/tools/release/pkgs"
 
 // evidencePath is the other: the reader of the evidence of a candidate, which the tag run holds the files to publish to. It has the
 // standard library and nothing else (tools/verify/evidence/imports_test.go), so it brings no third-party module into the job.
-const evidencePath = "sluis.id/v2/tools/verify/evidence"
+const evidencePath = "sluis.id/tools/verify/evidence"
 
 // repoPath is the library of the throwaway apt and dnf repositories (tools/release/repo). It is not an exception: it serves tests
 // with unsigned trees and belongs in no job that holds a token, so a program of this directory that imported it would fail the test
 // below. It is named here to hold that.
-const repoPath = "sluis.id/v2/tools/release/repo"
+const repoPath = "sluis.id/tools/release/repo"
 
 // foreignImports returns the imports of the non-test files of dir that are neither the standard library, yaml/v3 nor pkgsPath, and
 // how many imports it saw.
@@ -75,7 +75,7 @@ func TestToolsReleaseImportsTheStandardLibraryAndYAMLAlone(t *testing.T) {
 // the path itself passes. Without this the test above would pass whatever the exception let in.
 func TestTheImportExceptionIsTheOnePackageAndNoOther(t *testing.T) {
 	dir := t.TempDir()
-	src := "package main\nimport (\n\t_ \"" + pkgsPath + "\"\n\t_ \"go.yaml.in/yaml/v3\"\n\t_ \"os\"\n\t_ \"github.com/goreleaser/nfpm/v2\"\n\t_ \"sluis.id/v2/kits/go/registry\"\n\t_ \"" + pkgsPath + "/sub\"\n\t_ \"" + pkgsPath + "x\"\n\t_ \"" + repoPath + "\"\n)\n"
+	src := "package main\nimport (\n\t_ \"" + pkgsPath + "\"\n\t_ \"go.yaml.in/yaml/v3\"\n\t_ \"os\"\n\t_ \"github.com/goreleaser/nfpm/v2\"\n\t_ \"sluis.id/kits/go/registry\"\n\t_ \"" + pkgsPath + "/sub\"\n\t_ \"" + pkgsPath + "x\"\n\t_ \"" + repoPath + "\"\n)\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

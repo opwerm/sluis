@@ -28,7 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sluis.id/v2/tools/release/pkgs"
+	"sluis.id/tools/release/pkgs"
 )
 
 func main() {

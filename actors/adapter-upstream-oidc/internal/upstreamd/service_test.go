@@ -22,8 +22,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
 )
 
 const (

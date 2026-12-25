@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"sluis.id/v2/tools/mimic"
-	"sluis.id/v2/tools/mimic/mimictest"
+	"sluis.id/tools/mimic"
+	"sluis.id/tools/mimic/mimictest"
 )
 
 // fakeMailpit answers the three endpoints of Mailpit v1.34.0's API that mimic uses, with the JSON shapes of its OpenAPI

@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/kits/go/rpc"
 )
 
 // undecodable wraps the handler of KeyService to see the one refusal that no handler makes: a request of an allowed caller

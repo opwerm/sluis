@@ -14,7 +14,7 @@ import (
 
 	"github.com/goreleaser/nfpm/v2"
 
-	. "sluis.id/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	. "sluis.id/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
 )
 
 const testVersion = "2.0.0-alpha.1"

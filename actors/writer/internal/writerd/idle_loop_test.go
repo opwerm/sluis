@@ -11,7 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 // The writer's own sealing used to feed the next seal. Every seal needs a grant from policy (batch.go, grantFor), and

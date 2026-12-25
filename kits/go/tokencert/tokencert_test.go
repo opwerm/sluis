@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/kits/go/tokencert"
+	"sluis.id/kits/go/tokencert"
 )
 
 // verifies: REQ-PKI-002

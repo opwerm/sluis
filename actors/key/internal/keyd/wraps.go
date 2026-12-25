@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/store"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/store"
 )
 
 // errTaken is a CREATE that found the address in use: another key@ made the key first.

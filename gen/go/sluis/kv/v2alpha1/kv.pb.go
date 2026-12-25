@@ -1560,8 +1560,8 @@ const file_sluis_kv_v2alpha1_kv_proto_rawDesc = "" +
 	"\aDestroy\x12!.sluis.kv.v2alpha1.DestroyRequest\x1a\".sluis.kv.v2alpha1.DestroyResponse\x12\\\n" +
 	"\vGetMetadata\x12%.sluis.kv.v2alpha1.GetMetadataRequest\x1a&.sluis.kv.v2alpha1.GetMetadataResponse\x12\\\n" +
 	"\vPutMetadata\x12%.sluis.kv.v2alpha1.PutMetadataRequest\x1a&.sluis.kv.v2alpha1.PutMetadataResponse\x12M\n" +
-	"\x06Rewrap\x12 .sluis.kv.v2alpha1.RewrapRequest\x1a!.sluis.kv.v2alpha1.RewrapResponseB\xb7\x01\n" +
-	"\x15com.sluis.kv.v2alpha1B\aKvProtoP\x01Z/sluis.id/v2/gen/go/sluis/kv/v2alpha1;kvv2alpha1\xa2\x02\x03SKX\xaa\x02\x11Sluis.Kv.V2alpha1\xca\x02\x11Sluis\\Kv\\V2alpha1\xe2\x02\x1dSluis\\Kv\\V2alpha1\\GPBMetadata\xea\x02\x13Sluis::Kv::V2alpha1b\x06proto3"
+	"\x06Rewrap\x12 .sluis.kv.v2alpha1.RewrapRequest\x1a!.sluis.kv.v2alpha1.RewrapResponseB\xb4\x01\n" +
+	"\x15com.sluis.kv.v2alpha1B\aKvProtoP\x01Z,sluis.id/gen/go/sluis/kv/v2alpha1;kvv2alpha1\xa2\x02\x03SKX\xaa\x02\x11Sluis.Kv.V2alpha1\xca\x02\x11Sluis\\Kv\\V2alpha1\xe2\x02\x1dSluis\\Kv\\V2alpha1\\GPBMetadata\xea\x02\x13Sluis::Kv::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_kv_v2alpha1_kv_proto_rawDescOnce sync.Once

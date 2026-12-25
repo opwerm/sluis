@@ -13,7 +13,7 @@ import (
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
-	v2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	v2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -1963,8 +1963,8 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\bTokenKey\x12#.sluis.key.v2alpha1.TokenKeyRequest\x1a$.sluis.key.v2alpha1.TokenKeyResponse2\xcb\x01\n" +
 	"\x0fKeyAdminService\x12O\n" +
 	"\x06Revoke\x12!.sluis.key.v2alpha1.RevokeRequest\x1a\".sluis.key.v2alpha1.RevokeResponse\x12g\n" +
-	"\x0eRotateStoreKey\x12).sluis.key.v2alpha1.RotateStoreKeyRequest\x1a*.sluis.key.v2alpha1.RotateStoreKeyResponseB\xbf\x01\n" +
-	"\x16com.sluis.key.v2alpha1B\bKeyProtoP\x01Z1sluis.id/v2/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
+	"\x0eRotateStoreKey\x12).sluis.key.v2alpha1.RotateStoreKeyRequest\x1a*.sluis.key.v2alpha1.RotateStoreKeyResponseB\xbc\x01\n" +
+	"\x16com.sluis.key.v2alpha1B\bKeyProtoP\x01Z.sluis.id/gen/go/sluis/key/v2alpha1;keyv2alpha1\xa2\x02\x03SKX\xaa\x02\x12Sluis.Key.V2alpha1\xca\x02\x12Sluis\\Key\\V2alpha1\xe2\x02\x1eSluis\\Key\\V2alpha1\\GPBMetadata\xea\x02\x14Sluis::Key::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_key_v2alpha1_key_proto_rawDescOnce sync.Once

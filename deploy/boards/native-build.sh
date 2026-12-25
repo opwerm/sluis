@@ -67,7 +67,7 @@ while IFS=$'\t' read -r pkg tags; do
 	# shellcheck disable=SC2086 # race is one flag or nothing
 	go test $race -count=1 -tags "$tags,sluis_test" "./$pkg/..."
 	mkdir -p "$out/$(dirname "$pkg")"
-	go build -trimpath -tags "$tags" -ldflags "-s -w -X sluis.id/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o "$out/$pkg" "./$pkg"
+	go build -trimpath -tags "$tags" -ldflags "-s -w -X sluis.id/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o "$out/$pkg" "./$pkg"
 	bin=$out/$pkg
 	machine=$(readelf -h "$bin" | sed -n 's/^ *Machine: *//p')
 	case "$goarch:$machine" in

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/kits/go/registry"
 )
 
 var dev = Options{Boundary: "dev", UIDBlock: 0}

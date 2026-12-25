@@ -21,9 +21,9 @@ import (
 	"github.com/truvity/atoom/common/refusal"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/kits/go/rpc"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/kits/go/rpc"
 )
 
 var fixedNow = time.UnixMilli(1793750400000) // 2026-11-04T00:00:00Z

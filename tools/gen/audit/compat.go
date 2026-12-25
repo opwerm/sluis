@@ -5,7 +5,7 @@ import (
 	"slices"
 	"sort"
 
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 // compat lists what the table `cur` changes against the table `old` of the last release in a way that a release of the same

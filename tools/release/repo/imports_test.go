@@ -13,7 +13,7 @@ import (
 // This package imports the standard library and tools/release/pkgs, and nothing else: no nfpm, no yaml, no createrepo wrapper. The
 // metadata is written in Go so that the code that would build a repository never needs the tools of a distribution, and the job that
 // holds the write tokens does not link it at all (tools/release/imports_test.go refuses any import of this repository but pkgs).
-const pkgsPath = "sluis.id/v2/tools/release/pkgs"
+const pkgsPath = "sluis.id/tools/release/pkgs"
 
 func foreignImports(t *testing.T, dir string) (bad []string, seen int) {
 	t.Helper()

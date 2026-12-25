@@ -20,12 +20,12 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/handoff"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/tokencert"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/handoff"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/tokencert"
 )
 
 // certifiedNode is a node whose intermediate has been certified by a throwaway root and installed.

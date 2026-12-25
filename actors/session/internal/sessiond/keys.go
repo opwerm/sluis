@@ -9,9 +9,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 // errNotOurs says an envelope did not open: a forged, altered, expired-key or foreign cookie or sealed value. key@

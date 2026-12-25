@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 func run(args ...string) (code int, out string) {

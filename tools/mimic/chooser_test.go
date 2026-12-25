@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/tools/mimic"
-	"sluis.id/v2/tools/mimic/mimictest"
+	"sluis.id/tools/mimic"
+	"sluis.id/tools/mimic/mimictest"
 )
 
 // choice is one form of the identity chooser.

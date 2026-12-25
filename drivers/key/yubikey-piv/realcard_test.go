@@ -39,9 +39,9 @@ import (
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 	"github.com/truvity/atoom/key/purpose"
 
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/pinrelease"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/pinrelease"
+	"sluis.id/kits/go/rpc"
 )
 
 const (

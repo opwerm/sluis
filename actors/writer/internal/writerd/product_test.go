@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // asProduct returns the message with metadata.product.name changed, in canonical form as an emitter writes it.

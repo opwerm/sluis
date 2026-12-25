@@ -12,16 +12,16 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	"sluis.id/v2/actors/session/internal/sessiond"
-	"sluis.id/v2/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/rpc"
-	"sluis.id/v2/kits/go/version"
+	"sluis.id/actors/session/internal/sessiond"
+	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
+	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/kits/go/version"
 )
 
 // flags holds the flags beyond the common ones. A flag left empty takes the socket layout of the plan: an actor's

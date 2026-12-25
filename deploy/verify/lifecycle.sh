@@ -19,6 +19,8 @@
 #   remove     the packages are removed: the instances stop, the executables go, and the state, /etc/sluis and the users stay (D7);
 #              on a .deb also a purge
 #   reinstall  the packages installed again serve on the state that was kept
+#   (The previous release is installed with its own packages alone; the release may have new ones, which the way back removes first.
+#   From 2.0.0-alpha.1 to a 0.x release, the one step to a lower number, upgrade and downgrade take each other's command: replace.sh.)
 #   downgrade  this release is replaced by the previous one: installs and serves, or is refused with a named reason (D4: between alphas
 #              no compatibility is promised, so a refusal is a result; a failure blocks)
 # In the third (smallest) container:
@@ -143,32 +145,22 @@ names_of() { # dir: the package names of the node's format and architecture
 }
 mapfile -t names < <(names_of "$pkgdir")
 [ ${#names[@]} -ge 10 ] || { echo "lifecycle: $pkgdir/SHA256SUMS lists ${#names[@]} packages for $fam $arch" >&2; exit 2; }
-# The previous release has the same packages: an upgrade replaces them one for one.
-[ "$(names_of "$prevdir")" = "$(printf '%s\n' "${names[@]}")" ] || { echo "lifecycle: the previous release's packages are not the release's" >&2; exit 2; }
+# Every package of the previous release is in the release under test: an upgrade replaces them one for one. The release may hold
+# new packages, which the previous one is installed without.
+# shellcheck source=deploy/verify/replace.sh
+source "$here/replace.sh"
+way=$("$here/versions.sh" step "$prevversion" "$version") || exit 2
+mapfile -t prevnames < <(names_of "$prevdir")
+[ ${#prevnames[@]} -ge 10 ] || { echo "lifecycle: $prevdir/SHA256SUMS lists ${#prevnames[@]} packages for $fam $arch" >&2; exit 2; }
+added=$(new_packages "$(printf '%s\n' "${prevnames[@]}")" "$(printf '%s\n' "${names[@]}")") || exit 2
+added=${added//$'\n'/ }
 
-specs() { # version: name=version for deb, name-version for rpm, for every package
-    local v=$1 n sep='='
-    [ "$fam" = rpm ] && sep='-'
-    for n in "${names[@]}"; do printf '%s%s%s ' "$n" "$sep" "$v"; done
-}
-
-pm_install() { # version: install (or upgrade) every package to the version; the output is in /tmp/pm.out of the container
+pm_remove() { # [PACKAGE...]: default, every package of the release
+    [ $# -gt 0 ] || set -- "${names[@]}"
     case "$fam" in
-    deb) x "export DEBIAN_FRONTEND=noninteractive; apt-get install -y -o Dpkg::Options::=--force-confold --allow-downgrades $(specs "$1") >/tmp/pm.out 2>&1" ;;
-    rpm) x "dnf -y install $(specs "$1") >/tmp/pm.out 2>&1" ;;
-    esac
-}
-pm_downgrade() { # version
-    case "$fam" in
-    deb) pm_install "$1" ;;
-    rpm) x "dnf -y downgrade $(specs "$1") >/tmp/pm.out 2>&1" ;;
-    esac
-}
-pm_remove() {
-    case "$fam" in
-    deb) x "export DEBIAN_FRONTEND=noninteractive; apt-get remove -y ${names[*]} >/tmp/pm.out 2>&1" ;;
+    deb) x "export DEBIAN_FRONTEND=noninteractive; apt-get remove -y $* >/tmp/pm.out 2>&1" ;;
     # A removal that also removes what was installed only as a dependency would take systemd with it in the middle of the run.
-    rpm) x "dnf -y remove --setopt=clean_requirements_on_remove=0 ${names[*]} >/tmp/pm.out 2>&1" ;;
+    rpm) x "dnf -y remove --setopt=clean_requirements_on_remove=0 $* >/tmp/pm.out 2>&1" ;;
     esac
 }
 pm_purge() { x "export DEBIAN_FRONTEND=noninteractive; apt-get purge -y ${names[*]} >/tmp/pm.out 2>&1"; }
@@ -345,7 +337,7 @@ step_install() {
     before=$(x 'ls /usr/libexec/sluis /etc/sluis /var/lib/sluis-state 2>&1 | head -2' || true)
     say "before: $before"
     chk "no sluis outside the packages: /usr/bin/sluis, /usr/local/bin/sluis and /opt/sluis are not there" x 'test ! -e /usr/bin/sluis -a ! -e /usr/local/bin/sluis -a ! -e /opt/sluis'
-    pm_install "$pv"
+    pm_install "$pv" "${names[@]}"
     local rc=$?
     pm_log
     [ "$rc" -eq 0 ] && ok "the package manager exited 0" || bad "the package manager exited $rc: $(pm_problem)"
@@ -452,7 +444,7 @@ step_reinstall() {
     before_files=$(x 'find /var/lib/sluis-state /etc/sluis -type f | LC_ALL=C sort')
     local recovered
     recovered=$(x 'journalctl -u sluis-drv-writer-spool@dev.service -o cat --no-pager | grep -c "spool recovered"')
-    pm_install "$pv"
+    pm_install "$pv" "${names[@]}"
     local rc=$?
     pm_log
     [ "$rc" -eq 0 ] && ok "the package manager exited 0" || bad "the package manager exited $rc: $(pm_problem)"
@@ -519,7 +511,13 @@ step_replace() { # id action semver packageversion [old-pids]: the packages are 
     fails=()
     notes=()
     local nf=0
-    if [ "$action" = downgrade ]; then pm_downgrade "$tpv"; else pm_install "$tpv"; fi
+    # The packages of the release that are new are not in the previous one: the way back takes them off first.
+    if [ "$action" = downgrade ] && [ -n "$added" ]; then
+        say "NOTE removing what $prevversion does not have before the downgrade: $added"
+        # shellcheck disable=SC2086 # one name a word
+        pm_remove $added || { pm_log; record "$id" fail "the packages new in this release could not be removed: $(pm_problem)" ""; return 0; }
+    fi
+    pm_step "$action" "$tpv" "${prevnames[@]}"
     rc=$?
     pm_log
     if [ "$rc" -ne 0 ]; then
@@ -533,10 +531,10 @@ step_replace() { # id action semver packageversion [old-pids]: the packages are 
     fi
     [ "$fam" = rpm ] && [ -n "$(scriptlet_problem)" ] && { record "$id" fail "dnf reported a scriptlet problem: $(scriptlet_problem)" ""; return 0; }
     consistent >>"$out/$node.log" 2>&1 || { record "$id" fail "the packages are inconsistent after the $id" ""; return 0; }
-    local want got
-    want=$(for n in "${names[@]}"; do printf '%s=%s ' "$n" "$tpv"; done | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+    local got allowed=
+    [ "$action" = downgrade ] || allowed=$added
     got=$(installed_line)
-    [ "$got" = "$want" ] || { record "$id" fail "after the $id the installed packages are '$got'" ""; return 0; }
+    replaced "$(installed)" "$tpv" "${prevnames[*]}" "$allowed" || { record "$id" fail "after the $id the installed packages are '$got'" ""; return 0; }
     # Serves: the units that ran are running (a new package restarted them), the others start, and they stay up.
     local u
     for u in "${serve_units[@]}"; do x "systemctl start $u" >>"$out/$node.log" 2>&1 || nf=$((nf + 1)); done
@@ -593,7 +591,7 @@ upgrade() {
     notes=()
     new_container upgrade || { record upgrade fail "the container for the upgrade did not start" ""; return; }
     # The previous release: installed and serving, with data of its own.
-    pm_install "$pprev"
+    pm_install "$pprev" "${prevnames[@]}"
     rc=$?
     pm_log
     if [ "$rc" -ne 0 ]; then record upgrade fail "the previous release $prevversion did not install: $(pm_problem)" ""; return; fi
@@ -607,6 +605,8 @@ upgrade() {
 }
 
 say "node $node ($base), arch $arch, release $version, previous $prevversion"
+[ -z "$added" ] || say "NOTE new in $version, which $prevversion does not have: $added"
+[ "$way" = upgrade ] || say "NOTE $version has a lower number than $prevversion (ADR 0087): the upgrade is a downgrade allowed by name, the downgrade an upgrade"
 fresh
 drop_container
 upgrade

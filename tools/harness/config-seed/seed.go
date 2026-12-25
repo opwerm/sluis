@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"sluis.id/v2/kits/go/configpayload"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/tools/internal/jsondoc"
+	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/registry"
+	"sluis.id/tools/internal/jsondoc"
 )
 
 // Options say what to seed and where to put it.

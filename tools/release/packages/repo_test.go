@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	. "sluis.id/v2/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
-	"sluis.id/v2/tools/release/repo"
+	. "sluis.id/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	"sluis.id/tools/release/repo"
 )
 
 // The throwaway repository (tools/release/repo) is tested here, and not in its own package, because here are the packages the

@@ -22,10 +22,10 @@ import (
 
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/slotplan"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/pinrelease"
-	"sluis.id/v2/kits/go/store"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/pinrelease"
+	"sluis.id/kits/go/store"
 )
 
 // The algorithms the key store is asked for. The KeyPlan may spell the key-agreement one with the curve's

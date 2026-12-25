@@ -11,7 +11,7 @@
 set -euo pipefail
 before=${1:?usage: candidate-scope.sh <before> <after>}
 after=${2:?usage: candidate-scope.sh <before> <after>}
-tagre='^2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$'
+tagre='^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$'
 
 no() { echo "run=false"; echo "reason=$*"; exit 0; }
 
@@ -25,13 +25,13 @@ new=$(head_of "$after")
 old=$(head_of "$before")
 [ -n "$new" ] || no "CHANGELOG.md has no section"
 [ "$new" != "$old" ] || no "the head of CHANGELOG.md did not change ($new)"
-# `## 2.0.0-alpha.2`, or `## [2.0.0-alpha.2]`, with nothing but a date after it.
+# `## 0.1.0`, or `## [0.1.0]`, with nothing but a date after it.
 if [[ "$new" =~ ^##\ \[?([^] ]+)\]?(\ .*)?$ ]]; then
     version=${BASH_REMATCH[1]}
 else
     no "the head of CHANGELOG.md is '$new', not a release version"
 fi
-[[ "$version" =~ $tagre ]] || no "the head of CHANGELOG.md is '$new': '$version' is not a release version (2.<minor>.<patch>, or 2.0.0-alpha.<n>)"
+[[ "$version" =~ $tagre ]] || no "the head of CHANGELOG.md is '$new': '$version' is not a release version (0.<minor>.<patch>, with an optional -alpha.<n>)"
 if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
     no "v$version is already tagged"
 fi

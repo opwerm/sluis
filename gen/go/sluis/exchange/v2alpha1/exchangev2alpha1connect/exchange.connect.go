@@ -11,8 +11,8 @@ import (
 	context "context"
 	errors "errors"
 	http "net/http"
-	v2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
-	v2alpha11 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	v2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
+	v2alpha11 "sluis.id/gen/go/sluis/type/v2alpha1"
 	strings "strings"
 )
 

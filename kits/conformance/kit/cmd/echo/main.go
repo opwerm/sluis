@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"sluis.id/v2/kits/conformance/kit/echo"
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/conformance/kit/echo"
+	"sluis.id/kits/go/cli"
 )
 
 func main() {

@@ -359,8 +359,8 @@ const file_sluis_kv_v2alpha1_stored_proto_rawDesc = "" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\x04R\aversion\x12\x12\n" +
-	"\x04data\x18\x04 \x01(\fR\x04dataB\xbb\x01\n" +
-	"\x15com.sluis.kv.v2alpha1B\vStoredProtoP\x01Z/sluis.id/v2/gen/go/sluis/kv/v2alpha1;kvv2alpha1\xa2\x02\x03SKX\xaa\x02\x11Sluis.Kv.V2alpha1\xca\x02\x11Sluis\\Kv\\V2alpha1\xe2\x02\x1dSluis\\Kv\\V2alpha1\\GPBMetadata\xea\x02\x13Sluis::Kv::V2alpha1b\x06proto3"
+	"\x04data\x18\x04 \x01(\fR\x04dataB\xb8\x01\n" +
+	"\x15com.sluis.kv.v2alpha1B\vStoredProtoP\x01Z,sluis.id/gen/go/sluis/kv/v2alpha1;kvv2alpha1\xa2\x02\x03SKX\xaa\x02\x11Sluis.Kv.V2alpha1\xca\x02\x11Sluis\\Kv\\V2alpha1\xe2\x02\x1dSluis\\Kv\\V2alpha1\\GPBMetadata\xea\x02\x13Sluis::Kv::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_kv_v2alpha1_stored_proto_rawDescOnce sync.Once

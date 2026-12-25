@@ -7,7 +7,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 // OCSF class 3002 is Authentication (0030 "The class mapping"): a sign-in is 3002 / 1 Logon; the stages of a token

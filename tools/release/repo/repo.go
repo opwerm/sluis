@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tools/release/pkgs"
+	"sluis.id/tools/release/pkgs"
 )
 
 // UnsignedNotice is the text of UNSIGNED-TEST-REPOSITORY.txt, at the root of every tree this package makes.

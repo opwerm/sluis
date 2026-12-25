@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"time"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/groupsclaim"
-	lifetimekit "sluis.id/v2/kits/go/lifetime"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/groupsclaim"
+	lifetimekit "sluis.id/kits/go/lifetime"
 )
 
 // groupsOf is the groups claim of the token for the audience client (ADR 0020, "The claims of a token"): the held grant

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 )
 
 // storeClient serves the handler over a local test server and returns a client of it.

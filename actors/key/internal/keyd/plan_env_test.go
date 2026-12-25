@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // writeSource puts a document into a config directory as a delivery path does: a file of its own, replaced by a rename, so a

@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	"sluis.id/v2/actors/key/internal/keyd"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/rpc"
-	"sluis.id/v2/kits/go/version"
+	"sluis.id/actors/key/internal/keyd"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/kits/go/version"
 )
 
 // The action table of key@ is a part of the table of sluis (docs/architecture/audit-actions.yaml, 0030 "The action

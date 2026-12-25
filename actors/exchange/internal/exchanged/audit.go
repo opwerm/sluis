@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/store"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/store"
 )
 
 // OCSF class 3002 is Authentication; a token grant, refresh or exchange is activity 99, which names itself (0030

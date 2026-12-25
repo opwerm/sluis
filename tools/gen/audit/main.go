@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 const (

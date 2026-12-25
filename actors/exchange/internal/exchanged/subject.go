@@ -17,11 +17,11 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
-	signerv2alpha1 "sluis.id/v2/gen/go/sluis/signer/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
-	"sluis.id/v2/kits/go/store"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
+	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
+	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
+	"sluis.id/kits/go/store"
 )
 
 // KindOwn is the Kind of a Subject that this boundary's own issuer signed.

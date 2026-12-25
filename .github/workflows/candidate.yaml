@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tags (the previous release is the highest v2 tag; a candidate's version has no tag) and the history (what a push or a
+          # The tags (the previous release is what deploy/verify/versions.sh reads from them; a candidate's version has no tag) and the history (what a push or a
           # pull request changes).
           fetch-depth: 0
           persist-credentials: false

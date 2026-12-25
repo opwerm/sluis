@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"sluis.id/v2/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/envelope"
 )
 
 // The vector of store-api.md, "The sealed envelope" (checked there 2026-11-03).

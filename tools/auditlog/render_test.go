@@ -16,8 +16,8 @@ import (
 	auditconfig "github.com/truvity/audit/config"
 	configv1alpha1 "github.com/truvity/audit/config/gen/audit/config/v1alpha1"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/configpayload"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/configpayload"
 )
 
 const root = "../.."

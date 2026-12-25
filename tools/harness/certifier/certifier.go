@@ -28,7 +28,7 @@ import (
 	"time"
 
 	"github.com/truvity/atoom/key/slotplan"
-	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/kits/go/handoff"
 )
 
 // What stands in for ritueel here, and what does not.

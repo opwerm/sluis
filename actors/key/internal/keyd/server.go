@@ -28,14 +28,14 @@ import (
 
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	signerv2alpha1 "sluis.id/v2/gen/go/sluis/signer/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/pinrelease"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/rpc"
-	"sluis.id/v2/kits/go/store"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/pinrelease"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/kits/go/store"
 )
 
 // Built-in limits that a KeyPlan may shorten and never lengthen (ADR 0006, "Floors in code").

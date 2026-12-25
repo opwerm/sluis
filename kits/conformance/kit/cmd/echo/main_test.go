@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 func TestCallUsage(t *testing.T) {

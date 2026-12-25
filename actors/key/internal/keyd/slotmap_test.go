@@ -8,7 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // verifies: REQ-PKI-035, REQ-PKI-037, REQ-PKI-038, REQ-PKI-042

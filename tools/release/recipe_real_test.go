@@ -129,10 +129,10 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	}
 	sha := strings.Repeat("a", 40)
 	fs := map[string]string{
-		"dist/release/metadata.json":   `{"version":"2.0.0-alpha.1","commit":"` + sha + `"}`,
-		"dist/packages/SHA256SUMS":     "x  sluis_2.0.0-alpha.1_amd64.deb\n",
+		"dist/release/metadata.json":   `{"version":"0.1.0-alpha.1","commit":"` + sha + `"}`,
+		"dist/packages/SHA256SUMS":     "x  sluis_0.1.0-alpha.1_amd64.deb\n",
 		"dist/candidate/evidence.json": "{}\n",
-		"CHANGELOG.md":                 "# Changelog\n\n## 2.0.0-alpha.1\n\n- A bullet.\n\n## 2.0.0-alpha.0\n\n- Older.\n",
+		"CHANGELOG.md":                 "# Changelog\n\n## 0.1.0-alpha.1\n\n- A bullet.\n\n## 0.1.0-alpha.0\n\n- Older.\n",
 		"gh-releases.json":             "[]",
 		"gh-artifacts.json":            `{"artifacts":[]}`,
 		"gh-assets.json":               "[]",
@@ -167,14 +167,14 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	default:
 		fs["immutable"] = opts.Immutable
 	}
-	fs["gh-published.json"] = `[{"tag_name":"v2.0.0-alpha.2","draft":true,"immutable":false},{"tag_name":"v2.0.0-alpha.1","draft":false,"prerelease":true,"immutable":true},{"tag_name":"v2.0.0-alpha.0","draft":false,"immutable":false}]`
+	fs["gh-published.json"] = `[{"tag_name":"v0.1.0-alpha.2","draft":true,"immutable":false},{"tag_name":"v0.1.0-alpha.1","draft":false,"prerelease":true,"immutable":true},{"tag_name":"v0.1.0-alpha.0","draft":false,"immutable":false}]`
 	switch opts.Last {
 	case "false":
-		fs["gh-published.json"] = `[{"tag_name":"v2.0.0-alpha.1","draft":false,"immutable":false},{"tag_name":"v2.0.0-alpha.0","draft":false,"immutable":true}]`
+		fs["gh-published.json"] = `[{"tag_name":"v0.1.0-alpha.1","draft":false,"immutable":false},{"tag_name":"v0.1.0-alpha.0","draft":false,"immutable":true}]`
 	case "null":
-		fs["gh-published.json"] = `[{"tag_name":"v2.0.0-alpha.1","draft":false}]`
+		fs["gh-published.json"] = `[{"tag_name":"v0.1.0-alpha.1","draft":false}]`
 	case "none":
-		fs["gh-published.json"] = `[{"tag_name":"v2.0.0-alpha.1","draft":true,"immutable":false}]`
+		fs["gh-published.json"] = `[{"tag_name":"v0.1.0-alpha.1","draft":true,"immutable":false}]`
 	case "listfail":
 		fs["published-fail"] = ""
 	}
@@ -212,7 +212,7 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	cmd := exec.Command("bash", "-c", script) //nolint:gosec // a recipe of this repository's own Justfile
 	cmd.Dir = dir
 	env := []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LOG=" + logf, "FAIL=" + failOn,
-		"GITHUB_TOKEN=t0ken", "GITHUB_REPOSITORY=truvity/sluis", "GITHUB_REF_NAME=v2.0.0-alpha.1", "GITHUB_SHA=" + sha, "GITHUB_ACTOR=x", "GITHUB_RUN_ID=77", "SLUIS_IMMUTABLE_RETRY_SECONDS=0"}
+		"GITHUB_TOKEN=t0ken", "GITHUB_REPOSITORY=truvity/sluis", "GITHUB_REF_NAME=v0.1.0-alpha.1", "GITHUB_SHA=" + sha, "GITHUB_ACTOR=x", "GITHUB_RUN_ID=77", "SLUIS_IMMUTABLE_RETRY_SECONDS=0"}
 	cmd.Env = append(env, opts.Env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -265,7 +265,7 @@ func TestTheRealReleaseBranchChecksTheCandidateSumsItAndShipsIt(t *testing.T) {
 	if cc < 0 || cc > idx("go run ./tools/release preflight") || cc > push {
 		t.Fatalf("the files are not held to the candidate's evidence before the first push: %v", log)
 	}
-	for _, want := range []string{"-dist dist/release", "-packages dist/packages", "-evidence dist/candidate/evidence.json", "-version 2.0.0-alpha.1", "-commit " + strings.Repeat("a", 40)} {
+	for _, want := range []string{"-dist dist/release", "-packages dist/packages", "-evidence dist/candidate/evidence.json", "-version 0.1.0-alpha.1", "-commit " + strings.Repeat("a", 40)} {
 		if !strings.Contains(log[cc], want) {
 			t.Errorf("check-candidate lacks %q: %s", want, log[cc])
 		}
@@ -348,7 +348,7 @@ func TestTheDraftIsMadePublicOnlyAfterEveryImageCanBePulledAnonymously(t *testin
 // kept only when this run recorded them (TestPublishImagesKeepsOnlyATagThatThisRunRecorded) and verified by check-images.
 func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *testing.T) {
 	plan := "upload\tdist/release/evidence.json\tevidence.json\ndelete\t5\tdist.tar.gz\n"
-	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(101, "v2.0.0-alpha.0", false), rel(102, "v2.0.0-alpha.1", true)), Plans: []string{plan}})
+	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(101, "v0.1.0-alpha.0", false), rel(102, "v0.1.0-alpha.1", true)), Plans: []string{plan}})
 	if failed {
 		t.Fatalf("a re-run over the draft of the earlier attempt fails: %v", log)
 	}
@@ -377,12 +377,12 @@ func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *te
 		t.Errorf("a re-run does not run publish-images and check-images (which keep and verify what is there): %v", log)
 	}
 	// Another release that is public, with another tag, changes nothing.
-	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(101, "v2.0.0-alpha.0", false))})
+	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(101, "v0.1.0-alpha.0", false))})
 	if failed || lineStarts(log, "gh api -X DELETE") >= 0 {
 		t.Errorf("a public release of another tag was touched or stopped this one: %v", log)
 	}
 	// A public release of this tag is never touched: the job stops before it pushes or changes anything.
-	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(103, "v2.0.0-alpha.1", false))})
+	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(103, "v0.1.0-alpha.1", false))})
 	if !failed {
 		t.Error("a release that is already public did not stop the job")
 	}
@@ -392,7 +392,7 @@ func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *te
 		}
 	}
 	// An upload that fails is tried again by the next round; the draft that never converges stays a draft.
-	l, _, failed := runRealWith(t, "curl ", realOpts{Releases: relList(rel(102, "v2.0.0-alpha.1", true)), Plans: []string{plan, plan, plan}})
+	l, _, failed := runRealWith(t, "curl ", realOpts{Releases: relList(rel(102, "v0.1.0-alpha.1", true)), Plans: []string{plan, plan, plan}})
 	if failed {
 		// the stand-in's curl fails every time and the verification (a stand-in too) passes: the job goes on, and says so
 		t.Logf("a curl that always fails ended the job: %v", l)
@@ -407,12 +407,12 @@ func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *te
 // checks. A release that is public at the second look (the listing) or when its id is read again is never changed, and no file is
 // uploaded or made public after it.
 func TestADraftThatTheOwnerPublishedMeanwhileIsNotTouched(t *testing.T) {
-	draft := relList(rel(102, "v2.0.0-alpha.1", true))
-	published := relList(rel(102, "v2.0.0-alpha.1", false))
+	draft := relList(rel(102, "v0.1.0-alpha.1", true))
+	published := relList(rel(102, "v0.1.0-alpha.1", false))
 	for name, o := range map[string]realOpts{
 		"public at the second listing":        {Releases: draft, Late: published},
 		"public when its id is read again":    {Releases: draft, Late: draft, Reread: published},
-		"a second release of the tag appears": {Releases: draft, Late: relList(rel(102, "v2.0.0-alpha.1", true), rel(103, "v2.0.0-alpha.1", false))},
+		"a second release of the tag appears": {Releases: draft, Late: relList(rel(102, "v0.1.0-alpha.1", true), rel(103, "v0.1.0-alpha.1", false))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log, _, failed := runRealWith(t, "", o)
@@ -440,7 +440,7 @@ func TestADraftThatTheOwnerPublishedMeanwhileIsNotTouched(t *testing.T) {
 // Several drafts of one tag cannot be told apart: each is deleted by its id and one is made. If any release of the tag is public,
 // none is deleted.
 func TestSeveralDraftsOfOneTagAreDeletedByTheirIdsAndOneIsMade(t *testing.T) {
-	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(102, "v2.0.0-alpha.1", true), rel(103, "v2.0.0-alpha.1", true))})
+	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(102, "v0.1.0-alpha.1", true), rel(103, "v0.1.0-alpha.1", true))})
 	if failed {
 		t.Fatalf("two drafts of the tag stop the job: %v", log)
 	}
@@ -452,7 +452,7 @@ func TestSeveralDraftsOfOneTagAreDeletedByTheirIdsAndOneIsMade(t *testing.T) {
 	if lineStarts(log, "gh release create") < 0 {
 		t.Errorf("no draft was made after the old ones were deleted: %v", log)
 	}
-	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(102, "v2.0.0-alpha.1", true), rel(103, "v2.0.0-alpha.1", false))})
+	log, _, failed = runRealWith(t, "", realOpts{Releases: relList(rel(102, "v0.1.0-alpha.1", true), rel(103, "v0.1.0-alpha.1", false))})
 	if !failed || lineStarts(log, "gh api -X DELETE") >= 0 || lineStarts(log, "go run ./tools/release publish-images") >= 0 {
 		t.Errorf("a draft was deleted next to a public release of the tag, or the images were pushed: %v", log)
 	}
@@ -572,10 +572,10 @@ func TestARecordThatThisJobDoesNotWriteIsNotTrusted(t *testing.T) {
 // draft is no longer one, or it does not hold the files, it stays as it is.
 func TestTheDraftIsOperatedOnByItsIdAndTheTagMustNameExactlyOneRelease(t *testing.T) {
 	for name, o := range map[string]realOpts{
-		"a second release of the tag appears": {Created: relList(rel(999, "v2.0.0-alpha.1", true), rel(1000, "v2.0.0-alpha.1", true))},
-		"the release of the tag is public":    {Created: relList(rel(999, "v2.0.0-alpha.1", false))},
-		"no release of the tag":               {Created: relList(rel(5, "v2.0.0-alpha.0", true))},
-		"the draft was published meanwhile":   {CreatedReread: relList(rel(999, "v2.0.0-alpha.1", false))},
+		"a second release of the tag appears": {Created: relList(rel(999, "v0.1.0-alpha.1", true), rel(1000, "v0.1.0-alpha.1", true))},
+		"the release of the tag is public":    {Created: relList(rel(999, "v0.1.0-alpha.1", false))},
+		"no release of the tag":               {Created: relList(rel(5, "v0.1.0-alpha.0", true))},
+		"the draft was published meanwhile":   {CreatedReread: relList(rel(999, "v0.1.0-alpha.1", false))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, _, failed := runRealWith(t, "", o)
@@ -600,7 +600,7 @@ func TestTheDraftIsOperatedOnByItsIdAndTheTagMustNameExactlyOneRelease(t *testin
 // The PATCH that sets the title, notes and pre-release flag of a draft of an earlier attempt does not mention `draft`: a request that
 // leaves it out cannot put a release the owner has just published back to draft.
 func TestTheMetadataOfAKeptDraftIsSetWithoutTouchingItsDraftFlag(t *testing.T) {
-	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(102, "v2.0.0-alpha.1", true))})
+	log, _, failed := runRealWith(t, "", realOpts{Releases: relList(rel(102, "v0.1.0-alpha.1", true))})
 	if failed {
 		t.Fatalf("a re-run over a draft fails: %v", log)
 	}
@@ -624,7 +624,7 @@ func TestTheMetadataOfAKeptDraftIsSetWithoutTouchingItsDraftFlag(t *testing.T) {
 // flipped, no later change is made.
 func TestAnAssetIsNotChangedOnceTheDraftHasBeenPublished(t *testing.T) {
 	plan := "delete\t5\ta.tar.gz\ndelete\t6\tb.deb\nupload\tdist/release/evidence.json\tevidence.json\nupload\tdist/release/SHA256SUMS\tSHA256SUMS\n"
-	releases := relList(rel(102, "v2.0.0-alpha.1", true))
+	releases := relList(rel(102, "v0.1.0-alpha.1", true))
 	// The draft is read by id once for the metadata, once at the start of the round, then before each of the four steps, then before going public.
 	base, _, failed := runRealWith(t, "", realOpts{Releases: releases, Plans: []string{plan}})
 	if failed {
@@ -684,7 +684,7 @@ func TestTheImmutableReleasesSettingIsReadBeforeAnythingIsChanged(t *testing.T) 
 		"the answer is no boolean":                   {opts: realOpts{Immutable: "garbled"}, want: []string{"immutable releases are not enabled", "garbled"}},
 		"the read fails with a server error":         {opts: realOpts{Immutable: "error"}, want: []string{"immutable releases", "fails closed", "HTTP 502"}},
 		"the read cannot run":                        {failOn: settingRead, want: []string{"immutable releases", "fails closed"}},
-		"refused, and the last release is not":       {opts: realOpts{Immutable: "refused", Last: "false"}, listed: true, want: []string{"v2.0.0-alpha.1", "is not immutable", "fails closed"}},
+		"refused, and the last release is not":       {opts: realOpts{Immutable: "refused", Last: "false"}, listed: true, want: []string{"v0.1.0-alpha.1", "is not immutable", "fails closed"}},
 		"refused, and the last release has no flag":  {opts: realOpts{Immutable: "refused", Last: "null"}, listed: true, want: []string{"is not immutable", "fails closed"}},
 		"refused, and there is no published release": {opts: realOpts{Immutable: "refused", Last: "none"}, listed: true, want: []string{"no published release", "fails closed"}},
 		"refused, and the releases cannot be listed": {opts: realOpts{Immutable: "refused", Last: "listfail"}, listed: true, want: []string{"could not read the published releases", "fails closed"}},
@@ -746,7 +746,7 @@ func TestAReleasePublishedWithoutImmutabilityFailsTheJob(t *testing.T) {
 		if lineStarts(log, "gh api -X PATCH repos/truvity/sluis/releases/999 -F draft=false") < 0 {
 			t.Errorf("%s: the release was not made public, so the check proves nothing: %v", name, log)
 		}
-		for _, want := range []string{"v2.0.0-alpha.1", "WITHOUT IMMUTABILITY", "must check it", "fails closed"} {
+		for _, want := range []string{"v0.1.0-alpha.1", "WITHOUT IMMUTABILITY", "must check it", "fails closed"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("%s: the message does not say %q: %q", name, want, stderr)
 			}

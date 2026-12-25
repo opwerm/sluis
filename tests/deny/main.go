@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tests/deny/internal/spec"
+	"sluis.id/tests/deny/internal/spec"
 )
 
 func main() {

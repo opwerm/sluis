@@ -19,11 +19,11 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"sluis.id/v2/actors/session/internal/sessiond"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 // testGrace is the grace window of the design (v1's 30 seconds). The tests state it here, and do not import it, so a

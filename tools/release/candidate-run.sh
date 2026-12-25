@@ -12,7 +12,7 @@
 #
 # To build a candidate again (the run failed, was cancelled, or its artifacts have expired) a NEW commit is needed whose push changes
 # the first `## ` heading line of CHANGELOG.md, because that is all tools/release/candidate-scope.sh looks at: a commit that edits the
-# notes below the heading starts nothing. Append a date to the heading (`## 2.0.0-alpha.2 - 2026-11-12`; the notes still belong to the
+# notes below the heading starts nothing. Append a date to the heading (`## 0.1.0-alpha.2 - 2027-01-12`; the notes still belong to the
 # release), and tag THAT commit. A failed install job of a candidate is also recovered by `gh run rerun --failed` on the run of
 # candidate.yaml (its evidence is uploaded under the name of the attempt), and then the tag is that run's commit.
 set -euo pipefail

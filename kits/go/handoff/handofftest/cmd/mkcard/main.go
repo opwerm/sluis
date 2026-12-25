@@ -23,8 +23,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"sluis.id/v2/kits/go/handoff"
-	"sluis.id/v2/kits/go/handoff/handofftest"
+	"sluis.id/kits/go/handoff"
+	"sluis.id/kits/go/handoff/handofftest"
 )
 
 func main() {

@@ -12,11 +12,11 @@ import (
 
 	"connectrpc.com/connect"
 
-	"sluis.id/v2/actors/session/internal/sessiond"
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 func pageEnv(t *testing.T) *env {

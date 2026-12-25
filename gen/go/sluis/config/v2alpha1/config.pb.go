@@ -21,7 +21,7 @@ import (
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	reflect "reflect"
-	_ "sluis.id/v2/gen/go/buf/validate"
+	_ "sluis.id/gen/go/buf/validate"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -2155,8 +2155,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x0fBackupRecipient\x12/\n" +
 	"\x04role\x18\x01 \x01(\tB\x1b\xbaH\x18\xc8\x01\x01r\x13R\arestoreR\brecoveryR\x04role\x12%\n" +
 	"\n" +
-	"public_key\x18\x02 \x01(\fB\x06\xbaH\x03\xc8\x01\x01R\tpublicKeyB\xd7\x01\n" +
-	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01Z7sluis.id/v2/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
+	"public_key\x18\x02 \x01(\fB\x06\xbaH\x03\xc8\x01\x01R\tpublicKeyB\xd4\x01\n" +
+	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01Z4sluis.id/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_config_v2alpha1_config_proto_rawDescOnce sync.Once

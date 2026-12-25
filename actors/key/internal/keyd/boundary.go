@@ -11,9 +11,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/configpayload"
-	"sluis.id/v2/kits/go/registry"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/registry"
 )
 
 // boundaryKind is the config kind of the Boundary, which key@ reads itself (config_kind.go; REQ-KEYS-111): it gives the

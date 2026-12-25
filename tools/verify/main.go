@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tools/verify/evidence"
+	"sluis.id/tools/verify/evidence"
 )
 
 func main() {
