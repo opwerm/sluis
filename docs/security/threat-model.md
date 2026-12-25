@@ -240,6 +240,6 @@ The first five, and data outside sluis, are shared by design and are not removed
 - [Break-glass recovery](/security/break-glass/), the operator's way back in when no upstream can vouch.
 - [Incident response](/security/incident-response/), what to do when a key is compromised.
 - [Audit](/concepts/audit/), what sluis emits to audit, and [audit's threat model](https://github.com/truvity/audit/blob/master/docs/reference/threat-model.md), the threats of the audit itself.
-- [Families](/concepts/families/), [Data](/concepts/data/) and [Keys](/concepts/keys/), for the holders, the store and sealing; [Rules](/reference/rules/) and [Keys](/reference/keys/), for the generated matrices.
+- [Families](/architecture/components/#the-three-families), [Data](/concepts/data/) and [Keys](/concepts/keys/), for the holders, the store and sealing; [Rules](/reference/rules/) and [Keys](/reference/keys/), for the generated matrices.
 - [Deployment](/architecture/deployment/#enforcement-per-runtime), for the enforcement on each runtime.
 - The [standards register](/standards/), for SPIFFE, HPKE, RFC 9470 and WebAuthn.

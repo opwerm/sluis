@@ -19,7 +19,7 @@ These are **client profiles**: things that sign in to sluis or ask it for a toke
 
 ## Integration kinds
 
-None. What these clients use is the core's: the OIDC endpoints, token exchange and resources, and, for cert-manager, the [`ca`](/concepts/families/) actor of the PKI add-on.
+None. What these clients use is the core's: the OIDC endpoints, token exchange and resources, and, for cert-manager, the [`ca`](/architecture/components/#actors) actor of the PKI add-on.
 
 ## What sluis asks the vendor for
 

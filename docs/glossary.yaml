@@ -95,7 +95,7 @@ terms:
   - term: family
     definition: "One of the three groups every actor belongs to: work, data or keys. A port is never shared between two families. Audit is not a family: it is a product of its own, truvity/audit."
     category: families
-    see: ["0002-families-of-actors#the-families", "/concepts/families/"]
+    see: ["0002-families-of-actors#the-families", "/architecture/components/#the-three-families"]
     avoid: ["layer (for a family)", "tier", "audit family"]
 
   - term: work actor

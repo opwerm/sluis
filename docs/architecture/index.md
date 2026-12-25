@@ -60,11 +60,11 @@ Three consequences follow:
 | Page | Level | What it covers |
 | ---- | ----- | -------------- |
 | This page | L1 | Who uses sluis, the external API surface, and the use case by resource matrix |
-| [Components and units](/architecture/components/) | L2, L3 | The three families, the foundation and the layers, the call graph, one writer per kind, the fusion rule, the units on each installation and the source layout |
+| [Components and units](/architecture/components/) | L2, L3 | The actors and their three families, the foundation and the layers, naming, the call graph, one writer per kind, the fusion rule, the units on each installation and the source layout |
 | [Deployment and listeners](/architecture/deployment/) | L3 | What enforces the registries on each installation, what accepts connections and where, and the residual risk |
 | [Identity explorer](/architecture/identity-explorer/) | L1 to L3 | An interactive view of the actors and their calls on the shared foundation |
 
-Related: [Concepts](/concepts/) explains the vocabulary ([families](/concepts/families/), [data](/concepts/data/), [keys](/concepts/keys/)), [Integrations](/integrations/) the integration model, and [Runtimes](/runtimes/) where sluis runs. To try sluis rather than read about it, follow the [local installation](/runtimes/local/).
+Related: [Concepts](/concepts/) explains the vocabulary ([families](/architecture/components/#the-three-families), [data](/concepts/data/), [keys](/concepts/keys/)), [Integrations](/integrations/) the integration model, and [Runtimes](/runtimes/) where sluis runs. To try sluis rather than read about it, follow the [local installation](/runtimes/local/).
 
 ## The black box
 

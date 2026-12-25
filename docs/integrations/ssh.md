@@ -17,7 +17,7 @@ SSH is a client profile, like [PostgreSQL](/integrations/postgresql/): sluis cal
 
 ## Kinds of SSH integration
 
-None. [`ssh-ca`](/concepts/families/) signs, `policy` decides who may log in where, and the host service `sluis-host` writes the result on each host.
+None. [`ssh-ca`](/architecture/components/#actors) signs, `policy` decides who may log in where, and the host service `sluis-host` writes the result on each host.
 
 ## The certificate carries identity only
 

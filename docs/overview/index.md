@@ -19,7 +19,7 @@ Each line says where it stands. "Built" means the v2 code does it today, some of
 - It **reconciles directory facts** from workspace directories and GitHub teams, so that policy can say "members of this team" without sluis owning the team. Planned, in the stage "Console and controllers".
 - It **emits a tamper-evident audit record of every flow,** refusals included, to [audit](https://github.com/truvity/audit), which keeps the log ([Audit](/concepts/audit/)). Built: the emitters and the log still run from this repository and move to audit in steps.
 
-sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/concepts/families/)).
+sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/architecture/components/#the-three-families)).
 
 ## Who it is for
 
@@ -85,7 +85,7 @@ sluis v2 uses three other products, each with a repository and records of its ow
 | Section | What you find there |
 |---|---|
 | [Design principles](/principles/) | The yardstick the decision records follow. |
-| [Concepts](/concepts/) | The model and its vocabulary: [families of actors](/concepts/families/), [data](/concepts/data/), [keys](/concepts/keys/), [boundaries](/concepts/boundaries/), [identity](/concepts/identity/) and [audit](/concepts/audit/). |
+| [Concepts](/concepts/) | The model and its vocabulary: [families of actors](/architecture/components/#the-three-families), [data](/concepts/data/), [keys](/concepts/keys/), [boundaries](/concepts/boundaries/), [identity](/concepts/identity/) and [audit](/concepts/audit/). |
 | [Integrations](/integrations/) | Every system sluis connects to, and how to set it up. |
 | [Architecture](/architecture/) | The three zoom levels, the components and the deployment, and the registries behind them ([Kinds](/reference/kinds/), [Rules](/reference/rules/), [Actors](/reference/actors/)). |
 | [Security](/security/threat-model/) | The threat model and break-glass recovery. |

@@ -19,7 +19,7 @@ It covers PostgreSQL that you run yourself, including CloudNativePG (CNPG). **Am
 
 ## Kinds of PostgreSQL integration
 
-None. A client profile has no process and no credential of its own. The certificate is signed by [`ca`](/concepts/families/), whose intermediate key stays on a card or in a KMS key behind key@. The client generates its own P-384 key, which never leaves the machine, and sends a certificate signing request.
+None. A client profile has no process and no credential of its own. The certificate is signed by [`ca`](/architecture/components/#actors), whose intermediate key stays on a card or in a KMS key behind key@. The client generates its own P-384 key, which never leaves the machine, and sends a certificate signing request.
 
 ## The database client profile
 
