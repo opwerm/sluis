@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-`mimic` is a small OpenID Connect provider for tests. On development it stands in for a company's Google Workspace or Microsoft Entra ID tenant, so a realm of the group's identity provider, or a sluis instance under test, can federate to an upstream that a tester may sign in to. Every identity it mints is a fixed one from its config, on a made-up test domain. Every token names the real person or CI job behind it. The decision and the roads not taken are in the proposal, [#1950](https://github.com/truvity/sluis/issues/1950). The code is `tools/mimic`, and the executable is `sluis-mimic`.
+`mimic` is a small OpenID Connect provider for tests. On development it stands in for a company's Google Workspace or Microsoft Entra ID tenant, so a realm of the group's identity provider, or a sluis instance under test, can federate to an upstream that a tester may sign in to. Every identity it mints is a fixed one from its config, on a made-up test domain. Every token names the real person or CI job behind it. The decision and the roads not taken are in the proposal, [#1950](https://github.com/truvity/sluis/issues/1950). mimic is developed in [truvity/mimic](https://github.com/truvity/mimic). The copy of the code in this repository is `tools/mimic`, and its executable is `sluis-mimic`.
 
 ## What it's for
 
@@ -16,7 +16,7 @@ sidebar:
 
 ## Where it runs
 
-mimic runs on development only. It refuses to start unless its config says `environment: devel`, and `sluis-mimic check` refuses such a config too. An installation on staging or production refuses mimic's issuers as an upstream. That refusal belongs to the deployment that sets each realm's upstream, because a copied config file could still name a mimic issuer.
+mimic runs on development only. It refuses to start unless its config says `environment: devel`, and `mimic check` refuses such a config too. An installation on staging or production refuses mimic's issuers as an upstream. That refusal belongs to the deployment that sets each realm's upstream, because a copied config file could still name a mimic issuer.
 
 mimic is a relying party of the **stable sluis**, the released installation that people and jobs already sign in to. It is never a relying party of a sluis instance under test: that instance would federate to mimic, which would sign in at that same instance, a loop that tests nothing.
 
@@ -24,7 +24,7 @@ Run one replica. Authorization codes are held in memory for a minute, so a secon
 
 ## The image
 
-mimic is not part of a release (ADR 0054, decision 1), so no release tag publishes it. The workflow `mimic.yaml` builds an image on every push to `main` that changes mimic, and pushes it as `ghcr.io/opwerm/sluis-mimic:main-<commit>`, the first 12 characters of the commit, for `linux/amd64` and `linux/arm64`. The run's summary prints the digest; pin the image by it. The image is distroless and runs as a user that is not root, and its default command is `serve -config /etc/mimic/mimic.yaml`. Build the same executable locally with `just build-mimic`.
+mimic is developed, and its image is published, in [truvity/mimic](https://github.com/truvity/mimic). The image is `ghcr.io/truvity/mimic`; pin it by digest. This repository keeps a copy of the code only for one of its own tests.
 
 ## How a subject gets a session
 
@@ -127,7 +127,7 @@ A key or a secret is a source: `file:<path>` or `env:<NAME>`. A trailing newline
 
 One setting is an environment variable, not a key of the file: `MIMIC_MAILPIT_URL`, the base URL of the HTTP API of the Mailpit that receives the tenants' mail, `http` or `https`, such as `http://mimic-mailpit.mimic.svc.cluster.local:8025`. Unset or empty turns the mailboxes off. A deployment can set it beside a config file that an older mimic reads as well.
 
-`sluis-mimic check -config <file>` reads the config and every source, and exits `0` when mimic would start. `sluis-mimic serve -config <file>` runs it. Unknown keys are refused.
+`mimic check -config <file>` reads the config and every source, and exits `0` when mimic would start. `mimic serve -config <file>` runs it. Unknown keys are refused.
 
 ## Issuers and endpoints
 
