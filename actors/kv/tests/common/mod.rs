@@ -766,6 +766,24 @@ impl Rig {
             .collect()
     }
 
+    /// Writes the item `MaintenanceMode` under store@, as the restore command does while everything is stopped.
+    pub async fn maintenance(&self, value: &[u8]) {
+        use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, TransactRequest};
+        let c = atoom_socket::in_process(self.durable.clone().router());
+        let put = Put {
+            key: format!("{BOUNDARY}/-/maintenance-mode/default").into_bytes(),
+            value: value.to_vec(),
+            ..Put::default()
+        };
+        ItemServiceClient::new(c.transport(), c.config())
+            .transact(TransactRequest {
+                puts: vec![put],
+                ..TransactRequest::default()
+            })
+            .await
+            .unwrap();
+    }
+
     /// The ids of the stored items of a kind.
     pub async fn ids(&self, segment: &str) -> Vec<String> {
         let part = format!("/{segment}/");

@@ -656,7 +656,9 @@ requirements:
     rationale: "Versions repeat after a restore, so an ETag from before it could match other content (ADR 0089)."
     level: MUST
     source: design-decision
-    status: planned
+    # The KV service carries the mark and its tests write the item by hand. The restore command that writes it is not built.
+    status: partial
+    gap: partly-built
     milestone: parity
     runtimes: all
     standards: []

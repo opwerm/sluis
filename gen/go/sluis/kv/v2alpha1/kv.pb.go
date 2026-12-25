@@ -9,6 +9,12 @@
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
 //            destroyed. A secret that was destroyed as a whole and is written again starts at 1
 //
+// After a restore. Secrets come back as the archive holds them, so a version number that was given out after the archive was
+// made can be given out again, to other data. A number is not marked: a `cas`, or a list of versions without `if_match`, that
+// a client kept from before the restore can fit what was written since. Every etag is another one after a restore
+// (sluis/store/v2alpha1/maintenance.proto, `MaintenanceMode.mark`), so `if_match` from before it is refused: read the
+// metadata again.
+//
 // Safe repeats. Every call that changes something can be sent again after a lost answer (0085):
 //
 //   Put                     carries a request id, and a repeat returns the first outcome
@@ -907,7 +913,8 @@ type Metadata struct {
 	CustomMetadata     map[string]string      `protobuf:"bytes,8,rep,name=custom_metadata,json=customMetadata,proto3" json:"custom_metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // at most 64 pairs, a name of at most 128 bytes and a value of at most 512
 	Versions           []*VersionInfo         `protobuf:"bytes,9,rep,name=versions,proto3" json:"versions,omitempty"`                                                                                                             // the version table, the oldest first
 	// Changes with every change of the secret, of its versions and of these settings, and is never used again for the path, not even
-	// by a secret that is made anew. Opaque, at most 64 characters: compare it and send it back as `if_match`, and read nothing in it.
+	// by a secret that is made anew. A restore changes every one of them (maintenance.proto, `MaintenanceMode.mark`). Opaque,
+	// at most 64 characters: compare it and send it back as `if_match`, and read nothing in it.
 	Etag          string `protobuf:"bytes,10,opt,name=etag,proto3" json:"etag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

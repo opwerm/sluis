@@ -9,6 +9,12 @@
 //   version  counted from 1 for each secret; a number is not used again while the secret exists, not even after its version is
 //            destroyed. A secret that was destroyed as a whole and is written again starts at 1
 //
+// After a restore. Secrets come back as the archive holds them, so a version number that was given out after the archive was
+// made can be given out again, to other data. A number is not marked: a `cas`, or a list of versions without `if_match`, that
+// a client kept from before the restore can fit what was written since. Every etag is another one after a restore
+// (sluis/store/v2alpha1/maintenance.proto, `MaintenanceMode.mark`), so `if_match` from before it is refused: read the
+// metadata again.
+//
 // Safe repeats. Every call that changes something can be sent again after a lost answer (0085):
 //
 //   Put                     carries a request id, and a repeat returns the first outcome

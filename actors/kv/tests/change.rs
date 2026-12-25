@@ -7,6 +7,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
+use buffa::Message as _;
 use buffa_types::google::protobuf::Duration as Span;
 use common::{
     Answer, Caller, MARK, NAME_MARK, READER, Rig, WRITER, erase, erase_all, folder, hide, page,
@@ -20,6 +21,7 @@ use sluis_proto::sluis::kv::v2alpha1::{
     CustomMetadata, DeleteRequest, DestroyRequest, Metadata, PutMetadataRequest, PutRequest,
     RewrapRequest, RewrapResponse, UndeleteRequest, VersionInfo, VersionState,
 };
+use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
 const LIVE: i32 = VersionState::VERSION_STATE_LIVE as i32;
 const DELETED: i32 = VersionState::VERSION_STATE_DELETED as i32;
@@ -305,10 +307,124 @@ async fn a_secret_destroyed_as_a_whole_leaves_no_value_and_can_be_made_anew() {
     assert_eq!(names.names, ["key", "other"]);
 }
 
+/// `MaintenanceMode` as a restore that has finished leaves it.
+fn restored(mark: &str) -> Vec<u8> {
+    MaintenanceMode {
+        state: MaintenanceState::MAINTENANCE_STATE_OPEN.into(),
+        mark: mark.into(),
+        ..MaintenanceMode::default()
+    }
+    .encode_to_vec()
+}
+
+/// verifies: REQ-BACKUP-068
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_restore_the_etag_has_no_mark() {
+    for item in [None, Some(restored(""))] {
+        let r = Rig::new().await;
+        if let Some(item) = item {
+            r.maintenance(&item).await;
+        }
+        fill(&r, "dev", "app/key", 1).await;
+        let etag = r.kv.table(&r.reader(), "dev", "app/key").await.etag;
+        // The random part of the secret and the count of its changes, and nothing after them.
+        let (random, revision) = etag.split_once('.').unwrap();
+        assert_eq!((random.len(), revision), (22, "1"));
+    }
+}
+
+/// verifies: REQ-BACKUP-068
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_restore_every_etag_differs_and_one_from_before_is_refused() {
+    let r = Rig::new().await;
+    let (reader, w, o) = (r.reader(), r.writer(), r.operator());
+    fill(&r, "dev", "app/key", 2).await;
+    let before = r.kv.table(&reader, "dev", "app/key").await.etag;
+
+    // The restore gives back the same items, so the secret is as it was, and writes its mark. A `kv` that ran through it
+    // would not see the mark: it reads the item once.
+    r.maintenance(&restored("Zm9vYmFy")).await;
+    assert_eq!(r.kv.table(&reader, "dev", "app/key").await.etag, before);
+    let kv = r.another("after.sock", "entry", SystemTime::now).await;
+    let after = kv.table(&reader, "dev", "app/key").await.etag;
+    assert_eq!(after, format!("{before}.Zm9vYmFy"));
+    assert!(after.len() <= 64);
+
+    let old = DeleteRequest {
+        if_match: before.clone(),
+        ..hide("dev", "app/key", &[1])
+    };
+    assert_eq!(refused(kv.delete(&w, old).await), stale());
+    let old = settings("dev", "app/key", &before);
+    let old = PutMetadataRequest {
+        max_versions: Some(5),
+        ..old
+    };
+    assert_eq!(refused(kv.put_metadata(&w, old).await), stale());
+    let old = DestroyRequest {
+        if_match: before.clone(),
+        ..erase("dev", "app/key", &[1])
+    };
+    assert_eq!(refused(kv.destroy(&o, old).await), stale());
+    let old = erase_all("dev", "app/key", &before);
+    assert_eq!(refused(kv.destroy(&o, old).await), stale());
+    assert_eq!(kv.table(&reader, "dev", "app/key").await.etag, after);
+
+    let new = DeleteRequest {
+        if_match: after,
+        ..hide("dev", "app/key", &[1])
+    };
+    kv.delete(&w, new).await.unwrap();
+    let hidden = kv.table(&reader, "dev", "app/key").await.etag;
+    assert!(hidden.ends_with(".Zm9vYmFy"));
+    let new = PutMetadataRequest {
+        max_versions: Some(5),
+        ..settings("dev", "app/key", &hidden)
+    };
+    let set = kv.put_metadata(&w, new).await.unwrap();
+    let set = set.metadata.into_option().unwrap().etag;
+    kv.destroy(&o, erase_all("dev", "app/key", &set))
+        .await
+        .unwrap();
+}
+
+/// verifies: REQ-BACKUP-068
+#[tokio::test(flavor = "multi_thread")]
+async fn no_etag_is_given_or_taken_while_the_mark_cannot_be_read() {
+    let r = Rig::new().await;
+    let (reader, w) = (r.reader(), r.writer());
+    fill(&r, "dev", "app/key", 1).await;
+    // Not the message of the kind.
+    r.maintenance(&[0xff, 0xff]).await;
+    let down = is(ErrorCode::Unavailable, "engine");
+    assert_eq!(
+        refused(r.kv.metadata(&reader, "dev", "app/key").await),
+        down
+    );
+    let hide_it = hide("dev", "app/key", &[1]);
+    assert_eq!(refused(r.kv.delete(&w, hide_it).await), down);
+    // A mark that is not one.
+    r.maintenance(&restored("short")).await;
+    let broken = is(ErrorCode::Internal, "integrity");
+    assert_eq!(
+        refused(r.kv.metadata(&reader, "dev", "app/key").await),
+        broken
+    );
+    // A value needs no etag.
+    let got = r.kv.get(&reader, "dev", "app/key", 0).await.unwrap();
+    assert_eq!(got.data, value(1));
+    // Nothing was kept of the failures.
+    r.maintenance(&restored("Zm9vYmFy")).await;
+    let etag = r.kv.table(&reader, "dev", "app/key").await.etag;
+    assert!(etag.ends_with(".1.Zm9vYmFy"), "{etag}");
+}
+
 /// A table that is longer than one write of store@ holds goes in steps, and none of it stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_table_is_destroyed_whole() {
     let r = Rig::new().await;
+    // After a restore: a destroy in steps checks its own etag between them, mark and all.
+    r.maintenance(&restored("AAAAAAAA")).await;
     let (reader, w, o) = (r.reader(), r.writer(), r.operator());
     for path in ["a", "b"] {
         fill(&r, "dev", path, 1).await;

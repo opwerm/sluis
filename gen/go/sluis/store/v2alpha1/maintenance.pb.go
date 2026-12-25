@@ -81,8 +81,12 @@ type MaintenanceMode struct {
 	State         MaintenanceState       `protobuf:"varint,1,opt,name=state,proto3,enum=sluis.store.v2alpha1.MaintenanceState" json:"state,omitempty"`
 	PlanDigest    string                 `protobuf:"bytes,2,opt,name=plan_digest,json=planDigest,proto3" json:"plan_digest,omitempty"`          // SHA-384 hex of the plan of the restore
 	ArchiveSha384 string                 `protobuf:"bytes,3,opt,name=archive_sha384,json=archiveSha384,proto3" json:"archive_sha384,omitempty"` // SHA-384 hex of the archive that is restored
-	// A random value of this restore. Versions come back from the archive and repeat, so the ETags of the KV service are to
-	// carry it, to differ from the ones given out before.
+	// A random value of this restore: 6 random bytes in base64url without padding, so 8 characters of A-Z, a-z, 0-9, "-" and
+	// "_". Versions come back from the archive and repeat, so the KV service puts "." and the mark at the end of every ETag,
+	// and an ETag from before the restore fits no secret. With no item, or an empty mark, ETags have no such ending. A mark
+	// of another form is a fault: the KV service then gives out no ETag and takes none. The KV service reads the item when
+	// it first needs an ETag and keeps the answer as long as it runs, so it is stopped while a restore runs. A read that
+	// fails is not an answer: the call is refused, and a later call reads again.
 	Mark          string `protobuf:"bytes,4,opt,name=mark,proto3" json:"mark,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
