@@ -86,9 +86,15 @@ export function genericHits(line) {
   return out;
 }
 
+// The one public address that may hold a term of the private deny-list: the repository of atoom, whose documents and
+// releases this repository links. Exactly this name: a longer one (`…-x`, `….x`), or one inside a longer word, stays a hit;
+// the ending .git is the same repository. A second address needs the maintainer.
+const PUBLIC_ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}_.-])${'opwerm/atoom'}(?![\p{L}\p{N}_-]|\.(?!git(?![\p{L}\p{N}_-]))[\p{L}\p{N}_-])`, 'gu');
+
 // The private deny-list: PUBLIC_CONTENT_DENYLIST holds one term per line; empty lines and lines
 // starting with # are ignored. A term matches case-insensitively when no letter or digit touches
-// it. Returns a RegExp, or null after printing that the part is skipped. When REQUIRE_DENYLIST is
+// it. Returns {text, path}, two tests that say whether a line of text or a tracked path has a term (PUBLIC_ADDRESS is let
+// through in text only), or null after printing that the part is skipped. When REQUIRE_DENYLIST is
 // "true" (CI on this repository's own branches, once the maintainer sets the repository variable
 // DENYLIST_REQUIRED), an empty list is an error instead. DENYLIST_EXEMPT "true" (the workflows set
 // it for Dependabot's own pull request runs, which get no secrets) only changes what the skip says.
@@ -103,5 +109,6 @@ export function denyList(name, error) {
   }
   console.log(`${name}: private deny-list loaded`);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  const rx = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  return { text: (line) => rx.test(line.replace(PUBLIC_ADDRESS, '/')), path: (path) => rx.test(path) };
 }
