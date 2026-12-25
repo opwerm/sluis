@@ -52,6 +52,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { collectEvidence } from './collect-evidence.mjs';
+import { denyList } from '../../tools/checks/lib.mjs';
 
 // The switch of L20. It is true because every live record names its milestone, so a missing milestone is an error.
 // If it were false, a live record without `milestone:` would be one warning for the whole catalogue (the status page
@@ -77,17 +78,6 @@ const NOT_TICKET = new Set([
 const DENY = [
   [/[\w.+-]+@[\w-]+(\.[\w-]+)+/, 'e-mail address'],
 ];
-// The private deny-list: the environment variable PUBLIC_CONTENT_DENYLIST (a repository secret)
-// holds one term per line; empty lines and lines starting with # are ignored. A term matches
-// case-insensitively when no letter or digit touches it. A hit names the record, never the term
-// or the text. Without the variable this part is skipped, and the run says so.
-const denyTerms = (process.env.PUBLIC_CONTENT_DENYLIST ?? '')
-  .split(/\r?\n/).map((t) => t.trim()).filter((t) => t && !t.startsWith('#'));
-const PRIVATE = denyTerms.length
-  ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${denyTerms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'iu')
-  : null;
-const denied = new Set(); // one error per record or file
-console.log(PRIVATE ? 'check-requirements: private deny-list loaded' : 'private deny-list not available, skipped');
 const TICKET = /(?<!REQ-)\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
 const URLISH = /https?:\/\/(?![a-z0-9.-]*\.example\b)/i;
 
@@ -98,6 +88,12 @@ const movedToAudit = (r) => r.status === 'withdrawn' && /^https:\/\/github\.com\
 const errors = [];
 const warnings = [];
 const E = (m) => errors.push(m);
+
+// The private deny-list, read and matched as the public-content check does (denyList in tools/checks/lib.mjs, with the one
+// public address it lets through). A hit names the record, never the term or the text. Without the list this part is
+// skipped, and the run says so.
+const PRIVATE = denyList('check-requirements', E);
+const denied = new Set(); // one error per record or file
 const W = (m) => warnings.push(m);
 const unlinkedByArea = new Map(); // ISS: area -> planned or partial records without issues
 
@@ -271,7 +267,7 @@ for (const r of reqs) {
   // The free text of a record; ids, enums and standard references are not prose.
   for (const text of [r.statement, r.rationale, r.manual_reason ?? '', ...r.verification.map((v) => v.ref), ...(r.tests ?? [])]) {
     for (const [rx, what] of DENY) if (rx.test(text)) E(`L10 ${i}: ${what} in ${JSON.stringify(text.slice(0, 60))}`);
-    if (PRIVATE?.test(text) && !denied.has(i)) { denied.add(i); E(`L10 ${i}: matches a deny-listed term`); }
+    if (PRIVATE?.text(text) && !denied.has(i)) { denied.add(i); E(`L10 ${i}: matches a deny-listed term`); }
     if (URLISH.test(text)) E(`L10 ${i}: a URL that is not under .example`);
     for (const m of text.matchAll(TICKET)) if (!NOT_TICKET.has(m[1])) E(`L10 ${i}: ticket-key shaped text ${m[0]}`);
   }
@@ -323,7 +319,7 @@ function checkTests(r) {
 for (const [where, doc] of [['index.yaml', index], ['standards.yaml', standardsDoc]]) {
   for (const text of strings(where === 'index.yaml' ? doc : standardsDoc.standards.map((s) => [s.id, s.name, s.group]))) {
     for (const [rx, what] of DENY) if (rx.test(text)) E(`L10 ${where}: ${what} in ${JSON.stringify(text.slice(0, 60))}`);
-    if (PRIVATE?.test(text) && !denied.has(where)) { denied.add(where); E(`L10 ${where}: matches a deny-listed term`); }
+    if (PRIVATE?.text(text) && !denied.has(where)) { denied.add(where); E(`L10 ${where}: matches a deny-listed term`); }
     if (where === 'index.yaml' && URLISH.test(text)) E(`L10 ${where}: a URL that is not under .example`);
   }
 }
@@ -393,7 +389,7 @@ for (const [i, a] of (attestationsDoc?.attestations ?? []).entries()) {
   if (a.on > new Date().toISOString().slice(0, 10)) E(`${where}: the date ${a.on} is in the future`);
   for (const text of [a.checked]) {
     for (const [rx, what] of DENY) if (rx.test(text)) E(`L10 ${where}: ${what}`);
-    if (PRIVATE?.test(text)) E(`L10 ${where}: matches a deny-listed term`);
+    if (PRIVATE?.text(text)) E(`L10 ${where}: matches a deny-listed term`);
     if (URLISH.test(text)) E(`L10 ${where}: a URL that is not under .example`);
     for (const m of text.matchAll(TICKET)) if (!NOT_TICKET.has(m[1])) E(`L10 ${where}: ticket-key shaped text ${m[0]}`);
   }
