@@ -141,6 +141,11 @@ const reqCheck = join(repo, 'site/scripts/check-requirements.mjs');
 const reqExpect = (name, files, want, opts = {}) => expect(name, 'check-requirements', files, want, { script: reqCheck, target: 'docs/requirements', ...opts });
 const withTests = (...paths) => `    tests:\n${paths.map((t) => `      - ${t}\n`).join('')}`;
 const testFile = (text = 'func Test(t *testing.T) { t.Run("REQ-EX-001/case", nil) }\n') => ({ 'tests/example_test.go': text });
+// The vocabulary names atoom's public repository, which the private list lets through; its owner alone stays a hit.
+const listed = { PUBLIC_CONTENT_DENYLIST: 'opwerm/atoom'.split('/')[0] };
+reqExpect("a catalogue that names atoom's repository", catalogueFiles('    status: planned\n    features: [design]\n'), 'pass', { env: listed, has: ['private deny-list loaded'] });
+reqExpect('a record with a deny-listed term', catalogueFiles('    status: planned\n    features: [design]\n', {}, `{kind: integration-test, ref: "a test of ${listed.PUBLIC_CONTENT_DENYLIST}/other"}`), 'fail',
+  { env: listed, has: ['matches a deny-listed term'], lacks: ['a test of'] });
 reqExpect('a planned record needs no tests', catalogueFiles('    status: planned\n    features: [design]\n'), 'pass', { has: ['1 requirements'] });
 reqExpect('a done record with an existing test file that names it', catalogueFiles(`    status: done\n${withTests('tests/example_test.go')}`, testFile()), 'pass');
 reqExpect('a done record without tests or evidence', catalogueFiles('    status: done\n'), 'fail', { has: ['L21 REQ-EX-001', 'no evidence'] });
