@@ -354,6 +354,7 @@ fn options(
     key_sock: &Path,
     auditor: &Arc<Auditor<RecSink>>,
     clock: &Arc<AtomicU64>,
+    closed: bool,
 ) -> Options {
     let c = Arc::clone(clock);
     let rules_clock: host::Clock =
@@ -371,7 +372,8 @@ fn options(
             KeyOpener::new(&dial(key_sock)),
             rules_clock,
             declared.clone(),
-        ),
+        )
+        .closed_for_maintenance(closed),
         host::identify,
     )
     .values(SluisValues)
@@ -446,7 +448,9 @@ impl F {
         let clock = Arc::new(AtomicU64::new(T0));
         // A test of what an emit does, not of how long it may take: the limit is long (`test-audit-timeout`).
         let auditor = Arc::new(Auditor::new(p.sink.clone()).with_timeout(Duration::from_secs(60)));
-        let block = Box::pin(start(options(&p, &key_sock, &auditor, &clock)))
+        let durable = atoom_socket::in_process(p.durable.clone().router());
+        let closed = store::maintenance::closed(&durable, BOUNDARY).await?;
+        let block = Box::pin(start(options(&p, &key_sock, &auditor, &clock, closed)))
             .await
             .map_err(|e| e.to_string())?;
         let reloader = block.config().expect("sluis declares config kinds");
@@ -711,19 +715,24 @@ impl F {
 
     /// Puts an item into the durable store directly, under any key: what another boundary's item looks like to it.
     pub async fn put_durable_raw(&self, key: &str, value: &[u8]) {
-        let c = atoom_socket::in_process(self.durable.clone().router());
-        ItemServiceClient::new(c.transport(), c.config())
-            .transact(TransactRequest {
-                puts: vec![Put {
-                    key: key.as_bytes().to_vec(),
-                    value: value.to_vec(),
-                    ..Put::default()
-                }],
-                ..TransactRequest::default()
-            })
-            .await
-            .unwrap();
+        put_raw(&self.durable, key, value).await;
     }
+}
+
+/// Puts an item into a memory store directly, before or after the block's start.
+pub async fn put_raw(engine: &MemoryEngine, key: &str, value: &[u8]) {
+    let c = atoom_socket::in_process(engine.clone().router());
+    ItemServiceClient::new(c.transport(), c.config())
+        .transact(TransactRequest {
+            puts: vec![Put {
+                key: key.as_bytes().to_vec(),
+                value: value.to_vec(),
+                ..Put::default()
+            }],
+            ..TransactRequest::default()
+        })
+        .await
+        .unwrap();
 }
 
 /// A watch that is open: what it said is read with a bound, so that a test never waits for ever.
