@@ -3,7 +3,7 @@
 # and installed as packages on three systems and both architectures, only after the gate has found the tagged commit on main with a
 # green CI run on main (REQ-SUPPLY-032) and a green candidate run for it (REQ-SUPPLY-048). What it publishes: archives with
 # checksums and SPDX SBOMs, the .deb and .rpm packages with their sums, the evidence of the install, the images on
-# ghcr.io/truvity/sluis, and release-images.txt, as a GitHub pre-release that stays a draft until every check of the recipe has
+# ghcr.io/opwerm/sluis, and release-images.txt, as a GitHub pre-release that stays a draft until every check of the recipe has
 # passed. Nothing is signed (owner decision, 2026-11-07: signing waits for the GPG part); the tag is signed by the maintainer by hand.
 # A pull request never runs this workflow (it has no pull_request trigger, and no job here has an id-token permission); checks.yaml
 # rehearses the candidate (candidate.yaml) and the publishing half (`just release-rehearsal`) on every pull request that can affect them.

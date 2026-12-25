@@ -361,7 +361,7 @@ func Generate(o Options) ([]File, error) {
 // releasePrefix and releaseVersion are the variables of the release override: the registry namespace of the images (the
 // namespace of the release by default) and the release version they are tagged with.
 const (
-	releasePrefix  = "${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}"
+	releasePrefix  = "${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}"
 	releaseVersion = "${SLUIS_LOCAL_VERSION:-unset}"
 	// installDir is where an image of the release holds an executable (ADR 0013): the package's path.
 	installDir = "/usr/libexec/sluis/"

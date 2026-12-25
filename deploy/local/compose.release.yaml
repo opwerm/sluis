@@ -9,21 +9,21 @@ name: sluis-local
 services:
 
   adapter-upstream-oidc:
-    image: ${SLUIS_IMAGE_actor_adapter_upstream_oidc:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-adapter-upstream-oidc:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_adapter_upstream_oidc:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-adapter-upstream-oidc:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/adapter-upstream-oidc"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/adapter-upstream-oidc", "check", "--boundary", "dev", "--socket", "/run/sluis/adapter-upstream-oidc/dev.sock"]
 
   ca:
-    image: ${SLUIS_IMAGE_actor_ca:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-ca:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_ca:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-ca:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/ca"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/ca", "check", "--boundary", "dev"]
 
   drv-exporter-dir:
-    image: ${SLUIS_IMAGE_driver_exporter_dir:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-exporter-dir:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_exporter_dir:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-exporter-dir:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/exporter/dir"]
     healthcheck:
@@ -37,49 +37,49 @@ services:
       test: ["CMD", "/usr/libexec/sluis/drivers/exporter/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
 
   drv-indexer-fs:
-    image: ${SLUIS_IMAGE_driver_indexer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-indexer-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_indexer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-indexer-fs:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/indexer/fs"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/indexer/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/indexer/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-writer-fs", "--socket-gid", "61028", "--reader-socket", "/run/sluis/indexer/dev/blob-ro.sock", "--reader-socket-gid", "61018"]
 
   drv-indexer-sqlite:
-    image: ${SLUIS_IMAGE_driver_indexer_sqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-indexer-sqlite:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_indexer_sqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-indexer-sqlite:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/indexer/sqlite"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/indexer/sqlite", "check", "--boundary", "dev", "--socket", "/run/sluis/indexer/dev/index.sock", "--state-dir", "/var/lib/sluis-state/dev/drv-indexer-sqlite", "--socket-gid", "61026", "--ro-socket", "/run/sluis/indexer/dev/index-ro.sock", "--ro-socket-gid", "61018"]
 
   drv-key-software:
-    image: ${SLUIS_IMAGE_driver_key_software:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-key-software:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_key_software:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-key-software:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/key/software"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/key/software", "check", "--boundary", "dev", "--socket", "/run/sluis/key/dev/driver/key-store.sock", "--state-dir", "/var/lib/sluis-state/dev/drv-key-software", "--environment", "development", "--socket-gid", "61023"]
 
   drv-store-credential:
-    image: ${SLUIS_IMAGE_driver_store_credential:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-store-credential:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_store_credential:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-store-credential:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/store/credential"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/store/credential", "check", "--boundary", "dev", "--socket", "/run/sluis/store/dev/secret-source.sock", "--dir", "/run/credentials", "--socket-gid", "61022"]
 
   drv-store-file:
-    image: ${SLUIS_IMAGE_driver_store_file:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-store-file:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_store_file:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-store-file:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/store/file"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/store/file", "check", "--boundary", "dev", "--socket", "/run/sluis/store/dev/config-source.sock", "--dir", "/etc/sluis/config/dev", "--socket-gid", "61021"]
 
   drv-store-rqlite-durable:
-    image: ${SLUIS_IMAGE_driver_store_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-store-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_store_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-store-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/store/rqlite"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/store/rqlite", "check", "--boundary", "dev", "--socket", "/run/sluis/store/dev/durable.sock", "--rqlite-url", "http://127.0.0.1:4001", "--namespace", "durable", "--socket-gid", "61020"]
 
   drv-store-rqlite-temp:
-    image: ${SLUIS_IMAGE_driver_store_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-store-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_store_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-store-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     pull_policy: missing
     entrypoint: ["/usr/libexec/sluis/drivers/store/rqlite"]
@@ -87,105 +87,105 @@ services:
       test: ["CMD", "/usr/libexec/sluis/drivers/store/rqlite", "check", "--boundary", "dev", "--socket", "/run/sluis/store/dev/temp.sock", "--rqlite-url", "http://127.0.0.1:4001", "--namespace", "temp", "--socket-gid", "61020"]
 
   drv-writer-fs:
-    image: ${SLUIS_IMAGE_driver_writer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-writer-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_writer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-writer-fs:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/writer/fs"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/writer/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/writer/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-writer-fs", "--socket-gid", "61025"]
 
   drv-writer-spool:
-    image: ${SLUIS_IMAGE_driver_writer_spool:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-writer-spool:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_writer_spool:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-writer-spool:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/writer/spool"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/writer/spool", "check", "--boundary", "dev", "--socket-dir", "/run/sluis/audit/dev", "--root", "/var/lib/sluis-state/dev/drv-writer-spool", "--socket-gid", "61024"]
 
   entry:
-    image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/entry"]
 
   entry-audit:
-    image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     pull_policy: missing
     entrypoint: ["/usr/libexec/sluis/actors/entry"]
 
   exchange:
-    image: ${SLUIS_IMAGE_actor_exchange:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-exchange:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_exchange:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-exchange:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/exchange"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/exchange", "check", "--boundary", "dev", "--socket", "/run/sluis/exchange/dev.sock"]
 
   exporter:
-    image: ${SLUIS_IMAGE_actor_exporter:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-exporter:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_exporter:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-exporter:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/exporter"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/exporter", "check", "--boundary", "dev", "--destinations", "/etc/sluis/exporter/destinations.json", "--state-dir", "/var/lib/sluis-state/dev/exporter"]
 
   indexer:
-    image: ${SLUIS_IMAGE_actor_indexer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-indexer:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_indexer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-indexer:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/indexer"]
 
   key:
-    image: ${SLUIS_IMAGE_actor_key:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-key:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_key:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-key:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/key"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/key", "check", "--boundary", "dev", "--config-dir", "/etc/sluis/config/dev", "--state-dir", "/var/lib/sluis-state/dev/key", "--run-dir", "/run/sluis/key/dev", "--store-socket", "/run/sluis/store/dev.sock", "--driver-socket", "/run/sluis/key/dev/driver/key-store.sock", "--transport-socket", "/run/sluis/audit/dev/emit.sock", "--node", "node-1"]
 
   kv:
-    image: ${SLUIS_IMAGE_actor_kv:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-kv:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_kv:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-kv:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/kv"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/kv", "check", "--boundary", "dev", "--socket", "/run/sluis/kv/dev.sock"]
 
   policy:
-    image: ${SLUIS_IMAGE_actor_policy:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-policy:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_policy:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-policy:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/policy"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/policy", "check", "--boundary", "dev", "--socket", "/run/sluis/policy/dev.sock"]
 
   reader:
-    image: ${SLUIS_IMAGE_actor_reader:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-reader:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_reader:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-reader:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/reader"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/reader", "check", "--boundary", "dev", "--socket", "/run/sluis/reader/dev.sock"]
 
   rqlite:
-    image: ${SLUIS_IMAGE_vendor_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/vendor-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_vendor_rqlite:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/vendor-rqlite:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/vendor/rqlited", "-node-id", "local", "-http-addr", "127.0.0.1:4001", "-http-adv-addr", "127.0.0.1:4001", "-raft-addr", "127.0.0.1:4002", "-raft-adv-addr", "127.0.0.1:4002", "/rqlite/data"]
 
   session:
-    image: ${SLUIS_IMAGE_actor_session:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-session:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_session:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-session:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/session"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/session", "check", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock"]
 
   signer:
-    image: ${SLUIS_IMAGE_actor_signer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-signer:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_signer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-signer:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/signer"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/signer", "check", "--boundary", "dev", "--socket", "/run/sluis/signer/dev.sock", "--node", "node-1"]
 
   store:
-    image: ${SLUIS_IMAGE_actor_store:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-store:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_store:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-store:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/store"]
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/store", "check", "--boundary", "dev", "--socket", "/run/sluis/store/dev.sock", "--bootstrap", "/etc/sluis/bootstrap.d/dev.yaml"]
 
   writer:
-    image: ${SLUIS_IMAGE_actor_writer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/actor-writer:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_actor_writer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-writer:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/writer"]
     healthcheck:

@@ -18,7 +18,7 @@
 #                            images of a release, pulled from the registry, and build nothing. The release needs
 #                            SLUIS_LOCAL_VERSION (the version of the release, 2.0.0-alpha.1, without the v) or
 #                            SLUIS_RELEASE_IMAGES (the release-images.txt of the release, a file or an https URL, which pins
-#                            every image by its digest); SLUIS_IMAGE_PREFIX moves the namespace from ghcr.io/truvity/sluis.
+#                            every image by its digest); SLUIS_IMAGE_PREFIX moves the namespace from ghcr.io/opwerm/sluis.
 #                            It also needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.json of the release (a file or an https
 #                            URL), which the harness seeds in place of the catalogue of this checkout (release 0.0.0): the
 #                            writer refuses the records of a release newer than its catalogue

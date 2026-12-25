@@ -108,7 +108,7 @@ func distVersion(dist string) (string, error) {
 	return m.Version, err
 }
 
-// splitPrefix turns a repository prefix such as ghcr.io/truvity/sluis into the base URL of the registry and the repository
+// splitPrefix turns a repository prefix such as ghcr.io/opwerm/sluis into the base URL of the registry and the repository
 // prefix below it. A host that is the loopback address is plain HTTP (the throwaway registry); every other is HTTPS.
 func splitPrefix(prefix string) (base, repoPrefix string, err error) {
 	host, rest, ok := strings.Cut(prefix, "/")

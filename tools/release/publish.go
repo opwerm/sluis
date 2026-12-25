@@ -17,7 +17,7 @@ import (
 type Publish struct {
 	ImagesPath string
 	Dist       string
-	Prefix     string       // ghcr.io/truvity/sluis, or localhost:PORT/sluis for a rehearsal
+	Prefix     string       // ghcr.io/opwerm/sluis, or localhost:PORT/sluis for a rehearsal
 	Root       string       // the repository root: the Dockerfiles, the vendor files
 	Client     *http.Client // for the preflight; nil is the default
 	Recorded   string       // the file of digests that earlier attempts of this run recorded (see loadRecorded); "" holds none
@@ -186,7 +186,7 @@ func PublishImages(p Publish) error {
 			"--metadata-file", meta, "--file", filepath.Join(p.Root, im.Dockerfile), "--tag", repo + ":" + m.Version}
 		labels := map[string]string{
 			"org.opencontainers.image.title":    im.Title,
-			"org.opencontainers.image.source":   "https://github.com/truvity/sluis",
+			"org.opencontainers.image.source":   sourceURL,
 			"org.opencontainers.image.version":  m.Version,
 			"org.opencontainers.image.revision": m.Commit,
 			"org.opencontainers.image.created":  created,

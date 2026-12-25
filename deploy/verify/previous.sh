@@ -17,9 +17,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=${1:-$("$root/deploy/verify/versions.sh" previous)}
 out=${2:-$root/dist/previous}
-repo=${SLUIS_REPOSITORY:-truvity/sluis}
-base="https://github.com/$repo/releases/download/v$version"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "previous: '$version' is not a release version" >&2; exit 2; }
+# SLUIS_REPOSITORY overrides the repository that the version names.
+repo=${SLUIS_REPOSITORY:-$("$root/deploy/verify/versions.sh" repository "$version")}
+base="https://github.com/$repo/releases/download/v$version"
 
 rm -rf "${out:?}"
 mkdir -p "$out/release" "$out/packages"

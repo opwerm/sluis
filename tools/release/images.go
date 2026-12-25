@@ -114,12 +114,16 @@ type imageJSON struct {
 	} `json:"rootfs"`
 }
 
+// sourceURL is the repository the images are built from: the label org.opencontainers.image.source, which also links a package of
+// ghcr.io to it.
+const sourceURL = "https://github.com/opwerm/sluis"
+
 // ImageCheck says what CheckImages reads and where.
 type ImageCheck struct {
 	ImagesPath string
 	Dist       string
 	Registry   string       // the base URL: http://127.0.0.1:5000, https://ghcr.io
-	Prefix     string       // the repository prefix below the host: sluis, truvity/sluis
+	Prefix     string       // the repository prefix below the host: sluis, opwerm/sluis
 	Fresh      bool         // a throwaway registry: it lists its repositories and holds this release alone
 	Root       string       // the repository root: the Dockerfiles (which pin the base) and the vendor files
 	Client     *http.Client // nil is the default; the tests give one that trusts their server
@@ -328,7 +332,7 @@ func checkImage(reg *registry, c ImageCheck, bases map[string]*baseImage, im Ima
 		"org.opencontainers.image.title":    im.Title,
 		"org.opencontainers.image.version":  m.Version,
 		"org.opencontainers.image.revision": m.Commit,
-		"org.opencontainers.image.source":   "https://github.com/truvity/sluis",
+		"org.opencontainers.image.source":   sourceURL,
 		"org.opencontainers.image.licenses": im.Licence,
 	}
 	for k, v := range want {

@@ -512,7 +512,7 @@ func TestTheReleaseOverrideRunsTheImagesOfTheRelease(t *testing.T) {
 			t.Errorf("%s runs an image built from the tree and the override does not replace it", name)
 			continue
 		}
-		m := regexp.MustCompile(`image: \$\{SLUIS_IMAGE_([A-Za-z0-9_]+):-\$\{SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis\}/([a-z0-9-]+):\$\{SLUIS_LOCAL_VERSION:-unset\}\}`).FindStringSubmatch(o)
+		m := regexp.MustCompile(`image: \$\{SLUIS_IMAGE_([A-Za-z0-9_]+):-\$\{SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis\}/([a-z0-9-]+):\$\{SLUIS_LOCAL_VERSION:-unset\}\}`).FindStringSubmatch(o)
 		if m == nil {
 			t.Errorf("%s: no image of the release in %q", name, o)
 			continue
@@ -584,7 +584,7 @@ func releasePins(t *testing.T, names []string) (string, bool) {
 	}
 	var list strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&list, "ghcr.io/truvity/sluis/%s:2.0.0-alpha.1@sha256:%064d\n", n, 7)
+		fmt.Fprintf(&list, "ghcr.io/opwerm/sluis/%s:2.0.0-alpha.1@sha256:%064d\n", n, 7)
 	}
 	f := filepath.Join(t.TempDir(), "release-images.txt")
 	if err := os.WriteFile(f, []byte(list.String()), 0o600); err != nil {
@@ -715,7 +715,7 @@ func TestAReleaseRunSignsTheCataloguePublishedWithTheRelease(t *testing.T) {
 	}
 	// The version is the one of the images that run: the pinned ones when there are some.
 	pin := func(name, version string) string {
-		return "SLUIS_IMAGE_" + name + "=ghcr.io/truvity/sluis/" + name + ":" + version + "@sha256:" + strings.Repeat("a", 64)
+		return "SLUIS_IMAGE_" + name + "=ghcr.io/opwerm/sluis/" + name + ":" + version + "@sha256:" + strings.Repeat("a", 64)
 	}
 	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+good, pin("actor_signer", "2.0.0-alpha.1"), pin("actor_key", "2.0.0-alpha.1")); !ok {
 		t.Fatalf("the version from the pinned images was refused: %s", out)

@@ -112,10 +112,11 @@ The `smokes` job of CI runs the core: the smokes, the passkey smoke, the idle ch
 
 ```sh
 # Example
-SLUIS_LOCAL_IMAGES=release SLUIS_LOCAL_VERSION=2.0.0-alpha.1 devbox run -- just local-up
+SLUIS_LOCAL_IMAGES=release SLUIS_LOCAL_VERSION=<version> devbox run -- just local-up
 ```
 
-- **The same services.** `compose.release.yaml` goes after `compose.yaml`, gives each service the release image that holds its executable (`ghcr.io/truvity/sluis/actor-store`, `driver-store-rqlite`, `vendor-rqlite` for the engine) and runs it at its install path, `/usr/libexec/sluis/actors/<name>` or `/usr/libexec/sluis/drivers/<owner>/<name>`. Uids, groups, mounts and commands are those of `compose.yaml`.
+- **A release of this checkout.** The files of a checkout start the images that its own release has, from `ghcr.io/opwerm/sluis`. The images of `v2.0.0-alpha.1` are at `ghcr.io/truvity/sluis` and are fewer than this checkout starts: run them from a checkout of that tag, whose files name them.
+- **The same services.** `compose.release.yaml` goes after `compose.yaml`, gives each service the release image that holds its executable (`ghcr.io/opwerm/sluis/actor-store`, `driver-store-rqlite`, `vendor-rqlite` for the engine) and runs it at its install path, `/usr/libexec/sluis/actors/<name>` or `/usr/libexec/sluis/drivers/<owner>/<name>`. Uids, groups, mounts and commands are those of `compose.yaml`.
 - **By tag or by digest.** `SLUIS_LOCAL_VERSION` is the tag without the `v`. `SLUIS_RELEASE_IMAGES` names the `release-images.txt` of the release (a file or an `https` URL) and pins every image by digest, which reproduces a release exactly. `SLUIS_IMAGE_PREFIX` moves the namespace, for a registry mirror.
 - **The catalogue.** `SLUIS_RELEASE_CATALOGUE` names the `audit-catalogue.json` of the release (a file or an `https` URL). The harness uses it in place of the checkout's catalogue, which names release `0.0.0`, because audit's writer refuses the records of a release newer than its catalogue ([Releasing](/distribution/packages/#the-audit-catalogue-of-a-release)).
 - **The CLI.** Unpack `sluis` from the release archive before `local-up` and point `SLUIS_LOCAL_CLI` at it; the hand-off runs it.

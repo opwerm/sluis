@@ -24,7 +24,7 @@ Take `SHA256SUMS` from the GitHub release and check each file against it:
 
 ```sh
 # Example
-gh release download v0.1.0 --repo truvity/sluis --pattern SHA256SUMS
+gh release download v0.1.0 --repo opwerm/sluis --pattern SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -34,7 +34,7 @@ This catches a damaged or swapped download. A `.sha256` file taken from the same
 
 In this order ([0013](/decisions/0013-release-train-packaging-and-distribution/#signing-and-checksums), [0024](/decisions/0024-root-custody-and-the-signing-api/#signed-releases)):
 
-1. GitHub build-provenance attestations, SBOM attestations and keyless cosign signatures on images, made by the CI build with no stored key. An image's provenance is then checked with `gh attestation verify oci://ghcr.io/truvity/sluis/<image>@sha256:<digest> --repo truvity/sluis`, and its signature with `cosign verify`.
+1. GitHub build-provenance attestations, SBOM attestations and keyless cosign signatures on images, made by the CI build with no stored key. An image's provenance is then checked with `gh attestation verify oci://ghcr.io/opwerm/sluis/<image>@sha256:<digest> --repo opwerm/sluis`, and its signature with `cosign verify`.
 2. Once [ritueel](https://ritueel.id) has held its first ceremony and its drill, `SHA256SUMS.asc`, a detached OpenPGP signature made through the [signing API](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api) and checked with `gpgv` or `sqv` against the release keyring ([#874](https://github.com/truvity/sluis/issues/874)).
 3. Signed apt and dnf repository metadata ([#1074](https://github.com/truvity/sluis/issues/1074)). When a repository starts failing after a subkey's expiry date, refresh the keyring package. apt reports `NO_PUBKEY` or `BADSIG` when the keyring or the metadata is not the one you set up.
 4. Later, rpm header signatures, and release tags signed by the release subkey ([#1075](https://github.com/truvity/sluis/issues/1075)).

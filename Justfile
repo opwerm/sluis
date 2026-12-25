@@ -958,7 +958,7 @@ check-packages:
 # image that somebody else pushed under the version (REQ-SUPPLY-037). A draft of an earlier attempt is kept and converged by its id,
 # after it is read again and still a draft (more than one draft of the tag are deleted by their ids and made again); a release that
 # is public is never touched.
-# SLUIS_PUBLISH_PREFIX is where the images go (ghcr.io/truvity/sluis by default); SLUIS_PUBLISH_FRESH=1 says the registry is a
+# SLUIS_PUBLISH_PREFIX is where the images go (ghcr.io/opwerm/sluis by default); SLUIS_PUBLISH_FRESH=1 says the registry is a
 # throwaway one (a rehearsal: no GitHub release, no credential, no record, no candidate, the version is its only tag). Otherwise this
 # is a release: it needs GITHUB_REF_NAME (the tag, which names the version of the build), GITHUB_TOKEN and `docker login ghcr.io`.
 # docs/distribution/packages.md, "Releasing", says what a failure leaves and how to run the failed job again.
@@ -968,7 +968,8 @@ release-publish stage="all": rqlite-fetch
     stage={{ stage }}
     case "$stage" in all | push | finish) ;; *) echo "release-publish: the stage is '$stage', want all, push or finish" >&2; exit 2 ;; esac
     dist=${SLUIS_DIST:-dist/release}
-    prefix=${SLUIS_PUBLISH_PREFIX:-ghcr.io/truvity/sluis}
+    published=ghcr.io/opwerm/sluis # where a release publishes, and nowhere else
+    prefix=${SLUIS_PUBLISH_PREFIX:-$published}
     fresh=${SLUIS_PUBLISH_FRESH:-}
     host=${prefix%%/*}
     repo_prefix=${prefix#*/}
@@ -988,7 +989,7 @@ release-publish stage="all": rqlite-fetch
         # commit of the tag, and a full one (it is a label of every image and an argument of git).
         commit=$(jq -r .commit "$dist/metadata.json")
         [ "$commit" = "${GITHUB_SHA:?release-publish: GITHUB_SHA is not set}" ] || { echo "release-publish: the build says it built $commit, not the tag's commit $GITHUB_SHA" >&2; exit 1; }
-        [ "$prefix" = ghcr.io/truvity/sluis ] || { echo "release-publish: a release publishes to ghcr.io/truvity/sluis, not $prefix" >&2; exit 1; }
+        [ "$prefix" = "$published" ] || { echo "release-publish: a release publishes to $published, not $prefix" >&2; exit 1; }
         export SLUIS_REGISTRY_TOKEN="$GITHUB_TOKEN" SLUIS_REGISTRY_USER="${GITHUB_ACTOR:-token}"
         # What the releases of this tag are now: `<id> <draft>` lines. A release that is public is never touched; the early look is the
         # fast refusal, and the late look, just before anything is deleted, is the one that counts (the owner may have published the
