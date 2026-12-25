@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,8 @@ type realOpts struct {
 	// Created is what the listing and a read give once the draft is made (a draft with id 999 by default); CreatedReread is what the
 	// read of its draft flag gives just before it is made public.
 	Created, CreatedReread string
+	// Lag is how many listings after the draft is made do not show it yet.
+	Lag int
 	// Artifacts is the JSON the Actions API gives for the artifacts of the run.
 	Artifacts string
 	// Assets is what the draft holds when the recipe lists its assets, as JSON lines for `--jq .[]`; Plans[i] is the output of the
@@ -76,7 +79,8 @@ exit 0
 
 // The stand-in for gh. `api --paginate .../releases --jq P` lists (the first time the first file, then the late one if there is
 // one); `api .../releases/ID --jq P` reads one; `api --paginate .../assets` lists the assets of the draft; `api -X` changes
-// something and is only logged; `release create` makes the draft (id 999 unless the test gave the releases after it).
+// something and is only logged, but a PATCH that does not name the tag takes the tag away from the release, as GitHub does, so the
+// listing does not find it any more; `release create` makes the draft (id 999 unless the test gave the releases after it).
 const ghStub = `#!/bin/sh
 echo "gh $*" >> "$LOG"
 d=$(dirname "$LOG")
@@ -88,12 +92,16 @@ if [ -f "$d/count" ]; then cur="$d/gh-releases-created.json"; fi
 case "$*" in
 "api repos/"*"/immutable-releases"*) [ -f "$d/immutable-error" ] && { cat "$d/immutable-error" >&2; exit 1; }; cat "$d/immutable" 2>/dev/null || echo true ;;
 "api repos/"*"/releases?per_page=30"*) [ -f "$d/published-fail" ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }; jq -r "$prog" "$d/gh-published.json" ;;
+"api -X PATCH "*) case "$*" in *" tag_name=$GITHUB_REF_NAME "*) ;; *) : > "$d/untagged" ;; esac; exit 0 ;;
 "api -X "*) exit 0 ;;
 "api --paginate "*"/actions/runs/"*"/artifacts "*) jq -r "$prog" "$d/gh-artifacts.json" ;;
 "api --paginate "*"/assets?per_page=100 "*) jq -c "$prog" "$d/gh-assets.json" ;;
 "api --paginate "*)
   n=$(cat "$d/lists" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$d/lists"
   f=$cur; if [ ! -f "$d/count" ] && [ "$n" -gt 1 ] && [ -f "$d/gh-releases-late.json" ]; then f="$d/gh-releases-late.json"; fi
+  [ -f "$d/untagged" ] && exit 0
+  lag=$(cat "$d/lag" 2>/dev/null || echo 0)
+  if [ -f "$d/count" ] && [ "$lag" -gt 0 ]; then echo $((lag-1)) > "$d/lag"; exit 0; fi
   jq -r ".[] | $(printf '%s' "$prog" | sed 's/^\.\[\] | //')" "$f" ;;
 "api repos/"*"/actions/artifacts/"*"/zip") printf 'zip' ;;
 "api repos/"*"/releases/"*)
@@ -148,6 +156,9 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	}
 	if opts.Created != "" {
 		fs["gh-releases-created.json"] = opts.Created
+	}
+	if opts.Lag > 0 {
+		fs["lag"] = strconv.Itoa(opts.Lag)
 	}
 	if opts.CreatedReread != "" {
 		fs["gh-releases-created-reread.json"] = opts.CreatedReread
@@ -212,7 +223,7 @@ func runRealWith(t *testing.T, failOn string, opts realOpts) (log []string, file
 	cmd := exec.Command("bash", "-c", script) //nolint:gosec // a recipe of this repository's own Justfile
 	cmd.Dir = dir
 	env := []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LOG=" + logf, "FAIL=" + failOn,
-		"GITHUB_TOKEN=t0ken", "GITHUB_REPOSITORY=opwerm/sluis", "GITHUB_REF_NAME=v0.1.0-alpha.1", "GITHUB_SHA=" + sha, "GITHUB_ACTOR=x", "GITHUB_RUN_ID=77", "SLUIS_IMMUTABLE_RETRY_SECONDS=0"}
+		"GITHUB_TOKEN=t0ken", "GITHUB_REPOSITORY=opwerm/sluis", "GITHUB_REF_NAME=v0.1.0-alpha.1", "GITHUB_SHA=" + sha, "GITHUB_ACTOR=x", "GITHUB_RUN_ID=77", "SLUIS_IMMUTABLE_RETRY_SECONDS=0", "SLUIS_LISTING_RETRY_SECONDS=0"}
 	cmd.Env = append(env, opts.Env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -291,7 +302,7 @@ func TestTheRealReleaseBranchChecksTheCandidateSumsItAndShipsIt(t *testing.T) {
 	if create < 0 || !strings.Contains(log[create], "--draft") || !strings.Contains(log[create], "--verify-tag") || !strings.Contains(log[create], "--prerelease") || strings.Contains(log[create], "dist/") {
 		t.Errorf("the draft is not created as a draft pre-release for a verified tag, with no file: %v", log)
 	}
-	if e := idx("gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false"); e < create || create < 0 {
+	if e := idx("gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false"); e < create || create < 0 {
 		t.Errorf("the draft is not made public by its id after it is created: %v", log)
 	}
 	// Every step is the release's own: a failure at any of them stops the release before the draft is made public.
@@ -302,7 +313,7 @@ func TestTheRealReleaseBranchChecksTheCandidateSumsItAndShipsIt(t *testing.T) {
 		if !failed {
 			t.Errorf("a failing %q does not fail the release", step)
 		}
-		if lineStarts(l, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false") >= 0 {
+		if lineStarts(l, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") >= 0 {
 			t.Errorf("after a failing %q the release was made public", step)
 		}
 		if strings.HasPrefix(step, "go run ./tools/release check-catalogue") || strings.HasPrefix(step, "go run ./tools/release check-candidate") ||
@@ -323,7 +334,7 @@ func TestTheDraftIsMadePublicOnlyAfterEveryImageCanBePulledAnonymously(t *testin
 	if failed {
 		t.Fatalf("the recipe fails with every step passing: %v", log)
 	}
-	create, pub, edit := lineStarts(log, "gh release create"), lineStarts(log, "go run ./tools/release check-public"), lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false")
+	create, pub, edit := lineStarts(log, "gh release create"), lineStarts(log, "go run ./tools/release check-public"), lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false")
 	if create < 0 || pub < create || edit < pub {
 		t.Errorf("the order must be: draft, anonymous pull, public (%d %d %d): %v", create, pub, edit, log)
 	}
@@ -337,7 +348,7 @@ func TestTheDraftIsMadePublicOnlyAfterEveryImageCanBePulledAnonymously(t *testin
 	if lineStarts(l, "gh release create") < 0 {
 		t.Errorf("the draft was not kept for the owner to look at: %v", l)
 	}
-	if lineStarts(l, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false") >= 0 {
+	if lineStarts(l, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") >= 0 {
 		t.Errorf("the release was made public with a package that is private: %v", l)
 	}
 }
@@ -360,7 +371,7 @@ func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *te
 		t.Errorf("the public release of another tag was changed: %v", log)
 	}
 	// Its metadata is set again, by its id, and then its files: the plan's step become a delete of an asset by its id and an upload.
-	patch := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/102 -F prerelease=")
+	patch := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/102 -f tag_name=v0.1.0-alpha.1 -F prerelease=")
 	del := lineStarts(log, "gh api -X DELETE repos/opwerm/sluis/releases/assets/5")
 	up := lineStarts(log, "curl ")
 	if patch < 0 || del < patch || up < 0 || !strings.Contains(log[up], "releases/102/assets?name=evidence.json") || strings.Contains(log[up], "t0ken") {
@@ -369,7 +380,7 @@ func TestARerunKeepsTheDraftOfTheEarlierAttemptAndUploadsOnlyWhatIsMissing(t *te
 	if n := strings.Count(joined, "go run ./tools/release assets-plan"); n != 3 {
 		t.Errorf("%d calls of assets-plan, want a round that acts, a round that finds nothing and the verification: %v", n, log)
 	}
-	final := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/102 -F draft=false")
+	final := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/102 -f tag_name=v0.1.0-alpha.1 -F draft=false")
 	if final < up {
 		t.Errorf("the draft is made public before its files are uploaded: %v", log)
 	}
@@ -487,7 +498,7 @@ func TestThePublishRecipeRunsInTwoStagesAndGivesALaterAttemptTheRecordOfTheEarli
 			t.Errorf("the finish stage ran %q: %v", not, finish)
 		}
 	}
-	for _, yes := range []string{"go run ./tools/release check-images", "gh release create", "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false", "go run ./tools/release check-public"} {
+	for _, yes := range []string{"go run ./tools/release check-images", "gh release create", "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false", "go run ./tools/release check-public"} {
 		if lineStarts(finish, yes) < 0 {
 			t.Errorf("the finish stage did not run %q: %v", yes, finish)
 		}
@@ -576,6 +587,7 @@ func TestTheDraftIsOperatedOnByItsIdAndTheTagMustNameExactlyOneRelease(t *testin
 		"the release of the tag is public":    {Created: relList(rel(999, "v0.1.0-alpha.1", false))},
 		"no release of the tag":               {Created: relList(rel(5, "v0.1.0-alpha.0", true))},
 		"the draft was published meanwhile":   {CreatedReread: relList(rel(999, "v0.1.0-alpha.1", false))},
+		"the listing never shows the draft":   {Lag: 100},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, _, failed := runRealWith(t, "", o)
@@ -591,8 +603,19 @@ func TestTheDraftIsOperatedOnByItsIdAndTheTagMustNameExactlyOneRelease(t *testin
 	if failed {
 		t.Fatalf("the plain release fails: %v", log)
 	}
-	if lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false") < 0 || lineStarts(log, "gh release view") >= 0 || lineStarts(log, "gh release edit") >= 0 || lineStarts(log, "gh release upload") >= 0 {
+	if lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") < 0 || lineStarts(log, "gh release view") >= 0 || lineStarts(log, "gh release edit") >= 0 || lineStarts(log, "gh release upload") >= 0 {
 		t.Errorf("the draft is not made public by its id: %v", log)
+	}
+	// GitHub's listing may show the draft some seconds after it was made: the job waits for it and makes no second draft.
+	log, _, failed = runRealWith(t, "", realOpts{Lag: 9})
+	created := 0
+	for _, l := range log {
+		if strings.HasPrefix(l, "gh release create") {
+			created++
+		}
+	}
+	if failed || created != 1 || lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") < 0 {
+		t.Errorf("a listing that lags behind the create stops the release (failed %v, drafts made %d): %v", failed, created, log)
 	}
 }
 
@@ -609,7 +632,7 @@ func TestTheMetadataOfAKeptDraftIsSetWithoutTouchingItsDraftFlag(t *testing.T) {
 		if strings.HasPrefix(l, "gh api -X PATCH") && strings.Contains(l, "draft=true") {
 			t.Errorf("a PATCH puts the release back to draft: %s", l)
 		}
-		if strings.HasPrefix(l, "gh api -X PATCH repos/opwerm/sluis/releases/102 -F prerelease=") {
+		if strings.HasPrefix(l, "gh api -X PATCH repos/opwerm/sluis/releases/102 -f tag_name=v0.1.0-alpha.1 -F prerelease=") {
 			n++
 		}
 	}
@@ -722,13 +745,13 @@ func TestTheImmutableReleasesSettingIsReadBeforeAnythingIsChanged(t *testing.T) 
 	}
 	// The setting is refused and the last release is immutable: the release goes on, and the new release is read again once it is public.
 	log, _, failed = runRealWith(t, "", realOpts{Immutable: "refused"})
-	if failed || lineStarts(log, listRead) < 0 || lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false") < 0 {
+	if failed || lineStarts(log, listRead) < 0 || lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") < 0 {
 		t.Errorf("a refused setting with an immutable last release stopped the release: %v", log)
 	}
 	if lineStarts(log, listRead) > lineStarts(log, "go run ./tools/release publish-images") {
 		t.Errorf("the last release is looked at after the images are pushed: %v", log)
 	}
-	if pub, post := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false"), lineStarts(log, "gh api repos/opwerm/sluis/releases/999 --jq .immutable"); post < 0 || post < pub {
+	if pub, post := lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false"), lineStarts(log, "gh api repos/opwerm/sluis/releases/999 --jq .immutable"); post < 0 || post < pub {
 		t.Errorf("the release is not read for its flag after it is made public: %v", log)
 	}
 }
@@ -743,7 +766,7 @@ func TestAReleasePublishedWithoutImmutabilityFailsTheJob(t *testing.T) {
 		if !failed {
 			t.Errorf("%s: the job passed: %v", name, log)
 		}
-		if lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -F draft=false") < 0 {
+		if lineStarts(log, "gh api -X PATCH repos/opwerm/sluis/releases/999 -f tag_name=v0.1.0-alpha.1 -F draft=false") < 0 {
 			t.Errorf("%s: the release was not made public, so the check proves nothing: %v", name, log)
 		}
 		for _, want := range []string{"v0.1.0-alpha.1", "WITHOUT IMMUTABILITY", "must check it", "fails closed"} {
