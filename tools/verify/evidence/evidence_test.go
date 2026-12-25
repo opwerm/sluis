@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +129,51 @@ func TestAGoodRunIsCompleteAndPasses(t *testing.T) {
 	}
 	if p := Check(back, x); len(p) != 0 {
 		t.Fatalf("after a round trip: %v", p)
+	}
+}
+
+// A package that is new in the release is not on a node that was upgraded, unless another package needs it. Every other step has it.
+func TestAnUpgradeMayLeaveOutAPackageThatIsNewInTheRelease(t *testing.T) {
+	const newOne = "sluis-key"
+	for _, c := range []struct {
+		name, suite, version string // version: what is installed of the new package after the suite, "" for nothing
+		want                 string
+	}{
+		{"left out", "lifecycle/upgrade", "", ""},
+		{"brought as a dependency", "lifecycle/upgrade", PackageVersion(vN), ""},
+		{"brought at another version", "lifecycle/upgrade", "1.0.0", newOne + " is installed at"},
+		{"left out of the install", "lifecycle/install", "", newOne + " is installed at"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, x := good(t)
+			e.Previous.Packages = slices.DeleteFunc(e.Previous.Packages, func(p Package) bool { return p.Name == newOne })
+			for i := range e.Runs[0].Nodes {
+				n := &e.Runs[0].Nodes[i]
+				n.Fetched = slices.DeleteFunc(n.Fetched, func(p Package) bool { return p.Name == newOne && p.Version == vPrev })
+			}
+			for _, res := range e.Runs[0].Results {
+				if res.Suite == "lifecycle/downgrade" || res.Suite == c.suite {
+					delete(res.Installed, newOne)
+				}
+				if res.Suite == c.suite && c.version != "" {
+					res.Installed[newOne] = c.version
+				}
+			}
+			p := strings.Join(Check(e, x), "\n")
+			if (c.want == "") != (p == "") || !strings.Contains(p, c.want) {
+				t.Errorf("the problems are %q, want %q", p, c.want)
+			}
+		})
+	}
+	// A package the previous release had is on the node after the upgrade.
+	e, x := good(t)
+	for _, res := range e.Runs[0].Results {
+		if res.Suite == "lifecycle/upgrade" {
+			delete(res.Installed, newOne)
+		}
+	}
+	if p := strings.Join(Check(e, x), "\n"); !strings.Contains(p, newOne+" is installed at") {
+		t.Errorf("an upgrade that lost a package is accepted: %q", p)
 	}
 }
 

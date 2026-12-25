@@ -415,11 +415,22 @@ func checkResult(where string, res Result, st Step, n Node, arch string, e *Evid
 			}
 		}
 		if st.ID != "remove" && st.ID != "minimal" && of != nil {
+			// An upgrade replaces the packages of the previous release. One that is new in the release comes only as a dependency.
+			had := map[string]bool{}
+			for _, pk := range prev {
+				if pk.Format == n.Format && pk.Arch == arch {
+					had[pk.Name] = true
+				}
+			}
 			names := 0
 			for _, pk := range of {
 				if pk.Format == n.Format && pk.Arch == arch {
+					got, there := res.Installed[pk.Name]
+					if st.ID == "upgrade" && !had[pk.Name] && !there {
+						continue
+					}
 					names++
-					if got := res.Installed[pk.Name]; got != want {
+					if got != want {
 						bad("%s: %s is installed at %q after the step, want %q", at, pk.Name, got, want)
 					}
 				}

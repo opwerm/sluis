@@ -183,7 +183,7 @@ pm_log() { x "cat /tmp/pm.out" >>"$out/$node.log" 2>&1 || true; }
 # consistent: the package database holds no package that is half installed or half configured, and the files are the package's.
 consistent() {
     case "$fam" in
-    deb) x 'test -z "$(dpkg --audit)" && ! dpkg -l "sluis*" | awk "/^[a-z][a-z]/ { print \$1 }" | grep -qv "^ii$"' ;;
+    deb) x 'test -z "$(dpkg --audit)"' && dpkg_settled "$(x 'dpkg -l "sluis*" 2>/dev/null')" ;;
     rpm) x 'rpm -V $(rpm -qa "sluis*") 2>&1 | grep -v "^$" | { ! grep -E "^(missing|.{9}  )"; }' ;;
     esac
 }
@@ -476,6 +476,7 @@ step_minimal() {
     notes=()
     local rc u g n=0 missing=0
     new_container subset || { record minimal fail "the container for the smallest install did not start" ""; return; }
+    prefer_release "$pv"
     case "$fam" in
     deb) x "export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends sluis=$pv sluis-store=$pv >/tmp/pm.out 2>&1" ;;
     rpm) x "dnf -y --setopt=install_weak_deps=False install sluis-$pv sluis-store-$pv >/tmp/pm.out 2>&1" ;;

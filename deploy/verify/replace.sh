@@ -37,6 +37,19 @@ pm_step() {
     fi
 }
 
+# prefer_release VERSION: a step that names only some of the packages leaves the version of the others to the package manager, and apt
+# takes the highest one the repository has. When the release under test has the lower number (way=downgrade), that is the previous
+# release, whose packages do not fit. So apt is told which version is wanted, as an operator with both releases in one repository
+# tells it. dnf finds the version that fits by itself.
+prefer_release() {
+    [ "$fam" = deb ] && [ "$way" = downgrade ] || return 0
+    x "printf 'Package: sluis sluis-*\nPin: version %s\nPin-Priority: 1001\n' '$1' >/etc/apt/preferences.d/sluis-test"
+}
+
+# dpkg_settled LIST: LIST is the output of `dpkg -l`. No package in it is between two states: each is installed (ii), or it is not, with
+# its configuration files kept (rc, what `apt-get remove` leaves) or without a trace (un).
+dpkg_settled() { awk '/^[a-z][a-zA-Z]/ && $1 !~ /^(ii|rc|un)$/ { bad = 1 } END { exit bad }' <<<"$1"; }
+
 # new_packages PREVIOUS RELEASE: each a list of package names, one a line. It prints the names that are new in RELEASE, and fails,
 # naming them, when PREVIOUS has a package that RELEASE has not.
 new_packages() {
