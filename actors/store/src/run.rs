@@ -1,4 +1,4 @@
-//! The command line of `store`: `serve`, `check`, `version` (ADR 0005, "Drivers"; cli.md).
+//! The command line of `store`: `serve`, `check`, `version` (ADR 0005, "Drivers"; cli.md), and `restore`.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,8 @@ const REACH_PAUSE: Duration = Duration::from_millis(250);
 /// The flags of `store` beyond the global ones of the kit.
 #[must_use]
 pub fn extra(c: Command) -> Command {
-    c.arg(
+    c.subcommand(crate::restore::command())
+    .arg(
         Arg::new("bootstrap")
             .long("bootstrap")
             .global(true)
@@ -399,6 +400,16 @@ impl Commands for Store {
 
     async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {
         Some(self.check_inner(&f).await)
+    }
+
+    async fn other(&self, name: &str, f: Flags) -> Option<anyhow::Result<()>> {
+        if name != "restore" {
+            return None;
+        }
+        Some(match load(&f) {
+            Ok(b) => Box::pin(crate::restore::run(&b, &f)).await,
+            Err(e) => Err(e),
+        })
     }
 }
 

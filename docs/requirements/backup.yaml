@@ -85,14 +85,17 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    status: planned
+    # The plan reads and checks the whole archive; `apply` is not built.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
+    tests: [actors/store/tests/restore.rs]
     verification:
       - {kind: integration-test, ref: "corrupted-object restore test"}
   - id: REQ-BACKUP-009
@@ -119,14 +122,17 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    status: planned
+    # The plan checks the boundary, the schema version, the release, the kinds and the KV stores; `apply` is not built.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
+    tests: [actors/store/tests/restore.rs]
     verification:
       - {kind: integration-test, ref: "incompatible-configuration restore test"}
   - id: REQ-BACKUP-011
@@ -136,14 +142,18 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    status: planned
+    # The plan compares the recipients of the data key wraps with the KeyPlan. It cannot prove that a node holds the
+    # private key, and `apply` is not built.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
+    tests: [actors/store/tests/restore.rs]
     verification:
       - {kind: integration-test, ref: "key-unreachable restore test"}
   - id: REQ-BACKUP-012
@@ -629,12 +639,15 @@ requirements:
     rationale: "The store cannot write over an item, and a restore into a live installation would mix two states (ADR 0089)."
     level: MUST
     source: design-decision
-    status: planned
+    # The plan refuses such a target and reports a resume; `apply`, which writes, is not built.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore.rs, actors/store/src/restore/target.rs]
     verification:
       - {kind: integration-test, ref: "a non-empty target is refused; a stopped restore resumes with its plan digest and is refused with another"}
   - id: REQ-BACKUP-068
@@ -656,12 +669,15 @@ requirements:
     rationale: "Anyone with a public recipient key can make an archive that opens (ADR 0089)."
     level: MUST
     source: design-decision
-    status: planned
+    # The plan requires the digest and refuses another; `apply` is not built.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore.rs]
     verification:
       - {kind: integration-test, ref: "a restore with no digest, or with the digest of another archive, writes nothing"}
   - id: REQ-BACKUP-070
@@ -683,11 +699,12 @@ requirements:
     rationale: "An operator reads the plan before anything changes (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore.rs, actors/store/src/restore/rules.rs]
     verification:
       - {kind: integration-test, ref: "a plan leaves every store as it was"}
   - id: REQ-BACKUP-044
@@ -702,7 +719,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [835]
-    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go, actors/store/tests/restore.rs]
     verification:
       - {kind: test-vectors, ref: "manifests with an unknown format version"}
 

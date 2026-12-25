@@ -7,6 +7,9 @@ use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair};
+
 const LOCAL: &str = include_str!("../../../tests/installations/local/bootstrap.yaml");
 
 fn store(args: &[&str]) -> Output {
@@ -141,6 +144,55 @@ fn check_refuses_a_file_another_uid_can_write_and_a_file_that_is_not_the_schema(
         !stderr(&o).contains("surprise"),
         "an error never shows the value"
     );
+}
+
+/// The exit codes of `store restore plan`: 2 for input it cannot act on, 1 for a driver that does not answer.
+#[test]
+fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write_bootstrap(dir.path(), LOCAL, 0o600);
+    let key = dir.path().join("identity.der");
+    // A P-384 key of this run, in the form the flag takes.
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, &SystemRandom::new())
+        .unwrap();
+    std::fs::write(&key, pkcs8.as_ref()).unwrap();
+    let not_a_key = dir.path().join("not-a-key.der");
+    std::fs::write(&not_a_key, b"not a key").unwrap();
+    let plan = |identity: &Path, expect: &str| {
+        store(&[
+            "restore",
+            "plan",
+            "--bootstrap",
+            &file,
+            "--from",
+            dir.path().to_str().unwrap(),
+            "--identity",
+            identity.to_str().unwrap(),
+            "--expect-sha384",
+            expect,
+        ])
+    };
+    let expect = "0".repeat(96);
+
+    assert_eq!(store(&["restore"]).status.code(), Some(2));
+    assert_eq!(store(&["restore", "apply"]).status.code(), Some(2));
+    let o = plan(&key, "ABC");
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    for identity in [&dir.path().join("no-such.der"), &not_a_key] {
+        let o = plan(identity, &expect);
+        assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+        assert!(stderr(&o).contains("--identity"), "{}", stderr(&o));
+    }
+    // The example's driver sockets do not exist where the tests run.
+    assert_eq!(
+        store(&["restore", "plan", "--output", "json"])
+            .status
+            .code(),
+        Some(2)
+    );
+    let o = plan(&key, &expect);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(o.stdout.is_empty());
 }
 
 #[test]

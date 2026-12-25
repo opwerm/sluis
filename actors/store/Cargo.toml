@@ -45,7 +45,12 @@ rustix = { version = "1", features = ["fs", "process"] }
 saphyr-parser = "=0.4.1"
 serde = "1"
 serde_json = "1"
+# The restore command: RFC 8785 for what the plan digest covers, the precedence of two releases, and the private key of a
+# test recipient, which is wiped after it is read (src/restore/).
+semver = "1"
+serde_json_canonicalizer = "0.4"
 sluis-audit = { path = "../../kits/rust/sluis-audit" }
+sluis-backup = { path = "../../kits/rust/sluis-backup" }
 sluis-kit = { path = "../../kits/rust/sluis-kit" }
 sluis-proto = { path = "../../kits/rust/sluis-proto" }
 sluis-registry = { path = "../../kits/rust/sluis-registry" }
@@ -55,6 +60,7 @@ sluis-version = { path = "../../kits/rust/sluis-version" }
 sluis-vocab = { path = "../../kits/rust/sluis-vocab" }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "time", "macros", "sync"] }
 tracing = "0.1"
+zeroize = "1"
 
 [dev-dependencies]
 store = { path = ".", features = ["test-audit-timeout"] }

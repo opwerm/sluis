@@ -311,6 +311,27 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **The changes are sent again too,** as `put` is, because each names the state it asks for: a repeat finds it there and succeeds. When the attempts run out, the same command can be run again. `destroy --secret` differs: after an attempt that was cut off, `not found` (exit 1) says that no secret is at the path, not that this command removed it.
 - **A refusal says no more than sluis does.** A path that is not there and a path that a rule closes give the same answer, unless policy allows the caller the path. No message holds a value or a token.
 
+## `store restore plan`
+
+A command of the store binary, not of `sluis`, run with store@ and every actor stopped ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)). It checks a [backup archive](/reference/backup-archive/) against the target and prints what a restore would write. **The plan is built, `apply` is not.**
+
+```
+store restore plan --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX
+```
+
+`--from` is a folder that holds `<boundary>/<name>.sluis-backup`; without `--archive` the greatest name of the boundary is taken. `--identity` is the private key of a recipient of the archive, P-384 in PKCS#8 DER, a test key: a key on a card or in a KMS cannot be used yet. `--expect-sha384` is the SHA-384 of the archive, from the audit fact `backup.completed`. The durable and temp drivers, the config source and the secret source of the bootstrap file must run.
+
+It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys and the **plan digest**. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's SHA-384, the target's boundary, release, config digest and recipients, and the items, tenants and digest of each kind. No clock and no random value goes into it.
+
+It refuses, with exit 3:
+
+- an archive larger than 8 MiB, one that does not open with the key or does not pass its checks, or one whose SHA-384 is not the expected one;
+- an archive of another boundary or schema version, of a newer release, or with a kind that this release does not back up;
+- a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count), and KV items of a store that no KvStore document declares;
+- a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken.
+
+A target that is `restoring` under the same plan digest is reported as a resume, and under another digest is refused. Exit 1 is a driver or a source that did not answer, exit 2 a flag or a file that cannot be used.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -367,7 +388,7 @@ Members are lower-case words with underscores; times are RFC 3339 in UTC; the ob
 These come with the parity milestone and follow the conventions above ([#1097](https://github.com/truvity/sluis/issues/1097)); none is built:
 
 - `sluis trust sync` and `trust enroll` ([0022](/decisions/0022-workload-identity-and-host-enrolment/#the-trust-bundle));
-- `store restore plan` and `store restore apply`, commands of the store binary and not of `sluis`, run with store@ stopped, into an empty target only ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
+- `store restore apply` ([`store restore plan`](#store-restore-plan) is built); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
 - `sluis pki` and `sluis ssh`, the commands for integrations, clients and credentials, and the rest of the replacements for v1's `sluisctl` sign-in helpers (listing what a person is granted, writing AWS profiles, database and vendor wrappers).
 
 The rest of the audit commands (`audit read`, `audit search`, `audit reindex`) are audit's ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Until a command is built, the integration pages that show one show the shape, not decided names ([Examples are illustrative](/integrations/#examples-are-illustrative)).

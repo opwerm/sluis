@@ -16,6 +16,16 @@ use crate::messages;
 /// The code of a driver that did not give the item or say there is none. The caller must not serve: it does not know
 /// whether a restore is half done.
 pub async fn closed(durable: &Client, boundary: &str) -> Result<bool, String> {
+    let item = item(durable, boundary).await?;
+    Ok(item.is_some_and(|value| !messages::maintenance_open(&value)))
+}
+
+/// The bytes of the item, or None when there is none.
+///
+/// # Errors
+///
+/// As [`closed`].
+pub async fn item(durable: &Client, boundary: &str) -> Result<Option<Vec<u8>>, String> {
     let request = ItemGetRequest {
         key: atoom_blocks_state::address::key(
             boundary,
@@ -32,10 +42,10 @@ pub async fn closed(durable: &Client, boundary: &str) -> Result<bool, String> {
         .await
     {
         Ok(r) => match r.into_owned().item.into_option() {
-            Some(item) => Ok(!messages::maintenance_open(&item.value)),
+            Some(item) => Ok(Some(item.value)),
             None => Err("the reply holds no item".into()),
         },
-        Err(e) if e.code == ErrorCode::NotFound => Ok(false),
+        Err(e) if e.code == ErrorCode::NotFound => Ok(None),
         Err(e) => Err(e.code.as_str().to_owned()),
     }
 }

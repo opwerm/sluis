@@ -59,7 +59,8 @@ rust:
   - { name: "hyper", for: "The HTTP/1.1 and HTTP/2 server of entry and of the Rust kit: it parses the request head and frames the body", needed_by: "ADR 0012", evaluated: "1.9.0, locked 2026-11-04" }
   - { name: "hyper-util", for: "The connection builder, the graceful shutdown and the Tokio glue of hyper's server", needed_by: "ADR 0012", evaluated: "0.1.20, locked 2026-11-04" }
   - { name: "serde_json", for: "Reading and writing JSON: the audit records of the emitter and the indexer, and the error bodies of entry", needed_by: "ADR 0030", evaluated: "1.0.154, locked 2026-11-04" }
-  - { name: "serde_json_canonicalizer", for: "RFC 8785 canonical JSON of the header, the manifest and the items of a backup archive", scope: "sluis-backup", needed_by: "ADR 0010", evaluated: "0.4.1, locked; the library that audit's emitter links for its records" }
+  - { name: "serde_json_canonicalizer", for: "RFC 8785 canonical JSON of the header, the manifest and the items of a backup archive, and of what the plan digest of a restore covers", scope: "sluis-backup, and the restore command of store", needed_by: "ADR 0010", evaluated: "0.4.1, locked; the library that audit's emitter links for its records" }
+  - { name: "semver", for: "Comparing the release that wrote a backup archive with the release that restores it (Semantic Versioning 2.0.0, precedence)", scope: "the restore command of store", needed_by: "ADR 0089", evaluated: "1.0.28, locked" }
   - { name: "ssh-key", for: "OpenSSH keys and certificates in ssh-ca, with a signing key that signs through the keys port", needed_by: "ADR 0023", evaluated: "0.6.7, 2024-10-15 (last stable); 0.7.0-rc.11, 2026-06-29. Condition: a stable 0.7, or 0.6.7 with the certificate interop tests, or ssh-ca in Go (rule R11)" }
   - { name: "aws-sdk-* (the AWS SDK for Rust)", for: "Calls to AWS services from the AWS-backed drivers; its SigV4 and checksums are outside any FIPS module", needed_by: "ADR 0012" }
 

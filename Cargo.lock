@@ -3764,9 +3764,12 @@ dependencies = [
  "futures",
  "rustix",
  "saphyr-parser",
+ "semver",
  "serde",
  "serde_json",
+ "serde_json_canonicalizer",
  "sluis-audit",
+ "sluis-backup",
  "sluis-kit",
  "sluis-proto",
  "sluis-registry",
@@ -3779,6 +3782,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]

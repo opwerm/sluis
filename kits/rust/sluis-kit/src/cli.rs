@@ -81,6 +81,13 @@ pub trait Commands {
         let _ = f;
         None
     }
+
+    /// A subcommand that the `extra` function of [`main`] added, by its name; `f.matches` holds its arguments. `None`:
+    /// this executable does not have it.
+    async fn other(&self, name: &str, f: Flags) -> Option<anyhow::Result<()>> {
+        let _ = (name, f);
+        None
+    }
 }
 
 /// Set once [`shutdown_signal`] has resolved: a stop was asked for, so a failing exit does not wait.
@@ -237,8 +244,11 @@ fn run(
             .cloned()
             .unwrap_or_default(),
         json: sm.get_one::<String>("output").is_some_and(|o| o == "json"),
+        // A subcommand of `extra` declares its own arguments and may have none called `args`.
         args: sm
-            .get_many::<String>("args")
+            .try_get_many::<String>("args")
+            .ok()
+            .flatten()
             .map(|v| v.cloned().collect())
             .unwrap_or_default(),
         matches: matches.clone(),
@@ -279,7 +289,7 @@ fn run(
                 Some(c.serve(flags).await)
             }
             "check" => c.check(flags).await,
-            _ => None,
+            other => c.other(other, flags).await,
         };
         // A serve that fails, whatever the failure, waits before it exits; one that ends well forgets the count.
         if sub == "serve"

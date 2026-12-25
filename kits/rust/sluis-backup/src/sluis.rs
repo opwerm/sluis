@@ -1,6 +1,25 @@
 //! What is sluis's own in an archive: its labels and the kinds that it backs up. The rest of the library takes both from its caller.
 
+use aws_lc_rs::digest::{Context, SHA384};
+
 use crate::Labels;
+use crate::json::hex;
+
+/// The version of the schemas of the kinds that this release writes and restores.
+pub const SCHEMA_VERSION: &str = "v2alpha1";
+
+/// The `config_digest` of a manifest of sluis, over the `Boundary` and the `BackupPlan` as store@ serves them (the
+/// messages' bytes). A restore takes it of its target in the same way, so the two can be compared.
+#[must_use]
+pub fn config_digest(boundary: &[u8], backup_plan: &[u8]) -> String {
+    let mut digest = Context::new(&SHA384);
+    for (name, value) in [("boundary", boundary), ("backup-plan", backup_plan)] {
+        digest.update(name.as_bytes());
+        digest.update(&(value.len() as u64).to_be_bytes());
+        digest.update(value);
+    }
+    hex(digest.finish().as_ref())
+}
 
 /// The labels of sluis's archives. A change of one of them is another format.
 pub const LABELS: Labels = Labels {
