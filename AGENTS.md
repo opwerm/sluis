@@ -4,7 +4,7 @@ Instructions for AI agents working in this repository. People follow the same ru
 
 ## Every task
 
-- v2 is the orphan branch `main`; v1 is `master`. A fresh clone checks out `master`: switch to `origin/main` first. Never branch from, target or push to `master` for v2 work, and never push to `main`.
+- v2 is the branch `main` of opwerm/sluis, where its pull requests and new issues are; v1 is `master` of truvity/sluis, where the earlier issues also stay. Issue numbers in the texts are truvity/sluis numbers. Never push to `main`.
 - One change, one worktree, in your own scratch area and never inside someone else's checkout: check `git remote -v`, then `git worktree add --no-track -b <type>/<short-name> <dir> origin/main`. Push with an explicit refspec: `git push origin <branch>:<branch>`.
 - Your shell may reset its working directory between calls. Use absolute paths: `git -C <abs>`, or `cd <abs> && <cmd>` in one call.
 - Tools come from devbox. Run the `just` recipe, not the bare tool: `devbox run -- just check` is the gate. No testcontainers; prefer pinned release binaries.

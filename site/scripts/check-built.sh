@@ -18,6 +18,19 @@ for f in index.html 404.html llms.txt llms-full.txt sitemap-index.xml robots.txt
   [ -s "$dist/$f" ] || bad "missing or empty: $f"
 done
 
+# The Go import address (`go get sluis.id/...`): the go command reads the go-import and go-source tags from the
+# answer of any path under sluis.id, so the home page and the 404 page (every path that is no page) must hold them.
+# It reads the head only, so they must stand before </head>.
+for f in index.html 404.html; do
+  [ -f "$dist/$f" ] || continue
+  head=$(tr '\n' ' ' <"$dist/$f")
+  head=${head%%</head>*}
+  for tag in 'name="go-import" content="sluis.id git https://github.com/opwerm/sluis"' \
+             'name="go-source" content="sluis.id https://github.com/opwerm/sluis '; do
+    [[ $head == *"<meta $tag"* ]] || bad "$f: no <meta $tag in the head"
+  done
+done
+
 # Search: Pagefind's index and its entry point.
 [ -s "$dist/pagefind/pagefind.js" ] || bad "no Pagefind entry point in $dist/pagefind"
 [ -n "$(ls "$dist"/pagefind/index 2>/dev/null)" ] || bad "no Pagefind index shards in $dist/pagefind/index"

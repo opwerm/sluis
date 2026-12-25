@@ -11,7 +11,7 @@ The [local installation](/runtimes/#local) is the core of sluis on one workstati
 It is built. The smokes of this page run in CI on every pull request, so a step that stops working fails the build. `local-up` starts the core, which leaves the token certificate off, so the key set carries no `x5c` chain; the opt-in preset `certificate` turns it on ([The hand-off of the intermediate](/contributing/local-harness/#the-hand-off-of-the-intermediate)).
 
 :::caution
-The steps follow the recipes of a checkout of `truvity/sluis`. A step that names a recipe runs today; a step that says "planned" does not exist yet and links its issue. Outputs are examples, not captured logs.
+The steps follow the recipes of a checkout of `opwerm/sluis`. A step that names a recipe runs today; a step that says "planned" does not exist yet and links its issue. Outputs are examples, not captured logs.
 :::
 
 ## What you get
@@ -21,7 +21,7 @@ You finish with a running installation, a sign-in through a real identity provid
 ## Prerequisites
 
 - A Linux workstation with Docker, devbox and `git`. Every command runs as `devbox run -- just <recipe>` from the root of the checkout. The first run installs the toolchain and builds every executable and image, which takes a while.
-- A checkout of `truvity/sluis` at the tag [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), the v2 line (a fresh clone starts on `master`, which is v1). This page describes the code after that tag, so a few recipes are not in it yet: `local-kv-smoke`, `local-backup-smoke`, `local-passkey-smoke` and `local-kube-smoke` come with the next release. The installation's files are `tests/installations/local/` (the bootstrap file, the config documents, the policy and the identity provider's realm) and `deploy/local/` (the Compose project, generated from the registries, and its scripts).
+- A checkout of [`opwerm/sluis`](https://github.com/opwerm/sluis) at the tag [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), the v2 line (a fresh clone starts on `main`, which is v2; the release itself was published in truvity/sluis). This page describes the code after that tag, so a few recipes are not in it yet: `local-kv-smoke`, `local-backup-smoke`, `local-passkey-smoke` and `local-kube-smoke` come with the next release. The installation's files are `tests/installations/local/` (the bootstrap file, the config documents, the policy and the identity provider's realm) and `deploy/local/` (the Compose project, generated from the registries, and its scripts).
 - A free `/24` subnet for the project's network, and the address of the identity provider that this subnet reaches. `local-up` picks a free `/24` of `10.99.0.0/16` from the project name when `SLUIS_LOCAL_SUBNET` is not set. A host firewall may drop the subnet Docker picks on the way to the identity provider, so set `SLUIS_LOCAL_SUBNET` where only some subnets are let through. The steps below set one.
 - No hosts file, browser or certificate import is needed for the recipes. They are needed only to sign in with your own browser and CLI ([Trust the harness CA](#trust-the-harness-ca)).
 

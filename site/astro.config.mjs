@@ -184,12 +184,23 @@ export default defineConfig({
         'sluis is a pluggable identity and access broker for people, robots and external systems. Open source, built in the open.',
       favicon: '/favicon.svg',
       social: [
-        { icon: 'github', label: 'GitHub', href: 'https://github.com/truvity/sluis' },
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/opwerm/sluis' },
       ],
       lastUpdated: false,
       // The 404 page is src/pages/404.astro.
       disable404Route: true,
       head: [
+        // The Go import address (checked by site/scripts/check-built.sh): `go get sluis.id/...` asks https://sluis.id/<path>?go-get=1 and reads these two tags
+        // from whatever HTML answers. They are on every page, the 404 page included, and the go command accepts them
+        // with status 404, so a path that is no page (/kits/go/...) works without the Worker.
+        { tag: 'meta', attrs: { name: 'go-import', content: 'sluis.id git https://github.com/opwerm/sluis' } },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'go-source',
+            content: 'sluis.id https://github.com/opwerm/sluis https://github.com/opwerm/sluis/tree/main{/dir} https://github.com/opwerm/sluis/blob/main{/dir}/{file}#L{line}',
+          },
+        },
         { tag: 'meta', attrs: { property: 'og:site_name', content: 'sluis' } },
         { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
         {
@@ -201,7 +212,7 @@ export default defineConfig({
             name: 'sluis',
             description: 'A pluggable identity and access broker for people, robots and external systems.',
             url: 'https://sluis.id/',
-            codeRepository: 'https://github.com/truvity/sluis',
+            codeRepository: 'https://github.com/opwerm/sluis',
             license: 'https://opensource.org/license/mit',
           }),
         },

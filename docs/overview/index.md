@@ -38,7 +38,7 @@ The people who work with an installation are these.
 
 ## v1 and v2
 
-v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch. v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08. The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The stages, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
+v1 is the sluis in production use today, a set of AWS Lambda functions on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis). v2 is a rewrite that shares no history with v1; its first alpha, [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1), was published on 2026-11-08. The first goal of v2 is one real installation that runs on it instead of v1, a self-hosted one on three boards; other installations, the rest of the [v1 features](/features/) and the PKI, SSH and database add-on come after it. The two lines coexist until v2 does everything the installations need from v1 and the applications that trust v1 have moved, one at a time ([ADR 0001](/decisions/0001-v1-and-v2-lines/)). The stages, and what each milestone is done when, are on the [roadmap](/roadmap/), and [Project status](/status/) shows how far each has got. The v1 documentation is at [/v1/](/v1/).
 
 ## The layers
 
@@ -75,7 +75,7 @@ sluis v2 uses three other products, each with a repository and records of its ow
 
 | Product | What it owns |
 |---|---|
-| [sluis](https://github.com/truvity/sluis) | Identity: actors, boundaries and tenants, issuers, tokens, sign-in, clients, grants, integrations, KV and the add-ons. |
+| [sluis](https://github.com/opwerm/sluis) | Identity: actors, boundaries and tenants, issuers, tokens, sign-in, clients, grants, integrations, KV and the add-ons. |
 | [atoom](https://github.com/opwerm/atoom) | Ports, drivers and blocks, and the tests that every driver passes. sluis's data, keys and export actors host its blocks. |
 | [audit](https://github.com/truvity/audit) | The audit log: records, the usage stream, the writer, the witness, the index and the reader. |
 | [session](https://github.com/truvity/session) | Browser sessions for websites behind a proxy. |
