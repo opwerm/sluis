@@ -262,6 +262,11 @@ func TestOnlyTheOlderCopiesOfABuildCacheAreRemoved(t *testing.T) {
 		entry(10, "preview-rust-aarch64-unknown-linux-musl-1-"+old, main, 1),
 		entry(11, "preview-go-"+old, main, 1),
 		entry(12, "preview-go-"+young, main, 2),
+		// Keyed by the lock files alone: a new hash leaves the older copy behind.
+		entry(22, "release-Linux-"+old, main, 1),
+		entry(23, "release-Linux-"+young, main, 2),
+		entry(24, "smokes-Linux-"+old, main, 1),
+		entry(25, "smokes-Linux-"+young, main, 2),
 		// Never touched: the digests of the archives, other caches, and the caches of other refs.
 		entry(13, "archive-code-go-0123456789ab-"+old+"-1-1", main, 1),
 		entry(14, "archive-code-go-0123456789ab-"+old+"-2-1", main, 2),
@@ -281,7 +286,7 @@ func TestOnlyTheOlderCopiesOfABuildCacheAreRemoved(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "deleted")) //nolint:gosec // a test file
 	got := strings.Fields(string(b))
 	slices.Sort(got)
-	want := []string{"1", "11", "2", "5", "8"}
+	want := []string{"1", "11", "2", "22", "24", "5", "8"}
 	if !slices.Equal(got, want) {
 		t.Errorf("removed %v, want %v", got, want)
 	}

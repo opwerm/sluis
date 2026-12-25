@@ -72,11 +72,12 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go` of Checks).
       - run: devbox run -- just rust-toolchain
-      # Only main saves a cache (the step at the end): a pull request starts from main's.
+      # The cache of the job `smokes` of Checks, which alone saves it, on main: this job builds the same local installation.
+      # The module cache is emptied first: setup-devbox has put the Go toolchain there, read-only, and tar cannot write over it.
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
         with:
-          path: &conformance-paths |
+          path: |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
@@ -84,9 +85,8 @@ jobs:
             ~/.cache/zig
             target/
             .cache/rqlite
-          key: conformance-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            conformance-${{ runner.os }}-
             smokes-${{ runner.os }}-
       - name: The upstream, Keycloak 26.8 with the realm of the test users
         run: |
@@ -111,8 +111,3 @@ jobs:
         run: |
           devbox run -- just local-status || true
           devbox run -- just local-logs || true
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        with:
-          path: *conformance-paths
-          key: ${{ steps.cache.outputs.cache-primary-key }}
