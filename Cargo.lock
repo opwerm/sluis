@@ -3483,6 +3483,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sluis-driver-exporter-fs"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "atoom-blob",
+ "atoom-blob-fs",
+ "clap",
+ "connectrpc",
+ "rustix",
+ "sluis-kit",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sluis-driver-indexer-fs"
 version = "0.0.0"
 dependencies = [

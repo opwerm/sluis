@@ -764,6 +764,7 @@
       "treatment": "TREATMENT_PLAIN",
       "ttlDefault": "30s",
       "ttlMax": "600s",
+      "leaseHold": "2764800s",
       "selfScoped": true
     },
     {

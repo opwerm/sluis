@@ -685,6 +685,8 @@ pub struct Settings {
     pub destinations: Option<PathBuf>,
     /// The time between full reconciles.
     pub reconcile: Duration,
+    /// exporter@'s own state directory, for the working files of the backup job; nothing else reads or writes it.
+    pub state_dir: Option<PathBuf>,
 }
 
 /// The client of the destination driver behind `socket`, dialled at the first call. atoom's client over atoom's dial: it sends the
@@ -780,6 +782,10 @@ pub fn extra(c: Command) -> Command {
             .global(true)
             .help("The time between full reconciles, from 60 seconds to a day"),
     )
+    .arg(path(
+        "state-dir",
+        "exporter@'s own directory, for the working files of the backup job",
+    ))
 }
 
 /// `exporter`.
@@ -813,6 +819,7 @@ fn settings(f: &Flags) -> anyhow::Result<Settings> {
         sockets,
         destinations,
         reconcile: Duration::from_secs(secs),
+        state_dir: one("state-dir").map(PathBuf::from),
     })
 }
 

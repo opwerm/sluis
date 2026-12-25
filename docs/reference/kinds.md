@@ -1076,7 +1076,7 @@ The token bucket of one limit of entry (ADR 0036; not quota): a count of thousan
 
 ### `Lease`
 
-A conditional create plus a TTL; the version is the fencing token. Background jobs only (a reconciler, a scheduled adapter, the backup job). Since store@ hosts atoom's state block (ADR 0066 S3) the engine sweeps an expired lease like every temp kind, so its version starts again at 1 after a sweep: no actor may hold a lease until [atoom#154](https://github.com/truvity/atoom/issues/154) is decided.
+A conditional create plus a TTL; the version is the fencing token. Background jobs only (a reconciler, a scheduled adapter, the backup job). The kind is a lease kind of the state block (atoom record 0042): an ended lease reads as absent and the store keeps it for `lease_hold`, so a create over it continues its version. The hold is longer than the longest backup interval (31 days), so the version does not start again between two runs. There is one holder today: the backup job of exporter@, with the id `exporter/backup`. store@ refuses every other write of a lease; a new holder is a change of that rule.
 
 - **Class:** temp; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** every actor, under ids that start with its own name (self-scoped).

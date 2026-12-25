@@ -139,6 +139,15 @@ images:
     licence: MIT
     layers: 1
     files: [/usr/libexec/sluis/drivers/exporter/dir]
+  - name: driver-exporter-fs
+    dockerfile: deploy/release/Dockerfile.driver-exporter-fs
+    title: "sluis driver exporter-fs"
+    package: sluis-driver-exporter-fs
+    source: archive
+    bin: driver-exporter-fs
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/drivers/exporter/fs]
   - name: driver-indexer-fs
     dockerfile: deploy/release/Dockerfile.driver-indexer-fs
     title: "sluis driver indexer-fs"

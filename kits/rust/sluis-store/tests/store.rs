@@ -17,7 +17,10 @@ use sluis_proto::sluis::store::v2alpha1::{
     Item as WireItem, ListRequest, ListResponse, StoreService, StoreServiceExt, Verb, WatchRequest,
     WatchResponse, WriteRequest, WriteResponse,
 };
-use sluis_store::{Error, Kind, Store, WriteOpts, segment_of, validate_address, validate_id};
+use sluis_store::lease::BackupLease;
+use sluis_store::{
+    BACKUP_LEASE, Error, Kind, Store, WriteOpts, segment_of, validate_address, validate_id,
+};
 
 /// A tenant-scoped kind, with any message as its value.
 struct Person;
@@ -252,6 +255,33 @@ fn prov(path: &str) -> Provenance {
         version: 3,
         ..Default::default()
     }
+}
+
+/// The backup job's lease: taken by a create, kept by a conditional update, and held by one at a time.
+#[tokio::test]
+async fn the_backup_lease_is_held_by_one_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let up = up(dir.path()).await;
+    let lease = BackupLease::new(up.client.clone()).unwrap();
+
+    let token = lease.take(None).await.unwrap().unwrap();
+    assert_eq!(lease.take(None).await.unwrap(), None);
+    let next = lease
+        .keep(token, Some(Duration::from_secs(60)))
+        .await
+        .unwrap();
+    assert!(next > token);
+    assert!(matches!(lease.keep(token, None).await, Err(Error::Version)));
+    assert!(
+        up.mem
+            .items
+            .lock()
+            .unwrap()
+            .keys()
+            .any(|k| k.0 == "lease" && k.1.is_empty() && k.2 == BACKUP_LEASE)
+    );
+    let _ = up.stop.send(());
+    up.done.await.unwrap().unwrap();
 }
 
 #[tokio::test]

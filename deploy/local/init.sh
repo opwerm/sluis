@@ -74,8 +74,10 @@ dir /v/run-session 61001 61001 0751
 dir /v/run-signer 61004 61004 0751
 dir /v/run-store 61012 61012 0751
 dir /v/run-store/dev 61012 61012 0751
+dir /v/state-backup 61033 61033 0700
 dir /v/state-blob 61025 61025 0750
 dir /v/state-export 61031 61031 0700
+dir /v/state-exporter 61013 61013 0700
 dir /v/state-index 61026 61026 0700
 dir /v/state-key 61014 61014 0700
 dir /v/state-key-software 61023 61023 0700

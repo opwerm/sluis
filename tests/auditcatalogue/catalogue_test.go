@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,8 +95,9 @@ func actionsOf(t *testing.T, dir string) map[string]string {
 // are renamed fails the sweep instead of leaving it empty.
 var goActors = map[string]string{"key": "key", "session": "session", "exchange": "exchange", "adapter-upstream-oidc": "adapter-upstream-oidc"}
 
-// rustActors are the Rust actors that audit, with the prefix of their actions. entry is swept by its routes.
-var rustActors = map[string]string{"store": "store", "policy": "policy", "signer": "signer", "reader": "reader", "exporter": "exporter", "kv": "kv"}
+// rustActors are the Rust actors that audit, with the prefixes of their actions. entry is swept by its routes. exporter@
+// runs the backup job, whose actions are backup.<outcome>.
+var rustActors = map[string][]string{"store": {"store"}, "policy": {"policy"}, "signer": {"signer"}, "reader": {"reader"}, "exporter": {"exporter", "backup"}, "kv": {"kv"}}
 
 // goActions finds the actions of the Go actors: their Action* constants, with the file.
 func goActions(t *testing.T) map[string]string {
@@ -128,11 +130,11 @@ func nonTest(b []byte) string {
 }
 
 // rustActions finds the actions of the Rust actors: the string literals of their source that have the shape and the
-// prefix of an action. The routes of entry are found apart, because entry names an action entry.<route>.
+// a prefix of its actions. The routes of entry are found apart, because entry names an action entry.<route>.
 func rustActions(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for dir, prefix := range rustActors {
+	for dir, prefixes := range rustActors {
 		n := 0
 		err := filepath.WalkDir(filepath.Join(root, "actors", dir, "src"), func(p string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".rs") {
@@ -143,7 +145,8 @@ func rustActions(t *testing.T) map[string]string {
 				return err
 			}
 			for _, m := range rustLiteral.FindAllStringSubmatch(nonTest(b), -1) {
-				if strings.HasPrefix(m[1], prefix+".") && actionName.MatchString(m[1]) {
+				ours := slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(m[1], p+".") })
+				if ours && actionName.MatchString(m[1]) {
 					out[m[1]] = p
 					n++
 				}

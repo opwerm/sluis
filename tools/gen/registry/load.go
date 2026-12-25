@@ -67,6 +67,7 @@ type kindDoc struct {
 	BackedUp   string   `yaml:"backed_up"`
 	Merge      string   `yaml:"merge"`
 	TTL        *ttlDoc  `yaml:"ttl"`
+	LeaseHold  string   `yaml:"lease_hold"`
 	Indexes    []string `yaml:"indexes"`
 	SelfScoped bool     `yaml:"self_scoped"`
 	CreateOnly bool     `yaml:"create_only"`

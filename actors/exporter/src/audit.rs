@@ -13,6 +13,10 @@
 //! - `exporter.refused`: the check refused a document, with the closed reason (3004 Entity Management / 99 Refuse, the document in `entity`). It is
 //!   written once, at the start; the next start tries again (ADR 0009, "Refusals": not a retry loop).
 //!
+//! - `backup.completed` and `backup.failed`: a run of the backup job ended (ADR 0010): the archive's id as the entity,
+//!   the destination, the times, the counts per kind, the size, the SHA-384 and the ids of the recipients' keys (3004
+//!   Entity Management / 1 Create; Failure with the closed reason in `status_code`). No item, value or person.
+//!
 //! An idle `exporter` writes none of them: a reconcile that finds the document at the destination writes nothing.
 //! Every fact is best effort (`emit`): the write it describes has happened, and a fact that cannot be delivered is
 //! counted by the emitter for the next record (ADR 0029, "Facts that are lost are counted"). None fails an operation,
@@ -27,11 +31,13 @@ const ENTITY_MANAGEMENT: u32 = 3004;
 const APPLICATION_LIFECYCLE: u32 = 6002;
 
 /// The actions of `exporter`, for the audit catalogue.
-pub const ACTIONS: [&str; 4] = [
+pub const ACTIONS: [&str; 6] = [
     "exporter.start",
     "exporter.write",
     "exporter.unverified",
     "exporter.refused",
+    "backup.completed",
+    "backup.failed",
 ];
 
 /// The emitter of `exporter`.
@@ -188,6 +194,88 @@ impl Auditor {
         };
         self.emit("exporter.refused", ev).await;
     }
+
+    /// A run of the backup job ended: `backup.completed`, or `backup.failed` when it says why.
+    pub async fn backup_ended(&self, b: &Backup<'_>) {
+        let (name, status) = match b.failure {
+            None => ("backup.completed", Status::Success),
+            Some(_) => ("backup.failed", Status::Failure),
+        };
+        let ev = Event {
+            action: Action {
+                name: name.into(),
+                class_uid: ENTITY_MANAGEMENT,
+                activity_id: 1,
+                activity_name: String::new(),
+            },
+            status,
+            status_code: b.failure.unwrap_or_default().into(),
+            entity: Some(Entity {
+                kind: "backup_archive".into(),
+                name: ident_string(b.archive),
+                ..Entity::default()
+            }),
+            product_object: backup_members(b),
+            ..Event::default()
+        };
+        self.emit(name, ev).await;
+    }
+}
+
+/// The members of `unmapped.sluis` of a backup fact. What a failed run did not reach is left out.
+fn backup_members(b: &Backup<'_>) -> Map<String, Value> {
+    let mut sluis = Map::new();
+    sluis.insert("archive".into(), ident(b.archive));
+    sluis.insert("destination".into(), ident(b.destination));
+    sluis.insert("started_at".into(), Value::from(b.started_at));
+    sluis.insert("ended_at".into(), Value::from(b.ended_at));
+    let kinds: Map<String, Value> = b
+        .kinds
+        .iter()
+        .map(|(kind, items)| {
+            let mut count = Map::new();
+            count.insert("items".into(), Value::from(*items));
+            ((*kind).to_owned(), Value::Object(count))
+        })
+        .collect();
+    if b.failure.is_none() || !kinds.is_empty() {
+        sluis.insert("kinds".into(), Value::Object(kinds));
+    }
+    if let Some(bytes) = b.bytes {
+        sluis.insert("bytes".into(), Value::from(bytes));
+    }
+    if let Some(sha384) = b.sha384 {
+        sluis.insert("sha384".into(), text(sha384));
+    }
+    if b.failure.is_none() || !b.recipients.is_empty() {
+        sluis.insert(
+            "recipients".into(),
+            Value::Array(b.recipients.iter().map(|r| ident(r)).collect()),
+        );
+    }
+    sluis
+}
+
+/// A run of the backup job, as its fact says it: names of kinds, counts, digests and ids of keys, and nothing of an item.
+pub struct Backup<'a> {
+    /// The id of the archive.
+    pub archive: &'a str,
+    /// The name of the destination.
+    pub destination: &'a str,
+    /// When the run began and ended, in seconds since the epoch.
+    pub started_at: u64,
+    /// See `started_at`.
+    pub ended_at: u64,
+    /// The items written, by the name of the kind.
+    pub kinds: &'a [(&'a str, u64)],
+    /// The size of the archive.
+    pub bytes: Option<u64>,
+    /// The SHA-384 of the archive, in lower-case hexadecimal.
+    pub sha384: Option<&'a str>,
+    /// The ids of the recipients' keys.
+    pub recipients: &'a [&'a str],
+    /// The closed word of why the run failed, or `None` when it did not.
+    pub failure: Option<&'a str>,
 }
 
 /// The document at a destination as the entity of a fact: its name is the `ident` form of the document, as in the members

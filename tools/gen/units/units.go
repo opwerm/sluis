@@ -214,6 +214,13 @@ var drivers = map[string]driverSpec{
 			Args: []string{"--root", "%PUBLIC%", "--state-dir", "%STATE%"},
 		}},
 	},
+	// drivers/exporter/fs: serve --socket --root [--socket-gid]. The blob store of exporter@'s backup job, write once: its
+	// directory is the driver's own (0700). The generator knows no condition for a driver, so exporter's unit requires it
+	// as it requires the directory driver, and it is idle until a backup plan is configured.
+	"driver-exporter-fs": {
+		Language: "Rust",
+		Units:    []driverProc{{Socket: "blob.sock", State: true, Args: []string{"--root", "%STATE%"}}},
+	},
 	// drivers/store/rqlite: serve --socket --rqlite-url --namespace durable|temp. One process per port. The engine's URL is
 	// the board's own and differs per board, so the repository carries the loopback default of bare-metal.md ("Engines")
 	// and the deploy may override it in /etc/sluis/rqlite-<boundary>.env.
@@ -313,10 +320,11 @@ var actorSpecs = map[string]actorSpec{
 	// key of each log it follows is a file <log id>.vkey in /etc/sluis/vkeys/<boundary>, which the deploy writes from the key
 	// the writer logs at its start (a public key; the directory is root's, 0755).
 	"indexer": {NoSocket: true, Args: []string{"--verifier-key-dir", "/etc/sluis/vkeys/%i"}},
-	// actors/exporter: a client only (store@, the audit transport, the directory driver it owns), so it serves no socket. The
+	// actors/exporter: a client only (store@, the audit transport, the drivers it owns), so it serves no socket. The
 	// file of ExportDestination items is the operator's: with none, it has no destination and publishes nothing. The
-	// documents of a bucket and its edge come with the bucket driver.
-	"exporter": {NoSocket: true},
+	// documents of a bucket and its edge come with the bucket driver. Its state directory holds the working files of the
+	// backup job, which never holds an archive in memory.
+	"exporter": {NoSocket: true, State: true, Args: []string{"--state-dir", StateRoot + "/%i/exporter"}},
 	// actors/ca: a client only (store@, key@, the audit transport), so it serves no socket. In the first working version it makes
 	// the token certificate and nothing is asked of it: the service other actors call comes with the profiles that need it.
 	"ca": {NoSocket: true},

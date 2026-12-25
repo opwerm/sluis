@@ -23,11 +23,13 @@ use sluis_proto::sluis::store::v2alpha1::{
 use sluis_proto::sluis::r#type::v2alpha1::Address;
 use sluis_registry::Scope;
 
+pub mod lease;
 pub mod ratebound;
 pub mod ratewindow;
 pub mod revocation;
 pub mod watch;
 
+pub use lease::{BACKUP_LEASE, BACKUP_LEASE_HOLDER};
 pub use watch::{Backoff, Event, ResumePoint, ResyncCause, Watch, WatchOpts};
 
 /// How long `entry` keeps the key set it built from the ring and `KeyRevocation`: a key written to the

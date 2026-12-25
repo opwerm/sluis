@@ -83,7 +83,8 @@
 schema: 1
 
 # The ports of a unit. A port with `family` is private to that family; a port with `shared: true` is
-# the client side of a service of another family, and any actor may have it.
+# the client side of a service of another family, and any actor may have it. `also` names the actors of
+# another family that have a private port too: the protocol is shared, never the driver behind it.
 ports:
   data: { shared: true, description: "To store: the typed clients of the generic store service." }
   keys: { shared: true, description: "To key: Seal, Open, Sign and Mac." }
@@ -97,7 +98,7 @@ ports:
   temp: { family: data, description: "store: the engine for temp kinds." }
   destination: { family: data, description: "exporter: its export destinations." }
   key-store: { family: keys, description: "key: the card or the cloud key service." }
-  blob: { family: audit, description: "The audit blob: tiles, checkpoints and the writer's state." }
+  blob: { family: audit, also: [exporter], description: "A write-once blob store behind a driver: audit's tiles, checkpoints and writer's state; exporter's backup archives, through a driver, a user and a folder of its own." }
   transport: { family: audit, description: "The audit transport, from the emitters to the writer." }
   index: { family: audit, description: "The audit search index." }
 
@@ -457,7 +458,7 @@ actors:
     language_gate: [S1, S10]
     language_note: "Rust on the smallest board tier unless a serious trade-off is named. The host of atoom's `export` block."
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes], note: "The backup job takes a lease, so one runs at a time." }
-    ports: [data, keys, audit-emit, destination]
+    ports: [data, keys, audit-emit, destination, blob]
     calls: [policy]
     egress: [export-destinations]
     key_purposes:

@@ -96,6 +96,7 @@ function render() {
     ['create, update, delete', 'the kind\'s one writer', 'Changing the kind\'s items. The store also checks the schema, the version, the bounds and the links on a write.'],
     ['get, list', 'each reader', 'Reading items. A sealed value opens only at key@, with a grant sealed for its tenant.'],
     ['watch', 'each watcher: a reader that the kind names in `watched_by`, exporter@ for an exportable kind, and every reader of a config kind', 'A change feed from a resume point. A kind that nobody watches, such as a rate window, has none.'],
+    ['list_tenants', 'exporter@ only, on every backed-up kind that has tenants', 'The names of the tenants that have items of the kind, with no item and no value. The backup job walks them. The sections below do not repeat it.'],
   ]), '');
   out.push('A config or secret kind has no actor as its writer: infrastructure as code or the publishing pipeline writes it. The store reads the config bounds of a layered kind itself.', '');
 

@@ -1,0 +1,31 @@
+[package]
+name = "sluis-driver-exporter-fs"
+description = "The host of the fs blob driver of exporter@'s backup job: atoom's fs blob driver (github.com/opwerm/atoom, blob/fs) behind sluis's socket, peer check and command line, write once (ADR 0010; ADR 0029, The write-once fence)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "driver-exporter-fs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+atoom-blob-fs.workspace = true
+clap = { version = "4", features = ["derive", "string"] }
+sluis-kit = { path = "../../../kits/rust/sluis-kit" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+atoom-blob.workspace = true
+connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "server"] }
+rustix = { version = "1", features = ["process"] }
+# Lets a test choose which uid is which actor; only a dev edge turns it on.
+sluis-kit = { path = "../../../kits/rust/sluis-kit", features = ["test-identities"] }
+tempfile = "3"

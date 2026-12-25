@@ -11,6 +11,7 @@ import "fmt"
 // and the sum of the limits is more than a board has. A unit with no row fails the generator: a new unit cannot come without one.
 var memoryMax = map[string]int{
 	"sluis-drv-exporter-dir@.service":         64,
+	"sluis-drv-exporter-fs@.service":          64,
 	"sluis-drv-indexer-fs@.service":           64,
 	"sluis-drv-indexer-sqlite@.service":       64,
 	"sluis-drv-key-software@.service":         96,

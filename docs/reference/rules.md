@@ -23,6 +23,7 @@ A rule says that an actor may use a verb on a kind. The store checks it on every
 | create, update, delete | the kind's one writer | Changing the kind's items. The store also checks the schema, the version, the bounds and the links on a write. |
 | get, list | each reader | Reading items. A sealed value opens only at key@, with a grant sealed for its tenant. |
 | watch | each watcher: a reader that the kind names in `watched_by`, exporter@ for an exportable kind, and every reader of a config kind | A change feed from a resume point. A kind that nobody watches, such as a rate window, has none. |
+| list_tenants | exporter@ only, on every backed-up kind that has tenants | The names of the tenants that have items of the kind, with no item and no value. The backup job walks them. The sections below do not repeat it. |
 
 A config or secret kind has no actor as its writer: infrastructure as code or the publishing pipeline writes it. The store reads the config bounds of a layered kind itself.
 
@@ -283,7 +284,7 @@ Every actor reaches the other families through ports, and a port that is not sha
 | `temp` | store: the engine for temp kinds. | [`store`](/reference/actors/#store) |
 | `destination` | exporter: its export destinations. | [`exporter`](/reference/actors/#exporter) |
 | `key-store` | key: the card or the cloud key service. | [`key`](/reference/actors/#key) |
-| `blob` | The audit blob: tiles, checkpoints and the writer's state. | [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader) |
+| `blob` | A write-once blob store behind a driver: audit's tiles, checkpoints and writer's state; exporter's backup archives, through a driver, a user and a folder of its own. | [`exporter`](/reference/actors/#exporter), [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader) |
 | `transport` | The audit transport, from the emitters to the writer. | [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer) |
 | `index` | The audit search index. | [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader) |
 

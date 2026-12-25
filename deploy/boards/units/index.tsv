@@ -1,5 +1,6 @@
 # instance	template	kind	binary	user	uid	package	needs
 sluis-drv-exporter-dir@dev.service	sluis-drv-exporter-dir@.service	driver	drivers/exporter/dir	sluis-drv-exporter-dir-dev	61031	sluis-driver-exporter-dir	sluis-exporter
+sluis-drv-exporter-fs@dev.service	sluis-drv-exporter-fs@.service	driver	drivers/exporter/fs	sluis-drv-exporter-fs-dev	61033	sluis-driver-exporter-fs	sluis-exporter
 sluis-drv-indexer-fs@dev.service	sluis-drv-indexer-fs@.service	driver	drivers/indexer/fs	sluis-drv-indexer-fs-dev	61028	sluis-driver-indexer-fs	sluis-audit-search,sluis-driver-writer-fs
 sluis-drv-indexer-sqlite@dev.service	sluis-drv-indexer-sqlite@.service	driver	drivers/indexer/sqlite	sluis-drv-indexer-sqlite-dev	61026	sluis-driver-indexer-sqlite	sluis-audit-search
 sluis-drv-key-software@dev.service	sluis-drv-key-software@.service	driver	drivers/key/software	sluis-drv-key-software-dev	61023	sluis-driver-key-software	sluis-key
@@ -10,7 +11,7 @@ sluis-drv-store-rqlite-durable@dev.service	sluis-drv-store-rqlite-durable@.servi
 sluis-drv-store-rqlite-temp@dev.service	sluis-drv-store-rqlite-temp@.service	driver	drivers/store/rqlite	sluis-drv-store-rqlite-dev	61020	sluis-driver-store-rqlite	sluis-store
 sluis-drv-writer-fs@dev.service	sluis-drv-writer-fs@.service	driver	drivers/writer/fs	sluis-drv-writer-fs-dev	61025	sluis-driver-writer-fs	sluis-audit-writer
 sluis-drv-writer-spool@dev.service	sluis-drv-writer-spool@.service	driver	drivers/writer/spool	sluis-drv-writer-spool-dev	61024	sluis-driver-writer-spool	sluis-audit-writer
-sluis-exporter@dev.service	sluis-exporter@.service	actor	actors/exporter	sluis-exporter-dev	61013	sluis-exporter	sluis,sluis-driver-exporter-dir,sluis-driver-writer-spool,sluis-key,sluis-store
+sluis-exporter@dev.service	sluis-exporter@.service	actor	actors/exporter	sluis-exporter-dev	61013	sluis-exporter	sluis,sluis-driver-exporter-dir,sluis-driver-exporter-fs,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-store@dev.service	sluis-store@.service	actor	actors/store	sluis-store-dev	61012	sluis-store	sluis-driver-store-credential,sluis-driver-store-file,sluis-driver-store-rqlite,sluis-driver-writer-spool,sluis-key
 sluis-key@dev.service	sluis-key@.service	actor	actors/key	sluis-key-dev	61014	sluis-key	sluis-driver-key-software,sluis-driver-writer-spool,sluis-store
 sluis-indexer@dev.service	sluis-indexer@.service	actor	actors/indexer	sluis-indexer-dev	61017	sluis-audit-search	sluis,sluis-driver-indexer-fs,sluis-driver-indexer-sqlite,sluis-driver-writer-spool,sluis-key,sluis-store

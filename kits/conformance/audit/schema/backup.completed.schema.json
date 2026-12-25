@@ -1,0 +1,214 @@
+{
+ "$comment": "Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "properties": {
+  "activity_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "actor": {
+   "additionalProperties": false,
+   "properties": {
+    "user": {
+     "additionalProperties": false,
+     "properties": {
+      "type_id": {
+       "const": 3
+      },
+      "uid": {
+       "pattern": "^exporter@[A-Za-z0-9._-]{1,128}$",
+       "type": "string"
+      }
+     },
+     "required": [
+      "type_id",
+      "uid"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "user"
+   ],
+   "type": "object"
+  },
+  "category_uid": {
+   "const": 3,
+   "type": "integer"
+  },
+  "class_uid": {
+   "const": 3004,
+   "type": "integer"
+  },
+  "entity": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "$ref": "defs.schema.json#/$defs/ident"
+    },
+    "type": {
+     "const": "backup_archive"
+    },
+    "type_id": {
+     "const": 99
+    }
+   },
+   "required": [
+    "name",
+    "type",
+    "type_id"
+   ],
+   "type": "object"
+  },
+  "metadata": {
+   "additionalProperties": false,
+   "properties": {
+    "correlation_uid": {
+     "$ref": "defs.schema.json#/$defs/correlation"
+    },
+    "event_code": {
+     "const": "backup.completed"
+    },
+    "log_name": {
+     "$ref": "defs.schema.json#/$defs/ident"
+    },
+    "product": {
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "const": "sluis"
+      },
+      "version": {
+       "$ref": "defs.schema.json#/$defs/text"
+      }
+     },
+     "required": [
+      "name",
+      "version"
+     ],
+     "type": "object"
+    },
+    "uid": {
+     "$ref": "defs.schema.json#/$defs/uuid7"
+    },
+    "version": {
+     "const": "1.9.0"
+    }
+   },
+   "required": [
+    "event_code",
+    "log_name",
+    "product",
+    "uid",
+    "version"
+   ],
+   "type": "object"
+  },
+  "severity_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "status_code": {
+   "$ref": "defs.schema.json#/$defs/reason"
+  },
+  "status_id": {
+   "const": 1,
+   "type": "integer"
+  },
+  "time": {
+   "$ref": "defs.schema.json#/$defs/uint"
+  },
+  "type_uid": {
+   "const": 300401,
+   "type": "integer"
+  },
+  "unmapped": {
+   "additionalProperties": false,
+   "properties": {
+    "sluis": {
+     "additionalProperties": false,
+     "properties": {
+      "archive": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "bytes": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "destination": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "ended_at": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "kinds": {
+       "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+         "items": {
+          "$ref": "defs.schema.json#/$defs/uint"
+         }
+        },
+        "required": [
+         "items"
+        ],
+        "type": "object"
+       },
+       "maxProperties": 64,
+       "propertyNames": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "type": "object"
+      },
+      "lost": {
+       "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "recipients": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 16,
+       "type": "array"
+      },
+      "sha384": {
+       "$ref": "defs.schema.json#/$defs/hex96"
+      },
+      "started_at": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      }
+     },
+     "required": [
+      "archive",
+      "bytes",
+      "destination",
+      "ended_at",
+      "kinds",
+      "recipients",
+      "sha384",
+      "started_at"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "sluis"
+   ],
+   "type": "object"
+  }
+ },
+ "required": [
+  "activity_id",
+  "actor",
+  "category_uid",
+  "class_uid",
+  "entity",
+  "metadata",
+  "severity_id",
+  "status_id",
+  "time",
+  "type_uid",
+  "unmapped"
+ ],
+ "title": "backup.completed",
+ "type": "object"
+}

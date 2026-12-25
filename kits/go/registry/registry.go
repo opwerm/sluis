@@ -38,9 +38,9 @@ type Actor struct {
 }
 
 // The bit of each verb in a store rule: bit i is verbNames[i]; bit selfShift+i marks the verb as self-scoped.
-var verbNames = [...]string{"get", "list", "create", "update", "delete", "apply", "watch"}
+var verbNames = [...]string{"get", "list", "create", "update", "delete", "apply", "watch", "list_tenants"}
 
-const selfShift = 7
+const selfShift = 8
 
 var opNames = [...]string{"seal", "open", "sign", "mac", "public-key", "wrap", "unwrap", "certify"}
 
@@ -90,8 +90,8 @@ func verbBit(verb string) (uint, bool) {
 	return 0, false
 }
 
-// StoreAllows says whether the actor may use the verb (get, list, create, update, delete, apply or watch) on
-// the kind with the address segment. Everything the registries do not allow is denied.
+// StoreAllows says whether the actor may use the verb (get, list, create, update, delete, apply, watch or
+// list_tenants) on the kind with the address segment. Everything the registries do not allow is denied.
 func StoreAllows(actor, segment, verb string) bool {
 	bits, ok := storeRule(actor, segment)
 	if !ok {

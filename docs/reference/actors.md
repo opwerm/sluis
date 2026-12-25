@@ -284,7 +284,7 @@ Publishes the kinds marked exportable to destinations outside sluis and runs the
 - **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S10. Rust on the smallest board tier unless a serious trade-off is named. The host of atoom's `export` block.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes. The backup job takes a lease, so one runs at a time.
-- **Ports:** `data`, `keys`, `audit-emit`, `destination`.
+- **Ports:** `data`, `keys`, `audit-emit`, `destination`, `blob`.
 - **Calls:** `policy`.
 - **Egress:** `export-destinations`.
 - **Key purposes:** `data` (open), `backup-archive` (wrap).
