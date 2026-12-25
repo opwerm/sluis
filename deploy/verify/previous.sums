@@ -5,3 +5,4 @@
 # (2.0.0-alpha.1 was published in truvity/sluis; `deploy/verify/versions.sh repository <version>` names the repository.)
 # The version is as tagged, without the v.
 2.0.0-alpha.1  15d479a0abfbb9955b41eb3c7e037c0b03de006ca0c75eb8a07fa5ae085fcf62
+0.1.0-alpha.1  aeb46afbac16e85055abf1db6c6e00f7869468aef289cd23bc999b9cc87b10a9
