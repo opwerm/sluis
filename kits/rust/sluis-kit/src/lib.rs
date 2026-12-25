@@ -18,12 +18,19 @@ pub mod cli;
 pub use atoom_common::refusal::{new as refusal, reason as refusal_reason};
 pub use atoom_socket::{Client, HEADER_CORRELATION, Transport, dial};
 pub use identity::Peer;
-pub use server::{Allow, ServerConfig, serve};
+pub use server::{Allow, ServerConfig, serve, serve_reading};
 
 #[cfg(feature = "test-identities")]
 pub use identity::Identities;
 #[cfg(feature = "test-identities")]
-pub use server::serve_with;
+pub use server::{serve_reading_with, serve_with};
+
+/// The largest backup archive: exporter@'s job refuses a larger one, and the blob driver behind it reads a message
+/// that holds one and no more (ADR 0088). The blob port carries an object in one message, so both hold the whole
+/// archive in memory; the units allow 96 MiB and 64 MiB.
+pub const BACKUP_ARCHIVE_MAX: usize = 8 << 20;
+/// What a message holds beside the archive: the path and the framing.
+pub const BACKUP_MESSAGE_MAX: usize = BACKUP_ARCHIVE_MAX + (64 << 10);
 
 /// The caller of the call being served, set by the guard once the call passed it. `None` outside a
 /// handler of a server built by [`serve`].

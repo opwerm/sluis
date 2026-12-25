@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local installation (docs/runtimes/local.md): prepare its state, build its images, start it, report on it, stop it.
 #
-#   deploy/local/local.sh up | down | status | logs [service...] | tamper | handoff | handoff-check | keyset-check
+#   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
 #
 # Run it from the repository root, inside devbox, through the Justfile: `devbox run -- just local-up`.
 #
@@ -242,6 +242,8 @@ config_source() {
 	rm -rf "$state/config"
 	mkdir -p "$state/config"
 	cp tests/installations/local/config/* "$state/config/"
+	# A BackupPlan of the run, in place of the committed one: the backup smoke lists keys it made itself (`reseed`).
+	[ ! -s "$state/backup-plan.json" ] || cp "$state/backup-plan.json" "$state/config/backup-plan.json"
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
@@ -512,6 +514,15 @@ cmd_down() {
 	rm -rf "$state"
 }
 
+# reseed writes the config documents of a run that is up again, from the sources and the run's own copies of them (the
+# recipients of the KeyPlan, a BackupPlan in $state), and puts them into the config volume; store@ sees them and reloads.
+cmd_reseed() {
+	[ -d "$seed/config" ] || { echo "reseed: no run; start it with 'just local-up'" >&2; exit 1; }
+	seed_config >/dev/null
+	chmod 0644 "$seed"/config/*.jws
+	"${compose[@]}" run --rm --no-deps init >/dev/null
+}
+
 # tamper is the smoke step of store@'s reading of a document: with one document replaced by a signed one (a JWS, which no
 # configuration is: the source is trusted for its delivery path, and a document of it is plain), a cold start of store@
 # refuses it as not plain, and with the document back it starts again. The document is changed in the volume, as the root of
@@ -552,5 +563,6 @@ tamper) cmd_tamper ;;
 handoff) cmd_handoff ;;
 handoff-check) cmd_handoff_check ;;
 keyset-check) cmd_keyset_check 0 ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | tamper | handoff | handoff-check | keyset-check" >&2; exit 2 ;;
+reseed) cmd_reseed ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check" >&2; exit 2 ;;
 esac

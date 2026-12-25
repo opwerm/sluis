@@ -8,7 +8,7 @@ sidebar:
 
 A backup archive is one file: a tar of a manifest and one file for each backed-up kind, encrypted as a whole under a key made for that archive ([0010](/decisions/0010-backup-and-recovery/)). This page is the format, version 1. It is written so that a tool outside sluis can open an archive once it has one recipient's private key ([REQ-BACKUP-006](/requirements/backup/#REQ-BACKUP-006)).
 
-**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, and [the vectors](#vectors). **Planned:** the backup job of exporter@, the restore, and the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
+**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, [the vectors](#vectors), and [the backup job](#the-backup-job) of exporter@, which writes to the directory of its blob driver. **Planned:** a bucket as the destination, the restore, and the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
 
 ## At a glance
 
@@ -89,7 +89,7 @@ A reader builds each header from the manifest and compares it. A file is at most
 | `created_at` | When the reading of the store began: everything acknowledged before it is in the archive |
 | `read_until` | When the last item was read, in the same form as `created_at`. A writer and a reader refuse one that is earlier than `created_at`, compared as times and not as text |
 | `release` | The release that wrote it |
-| `config_digest` | The SHA-384 of the config snapshot in force |
+| `config_digest` | The SHA-384 of the config in force. The job hashes the two documents it reads, `Boundary` and `BackupPlan`: each as its kind, its length in 8 bytes, and its bytes |
 | `schema_version` | The version of the schemas of the kinds, which says how a value is read |
 | `recipients` | The thumbprints of the header's recipients, in its order |
 | `files` | For each kind, sorted by kind: `kind`, the number of `items`, the `bytes` of its file, and its `sha384` |
@@ -122,6 +122,18 @@ Each line of a kind's file is one item and a newline, at most 4 MiB. The lines a
 - **An archive is not one moment.** Each item is right by itself: it is what the store held when it was read. Two items that were written together may be one from before the change and one from after it, and an item that was added or deleted while the store was read may be there or not. So a restore replays the audit facts from `created_at`, not from `read_until`: a change after `created_at` may be missing from the archive, and applying again one that the archive already has is for the [merge rule of its kind](/decisions/0010-backup-and-recovery/#roll-forward) to settle. The restore is planned.
 - **It does not say who wrote it.** Anyone with a recipient's public key can make an archive that opens, and anyone who holds an archive's key can write another one with it. The SHA-384 of the whole file, which the reader gives, is compared with the audit fact `backup.completed` ([REQ-BACKUP-009](/requirements/backup/#REQ-BACKUP-009), planned).
 - **The lengths are visible.** The size of an archive tells the size of the state, and the chunks tell nothing more.
+
+## The backup job
+
+exporter@ runs it. Without a `BackupPlan` it is idle. With one, it makes an archive every `interval` (at least 5 minutes).
+
+- **When it is due.** The time of the last archive is read from the names at the destination. An object is `<boundary>/<start in seconds, 10 digits>-<16 hex digits>.sluis-backup`. The file `backup.json` in exporter@'s state directory keeps the archive whose end is not announced yet, and the paths that never count: an object whose digest was wrong, and a run that was said to have failed with no object there, which the driver may still store later. No stored kind holds either.
+- **One at a time.** A run holds the lease `exporter/backup` and renews it. A renewal that fails stops the run.
+- **Reading.** Values, then data key wraps, then revocations and deletions. The tenants of a kind come from `ListTenants`, and are asked for again at the end.
+- **Writing.** The archive is sealed in the state directory, created once through the `blob` port, read back and compared by its SHA-384. Then the job writes `backup.completed`. A run that dies after the create is finished by the next one.
+- **Failures.** `backup.failed` carries one of: `plan_invalid`, `store_unavailable`, `read_unstable`, `lease_lost`, `too_large`, `seal_failed`, `local_io`, `destination_unavailable`, `destination_refused`, `digest_mismatch`, `interrupted`. The next scheduled run waits 5 minutes, or the interval if that is shorter. Each further failure in a row doubles the wait, up to the interval. A success ends the doubling, and so does a restart of exporter@. After you fix a cause, ask for a run instead of waiting.
+- **The size bound.** The `blob` port carries an object in one message, so an archive is at most **8 MiB**. A larger one fails with `too_large`. Larger archives need streaming.
+- **Run now.** `SIGUSR1` to the exporter process asks for a run. Only root and exporter@'s own user can send it.
 
 ## Open an archive without sluis
 

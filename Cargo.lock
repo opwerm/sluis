@@ -1393,6 +1393,7 @@ name = "exporter"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "atoom-blocks-state",
  "atoom-common 0.27.1",
  "atoom-destination",
  "atoom-destination-conformance",
@@ -1406,8 +1407,10 @@ dependencies = [
  "connectrpc",
  "futures",
  "rustix",
+ "serde",
  "serde_json",
  "sluis-audit",
+ "sluis-backup",
  "sluis-kit",
  "sluis-proto",
  "sluis-registry",

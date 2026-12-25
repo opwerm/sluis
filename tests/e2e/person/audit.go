@@ -252,8 +252,14 @@ func logSize(dir string) (int64, error) {
 // ---- the step, in the container --------------------------------------------------------------------------------------
 
 func runStep(args []string) error {
+	if len(args) > 0 && args[0] == "backup-items" {
+		return stepBackupItems(args[1:])
+	}
+	if len(args) > 0 && args[0] == "backup-second-tenant" {
+		return stepSecondTenant()
+	}
 	if len(args) == 0 || args[0] != "audit-events" {
-		return errors.New("step: audit-events is the one step")
+		return errors.New("step: audit-events, backup-items and backup-second-tenant are the steps")
 	}
 	fs := flag.NewFlagSet("audit-events", flag.ContinueOnError)
 	blob := fs.String("blob", "", "the directory of the log")

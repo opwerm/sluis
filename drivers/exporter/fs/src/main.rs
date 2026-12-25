@@ -3,7 +3,8 @@
 //! The driver is atoom's (github.com/opwerm/atoom, `blob/fs`, pinned by release: `third_party/atoom/README.md`): the blob port over a local
 //! directory. This file is what is sluis's: the socket with the peer credentials of its caller, the owner check (only exporter@ may open
 //! it), the command line (`serve`, `check`, `version`) and `--socket-gid`. No pointer is declared, so every object is written once: a
-//! `put` is refused, and the port has no delete.
+//! `put` is refused, and the port has no delete. It reads a request of at most [`sluis_kit::BACKUP_MESSAGE_MAX`], more than the
+//! socket's 4 MiB, because a create holds a whole archive.
 //!
 //! ```text
 //! driver-exporter-fs serve       --socket PATH --root DIR [--socket-gid GID]
@@ -69,7 +70,14 @@ impl Commands for Fsd {
             default_deadline: Duration::from_secs(30),
         };
         let router = Service(fs).router();
-        sluis_kit::serve(cfg, router, shutdown_signal()).await
+        // A create is one message that holds the whole archive: this socket, and no other, reads a larger one.
+        sluis_kit::serve_reading(
+            cfg,
+            sluis_kit::BACKUP_MESSAGE_MAX,
+            router,
+            shutdown_signal(),
+        )
+        .await
     }
 
     async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {

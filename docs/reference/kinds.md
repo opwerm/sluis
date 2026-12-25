@@ -388,7 +388,7 @@ Store of record (SSM or OpenBao), a Kubernetes Secret for a single cluster, a di
 
 ### `BackupPlan`
 
-How often an archive is made, how long one is kept, how often the audit log is copied (ADR 0082), and the public keys the archive key is wrapped for: the restore role and the backup recovery key. One item, `default`; without one the installation makes no backup, which a production installation may not do. The bucket is a setting of the driver behind the `blob` port (ADR 0076), not of this kind. The backup is a job of exporter@, which reads this kind (planned); the restore is an operator-started command of store@ (planned).
+How often an archive is made, how long one is kept, how often the audit log is copied (ADR 0082), and the public keys the archive key is wrapped for: the restore role and the backup recovery key. One item, `default`; without one the installation makes no backup, which a production installation may not do. The bucket is a setting of the driver behind the `blob` port (ADR 0076), not of this kind. The backup is a job of exporter@, which reads this kind; the restore is an operator-started command of store@ (planned).
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the data family.
 - **Writer:** `IaC`.

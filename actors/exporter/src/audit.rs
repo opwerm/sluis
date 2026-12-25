@@ -95,9 +95,14 @@ impl Auditor {
         self.emitter.lost()
     }
 
-    async fn emit(&self, name: &str, ev: Event) {
-        if let Err(e) = self.emitter.emit(ev).await {
-            tracing::warn!(action = name, code = e.code.as_str(), "audit emit failed");
+    /// Gives the fact to the transport; `false` when it did not take it.
+    async fn emit(&self, name: &str, ev: Event) -> bool {
+        match self.emitter.emit(ev).await {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!(action = name, code = e.code.as_str(), "audit emit failed");
+                false
+            }
         }
     }
 
@@ -195,8 +200,9 @@ impl Auditor {
         self.emit("exporter.refused", ev).await;
     }
 
-    /// A run of the backup job ended: `backup.completed`, or `backup.failed` when it says why.
-    pub async fn backup_ended(&self, b: &Backup<'_>) {
+    /// A run of the backup job ended: `backup.completed`, or `backup.failed` when it says why. `false` when the
+    /// transport did not take the fact; the job then says a success again later.
+    pub async fn backup_ended(&self, b: &Backup<'_>) -> bool {
         let (name, status) = match b.failure {
             None => ("backup.completed", Status::Success),
             Some(_) => ("backup.failed", Status::Failure),
@@ -218,7 +224,7 @@ impl Auditor {
             product_object: backup_members(b),
             ..Event::default()
         };
-        self.emit(name, ev).await;
+        self.emit(name, ev).await
     }
 }
 
