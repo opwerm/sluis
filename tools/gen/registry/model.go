@@ -14,11 +14,16 @@ import (
 
 // The verbs of a store rule, as bit positions (the index in this list). The generated tables and the
 // hand-written lookups of both kits use the same positions: kits/go/registry/registry.go and kits/rust/sluis-registry/src/lib.rs.
-var verbNames = []string{"get", "list", "create", "update", "delete", "apply", "watch", "list_tenants"}
+var verbNames = []string{"get", "list", "create", "update", "delete", "apply", "watch", "list_tenants", "restore"}
 
 // selfShift: bit (selfShift + verb position) says that the rule for that verb holds only for ids that start
-// with "<actor>/".
-const selfShift = 8
+// with "<actor>/". The low half of a rule is its verbs and the high half these marks.
+const selfShift = 16
+
+// restoreActor is the only actor with the verb restore. It is the store binary's own name, which is no caller of store@'s
+// sockets (the call graph gives an actor no edge to itself), and store@ refuses the verb on a socket whatever the table
+// says (actors/store/src/host.rs). The verb is for the restore command, which runs as store while store@ is stopped.
+const restoreActor = "store"
 
 var opNames = []string{"seal", "open", "sign", "mac", "public-key", "wrap", "unwrap", "certify"}
 
@@ -63,7 +68,7 @@ type keyUse struct{ Actor, Scope, Purpose string }
 type model struct {
 	kinds    []kind
 	actors   []actor
-	store    map[ruleKey]uint16
+	store    map[ruleKey]uint32
 	keys     map[keyUse]uint8
 	callees  map[string][]string // caller -> sorted callees
 	callers  map[string][]string // callee -> sorted callers
@@ -202,13 +207,13 @@ func (b *builder) expand(kindName, tok string) expansion {
 	return expansion{outside: true}
 }
 
-func bit(verb string) uint16 {
+func bit(verb string) uint32 {
 	return 1 << slices.Index(verbNames, verb)
 }
 
 func build(in *inputs) (*model, error) {
 	b := &builder{in: in, nameSet: map[string]bool{}, contracts: map[string][]string{}}
-	m := &model{store: map[ruleKey]uint16{}, keys: map[keyUse]uint8{}}
+	m := &model{store: map[ruleKey]uint32{}, keys: map[keyUse]uint8{}}
 
 	// the actors; the platform pieces follow
 	for _, a := range in.actors.Actors {
@@ -232,6 +237,7 @@ func build(in *inputs) (*model, error) {
 	}
 
 	b.kinds(m)
+	b.checkRestore(m)
 	b.keyRules(m)
 	b.callGraph(m, known)
 	b.uids(m, known)
@@ -255,9 +261,9 @@ var (
 
 func (b *builder) kinds(m *model) {
 	segments := map[string]string{}
-	type acc struct{ verbs, unscoped uint16 }
+	type acc struct{ verbs, unscoped uint32 }
 	rules := map[ruleKey]*acc{}
-	add := func(actorName, segment string, verbs uint16, self bool) {
+	add := func(actorName, segment string, verbs uint32, self bool) {
 		k := ruleKey{actorName, segment}
 		if rules[k] == nil {
 			rules[k] = &acc{}
@@ -391,6 +397,9 @@ func (b *builder) kinds(m *model) {
 			if k.Scope == "boundary+tenant" {
 				add("exporter", seg, bit("list_tenants"), false)
 			}
+			// What a backup holds, the restore command writes back. It gets this verb alone: a get or a list of store's
+			// would be a new right of an actor that serves.
+			add(restoreActor, seg, bit("restore"), false)
 		}
 
 		m.kinds = append(m.kinds, row)
@@ -431,6 +440,36 @@ func (b *builder) kinds(m *model) {
 		m.ttlNotes = append(m.ttlNotes, fmt.Sprintf("%s: %s", n, strings.TrimSuffix(s, "; ")))
 	}
 	sort.Strings(m.ttlNotes)
+}
+
+// checkRestore holds the finished table to where the verb restore may be: it writes an item at a version the caller names,
+// so no actor but restoreActor has it, and only on a durable kind that is backed up. It reads the table and not the
+// registry, so that no later rule of the generator can give the verb away unseen.
+func (b *builder) checkRestore(m *model) {
+	kinds := map[string]kind{}
+	for _, k := range m.kinds {
+		kinds[k.Segment] = k
+	}
+	var found []ruleKey
+	for k, bits := range m.store {
+		if bits&bit("restore") != 0 {
+			found = append(found, k)
+		}
+	}
+	slices.SortFunc(found, func(x, y ruleKey) int {
+		return cmp.Or(strings.Compare(x.Segment, y.Segment), strings.Compare(x.Actor, y.Actor))
+	})
+	for _, r := range found {
+		k := kinds[r.Segment]
+		switch {
+		case r.Actor != restoreActor:
+			b.errorf("%s: %s has restore, which only %s may have", k.Name, r.Actor, restoreActor)
+		case k.Class != "durable":
+			b.errorf("%s: restore on a %s kind: a restore writes durable kinds only", k.Name, k.Class)
+		case !k.BackedUp:
+			b.errorf("%s: restore on a kind that is not backed up", k.Name)
+		}
+	}
 }
 
 // cmpKeyUse orders key rules by actor, then scope, then purpose: the order of both generated tables.

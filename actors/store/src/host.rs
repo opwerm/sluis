@@ -52,10 +52,10 @@ pub fn reads_document(caller: &str, kind: &sluis_registry::Kind) -> bool {
         && !sluis_registry::store_self_scoped_for(caller, kind.segment, "get")
 }
 
-/// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`,
-/// `Export`, `Restore`: nothing uses them yet). `Restore` counts as a write and `Export` as a read in atoom's
-/// words, but neither is one of the table's verbs, so no rule of an actor's writes or reads includes it: a new verb is refused
-/// until it is named here.
+/// The verb of the registry's rule table that a call of the serving store@ asks for, or None for a call it answers to nobody
+/// (`Describe`, `Count`, `Export`, `Restore`): a new verb is refused until it is named here. The table does have `restore`,
+/// for the restore command, which hosts the block itself with rules of its own while store@ is stopped. Naming it here
+/// would open it on the socket to whoever the table names.
 fn verb_word(v: Verb) -> Option<&'static str> {
     match v {
         Verb::Get => Some("get"),
@@ -111,8 +111,8 @@ impl<G: GrantOpener> SluisRules<G> {
             ));
         }
         let caller = call.caller;
-        // `Describe`, `Count`, `Export` and `Restore` are no actor's: the registry has no rule for them, and sluis
-        // declares no counter kind yet. This is before anything that asks whether the verb writes.
+        // `Describe`, `Count`, `Export` and `Restore` are answered to no actor ([`verb_word`]), and sluis declares no
+        // counter kind yet. This is before anything that asks whether the verb writes.
         let Some(verb) = verb_word(call.verb) else {
             return Err(Refusal::denied("rule"));
         };
@@ -393,4 +393,21 @@ pub fn declarations() -> Result<Vec<Declaration>, String> {
             Ok(d)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The serving rules have no word for `Restore` and `Export`, so they refuse them whoever asks, the actor the table
+    /// gives `restore` included.
+    ///
+    /// verifies: REQ-DATA-047
+    #[test]
+    fn the_serving_store_has_no_word_for_restore_or_export() {
+        assert!(sluis_registry::store_allows("store", "person", "restore"));
+        for verb in [Verb::Restore, Verb::Export, Verb::Describe, Verb::Count] {
+            assert_eq!(verb_word(verb), None, "{}", verb.as_str());
+        }
+    }
 }
