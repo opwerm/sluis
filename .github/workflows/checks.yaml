@@ -365,7 +365,8 @@ jobs:
   arm64:
     name: 'arm64 (cross-build for the boards, deploy scripts)'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 23 minutes without a cache, 5 more to save it.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -698,7 +699,8 @@ jobs:
   release:
     name: 'release (GoReleaser rehearsal: archives, checksums, images, no tag)'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # Without a cache it builds for about an hour before the checks of the images start.
+    timeout-minutes: 120
     env:
       SLUIS_LOCAL_SUBNET: 10.99.203.0/24
       SLUIS_UPSTREAM_TARGET: 10.99.203.1:8180
