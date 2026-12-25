@@ -367,7 +367,7 @@ Members are lower-case words with underscores; times are RFC 3339 in UTC; the ob
 These come with the parity milestone and follow the conventions above ([#1097](https://github.com/truvity/sluis/issues/1097)); none is built:
 
 - `sluis trust sync` and `trust enroll` ([0022](/decisions/0022-workload-identity-and-host-enrolment/#the-trust-bundle));
-- `sluis restore`, a command of store@ with a plan by default, `--apply` to write and `--overwrite` to replace ([0010](/decisions/0010-backup-and-recovery/#restore)); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
+- `store restore plan` and `store restore apply`, commands of the store binary and not of `sluis`, run with store@ stopped, into an empty target only ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
 - `sluis pki` and `sluis ssh`, the commands for integrations, clients and credentials, and the rest of the replacements for v1's `sluisctl` sign-in helpers (listing what a person is granted, writing AWS profiles, database and vendor wrappers).
 
 The rest of the audit commands (`audit read`, `audit search`, `audit reindex`) are audit's ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Until a command is built, the integration pages that show one show the shape, not decided names ([Examples are illustrative](/integrations/#examples-are-illustrative)).

@@ -9,6 +9,8 @@ Proposal: [issue #1015](https://github.com/truvity/sluis/issues/1015).
 
 > **Superseded (in part) by [0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/),** besides 0076. On boards the audit log is copied to a bucket with object lock. It still is not part of the archive.
 
+> **Superseded (in part) by [0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/),** besides 0082. Under Restore: the command `sluis restore` and how it runs, `--overwrite`, and, until the restore reads a copy of the audit log, the provenance check.
+
 ## Context
 
 What a backup holds and what a restore does follow from the storage class of each kind ([0004](/decisions/0004-the-data-model/)). Config and secrets are written by infrastructure code and live in git and the secret source. Temp data may be lost. Only durable kinds that are the source of truth need an archive. Four things must be fixed: what the archive holds, who makes it and with which credential, who may open it, and what a restore does to a system that has moved on since.
