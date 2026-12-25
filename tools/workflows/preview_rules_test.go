@@ -215,7 +215,7 @@ func TestOnlyAPushToMainLeavesPreviewPackages(t *testing.T) {
 // action, no checkout, and only the names that the jobs of one run use among themselves.
 const previewHandOver = `test("^preview-(previous|smoke-input|rust-[0-9]+)$")`
 
-func previewTidyProblems(w candWF, raw string) []string {
+func previewTidyProblems(w candWF) []string {
 	var out []string
 	run, _ := w.On["workflow_run"].(map[string]any)
 	if fmt.Sprint(run["workflows"]) != "[Preview]" || len(w.On) != 1 {
@@ -250,7 +250,7 @@ func previewTidyProblems(w candWF, raw string) []string {
 
 func TestTheTidyJobRemovesOnlyTheHandOverOfItsRun(t *testing.T) {
 	raw := string(workflowFiles(t)["preview-tidy.yaml"])
-	if p := previewTidyProblems(parseCand(t, raw), raw); len(p) != 0 {
+	if p := previewTidyProblems(parseCand(t, raw)); len(p) != 0 {
 		t.Errorf("%v", p)
 	}
 	// Every name the pattern takes is one that preview.yaml uploads, and what others take is not among them.
@@ -275,7 +275,7 @@ func TestTheTidyJobRemovesOnlyTheHandOverOfItsRun(t *testing.T) {
 			if doc == raw {
 				t.Fatal("the fixture was not changed")
 			}
-			if p := previewTidyProblems(parseCand(t, doc), doc); !strings.Contains(strings.Join(p, "\n"), c.want) {
+			if p := previewTidyProblems(parseCand(t, doc)); !strings.Contains(strings.Join(p, "\n"), c.want) {
 				t.Errorf("problems %v do not say %q", p, c.want)
 			}
 		})
