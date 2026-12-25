@@ -21,7 +21,7 @@ const base = process.env.BASE || 'origin/main';
 const scan = (where, text) => {
   text.split('\n').forEach((line, i) => {
     for (const h of genericHits(line)) r.error(`${where}, line ${i + 1}: ${h.kind}`);
-    if (deny?.test(line)) r.error(`${where}, line ${i + 1}: matches a deny-listed term`);
+    if (deny?.text(line)) r.error(`${where}, line ${i + 1}: matches a deny-listed term`);
   });
 };
 

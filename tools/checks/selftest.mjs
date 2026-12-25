@@ -332,6 +332,14 @@ expect('a deny-listed term in a path', 'public-content', { 'README.md': 'x\n', '
   { env: { PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, has: ['a tracked path matches a deny-listed term (file #2)', 'file #2:1:1'], lacks: ['examplecorp', 'notes.md'] });
 expect('a term inside a longer word is no match', 'public-content', pub('The examplecorpus is fine.'), 'pass',
   { env: { PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, has: ['private deny-list loaded'], lacks: ['examplecorpus'] });
+const owner = 'opwerm/atoom'.split('/')[0]; // the name alone may not stand in this file
+const org = { PUBLIC_CONTENT_DENYLIST: owner };
+expect("the public address of atoom's repository", 'public-content',
+  pub('See https://github.com/opwerm/atoom/blob/master/README.md, github.com/opwerm/atoom.git and opwerm/atoom.'), 'pass', { env: org });
+for (const other of [owner, `${owner}/other`, `${owner}/atoom-x`, `${owner}/atoom.x`, `${owner}/atoomx`, `x-${owner}/atoom`, `${owner.toUpperCase()}/atoom`, `${owner}/atoom and ${owner}`]) {
+  expect(`a deny-listed term that is not that address: ${other}`, 'public-content', pub(`See ${other} here.`), 'fail', { env: org, has: ['matches a deny-listed term'], lacks: ['See '] });
+}
+expect('that address in a path', 'public-content', { 'README.md': 'x\n', [`docs/${owner}/atoom/notes.md`]: 'x\n' }, 'fail', { env: org, has: ['a tracked path matches'] });
 expect('a required deny-list that is empty', 'public-content', pub('Text.'), 'fail', { env: { REQUIRE_DENYLIST: 'true' }, has: ['required here'] });
 expect('a required deny-list that is set', 'public-content', pub('Text.'), 'pass', { env: { REQUIRE_DENYLIST: 'true', PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, lacks: ['examplecorp'] });
 expect('a deny-list that is not required', 'public-content', pub('Text.'), 'pass', { env: { REQUIRE_DENYLIST: 'false' }, has: ['skipped'] });
