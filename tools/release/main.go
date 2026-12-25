@@ -39,7 +39,7 @@ func main() {
 	cfg := fs.String("config", ".goreleaser.yaml", "the GoReleaser configuration the run used")
 	imgs := fs.String("images", "deploy/release/images.yaml", "the list of the images of the release")
 	dist := fs.String("dist", "dist/release", "the dist directory of the run")
-	prefix := fs.String("prefix", "", "the repository prefix of the images: ghcr.io/truvity/sluis, or localhost:PORT/sluis")
+	prefix := fs.String("prefix", "", "the repository prefix of the images: ghcr.io/opwerm/sluis, or localhost:PORT/sluis")
 	root := fs.String("root", ".", "the repository root")
 	switch os.Args[1] {
 	case "check-dist":

@@ -226,7 +226,7 @@ Functions, schedules, roles and invoke grants are derived from the actor registr
 
 ## OCI images
 
-One image per process, so a container runs its one executable only. Multi-arch images are on GHCR as `ghcr.io/truvity/sluis/<kind>-<name>`, for example `ghcr.io/truvity/sluis/actor-entry`, since `v2.0.0-alpha.1`. No image is named `sluis`: that name belongs to v1. The tag is the release version, with no `latest`; pull by digest, and find every digest of a release in its `release-images.txt`. Driver images are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md).
+One image per process, so a container runs its one executable only. Multi-arch images are on GHCR as `ghcr.io/opwerm/sluis/<kind>-<name>`, for example `ghcr.io/opwerm/sluis/actor-entry`, from the first `v0.*` release. Those of `v2.0.0-alpha.1` are at `ghcr.io/truvity/sluis/<kind>-<name>`. No image is named `sluis`: that name belongs to v1. The tag is the release version, with no `latest`; pull by digest, and find every digest of a release in its `release-images.txt`. Driver images are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md).
 
 - The base is distroless `static`, or distroless with glibc for a cgo executable. What an image installs, and what stays on the host, is in the [runtime dependency matrix](/distribution/dependencies/).
 - The executable sits at the package's path, byte for byte, and a label names its source package. A release test compares the images' binaries with the packages' files by hash.
@@ -239,7 +239,7 @@ One image per process, so a container runs its one executable only. Multi-arch i
 
 ```sh
 # Example
-docker pull ghcr.io/truvity/sluis/actor-entry@sha256:<digest>
+docker pull ghcr.io/opwerm/sluis/actor-entry@sha256:<digest>
 ```
 
 ### How the images are built and tested
@@ -262,14 +262,14 @@ Each archive has an SPDX 2.3 JSON SBOM beside it, `<archive>.sbom.spdx.json`, an
 
 ## Helm charts
 
-**Planned** ([#876](https://github.com/truvity/sluis/issues/876)). The chart is an OCI artifact at `ghcr.io/truvity/sluis/charts/sluis`, packaged by truvity/ocictl from the same build, at the release version. It pins every image by digest.
+**Planned** ([#876](https://github.com/truvity/sluis/issues/876)). The chart is an OCI artifact at `ghcr.io/opwerm/sluis/charts/sluis`, packaged by truvity/ocictl from the same build, at the release version. It pins every image by digest.
 
 - **One `sluis` chart** with a piece selector and the presets `install` and `kubernetes-dev`, and no subcharts, so a holder and its callers always come from one release. A holder's pod runs the holder's image with atoom's driver images as native sidecar containers. The console runs as its own Deployment behind the same route as `entry`.
 - **The cert-manager issuer** has a chart of its own, with its CRDs and RBAC.
 
 ```sh
 # Example
-helm pull oci://ghcr.io/truvity/sluis/charts/sluis --version <version>
+helm pull oci://ghcr.io/opwerm/sluis/charts/sluis --version <version>
 ```
 
 ## Releasing

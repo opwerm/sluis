@@ -184,7 +184,7 @@ func image(t *testing.T, reg *fakeRegistry, o imageOpts) string {
 		labels := map[string]string{
 			"id.sluis.image": "actor-key", "id.sluis.package": "sluis-actor-key", "org.opencontainers.image.title": "sluis actor key",
 			"org.opencontainers.image.version": version, "org.opencontainers.image.revision": commit, "org.opencontainers.image.created": "2026-11-07T00:00:00Z",
-			"org.opencontainers.image.source": "https://github.com/truvity/sluis", "org.opencontainers.image.licenses": "MIT",
+			"org.opencontainers.image.source": "https://github.com/opwerm/sluis", "org.opencontainers.image.licenses": "MIT",
 		}
 		for k, v := range o.labels {
 			labels[k] = v
@@ -667,7 +667,7 @@ func TestTheTokenIsNeverSentToAnotherHostOrOverPlainHTTP(t *testing.T) {
 
 func TestSplitPrefix(t *testing.T) {
 	for in, want := range map[string][2]string{
-		"ghcr.io/truvity/sluis":  {"https://ghcr.io", "truvity/sluis"},
+		"ghcr.io/opwerm/sluis":  {"https://ghcr.io", "opwerm/sluis"},
 		"localhost:5055/sluis":   {"http://localhost:5055", "sluis"},
 		"127.0.0.1:1/sluis/more": {"http://127.0.0.1:1", "sluis/more"},
 	} {

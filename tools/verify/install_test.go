@@ -158,6 +158,29 @@ func TestOnlyTheStepFromTheAlphaBeforeThisLineGoesDown(t *testing.T) {
 	}
 }
 
+// v2.0.0-alpha.1 was published before the line moved to opwerm/sluis, and every v0.* release is published there.
+func TestThePreviousReleaseIsFetchedFromTheRepositoryThatPublishedIt(t *testing.T) {
+	root := rootDir(t)
+	for _, c := range []struct{ version, want string }{
+		{"2.0.0-alpha.1", "truvity/sluis"},
+		{"0.1.0-alpha.1", "opwerm/sluis"},
+		{"0.1.0", "opwerm/sluis"},
+		{"0.12.3", "opwerm/sluis"},
+		{"2.0.0-alpha.2", ""},
+		{"1.0.0", ""},
+	} {
+		cmd := exec.Command(filepath.Join(root, "deploy", "verify", "versions.sh"), "repository", c.version) //nolint:gosec // the script of this repository
+		b, err := cmd.Output()
+		if got := strings.TrimSpace(string(b)); got != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("repository %s: %q (%v), want %q", c.version, got, err, c.want)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(root, "deploy", "verify", "previous.sh")) //nolint:gosec // the script of this repository
+	if err != nil || !strings.Contains(string(b), `versions.sh" repository "$version"`) {
+		t.Errorf("previous.sh does not ask versions.sh for the repository (%v)", err)
+	}
+}
+
 // replace runs a line of bash with the functions of replace.sh, on a node whose `x` prints the command line it is given.
 func replace(t *testing.T, fam, way, line string) (string, error) {
 	t.Helper()

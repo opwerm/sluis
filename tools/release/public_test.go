@@ -137,10 +137,11 @@ func TestCheckPublicNamesEveryPrivateOrMissingPackage(t *testing.T) {
 		t.Errorf("%d problems, want one for each of the three: %v", len(p), p)
 	}
 	// On ghcr.io the page is named; the slash of the package name is escaped.
-	if u := settingsURL("ghcr.io", "truvity/sluis/actor-store"); u != "https://github.com/orgs/truvity/packages/container/package/sluis%2Factor-store/settings" {
+	owner, _, _ := strings.Cut("opwerm/sluis", "/")
+	if u := settingsURL("ghcr.io", "opwerm/sluis/actor-store"); u != "https://github.com/orgs/"+owner+"/packages/container/package/sluis%2Factor-store/settings" {
 		t.Errorf("settings URL = %s", u)
 	}
-	if u := settingsURL("localhost:5000", "truvity/sluis/actor-store"); u != "" {
+	if u := settingsURL("localhost:5000", "opwerm/sluis/actor-store"); u != "" {
 		t.Errorf("a settings URL for a registry that has no such page: %s", u)
 	}
 }
@@ -158,7 +159,7 @@ func TestCheckPublicRefusesWhatItCannotRead(t *testing.T) {
 		t.Errorf("an empty list passed: %v", p)
 	}
 	bad := filepath.Join(t.TempDir(), "release-images.txt")
-	if err := os.WriteFile(bad, []byte("ghcr.io/truvity/sluis/actor-key:latest\n"), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte("ghcr.io/opwerm/sluis/actor-key:latest\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if p := CheckPublic(bad, nil); !strings.Contains(strings.Join(p, "\n"), "is not <repository>:<tag>@sha256") {

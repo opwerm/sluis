@@ -24,7 +24,7 @@ Run one replica. Authorization codes are held in memory for a minute, so a secon
 
 ## The image
 
-mimic is not part of a release (ADR 0054, decision 1), so no release tag publishes it. The workflow `mimic.yaml` builds an image on every push to `main` that changes mimic, and pushes it as `ghcr.io/truvity/sluis-mimic:main-<commit>`, the first 12 characters of the commit, for `linux/amd64` and `linux/arm64`. The run's summary prints the digest; pin the image by it. The image is distroless and runs as a user that is not root, and its default command is `serve -config /etc/mimic/mimic.yaml`. Build the same executable locally with `just build-mimic`.
+mimic is not part of a release (ADR 0054, decision 1), so no release tag publishes it. The workflow `mimic.yaml` builds an image on every push to `main` that changes mimic, and pushes it as `ghcr.io/opwerm/sluis-mimic:main-<commit>`, the first 12 characters of the commit, for `linux/amd64` and `linux/arm64`. The run's summary prints the digest; pin the image by it. The image is distroless and runs as a user that is not root, and its default command is `serve -config /etc/mimic/mimic.yaml`. Build the same executable locally with `just build-mimic`.
 
 ## How a subject gets a session
 

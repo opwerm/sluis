@@ -1,5 +1,5 @@
 # Publishes the image of mimic, the test identity provider of development (ADR 0054), on a push to main that changes it:
-# ghcr.io/truvity/sluis-mimic:main-<the first 12 characters of the commit>, for linux/amd64 and linux/arm64. mimic is a test
+# ghcr.io/opwerm/sluis-mimic:main-<the first 12 characters of the commit>, for linux/amd64 and linux/arm64. mimic is a test
 # tool and not part of a release (ADR 0054, decision 1), so this is not release.yaml: no tag, no package, no candidate.
 # A deployment pins the image by its digest, which the job summary prints. docs/integrations/mimic.md, "The image".
 #
@@ -92,7 +92,7 @@ jobs:
           docker buildx create --name "$builder" --driver docker-container \
             --driver-opt 'image=moby/buildkit:v0.29.0@sha256:0039c1d47e8748b5afea56f4e85f14febaf34452bd99d9552d2daa82262b5cc5' >/dev/null
           trap 'docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
-          ref="ghcr.io/truvity/sluis-mimic:main-${SHA:0:12}"
+          ref="ghcr.io/opwerm/sluis-mimic:main-${SHA:0:12}"
           docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
             --label "org.opencontainers.image.revision=$SHA" \
             --file deploy/mimic/Dockerfile --metadata-file dist/metadata.json --tag "$ref" --push dist/mimic

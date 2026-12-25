@@ -80,7 +80,7 @@ The relay serves a health endpoint for the gateway, passes the client address in
 
 ## Packaging and the baseline
 
-- One image per process and one chart, `oci://ghcr.io/truvity/sluis/charts/sluis`, with the presets `install` and `kubernetes-dev` ([Packages](/distribution/packages/), [0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime)).
+- One image per process and one chart, `oci://ghcr.io/opwerm/sluis/charts/sluis`, with the presets `install` and `kubernetes-dev` ([Packages](/distribution/packages/), [0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime)).
 - What the images and the chart need is in [Runtime dependencies](/distribution/dependencies/).
 - The values schema is [generated from Protobuf](/decisions/0004-the-data-model/#schemas-are-protobuf).
 - **A cluster must meet the baseline before the chart installs:** native sidecars, the `restricted` Pod Security level, projected service-account tokens and a CNI that enforces NetworkPolicy. Cilium is optional, for egress by host name, and the chart can then render a CiliumNetworkPolicy. OpenShift and sandboxed runtimes such as gVisor and Kata are not supported.

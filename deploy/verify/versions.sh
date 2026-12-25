@@ -13,14 +13,28 @@
 #   versions.sh previous   2.0.0-alpha.1
 #   versions.sh current    0.1.0-alpha.1
 #   versions.sh step <previous> <under-test>   upgrade | downgrade: what the package managers do to go from the first to the second.
+#   versions.sh repository <version>   the GitHub repository that published the release: v2.0.0-alpha.1 came out of truvity/sluis,
+#                            every v0.* comes out of opwerm/sluis.
 # The release under test is above the previous one, with one exception (ADR 0087): 2.0.0-alpha.1 is of the numbering before this
 # line, so a 0.x release is reached from it by a downgrade. Any other lower version, and the same version, is refused.
 #
 # A tag that is not `v0.<n>.<n>` with an optional `-<word>.<n>` (a build metadata, a second hyphen) is left out of the choice. A `v1.*`
 # tag is of the line of v1 and is never taken, and neither is a tag that is not on the history of HEAD.
 set -euo pipefail
-what=${1:?usage: versions.sh previous|current|step}
+what=${1:?usage: versions.sh previous|current|step|repository}
 last_2x=v2.0.0-alpha.1
+if [ "$what" = repository ]; then # it reads no tag
+    of=${2:?usage: versions.sh repository <version>}
+    if [ "$of" = "${last_2x#v}" ]; then
+        echo truvity/sluis
+    elif [[ "$of" == 0.* ]]; then
+        echo opwerm/sluis
+    else
+        echo "versions: no repository is known to have released $of" >&2
+        exit 1
+    fi
+    exit 0
+fi
 if [ "$what" = step ]; then # it reads no tag
     from=${2:?usage: versions.sh step <previous> <under-test>}
     to=${3:?usage: versions.sh step <previous> <under-test>}
@@ -61,5 +75,5 @@ current)
         echo "versions: cannot make the next version of $prev" >&2
         exit 1
     fi ;;
-*) echo "usage: versions.sh previous|current|step" >&2; exit 2 ;;
+*) echo "usage: versions.sh previous|current|step|repository" >&2; exit 2 ;;
 esac
