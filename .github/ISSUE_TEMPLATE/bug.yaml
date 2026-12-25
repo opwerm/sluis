@@ -7,17 +7,7 @@ body:
       value: |
         Do not report vulnerabilities here. Use the private security advisory link on the issue chooser.
         Do not paste real secrets, tokens, hostnames or personal data.
-  - type: dropdown
-    id: version
-    attributes:
-      label: Version
-      description: Which line is the problem in? v1 issues are labelled `line:v1`; an issue without that label is about v2.
-      options:
-        - "v1.x (master)"
-        - "v2 (main)"
-        - "Not sure"
-    validations:
-      required: true
+        This form is for v2. Report a problem with v1 in [truvity/sluis](https://github.com/truvity/sluis/issues/new/choose).
   - type: input
     id: release
     attributes:
