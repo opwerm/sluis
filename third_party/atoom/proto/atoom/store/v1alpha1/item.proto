@@ -15,6 +15,8 @@ service ItemService {
   rpc Transact(TransactRequest) returns (TransactResponse);         // conditions, puts and deletes, all or none
   rpc TailLog(TailLogRequest) returns (stream TailLogResponse);     // the change log from a sequence
   rpc Add(AddRequest) returns (AddResponse);                        // optional: adds to the counter of a key in one conditional write (Capabilities.counter)
+  rpc Restore(RestoreRequest) returns (RestoreResponse);            // optional: writes items at the versions they had, only where nothing is (Capabilities.restore)
+  rpc Export(ExportRequest) returns (stream ExportResponse);        // optional: reads the store, or the keys under some prefixes, as one stream (Capabilities.export)
 }
 
 // CapabilitiesRequest asks what the driver offers.
@@ -22,7 +24,8 @@ message CapabilitiesRequest {}
 
 // CapabilitiesResponse says what the driver offers. A call that a driver does not offer answers unimplemented, and the driver says so
 // here, so that a caller and the conformance kit know without trying (plan R4). A driver that does not serve Capabilities (it answers
-// unimplemented) is taken to offer every optional call, as the drivers did before this call existed.
+// unimplemented) is taken to offer every optional call of that time, as the drivers did before this call existed; it never offers Restore,
+// which is younger.
 message CapabilitiesResponse {
   string store = 1;     // the engine behind the driver: "memory", "rqlite", "dynamodb" or "postgres"
   bool tail_log = 2;    // true when the driver keeps the change log: TailLog is served, a put or delete with log set is accepted, and a query names a log head and epoch
@@ -36,6 +39,10 @@ message CapabilitiesResponse {
   // true. The driver never keeps more than 2N keys of an item and never refuses an add because it holds many: it forgets the oldest, and a
   // repeat of a key it forgot adds again.
   uint32 counter_idempotent_keys = 6;
+  // The guarantee of the driver's Export. Unset (EXPORT_GUARANTEE_UNSPECIFIED): the driver does not serve Export.
+  ExportGuarantee export = 7;
+  // true when the driver serves Restore: its host turned the call on. false, the default of every driver: Restore answers unimplemented.
+  bool restore = 8;
 }
 
 // Durability is what an acknowledged write survives (record 0012). A consumer refuses a binding that is weaker than its data needs.
@@ -48,7 +55,7 @@ enum Durability {
 // DriverItem is an item as a driver keeps it; the driver never knows what a kind means.
 message DriverItem {
   bytes key = 1;                                          // the address as text
-  uint64 version = 2;                                     // set by the driver: 1 at creation, plus 1 at each change
+  uint64 version = 2;                                     // set by the driver: 1 at creation, plus 1 at each change; Restore alone names the version of an item it makes
   bytes value = 3;                                        // the bytes the consumer gave
   google.protobuf.Timestamp expires_at = 4;               // set by the consumer, never by the engine
   repeated atoom.common.v1alpha1.IndexEntry indexes = 5;    // the declared indexes
@@ -166,4 +173,89 @@ message AddResponse {
   // true when the call was a repeat of an add that its idempotency key names, so that nothing was added now; the counter and the version
   // are those of the first answer.
   bool replayed = 3;
+}
+
+// StoredItem is an item with the one mark that a driver keeps for it and no read shows.
+message StoredItem {
+  DriverItem item = 1;  // the item, with the version it had
+  bool logged = 2;      // written with a change-log row, so its removal is logged too; refused by a driver that keeps no log
+}
+
+// RestoreRequest writes items at the versions they had, each only where the driver holds nothing (docs/store-port.md "Restore"). The
+// request is checked whole first, and a bad item refuses it with nothing written. Then each item is written all or none, and the call is
+// not: after a call that ended unavailable some items may be there, and the same request is sent again.
+message RestoreRequest {
+  repeated StoredItem items = 1;  // at most 100, each key once
+}
+
+// RestoreResponse says what became of each item.
+message RestoreResponse {
+  repeated RestoreOutcome outcomes = 1;  // one for each item of the request, in its order
+}
+
+// RestoreOutcome is what became of one item of a Restore. A key that the driver still holds, live or expired, is never written, so a
+// restore changes no item and lowers no version.
+enum RestoreOutcome {
+  RESTORE_OUTCOME_UNSPECIFIED = 0;  // never sent
+  RESTORE_OUTCOME_RESTORED = 1;     // the key was free: the item is written with its version, expiry, index entries, counter and logged mark
+  RESTORE_OUTCOME_SAME = 2;         // the driver holds exactly this item: an earlier call wrote it
+  RESTORE_OUTCOME_TAKEN = 3;        // the driver holds something else at the key, which is left as it is
+  RESTORE_OUTCOME_EXPIRED = 4;      // the item's expiry has passed: nothing is written
+}
+
+// ExportGuarantee is what an Export says of the moment its items were read at (docs/store-port.md "Export").
+enum ExportGuarantee {
+  EXPORT_GUARANTEE_UNSPECIFIED = 0;  // in Capabilities: no Export. In a request: the same as SNAPSHOT
+  EXPORT_GUARANTEE_SNAPSHOT = 1;     // every item as it was at one moment
+  EXPORT_GUARANTEE_INTERVAL = 2;     // every item right by itself, read between started_at and ended_at; items written in one transaction can be torn
+}
+
+// ExportRequest asks for every live item of the store, or of the keys under some prefixes, as one stream (docs/store-port.md "Export").
+message ExportRequest {
+  // Key prefixes, at most 64, each a good key. None: the whole store. A key that two of them hold is sent once.
+  repeated bytes prefixes = 1;
+  // The least guarantee the caller accepts. SNAPSHOT (and unset): a driver that cannot give a snapshot refuses the call
+  // (failed_precondition, reason guarantee) and sends nothing. INTERVAL: either guarantee will do.
+  ExportGuarantee at_least = 2;
+}
+
+// ExportResponse is one message of the stream: first `start`, then any number of `batch`, then `end`. A stream that stops before `end` is
+// not an export, however it stopped: what it carried is thrown away.
+message ExportResponse {
+  oneof part {
+    ExportStart start = 1;
+    ExportBatch batch = 2;
+    ExportEnd end = 3;
+  }
+}
+
+// ExportStart is the first message.
+message ExportStart {
+  ExportGuarantee guarantee = 1;                 // what the driver gives, SNAPSHOT or INTERVAL; never less than the request asked
+  google.protobuf.Timestamp started_at = 2;      // the driver's clock when it began to read
+}
+
+// ExportBatch is some items, in the order of their keys, over the batches as within one. Each is a StoredItem as Restore takes it: the key,
+// the version, the value, the expiry, the index entries, the counter and the logged mark. A batch holds 1 to 100 items and about 1 MiB of
+// them at most, or one item that is larger alone, so it goes into one Restore.
+message ExportBatch {
+  repeated StoredItem items = 1;
+}
+
+// ExportEnd is the last message. The caller counts and hashes what it received, and takes the export only when both agree.
+message ExportEnd {
+  google.protobuf.Timestamp ended_at = 1;        // the driver's clock when it had read the last item
+  uint64 items = 2;                              // the number of items sent, over all batches
+  // SHA-256 of the items in the order sent. Each item is the bytes below, one after another, with every number big endian, and L(x) being
+  // the length of x as 4 bytes and then x:
+  //   L(key), version (8 bytes), L(value),
+  //   the expiry: the byte 0 when there is none; else the byte 1, seconds (8 bytes, signed), nanos (4 bytes),
+  //   the number of index entries (4 bytes), then for each in the order sent: L(name, UTF-8), L(value),
+  //   counter (8 bytes, signed), and the byte 1 when logged, else 0.
+  // The hash of no item is the SHA-256 of nothing.
+  // A later field of an item (of StoredItem or of a message it holds) is not added to these bytes: it changes the digest only through a
+  // new field number here, for a new digest, and sha256 stays as it is. A checker that meets an item field it does not know must say that
+  // it cannot check the export. One that reads the JSON form may lose such a field before it can see it, and so does not pass for a check
+  // of a newer store.
+  bytes sha256 = 3;
 }

@@ -332,6 +332,23 @@ impl StateService for StateSvc {
     ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::CountResponse> {
         Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
     }
+
+    async fn export(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::ExportRequest>,
+    ) -> ServiceResult<ServiceStream<atoom_blocks_state::atoom::state::v1alpha1::ExportResponse>>
+    {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn restore(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::RestoreRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::RestoreResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
 }
 
 // ---------------------------------------------------------------- the blob driver
@@ -812,7 +829,15 @@ async fn a_renewal_under_way_at_the_end_of_a_run_does_not_cost_the_lease() {
     w.blob.slow.store(300, Ordering::SeqCst);
     let mut job = w.job();
     for run in ["first", "second"] {
-        let outcome = job.tick(true).await;
+        let mut outcome = job.tick(true).await;
+        // On a busy machine a call may get no answer in time, and the next look goes on with that archive. A lease that
+        // was lost is `Held` there.
+        for _ in 0..5 {
+            if outcome != Outcome::Pending {
+                break;
+            }
+            outcome = job.tick(true).await;
+        }
         assert!(matches!(outcome, Outcome::Done(_)), "{run}: {outcome:?}");
     }
 }

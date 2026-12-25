@@ -1,0 +1,245 @@
+// The card contract: what a host does to a card beyond the key port (records 0026, 0033 and 0066). One driver serves it (key/yubikey), and
+// only when its host turns it on and gives a rule that decides each call. The page is key/yubikey/docs/card-service.md.
+//
+// The requests carry secrets, so the driver takes binary Protobuf only (Connect, gRPC and gRPC-Web with proto), uncompressed and at most
+// 16 KiB. A request in JSON, a compressed or a larger one is refused before it is read, with a plain Connect error and no detail.
+//
+// No call resets the application, writes the attestation slot f9, sets a configuration lock, or stores a management key on the card.
+syntax = "proto3";
+
+package atoom.key.card.v1alpha1;
+
+// CardService sets up the PIV application of one card. Every refusal of a request that was read carries a CardOutcome besides the
+// atoom.common.v1alpha1.Refusal: what the call did to the card. A request refused before it is read has neither, and nothing was sent to
+// the card. The driver sends the command that changes the card at most once in a call and never repeats it.
+service CardService {
+  // Describe reads the state of the card. It changes nothing, spends no try and needs no secret.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+
+  // ChangePin replaces the PIN. A wrong current PIN spends a try.
+  rpc ChangePin(ChangePinRequest) returns (ChangePinResponse);
+  // ChangePuk replaces the PUK. A wrong current PUK spends a try.
+  rpc ChangePuk(ChangePukRequest) returns (ChangePukResponse);
+  // UnblockPin sets a new PIN on a card whose PIN is blocked, with the PUK. A wrong PUK spends a try of the PUK.
+  rpc UnblockPin(UnblockPinRequest) returns (UnblockPinResponse);
+
+  // SetManagementKey replaces the management key by an AES-192 key that needs a touch for each use.
+  rpc SetManagementKey(SetManagementKeyRequest) returns (SetManagementKeyResponse);
+  // CheckManagementKey says whether a key is the management key of the card. It changes nothing.
+  rpc CheckManagementKey(CheckManagementKeyRequest) returns (CheckManagementKeyResponse);
+
+  // MakeKey makes the key of a declared purpose in its empty slot, with the declared policies. The attestation is KeyStoreService.Attest.
+  rpc MakeKey(MakeKeyRequest) returns (MakeKeyResponse);
+  // ReadUnacceptedAttestation reads the attestation of a key that the driver does not serve, in the slot of a declared purpose, and says
+  // which part of the driver's check failed. It is for a host that judges such a key by a rule of its own, for example with a newer list
+  // of the maker's certificates. NOTHING in the answer is accepted by the driver. It changes nothing on the card, needs no secret, and
+  // the key stays not served whatever the host concludes.
+  rpc ReadUnacceptedAttestation(ReadUnacceptedAttestationRequest) returns (ReadUnacceptedAttestationResponse);
+  // DeleteKey deletes the key of a slot, when it is the key the caller expects there.
+  rpc DeleteKey(DeleteKeyRequest) returns (DeleteKeyResponse);
+
+  // WriteCertificate writes, or removes, the certificate object of a key slot.
+  rpc WriteCertificate(WriteCertificateRequest) returns (WriteCertificateResponse);
+  // ReadCertificate reads the certificate object of a key slot.
+  rpc ReadCertificate(ReadCertificateRequest) returns (ReadCertificateResponse);
+}
+
+// CardOutcome is the detail of every refusal of a request that this service read: what the call did to the card.
+message CardOutcome {
+  CardChange change = 1;
+  // What changed (CARD_CHANGE_ANSWERED) or may have changed (CARD_CHANGE_UNKNOWN). Empty: nothing.
+  repeated CardPart parts = 2;
+  // The tries left of the PIN or the PUK the call sent, when the card said so. Absent also when the card only said "15 or more".
+  optional int32 tries_left = 3;
+  // How long the card took to refuse the management key, when it did: near 15 seconds, nobody touched it; much less, somebody did.
+  optional int32 waited_ms = 4;
+}
+
+// CardChange says how far a refused call came.
+enum CardChange {
+  CARD_CHANGE_UNSPECIFIED = 0;
+  // No command that changes the card was sent: the card is as it was.
+  CARD_CHANGE_NOT_SENT = 1;
+  // The command was sent and the card answered it: exactly the named parts changed.
+  CARD_CHANGE_ANSWERED = 2;
+  // The command was sent and no usable answer came: the named parts are as before the call or as after it. Nothing was repeated.
+  CARD_CHANGE_UNKNOWN = 3;
+}
+
+// CardPart is a part of the card that a call changes.
+enum CardPart {
+  CARD_PART_UNSPECIFIED = 0;
+  CARD_PART_PIN = 1;
+  CARD_PART_PIN_TRIES = 2;
+  CARD_PART_PUK = 3;
+  CARD_PART_PUK_TRIES = 4;
+  CARD_PART_MANAGEMENT_KEY = 5; // the key, its algorithm and its touch
+  CARD_PART_KEY = 6;            // the key of the slot
+  CARD_PART_CERTIFICATE = 7;    // the certificate object of the slot
+}
+
+// Answer is what the card says to a question of yes or no.
+enum Answer {
+  ANSWER_UNSPECIFIED = 0;
+  ANSWER_NOT_REPORTED = 1; // the card does not say
+  ANSWER_YES = 2;
+  ANSWER_NO = 3;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  uint32 serial = 1;
+  string firmware = 2; // "5.8.0"
+  SecretState pin = 3;
+  SecretState puk = 4;
+  ManagementKeyState management_key = 5;
+  // The 24 key slots: 9a, 9c, 9d, 9e, 82 to 95. The attestation slot f9 is not listed.
+  repeated SlotState slots = 6;
+}
+
+// SecretState is what the card says of the PIN or the PUK.
+message SecretState {
+  Answer factory = 1;              // whether it is the factory value
+  optional int32 tries_left = 2;   // absent: not reported; 0: blocked
+  optional int32 tries_total = 3;  // absent: not reported
+}
+
+// ManagementKeyState is what the card says of the management key.
+message ManagementKeyState {
+  Answer factory = 1;
+  Answer touch = 2;       // whether each use needs a touch
+  string algorithm = 3;   // "AES-192"; "not_reported" when the card does not say
+}
+
+// SlotState is what the card says of one key slot. In a slot with a key, a word that the card does not give is "not_reported".
+message SlotState {
+  string slot = 1;          // two hex digits
+  Answer key = 2;           // whether it holds a key
+  string algorithm = 3;     // "P-256", "P-384", "RSA-2048", ...
+  string pin_policy = 4;    // "never", "once", "always", "default"
+  string touch_policy = 5;  // "never", "always", "cached", "default"
+  string origin = 6;        // "generated", "imported"
+  bytes spki_der = 7;       // the public key as SubjectPublicKeyInfo, for a key on P-256 or P-384; empty for another
+  string purpose = 8;       // the declared purpose of the slot, or empty
+  bool served = 9;          // the driver adopted this key and serves it on the key port
+}
+
+message ChangePinRequest {
+  bytes current_pin = 1 [debug_redact = true];
+  bytes new_pin = 2 [debug_redact = true];  // 6 to 8 printable ASCII characters, neither the current nor the factory value
+  bool allow_last_try = 3;                  // send it also when one try is left; the host's rule is asked about this too
+}
+
+message ChangePinResponse {}
+
+message ChangePukRequest {
+  bytes current_puk = 1 [debug_redact = true];
+  bytes new_puk = 2 [debug_redact = true];  // as new_pin
+  bool allow_last_try = 3;
+}
+
+message ChangePukResponse {}
+
+message UnblockPinRequest {
+  bytes puk = 1 [debug_redact = true];
+  bytes new_pin = 2 [debug_redact = true];
+  bool allow_last_try = 3; // the last try of the PUK
+}
+
+message UnblockPinResponse {}
+
+message SetManagementKeyRequest {
+  bytes current_key = 1 [debug_redact = true]; // 24 octets
+  bytes new_key = 2 [debug_redact = true];     // 24 random octets, made and kept by the host; not the current and not the factory key
+}
+
+message SetManagementKeyResponse {}
+
+message CheckManagementKeyRequest {
+  bytes key = 1 [debug_redact = true]; // 24 octets
+}
+
+message CheckManagementKeyResponse {
+  ManagementKeyCheck result = 1;
+  int32 waited_ms = 2; // how long the card took to answer
+}
+
+// ManagementKeyCheck is the answer to CheckManagementKey.
+enum ManagementKeyCheck {
+  MANAGEMENT_KEY_CHECK_UNSPECIFIED = 0;
+  MANAGEMENT_KEY_CHECK_RIGHT = 1;
+  MANAGEMENT_KEY_CHECK_WRONG = 2;
+  // The management key of the card needs a touch, and the card gives one answer for a wrong key and for a touch that was not given.
+  MANAGEMENT_KEY_CHECK_WRONG_OR_NOT_TOUCHED = 3;
+}
+
+message MakeKeyRequest {
+  string purpose = 1;
+  bytes management_key = 2 [debug_redact = true];
+}
+
+message MakeKeyResponse {
+  bytes spki_der = 1;
+  string key_id = 2;        // as KeyStoreService.PublicKey answers it
+  string slot = 3;
+  string pin_policy = 4;    // as the attestation of the key states it
+  string touch_policy = 5;
+}
+
+message ReadUnacceptedAttestationRequest {
+  string slot = 1; // two lower-case hex digits: the slot of a declared purpose
+}
+
+message ReadUnacceptedAttestationResponse {
+  // The certificate that the card makes for the key of the slot (ATTEST), DER as the card gave it: NOT ACCEPTED by the driver. Empty when
+  // the card gave none.
+  bytes unaccepted_attestation = 1;
+  // The card's own attestation certificate (slot f9), which signs it: NOT ACCEPTED either, as a part of this chain.
+  bytes unaccepted_attestation_signer = 2;
+  AttestationFailure failure = 3;
+}
+
+// AttestationFailure is the part of the driver's check of a key that failed. The check stops at the first part that fails.
+enum AttestationFailure {
+  ATTESTATION_FAILURE_UNSPECIFIED = 0;
+  // The certificates do not chain to the maker's certificates that this driver pins: an unknown issuer, a signature or a validity period
+  // that does not hold. What the certificate STATES was not looked at.
+  ATTESTATION_FAILURE_CHAIN = 1;
+  // The key does not match what is declared: it was imported, its algorithm or a policy differs on the card or in the attestation, or the
+  // attestation states another slot, serial or key, a firmware below the floor, or lacks one of these.
+  ATTESTATION_FAILURE_STATEMENT = 2;
+  // The card did not give what is checked, or the attestation certificate does not parse: nothing is said about the key.
+  ATTESTATION_FAILURE_UNREADABLE = 3;
+  // Nothing fails now. The driver still does not serve this key: it reads an unread proof again at the key's next use, and another key
+  // when its next session with the card begins.
+  ATTESTATION_FAILURE_NONE_NOW = 4;
+}
+
+message DeleteKeyRequest {
+  string slot = 1;               // two lower-case hex digits: 9a, 9c, 9d, 9e, 82 to 95
+  bytes expected_spki_der = 2;   // the public key that is to be deleted
+  bytes management_key = 3 [debug_redact = true];
+}
+
+message DeleteKeyResponse {}
+
+message WriteCertificateRequest {
+  string slot = 1;
+  // The octets of the certificate, 1 to 3054: the value of the tag 70 of the object. The driver checks the size and nothing else, and adds
+  // the wrapping of the PIV standard (53, 70, 71, FE) itself.
+  bytes certificate = 2;
+  bool replace = 3; // write also when the slot has a certificate object already
+  bool remove = 4;  // remove the object instead; certificate is then empty
+  bytes management_key = 5 [debug_redact = true];
+}
+
+message WriteCertificateResponse {}
+
+message ReadCertificateRequest {
+  string slot = 1;
+}
+
+message ReadCertificateResponse {
+  bytes certificate = 1; // the octets that WriteCertificate was given, without the wrapping
+}

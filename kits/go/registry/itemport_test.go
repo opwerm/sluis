@@ -24,14 +24,14 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		t.Fatalf("the item port's service is %s, want ItemService", svc.Name())
 	}
 
-	// The contract has four calls, one that says what the driver offers (Capabilities) and the optional counter (Add, atoom 0.13.0), and
-	// none names a kind.
+	// The contract has four calls, one that says what the driver offers (Capabilities), the optional counter (Add, atoom 0.13.0) and the
+	// optional copy of a store and its way back (Export and Restore, atoom 0.28.0), and none names a kind.
 	var calls []string
 	for i := range svc.Methods().Len() {
 		calls = append(calls, string(svc.Methods().Get(i).Name()))
 	}
 	slices.Sort(calls)
-	if want := []string{"Add", "Capabilities", "Get", "Query", "TailLog", "Transact"}; !slices.Equal(calls, want) {
+	if want := []string{"Add", "Capabilities", "Export", "Get", "Query", "Restore", "TailLog", "Transact"}; !slices.Equal(calls, want) {
 		t.Errorf("ItemService calls = %v, want %v", calls, want)
 	}
 
@@ -94,7 +94,7 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 	// type url) fails here and not only a field named for a kind.
 	want := map[string][]string{
 		"CapabilitiesRequest":  {},
-		"CapabilitiesResponse": {"counter", "counter_idempotent", "counter_idempotent_keys", "durability", "store", "tail_log"},
+		"CapabilitiesResponse": {"counter", "counter_idempotent", "counter_idempotent_keys", "durability", "export", "restore", "store", "tail_log"},
 		"DriverItem":           {"counter", "expires_at", "indexes", "key", "value", "version"},
 		"ItemGetRequest":       {"key", "linearizable"},
 		"ItemGetResponse":      {"item"},
@@ -109,6 +109,14 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		"TailLogResponse":      {"deleted", "key", "sequence", "version"},
 		"AddRequest":           {"ceiling", "delta", "expires_at", "idempotency_key", "key"},
 		"AddResponse":          {"counter", "replayed", "version"},
+		"StoredItem":           {"item", "logged"},
+		"RestoreRequest":       {"items"},
+		"RestoreResponse":      {"outcomes"},
+		"ExportRequest":        {"at_least", "prefixes"},
+		"ExportResponse":       {"batch", "end", "start"},
+		"ExportStart":          {"guarantee", "started_at"},
+		"ExportBatch":          {"items"},
+		"ExportEnd":            {"ended_at", "items", "sha256"},
 	}
 	if got := file.Messages().Len(); got != len(want) {
 		t.Errorf("the item port declares %d messages, want the %d pinned here", got, len(want))

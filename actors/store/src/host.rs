@@ -52,8 +52,10 @@ pub fn reads_document(caller: &str, kind: &sluis_registry::Kind) -> bool {
         && !sluis_registry::store_self_scoped_for(caller, kind.segment, "get")
 }
 
-/// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`:
-/// nothing uses them yet).
+/// The verb of the registry's rule table, or None for a call sluis's rules do not allow anyone (`Describe`, `Count`,
+/// `Export`, `Restore`: nothing uses them yet). `Restore` counts as a write and `Export` as a read in atoom's
+/// words, but neither is one of the table's verbs, so no rule of an actor's writes or reads includes it: a new verb is refused
+/// until it is named here.
 fn verb_word(v: Verb) -> Option<&'static str> {
     match v {
         Verb::Get => Some("get"),
@@ -92,7 +94,8 @@ impl<G: GrantOpener> SluisRules<G> {
 
     async fn decide(&self, call: Call<'_>) -> Result<Allow, Refusal> {
         let caller = call.caller;
-        // `Describe` and `Count` are no actor's: the registry has no rule for them, and sluis declares no counter kind yet.
+        // `Describe`, `Count`, `Export` and `Restore` are no actor's: the registry has no rule for them, and sluis
+        // declares no counter kind yet. This is before anything that asks whether the verb writes.
         let Some(verb) = verb_word(call.verb) else {
             return Err(Refusal::denied("rule"));
         };
