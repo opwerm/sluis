@@ -9,7 +9,7 @@ import (
 
 // The rules of the workflows of the preview packages. preview.yaml: only a push to main leaves packages that others take, a pull request
 // rehearses the build and never does, and no job has a secret or writes anything. preview-publish.yaml: a build is signed only when the
-// checks of its commit have passed too.
+// checks of its commit have passed too. preview-tidy.yaml: the one job that may delete artifacts runs nothing of the repository.
 
 // previewKept is the start of the name of the artifact that others take the packages from.
 const previewKept = "preview-packages-"
@@ -205,6 +205,77 @@ func TestOnlyAPushToMainLeavesPreviewPackages(t *testing.T) {
 				t.Fatal("the fixture was not changed")
 			}
 			if p := previewProblems(parseCand(t, doc), doc); !strings.Contains(strings.Join(p, "\n"), c.want) {
+				t.Errorf("problems %v do not say %q", p, c.want)
+			}
+		})
+	}
+}
+
+// The job that removes the hand-over of a Preview run may delete any artifact of the repository, so all it runs is written here: no
+// action, no checkout, and only the names that the jobs of one run use among themselves.
+const previewHandOver = `test("^preview-(previous|smoke-input|rust-[0-9]+)$")`
+
+func previewTidyProblems(w candWF, raw string) []string {
+	var out []string
+	run, _ := w.On["workflow_run"].(map[string]any)
+	if fmt.Sprint(run["workflows"]) != "[Preview]" || len(w.On) != 1 {
+		out = append(out, fmt.Sprintf("triggers %v: want a run of Preview and nothing else", w.On))
+	}
+	if p, ok := w.Permissions.(map[string]any); !ok || len(p) != 0 {
+		out = append(out, "the workflow does not declare an empty `permissions: {}` at its top level")
+	}
+	j, ok := w.Jobs["tidy"]
+	if !ok || len(w.Jobs) != 1 || len(j.Steps) != 1 {
+		return append(out, "want the one job tidy with one step")
+	}
+	if got := fmt.Sprint(j.Permissions); got != "map[actions:write]" {
+		out = append(out, "the job has the permissions "+got)
+	}
+	if j.If != "${{ github.event.workflow_run.conclusion == 'success' }}" {
+		out = append(out, "a run that failed loses the files its re-run needs")
+	}
+	env, _ := j.Steps[0]["env"].(map[string]any)
+	if fmt.Sprint(env) != "map[GH_TOKEN:${{ github.token }} RUN:${{ github.event.workflow_run.id }}]" {
+		out = append(out, fmt.Sprintf("the step has the environment %v", env))
+	}
+	cmd, _ := j.Steps[0]["run"].(string)
+	if j.Steps[0]["uses"] != nil || strings.Contains(cmd, "${{") || strings.Count(cmd, "gh api") != 2 || strings.Contains(cmd, "tools/") {
+		out = append(out, "the step runs something else")
+	}
+	if !strings.Contains(cmd, "/actions/runs/$RUN/artifacts") || !strings.Contains(cmd, previewHandOver) {
+		out = append(out, "the step removes more than the hand-over of the run")
+	}
+	return out
+}
+
+func TestTheTidyJobRemovesOnlyTheHandOverOfItsRun(t *testing.T) {
+	raw := string(workflowFiles(t)["preview-tidy.yaml"])
+	if p := previewTidyProblems(parseCand(t, raw), raw); len(p) != 0 {
+		t.Errorf("%v", p)
+	}
+	// Every name the pattern takes is one that preview.yaml uploads, and what others take is not among them.
+	build := string(workflowFiles(t)["preview.yaml"])
+	for _, name := range []string{"name: preview-previous\n", "name: preview-smoke-input\n", "name: preview-rust-${{ strategy.job-index }}\n"} {
+		if !strings.Contains(build, name) {
+			t.Errorf("preview.yaml has no artifact with the %q that the tidy job removes", strings.TrimSpace(name))
+		}
+	}
+	for name, c := range map[string]struct{ from, to, want string }{
+		"another trigger":         {"on:\n", "on:\n  pull_request:\n", "triggers"},
+		"a permission at the top": {"permissions: {}\n", "permissions: {contents: read}\n", "empty `permissions: {}`"},
+		"a wider permission":      {"      actions: write", "      actions: write\n      contents: write", "permissions"},
+		"a failed run":            {"    if: ${{ github.event.workflow_run.conclusion == 'success' }}\n", "", "re-run needs"},
+		"a checkout":              {"    steps:\n", "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n", "one step"},
+		"text of the run":         {"          set -euo pipefail\n", "          echo '${{ github.event.workflow_run.head_branch }}'\n", "something else"},
+		"every artifact":          {"actions/runs/$RUN/artifacts", "actions/artifacts", "more than the hand-over"},
+		"every name":              {`select(.name | ` + previewHandOver + `) | `, "", "more than the hand-over"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := strings.Replace(raw, c.from, c.to, 1)
+			if doc == raw {
+				t.Fatal("the fixture was not changed")
+			}
+			if p := previewTidyProblems(parseCand(t, doc), doc); !strings.Contains(strings.Join(p, "\n"), c.want) {
 				t.Errorf("problems %v do not say %q", p, c.want)
 			}
 		})
