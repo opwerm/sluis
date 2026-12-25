@@ -23,6 +23,7 @@ use crate::config;
 use crate::config::rules::{Declared, SetRules};
 use crate::grant::KeyOpener;
 use crate::host::{self, AuditEvents, Clock, SluisRules, SluisValues};
+use crate::maintenance;
 
 /// The deadline of a call that carries none (contracts.md "Every call").
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
@@ -243,6 +244,7 @@ fn options(
     key: &Path,
     audit: &Arc<Auditor<EmitterSink>>,
     clock: &Clock,
+    closed: bool,
 ) -> anyhow::Result<Options> {
     let drivers = b
         .destinations()
@@ -258,7 +260,8 @@ fn options(
             KeyOpener::new(&dial(key)),
             Arc::clone(clock),
             declared.clone(),
-        ),
+        )
+        .closed_for_maintenance(closed),
         host::identify,
     )
     .values(SluisValues)
@@ -316,6 +319,24 @@ impl Commands for Store {
             tokio::time::sleep(REACH_PAUSE).await;
         }
 
+        // Without the answer store@ does not serve: a restore may be half done.
+        let closed = loop {
+            let durable = dial(&b.durable.socket);
+            let read = maintenance::closed(&durable, &b.boundary);
+            let why = match tokio::time::timeout(REACH_ATTEMPT, read).await {
+                Ok(Ok(closed)) => break closed,
+                Ok(Err(why)) => why,
+                Err(_) => "timed out".into(),
+            };
+            if Instant::now() >= deadline {
+                return Err(Refused(format!("maintenance mode cannot be read ({why})")).into());
+            }
+            tokio::time::sleep(REACH_PAUSE).await;
+        };
+        if closed {
+            tracing::warn!("maintenance mode: every write is refused until a restore finishes");
+        }
+
         // key@ may come up after store@, and only after it (key@'s Init reads store@): serve without it.
         if let Some(w) = key_warning(&p.key).await {
             tracing::warn!("{w}");
@@ -338,7 +359,7 @@ impl Commands for Store {
         // The block, with the config loaded as one snapshot. A cold start refuses on any failure; a store or a source
         // that does not answer yet is tried again until start_timeout.
         let block: StateBlock = loop {
-            match Box::pin(start(options(&b, &p.key, &audit, &clock)?)).await {
+            match Box::pin(start(options(&b, &p.key, &audit, &clock, closed)?)).await {
                 Ok(block) => break block,
                 Err(e) if transient(&e) && Instant::now() < deadline => {
                     tracing::warn!("state block not started yet: {e}");

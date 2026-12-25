@@ -5,7 +5,7 @@
 //!
 //! - [`SluisRules`], the rules hook: the generated matrix of actor, kind and verb, the one writer, the self-scoped ids, the
 //!   `create_only` rules of `Lease` and `KeyRevocation`, the purposes of a `DataKeyWrap` id and the sealed grant opened by key@.
-//!   `MaintenanceMode` is not built (ADR 0005), so no rule reads it yet.
+//!   While `MaintenanceMode` holds the store closed ([`crate::maintenance`]) they refuse every write before any other rule.
 //! - [`SluisValues`], the values hook: [`crate::messages`], each plain kind's message and the purpose of each sealed kind's envelope.
 //! - [`crate::config::rules::SetRules`], the config-set hook.
 //! - [`AuditEvents`], the events hook: the block's events as sluis's audit facts, `store.start`, `store.refused`, `store.reload` and
@@ -76,6 +76,7 @@ pub struct SluisRules<G> {
     grants: GrantCache<G>,
     clock: Clock,
     declared: Declared,
+    closed: bool,
 }
 
 impl<G: GrantOpener> SluisRules<G> {
@@ -89,10 +90,26 @@ impl<G: GrantOpener> SluisRules<G> {
             grants: GrantCache::new(grants),
             clock,
             declared,
+            closed: false,
         }
     }
 
+    /// With `closed`, every write is refused ([`crate::maintenance::closed`]). Reads keep their rules.
+    #[must_use]
+    pub fn closed_for_maintenance(mut self, closed: bool) -> Self {
+        self.closed = closed;
+        self
+    }
+
     async fn decide(&self, call: Call<'_>) -> Result<Allow, Refusal> {
+        // First, so that no rule below can let a write through while a restore is not finished.
+        if self.closed && call.verb.writes() {
+            return Err(Refusal::new(
+                ErrorCode::FailedPrecondition,
+                "maintenance",
+                "",
+            ));
+        }
         let caller = call.caller;
         // `Describe`, `Count`, `Export` and `Restore` are no actor's: the registry has no rule for them, and sluis
         // declares no counter kind yet. This is before anything that asks whether the verb writes.

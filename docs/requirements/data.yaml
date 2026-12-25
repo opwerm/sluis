@@ -808,14 +808,17 @@ requirements:
     rationale: "A restore must not race with live writes, and a failed restore must stay in maintenance (ADR 0005)."
     level: MUST
     source: design-decision
-    status: planned
+    # Partial: the restore command, whose writes are the exception, is not built (ADR 0089).
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1203]
+    tests: [actors/store/tests/maintenance.rs, actors/store/tests/cli.rs]
     verification:
-      - {kind: integration-test, ref: "with the mode set, a write from every work actor is refused and a restore write is accepted"}
+      - {kind: integration-test, ref: "with the mode set, every write of every actor is refused and reads keep their rules; an item that cannot be read stops the start"}
   - id: REQ-DATA-052
     area: DATA
     statement: "store@ MUST record every refusal as an audit fact that names the code of the rule."

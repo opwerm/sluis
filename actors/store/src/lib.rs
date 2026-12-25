@@ -12,6 +12,7 @@ pub mod config;
 pub mod grant;
 pub mod host;
 pub mod install;
+pub mod maintenance;
 pub mod messages;
 pub mod run;
 pub mod yaml;

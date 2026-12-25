@@ -89,6 +89,35 @@ fn rate_window_ok(_tenant: &str, _id: &str, bytes: &[u8]) -> bool {
         .is_ok_and(|m| m.milli_tokens <= RATE_WINDOW_MAX && m.at_ms >= 0)
 }
 
+/// The segment of `MaintenanceMode`, and the id of its one item, which has no tenant.
+pub const MAINTENANCE_KIND: &str = "maintenance-mode";
+pub const MAINTENANCE_ID: &str = "default";
+
+/// Whether the bytes of the `MaintenanceMode` item say that writes are served. Anything else is closed: another state, one
+/// that this release does not know, none at all, and bytes that are not the message.
+#[must_use]
+pub fn maintenance_open(bytes: &[u8]) -> bool {
+    use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
+    <MaintenanceMode as buffa::Message>::decode_from_slice(bytes)
+        .is_ok_and(|m| m.state.as_known() == Some(MaintenanceState::MAINTENANCE_STATE_OPEN))
+}
+
+/// A `MaintenanceMode` item is valid at its one address, with a state this release knows and one that is set.
+fn maintenance_ok(tenant: &str, id: &str, bytes: &[u8]) -> bool {
+    use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
+    tenant.is_empty()
+        && id == MAINTENANCE_ID
+        && <MaintenanceMode as buffa::Message>::decode_from_slice(bytes).is_ok_and(|m| {
+            matches!(
+                m.state.as_known(),
+                Some(
+                    MaintenanceState::MAINTENANCE_STATE_OPEN
+                        | MaintenanceState::MAINTENANCE_STATE_RESTORING
+                )
+            )
+        })
+}
+
 /// The kinds whose Protobuf message is in `sluis-proto`, by segment.
 //
 // planned: every other durable and temp kind that is plain or hashed is passed as bytes today, because
@@ -96,6 +125,7 @@ fn rate_window_ok(_tenant: &str, _id: &str, bytes: &[u8]) -> bool {
 type Check = fn(&str, &str, &[u8]) -> bool;
 const MAPPED: &[(&str, Check)] = &[
     ("key-revocation", key_revocation_ok),
+    (MAINTENANCE_KIND, maintenance_ok),
     ("rate-window", rate_window_ok),
 ];
 
@@ -236,6 +266,34 @@ mod tests {
                 Some(true)
             );
         }
+    }
+
+    /// verifies: REQ-DATA-051
+    #[test]
+    fn only_the_state_open_opens_the_store() {
+        use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
+        let of = |state: MaintenanceState| {
+            MaintenanceMode {
+                state: state.into(),
+                mark: "m".into(),
+                ..MaintenanceMode::default()
+            }
+            .encode_to_vec()
+        };
+        let open = of(MaintenanceState::MAINTENANCE_STATE_OPEN);
+        let restoring = of(MaintenanceState::MAINTENANCE_STATE_RESTORING);
+        let unset = of(MaintenanceState::MAINTENANCE_STATE_UNSPECIFIED);
+        assert!(maintenance_open(&open));
+        // Field 1 with the value 9: a state of a later release.
+        for closed in [&restoring[..], &unset, &[], &[0x08, 0x09], &[0xff, 0xff]] {
+            assert!(!maintenance_open(closed), "{closed:?}");
+        }
+        let ok = |tenant, id, b: &[u8]| decodes(MAINTENANCE_KIND, tenant, id, b);
+        assert_eq!(ok("", MAINTENANCE_ID, &open), Some(true));
+        assert_eq!(ok("", MAINTENANCE_ID, &restoring), Some(true));
+        assert_eq!(ok("", MAINTENANCE_ID, &unset), Some(false));
+        assert_eq!(ok("", "other", &open), Some(false));
+        assert_eq!(ok("t1", MAINTENANCE_ID, &open), Some(false));
     }
 
     /// verifies: REQ-KEYS-263

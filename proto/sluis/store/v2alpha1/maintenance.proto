@@ -1,0 +1,23 @@
+// The kind MaintenanceMode, written by the restore command of store@ (0010 "Restore").
+syntax = "proto3";
+
+package sluis.store.v2alpha1;
+
+// MaintenanceState says whether the installation takes writes. Only MAINTENANCE_STATE_OPEN opens it: every other value,
+// an unknown one included, is closed, so that an item that was not filled in does not let a write through.
+enum MaintenanceState {
+  MAINTENANCE_STATE_UNSPECIFIED = 0;  // not set: closed
+  MAINTENANCE_STATE_OPEN = 1;         // writes are served
+  MAINTENANCE_STATE_RESTORING = 2;    // a restore has not finished: every write is refused
+}
+
+// MaintenanceMode is the durable kind MaintenanceMode: one item, with no tenant and the id `default`. An absent item is
+// normal service. store@ reads it once, when it starts.
+message MaintenanceMode {
+  MaintenanceState state = 1;
+  string plan_digest = 2;     // SHA-384 hex of the plan of the restore
+  string archive_sha384 = 3;  // SHA-384 hex of the archive that is restored
+  // A random value of this restore. Versions come back from the archive and repeat, so the ETags of the KV service are to
+  // carry it, to differ from the ones given out before.
+  string mark = 4;
+}
