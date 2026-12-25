@@ -1103,8 +1103,11 @@ release-publish stage="all": rqlite-fetch
     go run ./tools/release check-sboms -config .goreleaser.yaml -dist "$dist" -sboms "$dist"
     if [ -z "$fresh" ]; then
         notes=$(mktemp)
-        awk -v v="$version" '$0 ~ "^## \\[?" v "\\]?( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md >"$notes"
+        # The notes are the summary: the section up to its `### All changes`, when it has one, and then a link to the whole of it.
+        # (GitHub refuses notes of more than 125,000 characters, and the links to docs/ work only in the file.)
+        awk -v v="$version" '$0 ~ "^## \\[?" v "\\]?( |$)" {on=1; next} /^## / {on=0} on && /^### All changes$/ {on=0} on' CHANGELOG.md >"$notes"
         grep -q '[^[:space:]]' "$notes" || { echo "release-publish: CHANGELOG.md has no section '## $version' with text: rename '## Unreleased' in the pull request that merges before the tag" >&2; exit 1; }
+        printf '\nAll changes: https://github.com/%s/blob/%s/CHANGELOG.md\n' "$GITHUB_REPOSITORY" "$tag" >>"$notes"
         # Every file of the release: the archives with their checksums and SBOMs, SHA256SUMS, the list of images, the image SBOMs, the
         # audit catalogue, the sums of the packages and the evidence, and the packages themselves.
         assets=("$dist"/*.tar.gz "$dist"/*.tar.gz.sha256 "$dist"/*.sbom.spdx.json "$dist"/SHA256SUMS "$dist"/release-images.txt "$dist"/audit-catalogue.json \
