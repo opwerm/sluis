@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.1
+
+The first release from [opwerm/sluis](https://github.com/opwerm/sluis), and the first of the line that restarts at 0.1.0. It is an alpha for trying sluis out, not for production. No update to a later alpha is promised to keep your data; that promise starts with 0.1.0.
+
+New since `2.0.0-alpha.1`:
+
+- **Sign-in:** a person stays signed in in a browser, signs in with a passkey, signs a browser out at `/signout`, and signs in on a machine without a browser (`sluis login --device`).
+- **Tools:** `sluis kube` and `sluis aws` give `kubectl` and the AWS tools short-lived credentials.
+- **Secrets:** a key-value store with versions, `sluis kv`, whose values are sealed with a key for each store.
+- **Backup:** the backup job writes sealed archives to a directory. There is no restore yet, so do not rely on them.
+- **Installing:** `.deb` and `.rpm` packages for amd64 and arm64, with a memory limit on every unit.
+
+Changes that need your action are marked **Breaking** or **For operators** in the list of all changes. Only the git tag is signed; check the files against `SHA256SUMS` ([Release signing](https://sluis.id/distribution/release-signing/)).
+
+### All changes
 
 - Releases are published by opwerm/sluis, and their images are at `ghcr.io/opwerm/sluis/<kind>-<name>`. The images of `v2.0.0-alpha.1` stay at `ghcr.io/truvity/sluis`. **For alpha testers:** `compose.release.yaml` of this checkout starts the images of this line; set `SLUIS_IMAGE_PREFIX` only for a mirror.
 - mimic, the test identity provider of development, is in a repository of its own, [truvity/mimic](https://github.com/truvity/mimic), with its image. Its code (`tools/mimic`) is not here any more; one test of sluis uses the module's test package.
@@ -9,13 +23,12 @@
 - exporter@ runs the backup job ([Backup archive](docs/reference/backup-archive.md#the-backup-job)). With a `BackupPlan` it makes an archive every `interval`, and at once on `SIGUSR1`. It writes through its own blob driver to a directory; a bucket and the restore are not built yet. An archive is at most 8 MiB, and a larger one fails with `backup.failed`, reason `too_large`. **For operators:** an installation that already has a `BackupPlan` starts to make archives with this release.
 - **Fixed:** a server answered a JSON request that it could not read with an error that quoted the value it could not read, whole: for example a `bytes` field that is not base64, so a plaintext, a PIN or a token could reach the caller and whatever logs the caller's errors. Every socket of an actor or a driver was affected, the admin sockets included; `entry`'s own reading of JSON already kept the values out. A server now says only that the JSON is invalid, with the line and the column where the decoder gives them. No contract changed. A program that builds a Connect handler from the generated Go code itself adds `codec.HandlerOptions` of `atoom.id/common/codec`, or `rpc.HandlerOptions` of `sluis.id/kits/go/rpc`, which holds it.
 - atoom v0.28.0 (from [opwerm/atoom](https://github.com/opwerm/atoom); was v0.23.0) and the audit emitter v0.30.0 (was v0.21.0). **Breaking** for a program that imports the Go module beside atoom: atoom's modules are `atoom.id/<dir>`, and one program cannot hold both paths; the Rust crates come from `https://atoom.id/git`, and the build needs rustc 1.100.1. Stored data and configuration do not change. The state block's new `ListTenants`, `Export` and `Restore` are refused for every actor, and `Restore` stays off in the store drivers. The item port gains `Export` and `Restore`: a driver serves `Export` to the one caller it already serves, store@, and `Restore` only with `--allow-restore`, which sluis does not set.
-- **Breaking** for a program that imports the Go module: its path is `sluis.id`, with no version suffix, and the releases of this line restart at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)). This replaces the path `sluis.id/v2` named below. No release has had that path.
+- **Breaking** for a program that imports the Go module: its path is `sluis.id`, with no version suffix, and the releases of this line restart at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)).
   - A release is a tag `v0.<minor>.<patch>`, with an optional `-alpha.<n>`. `v2.0.0-alpha.1` stays as it is.
   - From 0.1.0 on, an update from one release to the next always works and keeps the stored data and the configuration. The interfaces for other programs are frozen from 1.0.0 on; until then a minor release may change them, and this file names each change.
   - **For alpha testers:** for dpkg and rpm, 0.1.0 is lower than 2.0.0~alpha.1, so an installation of the alpha, or of a preview build made after it, moves to the new versions by a downgrade that you allow.
   - The protocol names (`sluis.kv.v2alpha1` and the others), URL paths, schema identifiers and stored formats do not change.
 - The wrap of a KV store's data key is bound with the store as its scope and the purpose `secret`, and no store can be named `-` ([ADR 0086](docs/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope.md)). Nothing needs converting: KV has not been switched on anywhere.
-- **Breaking** for a program that imports the Go module: its path is `sluis.id/v2` ([ADR 0084](docs/decisions/0084-the-go-module-path-is-on-the-projects-own-domain.md)).
 - **Breaking** for alpha testers: `exchange` issues a token only for a resource client ([ADR 0051](docs/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md)). A client that can sign a person in (a public client, or one with a redirect or the device grant) is a sign-in client, and an exchange for it is answered as one for an unknown client, `invalid_target`, whatever policy says.
   - For operators: `sluis token --audience` and an application's own exchange need a client of kind `exchange`, or a confidential one with no redirect, as the audience. The audit record of a refusal has the new reason `sign_in_client`.
   - The loader refuses a redirect on a client of kind `exchange`.
