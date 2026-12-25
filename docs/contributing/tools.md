@@ -129,9 +129,20 @@ The merge to `main` starts the `deploy-workers` job of the `Site` workflow; wait
 4. The status API answers: `curl -sS https://sluis.id/api/status` is JSON with 200, or 503 with `retry-after` until the first refresh.
 5. The webhook refuses an unsigned delivery: `curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://sluis.id/api/hooks/github` prints `401`. A `503` means the webhook secret did not reach the Worker, and is a finding.
 
+## Which code jobs run
+
+`.github/workflows/light.yaml` has three code jobs: `code-go`, `code-tools` and `code-rust`. A job runs only when the change holds a file that it can depend on; `tools/ci/changed-jobs.sh` decides and writes the reason in the log of the job `changes`.
+
+- **In doubt a job runs.** The script lists what cannot affect a job, so a new folder runs all three until it is listed. A run by hand, a base it cannot read and a change to what the jobs run with (the `light.yaml` workflow, the actions, `tools/ci/`, the `Justfile`, the devbox files, the Rust toolchain) run them too.
+- **What it compares with.** A pull request: its base. A push to `main`: the newest commit of `main` whose run passed, so that a job which failed runs again until it passes.
+- **Every night** everything runs on `main`, whatever changed.
+- **A new input.** When a test or a crate starts to read a file outside its own folder, `go test ./tools/ci` fails until the script runs that job for it.
+
+To ask about a change yourself: `git diff --name-only <base> | bash tools/ci/changed-jobs.sh --files`.
+
 ## The build cache of the code jobs
 
-The three code jobs of `.github/workflows/light.yaml` start from the Go and Cargo files of an earlier run on `main`. The cache makes a build quicker and decides nothing: every test runs on every run (`-count=1`), and a run on `main` compiles the whole Cargo workspace.
+The three code jobs of `.github/workflows/light.yaml` start from the Go and Cargo files of an earlier run on `main`. The cache makes a build quicker and decides nothing: every test of a job that runs does run (`-count=1`), and a run of `code-rust` on `main` compiles the whole Cargo workspace. A job that does not run saves nothing, so the cache of its last run stays. After a green run on `main` the job `caches` keeps the newest copy in GitHub's cache of each job, operating system and architecture (and of each leg of the preview build) and removes the older ones.
 
 - **Where it is.** On our own runners, an archive on the runner's disk, written by each green run on `main` (`tools/ci/archive.sh`). On every runner, a copy in GitHub's cache, written once a day. The steps are in `.github/actions/build-cache/`.
 - **Who may write it.** Only a run on `main`. A job of a pull request can reach the runner's disk, so the archive there is not trusted by itself: `main` keeps its SHA-256 in GitHub's cache, where a pull request cannot replace it, and a job checks the archive against it before it unpacks one file.
@@ -139,7 +150,7 @@ The three code jobs of `.github/workflows/light.yaml` start from the Go and Carg
 - **What Cargo compiles.** Cargo compares file times, and a checkout makes every file new. `tools/ci/source-times.sh` compares contents with the build on `main`, and gives the old time to the files that are the same. On a pull request Cargo then compiles the changed crates and the crates that use them.
 - **Releases** do not use this cache.
 
-`go test ./tools/ci` tests the two scripts.
+`go test ./tools/ci` tests the scripts of `tools/ci/`.
 
 ## Local work
 

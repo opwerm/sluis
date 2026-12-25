@@ -1,8 +1,9 @@
 # The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
-# under /v1/, the Worker build, the workflows themselves, the repository rules and, when Go or Rust changed, the
-# code gate. The jobs are those of checks.yaml, copied, but for its job `code`, which is three jobs here; the rest
-# (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner that ours are not. `Checks` stays
-# off until then, and this file goes when it is switched on. One name to require: the job `light`.
+# under /v1/, the Worker build, the workflows themselves, the repository rules and, for the jobs that the change can
+# affect (tools/ci/changed-jobs.sh), the code gate. The jobs are those of checks.yaml, copied, but for its job `code`,
+# which is three jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
+# that ours are not. `Checks` stays off until then, and this file goes when it is switched on. One name to require: the
+# job `light`. Every night everything runs on main, whatever changed.
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
 # GitHub's. Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`).
 name: Light
@@ -12,6 +13,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # The full run of the night: after the preview build of the night (preview.yaml, 01:23), and not on the hour, when GitHub is slow.
+  schedule:
+    - cron: '41 3 * * *'
 
 permissions:
   contents: read
@@ -50,7 +54,7 @@ jobs:
       # gets no secrets, and the lint then skips that part and says so.
       # SLUIS_LINKS_MODE: a pull request and the merge queue warn on an external host that stays
       # down (a 5xx, a network error, a timeout) and fail on a 404, a 410 and any internal link;
-      # the run on main fails on those hosts too, so that a link that rots is noticed.
+      # the runs of main (a push, and the night) fail on those hosts too, so that a link that rots is noticed.
       # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
       # anonymous requests (lychee --github-token); the token of the run only reads public content here.
       - run: devbox run -c .github/devbox/site-check -- just site-check
@@ -58,7 +62,7 @@ jobs:
           CHROME: chromium
           GITHUB_TOKEN: ${{ github.token }}
           PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
-          SLUIS_LINKS_MODE: ${{ github.event_name == 'push' && 'strict' || 'lenient' }}
+          SLUIS_LINKS_MODE: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 'strict' || 'lenient' }}
 
   v1:
     name: v1 under /v1/
@@ -165,20 +169,27 @@ jobs:
       - run: devbox run -c .github/devbox/rules -- just check-rules
       - name: Commit messages and the pull request text
         env:
-          # A run started by hand has no base branch: a branch is compared with main, main with its previous commit.
-          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' && 'HEAD^' || 'origin/main') || format('origin/{0}', github.base_ref) }}
+          # A run started by hand or at night has no base branch: a branch is compared with main, main with its previous commit.
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && (github.ref == 'refs/heads/main' && 'HEAD^' || 'origin/main') || format('origin/{0}', github.base_ref) }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -c .github/devbox/rules -- just check-messages
 
-  # Whether the change can affect the code gate. A job and not a `paths` filter on the workflow: the job `light`
-  # must report on every pull request. When the range is not known, the answer is yes.
+  # Which of the code jobs the change can affect (tools/ci/changed-jobs.sh, which says why). A job and not a `paths` filter
+  # on the workflow: the job `light` must report on every pull request. When in doubt, the answer is yes: by hand and at
+  # night everything runs. On a push to main the change is that since the newest commit whose run passed, so the job reads
+  # the runs of this workflow.
   changes:
-    name: changes (is there code to check)
+    name: changes (which code jobs have to run)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      go: ${{ steps.diff.outputs.go }}
+      tools: ${{ steps.diff.outputs.tools }}
+      rust: ${{ steps.diff.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,30 +197,24 @@ jobs:
           persist-credentials: false
       - id: diff
         env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           # A pull request is checked out as its merge commit, whose first parent is the base.
-          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: |
           set -euo pipefail
-          code=true
-          if [ -n "$BASE" ] && git rev-parse -q --verify "$BASE^{commit}" >/dev/null; then
-            files=$(git diff --name-only --no-renames "$BASE" HEAD)
-            printf '%s\n' "$files"
-            paths='^(actors|cli|deploy|drivers|gen|kits|proto|schema|tests|third_party|tools|docs/architecture)/'
-            names='\.(go|rs|proto)$|(^|/)(go\.(mod|sum|work)|Cargo\.(toml|lock))$'
-            root='^(Justfile|devbox\.(json|lock)|rust-toolchain\.toml|rustfmt\.toml|clippy\.toml|buf\.(yaml|gen\.yaml)|\.golangci\.yaml|\.github/(workflows/|actions/|devbox/code-))'
-            grep -qE "$paths|$names|$root" <<<"$files" || code=false
-          fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          bash tools/ci/changed-jobs.sh | tee -a "$GITHUB_OUTPUT"
 
   # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests), as
   # three jobs side by side, one for each part of `check-code` (check-code-go, check-code-tools, check-code-rust). Each
   # has a build cache of its own (.github/actions/build-cache/), with the paths it uses: under one shared key the first job
   # to finish would save a part and the others could not add theirs. Only a green run on main saves; a pull request restores
-  # what main saved. The cache makes the build quicker and decides nothing: every test runs on every run (-count=1).
+  # what main saved, and a job that does not run saves nothing, so what was saved before stays. The cache makes the build
+  # quicker and decides nothing: every test of a job that runs does run (-count=1).
   code-go:
     name: 'code-go (contracts, registry, Go lint, main Go module tests)'
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
@@ -277,7 +282,7 @@ jobs:
   code-tools:
     name: 'code-tools (tests of the other Go modules)'
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.tools == 'true' }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
@@ -327,7 +332,7 @@ jobs:
   code-rust:
     name: 'code-rust (fmt, clippy, tests, atoom smokes)'
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
     timeout-minutes: 75
     env:
@@ -399,8 +404,8 @@ jobs:
           github-key: ${{ steps.cache.outputs.github-key }}
           github-hit: ${{ steps.cache.outputs.github-hit }}
 
-  # One name to require. A job that was skipped or cancelled is not a pass, except the code gate when there is
-  # no code to check.
+  # One name to require. A job that was skipped or cancelled is not a pass, except a code job that `changes` said does
+  # not have to run.
   light:
     needs: [site, v1, workers, workflows, rules, changes, code-go, code-tools, code-rust]
     if: ${{ !cancelled() }}
@@ -410,12 +415,15 @@ jobs:
       - name: Every light check succeeded
         env:
           RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }}
-          CODE_RESULTS: ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }}
+          # For each code job what `changes` said of it, and how it ended.
+          GO: ${{ needs.changes.outputs.go }} ${{ needs.code-go.result }}
+          TOOLS: ${{ needs.changes.outputs.tools }} ${{ needs.code-tools.result }}
+          RUST: ${{ needs.changes.outputs.rust }} ${{ needs.code-rust.result }}
         run: |
-          echo "site v1 workers workflows rules changes: $RESULTS; code to check: $CODE; code-go code-tools code-rust: $CODE_RESULTS"
-          for r in $CODE_RESULTS; do
-            case "$CODE $r" in
+          echo "site v1 workers workflows rules changes: $RESULTS"
+          echo "has to run, result: code-go $GO; code-tools $TOOLS; code-rust $RUST"
+          for r in "$GO" "$TOOLS" "$RUST"; do
+            case "$r" in
               'true success'|'false skipped') ;;
               *) echo "::error::the code gate did not succeed"; exit 1 ;;
             esac
@@ -423,3 +431,36 @@ jobs:
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done
+
+  # GitHub's cache has a limit for the whole repository, and a key of the build caches ends in the day or in the hash of the
+  # lock files, so copies pile up and push each other out. After a green run on main, keep the newest entry of each name (the
+  # job with its operating system and architecture, or the leg of the preview build) and remove the older ones. Only these
+  # names; the digests of the archives (`archive-*`) and every other cache stay.
+  #
+  # It may delete caches, so it checks out nothing and runs no program of the repository. It is not needed by `light`, and
+  # a failure here does not fail the run: the next green run does it again.
+  caches:
+    name: caches (keep the newest build cache of each job)
+    needs: light
+    # `!cancelled()`: without it a job that was skipped further up (a code job) would skip this one too.
+    if: ${{ !cancelled() && needs.light.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Remove the older copies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
+            --jq '.actions_caches[] | select(.ref == "refs/heads/main")
+              | select(.key | test("^(code-(go|tools|rust)-[A-Za-z0-9]+-[A-Za-z0-9]+-[0-9a-f]{64}-[0-9]{4}-[0-9]{2}-[0-9]{2}|preview-rust-[A-Za-z0-9_-]+-[0-9]+-[0-9a-f]{64}|preview-go-[0-9a-f]{64})$"))
+              | "\(.created_at) \(.id) \(.key | sub("-[0-9a-f]{64}(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$"; "")) \(.key)"' |
+            LC_ALL=C sort -r | awk 'seen[$3]++ { print $2, $4 }' |
+            while read -r id key; do
+              echo "removing $key"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || echo "::warning::$key could not be removed"
+            done
