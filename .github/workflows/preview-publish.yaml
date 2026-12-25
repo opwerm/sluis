@@ -2,8 +2,8 @@
 #
 # When it runs. After each run of Light, the CI of main, and of Preview, the build, for a push to main. The two run beside each other, so
 # whichever ends last finds the other one done: the job `ready` asks for both, for exactly this commit, and without both nothing is signed.
-# The artifact `preview-repository` of the build holds its apt and dnf repository, not signed. Without the repository variable
-# PREVIEW_PUBLISH, which says where the server and the secret store are and holds no secret, nothing runs (tools/release/preview-publish.sh
+# The artifact `preview-repository` of the build holds its apt and dnf repository, not signed. A commit that was not built
+# (preview.yaml) has none, and nothing is published. Without the repository variable PREVIEW_PUBLISH, which says where the server and the secret store are and holds no secret, nothing runs (tools/release/preview-publish.sh
 # reads it). When both end at once, both may publish: one waits for the other, and finds the build served. The server orders the builds by
 # the time of the commit, so an older commit whose checks end late does not become the newest.
 # When another workflow becomes the CI of main, its name goes in `workflows` below and its file in tools/release/preview-ready.sh.
