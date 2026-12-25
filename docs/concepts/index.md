@@ -6,7 +6,7 @@ sidebar:
   order: 0
 ---
 
-The concept pages explain the model: [Families](/concepts/families/), [Data](/concepts/data/), [Keys](/concepts/keys/), [Boundaries](/concepts/boundaries/), [Identity](/concepts/identity/) and [Audit](/concepts/audit/). This page is their vocabulary. For the same system drawn as boxes, see [Architecture](/architecture/).
+The concept pages explain the model: [Families](/architecture/components/#the-three-families), [Data](/concepts/data/), [Keys](/concepts/keys/), [Boundaries](/concepts/boundaries/), [Identity](/concepts/identity/) and [Audit](/concepts/audit/). This page is their vocabulary. For the same system drawn as boxes, see [Architecture](/architecture/).
 
 atoom, audit and session have vocabularies of their own: a term here that comes from one of them says so, and links to it. The terms are defined once, in [`docs/glossary.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/glossary.yaml), and the tables below are generated from it by `just glossary-write`; `just check-glossary-page` fails while they are stale. To add or change a term, edit that file. The same file lists the retired words that `just check-terms` looks for. A term's anchor is its name in lower case, with hyphens for spaces and for `@`, `<` and `>`, and other punctuation dropped: `/concepts/#actor-boundary`.
 
@@ -20,7 +20,7 @@ Families of actors and the units that run them.
 
 | Term | Meaning | Read more |
 |---|---|---|
-| <a id="family"></a>**family** | One of the three groups every actor belongs to: work, data or keys. A port is never shared between two families. Audit is not a family: it is a product of its own, truvity/audit.<br>*Avoid:* layer (for a family); tier; audit family. | [ADR 0002](/decisions/0002-families-of-actors/#the-families), [Families](/concepts/families/) |
+| <a id="family"></a>**family** | One of the three groups every actor belongs to: work, data or keys. A port is never shared between two families. Audit is not a family: it is a product of its own, truvity/audit.<br>*Avoid:* layer (for a family); tier; audit family. | [ADR 0002](/decisions/0002-families-of-actors/#the-families), [Components (the three families)](/architecture/components/#the-three-families) |
 | <a id="work-actor"></a>**work actor** | An actor that does one job of sluis (entry, signin, console, exchange, policy, signer, kv, ca, ssh-ca (a separate actor from ca), or an adapter). It holds no storage, key or audit credential at rest; it reaches data, keys and audit only through its ports.<br>*Avoid:* role; process role; service (for an actor). | [ADR 0002](/decisions/0002-families-of-actors/#work-actors) |
 | <a id="signin"></a>**signin** | The work actor of sign-in: it runs sign-in, sign-in sessions, the session cookie and the freshness of each person's authentication (step-up) per boundary.<br>*Avoid:* session actor; session (for this actor).<br>*Note:* A sign-in session is what it keeps; the session cookie is the cookie that proves one. `session` alone is the product truvity/session. | [ADR 0002](/decisions/0002-families-of-actors/#the-families), [ADR 0017](/decisions/0017-identity-and-sign-in/), [ADR 0018](/decisions/0018-sign-in-sessions/), [Actors (signin)](/reference/actors/#signin) |
 | <a id="actor"></a>**actor** | A program with one responsibility, run as its own unit in each boundary it serves. Every actor belongs to one family.<br>*Avoid:* role; process role; component (for an actor). | [ADR 0002](/decisions/0002-families-of-actors/) |
