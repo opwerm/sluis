@@ -2,6 +2,9 @@ package workflows
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,8 +20,150 @@ var smallCaches = []string{".lycheecache", "~/.cargo/advisory-db"}
 
 type cacheStep struct {
 	Uses string         `yaml:"uses"`
+	Run  string         `yaml:"run"`
 	If   string         `yaml:"if"`
 	With map[string]any `yaml:"with"`
+}
+
+// setup-devbox runs `go` in the repository, so the Go toolchain that go.mod names lies in the module cache, read-only,
+// before any step of ours: tar cannot write over it, and actions/cache then calls the whole restore a miss. So a job that
+// restores the module cache empties it first. (The composite action build-cache/restore does it itself.)
+const (
+	moduleCache = "~/go/pkg/mod"
+	emptyModule = "tools/ci/archive.sh clear " + moduleCache
+)
+
+func toolchainProblems(ws map[string]cacheJobs) []string {
+	var out []string
+	for file, w := range ws {
+		for id, j := range w.Jobs {
+			for i, s := range j.Steps {
+				if !strings.HasPrefix(s.Uses, "actions/cache") || strings.HasPrefix(s.Uses, "actions/cache/save@") ||
+					!strings.Contains(fmt.Sprint(s.With["path"]), "go/pkg/mod") {
+					continue
+				}
+				if i == 0 || strings.TrimSpace(j.Steps[i-1].Run) != emptyModule || (j.Steps[i-1].If != "" && j.Steps[i-1].If != s.If) {
+					out = append(out, fmt.Sprintf("%s %s: restores the Go module cache without the step `%s` just before it", file, id, emptyModule))
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// GitHub removes the oldest caches of a repository beyond 10 GB, and caches then push each other out. So every job that
+// saves one is named here, with the MiB that all the copies of one run of main take (measured on 2026-12-26, after the
+// Rust toolchain was left out of the paths). The sum is at most cacheBudget, which leaves room for the next generation.
+// A new cache is added here only with what it saves in time: under a minute is no reason for one.
+const cacheBudget = 8100 // MiB, 8.5 GB
+
+var cacheSizes = map[string]int{
+	"light.yaml code-go-checks":  500,  // about 1.3 minutes, a pull request
+	"light.yaml code-go-tests":   1310, // two parts, 1 to 1.5 minutes each, a pull request
+	"light.yaml code-rust":       1550, // about 4 minutes, a pull request
+	"checks.yaml smokes":         950,  // about 3 minutes in each of deny, smokes-certificate and Conformance, 1 in os-containers
+	"checks.yaml release":        2325, // about 25 minutes of the release rehearsal, 7 of the candidate rehearsal
+	"preview.yaml rust":          1020, // two legs, about 3 minutes each
+	"preview.yaml build":         120,  // about 1 minute
+	"advisories.yaml advisories": 60,   // the RustSec database, a checkout that is only brought up to date
+	"checks.yaml site":           1,    // the answers of the link check
+	"light.yaml site":            1,
+}
+
+// otherCaches is what the actions that the workflows use keep on their own: the Nix installer of setup-devbox, one copy for
+// each processor.
+const otherCaches = 100
+
+func budgetProblems(ws map[string]cacheJobs, sizes map[string]int) []string {
+	var out []string
+	saving := map[string]bool{}
+	for file, w := range ws {
+		for id, j := range w.Jobs {
+			for _, s := range j.Steps {
+				if strings.HasPrefix(s.Uses, "actions/cache@") || strings.HasPrefix(s.Uses, "actions/cache/save@") ||
+					s.Uses == "./.github/actions/build-cache/save" {
+					saving[file+" "+id] = true
+				}
+			}
+		}
+	}
+	total := otherCaches
+	for job := range saving {
+		if _, ok := sizes[job]; !ok {
+			out = append(out, job+": saves a cache that has no size in cacheSizes")
+		}
+	}
+	for job, size := range sizes {
+		total += size
+		if !saving[job] {
+			out = append(out, job+": is in cacheSizes and saves no cache")
+		}
+	}
+	if total > cacheBudget {
+		out = append(out, fmt.Sprintf("the caches of main take %d MiB, more than %d", total, cacheBudget))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func allCaches(t *testing.T) (map[string]string, map[string]cacheJobs) {
+	t.Helper()
+	raws, ws := map[string]string{}, map[string]cacheJobs{}
+	for f, raw := range workflowFiles(t) {
+		raws[f], ws[f] = string(raw), parseCaches(t, string(raw))
+	}
+	return raws, ws
+}
+
+func TestTheModuleCacheIsEmptiedBeforeARestore(t *testing.T) {
+	raws, ws := allCaches(t)
+	if p := toolchainProblems(ws); len(p) != 0 {
+		t.Errorf("%v", p)
+	}
+	for _, f := range []string{"checks.yaml", "conformance.yaml", "candidate.yaml"} {
+		doc := strings.Replace(raws[f], "run: "+emptyModule+"\n", "run: true\n", 1)
+		if doc == raws[f] {
+			t.Fatalf("%s: the fixture was not changed", f)
+		}
+		if p := toolchainProblems(map[string]cacheJobs{f: parseCaches(t, doc)}); len(p) != 1 {
+			t.Errorf("%s without the step: problems %v, want one", f, p)
+		}
+	}
+	action, err := os.ReadFile(filepath.Join("..", "..", ".github", "actions", "build-cache", "restore", "action.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empties := strings.Index(string(action), `tools/ci/archive.sh clear "${paths[@]}"`)
+	restores := strings.LastIndex(string(action), "uses: actions/cache/restore@")
+	if empties < 0 || empties > restores {
+		t.Error("the action build-cache/restore does not empty the paths before it restores GitHub's copy")
+	}
+}
+
+func TestTheCachesOfMainFitTheirBudget(t *testing.T) {
+	_, ws := allCaches(t)
+	if p := budgetProblems(ws, cacheSizes); len(p) != 0 {
+		t.Errorf("%v", p)
+	}
+	for name, c := range map[string]struct {
+		job  string
+		size int
+		want string
+	}{
+		"a cache that grew":  {"checks.yaml release", 3000, "more than"},
+		"a cache not listed": {"checks.yaml release", -1, "has no size"},
+		"a size of nothing":  {"checks.yaml arm64", 1, "saves no cache"},
+	} {
+		sizes := maps.Clone(cacheSizes)
+		sizes[c.job] = c.size
+		if c.size < 0 {
+			delete(sizes, c.job)
+		}
+		if p := budgetProblems(ws, sizes); !strings.Contains(strings.Join(p, "\n"), c.want) {
+			t.Errorf("%s: problems %v do not say %q", name, p, c.want)
+		}
+	}
 }
 
 type cacheJobs struct {

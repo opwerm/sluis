@@ -211,7 +211,8 @@ jobs:
 
   # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests), as
   # jobs side by side: one for check-code-tools, one for check-code-rust, and for check-code-go, which is the slowest, one
-  # for everything but its tests (code-go-checks) and two for its tests (code-go-tests 1 and 2). Each has a build cache of
+  # for everything but its tests (code-go-checks) and two for its tests (code-go-tests 1 and 2). Each but code-tools, which
+  # a cache saved less than a minute, has a build cache of
   # its own (.github/actions/build-cache/), with the paths it uses: under one shared key the first job to finish would save
   # a part and the others could not add theirs. Only a green run on main saves; a pull request restores what main saved,
   # and a job that does not run saves nothing, so what was saved before stays. The cache makes the build quicker and
@@ -311,12 +312,11 @@ jobs:
             ~/.cache/go-build
             ~/.cargo/registry
             ~/.cargo/git
-            .github/devbox/code-go/.devbox/virtenv/rustup
             target
       # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
       - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml). It comes with the
-      # cache; the recipe checks it, and installs it when there is none.
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml). It is not in the
+      # cache: installing it takes seconds, and it was a large part of every cache.
       - run: devbox run -c .github/devbox/code-go -- just rust-toolchain
       - run: devbox run -c .github/devbox/code-go -- just check-code-go-tests ${{ matrix.part }}
       - name: Memory and disk used
@@ -326,7 +326,7 @@ jobs:
             echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
           fi
           df -h .
-          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git .github/devbox/code-go/.devbox/virtenv/rustup target 2>/dev/null || true
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git target 2>/dev/null || true
       - uses: ./.github/actions/build-cache/save
         if: ${{ github.ref == 'refs/heads/main' }}
         with:
@@ -354,20 +354,6 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/code-tools
-      - name: Put zstd on PATH for the caches
-        run: |
-          set -euo pipefail
-          zstd=$(readlink -e .github/devbox/code-tools/.devbox/nix/profile/default/bin/zstd)
-          "$zstd" --version
-          dirname "$zstd" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/build-cache/restore
-        id: cache
-        with:
-          name: code-tools
-          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum') }}
-          paths: &code-tools-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
       - run: devbox run -c .github/devbox/code-tools -- just check-code-tools
       - name: Memory and disk used
         if: ${{ !cancelled() }}
@@ -377,14 +363,6 @@ jobs:
           fi
           df -h .
           du -sh ~/go/pkg/mod ~/.cache/go-build 2>/dev/null || true
-      - uses: ./.github/actions/build-cache/save
-        if: ${{ github.ref == 'refs/heads/main' }}
-        with:
-          name: code-tools
-          paths: *code-tools-paths
-          digest-key: ${{ steps.cache.outputs.digest-key }}
-          github-key: ${{ steps.cache.outputs.github-key }}
-          github-hit: ${{ steps.cache.outputs.github-hit }}
 
   # The Cargo workspace. Some Rust tests build and run Go programs, so the Go caches are here too.
   code-rust:
@@ -424,12 +402,11 @@ jobs:
             ~/.cache/go-build
             ~/.cargo/registry
             ~/.cargo/git
-            .github/devbox/code-rust/.devbox/virtenv/rustup
             target
       # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
       - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml). It comes with the
-      # cache; the recipe checks it, and installs it when there is none.
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml). It is not in the
+      # cache (see the job `code-go-tests`).
       - run: devbox run -c .github/devbox/code-rust -- just rust-toolchain
       - run: devbox run -c .github/devbox/code-rust -- just check-code-rust
       # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
@@ -452,7 +429,7 @@ jobs:
             echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
           fi
           df -h .
-          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git .github/devbox/code-rust/.devbox/virtenv/rustup target 2>/dev/null || true
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git target 2>/dev/null || true
       - uses: ./.github/actions/build-cache/save
         if: ${{ github.ref == 'refs/heads/main' }}
         with:
@@ -515,7 +492,8 @@ jobs:
 
   # GitHub's cache has a limit for the whole repository, and a key of the build caches ends in the day or in the hash of the
   # lock files, so copies pile up and push each other out. After a green run on main, keep the newest entry of each name (the
-  # job with its operating system and architecture, or the leg of the preview build) and remove the older ones. Only these
+  # job with its operating system and architecture, or the leg of the preview build, and `release` and `smokes`, which
+  # end in the hash of the lock files alone) and remove the older ones. Only these
   # names; the digests of the archives (`archive-*`) and every other cache stay.
   #
   # It may delete caches, so it checks out nothing and runs no program of the repository. It is not needed by `light`, and
@@ -538,7 +516,7 @@ jobs:
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
             --jq '.actions_caches[] | select(.ref == "refs/heads/main")
-              | select(.key | test("^(code-(go-checks|go-tests-[12]|tools|rust)-[A-Za-z0-9]+-[A-Za-z0-9]+-[0-9a-f]{64}-[0-9]{4}-[0-9]{2}-[0-9]{2}|preview-rust-[A-Za-z0-9_-]+-[0-9]+-[0-9a-f]{64}|preview-go-[0-9a-f]{64})$"))
+              | select(.key | test("^(code-(go-checks|go-tests-[12]|tools|rust)-[A-Za-z0-9]+-[A-Za-z0-9]+-[0-9a-f]{64}-[0-9]{4}-[0-9]{2}-[0-9]{2}|preview-rust-[A-Za-z0-9_-]+-[0-9]+-[0-9a-f]{64}|preview-go-[0-9a-f]{64}|(release|smokes)-[A-Za-z0-9]+-[0-9a-f]{64})$"))
               | "\(.created_at) \(.id) \(.key | sub("-[0-9a-f]{64}(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$"; "")) \(.key)"' |
             LC_ALL=C sort -r | awk 'seen[$3]++ { print $2, $4 }' |
             while read -r id key; do

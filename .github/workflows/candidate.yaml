@@ -117,7 +117,10 @@ jobs:
       - run: devbox run -- just rust-toolchain
       # A candidate builds from the sources and the locked dependencies alone, as a release does: no cache is restored. A rehearsal
       # restores one, to be quick, and its bytes are never published. It is the cache of the job `release` of checks.yaml, which
-      # alone saves it; the paths are that job's, in its order, or nothing is found.
+      # alone saves it; the paths are that job's, in its order, or nothing is found. The module cache is emptied first:
+      # setup-devbox has put the Go toolchain there, read-only, and tar cannot write over it.
+      - if: ${{ inputs.rehearsal }}
+        run: tools/ci/archive.sh clear ~/go/pkg/mod
       - if: ${{ inputs.rehearsal }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

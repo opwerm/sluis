@@ -192,31 +192,9 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/code-go
-      # The caches are compressed with zstd: actions/cache takes gzip, which needs minutes here, when PATH has no zstd. The
-      # directory of devbox's zstd alone is added, not the whole profile.
-      - name: Put zstd on PATH for the caches
-        run: |
-          set -euo pipefail
-          zstd=$(readlink -e .github/devbox/code-go/.devbox/nix/profile/default/bin/zstd)
-          "$zstd" --version
-          dirname "$zstd" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/build-cache/restore
-        id: cache
-        with:
-          name: code-go
-          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
-          paths: &code-go-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cache/golangci-lint
-            ~/.cargo/registry
-            ~/.cargo/git
-            .github/devbox/code-go/.devbox/virtenv/rustup
-            target
-      # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
-      - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
-      # The Rust toolchain, by itself, before any other step runs cargo (see above). It comes with the
-      # cache; the recipe checks it, and installs it when there is none.
+      # No build cache in the code jobs of this workflow: a pull request does not wait for them (it runs light.yaml, whose
+      # jobs have the caches), and GitHub's cache has no room for a second copy of what light.yaml keeps.
+      # The Rust toolchain, by itself, before any other step runs cargo (see above).
       - run: devbox run -c .github/devbox/code-go -- just rust-toolchain
       - run: devbox run -c .github/devbox/code-go -- just check-code-go
       - name: Memory and disk used
@@ -227,14 +205,6 @@ jobs:
           fi
           df -h .
           du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cache/golangci-lint ~/.cargo/registry ~/.cargo/git .github/devbox/code-go/.devbox/virtenv/rustup target 2>/dev/null || true
-      - uses: ./.github/actions/build-cache/save
-        if: ${{ github.ref == 'refs/heads/main' }}
-        with:
-          name: code-go
-          paths: *code-go-paths
-          digest-key: ${{ steps.cache.outputs.digest-key }}
-          github-key: ${{ steps.cache.outputs.github-key }}
-          github-hit: ${{ steps.cache.outputs.github-hit }}
 
   # Go only, so no Rust toolchain; the small runner is enough for it.
   code-tools:
@@ -252,20 +222,6 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/code-tools
-      - name: Put zstd on PATH for the caches
-        run: |
-          set -euo pipefail
-          zstd=$(readlink -e .github/devbox/code-tools/.devbox/nix/profile/default/bin/zstd)
-          "$zstd" --version
-          dirname "$zstd" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/build-cache/restore
-        id: cache
-        with:
-          name: code-tools
-          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum') }}
-          paths: &code-tools-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
       - run: devbox run -c .github/devbox/code-tools -- just check-code-tools
       - name: Memory and disk used
         if: ${{ !cancelled() }}
@@ -275,14 +231,6 @@ jobs:
           fi
           df -h .
           du -sh ~/go/pkg/mod ~/.cache/go-build 2>/dev/null || true
-      - uses: ./.github/actions/build-cache/save
-        if: ${{ github.ref == 'refs/heads/main' }}
-        with:
-          name: code-tools
-          paths: *code-tools-paths
-          digest-key: ${{ steps.cache.outputs.digest-key }}
-          github-key: ${{ steps.cache.outputs.github-key }}
-          github-hit: ${{ steps.cache.outputs.github-hit }}
 
   # The Cargo workspace. Some Rust tests build and run Go programs, so the Go caches are here too.
   code-rust:
@@ -304,28 +252,7 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
         with:
           devbox-config: .github/devbox/code-rust
-      - name: Put zstd on PATH for the caches
-        run: |
-          set -euo pipefail
-          zstd=$(readlink -e .github/devbox/code-rust/.devbox/nix/profile/default/bin/zstd)
-          "$zstd" --version
-          dirname "$zstd" >> "$GITHUB_PATH"
-      - uses: ./.github/actions/build-cache/restore
-        id: cache
-        with:
-          name: code-rust
-          lock: ${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
-          paths: &code-rust-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cargo/registry
-            ~/.cargo/git
-            .github/devbox/code-rust/.devbox/virtenv/rustup
-            target
-      # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
-      - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
-      # The Rust toolchain, by itself, before any other step runs cargo (see above). It comes with the
-      # cache; the recipe checks it, and installs it when there is none.
+      # The Rust toolchain, by itself, before any other step runs cargo (see above).
       - run: devbox run -c .github/devbox/code-rust -- just rust-toolchain
       - run: devbox run -c .github/devbox/code-rust -- just check-code-rust
       # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
@@ -351,14 +278,6 @@ jobs:
           fi
           df -h .
           du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git .github/devbox/code-rust/.devbox/virtenv/rustup target 2>/dev/null || true
-      - uses: ./.github/actions/build-cache/save
-        if: ${{ github.ref == 'refs/heads/main' }}
-        with:
-          name: code-rust
-          paths: *code-rust-paths
-          digest-key: ${{ steps.cache.outputs.digest-key }}
-          github-key: ${{ steps.cache.outputs.github-key }}
-          github-hit: ${{ steps.cache.outputs.github-hit }}
 
   # The boards' build: every executable cross-compiled for arm64 (Go with CGO off, Rust through zig to static
   # musl, aws-lc-sys included), each checked to be a static aarch64 ELF; the deploy scripts through shellcheck;
@@ -366,7 +285,8 @@ jobs:
   arm64:
     name: 'arm64 (cross-build for the boards, deploy scripts)'
     runs-on: ubuntu-latest
-    # 23 minutes without a cache, 5 more to save it.
+    # About 23 minutes. No build cache: it saved a few minutes that the run does not wait for (the job `release` of this
+    # run is far longer), and its 1.2 GB pushed other caches out.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,19 +295,6 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        with:
-          path: &arm64-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cache/zig
-            target/
-          key: arm64-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            arm64-${{ runner.os }}-
       # Before the build: a zig whose musl malloc keeps memory for ever builds executables that pass every other check.
       - run: devbox run -- just musl-alloc-check
       - run: devbox run -- just build-arm64
@@ -430,12 +337,6 @@ jobs:
           grep -q 'files/uids/uids.env' staged.txt
           # key@ of the card variant requires the card driver, not the software one.
           grep -q '^key@ unit requires: Requires=sluis-drv-key-yubikey-piv@%i.service *$' staged.txt
-      # Only main saves a cache: a release branch and the merge queue start from main's.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        with:
-          path: *arm64-paths
-          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The executables that link a C library (deploy/boards/native.list: the card driver) are built natively, on a hosted
   # arm64 runner, inside the Ubuntu 22.04 userland (ADR 0013), whose glibc is older than any supported system's and whose
@@ -488,19 +389,23 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
+      # setup-devbox has run `go` in the repository, so the Go toolchain that go.mod names is in the module cache already,
+      # read-only: tar cannot write over it, and the restore would count as failed. The cache has it.
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
+      # The cache of the job `smokes`, which alone saves it: that job builds every executable for this target.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
         with:
-          path: &os-containers-paths |
+          path: |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cache/zig
             target/
-          key: os-containers-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+            .cache/rqlite
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            os-containers-${{ runner.os }}-
+            smokes-${{ runner.os }}-
       # The credential driver is the real program in the unit that systemd gives its credentials to (not a stand-in that cats the
       # files), so that the credentials directory systemd makes on this distribution is the one the driver must accept.
       - name: Build the credential driver for the runner
@@ -510,11 +415,6 @@ jobs:
           SLUIS_OS_IMAGE: ${{ matrix.image }}
           SLUIS_OS_CREDENTIAL_DRIVER: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/release/credential
         run: devbox run -- go test -count=1 -v -run '^TestBoardsDeployOnASystemdContainer$' ./tools/gen/units
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        with:
-          path: *os-containers-paths
-          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The deny matrix (ADR 0002, "Enforcement is tested"; REQ-DATA-066, REQ-KEYS-044, REQ-ISO-090): the local installation
   # under Compose, as `just local-deny` runs it, and a probe as each caller's uid, with its unit's groups, at each socket.
@@ -536,6 +436,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
+      # The module cache is emptied before the restore (see the job `os-containers`).
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
       # The cache of the job `smokes`, which alone saves it: this job builds the same local installation.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -599,7 +501,9 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      # This job saves the cache that `smokes-certificate` and `deny` restore (the step at the end).
+      # This job saves the cache that `smokes-certificate`, `deny`, `os-containers` and the workflow Conformance restore
+      # (the step at the end). The module cache is emptied before the restore (see the job `os-containers`).
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
@@ -680,6 +584,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
+      # The module cache is emptied before the restore (see the job `os-containers`).
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
       # The cache of the job `smokes`, which alone saves it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -780,6 +686,9 @@ jobs:
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: devbox run -- just rust-toolchain
+      # The module cache is emptied before the restore (see the job `os-containers`).
+      - if: ${{ steps.scope.outputs.run == 'true' }}
+        run: tools/ci/archive.sh clear ~/go/pkg/mod
       # The job `candidate` restores this cache too (candidate.yaml): the same paths in the same order, or it finds nothing.
       - if: ${{ steps.scope.outputs.run == 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

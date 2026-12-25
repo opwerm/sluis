@@ -37,10 +37,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils genisoimage jq
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sluis-os-vm
-          key: sluis-os-vm-rocky-10.2-20260525
+      # The machine's image is downloaded each night (os-vm-test.sh checks its SHA-256): that takes less than a minute, and
+      # GitHub's cache has no room for it.
       - name: Deploy to the machine and check the labels, the domains and the AVC log
         env:
           SLUIS_VM_LOGS: ${{ runner.temp }}/vm-logs

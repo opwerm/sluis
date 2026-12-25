@@ -35,15 +35,7 @@ jobs:
       # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code` of
       # checks.yaml).
       - run: devbox run -- just rust-toolchain
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        with:
-          path: &advisories-go-paths |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: advisories-go-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            advisories-go-${{ runner.os }}-
+      # No cache of Go's files: they saved a few seconds of a three-minute job.
       # cargo audit keeps the RustSec database as a git checkout in ~/.cargo/advisory-db and fetches only the difference,
       # so a copy up to a week old is brought up to date before it is read: a stale cache never hides an advisory. The key
       # is the ISO week. govulncheck and osv-scanner ask their services (vuln.go.dev, api.osv.dev) for what they need,
@@ -64,8 +56,3 @@ jobs:
           SLUIS_ADVISORIES_PKG_CONFIG: /usr/bin/pkg-config
       # The licence rule for Rust (REQ-SUPPLY-045), over the same lock file: cargo deny check licenses, about a second.
       - run: devbox run -- just check-licenses
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
-        with:
-          path: *advisories-go-paths
-          key: ${{ steps.cache.outputs.cache-primary-key }}
