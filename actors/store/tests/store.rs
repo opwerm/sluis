@@ -9,14 +9,16 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use atoom_blocks_state::atoom::state::v1alpha1::ListTenantsRequest;
+use atoom_blocks_state::atoom::state::v1alpha1::{
+    Address as StateAddress, ExportRequest, Item, ListTenantsRequest, RestoreRequest,
+};
 use buffa::Message as _;
 use common::*;
 use connectrpc::error::ErrorCode;
 use serde_json::Value;
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_proto::sluis::store::v2alpha1::{GetRequest, GetResponse, ListRequest, Verb};
-use sluis_registry::Scope;
+use sluis_registry::{Class, Scope};
 
 const WRITES: [&str; 4] = ["create", "update", "delete", "apply"];
 
@@ -2456,6 +2458,7 @@ async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
 #[tokio::test]
 async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
     let f = F::new().await;
+    session_reads_and_writes(&f).await;
     let mut allowed = 0;
     // Every actor the call graph lets reach store@; the guard answers anyone else before the block.
     for actor in sluis_registry::actors()
@@ -2504,4 +2507,126 @@ async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
             && e.fields.contains(&("verb", "list_tenants".to_owned()))),
         "{events:?}"
     );
+}
+
+/// session creates and reads an item of a kind of the boundary and one of a tenant's kind: what an actor may do, before the
+/// calls that no actor may make.
+async fn session_reads_and_writes(f: &F) {
+    f.as_("session");
+    let device = with_ttl(op(Verb::CREATE, "device-code", "", "d1", b"x"), 600);
+    f.write(vec![device], b"").await.unwrap();
+    f.get("device-code", "", "d1").await.unwrap();
+    let chain = with_ttl(op(Verb::CREATE, "session-chain", "acme", "s1", b"x"), 3600);
+    let grant = f.grant("session", &["acme"], &WRITES, 60);
+    f.write(vec![chain], &grant).await.unwrap();
+    f.get("session-chain", "acme", "s1").await.unwrap();
+}
+
+/// The actors the call graph lets reach store@, and the kinds a store holds: the block refuses a config or a secret kind
+/// before the rules are asked.
+fn every_actor_and_stored_kind() -> Vec<(&'static str, &'static sluis_registry::Kind)> {
+    let mut all = Vec::new();
+    for actor in sluis_registry::actors()
+        .iter()
+        .filter(|a| sluis_registry::may_call(a.name, "store"))
+    {
+        for kind in sluis_registry::kinds()
+            .iter()
+            .filter(|k| !matches!(k.class, Class::Config | Class::Secret))
+        {
+            all.push((actor.name, kind));
+        }
+    }
+    all
+}
+
+/// The rules' refusal of `verb` is an audit fact that names it.
+fn audited_refusal(f: &F, verb: &str) {
+    let events = f.audit();
+    assert!(
+        events.iter().any(|e| e.action == "store.refused"
+            && e.reason == "rule"
+            && e.fields.contains(&("verb", verb.to_owned()))),
+        "{events:?}"
+    );
+}
+
+/// verifies: REQ-DATA-047
+/// atoom's `Restore` writes an item at a version the caller names, and counts as a write (atoom 0065). The registry's rule
+/// table has no such verb, so an actor that may write a kind may not restore it, with a good grant or without one.
+#[tokio::test]
+async fn restore_is_refused_for_every_actor() {
+    let f = F::new().await;
+    session_reads_and_writes(&f).await;
+    let held = (f.durable_keys().await, f.temp_keys().await);
+    for (actor, kind) in every_actor_and_stored_kind() {
+        let tenant = match kind.scope {
+            Scope::BoundaryTenant => "acme",
+            Scope::Boundary => "",
+        };
+        let authorization = f.grant(actor, &["acme"], &WRITES, 60);
+        f.as_(actor);
+        let got = f
+            .state
+            .restore(RestoreRequest {
+                items: vec![Item {
+                    address: StateAddress {
+                        tenant: tenant.into(),
+                        kind: kind.segment.into(),
+                        // A good id for every kind: `data` is a purpose of a key wrap of a tenant and of the boundary.
+                        id: "data/r1".into(),
+                        ..StateAddress::default()
+                    }
+                    .into(),
+                    version: 7,
+                    value: b"x".to_vec(),
+                    ..Item::default()
+                }],
+                authorization,
+                ..RestoreRequest::default()
+            })
+            .await
+            .map(|_| ());
+        let e = got.expect_err(&format!("{actor} restored {}", kind.segment));
+        assert_eq!(
+            (e.code, reason(&e).as_str()),
+            (ErrorCode::PermissionDenied, "rule"),
+            "{actor} on {}: {e:?}",
+            kind.segment
+        );
+    }
+    assert_eq!((f.durable_keys().await, f.temp_keys().await), held);
+    audited_refusal(&f, "restore");
+}
+
+/// verifies: REQ-DATA-047
+/// atoom's `Export` reads every item of a kind, of every tenant and owner (atoom 0065). The registry's rule table has no
+/// such verb, so an actor that may read a kind may not export it.
+#[tokio::test]
+async fn export_is_refused_for_every_actor() {
+    let f = F::new().await;
+    session_reads_and_writes(&f).await;
+    for (actor, kind) in every_actor_and_stored_kind() {
+        f.as_(actor);
+        // The refusal of a stream comes with the call or with its first message.
+        let got = async {
+            let mut stream = f
+                .state
+                .export(ExportRequest {
+                    kinds: vec![kind.segment.into()],
+                    ..ExportRequest::default()
+                })
+                .await?;
+            stream.message().await.map(|_| ())
+        }
+        .await;
+        let e = got.expect_err(&format!("{actor} exported {}", kind.segment));
+        assert_eq!(
+            (e.code, reason(&e).as_str()),
+            (ErrorCode::PermissionDenied, "rule"),
+            "{actor} on {}: {e:?}",
+            kind.segment
+        );
+    }
+    audited_refusal(&f, "export");
 }

@@ -1,5 +1,5 @@
 source: opwerm/atoom
-version: 0.27.1
-tag: v0.27.1
-commit: 3e6054ccb7ff054637a3c7cedcafc73738abf810
-sha256: 534f4718e389aadfd11e8b492eb5973e978fc288e973822d96b8551ab6efccdd
+version: 0.28.0
+tag: v0.28.0
+commit: 47f7cb58460820dcf057d8a1d3a780fd5bb4cafb
+sha256: 6414745447806e09d09230d75223399d57b00fc40f9abcb08742b66ef787425d

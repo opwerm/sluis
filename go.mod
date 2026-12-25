@@ -5,18 +5,18 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	atoom.id/blob v0.27.1
-	atoom.id/common v0.27.1
-	atoom.id/destination v0.27.1
-	atoom.id/key v0.27.1
-	atoom.id/key/pinrelease v0.27.1
-	atoom.id/key/slotplan v0.27.1
-	atoom.id/key/software v0.27.1
-	atoom.id/key/yubikeypiv v0.27.1
-	atoom.id/socket v0.27.1
-	atoom.id/source v0.27.1
-	atoom.id/store v0.27.1
-	atoom.id/transport v0.27.1
+	atoom.id/blob v0.28.0
+	atoom.id/common v0.28.0
+	atoom.id/destination v0.28.0
+	atoom.id/key v0.28.0
+	atoom.id/key/pinrelease v0.28.0
+	atoom.id/key/slotplan v0.28.0
+	atoom.id/key/software v0.28.0
+	atoom.id/key/yubikeypiv v0.28.0
+	atoom.id/socket v0.28.0
+	atoom.id/source v0.28.0
+	atoom.id/store v0.28.0
+	atoom.id/transport v0.28.0
 	connectrpc.com/connect v1.21.1
 	filippo.io/torchwood v0.11.0
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -30,9 +30,9 @@ require (
 )
 
 require (
-	atoom.id/driver v0.27.1 // indirect
-	atoom.id/key/pivattest v0.27.1 // indirect
-	atoom.id/strictjson v0.27.1 // indirect
+	atoom.id/driver v0.28.0 // indirect
+	atoom.id/key/pivattest v0.28.0 // indirect
+	atoom.id/strictjson v0.28.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-piv/piv-go/v2 v2.6.0 // indirect
