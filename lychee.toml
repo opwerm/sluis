@@ -35,7 +35,8 @@ exclude = [
   '^https://sluis\.id/',
   # Files and pages that exist only once the governance files and the roadmap
   # project are merged or created; the site links to them by their final path.
-  '^https://github\.com/(truvity|opwerm)/sluis/(blob|tree|edit)/',
+  '^https://github\.com/truvity/sluis/(blob|tree|edit)/',
+  '^https://github\.com/opwerm/sluis/(blob|tree|edit)/',
   '^https://github\.com/orgs/truvity/projects',
   # www.rfc-editor.org redirects /rfc/rfcNNNN to /info/rfcNNNN/ and that page to itself
   # (301 in a loop) or answers 502, as of 2026-11-01; with the timeout and the retries
