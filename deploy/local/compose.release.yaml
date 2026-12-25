@@ -30,7 +30,7 @@ services:
       test: ["CMD", "/usr/libexec/sluis/drivers/exporter/dir", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/directory.sock", "--root", "/srv/public", "--state-dir", "/var/lib/sluis-state/dev/drv-exporter-dir", "--socket-gid", "61031"]
 
   drv-exporter-fs:
-    image: ${SLUIS_IMAGE_driver_exporter_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/truvity/sluis}/driver-exporter-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    image: ${SLUIS_IMAGE_driver_exporter_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-exporter-fs:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/drivers/exporter/fs"]
     healthcheck:

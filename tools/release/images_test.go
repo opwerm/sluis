@@ -667,7 +667,7 @@ func TestTheTokenIsNeverSentToAnotherHostOrOverPlainHTTP(t *testing.T) {
 
 func TestSplitPrefix(t *testing.T) {
 	for in, want := range map[string][2]string{
-		"ghcr.io/opwerm/sluis":  {"https://ghcr.io", "opwerm/sluis"},
+		"ghcr.io/opwerm/sluis":   {"https://ghcr.io", "opwerm/sluis"},
 		"localhost:5055/sluis":   {"http://localhost:5055", "sluis"},
 		"127.0.0.1:1/sluis/more": {"http://127.0.0.1:1", "sluis/more"},
 	} {
