@@ -1,9 +1,9 @@
 //! Reading every backed-up kind, as store@ holds it: sealed values stay sealed and hashed ones stay hashes
 //! (REQ-BACKUP-046). The job reads with the raw store service, because the typed client drops the declared indexes.
 //!
-//! The store has no read at one point in time, so the **order is a safety property**: the values first, the data key wraps
-//! after them, so that the wrap of a value that was read is read after it, and the revocations and deletions last. The
-//! tenants of a kind come from the state block's `ListTenants`, and are asked for again at the end: a tenant that appeared
+//! The store has no read at one point in time, so the **order is a safety property** ([`READ_ORDER`]): the values first, the
+//! data key wraps after them, so that the wrap of a value that was read is read after it, and the revocations and deletions
+//! last. The tenants of a kind come from the state block's `ListTenants`, and are asked for again at the end: a tenant that appeared
 //! meanwhile is read too, in the same order.
 //!
 //! The items wait in a file of `work/`, not in memory: memory holds one page and, for each item, its address and place.
@@ -16,6 +16,7 @@ use atoom_blocks_state::atoom::state::v1alpha1::{ListTenantsRequest, StateServic
 use buffa::Message as _;
 use connectrpc::ConnectError;
 use connectrpc::error::ErrorCode;
+use sluis_backup::sluis::{Class, READ_ORDER, class};
 use sluis_backup::{Index, Item};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, Client, Transport, refusal_reason};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -23,15 +24,6 @@ use sluis_proto::sluis::store::v2alpha1::{
 };
 use sluis_registry::Scope;
 
-/// The kind of the data key wraps, read after the values.
-const WRAPS: &str = "data-key-wrap";
-/// The kinds of revocations and deletions, read last.
-const LAST: [&str; 4] = [
-    "key-revocation",
-    "revocation",
-    "ssh-revocation",
-    "tombstone",
-];
 /// The items of one page of a listing: few, so that a page of large items stays small.
 const PAGE: i32 = 16;
 /// The tenants of one page.
@@ -287,15 +279,8 @@ impl Reader {
             let row = sluis_registry::kind_by_segment(k).ok_or(Fail::Io)?;
             order.push((row.segment, row.scope));
         }
-        // Values, then wraps, then revocations and deletions; the sort keeps the registry's order inside each.
-        let phase = |k: &str| {
-            if LAST.contains(&k) {
-                2
-            } else {
-                u8::from(k == WRAPS)
-            }
-        };
-        order.sort_by_key(|(k, _)| phase(k));
+        // The sort keeps the registry's order inside each class.
+        order.sort_by_key(|(k, _)| READ_ORDER.iter().position(|c| *c == class(k)));
 
         let none = BTreeSet::new();
         let mut seen: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -307,13 +292,13 @@ impl Reader {
         // read again after them, so that the order holds for what appeared too.
         let mut appeared = false;
         for (kind, scope) in &order {
-            let skip = if phase(kind) > 0 && appeared {
+            let skip = if class(kind) != Class::Value && appeared {
                 &none
             } else {
                 seen.get(kind).unwrap_or(&none)
             };
             let new = self.kind(kind, *scope, skip, &mut into).await?;
-            appeared |= phase(kind) < 2 && !new.is_empty();
+            appeared |= class(kind) != Class::Withdrawal && !new.is_empty();
         }
         Ok(into)
     }
