@@ -615,13 +615,68 @@ requirements:
     rationale: "A restore into a live installation by mistake would replace newer state (ADR 0010)."
     level: MUST
     source: design-decision
+    # Withdrawn 2026-12-25: ADR 0089 leaves no overwrite, because the store port has none.
+    status: withdrawn
+    superseded_by: [REQ-BACKUP-067]
+    runtimes: all
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a restore into a non-empty destination is refused"}
+  - id: REQ-BACKUP-067
+    area: BACKUP
+    statement: "A restore MUST refuse a target whose store already holds an item, unless it resumes a restore of the same plan digest."
+    rationale: "The store cannot write over an item, and a restore into a live installation would mix two states (ADR 0089)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a non-empty target is refused; a stopped restore resumes with its plan digest and is refused with another"}
+  - id: REQ-BACKUP-068
+    area: BACKUP
+    statement: "A restore MUST change a mark that is part of every ETag of the KV service."
+    rationale: "Versions repeat after a restore, so an ETag from before it could match other content (ADR 0089)."
+    level: MUST
+    source: design-decision
     status: planned
     milestone: parity
     runtimes: all
     standards: []
     issues: [835]
     verification:
-      - {kind: integration-test, ref: "a restore into a non-empty destination is refused"}
+      - {kind: integration-test, ref: "after a restore the ETag of a secret differs and a change with the old if_match is refused"}
+  - id: REQ-BACKUP-069
+    area: BACKUP
+    statement: "A restore MUST refuse an archive whose SHA-384 the operator has not given."
+    rationale: "Anyone with a public recipient key can make an archive that opens (ADR 0089)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a restore with no digest, or with the digest of another archive, writes nothing"}
+  - id: REQ-BACKUP-070
+    area: BACKUP
+    statement: "The holder of a lease MUST NOT write its fencing token anywhere but to the store, and nothing else may check one."
+    rationale: "A restore writes no lease, so the tokens start again at 1 (ADR 0089)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "no file, record or call of a lease holder carries its token, except its calls to the store"}
   - id: REQ-BACKUP-043
     area: BACKUP
     statement: "A restore run as a plan MUST write nothing."
