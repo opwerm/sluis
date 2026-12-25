@@ -8,7 +8,7 @@ sidebar:
 
 Everything sluis keeps is a **kind**: a typed resource declared once in the kind registry. Each kind has an address, one storage class, a treatment, a profile and exactly one writer. The registry is the single source of the store's rules, the backup list, the deny matrix and the generated pages, so the security of the design rests on who may change which kind and who can read it. The records are [ADR 0004](/decisions/0004-the-data-model/) for the model and [ADR 0005](/decisions/0005-the-store/) for the store; the kinds themselves are on the generated [Kinds](/reference/kinds/) page and their rules on [Rules](/reference/rules/).
 
-The mechanics are atoom's. The registry, the store and the configuration are its `state` block (planned) over its [store](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
+The mechanics are atoom's. The registry, the store and the configuration are its `state` block (planned) over its [store](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md) and [source](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md) ports; any product extends the registry, and audit declares its own kinds in it. This page explains what sluis declares and decides.
 
 ## Kinds
 

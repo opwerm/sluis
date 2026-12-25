@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/mod/sumdb/note"
 
-	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
+	transportv1alpha1 "atoom.id/transport/gen/atoom/transport/v1alpha1"
 )
 
 // keysOf collects every object key of a decoded JSON value, at any depth.

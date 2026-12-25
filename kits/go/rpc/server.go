@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/socket"
+	"atoom.id/socket"
 	"sluis.id/kits/go/registry"
 )
 
@@ -114,7 +114,7 @@ func HandlerOptions(cfg ServerConfig) []connect.HandlerOption {
 	}
 }
 
-// Serve serves the handlers on cfg.Socket through atoom's socket transport (github.com/truvity/atoom/socket): the
+// Serve serves the handlers on cfg.Socket through atoom's socket transport (atoom.id/socket): the
 // socket is made fresh (a stale socket file is replaced, a symlink refused) with its mode and group, the peer
 // credentials are read once per connection, and every call passes the guard before its message is decoded. The
 // rule of the guard is sluis's: the registry names the peer's uid, the caller must be of this boundary's uid block,

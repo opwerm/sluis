@@ -27,8 +27,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
+	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
+	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"

@@ -18,7 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"

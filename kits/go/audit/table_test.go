@@ -13,7 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 )
 
 // actionCases reads the example record of every action.

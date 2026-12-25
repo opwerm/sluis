@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/truvity/atoom/key/purpose"
-	"github.com/truvity/atoom/key/slotplan"
+	"atoom.id/key/purpose"
+	"atoom.id/key/slotplan"
 )
 
 // Since atoom 0.3.0 the card driver serves the purposes its host declares, in the slots it names, and keeps no list of its own. What a

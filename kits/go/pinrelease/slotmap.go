@@ -1,5 +1,5 @@
 // Package pinrelease reads the slot map of the signed KeyPlan, which stays in sluis (the signed configuration is its own contract). The wire
-// format of the PIN release is atoom's: github.com/truvity/atoom/key/pinrelease.
+// format of the PIN release is atoom's: atoom.id/key/pinrelease.
 package pinrelease
 
 import (
@@ -10,7 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	atoompin "github.com/truvity/atoom/key/pinrelease"
+	atoompin "atoom.id/key/pinrelease"
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/kits/go/configpayload"

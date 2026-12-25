@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/truvity/atoom/key/slotplan"
+	"atoom.id/key/slotplan"
 	"sluis.id/kits/go/handoff"
 )
 

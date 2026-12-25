@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/key/internal/keyd"
 	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/rpc"

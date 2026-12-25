@@ -12,7 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 )
 
 // The Refusal reasons of the integration contracts (docs/reference/contracts.md, "Connect codes"), each with its one

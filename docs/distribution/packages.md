@@ -8,7 +8,7 @@ sidebar:
 
 A sluis release is one version of the whole repository, published as archives, packages, Lambda zips, images and a chart, with checksums and SBOMs. Today a release publishes archives, checksums and SBOMs on GitHub Releases and images on GHCR. Packages are built and tested but no release has published them; the distribution site, the Lambda zips and the chart are not built. The design is [0013](/decisions/0013-release-train-packaging-and-distribution/). How to check what you downloaded is [Release signing](/distribution/release-signing/).
 
-sluis packages its own executables only: the actors, the command-line tool, the node agent and the console's single-page app. The drivers are [atoom's](https://github.com/truvity/atoom/blob/master/docs/packages.md), and so are the audit pieces' packages ([audit 0016](https://github.com/truvity/audit/blob/master/docs/decisions/0016-distribution-and-the-lambda-shape.md)).
+sluis packages its own executables only: the actors, the command-line tool, the node agent and the console's single-page app. The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md), and so are the audit pieces' packages ([audit 0016](https://github.com/truvity/audit/blob/master/docs/decisions/0016-distribution-and-the-lambda-shape.md)).
 
 ## At a glance
 
@@ -61,7 +61,7 @@ The adapters are actors. atoom's drivers install at `/usr/bin/atoom-<id>`.
 | `sluis-host` | The root host service, mainly for [SSH](/integrations/infrastructure-access/#ssh); it never listens on the network | Planned |
 | `sluis-install-boards` | The meta-package of the boards installation | Planned |
 
-- **No package carries a driver.** A driver is a package of atoom, `atoom-driver-<port>-<driver>`, and the unit of its holder starts it; only the holder can open its socket ([0003](/decisions/0003-units-transports-and-fusion/#units)). The one sluis package that depends on atoom packages is a meta-package, which lists the driver packages its installation runs. For the boards that is, for example, `atoom-driver-store-rqlite`, `atoom-driver-key-yubikeypiv` and the file and credential source drivers. A KMS-only host installs no card driver and no pcscd. The system dependencies of a driver are its package's ([atoom packages](https://github.com/truvity/atoom/blob/master/docs/packages.md)).
+- **No package carries a driver.** A driver is a package of atoom, `atoom-driver-<port>-<driver>`, and the unit of its holder starts it; only the holder can open its socket ([0003](/decisions/0003-units-transports-and-fusion/#units)). The one sluis package that depends on atoom packages is a meta-package, which lists the driver packages its installation runs. For the boards that is, for example, `atoom-driver-store-rqlite`, `atoom-driver-key-yubikeypiv` and the file and credential source drivers. A KMS-only host installs no card driver and no pcscd. The system dependencies of a driver are its package's ([atoom packages](https://github.com/opwerm/atoom/blob/master/docs/packages.md)).
 <!-- terms-allow: sluis-driver -->
 - **Open:** until the switch to atoom's packages, the tree still builds and packages its driver host executables as `sluis-driver-*`. After the switch, sluis's package list has no driver in it ([0013](/decisions/0013-release-train-packaging-and-distribution/#consequences)).
 - **A package that holds work actors depends on the foundation packages and on no other such package.** A host that runs the foundation only installs no work actor.
@@ -210,15 +210,15 @@ The build is `.goreleaser.yaml`, which `just release-gen` writes from the tree; 
 
 - **an app zip,** one per executable, named `sluis-<kind>-<name>_<version>_<arch>.zip`, holding the package's binary; arm64 is the default;
 - **a config layer;**
-- **one merged drivers layer,** only where a driver's language differs from the function's. The layer is made from atoom's extension zips ([atoom 0010](https://github.com/truvity/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md)); a driver in the function's own language is linked in.
+- **one merged drivers layer,** only where a driver's language differs from the function's. The layer is made from atoom's extension zips ([atoom 0010](https://github.com/opwerm/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md)); a driver in the function's own language is linked in.
 
 Functions, schedules, roles and invoke grants are derived from the actor registry ([0002](/decisions/0002-families-of-actors/)). The build fails when a function needs more layers than Lambda allows. sluis publishes no public layer ARNs: an installation verifies the zips and publishes the layers into its own account. What a layer bundles is in the [runtime dependency matrix](/distribution/dependencies/). Drivers that need a disk or a long-running process have no Lambda form ([Serverless](/runtimes/serverless/)).
 
-**Open:** the zips, the vendored Web Adapter and the layer merge are not built; atoom's extension zips are step B9 of its [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md).
+**Open:** the zips, the vendored Web Adapter and the layer merge are not built; atoom's extension zips are step B9 of its [plan](https://github.com/opwerm/atoom/blob/master/docs/plan.md).
 
 ## OCI images
 
-One image per process, so a container runs its one executable only. Multi-arch images are on GHCR as `ghcr.io/truvity/sluis/<kind>-<name>`, for example `ghcr.io/truvity/sluis/actor-entry`, since `v2.0.0-alpha.1`. No image is named `sluis`: that name belongs to v1. The tag is the release version, with no `latest`; pull by digest, and find every digest of a release in its `release-images.txt`. Driver images are [atoom's](https://github.com/truvity/atoom/blob/master/docs/packages.md).
+One image per process, so a container runs its one executable only. Multi-arch images are on GHCR as `ghcr.io/truvity/sluis/<kind>-<name>`, for example `ghcr.io/truvity/sluis/actor-entry`, since `v2.0.0-alpha.1`. No image is named `sluis`: that name belongs to v1. The tag is the release version, with no `latest`; pull by digest, and find every digest of a release in its `release-images.txt`. Driver images are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md).
 
 - The base is distroless `static`, or distroless with glibc for a cgo executable. What an image installs, and what stays on the host, is in the [runtime dependency matrix](/distribution/dependencies/).
 - The executable sits at the package's path, byte for byte, and a label names its source package. A release test compares the images' binaries with the packages' files by hash.
@@ -309,4 +309,4 @@ The artifacts of one release are built, tested and shipped together, and each al
 
 ## atoom
 
-sluis consumes atoom by release ([atoom 0015](https://github.com/truvity/atoom/blob/master/docs/decisions/0015-versioning-and-consumption.md)). `third_party/atoom/PIN` names the release, tag, commit and checksum of the vendored proto files. `just atoom-sync X.Y.Z` moves the pin and `just atoom-check` fails when `go.mod`, `Cargo.toml` and the pin disagree or atoom's CI is not green on the pinned commit. atoom's release flow is [atoom's](https://github.com/truvity/atoom/blob/master/docs/release.md).
+sluis consumes atoom by release ([atoom 0015](https://github.com/opwerm/atoom/blob/master/docs/decisions/0015-versioning-and-consumption.md)). `third_party/atoom/PIN` names the release, tag, commit and checksum of the vendored proto files. `just atoom-sync X.Y.Z` moves the pin and `just atoom-check` fails when `go.mod`, `Cargo.toml` and the pin disagree or atoom's CI is not green on the pinned commit. atoom's release flow is [atoom's](https://github.com/opwerm/atoom/blob/master/docs/release.md).

@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/truvity/atoom/key/yubikeypiv"
+	"atoom.id/key/yubikeypiv"
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/kits/go/configpayload"
@@ -28,7 +28,7 @@ import (
 // of the repository that holds the configuration and by nobody on the node, store@'s user cannot write it, and the driver
 // reads it read-only under its own identity.
 //
-// The driver is atoom's (github.com/truvity/atoom/key/yubikeypiv); the KeyPlan is sluis's own contract, so the read is made here
+// The driver is atoom's (atoom.id/key/yubikeypiv); the KeyPlan is sluis's own contract, so the read is made here
 // and plugged in through the interface yubikeypiv.PeerKeys: the driver asks for the pin-release key that the plan lists for a
 // node, and checks the signature of the text with it.
 //

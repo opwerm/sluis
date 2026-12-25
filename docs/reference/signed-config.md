@@ -8,7 +8,7 @@ sidebar:
 
 No configuration is signed ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). Config reaches its readers as plain documents, one per config kind, read from a config source and loaded as a whole ([0005](/decisions/0005-the-store/#configuration-loading)). What makes a document trustworthy is the path it travels, and [The trusted source](#the-trusted-source) says what that path is.
 
-This page keeps its address, `/reference/signed-config/`, and its file name, `signed-config.md`, though it no longer describes signed documents: the decision records link to that address and are not edited, and code and tools name the path. It says what sluis supplies as the host of the loading. The loading mechanics belong to atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md), which reads documents through the [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md). store@ hosts the block and loads its config through it ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)); key@ and the card driver read the documents they act on themselves, with `kits/go/configpayload`.
+This page keeps its address, `/reference/signed-config/`, and its file name, `signed-config.md`, though it no longer describes signed documents: the decision records link to that address and are not edited, and code and tools name the path. It says what sluis supplies as the host of the loading. The loading mechanics belong to atoom's [state block](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md), which reads documents through the [source port](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md). store@ hosts the block and loads its config through it ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)); key@ and the card driver read the documents they act on themselves, with `kits/go/configpayload`.
 
 ## The trusted source
 
@@ -70,7 +70,7 @@ Each start and each reload is an audit fact, `store.start` and `store.reload`, t
 
 ## The config sources sluis selects
 
-The `file` driver (a directory, a mounted ConfigMap or a Lambda layer) is built; `appconfig` (an AWS AppConfig profile) is planned. Both are atoom's source drivers; the facts of each, such as how a newer version is signalled, are on atoom's [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) page. A Lambda layer cannot change under a running function, so a new layer is a new function version, and a config that must change without a deploy comes from AppConfig ([Serverless](/runtimes/serverless/)).
+The `file` driver (a directory, a mounted ConfigMap or a Lambda layer) is built; `appconfig` (an AWS AppConfig profile) is planned. Both are atoom's source drivers; the facts of each, such as how a newer version is signalled, are on atoom's [source port](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md) page. A Lambda layer cannot change under a running function, so a new layer is a new function version, and a config that must change without a deploy comes from AppConfig ([Serverless](/runtimes/serverless/)).
 
 ## Declarations
 

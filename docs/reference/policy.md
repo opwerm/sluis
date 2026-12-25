@@ -12,9 +12,9 @@ A **grant name** is an entry of the vocabulary, `<scope>:<thing>:<role>`, or `<s
 
 ## What atoom supplies
 
-- **Cedar is a library,** `cedar-policy` in Rust and `cedar-go` in Go, used directly. There is no policy engine port ([atoom 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)). `policy` is written in Rust and uses `cedar-policy`; callers reach it through its ConnectRPC contract and never link Cedar.
+- **Cedar is a library,** `cedar-policy` in Rust and `cedar-go` in Go, used directly. There is no policy engine port ([atoom 0011](https://github.com/opwerm/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)). `policy` is written in Rust and uses `cedar-policy`; callers reach it through its ConnectRPC contract and never link Cedar.
 - **atoom shares four things around the engine:** the policy bundle (schema, policies, templates and links in one document, read through the source port), the loading rules (validate in strict mode, compile once and swap atomically, keep the last good set on a failed reload, refuse a cold start with no valid set, no I/O during a decision), loaders in Go and in Rust, and a decision test set that runs against both engines.
-- **Built and planned.** atoom has built all four ([its policy loader](https://github.com/truvity/atoom/blob/master/policy/docs/policy-loader.md)). `policy` still has a loader of its own that follows the rules; adopting atoom's Rust loader is planned.
+- **Built and planned.** atoom has built all four ([its policy loader](https://github.com/opwerm/atoom/blob/master/policy/docs/policy-loader.md)). `policy` still has a loader of its own that follows the rules; adopting atoom's Rust loader is planned.
 - **The schema, the layers, the grants and the vocabulary are sluis's,** and are described below.
 
 ## The schema is sluis's, the policy is the operator's
@@ -374,7 +374,7 @@ A template is policy declared in a `Policy` document, with `?principal` and `?re
 
 ### How links reach `policy`
 
-- **`policy` reads the effective policy set,** `EffectivePolicySet(boundary, tenant)`, through the store: the four layers composed by union with Cedar forbid-wins, each part with the version it came from ([0004](/decisions/0004-the-data-model/#layered-and-linked-kinds)). The links are part of it. `policy` recompiles when the set changes, by watch, or by a re-read with an ETag on Lambda ([0005](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md)).
+- **`policy` reads the effective policy set,** `EffectivePolicySet(boundary, tenant)`, through the store: the four layers composed by union with Cedar forbid-wins, each part with the version it came from ([0004](/decisions/0004-the-data-model/#layered-and-linked-kinds)). The links are part of it. `policy` recompiles when the set changes, by watch, or by a re-read with an ETag on Lambda ([0005](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md)).
 - **The request names the tenant,** and the asker sends only facts. `policy` links the templates in memory, validates the result, and evaluates. The digest of the set is in the audit record.
 - **A link that cannot be applied denies the request.** An unknown template, a slot of the wrong type or a grant name the vocabulary no longer has means the layers have drifted, and ignoring the link could drop a `forbid`. The store refuses the write of such a link, and it refuses a config snapshot that removes a template a link names ([0005](/decisions/0005-the-store/#configuration-loading)), so the denial is the last line. It is audited with the link id.
 
@@ -773,7 +773,7 @@ The 31 vectors cover these groups, each with the decision and the ids of the det
 - **Signing (20 to 23).** The release workflow on a version tag signs; the same workflow on a branch, another repository, or a proof with no environment does not.
 - **Delegation (24 to 29).** A company administrator binds their company's account to a grant of their company's scope; another company's account, a grant of another scope, and a revocation are refused; the security account links a revocation; a person who is no delegate links nothing.
 
-The rules for KV have no vectors here; the tests of `policy` ask them (`actors/policy/tests/kv.rs`). The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
+The rules for KV have no vectors here; the tests of `policy` ask them (`actors/policy/tests/kv.rs`). The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/opwerm/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
 
 
 ## What `sluis config check` checks

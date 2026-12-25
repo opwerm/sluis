@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	storev1alpha1 "github.com/truvity/atoom/store/gen/atoom/store/v1alpha1"
+	storev1alpha1 "atoom.id/store/gen/atoom/store/v1alpha1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// The item port is atoom's (github.com/truvity/atoom/store, pinned by release: third_party/atoom/README.md), and this test holds the pinned
+// The item port is atoom's (atoom.id/store, pinned by release: third_party/atoom/README.md), and this test holds the pinned
 // contract to what the requirement says of it: a driver sees items only.
 //
 // verifies: REQ-DATA-069

@@ -22,7 +22,7 @@ import (
 	"filippo.io/torchwood"
 	"golang.org/x/mod/sumdb/tlog"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"

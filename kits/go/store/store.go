@@ -21,8 +21,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	commonv1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
-	"github.com/truvity/atoom/common/refusal"
+	commonv1alpha1 "atoom.id/common/gen/atoom/common/v1alpha1"
+	"atoom.id/common/refusal"
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/truvity/atoom/key/yubikeypiv"
+	"atoom.id/key/yubikeypiv"
 
 	"sluis.id/kits/go/rpc"
 )

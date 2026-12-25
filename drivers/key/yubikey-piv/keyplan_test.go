@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/truvity/atoom/key/yubikeypiv"
+	"atoom.id/key/yubikeypiv"
 )
 
 // The card driver is atoom's: it asks its host, through yubikeypiv.PeerKeys, for the pin-release key that the KeyPlan lists for a node.

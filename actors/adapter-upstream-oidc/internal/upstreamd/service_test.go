@@ -21,7 +21,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
 )

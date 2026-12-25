@@ -10,7 +10,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/exchange/internal/exchanged"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"

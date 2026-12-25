@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- atoom v0.27.0 (from [opwerm/atoom](https://github.com/opwerm/atoom); was v0.23.0) and the audit emitter v0.30.0 (was v0.21.0). **Breaking** for a program that imports the Go module beside atoom: atoom's modules are `atoom.id/<dir>`, and one program cannot hold both paths; the Rust crates come from `https://atoom.id/git`, and the build needs rustc 1.100.1. Stored data and configuration do not change. The state block's new `ListTenants` is refused for every actor.
 - **Breaking** for a program that imports the Go module: its path is `sluis.id`, with no version suffix, and the releases of this line restart at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)). This replaces the path `sluis.id/v2` named below. No release has had that path.
   - A release is a tag `v0.<minor>.<patch>`, with an optional `-alpha.<n>`. `v2.0.0-alpha.1` stays as it is.
   - From 0.1.0 on, an update from one release to the next always works and keeps the stored data and the configuration. The interfaces for other programs are frozen from 1.0.0 on; until then a minor release may change them, and this file names each change.

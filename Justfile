@@ -422,7 +422,7 @@ rust-check-isolated base: rust-toolchain
         cargo check --locked --package "$p"
     done
 
-# One smoke test for each host that runs an atoom driver (github.com/truvity/atoom, pinned: third_party/atoom/README.md), the tests named
+# One smoke test for each host that runs an atoom driver (github.com/opwerm/atoom, pinned: third_party/atoom/README.md), the tests named
 # `the_atoom_driver_smoke_...` (Rust) and `TestAtoomDriverSmoke...` (Go): the host starts the driver behind sluis's guarded socket, with the
 # process's own uid as the caller the host admits, and one round trip comes back. atoom's conformance kits for its drivers run in atoom's CI
 # (decision D4 A of atoom's extraction: atoom is low level, sluis runs its product conformance, and a new atoom is the trigger to run that
@@ -710,7 +710,7 @@ config-schema-compat:
 
 # Contracts: the Protobuf services under proto/ and the Go code generated from them (gen/go/).
 
-# atoom (github.com/truvity/atoom) is held at one released version in go.mod, Cargo.toml and third_party/atoom, the vendored proto files that
+# atoom (github.com/opwerm/atoom) is held at one released version in go.mod, Cargo.toml and third_party/atoom, the vendored proto files that
 # proto/ imports (third_party/atoom/README.md). `just atoom-sync X.Y.Z` moves all of them to the release (idempotent; needs the network), then
 # `just proto-gen` regenerates.
 atoom-sync version: rust-toolchain

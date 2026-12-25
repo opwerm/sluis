@@ -1,6 +1,6 @@
 [package]
 name = "sluis-driver-writer-fs"
-description = "The host of the fs blob driver of the audit writer: atoom's fs blob driver (github.com/truvity/atoom, blob/fs) behind sluis's socket, peer check and command line (ADR 0029, The write-once fence)."
+description = "The host of the fs blob driver of the audit writer: atoom's fs blob driver (github.com/opwerm/atoom, blob/fs) behind sluis's socket, peer check and command line (ADR 0029, The write-once fence)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

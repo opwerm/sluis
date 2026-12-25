@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The atoom dependency (github.com/truvity/atoom, plan: docs/plan.md there), kept at ONE released version in four places:
+# The atoom dependency (github.com/opwerm/atoom, plan: docs/plan.md there; Go modules atoom.id/..., Cargo https://atoom.id/git), kept at ONE released version in four places:
 #
-#   - go.mod: every github.com/truvity/atoom/<module> requirement at vX.Y.Z, the tag atoom pushed for each of its Go modules, and no replace
+#   - go.mod: every atoom.id/<module> requirement at vX.Y.Z, the tag atoom pushed for each of its Go modules, and no replace
 #     of an atoom module;
 #   - Cargo.toml: [workspace.dependencies] every atoom-* crate, `git` and `tag = "vX.Y.Z"` (Cargo.lock records the commit the tag names);
 #   - third_party/atoom/proto: atoom's proto files at that tag, which proto/ imports (generated Go comes from atoom's own modules), and
@@ -18,7 +18,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-repo=truvity/atoom
+repo=opwerm/atoom          # the GitHub repository: the tag, its CI and its archive
+imports=atoom.id/         # the prefix of every Go module of atoom
+cargo_git=https://atoom.id/git # what Cargo.toml names
 dir=third_party/atoom
 pin=$dir/PIN
 
@@ -63,7 +65,7 @@ tag_commit() { # tag
 
 # The Go modules of atoom that go.mod requires, direct or indirect.
 atoom_modules() {
-    go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("github.com/truvity/atoom/")) | .Path' | sort -u
+    go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("'"$imports"'")) | .Path' | sort -u
 }
 
 sync() {
@@ -93,14 +95,14 @@ sync() {
     cp "$tmp/src/key/slotplan/testdata/vectors.json" "$dir/testdata/slotplan-vectors.json"
     printf 'source: %s\nversion: %s\ntag: %s\ncommit: %s\nsha256: %s\n' "$repo" "$version" "$tag" "$commit" "$(digest)" >"$pin"
     # Cargo: the lines of the workspace, one per atoom crate, at the tag.
-    sed -i -E "s#^(atoom-[a-z-]+ = \{ git = \"https://github.com/$repo\", )(rev|tag|branch) = \"[^\"]*\"#\1tag = \"$tag\"#" Cargo.toml
+    sed -i -E "s#^(atoom-[a-z-]+ = \{ git = \"$cargo_git\", )(rev|tag|branch) = \"[^\"]*\"#\1tag = \"$tag\"#" Cargo.toml
     # Go: every atoom module that go.mod requires, at the tag; no replace of an atoom module is left (the placeholder version of the
     # commit pins is gone, because atoom's modules require each other at the tag now).
     local mod old
     while IFS= read -r old; do
         [ -n "$old" ] || continue
         go mod edit -dropreplace="$old"
-    done < <(go mod edit -json | jq -r '.Replace[]? | select(.Old.Path | startswith("github.com/truvity/atoom/")) | .Old.Path + (if .Old.Version then "@" + .Old.Version else "" end)')
+    done < <(go mod edit -json | jq -r '.Replace[]? | select(.Old.Path | startswith("'"$imports"'")) | .Old.Path + (if .Old.Version then "@" + .Old.Version else "" end)')
     while IFS= read -r mod; do
         [ -n "$mod" ] || continue
         go mod edit -require="$mod@$tag"
@@ -136,17 +138,17 @@ check() {
     local crate
     while IFS= read -r crate; do
         [ -n "$crate" ] || continue
-        grep -q "^$crate = { git = \"https://github.com/$repo\", tag = \"$tag\" }" Cargo.toml || bad "Cargo.toml: $crate is not at tag $tag"
+        grep -q "^$crate = { git = \"$cargo_git\", tag = \"$tag\" }" Cargo.toml || bad "Cargo.toml: $crate is not at tag $tag"
     done <<<"$crates"
     local mods line
-    mods=$(go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("github.com/truvity/atoom/")) | .Path + " " + .Version')
+    mods=$(go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("'"$imports"'")) | .Path + " " + .Version')
     [ -n "$mods" ] || bad "go.mod requires no atoom module"
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         [ "${line#* }" = "$tag" ] || bad "go.mod: ${line% *} is ${line#* }, not $tag"
     done <<<"$mods"
     local rep
-    rep=$(go mod edit -json | jq -r '.Replace[]? | select(.Old.Path | startswith("github.com/truvity/atoom/")) | .Old.Path')
+    rep=$(go mod edit -json | jq -r '.Replace[]? | select(.Old.Path | startswith("'"$imports"'")) | .Old.Path')
     [ -z "$rep" ] || bad "go.mod: an atoom module is replaced ($(tr '\n' ' ' <<<"$rep")); a pin is a release, never a replace"
 
     # The runtime pins: atoom's versions.yaml at that tag says what atoom builds with; this repository uses the same.

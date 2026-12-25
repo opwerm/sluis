@@ -115,7 +115,7 @@ var forbiddenGo = []string{
 var forbiddenRust = []string{"aws-sdk-kms", "aws-sdk-cloudhsmv2", "cryptoki", "pkcs11", "yubikey", "pcsc", "google-cloud-kms", "azure_security_keyvault_keys", "vaultrs", "tss-esapi"}
 
 // keyDrivers are the trees of this module whose code is a key driver: the one place a key-store client may be imported, and only the
-// client of its own store. The drivers are atoom's now (github.com/truvity/atoom/key/<driver>, which holds the card driver's piv-go), and
+// client of its own store. The drivers are atoom's now (atoom.id/key/<driver>, which holds the card driver's piv-go), and
 // the hosts that stay here import no client, so the list is empty: any import of one in this module is refused.
 var keyDrivers = map[string][]string{}
 

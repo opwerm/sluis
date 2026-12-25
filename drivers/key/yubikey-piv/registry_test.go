@@ -9,13 +9,13 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/truvity/atoom/key/slotplan"
-	"github.com/truvity/atoom/key/yubikeypiv"
+	"atoom.id/key/slotplan"
+	"atoom.id/key/yubikeypiv"
 
 	"sluis.id/kits/go/pinrelease"
 )
 
-// The slot plan is atoom's (github.com/truvity/atoom/key/slotplan is the check and the reference map, yubikeypiv.SlotPlan is the table the
+// The slot plan is atoom's (atoom.id/key/slotplan is the check and the reference map, yubikeypiv.SlotPlan is the table the
 // card driver makes of the purposes the host declares), and the registry of the purposes and their slots, docs/architecture/keys.yaml, is
 // sluis's. The host declares pinrelease.CardPurposes() (main.go). These tests hold the two to each other: the tables agree with the registry,
 // slot for slot and algorithm for algorithm.

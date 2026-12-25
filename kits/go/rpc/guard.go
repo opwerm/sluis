@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
-	"github.com/truvity/atoom/socket"
+	"atoom.id/common/refusal"
+	"atoom.id/socket"
 	"sluis.id/kits/go/registry"
 )
 

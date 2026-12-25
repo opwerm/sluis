@@ -21,8 +21,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/truvity/atoom/common/harden"
-	"github.com/truvity/atoom/key/yubikeypiv"
+	"atoom.id/common/harden"
+	"atoom.id/key/yubikeypiv"
 
 	"sluis.id/kits/go/cli"
 	"sluis.id/kits/go/pinrelease"
@@ -32,7 +32,7 @@ import (
 
 // This is the host of the card key driver: sluis's socket with peer credentials, the registry owner, the command line and the check of
 // the signed KeyPlan of a PIN release (keyplan.go). The driver itself, its handler and its logic, is the library
-// github.com/truvity/atoom/key/yubikeypiv; the executable that talks to a card is built natively with the tag atoom_card. The host declares
+// atoom.id/key/yubikeypiv; the executable that talks to a card is built natively with the tag atoom_card. The host declares
 // the purposes the driver serves: pinrelease.CardPurposes, the purposes of atoom's purpose.Reference() that a card of sluis serves (the
 // ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
 // (pinrelease.Domains). Since atoom 0.7.0 the driver knows no environment (atoom's record 0021): the host maps sluis's environment to
