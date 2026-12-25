@@ -24,6 +24,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/transparency-dev/formats v0.1.1
 	github.com/truvity/audit/emitter v0.30.0
+	github.com/truvity/mimic v0.0.0-20261224183659-64d366a9a6d3
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0
 	google.golang.org/protobuf v1.36.12

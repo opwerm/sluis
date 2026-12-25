@@ -5,6 +5,8 @@
 
 Proposal: [issue #1950](https://github.com/truvity/sluis/issues/1950).
 
+> **Amended 2026-12-25.** mimic moved to a repository of its own, [truvity/mimic](https://github.com/truvity/mimic), and `tools/mimic` is no longer here; this is the new answer to where it lives (under "The five decisions", number 1). The decisions about what mimic is and does stand.
+
 ## Context
 
 A realm of the group's identity provider takes its staff from an upstream: the company's or the customer's Google Workspace or Microsoft Entra ID tenant ([0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). A sluis instance takes its staff from an upstream in the same way ([0019](/decisions/0019-person-and-upstream-link/)). A development installation has no such upstream that a tester may sign in to. So it cannot test those realms, their sessions, first-login linking, or anything downstream of them, and sluis's own federation tests run only against a Keycloak realm on the loopback.
