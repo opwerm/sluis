@@ -1,7 +1,7 @@
 // Command advisories is the advisory gate of the repository (REQ-SUPPLY-030): it runs govulncheck over every Go module,
 // cargo audit over every Cargo.lock, and osv-scanner over the lock files, and fails when one of them reports a known
 // advisory that affects us and the ignore list (ignore.yaml) does not cover it. It is run by `just check-advisories` and by
-// the job `advisories` of .github/workflows/checks.yaml.
+// the job of .github/workflows/advisories.yaml.
 package main
 
 import (

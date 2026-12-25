@@ -1,0 +1,71 @@
+# The advisory gate (REQ-SUPPLY-030): govulncheck over every Go module (twice: the default build, and the card driver
+# with the tag atoom_card), cargo audit over every Cargo.lock and osv-scanner over the lock files, failing on a known
+# advisory that affects us unless tools/advisories/ignore.yaml lists it, with a reason and an expiry date. Then the licence
+# rule for Rust. A new advisory can turn this red on a commit that did not touch a dependency; that is the point, and the
+# fix is a bump (or a dated entry), not a re-run.
+#
+# It is called from two places and has no trigger of its own: checks.yaml always (every push to main and to a release/**
+# branch, the merge queue, by hand), and light.yaml for a pull request that changes dependencies (tools/ci/changed-jobs.sh,
+# `deps`).
+name: Advisories
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The card build is cgo and needs pkg-config and libpcsclite-dev, as the job `native-arm64` of checks.yaml installs them;
+  # the tagged scan fails, and so does this job, when they are missing. apt needs a runner of GitHub's.
+  advisories:
+    name: 'govulncheck, cargo audit, osv-scanner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The card driver's C dependencies (govulncheck with the tag atoom_card)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pkg-config libpcsclite-dev
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+      # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code` of
+      # checks.yaml).
+      - run: devbox run -- just rust-toolchain
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: &advisories-go-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: advisories-go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            advisories-go-${{ runner.os }}-
+      # cargo audit keeps the RustSec database as a git checkout in ~/.cargo/advisory-db and fetches only the difference,
+      # so a copy up to a week old is brought up to date before it is read: a stale cache never hides an advisory. The key
+      # is the ISO week. govulncheck and osv-scanner ask their services (vuln.go.dev, api.osv.dev) for what they need,
+      # which is small; they have no database to keep.
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/advisory-db
+          key: advisory-db-${{ runner.os }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            advisory-db-${{ runner.os }}-
+      # The card build is cgo. devbox sets CC to a compiler that does not search /usr/include, where libpcsclite-dev puts
+      # winscard.h, so the gate is told the host's compiler and pkg-config for that one scan (tools/advisories).
+      - run: devbox run -- just check-advisories
+        env:
+          SLUIS_ADVISORIES_CC: /usr/bin/gcc
+          SLUIS_ADVISORIES_PKG_CONFIG: /usr/bin/pkg-config
+      # The licence rule for Rust (REQ-SUPPLY-045), over the same lock file: cargo deny check licenses, about a second.
+      - run: devbox run -- just check-licenses
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: *advisories-go-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}

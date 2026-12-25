@@ -29,6 +29,7 @@ type lightJob struct {
 	Permissions map[string]string `yaml:"permissions"`
 	Outputs     map[string]string `yaml:"outputs"`
 	Continue    bool              `yaml:"continue-on-error"`
+	Uses        string            `yaml:"uses"`
 	Steps       []struct {
 		ID   string            `yaml:"id"`
 		Uses string            `yaml:"uses"`
@@ -96,20 +97,79 @@ func TestEachCodeJobRunsOnWhatIsSaidOfIt(t *testing.T) {
 	}
 }
 
+// The advisory check is advisories.yaml, the job of checks.yaml: a pull request that changes dependencies runs it.
+func TestTheAdvisoryCheckRunsOnAPullRequestThatChangesDependencies(t *testing.T) {
+	jobs := light(t)
+	job := jobs["advisories"]
+	const want = "${{ github.event_name == 'pull_request' && needs.changes.outputs.deps == 'true' }}"
+	if job.If != want || job.Needs != "changes" || job.Continue {
+		t.Errorf("advisories: needs %v, continue-on-error %v, if %q, want changes and %q", job.Needs, job.Continue, job.If, want)
+	}
+	if job.Uses != "./.github/workflows/advisories.yaml" || len(job.Steps) != 0 {
+		t.Errorf("advisories uses %q: the check has one definition, advisories.yaml", job.Uses)
+	}
+	if got := jobs["changes"].Outputs["deps"]; got != "${{ steps.diff.outputs.deps }}" {
+		t.Errorf("changes gives deps as %q", got)
+	}
+	gate := jobs["light"]
+	needs, _ := gate.Needs.([]any)
+	if !slices.Contains(needs, any("advisories")) {
+		t.Error("the job light does not need advisories")
+	}
+	if got := gate.Steps[0].Env["ADVISORIES"]; got != "${{ needs.changes.outputs.deps }} ${{ needs.advisories.result }}" {
+		t.Errorf("the job light reads advisories as %q", got)
+	}
+	if got := gate.Steps[0].Env["EVENT"]; got != "${{ github.event_name }}" {
+		t.Errorf("the job light reads the event as %q", got)
+	}
+}
+
+// gatePasses runs the script of the job light: `results` of the other jobs, the event, what was said of the advisory check
+// and how it ended, and the same of the code jobs, in the order of codeJobs.
+func gatePasses(t *testing.T, script, results, event, advisories string, of ...string) bool {
+	t.Helper()
+	c := exec.Command("bash", "-e", "-c", script) //nolint:gosec // the script of this repository's own workflow
+	c.Env = append(os.Environ(), "RESULTS="+results, "EVENT="+event, "ADVISORIES="+advisories)
+	for i, j := range codeJobs {
+		c.Env = append(c.Env, j.env+"="+of[i])
+	}
+	return c.Run() == nil
+}
+
+func TestTheAdvisoryCheckCountsByTheEvent(t *testing.T) {
+	script := light(t)["light"].Steps[0].Run
+	const ok, ran = "success success success success success success", "true success"
+	// On a pull request it ran and passed where dependencies changed, and was skipped where they did not. On every other
+	// event it is skipped, whatever changed.
+	good := map[string][]string{
+		"pull_request":      {"true success", "false skipped"},
+		"push":              {"true skipped", "false skipped"},
+		"schedule":          {"true skipped", "false skipped"},
+		"workflow_dispatch": {"true skipped", "false skipped"},
+	}
+	all := []string{
+		"true success", "false skipped", "true skipped", "true failure", "true cancelled", "false success", "false failure",
+		"false cancelled", " skipped", " success", "",
+	}
+	for event, passing := range good {
+		for _, adv := range all {
+			want := slices.Contains(passing, adv)
+			if got := gatePasses(t, script, ok, event, adv, ran, ran, ran, ran); got != want {
+				t.Errorf("on %s, advisories as %q: passes = %v, want %v", event, adv, got, want)
+			}
+		}
+	}
+}
+
 func TestTheRequiredCheckIsStrict(t *testing.T) {
 	gate := light(t)["light"]
 	if gate.If != "${{ !cancelled() }}" {
 		t.Errorf("the job light runs if %q", gate.If)
 	}
-	// passes runs the check where the code jobs ended as `of` says, in the order of codeJobs.
+	// passes runs the check of a pull request that changes no dependency, where the code jobs ended as `of` says.
 	passes := func(results string, of ...string) bool {
 		t.Helper()
-		c := exec.Command("bash", "-e", "-c", gate.Steps[0].Run) //nolint:gosec // the script of this repository's own workflow
-		c.Env = append(os.Environ(), "RESULTS="+results)
-		for i, j := range codeJobs {
-			c.Env = append(c.Env, j.env+"="+of[i])
-		}
-		return c.Run() == nil
+		return gatePasses(t, gate.Steps[0].Run, results, "pull_request", "false skipped", of...)
 	}
 	const ok, ran, skipped = "success success success success success success", "true success", "false skipped"
 	if !passes(ok, ran, ran, ran, ran) || !passes(ok, skipped, skipped, skipped, skipped) || !passes(ok, ran, ran, skipped, ran) {

@@ -1,4 +1,4 @@
-# The advisories the gate (`just check-advisories`, the job `advisories` of checks.yaml) lets through.
+# The advisories the gate (`just check-advisories`, the job of advisories.yaml) lets through.
 #
 # An entry is an exception to REQ-SUPPLY-030, so it carries what a reviewer needs:
 #   id       any id of the advisory: GHSA-..., CVE-..., GO-..., RUSTSEC-... The gate matches every alias.

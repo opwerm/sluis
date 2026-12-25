@@ -601,7 +601,7 @@ check-code-rust: rust-toolchain rqlite-fetch
     # CI must run the rqlite driver's tests, never skip them for want of the binary (rqlite-fetch).
     SLUIS_REQUIRE_RQLITED=1 just rust-lint rust-test
 
-# The advisory gate (REQ-SUPPLY-030), as the job `advisories` of checks.yaml runs it: govulncheck over every Go module
+# The advisory gate (REQ-SUPPLY-030), as the job of advisories.yaml runs it: govulncheck over every Go module
 # (the default build, and the card driver with the tag atoom_card), cargo audit over every Cargo.lock and osv-scanner over
 # the lock files (go.mod, Cargo.lock, site/yarn.lock). It fails on a known advisory that affects us, unless
 # tools/advisories/ignore.yaml lists it with a reason and an expiry date. Needs the network (vuln.go.dev, api.osv.dev, the
@@ -612,7 +612,7 @@ check-advisories *args: rust-toolchain
 
 # The licence rule for Rust (REQ-SUPPLY-045): `cargo deny check licenses` over Cargo.lock, with the allow list of deny.toml,
 # which is the list on docs/reference/approved-libraries.md. About a second, no network. Go is not checked yet (a follow-up,
-# see "The check" on that page). The `advisories` job of checks.yaml runs it.
+# see "The check" on that page). The job of advisories.yaml runs it.
 check-licenses: rust-toolchain
     cargo deny --locked check licenses
 

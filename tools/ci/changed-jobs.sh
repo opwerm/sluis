@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Say which of the code jobs of light.yaml have to run: go (code-go-checks and code-go-tests), tools (code-tools), rust (code-rust).
+# Say which of the code jobs of light.yaml have to run: go (code-go-checks and code-go-tests), tools (code-tools), rust (code-rust),
+# and whether the change can change a dependency (deps), for which a pull request runs the advisory check too.
 #
 #   EVENT=push GH_TOKEN=... GITHUB_REPOSITORY=... changed-jobs.sh   the change since the newest commit of main whose checks passed
 #   EVENT=pull_request BASE=<commit> changed-jobs.sh                the change since <commit>
 #   changed-jobs.sh --files                                         the changed paths are on the standard input, one on each line
 #
-# The answer is three lines on the standard output, `go=`, `tools=` and `rust=`, each `true` or `false`; the standard error says why.
+# The answer is four lines on the standard output, `go=`, `tools=`, `rust=` and `deps=`, each `true` or `false`; the standard
+# error says why.
 # IN EVERY CASE OF DOUBT THE JOB RUNS: a run by hand or of the night, a base that is unknown or cannot be read, a change with no
-# file, and a file that no rule below names. So the rules say only what CANNOT affect a job: a new folder runs all three until it
-# is listed. tools/ci/changed_test.go holds the rules to what the sources of each job name, and to the Go packages they are built of.
+# file, and a file that no rule below names. So the rules say only what CANNOT affect a job: a new folder runs all three code
+# jobs until it is listed. `deps` is the exception for an unnamed file: see judge_deps.
+# tools/ci/changed_test.go holds the rules to what the sources of each job name, and to the Go packages they are built of.
 set -euo pipefail
 
 declare -A why=() # a job that has to run, and the first reason
@@ -25,7 +28,7 @@ mark() {
 
 answer() {
     local job
-    for job in go tools rust; do
+    for job in go tools rust deps; do
         if [ -n "${why[$job]:-}" ]; then
             echo "changed-jobs: $job runs: ${why[$job]}" >&2
             echo "$job=true"
@@ -38,14 +41,36 @@ answer() {
 
 # Everything runs, whatever changed.
 all() {
-    mark go tools rust -- "$1"
+    mark go tools rust deps -- "$1"
     answer
     exit 0
+}
+
+# judge_deps <path>: mark `deps` when the file can change which dependency versions are shipped or built with, or how the
+# advisory check (advisories.yaml, tools/advisories) judges them. It is apart from the rules of the code jobs, whose first
+# match says nothing of this. A file that no rule here names does NOT mark it, because a new lock file cannot be recognised
+# by its name: A NEW KIND OF LOCK FILE MUST BE ADDED HERE. tools/ci/changed_test.go holds these rules to the lock files
+# that tools/advisories scans.
+judge_deps() {
+    case "$1" in
+        # Manifests and lock files, wherever they are.
+        go.mod | */go.mod | go.sum | */go.sum | go.work* | */go.work*) ;;
+        Cargo.toml | */Cargo.toml | Cargo.lock | */Cargo.lock) ;;
+        package.json | */package.json | yarn.lock | */yarn.lock | package-lock.json | */package-lock.json | pnpm-lock.yaml | */pnpm-lock.yaml) ;;
+        # The toolchains and the tools: govulncheck reads the standard library of the Go that devbox pins.
+        rust-toolchain.toml | devbox.json | devbox.lock) ;;
+        # The check itself: its recipes, its program and ignore list, its job and the settings of its tools.
+        Justfile | tools/advisories/* | .github/workflows/advisories.yaml) ;;
+        deny.toml | osv-scanner.toml | */osv-scanner.toml | .cargo/audit.toml) ;;
+        *) return 0 ;;
+    esac
+    mark deps -- "$1 changed"
 }
 
 # judge <path>: mark the jobs that the file can affect. The first rule that matches decides, so the order matters.
 judge() {
     local f=$1 said="$1 changed"
+    judge_deps "$f"
     case "$f" in
         # What the jobs run with.
         .github/workflows/light.yaml | .github/actions/* | tools/ci/* | Justfile | devbox.json | devbox.lock | rust-toolchain.toml)
@@ -130,7 +155,7 @@ judge_lines() {
         n=$((n + 1))
         judge "$f"
     done
-    [ "$n" -gt 0 ] || mark go tools rust -- "no changed file was named"
+    [ "$n" -gt 0 ] || mark go tools rust deps -- "no changed file was named"
 }
 
 if [ "${1:-}" = --files ]; then
