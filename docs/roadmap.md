@@ -17,7 +17,7 @@ The first goal is one real installation that runs on v2 instead of v1: a self-ho
 | **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Done |
 | **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Done |
 | **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
-| **4. Secrets and recovery** | The key-value store, backup and restore, the audit log copied off the board | **Being built** |
+| **4. Secrets and recovery** | The key-value store, which works; backup and restore; the audit log copied off the board | **Being built** |
 | **5. Web apps and MCP** | Sign-out started by an app, back-channel logout, listing and revoking sign-in sessions, agent sessions with consent, MCP clients | Planned |
 | **6. Console and controllers** | The console; the Google Workspace, GitHub and Cloudflare add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
 | **7. Production boards** | Keys on hardware, the network between the boards closed, and drills for a lost board and for a restore | Planned |
@@ -28,7 +28,7 @@ After that come the Lambda and Kubernetes installations, the rest of the [milest
 
 ## The layers
 
-sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The core is what every installation runs; no core actor calls an add-on. There is no customer identity layer: customers sign in at the group's identity provider, and products use its tokens ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). The layers say what a part is. The milestones below say what a part is done when, and they are not layers.
+sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The core is what every installation runs; no core actor calls an add-on. There is no customer identity layer: the customers of a product sign in at an identity provider outside sluis, and the product uses its tokens ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). The layers say what a part is. The milestones below say what a part is done when, and they are not layers.
 
 The ports, drivers and blocks that the core hosts are [atoom](https://github.com/truvity/atoom)'s, and the audit log is [audit](https://github.com/truvity/audit)'s. Their plans are theirs: [atoom's plan](https://github.com/truvity/atoom/blob/master/docs/plan.md) holds the blocks, the driver packages and the Lambda extension zips. [audit's records](https://github.com/truvity/audit/tree/master/docs/decisions) hold the log, the index and the writer.
 
@@ -113,7 +113,7 @@ After parity. The add-on replaces OpenBao.
 
 **Done when** an operator gets an SSH certificate and a PostgreSQL client certificate from a sluis token.
 
-The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)).
+The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation does, so both are in [stage 6](#delivery-order).
 
 ## Keys and signing, decided on 2026-11-30
 

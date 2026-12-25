@@ -29,11 +29,11 @@ Moving or renaming a page needs a line in the `redirects` map of `site/astro.con
 
 ### Home pages
 
-A home page, or the top of a section, starts from the reader's pain: what goes wrong for them today. Then comes the mission, then what the project does about each pain, with an honest status for each (designed, built, planned). It does not open with the architecture. Changes to the site's layout, home page, Worker or headers follow [Changing the site](/contributing/tools/#changing-the-site).
+The first screen of the home page says what sluis is, who it is for, what state it is in, and where to go next, in about a hundred words. The reader's pain comes straight after it: what goes wrong for them today. What the project does about each pain, with an honest status for each (designed, built, planned), is on [Why sluis](/why/). Neither page opens with the architecture. Changes to the site's layout, home page, Worker or headers follow [Changing the site](/contributing/tools/#changing-the-site).
 
 ## Page format
 
-Pages are Markdown (`.md`). A page is MDX (`.mdx`) only when it places components, which today is the home page (`docs/index.mdx`) and the identity explorer (`docs/architecture/identity-explorer.mdx`). The reasons: `.md` renders readably on GitHub and in other tools, reviews stay text-only, and a broken component in `.mdx` breaks the whole build. Starlight's Markdown already has asides, code blocks, tables and links, so a page that wants any of those stays `.md`. `just check-mdx-pages` fails an `.mdx` file that imports no component or places none ("use .md: MDX only for pages that place components").
+Pages are Markdown (`.md`). A page is MDX (`.mdx`) only when it places components, which today is the home page (`docs/index.mdx`), [Why sluis](/why/) (`docs/why.mdx`) and the identity explorer (`docs/architecture/identity-explorer.mdx`). The reasons: `.md` renders readably on GitHub and in other tools, reviews stay text-only, and a broken component in `.mdx` breaks the whole build. Starlight's Markdown already has asides, code blocks, tables and links, so a page that wants any of those stays `.md`. `just check-mdx-pages` fails an `.mdx` file that imports no component or places none ("use .md: MDX only for pages that place components").
 
 Pages have no "Edit page" link: the site publishes no link into the repository that holds these pages.
 

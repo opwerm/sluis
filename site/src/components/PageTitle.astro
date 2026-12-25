@@ -6,9 +6,11 @@ import { STATUSES } from '../status';
 
 const { status, badge } = Astro.locals.starlightRoute.entry.data;
 const info = STATUSES[status];
+// Decision records, requirements and the pages for contributors stay below the documentation pages in search (Pagefind gives a title weight 7).
+const low = /^\/(decisions|requirements|contributing)\//.test(Astro.url.pathname);
 ---
 
-<div class="sluis-title">
+<div class="sluis-title" data-pagefind-weight={low ? '0.5' : undefined}>
   <Default {...Astro.props} />
   {badge && <span class="sluis-status-badge" data-status={status} title={info.hint} tabindex="0">{info.label}</span>}
 </div>
