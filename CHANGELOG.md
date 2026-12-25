@@ -4,6 +4,7 @@
 
 - **Breaking** for a program that imports the Go module: its path is `sluis.id`, with no version suffix, and the releases of this line restart at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)). This replaces the path `sluis.id/v2` named below. No release has had that path.
   - A release is a tag `v0.<minor>.<patch>`, with an optional `-alpha.<n>`. `v2.0.0-alpha.1` stays as it is.
+  - From 0.1.0 on, an update from one release to the next always works and keeps the stored data and the configuration. The interfaces for other programs are frozen from 1.0.0 on; until then a minor release may change them, and this file names each change.
   - **For alpha testers:** for dpkg and rpm, 0.1.0 is lower than 2.0.0~alpha.1, so an installation of the alpha, or of a preview build made after it, moves to the new versions by a downgrade that you allow.
   - The protocol names (`sluis.kv.v2alpha1` and the others), URL paths, schema identifiers and stored formats do not change.
 - The wrap of a KV store's data key is bound with the store as its scope and the purpose `secret`, and no store can be named `-` ([ADR 0086](docs/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope.md)). Nothing needs converting: KV has not been switched on anywhere.

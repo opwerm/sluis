@@ -11,10 +11,11 @@ It describes the project as it is today: one maintainer, a young v2 line, and a 
 - v1 is supported until it is switched off after the last relying party has moved to v2. There is no fixed end date. See [ADR 0001](docs/decisions/0001-v1-and-v2-lines.md).
 - v1 issues carry the label `line:v1`. An issue without it is about v2. The two lines have their own boards: [sluis v2](https://github.com/orgs/truvity/projects/9) and [sluis v1](https://github.com/orgs/truvity/projects/10).
 - At cutover `master` is renamed `v1` and `main` becomes the default branch. Before the rename, workflow triggers, dependency-bot settings and rulesets learn the new name.
-- v2 versions are `v2.x`. Until cutover they are pre-releases named `v2.0.0-alpha.N`. The Go module path ends in `/v2`.
+- The releases of v2 are numbered `v0.x` and start at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)). Pre-releases are named `v0.x.y-alpha.N`; the one published before this rule is `v2.0.0-alpha.1`. The Go module path is `sluis.id`.
 - **A published version is never reused, moved or deleted.** Module proxies cache every version they have seen, so reuse breaks checksums. A mistake is fixed by the next version.
 - Published history is not rewritten, and released versions and their tags never are. The decision records and documentation were rewritten once, cleanly, by new commits on 2026-11-21; from then on records are append-only (see "Changing a decision" below).
-- Compatibility follows semantic versioning. A breaking change ships in a major release, or in a minor release that says so in the CHANGELOG, announces it and carries an upgrade note. Stored data stays readable by the next release. Protocol contracts are checked for breaking changes.
+- From 0.1.0 on, an update from one release to the next always works and keeps the stored data and the configuration.
+- The interfaces for other programs are frozen from 1.0.0 on. Until then a minor release may change them, and other programs may need a change after an update; the CHANGELOG names each such change and carries an upgrade note. From 1.0.0 on, compatibility follows semantic versioning: a breaking change ships in a major release, and protocol contracts are checked for breaking changes.
 
 ## Roles
 

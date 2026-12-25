@@ -7,7 +7,7 @@ Proposal: [issue #771](https://github.com/truvity/sluis/issues/771).
 
 > **Superseded (in part) by [0078](/decisions/0078-each-installation-declares-the-v1-parity-rows-it-needs-before-its-relying-parties-move/).** Each installation declares the parity rows that must be covered before its relying parties move.
 
-> **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "N and N-1 inside a major version", the rule holds from the first release of this line that is not a pre-release, not from v2.0.0.
+> **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "N and N-1 inside a major version", the rule holds from 0.1.0, not from v2.0.0, and a client library built with N-1 is sure to work against a server of N only from 1.0.0 on.
 
 ## Context
 
