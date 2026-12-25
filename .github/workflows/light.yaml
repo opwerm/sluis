@@ -1,7 +1,7 @@
 # The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
 # under /v1/, the Worker build, the workflows themselves, the repository rules and, for the jobs that the change can
 # affect (tools/ci/changed-jobs.sh), the code gate. The jobs are those of checks.yaml, copied, but for its job `code`,
-# which is three jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
+# which is several jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
 # that ours are not. `Checks` stays off until then, and this file goes when it is switched on. One name to require: the
 # job `light`. Every night everything runs on main, whatever changed.
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
@@ -206,24 +206,18 @@ jobs:
           bash tools/ci/changed-jobs.sh | tee -a "$GITHUB_OUTPUT"
 
   # The code gate: the job `code` of checks.yaml (`just check-code`: contracts and registry drift, lint, tests), as
-  # three jobs side by side, one for each part of `check-code` (check-code-go, check-code-tools, check-code-rust). Each
-  # has a build cache of its own (.github/actions/build-cache/), with the paths it uses: under one shared key the first job
-  # to finish would save a part and the others could not add theirs. Only a green run on main saves; a pull request restores
-  # what main saved, and a job that does not run saves nothing, so what was saved before stays. The cache makes the build
-  # quicker and decides nothing: every test of a job that runs does run (-count=1).
-  code-go:
-    name: 'code-go (contracts, registry, Go lint, main Go module tests)'
+  # jobs side by side: one for check-code-tools, one for check-code-rust, and for check-code-go, which is the slowest, one
+  # for everything but its tests (code-go-checks) and two for its tests (code-go-tests 1 and 2). Each has a build cache of
+  # its own (.github/actions/build-cache/), with the paths it uses: under one shared key the first job to finish would save
+  # a part and the others could not add theirs. Only a green run on main saves; a pull request restores what main saved,
+  # and a job that does not run saves nothing, so what was saved before stays. The cache makes the build quicker and
+  # decides nothing: every test of a job that runs does run (-count=1).
+  code-go-checks:
+    name: 'code-go-checks (contracts, registry, Go lint)'
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
-    timeout-minutes: 75
-    env:
-      # Go stops one package's tests after 10 minutes by default, and actors/key/internal/keyd with -race needs
-      # more than that on our runners (7 on GitHub's). The same tests run; only the limit is longer.
-      GOFLAGS: -timeout=30m
-      # Less disk and memory for the build; the same checks run. Some Go tests run cargo.
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -245,12 +239,72 @@ jobs:
       - uses: ./.github/actions/build-cache/restore
         id: cache
         with:
-          name: code-go
-          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
-          paths: &code-go-paths |
+          name: code-go-checks
+          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum') }}
+          paths: &code-go-checks-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cache/golangci-lint
+      - run: devbox run -c .github/devbox/code-go -- just check-code-go-checks
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cache/golangci-lint 2>/dev/null || true
+      - uses: ./.github/actions/build-cache/save
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          name: code-go-checks
+          paths: *code-go-checks-paths
+          digest-key: ${{ steps.cache.outputs.digest-key }}
+          github-key: ${{ steps.cache.outputs.github-key }}
+          github-hit: ${{ steps.cache.outputs.github-hit }}
+
+  # The tests of the main Go module in two parts (tools/ci/go-test-part.sh says which tests are in which).
+  code-go-tests:
+    name: 'code-go-tests ${{ matrix.part }} of 2 (main Go module tests)'
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    timeout-minutes: 75
+    strategy:
+      # A failure in one part does not stop the other: its failures are wanted too.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      # Go stops one package's tests after 10 minutes by default, and actors/key/internal/keyd with -race needs
+      # more than that on our runners (7 on GitHub's). The same tests run; only the limit is longer.
+      GOFLAGS: -timeout=30m
+      # Less disk and memory for the build; the same checks run. Some Go tests run cargo.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/code-go
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/code-go/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/build-cache/restore
+        id: cache
+        with:
+          name: code-go-tests-${{ matrix.part }}
+          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          paths: &code-go-tests-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
             ~/.cargo/registry
             ~/.cargo/git
             .github/devbox/code-go/.devbox/virtenv/rustup
@@ -260,7 +314,7 @@ jobs:
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml). It comes with the
       # cache; the recipe checks it, and installs it when there is none.
       - run: devbox run -c .github/devbox/code-go -- just rust-toolchain
-      - run: devbox run -c .github/devbox/code-go -- just check-code-go
+      - run: devbox run -c .github/devbox/code-go -- just check-code-go-tests ${{ matrix.part }}
       - name: Memory and disk used
         if: ${{ !cancelled() }}
         run: |
@@ -268,12 +322,12 @@ jobs:
             echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
           fi
           df -h .
-          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cache/golangci-lint ~/.cargo/registry ~/.cargo/git .github/devbox/code-go/.devbox/virtenv/rustup target 2>/dev/null || true
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git .github/devbox/code-go/.devbox/virtenv/rustup target 2>/dev/null || true
       - uses: ./.github/actions/build-cache/save
         if: ${{ github.ref == 'refs/heads/main' }}
         with:
-          name: code-go
-          paths: *code-go-paths
+          name: code-go-tests-${{ matrix.part }}
+          paths: *code-go-tests-paths
           digest-key: ${{ steps.cache.outputs.digest-key }}
           github-key: ${{ steps.cache.outputs.github-key }}
           github-hit: ${{ steps.cache.outputs.github-hit }}
@@ -407,7 +461,7 @@ jobs:
   # One name to require. A job that was skipped or cancelled is not a pass, except a code job that `changes` said does
   # not have to run.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code-go, code-tools, code-rust]
+    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust]
     if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -416,13 +470,15 @@ jobs:
         env:
           RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }}
           # For each code job what `changes` said of it, and how it ended.
-          GO: ${{ needs.changes.outputs.go }} ${{ needs.code-go.result }}
+          GO_CHECKS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-checks.result }}
+          # One result for the two parts of the matrix: success only when both succeeded.
+          GO_TESTS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-tests.result }}
           TOOLS: ${{ needs.changes.outputs.tools }} ${{ needs.code-tools.result }}
           RUST: ${{ needs.changes.outputs.rust }} ${{ needs.code-rust.result }}
         run: |
           echo "site v1 workers workflows rules changes: $RESULTS"
-          echo "has to run, result: code-go $GO; code-tools $TOOLS; code-rust $RUST"
-          for r in "$GO" "$TOOLS" "$RUST"; do
+          echo "has to run, result: code-go-checks $GO_CHECKS; code-go-tests $GO_TESTS; code-tools $TOOLS; code-rust $RUST"
+          for r in "$GO_CHECKS" "$GO_TESTS" "$TOOLS" "$RUST"; do
             case "$r" in
               'true success'|'false skipped') ;;
               *) echo "::error::the code gate did not succeed"; exit 1 ;;
@@ -457,7 +513,7 @@ jobs:
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
             --jq '.actions_caches[] | select(.ref == "refs/heads/main")
-              | select(.key | test("^(code-(go|tools|rust)-[A-Za-z0-9]+-[A-Za-z0-9]+-[0-9a-f]{64}-[0-9]{4}-[0-9]{2}-[0-9]{2}|preview-rust-[A-Za-z0-9_-]+-[0-9]+-[0-9a-f]{64}|preview-go-[0-9a-f]{64})$"))
+              | select(.key | test("^(code-(go-checks|go-tests-[12]|tools|rust)-[A-Za-z0-9]+-[A-Za-z0-9]+-[0-9a-f]{64}-[0-9]{4}-[0-9]{2}-[0-9]{2}|preview-rust-[A-Za-z0-9_-]+-[0-9]+-[0-9a-f]{64}|preview-go-[0-9a-f]{64})$"))
               | "\(.created_at) \(.id) \(.key | sub("-[0-9a-f]{64}(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$"; "")) \(.key)"' |
             LC_ALL=C sort -r | awk 'seen[$3]++ { print $2, $4 }' |
             while read -r id key; do

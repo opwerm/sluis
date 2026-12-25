@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Say which of the three code jobs of light.yaml have to run: go (code-go), tools (code-tools), rust (code-rust).
+# Say which of the code jobs of light.yaml have to run: go (code-go-checks and code-go-tests), tools (code-tools), rust (code-rust).
 #
 #   EVENT=push GH_TOKEN=... GITHUB_REPOSITORY=... changed-jobs.sh   the change since the newest commit of main whose checks passed
 #   EVENT=pull_request BASE=<commit> changed-jobs.sh                the change since <commit>

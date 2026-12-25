@@ -561,13 +561,23 @@ ocsf-fetch:
 ocsf-check: ocsf-fetch
     SLUIS_REQUIRE_OCSF=1 SLUIS_OCSF_DIR="$PWD/.cache/ocsf" go test -count=1 -v ./tools/ocsf
 
-# Every code check. It is three parts, which CI runs as three jobs side by side (.github/workflows/light.yaml); a check
-# belongs to exactly one of them, so that the three together are this recipe.
+# Every code check. It is three parts, which CI runs as jobs side by side (.github/workflows/light.yaml); a check belongs
+# to exactly one of them, so that the three together are this recipe.
 check-code: check-code-go check-code-tools check-code-rust
 
-# The first part of `check-code`: contracts and registry drift, the Go lint and the tests of the main Go module. An empty
-# sweep is a failure: the Go module must hold a package. The proto and registry steps run once their recipes exist.
-check-code-go: rust-toolchain rqlite-fetch
+# The first part of `check-code`: contracts and registry drift, the Go lint and the tests of the main Go module. CI runs
+# it as three jobs: `check-code-go-checks` and `check-code-go-tests` 1 and 2.
+check-code-go: rust-toolchain rqlite-fetch check-code-go-checks
+    SLUIS_REQUIRE_RQLITED=1 SLUIS_REQUIRE_SYSTEMD_ANALYZE=1 just go-test-main
+
+# The tests of `check-code-go` in two parts, which together are `just go-test-main` (tools/ci/go-test-part.sh says how the
+# tests are divided). ocsf-fetch, so that the test of tools/ocsf runs in its part too and does not skip.
+check-code-go-tests part: rust-toolchain rqlite-fetch ocsf-fetch
+    SLUIS_REQUIRE_RQLITED=1 SLUIS_REQUIRE_SYSTEMD_ANALYZE=1 SLUIS_REQUIRE_OCSF=1 bash tools/ci/go-test-part.sh {{part}}
+
+# Everything of `check-code-go` but the tests: contracts and registry drift, and the Go lint. It needs no Rust toolchain.
+# An empty sweep is a failure: the Go module must hold a package. The proto and registry steps run once their recipes exist.
+check-code-go-checks:
     #!/usr/bin/env bash
     set -euo pipefail
     go_packages=$(go list ./... | wc -l)
@@ -580,7 +590,7 @@ check-code-go: rust-toolchain rqlite-fetch
             echo "SKIP: $step not yet defined"
         fi
     done
-    SLUIS_REQUIRE_RQLITED=1 SLUIS_REQUIRE_SYSTEMD_ANALYZE=1 just go-lint go-test-main
+    just go-lint
 
 # The second part of `check-code`: the tests of the other Go modules. It needs Go and no Rust toolchain.
 check-code-tools:
