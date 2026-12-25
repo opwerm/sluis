@@ -5,7 +5,7 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
-> **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "One version", the 2.x versions, the module suffix and the pre-releases before v2.0.0; in "Compatibility between releases", that the rules hold from v2.0.0.
+> **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "One version", the 2.x versions, the module suffix and the pre-releases before v2.0.0; in "Compatibility between releases", that the rules hold from v2.0.0: updates and stored data are covered from 0.1.0 on, and the interfaces for other programs from 1.0.0 on.
 
 ## Context
 

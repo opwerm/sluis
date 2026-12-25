@@ -16,7 +16,7 @@ sluis packages its own executables only: the actors, the command-line tool, the 
 - **Packaging follows the runtime,** for amd64 and arm64. There are no build profiles, and `dev` is not a build; it is the local installation, which runs the published images ([Packaging per runtime](#packaging-per-runtime)).
 - **Packages follow the holders.** A host installs the foundation (store@, key@, exporter@), the work actors it runs, and the atoom driver packages it uses ([Packages](#packages-by-holder-and-module)).
 - **Checksums and SBOMs from the first alpha, no signed artifact.** Signing is in Backlog ([Release signing](/distribution/release-signing/)).
-- **The releases are `v0.x`, restarting at 0.1.0** ([0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). Nothing is stable before the first release that is not a pre-release, and no image or chart carries a `latest` tag.
+- **The releases are `v0.x`, restarting at 0.1.0** ([0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). From 0.1.0 on, an update from one release to the next always works; the interfaces for other programs are frozen from 1.0.0 on. No image or chart carries a `latest` tag.
 - **The website is separate** ([0014](/decisions/0014-the-site-is-static-on-cloudflare-workers/)).
 
 ## Supported platforms
