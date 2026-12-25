@@ -1,60 +1,36 @@
 ---
 title: "sluis: a pluggable identity and access broker"
-description: sluis is an open-source identity and access broker for people, robots and external systems. v2 is built in the open; its core is an alpha.
+description: sluis is an open-source identity and access broker for people, robots and external systems. v1 runs in production; v2 is an alpha.
 status: partial
 template: splash
 ---
 import '../site/src/styles/home.css';
 import Marks from '../site/src/components/home/Marks.astro';
-import PainCloud from '../site/src/components/home/PainCloud.astro';
+import First from '../site/src/components/home/First.astro';
 import PainBand from '../site/src/components/home/PainBand.astro';
-import Chain from '../site/src/components/home/Chain.astro';
-import Principles from '../site/src/components/home/Principles.astro';
 import HomeStatus from '../site/src/components/home/HomeStatus.astro';
-import { fragmented, ceremonies, answers } from '../site/src/components/home/data';
 
 <div class="home not-content">
   <Marks />
 
+  <First />
+
   <PainBand />
-
-  <PainCloud
-    id="fragmented"
-    heading="Single sign-on stops at the edge of each product"
-    size="small"
-    chips={fragmented}
-    caption={`${fragmented.length} systems, ${fragmented.length} places to say who is allowed in.`}
-    lead="You set up who may come in for the cloud console, then again for git hosting, chat, CI, databases, Kubernetes and SSH. Each system has its own settings, its own gaps and its own idea of a group, and no single product gives clear SSO across all of them."
-    answer={answers.sso}
-  />
-
-  <PainCloud
-    id="as-code"
-    heading="A traditional identity provider is hard to run as code"
-    size="wide"
-    chips={ceremonies}
-    caption="Examples as of 2026-11-01. The mechanism is the point, not the vendor."
-    lead="The basics cost extra, the setup is fragile and easy to get wrong, and every integration is a small project of its own. Many of them are a click-through ceremony in a web console, which is hard to review, repeat or roll back."
-    answer={answers.code}
-  />
-
-  <Chain />
-
-  <Principles />
 
   <HomeStatus />
 
   <section class="pain family" aria-labelledby="family">
-    <h2 id="family">The family</h2>
+    <h2 id="family">What it is built on</h2>
     <p class="lead">
-      sluis is one of four products that share their design, and sluis.id is the site of the family. Each product has a
-      repository and records of its own, and keeps the facts that are its own.
+      sluis v2 hosts the storage, key and token blocks of <a href="https://atoom.id">atoom</a> and writes its log
+      with <a href="https://github.com/truvity/audit">audit</a>. Root keys belong
+      to <a href="https://ritueel.id">ritueel</a>. Websites behind a proxy can use <a href="https://github.com/truvity/session">session</a> for
+      browser sessions.
     </p>
-    <ul class="answer-links">
-      <li><a href="https://github.com/truvity/sluis">sluis</a>: identity, tokens and grants</li>
-      <li><a href="https://github.com/truvity/atoom">atoom</a>: ports, drivers and blocks</li>
-      <li><a href="https://github.com/truvity/audit">audit</a>: the tamper-evident audit log</li>
-      <li><a href="https://github.com/truvity/session">session</a>: browser sessions for websites</li>
-    </ul>
+    <p class="mission-name name-note">
+      <b>The name.</b> <i>sluis</i> is Dutch for a canal lock: a vessel passes between two water levels only through a chamber
+      someone controls. Pronounced /slœy̯s/, roughly &ldquo;slouse&rdquo;.
+      <a href="https://commons.wikimedia.org/wiki/File:Nl-sluis.ogg">Hear it</a>
+    </p>
   </section>
 </div>

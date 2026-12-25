@@ -20,5 +20,8 @@ const { Content } = await render(entry);
     badge: false,
   }}
 >
-  <Content />
+  {/* Below the pages of the documentation in search: a record says what was decided then, a page says what is true now. */}
+  <div data-pagefind-weight="0.1">
+    <Content />
+  </div>
 </StarlightPage>

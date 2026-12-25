@@ -42,7 +42,7 @@ const systems = [
     <div class="link link-sluis">
       <h3>sluis</h3>
       <p class="role">Identity, tokens, audit, and later certificates</p>
-      <p>Holds intermediates only, and is built so that these stay true:</p>
+      <p>Never holds a root key. It is designed so that these stay true:</p>
       <ul class="secure">
         {secure.map((s) => <li><a href={s.href}>{s.name}</a></li>)}
       </ul>
@@ -55,7 +55,7 @@ const systems = [
     <div class="link link-systems">
       <h3>Your systems</h3>
       <p class="role">Cloud, git, chat, CI, databases, Kubernetes, SSH</p>
-      <p>They trust sluis's issuer and keep no long-lived secret of their own.</p>
+      <p>The aim: they trust sluis's issuer and keep no long-lived secret of their own. How far each is: <a href="/integrations/">Integrations</a>.</p>
       <ul class="marks">
         {systems.map(([m, name]) => <li>{m && <Mark name={m} />}<span>{name}</span></li>)}
       </ul>

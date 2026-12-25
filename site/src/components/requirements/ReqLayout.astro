@@ -21,5 +21,8 @@ const links = [
   {jump.length > 0 && (
     <p class="rq-jump">On this page: {jump.map(([id, label], i) => <>{i > 0 && ' \u00b7 '}<a href={`#${id}`}>{label}</a></>)}</p>
   )}
-  <slot />
+  {/* Below the pages of the documentation in search, as the decision records are. */}
+  <div data-pagefind-weight="0.1">
+    <slot />
+  </div>
 </StarlightPage>

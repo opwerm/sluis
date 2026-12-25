@@ -55,7 +55,7 @@ export const answers = {
   sso: {
     heading: 'One sign-in, trusted everywhere',
     text: 'People sign in through the identity provider that already knows them, such as Google Workspace or any OpenID Connect provider. sluis issues the tokens, and AWS, Kubernetes, PostgreSQL, SSH and your applications each get one short trust entry for sluis instead of a login of their own.',
-    status: 'Built in alpha.1: sign-in through a generic OpenID Connect provider, and tokens that any application verifies against the key set. Designed, not built: trust entries for cloud and Kubernetes after parity with v1, and SSH and PostgreSQL certificates in the PKI, SSH and database add-on.',
+    status: 'Built: sign-in through a generic OpenID Connect provider, and tokens that any application verifies against the key set. Kubernetes trusts it in a test on every change. Designed, not built: live trust entries for the clouds, and SSH and PostgreSQL certificates in the PKI, SSH and database add-on.',
     links: [
       { text: 'Integrations', href: '/integrations/' },
       { text: 'Google Workspace', href: '/integrations/google-workspace/' },
@@ -70,7 +70,7 @@ export const answers = {
   code: {
     heading: 'Declared in a reviewed file, checked for drift',
     text: 'Each integration is declared as data. sluis runs the vendor ceremony once, keeps what comes back sealed, compares what was granted with what was declared, and does nothing until the integration is enabled. Where a vendor has no STS, sluis plays that part: a job trades its identity for a token that lasts minutes and reaches one repository, one zone or one bucket.',
-    status: 'Built in alpha.1: configuration declared as plain data and checked offline with sluis config check. Designed, not built: the vendor ceremonies and the minting for GitHub and Cloudflare, which are add-ons that come after the core.',
+    status: 'Built: configuration declared as plain data and checked offline with sluis config check. Designed, not built: the vendor ceremonies and the minting for GitHub and Cloudflare, which come with the console.',
     links: [
       { text: 'Connecting integrations', href: '/integrations/connecting/' },
       { text: 'GitHub', href: '/integrations/github/' },
@@ -111,24 +111,24 @@ export const principles: { n: number; name: string; href: string; who: 'shared' 
   { n: 19, name: 'One model, many transports', href: '#19-one-model-many-transports', who: 'sluis' },
 ];
 
-// The first screen: the three pains side by side, each with its one-line headline, a
-// sentence, and the heaviest of its chips. The full clouds and the chain are below it;
-// `target` is the section that holds the whole of each.
+// The three pains side by side on the home page, each with its one-line headline, a
+// sentence, and the heaviest of its chips. The full clouds and the chain are on /why/;
+// `target` is the section there that holds the whole of each.
 export const band = {
   sso: {
-    target: '#fragmented',
+    target: '/why/#fragmented',
     headline: 'SSO stops at each product\u2019s edge',
     text: 'Cloud consoles, git, chat, CI, databases, Kubernetes and SSH each have their own login setup, and no one product covers them all.',
     // The names of the chips of `fragmented` shown here; the rest is counted.
     chips: ['AWS', 'GitHub', 'Slack', 'Kubernetes', 'PostgreSQL', 'SSH hosts'],
   },
   code: {
-    target: '#as-code',
+    target: '/why/#as-code',
     headline: 'An identity provider is hard to run as code',
     text: 'The basics cost extra, the setup is fragile, and integrations are click-through ceremonies in a web console.',
   },
   root: {
-    target: '#no-root',
+    target: '/why/#no-root',
     headline: 'Where does the root key live?',
     text: 'For certificates and SSH access, few small setups can say where the root key lives and who can use it.',
     chain: [

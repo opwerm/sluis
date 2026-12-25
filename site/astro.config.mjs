@@ -220,6 +220,7 @@ export default defineConfig({
       routeMiddleware: './src/route-middleware.ts',
       sidebar: [
         { label: 'Overview', slug: 'overview' },
+        { label: 'Why sluis', slug: 'why' },
         { label: 'Design principles', slug: 'principles' },
         { label: 'Concepts', items: [{ autogenerate: { directory: 'concepts' } }] },
         { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },
@@ -262,17 +263,17 @@ export default defineConfig({
           // would always fail; the page itself is still built and checked.
           // The requirements pages are generated in src/pages from the catalogue
           // (custom pages the validator cannot see); lychee checks links to them.
-          // So are the status page and /data/repo.json. The home page is MDX too, so a link to
-          // it ('/') fails the same way.
+          // So are the status page and /data/repo.json. The home page and /why/ are MDX too, so a link to
+          // them fails the same way.
           exclude: [
-            '/', '/v1/', '/v1/**', '/decisions/', '/decisions/**', '/architecture/identity-explorer/',
+            '/', '/why/', '/v1/', '/v1/**', '/decisions/', '/decisions/**', '/architecture/identity-explorer/',
             '/requirements/', '/requirements/**', '/status/', '/data/**',
           ],
         }),
         starlightLlmsTxt({
           projectName: 'sluis',
           description:
-            'sluis is a pluggable identity and access broker for people, robots and external systems. v2 is being built in the open (its core is published as an alpha); v1 documentation is at /v1/. Each page starts with its status: target state, partly built, page complete (a page about the project itself) or shipped.',
+            'sluis is a pluggable identity and access broker for people, robots and external systems. v2 is an alpha; v1 documentation is at /v1/. Each page starts with its status: target state, partly built, page complete (a page about the project itself) or shipped.',
           // Keep the Proposed asides (notes) in llms-small.txt as well.
           minify: { note: false },
         }),

@@ -1,0 +1,28 @@
+---
+// The first screen of the home page: what sluis is, who it is for, what state it is in, and where to go next.
+// The pains follow it (PainBand.astro), then the stages (HomeStatus.astro). The long form of the pains is /why/.
+---
+
+<div class="mission first">
+  <p class="mission-text">
+    People and machines prove who they are once, with the identity they already have. sluis checks one reviewed policy and
+    gives them short-lived credentials for the systems they need. It also keeps the secrets that cannot be short-lived, and
+    writes every decision to a tamper-evident log.
+  </p>
+  <p>
+    <b>For</b> a small organisation, a platform team or a self-hosted lab that today keeps the access settings of a dozen
+    systems aligned by hand.
+  </p>
+  <p>
+    <b>State.</b>{' '}
+    What runs in production today is sluis v1. The v2 core is being built: sign-in, tokens and stored secrets work for
+    people, credentials for CI jobs and cloud vendors are planned, and it serves no real user yet. This site describes v2 (<a href="#where-it-stands">its stages</a>); v1 has <a href="/v1/">its own
+    documentation</a>.
+  </p>
+</div>
+
+<div class="cta">
+  <a class="btn btn-primary" href="/overview/">What it does</a>
+  <a class="btn" href="/runtimes/local/">Try it on your machine</a>
+  <a class="btn btn-quiet" href="https://github.com/truvity/sluis">View on GitHub</a>
+</div>

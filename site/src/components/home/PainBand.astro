@@ -1,8 +1,6 @@
 ---
-// The first screen of the home page: the three pains side by side, so a reader sees theirs
-// before anything else. Each column links to the full section below it. The third shows the
-// chain in miniature. The mission follows (pages.md: the pain, then the mission, then the
-// answers), then the call to action, with the honest status: v1 runs today, the v2 core is being built.
+// The three pains side by side, below the first screen of the home page. Each column links to its full section on
+// /why/. The third shows the chain in miniature.
 import Mark from './Mark.astro';
 import { band, fragmented, ceremonies } from './data';
 
@@ -38,24 +36,4 @@ const heavy = ceremonies.filter((c) => c.band);
   </div>
 </section>
 
-<div class="mission">
-  <p class="mission-text">
-    sluis is for the team that keeps a dozen systems&rsquo; access settings aligned by hand. It turns one reviewed file
-    into who may reach which system, trades the proofs people and machines already hold for short-lived credentials,
-    and records every decision.
-  </p>
-  <p class="mission-name">A sluis is a canal lock: a vessel passes between two water levels only through a chamber someone controls.</p>
-  <p class="mission-name name-note">
-    <b>The name.</b> <i>sluis</i> is Dutch for a sluice or canal lock (plural <i>sluizen</i>). Pronounced /slœy̯s/, roughly
-    &ldquo;slouse&rdquo;, with the Dutch <i>ui</i> sound of <i>huis</i>.
-    <a href="https://commons.wikimedia.org/wiki/File:Nl-sluis.ogg">Hear it</a> &middot;
-    <a href="https://en.wiktionary.org/wiki/sluis">Wiktionary</a>
-  </p>
-</div>
-
-<div class="cta">
-  <a class="btn btn-primary" href="/overview/">Start here</a>
-  <a class="btn" href="/runtimes/local/">Read about the local installation</a>
-  <a class="btn btn-quiet" href="https://github.com/truvity/sluis">View on GitHub</a>
-  <p>What runs in production today is sluis v1, documented at <a href="/v1/">/v1/</a>. The v2 core is being built and its first alpha is published; the rest is designed. <a href="#where-it-stands">Where v2 stands</a>.</p>
-</div>
+<p class="band-more-link"><a href="/why/">Why sluis: each problem in full, and what sluis does about it</a></p>

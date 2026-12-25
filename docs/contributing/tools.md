@@ -117,7 +117,7 @@ These rules hold for a change to the site itself: the layout, the home page, the
 - **A strict build fails on one warning.** `site/scripts/strict-build.sh` fails on any warning. A slow external fetch can raise one (fonts in the v1 documentation build did). Retry that one failure, and only that one; keep strict mode for everything else. Do not turn the check off to get a green run.
 - **Do not re-run an old pull request run to pick up a fix.** A re-run uses the merge commit the first run made, and so the old configuration. After a fix lands on `main`, a stuck pull request needs a fresh push or a rebuilt branch ([When `main` has moved on](/contributing/workflow/#when-main-has-moved-on)).
 - **See the change, do not assume it.** Build with `just site-build`, serve `site/dist` (`python3 -m http.server -d site/dist`), and take screenshots with headless Chrome at desktop width (1440 px) and phone width (390 px), in light and dark (`site/scripts/check-render.mjs` shows how to emulate `prefers-color-scheme`). Look at them and fix what is off before you open the pull request, and give the screenshot paths in the report. Nothing scrolls sideways at 375 px.
-- **Home pages start from the reader's pain** ([Pages and writing style](/contributing/pages/#home-pages)).
+- **The home page says what sluis is, then starts from the reader's pain** ([Pages and writing style](/contributing/pages/#home-pages)).
 
 ### After every deploy
 
