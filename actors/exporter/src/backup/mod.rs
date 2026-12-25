@@ -19,11 +19,11 @@ use std::io::{Read as _, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use aws_lc_rs::digest::{Context, SHA384};
+use aws_lc_rs::digest::SHA384;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
-use sluis_backup::sluis::{LABELS, backed_up_kinds};
+use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{About, ArchiveKey, Builder, P384Recipient, Recipient, wrap_for};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, BACKUP_MESSAGE_MAX, Transport, dial};
 use sluis_proto::atoom::blob::v1alpha1::{
@@ -43,8 +43,6 @@ use state::{Dir, Record, State};
 pub const DESTINATION: &str = "blob";
 /// The end of the name of an archive.
 const SUFFIX: &str = ".sluis-backup";
-/// The version of the schemas of the kinds that this release writes.
-const SCHEMA_VERSION: &str = "v2alpha1";
 /// The shortest time between two scheduled runs.
 const INTERVAL_MIN: u64 = 5 * 60;
 
@@ -260,21 +258,13 @@ impl Job {
             .await
             .ok()?
             .into_owned();
-        let mut digest = Context::new(&SHA384);
-        for (name, value) in [
-            ("boundary", &boundary.item.value),
-            ("backup-plan", &item.value),
-        ] {
-            digest.update(name.as_bytes());
-            digest.update(&(value.len() as u64).to_be_bytes());
-            digest.update(value);
-        }
+        let digest = sluis_backup::sluis::config_digest(&boundary.item.value, &item.value);
         Some(Some(Plan {
             interval: message
                 .interval
                 .as_option()
                 .map(|d| u64::try_from(d.seconds).unwrap_or(0).max(INTERVAL_MIN)),
-            digest: hex(digest.finish().as_ref()),
+            digest,
             message,
         }))
     }

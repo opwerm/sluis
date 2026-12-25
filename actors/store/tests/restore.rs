@@ -1,0 +1,811 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
+//! `store restore plan` over atoom's memory store: the config is loaded by the block as the command loads it, the archives
+//! are the vectors of `kits/conformance/backup` and ones written here, and the target is read back to see that nothing was
+//! written.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use atoom_blocks_state::Binding;
+use atoom_blocks_state::atoom::state::v1alpha1::{StateServiceClient, StateServiceExt as _};
+use atoom_source::atoom::source::v1alpha1::SourceServiceExt as _;
+use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, QueryRequest, TransactRequest};
+use atoom_store_memory::MemoryEngine;
+use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
+use aws_lc_rs::digest::{SHA384, digest};
+use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use buffa::Message as _;
+use buffa_types::google::protobuf::Timestamp;
+use common::{BOUNDARY, Parts, put_raw};
+use connectrpc::Router;
+use connectrpc::error::ErrorCode;
+use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
+use sluis_backup::{
+    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384Recipient, Stanza, open_p384,
+    wrap_for,
+};
+use sluis_kit::cli::Refused;
+use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
+use sluis_store::revocation::thumbprint_label;
+use store::config::rules::SetRules;
+use store::restore::plan::{Plan, Request, plan};
+use store::restore::source::Folder;
+use store::restore::target::{self, Target};
+
+const RELEASE: &str = "v2.0.0";
+const NAME: &str = "0000000001-ab.sluis-backup";
+const PAST: &str = "2020-01-01T00:00:00Z";
+
+/// The clock of a plan, in seconds: after [`PAST`].
+const NOW: u64 = 1_900_000_000;
+
+/// A recipient's key in software.
+struct Key(PrivateKey);
+
+impl Key {
+    fn new() -> Self {
+        Self(PrivateKey::generate(&ECDH_P384).unwrap())
+    }
+
+    fn spki(&self) -> Vec<u8> {
+        let public = self.0.compute_public_key().unwrap();
+        let der: PublicKeyX509Der<'_> = public.as_der().unwrap();
+        der.as_ref().to_vec()
+    }
+
+    fn recipient(&self) -> P384Recipient {
+        P384Recipient::from_spki(&self.spki()).unwrap()
+    }
+}
+
+impl Identity for Key {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
+        let secret = agreement::agree(
+            &self.0,
+            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
+            Error::Unwrap,
+            |s| Ok(s.to_vec()),
+        )?;
+        Ok(open_p384(labels, stanza, boundary, &secret).ok())
+    }
+}
+
+/// What an archive of a test holds, and what its manifest says.
+struct Content {
+    boundary: &'static str,
+    release: &'static str,
+    schema: &'static str,
+    kinds: Vec<String>,
+    items: BTreeMap<String, Vec<Item>>,
+}
+
+impl Default for Content {
+    fn default() -> Self {
+        Self {
+            boundary: BOUNDARY,
+            release: RELEASE,
+            schema: SCHEMA_VERSION,
+            kinds: backed_up_kinds(),
+            items: BTreeMap::new(),
+        }
+    }
+}
+
+impl Content {
+    fn with(items: &[(&str, &str, Option<&str>)]) -> Self {
+        let mut c = Self::default();
+        for (tenant_id, value, expires) in items {
+            let mut parts = tenant_id.splitn(3, '/');
+            let (tenant, kind, id) = (
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+                parts.next().unwrap(),
+            );
+            c.items.entry(kind.to_owned()).or_default().push(Item {
+                address: format!("{BOUNDARY}/{tenant}/{kind}/{id}"),
+                version: 3,
+                value: value.as_bytes().to_vec(),
+                expires_at: expires.map(str::to_owned),
+                indexes: Vec::new(),
+            });
+        }
+        for of_kind in c.items.values_mut() {
+            of_kind.sort_by(|a, b| a.address.cmp(&b.address));
+        }
+        c
+    }
+
+    fn write(&self, to: &Key, reverse: bool) -> Vec<u8> {
+        let mut b = Builder::new(
+            LABELS,
+            self.boundary,
+            self.kinds.clone(),
+            Cursor::new(Vec::new()),
+        )
+        .unwrap();
+        let mut order = self.kinds.clone();
+        if reverse {
+            order.reverse();
+        }
+        for kind in &order {
+            b.kind(kind).unwrap();
+            for item in self.items.get(kind).into_iter().flatten() {
+                b.item(item).unwrap();
+            }
+        }
+        let key = ArchiveKey::generate().unwrap();
+        let wraps = wrap_for(&LABELS, &key, self.boundary, &[&to.recipient()]).unwrap();
+        let about = About {
+            release: self.release.to_owned(),
+            created_at: "2026-12-24T17:00:00Z".to_owned(),
+            read_until: "2026-12-24T17:00:01Z".to_owned(),
+            config_digest: hex(digest(&SHA384, b"another config").as_ref()),
+            schema_version: self.schema.to_owned(),
+        };
+        let mut out = Vec::new();
+        b.seal(about, key, wraps, &mut out).unwrap();
+        out
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sha384(bytes: &[u8]) -> String {
+    hex(digest(&SHA384, bytes).as_ref())
+}
+
+/// A target of the local installation whose `KeyPlan` lists a node's key and the recovery key of its `BackupPlan`.
+struct World {
+    parts: Parts,
+    node: Key,
+    recovery: Key,
+    /// The key the archives of a test are made for.
+    operator: Key,
+    folder: tempfile::TempDir,
+}
+
+impl World {
+    fn new() -> Self {
+        let (parts, node, recovery) = (Parts::new(), Key::new(), Key::new());
+        let w = World {
+            parts,
+            node,
+            recovery,
+            operator: Key::new(),
+            folder: tempfile::tempdir().unwrap(),
+        };
+        w.recipients(&[&w.node, &w.recovery]);
+        let recovery = STANDARD.encode(w.recovery.spki());
+        w.parts.docs.edit("backup-plan", |v| {
+            v["default"]["recipients"][1]["public_key"] = recovery.into();
+        });
+        w
+    }
+
+    /// Sets the recipients of the `KeyPlan`, in this order.
+    fn recipients(&self, keys: &[&Key]) {
+        let list: Vec<_> = keys
+            .iter()
+            .map(|k| k.recipient().thumbprint().to_owned())
+            .collect();
+        self.parts.docs.edit("key-plan", |v| {
+            v["default"]["recipients"] = list.into();
+        });
+    }
+
+    async fn target(&self) -> Target {
+        let p = &self.parts;
+        let source = atoom_socket::in_process(
+            atoom_source_file::service::Service(
+                atoom_source_file::Dir::open(p.docs.path()).unwrap(),
+            )
+            .router(),
+        );
+        let secrets = atoom_socket::in_process(Arc::clone(&p.secrets).register(Router::new()));
+        let durable = atoom_socket::in_process(p.durable.clone().router());
+        let temp = atoom_socket::in_process(p.temp.clone().router());
+        let config = target::load(
+            BOUNDARY,
+            Binding::new(durable.clone()).allow_lossy_for_durable(),
+            Binding::new(temp.clone()),
+            source,
+            secrets,
+        )
+        .await
+        .unwrap();
+        Target {
+            boundary: BOUNDARY.to_owned(),
+            durable,
+            temp,
+            config,
+        }
+    }
+
+    fn put_archive(&self, boundary: &str, archive: &[u8]) {
+        let dir = self.folder.path().join(boundary);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(NAME), archive).unwrap();
+    }
+
+    /// Plans `archive` with `identity`, expecting the digest `expect`, at the time `now`.
+    async fn plan_with(
+        &self,
+        archive: &[u8],
+        identity: &dyn Identity,
+        expect: &str,
+        now: u64,
+    ) -> anyhow::Result<Plan> {
+        let target = self.target().await;
+        self.plan_on(&target, archive, identity, expect, now).await
+    }
+
+    /// [`World::plan_with`] over a target that was loaded before.
+    async fn plan_on(
+        &self,
+        target: &Target,
+        archive: &[u8],
+        identity: &dyn Identity,
+        expect: &str,
+        now: u64,
+    ) -> anyhow::Result<Plan> {
+        self.put_archive(BOUNDARY, archive);
+        let folder = Folder::new(PathBuf::from(self.folder.path()));
+        plan(
+            target,
+            &Request {
+                source: &folder,
+                archive: None,
+                identity,
+                expect_sha384: expect,
+                release: RELEASE,
+                now: UNIX_EPOCH + Duration::from_secs(now),
+            },
+        )
+        .await
+    }
+
+    async fn plan_of(&self, archive: &[u8]) -> anyhow::Result<Plan> {
+        self.plan_with(archive, &self.operator, &sha384(archive), NOW)
+            .await
+    }
+
+    async fn plan(&self, content: &Content) -> anyhow::Result<Plan> {
+        self.plan_of(&content.write(&self.operator, false)).await
+    }
+
+    /// Everything both stores hold, as the port shows it.
+    async fn held(&self) -> Vec<(Vec<u8>, Vec<u8>, u64)> {
+        let mut out = held(&self.parts.durable).await;
+        out.extend(held(&self.parts.temp).await);
+        out
+    }
+}
+
+async fn held(engine: &MemoryEngine) -> Vec<(Vec<u8>, Vec<u8>, u64)> {
+    let c = atoom_socket::in_process(engine.clone().router());
+    ItemServiceClient::new(c.transport(), c.config())
+        .query(QueryRequest {
+            page_size: 500,
+            linearizable: true,
+            ..QueryRequest::default()
+        })
+        .await
+        .unwrap()
+        .into_owned()
+        .items
+        .into_iter()
+        .map(|i| (i.key, i.value, i.version))
+        .collect()
+}
+
+/// The words of a refusal; anything else than a refusal fails the test.
+#[track_caller]
+fn refusal(r: anyhow::Result<Plan>) -> String {
+    let e = match r {
+        Ok(p) => panic!("a plan was made: {}", p.to_text()),
+        Err(e) => e,
+    };
+    assert!(e.downcast_ref::<Refused>().is_some(), "{e:?}");
+    e.to_string()
+}
+
+fn row<'a>(p: &'a Plan, kind: &str) -> &'a store::restore::plan::Row {
+    p.kinds.iter().find(|r| r.kind == kind).unwrap()
+}
+
+// ---- the vectors ----
+
+fn vectors() -> (PathBuf, serde_json::Value) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../kits/conformance/backup");
+    let v = serde_json::from_slice(&std::fs::read(dir.join("archive-vectors.json")).unwrap());
+    (dir, v.unwrap())
+}
+
+fn vector_archives(dir: &std::path::Path, v: &serde_json::Value) -> BTreeMap<String, Vec<u8>> {
+    v["archives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            let bytes = match a["file"].as_str() {
+                Some(f) => std::fs::read(dir.join(f)).unwrap(),
+                None => STANDARD.decode(a["base64"].as_str().unwrap()).unwrap(),
+            };
+            (a["name"].as_str().unwrap().to_owned(), bytes)
+        })
+        .collect()
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn vector_key(v: &serde_json::Value, name: &str) -> Key {
+    let private = unhex(v["keys"][name]["private"].as_str().unwrap());
+    Key(PrivateKey::from_private_key(&ECDH_P384, &private).unwrap())
+}
+
+/// verifies: REQ-BACKUP-043, REQ-BACKUP-069
+#[tokio::test]
+async fn the_golden_archives_are_planned_against_an_empty_target() {
+    let (dir, v) = vectors();
+    let archives = vector_archives(&dir, &v);
+    for name in ["small", "written-by-rust"] {
+        let w = World::new();
+        let archive = &archives[name];
+        let p = w
+            .plan_with(archive, &vector_key(&v, "restore"), &sha384(archive), NOW)
+            .await
+            .unwrap();
+        assert_eq!(p.kinds.len(), backed_up_kinds().len(), "{name}");
+        assert_eq!(row(&p, "person").items, 2);
+        assert_eq!(row(&p, "person").tenants, 2);
+        assert_eq!(row(&p, "key-revocation").items, 1);
+        assert_eq!(row(&p, "tombstone").items, 0);
+        assert!(row(&p, "tombstone").in_archive);
+        assert!(!p.resume);
+        // Withdrawals come after the values they take back.
+        let at = |k: &str| p.kinds.iter().position(|r| r.kind == k).unwrap();
+        assert!(at("data-key-wrap") < at("person") && at("person") < at("key-revocation"));
+        assert!(w.held().await.is_empty());
+    }
+}
+
+/// verifies: REQ-BACKUP-003, REQ-BACKUP-044
+#[tokio::test]
+async fn each_refused_vector_is_refused() {
+    let (dir, v) = vectors();
+    let archives = vector_archives(&dir, &v);
+    let mut refused = 0;
+    // One target for every case: a plan writes nothing to it.
+    let w = World::new();
+    let target = w.target().await;
+    for case in v["cases"].as_array().unwrap() {
+        if case["want"].is_null() {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        for part in case["parts"].as_array().into_iter().flatten() {
+            if let Some(of) = part["of"].as_str() {
+                let at = |k: &str| usize::try_from(part[k].as_u64().unwrap_or(0)).unwrap();
+                bytes.extend_from_slice(&archives[of][at("from")..at("to")]);
+            }
+            bytes.extend(unhex(part["hex"].as_str().unwrap_or_default()));
+        }
+        let key = vector_key(&v, case["key"].as_str().unwrap());
+        let why = refusal(w.plan_on(&target, &bytes, &key, &sha384(&bytes), NOW).await);
+        assert!(!why.contains("SHA-384 that"), "{}: {why}", case["name"]);
+        refused += 1;
+    }
+    assert!(refused > 50, "{refused}");
+    assert!(w.held().await.is_empty());
+}
+
+// ---- the digest ----
+
+/// verifies: REQ-BACKUP-043
+#[tokio::test]
+async fn the_plan_digest_depends_on_no_clock_and_no_order() {
+    let content = Content::with(&[
+        ("acme/person/a", "one", None),
+        ("acme/person/b", "two", Some(PAST)),
+        ("zed/person/c", "three", None),
+    ]);
+    let w = World::new();
+    let archive = content.write(&w.operator, false);
+    let digest = sha384(&archive);
+    let before = w
+        .plan_with(&archive, &w.operator, &digest, 1_000_000_000)
+        .await
+        .unwrap();
+    let after = w
+        .plan_with(&archive, &w.operator, &digest, NOW)
+        .await
+        .unwrap();
+    assert_eq!(before.digest, after.digest);
+    // What has expired is told, and is no part of the digest.
+    assert_eq!(row(&before, "person").expired, 0);
+    assert_eq!(row(&after, "person").expired, 1);
+    assert_eq!(
+        row(&before, "person").expected_sha384,
+        row(&before, "person").sha384
+    );
+    assert_ne!(
+        row(&after, "person").expected_sha384,
+        row(&after, "person").sha384
+    );
+
+    // The KeyPlan in another order is the same plan; another KeyPlan is not.
+    w.recipients(&[&w.recovery, &w.node]);
+    let turned = w
+        .plan_with(&archive, &w.operator, &digest, NOW)
+        .await
+        .unwrap();
+    assert_eq!(turned.digest, after.digest);
+    w.recipients(&[&w.node]);
+    let other = w
+        .plan_with(&archive, &w.operator, &digest, NOW)
+        .await
+        .unwrap();
+    assert_ne!(other.digest, after.digest);
+
+    // The kinds added in another order give the same rows.
+    let reversed = w.plan_of(&content.write(&w.operator, true)).await.unwrap();
+    assert_eq!(reversed.kinds, other.kinds);
+}
+
+// ---- the refusals ----
+
+/// verifies: REQ-BACKUP-069
+#[tokio::test]
+async fn an_archive_with_another_digest_than_the_one_given_is_refused() {
+    let w = World::new();
+    let archive = Content::default().write(&w.operator, false);
+    let why = refusal(
+        w.plan_with(&archive, &w.operator, &sha384(b"another"), NOW)
+            .await,
+    );
+    assert!(why.contains("--expect-sha384"), "{why}");
+}
+
+/// verifies: REQ-BACKUP-010
+#[tokio::test]
+async fn an_archive_of_another_boundary_is_refused() {
+    let w = World::new();
+    let content = Content {
+        boundary: "prod",
+        ..Content::default()
+    };
+    let why = refusal(w.plan(&content).await);
+    assert!(why.contains("another boundary"), "{why}");
+}
+
+/// verifies: REQ-BACKUP-010
+#[tokio::test]
+async fn an_unknown_schema_version_an_unknown_kind_and_a_newer_release_are_refused() {
+    let w = World::new();
+    let content = Content {
+        schema: "v3alpha1",
+        ..Content::default()
+    };
+    let why = refusal(w.plan(&content).await);
+    assert!(why.contains("schema version v3alpha1"), "{why}");
+
+    let mut content = Content::default();
+    content.kinds.push("session".to_owned());
+    let why = refusal(w.plan(&content).await);
+    assert!(why.contains("the kind session"), "{why}");
+
+    for (release, newer) in [
+        ("v2.0.1", true),
+        ("v2.1.0-alpha.1", true),
+        ("v2.0.0", false),
+        ("v2.0.0-alpha.3", false),
+        ("1.9.0", false),
+    ] {
+        let content = Content {
+            release,
+            ..Content::default()
+        };
+        match w.plan(&content).await {
+            Ok(_) => assert!(!newer, "{release}"),
+            Err(e) => assert!(
+                newer && e.to_string().contains("is newer than"),
+                "{release}: {e}"
+            ),
+        }
+    }
+    let content = Content {
+        release: "next",
+        ..Content::default()
+    };
+    assert!(refusal(w.plan(&content).await).contains("is not a version"));
+}
+
+fn wrap(tenant: &str, name: &str, key: &Key) -> String {
+    let label = thumbprint_label(key.recipient().thumbprint()).unwrap();
+    format!("{tenant}/data-key-wrap/{name}/1/{label}")
+}
+
+/// verifies: REQ-BACKUP-011
+#[tokio::test]
+async fn a_data_key_that_only_the_recovery_key_opens_is_refused() {
+    let w = World::new();
+    let node = wrap("acme", "data", &w.node);
+    let recovery = wrap("acme", "data", &w.recovery);
+    let grant = wrap("-", "grant", &w.node);
+    let store_key = wrap("-", "secret/dev", &w.node);
+    let ok = Content::with(&[
+        (&node, "w", None),
+        (&recovery, "w", None),
+        (&grant, "w", None),
+        (&store_key, "w", None),
+    ]);
+    let p = w.plan(&ok).await.unwrap();
+    assert_eq!(
+        p.data_keys,
+        BTreeMap::from([
+            ("data".to_owned(), 1),
+            ("grant".to_owned(), 1),
+            ("secret".to_owned(), 1),
+        ])
+    );
+
+    let chain = wrap("acme", "chain", &w.recovery);
+    let other = wrap("zed", "data", &Key::new());
+    let closed = Content::with(&[(&node, "w", None), (&chain, "w", None), (&other, "w", None)]);
+    let why = refusal(w.plan(&closed).await);
+    assert!(why.ends_with("by purpose: chain 1, data 1"), "{why}");
+
+    // Without a BackupPlan the recovery key cannot be told from a node's.
+    w.parts.docs.set("backup-plan", b"{}");
+    let why = refusal(w.plan(&ok).await);
+    assert!(why.contains("no BackupPlan"), "{why}");
+    assert!(w.held().await.is_empty());
+}
+
+/// verifies: REQ-BACKUP-010
+#[tokio::test]
+async fn a_kv_item_of_a_store_that_the_target_does_not_configure_is_refused() {
+    let w = World::new();
+    let ok = Content::with(&[
+        ("-/kv-secret/dev.abc", "s", None),
+        ("-/kv-version/dev.abc.1", "v", None),
+    ]);
+    w.plan(&ok).await.unwrap();
+    let lost = Content::with(&[
+        ("-/kv-secret/payroll.abc", "s", None),
+        ("-/kv-version/payroll.abc.1", "v", None),
+        ("-/kv-version/dev.abc.1", "v", None),
+    ]);
+    let why = refusal(w.plan(&lost).await);
+    assert!(
+        why.starts_with("2 items") && !why.contains("payroll"),
+        "{why}"
+    );
+}
+
+/// verifies: REQ-BACKUP-067
+#[tokio::test]
+async fn a_target_that_holds_an_item_is_refused_and_left_as_it_is() {
+    for (durable, key) in [
+        (true, "dev/acme/person/p1"),
+        (false, "dev/-/replay-guard/r1"),
+    ] {
+        let w = World::new();
+        let engine = if durable {
+            &w.parts.durable
+        } else {
+            &w.parts.temp
+        };
+        put_raw(engine, key, b"held").await;
+        let before = w.held().await;
+        let why = refusal(w.plan(&Content::default()).await);
+        let class = if durable { "durable" } else { "temp" };
+        assert!(
+            why.ends_with(&format!("its {class} store holds items")),
+            "{why}"
+        );
+        assert_eq!(w.held().await, before);
+    }
+}
+
+/// An item past its expiry is absent to every read of the store port (atoom's store port, "Time to live"), so a target
+/// whose only item has expired is empty to a plan. A restore that came to write at its address would be told `TAKEN`.
+///
+/// verifies: REQ-BACKUP-067
+#[tokio::test]
+async fn an_expired_item_is_absent_and_the_target_is_empty() {
+    let w = World::new();
+    let c = atoom_socket::in_process(w.parts.durable.clone().router());
+    ItemServiceClient::new(c.transport(), c.config())
+        .transact(TransactRequest {
+            puts: vec![Put {
+                key: b"dev/acme/person/p1".to_vec(),
+                value: b"old".to_vec(),
+                expires_at: Timestamp {
+                    seconds: 1,
+                    ..Timestamp::default()
+                }
+                .into(),
+                ..Put::default()
+            }],
+            ..TransactRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(!w.plan(&Content::default()).await.unwrap().resume);
+}
+
+// ---- maintenance ----
+
+fn mode(state: MaintenanceState, plan_digest: &str) -> Vec<u8> {
+    MaintenanceMode {
+        state: state.into(),
+        plan_digest: plan_digest.to_owned(),
+        ..MaintenanceMode::default()
+    }
+    .encode_to_vec()
+}
+
+/// verifies: REQ-BACKUP-067
+#[tokio::test]
+async fn a_restore_of_the_same_plan_is_a_resume_and_of_another_is_refused() {
+    let restoring = MaintenanceState::MAINTENANCE_STATE_RESTORING;
+    let item = "dev/-/maintenance-mode/default";
+    let content = Content::with(&[("acme/person/a", "one", None)]);
+    let first = World::new();
+    let archive = content.write(&first.operator, false);
+    let digest = first.plan_of(&archive).await.unwrap().digest;
+
+    // The same archive, target and node keys, with a part written.
+    let w = first;
+    put_raw(&w.parts.durable, item, &mode(restoring, &digest)).await;
+    put_raw(&w.parts.durable, "dev/acme/person/a", b"one").await;
+    let before = w.held().await;
+    let p = w.plan_of(&archive).await.unwrap();
+    assert!(p.resume && p.digest == digest);
+    assert!(p.to_text().contains("a resume"));
+    assert_eq!(p.to_json()["target"]["state"], "restoring");
+    assert_eq!(w.held().await, before);
+
+    for (bytes, words) in [
+        (mode(restoring, "0"), "of another plan"),
+        (
+            mode(MaintenanceState::MAINTENANCE_STATE_OPEN, &digest),
+            "no restore under way",
+        ),
+        (vec![0xff, 0xff], "no restore under way"),
+    ] {
+        let w = World::new();
+        put_raw(&w.parts.durable, item, &bytes).await;
+        let before = w.held().await;
+        let why = refusal(w.plan(&content).await);
+        assert!(why.contains(words), "{why}");
+        assert_eq!(w.held().await, before);
+    }
+}
+
+// ---- what is printed ----
+
+/// verifies: REQ-BACKUP-043
+#[tokio::test]
+async fn a_kind_the_archive_lacks_is_listed_as_empty() {
+    let mut content = Content::default();
+    content.kinds.retain(|k| k != "person");
+    let w = World::new();
+    let p = w.plan(&content).await.unwrap();
+    let person = row(&p, "person");
+    assert!(!person.in_archive && person.items == 0);
+    assert!(
+        p.to_text()
+            .contains("  person: empty (not in the archive)\n")
+    );
+    assert!(
+        p.to_text()
+            .contains("warning: the config of the target differs")
+    );
+}
+
+/// verifies: REQ-BACKUP-043
+#[tokio::test]
+async fn the_output_holds_no_value_no_tenant_and_no_person() {
+    let w = World::new();
+    let wrapped = wrap("tenant-seeded", "data", &w.node);
+    let content = Content::with(&[
+        (
+            "tenant-seeded/person/person-seeded",
+            "value-seeded",
+            Some(PAST),
+        ),
+        ("-/kv-secret/dev.path-seeded", "value-seeded", None),
+        (&wrapped, "value-seeded", None),
+    ]);
+    let p = w.plan(&content).await.unwrap();
+    let out = format!("{}{}", p.to_text(), p.to_json());
+    println!("{}", p.to_text());
+    for seeded in ["seeded", &STANDARD.encode("value-seeded")] {
+        assert!(!out.contains(seeded), "{seeded}");
+    }
+    assert!(out.contains(&p.digest));
+}
+
+// ---- the block of the command ----
+
+/// The block the command hosts has no write: not an operation of `Write`, and not `Restore`.
+///
+/// verifies: REQ-BACKUP-043
+#[tokio::test]
+async fn the_block_of_the_command_refuses_every_write() {
+    use atoom_blocks_state::atoom::state::v1alpha1::{
+        Address, Item as StateItem, Operation, RestoreRequest, Verb, WriteRequest,
+    };
+    let w = World::new();
+    let p = &w.parts;
+    let source = atoom_socket::in_process(
+        atoom_source_file::service::Service(atoom_source_file::Dir::open(p.docs.path()).unwrap())
+            .router(),
+    );
+    let o = target::options(
+        BOUNDARY,
+        Binding::new(atoom_socket::in_process(p.durable.clone().router()))
+            .allow_lossy_for_durable(),
+        Binding::new(atoom_socket::in_process(p.temp.clone().router())),
+        source,
+        atoom_socket::in_process(Arc::clone(&p.secrets).register(Router::new())),
+        SetRules::new(BOUNDARY),
+    )
+    .unwrap();
+    let block = Arc::new(Box::pin(atoom_blocks_state::start(o)).await.unwrap());
+    let c = atoom_socket::in_process(Arc::clone(&block).register(Router::new()));
+    let client = StateServiceClient::new(c.transport(), c.config());
+    let address = Address {
+        tenant: "acme".into(),
+        kind: "person".into(),
+        id: "p1".into(),
+        ..Address::default()
+    };
+    for verb in [Verb::CREATE, Verb::UPDATE, Verb::DELETE, Verb::APPLY] {
+        let request = WriteRequest {
+            operations: vec![Operation {
+                verb: verb.into(),
+                address: address.clone().into(),
+                value: common::sealed(),
+                if_version: u64::from(verb == Verb::UPDATE || verb == Verb::DELETE),
+                ..Operation::default()
+            }],
+            ..WriteRequest::default()
+        };
+        let e = client.write(request).await.expect_err("refused");
+        assert_eq!(e.code, ErrorCode::PermissionDenied, "{e:?}");
+    }
+    let request = RestoreRequest {
+        items: vec![StateItem {
+            address: address.into(),
+            version: 1,
+            value: common::sealed(),
+            ..StateItem::default()
+        }],
+        ..RestoreRequest::default()
+    };
+    let e = client.restore(request).await.expect_err("refused");
+    assert_eq!(e.code, ErrorCode::PermissionDenied, "{e:?}");
+    assert!(w.held().await.is_empty());
+}

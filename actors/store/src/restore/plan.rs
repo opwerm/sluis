@@ -1,0 +1,580 @@
+//! The plan of a restore: the archive read to its end and checked against the target.
+//!
+//! The plan digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's digest, the target (boundary, release,
+//! config digest, `KeyPlan` recipients), the row of each kind (kind, items, tenants, digest of its file) and the withdrawals
+//! that are applied (none yet). No clock and no random value is in it, so two runs give one digest, and a restore that
+//! stopped can be resumed however late. What has expired is printed, and is fixed by the archive's digest.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::Read as _;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::anyhow;
+use aws_lc_rs::digest::{SHA384, digest};
+use buffa::Message as _;
+use buffa_types::google::protobuf::Timestamp;
+use serde_json::{Value, json};
+use sluis_backup::sluis::{Class, LABELS, RESTORE_ORDER, SCHEMA_VERSION, backed_up_kinds, class};
+use sluis_backup::{File, Identity, Item, Manifest, Reader};
+use sluis_kit::BACKUP_ARCHIVE_MAX;
+use sluis_kit::cli::{Refused, Usage};
+use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
+use sluis_store::revocation::thumbprint_label;
+
+use super::source::ArchiveSource;
+use super::target::{self, Target};
+use crate::maintenance;
+
+/// The name of the form that the plan digest covers.
+const FORMAT: &str = "restore-plan/1";
+
+const WRAP_KIND: &str = "data-key-wrap";
+const KV_SECRET_KIND: &str = "kv-secret";
+const KV_VERSION_KIND: &str = "kv-version";
+/// The purpose of the data key of a KV store, the one that can be rotated on demand.
+const STORE_PURPOSE: &str = "secret";
+
+/// What the operator gives.
+pub struct Request<'a> {
+    pub source: &'a dyn ArchiveSource,
+    /// The name of the archive; None for the newest of the boundary.
+    pub archive: Option<&'a str>,
+    pub identity: &'a dyn Identity,
+    /// The SHA-384 that the archive must have, in lower-case hex.
+    pub expect_sha384: &'a str,
+    /// The release that restores.
+    pub release: &'a str,
+    /// What an expiry is compared with, for the count that is printed.
+    pub now: SystemTime,
+}
+
+/// What a restore would write of one kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub kind: String,
+    /// Whether the archive has a file of the kind. An older archive may lack one, and the kind is then empty.
+    pub in_archive: bool,
+    pub items: u64,
+    /// How many tenants the items are of.
+    pub tenants: u64,
+    /// How many of the items are past their expiry, and would not be written.
+    pub expired: u64,
+    /// Of the kind's file in the archive.
+    pub sha384: String,
+    /// Of what the store would hold of the kind after the restore.
+    pub expected_sha384: String,
+}
+
+/// A plan that nothing refuses.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub archive: String,
+    pub bytes: u64,
+    pub sha384: String,
+    pub manifest: Manifest,
+    pub boundary: String,
+    pub release: String,
+    pub config_digest: String,
+    /// In the order a restore writes them ([`RESTORE_ORDER`]).
+    pub kinds: Vec<Row>,
+    /// How many data keys the archive has wraps of, by purpose.
+    pub data_keys: BTreeMap<String, u64>,
+    /// The target is in a restore of this plan that has not finished.
+    pub resume: bool,
+    pub digest: String,
+}
+
+fn refused(why: impl Into<String>) -> anyhow::Error {
+    Refused(why.into()).into()
+}
+
+fn archive_error(e: sluis_backup::Error) -> anyhow::Error {
+    match e {
+        sluis_backup::Error::Io(e) => anyhow!("the archive cannot be read: {e}"),
+        e => refused(e.to_string()),
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// What one reading of the archive keeps: counts, and the names that the checks ask for. The items of one kind are held at a
+/// time, for the digest of what would be left of it.
+#[derive(Default)]
+struct Seen {
+    rows: BTreeMap<String, Row>,
+    kind: String,
+    items: Vec<Item>,
+    tenants: BTreeSet<String>,
+    expired: u64,
+    /// The data keys by tenant and name, with the labels of their wraps' recipients.
+    keys: BTreeMap<(String, String), BTreeSet<String>>,
+    /// The KV stores that items are of, with how many.
+    stores: BTreeMap<String, u64>,
+}
+
+impl Seen {
+    fn take(&mut self, manifest: &Manifest, item: Item, now: Duration) -> anyhow::Result<()> {
+        let mut parts = item.address.splitn(4, '/');
+        let (Some(_), Some(tenant), Some(kind), Some(id)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(refused("an item of the archive has no address"));
+        };
+        if kind != self.kind {
+            self.close(manifest, now)?;
+            kind.clone_into(&mut self.kind);
+        }
+        if tenant != "-" {
+            self.tenants.insert(tenant.to_owned());
+        }
+        match kind {
+            WRAP_KIND => {
+                let Some((name, label)) = id.rsplit_once('/') else {
+                    return Err(refused("a data key wrap of the archive names no recipient"));
+                };
+                self.keys
+                    .entry((tenant.to_owned(), name.to_owned()))
+                    .or_default()
+                    .insert(label.to_owned());
+            }
+            // `<store>.<path>` and `<store>.<path>.<version>`.
+            KV_SECRET_KIND | KV_VERSION_KIND => {
+                let dots = if kind == KV_SECRET_KIND { 1 } else { 2 };
+                let store = id.rsplitn(dots + 1, '.').nth(dots).unwrap_or_default();
+                *self.stores.entry(store.to_owned()).or_default() += 1;
+            }
+            _ => {}
+        }
+        let expired = item
+            .expires_at
+            .as_deref()
+            .map(|t| passed(t, now))
+            .transpose()?;
+        if expired == Some(true) {
+            self.expired += 1;
+        }
+        self.items.push(item);
+        Ok(())
+    }
+
+    /// Ends the kind that is open.
+    fn close(&mut self, manifest: &Manifest, now: Duration) -> anyhow::Result<()> {
+        let kind = std::mem::take(&mut self.kind);
+        let items = std::mem::take(&mut self.items);
+        let tenants = std::mem::take(&mut self.tenants);
+        let expired = std::mem::take(&mut self.expired);
+        let Some(file) = manifest.files.iter().find(|f| f.kind == kind) else {
+            return Ok(());
+        };
+        self.rows.insert(
+            kind.clone(),
+            Row {
+                kind,
+                in_archive: true,
+                items: file.items,
+                tenants: tenants.len() as u64,
+                expired,
+                sha384: file.sha384.clone(),
+                expected_sha384: file.sha384.clone(),
+            },
+        );
+        if expired > 0 {
+            let left = items.iter().filter(|i| {
+                // Every expiry was read once in `take`, so none fails here.
+                !matches!(
+                    i.expires_at.as_deref().map(|t| passed(t, now)),
+                    Some(Ok(true))
+                )
+            });
+            let digest = File::of(&manifest.boundary, &file.kind, left)
+                .map_err(archive_error)?
+                .sha384;
+            if let Some(row) = self.rows.get_mut(&file.kind) {
+                row.expected_sha384 = digest;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether the time `at` of an item has passed at `now`, since the epoch.
+fn passed(at: &str, now: Duration) -> anyhow::Result<bool> {
+    let t: Timestamp = serde_json::from_value(Value::String(at.to_owned()))
+        .map_err(|_| refused("an expiry of the archive is not a time"))?;
+    let at = (t.seconds, t.nanos);
+    let now = (
+        i64::try_from(now.as_secs()).unwrap_or(i64::MAX),
+        i32::try_from(now.subsec_nanos()).unwrap_or(0),
+    );
+    Ok(at <= now)
+}
+
+/// The version of a release, which may be written with a `v`.
+fn version(release: &str) -> Option<semver::Version> {
+    semver::Version::parse(release.strip_prefix('v').unwrap_or(release)).ok()
+}
+
+/// The place of a kind in the order of a restore.
+fn place(kind: &str) -> usize {
+    let c: Class = class(kind);
+    RESTORE_ORDER
+        .iter()
+        .position(|o| *o == c)
+        .unwrap_or(RESTORE_ORDER.len())
+}
+
+/// Reads the archive, checks it against `target` and gives the plan. Nothing is written.
+///
+/// # Errors
+///
+/// [`Refused`]: the archive does not verify, has another digest than the one given, or is of another boundary, schema
+/// version or release, or holds a kind that this release does not back up; a data key has no wrap that a node of the target
+/// can open; a KV item is of a store that the target does not configure; or the target is not empty and is not in a restore
+/// of this plan. [`Usage`] when there is no archive. Any other error for a driver that did not answer.
+#[allow(clippy::too_many_lines)]
+pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan> {
+    let boundary = target.boundary.as_str();
+    let name = match request.archive {
+        Some(name) => name.to_owned(),
+        None => request
+            .source
+            .newest(boundary)?
+            .ok_or_else(|| Usage("--from: there is no archive of the boundary".into()))?,
+    };
+    let (size, file) = request.source.open(boundary, &name)?;
+    let max = BACKUP_ARCHIVE_MAX as u64;
+    if size > max {
+        return Err(refused("the archive is larger than 8 MiB"));
+    }
+    let now = request.now.duration_since(UNIX_EPOCH).unwrap_or_default();
+
+    let mut reader =
+        Reader::new(file.take(max), &LABELS, request.identity).map_err(archive_error)?;
+    let manifest = reader.manifest().clone();
+    let mut seen = Seen::default();
+    while let Some(item) = reader.next_item().map_err(archive_error)? {
+        seen.take(&manifest, item, now)?;
+    }
+    seen.close(&manifest, now)?;
+    let (sha384, bytes) = reader
+        .archive()
+        .ok_or_else(|| refused("the archive was not read to its end"))?;
+
+    if sha384 != request.expect_sha384 {
+        return Err(refused(
+            "the archive does not have the SHA-384 that --expect-sha384 gives",
+        ));
+    }
+    if manifest.boundary != boundary {
+        return Err(refused(
+            "the archive is of another boundary than the target",
+        ));
+    }
+    if manifest.schema_version != SCHEMA_VERSION {
+        return Err(refused(format!(
+            "the archive has the schema version {}, and this release restores {SCHEMA_VERSION}",
+            manifest.schema_version
+        )));
+    }
+    let ours = version(request.release)
+        .ok_or_else(|| refused("the release of this program is not a version"))?;
+    let theirs = version(&manifest.release)
+        .ok_or_else(|| refused("the release of the archive is not a version"))?;
+    if theirs.cmp_precedence(&ours).is_gt() {
+        return Err(refused(format!(
+            "the archive was written by the release {}, which is newer than {}",
+            manifest.release, request.release
+        )));
+    }
+    let known = backed_up_kinds();
+    if let Some(f) = manifest.files.iter().find(|f| !known.contains(&f.kind)) {
+        return Err(refused(format!(
+            "the archive holds the kind {}, which this release does not back up",
+            f.kind
+        )));
+    }
+    check_keys(target, &seen)?;
+    let lost: u64 = seen
+        .stores
+        .iter()
+        .filter(|(store, _)| !target.config.kv_stores.contains(*store))
+        .map(|(_, items)| items)
+        .sum();
+    if lost > 0 {
+        return Err(refused(format!(
+            "{lost} items of the KV service are of a store that no KvStore document of the target declares"
+        )));
+    }
+
+    let mut kinds = Vec::with_capacity(known.len());
+    for kind in &known {
+        let row = match seen.rows.remove(kind) {
+            Some(row) => row,
+            None => {
+                let empty = File::of(boundary, kind, []).map_err(archive_error)?;
+                Row {
+                    kind: kind.clone(),
+                    in_archive: manifest.files.iter().any(|f| f.kind == *kind),
+                    items: 0,
+                    tenants: 0,
+                    expired: 0,
+                    sha384: empty.sha384.clone(),
+                    expected_sha384: empty.sha384,
+                }
+            }
+        };
+        kinds.push(row);
+    }
+    kinds.sort_by(|a, b| (place(&a.kind), &a.kind).cmp(&(place(&b.kind), &b.kind)));
+
+    let mut data_keys = BTreeMap::new();
+    for (_, name) in seen.keys.keys() {
+        let purpose = name.split('/').next().unwrap_or_default();
+        *data_keys.entry(purpose.to_owned()).or_insert(0) += 1;
+    }
+
+    let digest = plan_digest(&sha384, target, request.release, &kinds)?;
+    let resume = check_target(target, &digest).await?;
+    Ok(Plan {
+        archive: name,
+        bytes,
+        sha384,
+        manifest,
+        boundary: boundary.to_owned(),
+        release: request.release.to_owned(),
+        config_digest: target.config.digest.clone(),
+        kinds,
+        data_keys,
+        resume,
+        digest,
+    })
+}
+
+/// Every data key needs a wrap that a node of the target can open: for a recipient of the `KeyPlan` other than the backup
+/// recovery key, which no actor can open with (ADR 0006).
+fn check_keys(target: &Target, seen: &Seen) -> anyhow::Result<()> {
+    if seen.keys.is_empty() {
+        return Ok(());
+    }
+    if target.config.recovery.is_empty() {
+        return Err(refused(
+            "the target has no BackupPlan, which names the backup recovery key: a node's key cannot be told from it",
+        ));
+    }
+    let nodes: BTreeSet<String> = target
+        .config
+        .recipients
+        .iter()
+        .filter(|r| !target.config.recovery.contains(*r))
+        .filter_map(|r| thumbprint_label(r))
+        .collect();
+    let mut closed = BTreeMap::<&str, u64>::new();
+    for ((_, name), labels) in &seen.keys {
+        if labels.is_disjoint(&nodes) {
+            *closed
+                .entry(name.split('/').next().unwrap_or_default())
+                .or_default() += 1;
+        }
+    }
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let list = closed
+        .iter()
+        .map(|(purpose, n)| format!("{purpose} {n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(refused(format!(
+        "data keys with no wrap that a node of the target's KeyPlan can open, by purpose: {list}"
+    )))
+}
+
+fn plan_digest(
+    archive: &str,
+    target: &Target,
+    release: &str,
+    kinds: &[Row],
+) -> anyhow::Result<String> {
+    let rows: Vec<Value> = kinds
+        .iter()
+        .map(
+            |r| json!({"kind": r.kind, "items": r.items, "tenants": r.tenants, "sha384": r.sha384}),
+        )
+        .collect();
+    let covered = json!({
+        "format": FORMAT,
+        "archive_sha384": archive,
+        "target": {
+            "boundary": target.boundary,
+            "release": release,
+            "config_digest": target.config.digest,
+            "recipients": target.config.recipients,
+        },
+        "kinds": rows,
+        "withdrawals": [],
+    });
+    let bytes = serde_json_canonicalizer::to_vec(&covered)?;
+    Ok(hex(digest(&SHA384, &bytes).as_ref()))
+}
+
+/// Whether the target is in a restore of the plan `digest`; false when it is empty. Anything else is refused.
+async fn check_target(target: &Target, digest: &str) -> anyhow::Result<bool> {
+    let item = maintenance::item(&target.durable, &target.boundary)
+        .await
+        .map_err(|why| anyhow!("the durable store did not give MaintenanceMode ({why})"))?;
+    if let Some(item) = item {
+        let restoring = MaintenanceMode::decode_from_slice(&item)
+            .ok()
+            .filter(|m| m.state.as_known() == Some(MaintenanceState::MAINTENANCE_STATE_RESTORING));
+        return match restoring {
+            Some(m) if m.plan_digest == digest => Ok(true),
+            Some(_) => Err(refused(
+                "the target is in a restore of another plan: wipe it, or give the archive and the config of that plan",
+            )),
+            None => Err(refused(
+                "the target is not empty: it has a MaintenanceMode item and no restore under way",
+            )),
+        };
+    }
+    for (client, class) in [(&target.durable, "durable"), (&target.temp, "temp")] {
+        if target::holds_any(client, &target.boundary, class).await? {
+            return Err(refused(format!(
+                "the target is not empty: its {class} store holds items"
+            )));
+        }
+    }
+    Ok(false)
+}
+
+impl Plan {
+    /// What the operator has to know beside the figures.
+    fn notes(&self) -> Vec<String> {
+        let fixed = self
+            .data_keys
+            .iter()
+            .filter(|(p, _)| *p != STORE_PURPOSE)
+            .map(|(_, n)| n)
+            .sum::<u64>();
+        vec![
+            "nothing was written; this release has no `store restore apply`".into(),
+            "temporary state is not in an archive: everyone signs in again".into(),
+            format!("data keys that cannot be rotated after a restore: {fixed}"),
+            "withdrawals applied: none, this release does not read the audit log".into(),
+            format!(
+                "secrets written after {} are not listed",
+                self.manifest.created_at
+            ),
+            "the key check compares thumbprints only: check the node's key with `sluis key status`"
+                .into(),
+        ]
+    }
+
+    fn warnings(&self) -> Vec<String> {
+        if self.manifest.config_digest == self.config_digest {
+            Vec::new()
+        } else {
+            vec!["the config of the target differs from the config of the source".into()]
+        }
+    }
+
+    /// The plan as one JSON object (cli.md, "JSON output").
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        let kinds: Vec<Value> = self
+            .kinds
+            .iter()
+            .map(|r| {
+                json!({
+                    "kind": r.kind, "in_archive": r.in_archive, "items": r.items, "tenants": r.tenants,
+                    "expired": r.expired, "sha384": r.sha384, "expected_sha384": r.expected_sha384,
+                })
+            })
+            .collect();
+        let m = &self.manifest;
+        json!({
+            "archive": {
+                "name": self.archive, "bytes": self.bytes, "sha384": self.sha384, "created_at": m.created_at,
+                "read_until": m.read_until, "release": m.release, "schema_version": m.schema_version,
+                "recipients": m.recipients, "config_digest": m.config_digest,
+            },
+            "target": {
+                "boundary": self.boundary, "release": self.release, "config_digest": self.config_digest,
+                "state": if self.resume { "restoring" } else { "empty" },
+            },
+            "kinds": kinds,
+            "data_keys": self.data_keys,
+            "warnings": self.warnings(),
+            "notes": self.notes(),
+            "plan_digest": self.digest,
+        })
+    }
+
+    /// The plan as text.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let mut s = String::new();
+        // A write to a String does not fail.
+        let _ = self.write_text(&mut s);
+        s
+    }
+
+    fn write_text(&self, s: &mut String) -> std::fmt::Result {
+        let m = &self.manifest;
+        writeln!(s, "archive {} ({} bytes)", self.archive, self.bytes)?;
+        writeln!(s, "  sha384 {}", self.sha384)?;
+        writeln!(s, "  read from {} to {}", m.created_at, m.read_until)?;
+        writeln!(s, "  release {}, schema {}", m.release, m.schema_version)?;
+        writeln!(s, "  config {}", m.config_digest)?;
+        for r in &m.recipients {
+            writeln!(s, "  recipient {r}")?;
+        }
+        writeln!(s, "target {}, release {}", self.boundary, self.release)?;
+        writeln!(s, "  config {}", self.config_digest)?;
+        let state = if self.resume {
+            "in a restore of this plan that has not finished: a resume"
+        } else {
+            "empty"
+        };
+        writeln!(s, "  {state}")?;
+        writeln!(s, "kinds, in the order of a restore:")?;
+        for r in &self.kinds {
+            if r.items == 0 {
+                let why = if r.in_archive {
+                    ""
+                } else {
+                    " (not in the archive)"
+                };
+                writeln!(s, "  {}: empty{why}", r.kind)?;
+                continue;
+            }
+            writeln!(
+                s,
+                "  {}: {} items, {} tenants, {} expired",
+                r.kind, r.items, r.tenants, r.expired
+            )?;
+            writeln!(s, "    sha384 {}", r.sha384)?;
+            if r.expected_sha384 != r.sha384 {
+                writeln!(s, "    after the restore {}", r.expected_sha384)?;
+            }
+        }
+        for (purpose, n) in &self.data_keys {
+            writeln!(
+                s,
+                "data keys for {purpose}: {n}, each with a wrap a node can open"
+            )?;
+        }
+        for w in self.warnings() {
+            writeln!(s, "warning: {w}")?;
+        }
+        for n in self.notes() {
+            writeln!(s, "note: {n}")?;
+        }
+        writeln!(s, "plan digest {}", self.digest)
+    }
+}
