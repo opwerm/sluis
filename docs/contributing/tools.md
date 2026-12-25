@@ -131,9 +131,18 @@ The merge to `main` starts the `deploy-workers` job of the `Site` workflow; wait
 
 ## Which code jobs run
 
-`.github/workflows/light.yaml` has three code jobs: `code-go`, `code-tools` and `code-rust`. A job runs only when the change holds a file that it can depend on; `tools/ci/changed-jobs.sh` decides and writes the reason in the log of the job `changes`.
+`.github/workflows/light.yaml` has these code jobs: `code-go-checks`, `code-go-tests` (two parts), `code-tools` and `code-rust`. A job runs only when the change holds a file that it can depend on; `tools/ci/changed-jobs.sh` decides and writes the reason in the log of the job `changes`.
 
-- **In doubt a job runs.** The script lists what cannot affect a job, so a new folder runs all three until it is listed. A run by hand, a base it cannot read and a change to what the jobs run with (the `light.yaml` workflow, the actions, `tools/ci/`, the `Justfile`, the devbox files, the Rust toolchain) run them too.
+The tests of the main Go module are the slowest check, so they run beside the contracts and the lint, in two parts:
+
+- **The jobs.** `code-go-checks` runs `just check-code-go-checks`. `code-go-tests` runs `just check-code-go-tests 1` and `just check-code-go-tests 2`. On your machine `just check-code-go` still runs everything, one step after another.
+- **The two parts** are made by `tools/ci/go-test-part.sh` from `go list ./...`. A new package runs in part 2 by itself.
+- **Large packages** are shared between the parts by the names of their tests: part 1 runs the names that the script's `cut` matches, and part 2 runs all the others. A new test needs nothing.
+- **When a part gets slow,** change the lists or the `cut` in the script. `go test ./tools/ci` checks that every package and every test is still in exactly one part.
+
+How `changed-jobs.sh` decides:
+
+- **In doubt a job runs.** The script lists what cannot affect a job, so a new folder runs all of them until it is listed. A run by hand, a base it cannot read and a change to what the jobs run with (the `light.yaml` workflow, the actions, `tools/ci/`, the `Justfile`, the devbox files, the Rust toolchain) run them too.
 - **What it compares with.** A pull request: its base. A push to `main`: the newest commit of `main` whose run passed, so that a job which failed runs again until it passes.
 - **Every night** everything runs on `main`, whatever changed.
 - **A new input.** When a test or a crate starts to read a file outside its own folder, `go test ./tools/ci` fails until the script runs that job for it.
@@ -142,7 +151,7 @@ To ask about a change yourself: `git diff --name-only <base> | bash tools/ci/cha
 
 ## The build cache of the code jobs
 
-The three code jobs of `.github/workflows/light.yaml` start from the Go and Cargo files of an earlier run on `main`. The cache makes a build quicker and decides nothing: every test of a job that runs does run (`-count=1`), and a run of `code-rust` on `main` compiles the whole Cargo workspace. A job that does not run saves nothing, so the cache of its last run stays. After a green run on `main` the job `caches` keeps the newest copy in GitHub's cache of each job, operating system and architecture (and of each leg of the preview build) and removes the older ones.
+The code jobs of `.github/workflows/light.yaml` start from the Go and Cargo files of an earlier run on `main`. The cache makes a build quicker and decides nothing: every test of a job that runs does run (`-count=1`), and a run of `code-rust` on `main` compiles the whole Cargo workspace. A job that does not run saves nothing, so the cache of its last run stays. After a green run on `main` the job `caches` keeps the newest copy in GitHub's cache of each job, operating system and architecture (and of each leg of the preview build) and removes the older ones.
 
 - **Where it is.** On our own runners, an archive on the runner's disk, written by each green run on `main` (`tools/ci/archive.sh`). On every runner, a copy in GitHub's cache, written once a day. The steps are in `.github/actions/build-cache/`.
 - **Who may write it.** Only a run on `main`. A job of a pull request can reach the runner's disk, so the archive there is not trusted by itself: `main` keeps its SHA-256 in GitHub's cache, where a pull request cannot replace it, and a job checks the archive against it before it unpacks one file.

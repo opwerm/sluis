@@ -15,7 +15,13 @@ import (
 // light.yaml runs each code job only when tools/ci/changed-jobs.sh says so. A skipped job is a pass of the one required
 // check only then. These tests hold the wiring, the check itself and the job that removes old build caches.
 
-var codeJobs = []string{"go", "tools", "rust"}
+// The code jobs: the job's name, what `changes` says whether it runs, and the name under which the job light reads it.
+var codeJobs = []struct{ job, output, env string }{
+	{"code-go-checks", "go", "GO_CHECKS"},
+	{"code-go-tests", "go", "GO_TESTS"},
+	{"code-tools", "tools", "TOOLS"},
+	{"code-rust", "rust", "RUST"},
+}
 
 type lightJob struct {
 	Needs       any               `yaml:"needs"`
@@ -29,6 +35,12 @@ type lightJob struct {
 		Run  string            `yaml:"run"`
 		Env  map[string]string `yaml:"env"`
 	} `yaml:"steps"`
+	Strategy struct {
+		Matrix struct {
+			Part    []int `yaml:"part"`
+			Exclude any   `yaml:"exclude"`
+		} `yaml:"matrix"`
+	} `yaml:"strategy"`
 }
 
 func light(t *testing.T) map[string]lightJob {
@@ -55,17 +67,32 @@ func TestEachCodeJobRunsOnWhatIsSaidOfIt(t *testing.T) {
 		}
 	}
 	for _, c := range codeJobs {
-		job := jobs["code-"+c]
-		if want := "${{ needs.changes.outputs." + c + " == 'true' }}"; job.If != want || job.Needs != "changes" {
-			t.Errorf("code-%s: needs %v, if %q, want changes and %q", c, job.Needs, job.If, want)
+		job := jobs[c.job]
+		if want := "${{ needs.changes.outputs." + c.output + " == 'true' }}"; job.If != want || job.Needs != "changes" {
+			t.Errorf("%s: needs %v, if %q, want changes and %q", c.job, job.Needs, job.If, want)
 		}
-		if want := "${{ steps.diff.outputs." + c + " }}"; jobs["changes"].Outputs[c] != want {
-			t.Errorf("changes gives %s as %q", c, jobs["changes"].Outputs[c])
+		if want := "${{ steps.diff.outputs." + c.output + " }}"; jobs["changes"].Outputs[c.output] != want {
+			t.Errorf("changes gives %s as %q", c.output, jobs["changes"].Outputs[c.output])
 		}
-		want := "${{ needs.changes.outputs." + c + " }} ${{ needs.code-" + c + ".result }}"
-		if got := gate.Steps[0].Env[strings.ToUpper(c)]; got != want {
-			t.Errorf("the job light reads %s as %q, want %q", c, got, want)
+		want := "${{ needs.changes.outputs." + c.output + " }} ${{ needs." + c.job + ".result }}"
+		if got := gate.Steps[0].Env[c.env]; got != want {
+			t.Errorf("the job light reads %s as %q, want %q", c.job, got, want)
 		}
+	}
+	// The tests of the main Go module are two parts, and both run: a matrix of one, or a part that the step does not
+	// pass on, would drop tests while the check stays green.
+	tests := jobs["code-go-tests"]
+	if got := tests.Strategy.Matrix.Part; !slices.Equal(got, []int{1, 2}) || tests.Strategy.Matrix.Exclude != nil {
+		t.Errorf("code-go-tests runs the parts %v", got)
+	}
+	runs := 0
+	for _, s := range tests.Steps {
+		if strings.HasSuffix(strings.TrimSpace(s.Run), "-- just check-code-go-tests ${{ matrix.part }}") {
+			runs++
+		}
+	}
+	if runs != 1 {
+		t.Errorf("code-go-tests runs `just check-code-go-tests` with its part %d times", runs)
 	}
 }
 
@@ -74,28 +101,32 @@ func TestTheRequiredCheckIsStrict(t *testing.T) {
 	if gate.If != "${{ !cancelled() }}" {
 		t.Errorf("the job light runs if %q", gate.If)
 	}
-	passes := func(results, golang, tools, rust string) bool {
+	// passes runs the check where the code jobs ended as `of` says, in the order of codeJobs.
+	passes := func(results string, of ...string) bool {
 		t.Helper()
 		c := exec.Command("bash", "-e", "-c", gate.Steps[0].Run) //nolint:gosec // the script of this repository's own workflow
-		c.Env = append(os.Environ(), "RESULTS="+results, "GO="+golang, "TOOLS="+tools, "RUST="+rust)
+		c.Env = append(os.Environ(), "RESULTS="+results)
+		for i, j := range codeJobs {
+			c.Env = append(c.Env, j.env+"="+of[i])
+		}
 		return c.Run() == nil
 	}
 	const ok, ran, skipped = "success success success success success success", "true success", "false skipped"
-	if !passes(ok, ran, ran, ran) || !passes(ok, skipped, skipped, skipped) || !passes(ok, ran, skipped, ran) {
+	if !passes(ok, ran, ran, ran, ran) || !passes(ok, skipped, skipped, skipped, skipped) || !passes(ok, ran, ran, skipped, ran) {
 		t.Error("a run where every job that had to run passed fails")
 	}
 	// What a job may not be: skipped without being told, failed, cancelled, run when told not to, or not spoken of.
 	for _, bad := range []string{"true skipped", "true failure", "true cancelled", "false success", "false failure", "false cancelled", " skipped", " success", ""} {
-		for i, name := range codeJobs {
-			of := []string{ran, ran, ran}
+		for i, j := range codeJobs {
+			of := []string{ran, ran, ran, ran}
 			of[i] = bad
-			if passes(ok, of[0], of[1], of[2]) {
-				t.Errorf("code-%s as %q passes", name, bad)
+			if passes(ok, of...) {
+				t.Errorf("%s as %q passes", j.job, bad)
 			}
 		}
 	}
 	for _, bad := range []string{"failure", "cancelled", "skipped"} {
-		if passes("success success success success success "+bad, ran, ran, ran) {
+		if passes("success success success success success "+bad, ran, ran, ran, ran) {
 			t.Errorf("another job that ended as %s passes", bad)
 		}
 	}
@@ -156,10 +187,13 @@ func TestOnlyTheOlderCopiesOfABuildCacheAreRemoved(t *testing.T) {
 	}
 	const main = "refs/heads/main"
 	list := []string{
-		entry(1, "code-go-Linux-X64-"+old+"-2026-12-22", main, 1),
-		entry(2, "code-go-Linux-X64-"+old+"-2026-12-23", main, 2),
-		entry(3, "code-go-Linux-X64-"+young+"-2026-12-24", main, 3),
-		entry(4, "code-go-Linux-ARM64-"+old+"-2026-12-22", main, 1),
+		entry(1, "code-go-tests-1-Linux-X64-"+old+"-2026-12-22", main, 1),
+		entry(2, "code-go-tests-1-Linux-X64-"+old+"-2026-12-23", main, 2),
+		entry(3, "code-go-tests-1-Linux-X64-"+young+"-2026-12-24", main, 3),
+		// Each of these is a name of its own, with one copy that stays.
+		entry(4, "code-go-tests-1-Linux-ARM64-"+old+"-2026-12-22", main, 1),
+		entry(20, "code-go-tests-2-Linux-X64-"+old+"-2026-12-22", main, 1),
+		entry(21, "code-go-checks-Linux-X64-"+old+"-2026-12-22", main, 1),
 		entry(5, "code-rust-Linux-X64-"+young+"-2026-12-22", main, 1),
 		entry(6, "code-rust-Linux-X64-"+old+"-2026-12-23", main, 2),
 		entry(7, "code-tools-Linux-X64-"+old+"-2026-12-22", main, 1),
