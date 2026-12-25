@@ -1,10 +1,12 @@
 # The quick set, which every pull request runs: the website (lint, strict build, links), the v1 build under /v1/, the
 # Worker build, the workflows themselves, the repository rules and, for the jobs that the change can affect
-# (tools/ci/changed-jobs.sh), the code gate. One name to require: the job `light`, the required check of a pull request.
+# (tools/ci/changed-jobs.sh), the code gate. A pull request that changes dependencies runs the advisory check too
+# (advisories.yaml). One name to require: the job `light`, the required check of a pull request.
 # The full set is `Checks` (checks.yaml), which runs on every push to main and to a release/** branch: it adds what needs
-# Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, the smokes, the advisories and the
-# release and candidate rehearsals). The jobs here are those of checks.yaml, but for its job `code-go`, which is three
-# jobs here. This workflow also runs on every push to main, and every night everything of it runs, whatever changed.
+# Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, the smokes and the release and
+# candidate rehearsals), and runs the advisory check always. The jobs here are those of checks.yaml, but for its job
+# `code-go`, which is three jobs here. This workflow also runs on every push to main, and every night all of its jobs run,
+# whatever changed (the advisory check is for pull requests here).
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
 # GitHub's. Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`).
 name: Light
@@ -176,7 +178,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -c .github/devbox/rules -- just check-messages
 
-  # Which of the code jobs the change can affect (tools/ci/changed-jobs.sh, which says why). A job and not a `paths` filter
+  # Which of the code jobs the change can affect, and whether it changes dependencies (tools/ci/changed-jobs.sh, which says why). A job and not a `paths` filter
   # on the workflow: the job `light` must report on every pull request. When in doubt, the answer is yes: by hand and at
   # night everything runs. On a push to main the change is that since the newest commit whose run passed, so the job reads
   # the runs of this workflow.
@@ -191,6 +193,7 @@ jobs:
       go: ${{ steps.diff.outputs.go }}
       tools: ${{ steps.diff.outputs.tools }}
       rust: ${{ steps.diff.outputs.rust }}
+      deps: ${{ steps.diff.outputs.deps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -459,10 +462,21 @@ jobs:
           github-key: ${{ steps.cache.outputs.github-key }}
           github-hit: ${{ steps.cache.outputs.github-hit }}
 
+  # The advisory check of checks.yaml (advisories.yaml), for a pull request that changes dependencies. On main and on
+  # release/** branches it runs in checks.yaml, always.
+  advisories:
+    name: advisories
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.deps == 'true' }}
+    uses: ./.github/workflows/advisories.yaml
+    permissions:
+      contents: read
+
   # One name to require. A job that was skipped or cancelled is not a pass, except a code job that `changes` said does
-  # not have to run.
+  # not have to run, and the advisory check where it does not run: a pull request that changes no dependency, and every
+  # other event.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust]
+    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, advisories]
     if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -476,9 +490,19 @@ jobs:
           GO_TESTS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-tests.result }}
           TOOLS: ${{ needs.changes.outputs.tools }} ${{ needs.code-tools.result }}
           RUST: ${{ needs.changes.outputs.rust }} ${{ needs.code-rust.result }}
+          # The advisory check runs on a pull request alone, so what is accepted depends on the event.
+          EVENT: ${{ github.event_name }}
+          ADVISORIES: ${{ needs.changes.outputs.deps }} ${{ needs.advisories.result }}
         run: |
           echo "site v1 workers workflows rules changes: $RESULTS"
           echo "has to run, result: code-go-checks $GO_CHECKS; code-go-tests $GO_TESTS; code-tools $TOOLS; code-rust $RUST"
+          echo "on $EVENT, dependencies changed, result: advisories $ADVISORIES"
+          case "$EVENT $ADVISORIES" in
+            'pull_request true success'|'pull_request false skipped') ;;
+            'pull_request '*) echo "::error::the advisory check did not succeed"; exit 1 ;;
+            *' true skipped'|*' false skipped') ;;
+            *) echo "::error::the advisory check ran or did not report outside a pull request"; exit 1 ;;
+          esac
           for r in "$GO_CHECKS" "$GO_TESTS" "$TOOLS" "$RUST"; do
             case "$r" in
               'true success'|'false skipped') ;;

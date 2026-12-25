@@ -193,28 +193,104 @@ func TestTheConcurrencyRuleFailsTheOldShapeAndPassesTheNewOne(t *testing.T) {
 	}
 }
 
-// verifies: REQ-SUPPLY-030
-func TestTheAdvisoryGateIsAJobOfChecksAndIsRequiredByIt(t *testing.T) {
-	w, err := parse(workflowFiles(t)["checks.yaml"])
-	if err != nil {
-		t.Fatal(err)
+// advisoryProblems are the rules of the advisory gate: advisories.yaml is called and has no trigger of its own, it runs
+// the two recipes with no way past a failure, and checks.yaml calls it always and its one name to require needs it.
+func advisoryProblems(checks, gate string) []string {
+	type job struct {
+		If       string `yaml:"if"`
+		Uses     string `yaml:"uses"`
+		Needs    any    `yaml:"needs"`
+		Continue any    `yaml:"continue-on-error"`
+		Steps    []struct {
+			Run      string `yaml:"run"`
+			If       string `yaml:"if"`
+			Continue any    `yaml:"continue-on-error"`
+		} `yaml:"steps"`
 	}
-	job, ok := w.Jobs["advisories"]
-	if !ok {
-		t.Fatal("checks.yaml has no job advisories")
+	var c, g struct {
+		On          map[string]any    `yaml:"on"`
+		Permissions map[string]string `yaml:"permissions"`
+		Jobs        map[string]job    `yaml:"jobs"`
 	}
-	runs := false
-	for _, s := range job.Steps {
-		if r, _ := s["run"].(string); strings.Contains(r, "just check-advisories") {
-			runs = true
+	if err := yaml.Unmarshal([]byte(checks), &c); err != nil {
+		return []string{err.Error()}
+	}
+	if err := yaml.Unmarshal([]byte(gate), &g); err != nil {
+		return []string{err.Error()}
+	}
+	var out []string
+	if _, ok := g.On["workflow_call"]; !ok || len(g.On) != 1 {
+		out = append(out, fmt.Sprintf("advisories.yaml has the triggers %v, want workflow_call alone", g.On))
+	}
+	if len(g.Permissions) != 1 || g.Permissions["contents"] != "read" {
+		out = append(out, fmt.Sprintf("advisories.yaml has the permissions %v, want contents: read alone", g.Permissions))
+	}
+	j := g.Jobs["advisories"]
+	if len(g.Jobs) != 1 || j.If != "" || j.Continue != nil {
+		out = append(out, "advisories.yaml must have the one job advisories, with no if and no continue-on-error")
+	}
+	for _, cmd := range []string{"just check-advisories", "just check-licenses"} {
+		runs := false
+		for _, s := range j.Steps {
+			runs = runs || strings.HasSuffix(strings.TrimSpace(s.Run), cmd) && s.If == "" && s.Continue == nil
+		}
+		if !runs {
+			out = append(out, "the job advisories does not run `"+cmd+"` with no condition")
 		}
 	}
-	if !runs {
-		t.Error("the job advisories does not run `just check-advisories`")
+	call, ok := c.Jobs["advisories"]
+	if !ok || call.Uses != "./.github/workflows/advisories.yaml" {
+		out = append(out, "checks.yaml has no job advisories that calls advisories.yaml")
 	}
-	needs, _ := w.Jobs["checks"].Needs.([]any)
+	if call.If != "" || call.Needs != nil || call.Continue != nil {
+		out = append(out, "checks.yaml must run advisories always: no if, no needs, no continue-on-error")
+	}
+	needs, _ := c.Jobs["checks"].Needs.([]any)
 	if !slices.Contains(needs, any("advisories")) {
-		t.Error("the job checks, the one name to require, does not need advisories")
+		out = append(out, "the job checks, the one name to require, does not need advisories")
+	}
+	if !strings.Contains(checks, "${{ needs.advisories.result }}") {
+		out = append(out, "the job checks does not look at the result of advisories")
+	}
+	return out
+}
+
+// verifies: REQ-SUPPLY-030
+func TestTheAdvisoryGateIsAJobOfChecksAndIsRequiredByIt(t *testing.T) {
+	checks := string(workflowFiles(t)["checks.yaml"])
+	gate := string(workflowFiles(t)["advisories.yaml"])
+	if p := advisoryProblems(checks, gate); len(p) != 0 {
+		t.Errorf("%v", p)
+	}
+	for name, c := range map[string]struct {
+		inChecks bool
+		from, to string
+	}{
+		"not called":            {true, "uses: ./.github/workflows/advisories.yaml", "uses: ./.github/workflows/other.yaml"},
+		"narrowed":              {true, "    name: advisories\n", "    name: advisories\n    if: ${{ github.event_name != 'push' }}\n"},
+		"not needed":            {true, "smokes-certificate, advisories, release", "smokes-certificate, release"},
+		"result not read":       {true, "${{ needs.advisories.result }}", "success"},
+		"a trigger of its own":  {false, "  workflow_call:\n", "  workflow_call:\n  push:\n"},
+		"no advisory scan":      {false, "just check-advisories\n", "true\n"},
+		"no licence rule":       {false, "just check-licenses\n", "true\n"},
+		"a failure is ignored":  {false, "    timeout-minutes: 15\n", "    timeout-minutes: 15\n    continue-on-error: true\n"},
+		"may write":             {false, "  contents: read\n", "  contents: write\n"},
+		"the scan is skippable": {false, "      - run: devbox run -- just check-advisories\n", "      - if: ${{ false }}\n        run: devbox run -- just check-advisories\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := checks, gate
+			if c.inChecks {
+				a = strings.Replace(a, c.from, c.to, 1)
+			} else {
+				b = strings.Replace(b, c.from, c.to, 1)
+			}
+			if a == checks && b == gate {
+				t.Fatal("the fixture was not changed")
+			}
+			if len(advisoryProblems(a, b)) == 0 {
+				t.Error("the rule passed it")
+			}
+		})
 	}
 }
 

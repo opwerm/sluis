@@ -12,21 +12,29 @@ import (
 	"testing"
 )
 
-// The tests of changed-jobs.sh, which says which code jobs of light.yaml run. A job that does not run is counted as
-// passed, so the script's rules are held to what the sources of each job name.
+// The tests of changed-jobs.sh, which says which code jobs of light.yaml run, and whether a pull request runs the advisory
+// check. A job that does not run is counted as passed, so the script's rules are held to what the sources of each job name,
+// and to the lock files that tools/advisories scans.
 
 const root = "../.."
 
 // jobs is the answer of the script.
-type jobs struct{ Go, Tools, Rust bool }
+type jobs struct{ Go, Tools, Rust, Deps bool }
 
 var (
 	none   = jobs{}
-	all    = jobs{true, true, true}
+	all    = jobs{true, true, true, true}
+	code   = jobs{Go: true, Tools: true, Rust: true} // every code job, and no dependency changed
 	onlyGo = jobs{Go: true}
 	goRust = jobs{Go: true, Rust: true}
 	goTool = jobs{Go: true, Tools: true}
 )
+
+// deps is the answer with a changed dependency.
+func deps(j jobs) jobs {
+	j.Deps = true
+	return j
+}
 
 func script(t *testing.T) string {
 	t.Helper()
@@ -37,7 +45,7 @@ func script(t *testing.T) string {
 	return p
 }
 
-// answer reads the three lines of the script, which must be all of its standard output.
+// answer reads the four lines of the script, which must be all of its standard output.
 func answer(t *testing.T, out string) jobs {
 	t.Helper()
 	got := map[string]bool{}
@@ -49,10 +57,10 @@ func answer(t *testing.T, out string) jobs {
 		}
 		got[name] = value == "true"
 	}
-	if len(lines) != 3 || len(got) != 3 {
-		t.Fatalf("the script printed %q, want go=, tools= and rust=", out)
+	if len(lines) != 4 || len(got) != 4 {
+		t.Fatalf("the script printed %q, want go=, tools=, rust= and deps=", out)
 	}
-	return jobs{got["go"], got["tools"], got["rust"]}
+	return jobs{got["go"], got["tools"], got["rust"], got["deps"]}
 }
 
 func judge(t *testing.T, files ...string) jobs {
@@ -80,29 +88,44 @@ func TestTheJobsOfTypicalChanges(t *testing.T) {
 		"a Go file that a Rust test reads":    {[]string{"actors/session/internal/sessiond/passkey.go"}, goRust},
 		"one Rust actor":                      {[]string{"actors/policy/src/schema.rs"}, goRust},
 		"a proto file":                        {[]string{"proto/sluis/kv/v2alpha1/kv.proto"}, goRust},
-		"a proto change with its Go code":     {[]string{"proto/sluis/config/v2alpha1/config.proto", "gen/go/sluis/config/v2alpha1/config.pb.go"}, all},
+		"a proto change with its Go code":     {[]string{"proto/sluis/config/v2alpha1/config.proto", "gen/go/sluis/config/v2alpha1/config.pb.go"}, code},
 		"the registry of the kinds":           {[]string{"docs/architecture/kinds.yaml"}, goRust},
 		"the registry of the actors":          {[]string{"docs/architecture/actors.yaml"}, goTool},
 		"a page that the packages tool reads": {[]string{"docs/distribution/dependencies.md"}, goTool},
 		"the Justfile":                        {[]string{"Justfile"}, all},
 		"go.mod":                              {[]string{"go.mod"}, all},
 		"go.sum":                              {[]string{"go.sum"}, all},
-		"Cargo.lock":                          {[]string{"Cargo.lock"}, goRust},
+		"Cargo.lock":                          {[]string{"Cargo.lock"}, deps(goRust)},
+		"a manifest of a crate":               {[]string{"actors/policy/Cargo.toml"}, deps(goRust)},
+		"the go.mod of another module":        {[]string{"tools/release/packages/go.mod"}, deps(goTool)},
+		"the go.sum of another module":        {[]string{"tools/auditlog/go.sum"}, deps(code)},
+		"a Go workspace":                      {[]string{"go.work"}, deps(code)},
+		"the lock file of the site":           {[]string{"site/yarn.lock"}, deps(none)},
+		"the manifest of the site":            {[]string{"site/package.json"}, deps(none)},
+		"a new lock file in a vendored tree":  {[]string{"third_party/x/go.mod"}, deps(goRust)},
+		"devbox":                              {[]string{"devbox.json"}, all},
+		"the lock of devbox":                  {[]string{"devbox.lock"}, all},
+		"the licence rule":                    {[]string{"deny.toml"}, deps(code)},
+		"an ignore list of osv-scanner":       {[]string{"site/osv-scanner.toml"}, deps(none)},
+		"the advisory ignore list":            {[]string{"tools/advisories/ignore.yaml"}, deps(onlyGo)},
+		"the advisory program":                {[]string{"tools/advisories/main.go"}, deps(onlyGo)},
+		"the advisory workflow":               {[]string{".github/workflows/advisories.yaml"}, deps(onlyGo)},
+		"a page and a lock file":              {[]string{"docs/a.md", "site/yarn.lock"}, deps(none)},
 		"the Rust toolchain":                  {[]string{"rust-toolchain.toml"}, all},
-		"the release tools":                   {[]string{"tools/release/publish.go"}, all},
+		"the release tools":                   {[]string{"tools/release/publish.go"}, code},
 		"the packages tool":                   {[]string{"tools/release/packages/build.go"}, goTool},
 		"a script of the release":             {[]string{"tools/release/gate.sh"}, goTool},
-		"the workflow of the jobs":            {[]string{".github/workflows/light.yaml"}, all},
-		"an action":                           {[]string{".github/actions/build-cache/save/action.yaml"}, all},
-		"a script of the jobs":                {[]string{"tools/ci/archive.sh"}, all},
+		"the workflow of the jobs":            {[]string{".github/workflows/light.yaml"}, code},
+		"an action":                           {[]string{".github/actions/build-cache/save/action.yaml"}, code},
+		"a script of the jobs":                {[]string{"tools/ci/archive.sh"}, code},
 		"another workflow":                    {[]string{".github/workflows/site.yaml"}, onlyGo},
 		"the devbox of one job":               {[]string{".github/devbox/code-tools/devbox.lock"}, goTool},
-		"a new folder":                        {[]string{"newthing/README.md"}, all},
-		"a new folder below docs":             {[]string{"docs/newthing/a.yaml"}, all},
+		"a new folder":                        {[]string{"newthing/README.md"}, code},
+		"a new folder below docs":             {[]string{"docs/newthing/a.yaml"}, code},
 		"a page and a Rust file":              {[]string{"docs/a.md", "kits/rust/sluis-kit/src/cli.rs"}, goRust},
-		"a page and a new folder":             {[]string{"docs/a.md", "newthing/x"}, all},
+		"a page and a new folder":             {[]string{"docs/a.md", "newthing/x"}, code},
 		"a policy of the local installation":  {[]string{"tests/installations/local/policy/local.cedar"}, goRust},
-		"an audit document of it":             {[]string{"tests/installations/local/audit/audit-log.yaml"}, all},
+		"an audit document of it":             {[]string{"tests/installations/local/audit/audit-log.yaml"}, code},
 		"generated Go of another service":     {[]string{"gen/go/sluis/session/v2alpha1/session.pb.go"}, onlyGo},
 		"no file at all":                      {nil, all},
 	} {
@@ -467,6 +490,51 @@ func TestEveryFileThatTheSourcesOfAJobNameMakesTheJobRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+var (
+	lockNamesRE = regexp.MustCompile(`(?s)var lockNames = map\[string\]bool\{(.*?)\}`)
+	baseCaseRE  = regexp.MustCompile(`case "([^"]+\.(?:mod|sum|lock|toml|json|yaml))":`)
+)
+
+// A pull request runs the advisory check when `deps` is true, so every file that tools/advisories reads must make it true:
+// the lock names of its program, wherever such a file is, and the program's own folder.
+func TestEveryLockFileThatTheAdvisoryCheckScansMakesItRun(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(root, "tools/advisories/main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	m := lockNamesRE.FindStringSubmatch(string(src))
+	if m == nil {
+		t.Fatal("tools/advisories/main.go has no lockNames: the sweep is wrong")
+	}
+	for _, l := range literalRE.FindAllStringSubmatch(m[1], -1) {
+		names = append(names, l[1])
+	}
+	for _, c := range baseCaseRE.FindAllStringSubmatch(string(src), -1) {
+		names = append(names, c[1])
+	}
+	for _, k := range []string{"go.mod", "Cargo.lock", "yarn.lock"} {
+		if !slices.Contains(names, k) {
+			t.Errorf("the search did not find %s, which tools/advisories scans: the sweep is wrong", k)
+		}
+	}
+	var files []string
+	for _, n := range names {
+		files = append(files, n, "a/new/folder/"+n)
+	}
+	for _, f := range tracked(t) {
+		if slices.Contains(names, path.Base(f)) || strings.HasPrefix(f, "tools/advisories/") {
+			files = append(files, f)
+		}
+	}
+	slices.Sort(files)
+	for _, f := range slices.Compact(files) {
+		if !judge(t, f).Deps {
+			t.Errorf("tools/advisories scans %s, and a pull request that changes it would not run the advisory check", f)
+		}
 	}
 }
 

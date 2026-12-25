@@ -529,7 +529,7 @@ requirements:
     features: [design]
     tests: [tools/advisories/advisories_test.go, tools/workflows/workflows_test.go]
     verification:
-      - {kind: integration-test, ref: "the advisories job of checks.yaml runs govulncheck (default and card builds), cargo audit and osv-scanner over every lock file, and fails on an advisory no ignore entry covers"}
+      - {kind: integration-test, ref: "advisories.yaml (checks.yaml always; light.yaml when dependencies change) runs govulncheck, cargo audit and osv-scanner over every lock file, and fails on an advisory no ignore entry covers"}
   - id: REQ-SUPPLY-034
     area: SUPPLY
     split_from: REQ-SUPPLY-030

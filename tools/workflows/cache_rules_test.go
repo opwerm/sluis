@@ -96,7 +96,7 @@ func cacheProblems(ws map[string]cacheJobs) []string {
 }
 
 func TestOnlyMainSavesABuildCache(t *testing.T) {
-	files := []string{"checks.yaml", "candidate.yaml", "conformance.yaml"}
+	files := []string{"checks.yaml", "candidate.yaml", "conformance.yaml", "advisories.yaml"}
 	raws := map[string]string{}
 	ws := map[string]cacheJobs{}
 	for _, f := range files {
