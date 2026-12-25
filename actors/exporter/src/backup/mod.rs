@@ -9,7 +9,7 @@
 //! and announces the end with `backup.completed` or `backup.failed`. exporter@ opens nothing, and nothing here logs a
 //! value, a key or the name of a tenant.
 //!
-//! When the last run succeeded is what the destination says (the newest object of the job), less what `backup.json`
+//! When the last run succeeded is what the destination says (the newest object of the job), less what `job-state.json`
 //! says is not one.
 
 pub mod read;

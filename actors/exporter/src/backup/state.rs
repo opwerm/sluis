@@ -1,7 +1,7 @@
-//! The job's files in `--state-dir`: `backup.json`, what the job must not forget, and `work/`, what a run holds while it
+//! The job's files in `--state-dir`: `job-state.json`, what the job must not forget, and `work/`, what a run holds while it
 //! runs. No kind of the store holds either.
 //!
-//! `backup.json` says two things that the destination cannot:
+//! `job-state.json` says two things that the destination cannot:
 //!
 //! - `pending`: an archive whose end is not announced yet. It is written **before** the create, so that a run that dies
 //!   between the create and the audit fact is finished by the next one: the object is compared, and the fact says what is
@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-const STATE: &str = "backup.json";
-const TEMPORARY: &str = "backup.json.tmp";
+const STATE: &str = "job-state.json";
+const TEMPORARY: &str = "job-state.json.tmp";
 const WORK: &str = "work";
 
 /// The most rejected objects that are remembered; the newest are kept.
@@ -44,7 +44,7 @@ pub struct Record {
     pub recipients: Vec<String>,
 }
 
-/// `backup.json`.
+/// `job-state.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,7 +85,8 @@ impl Dir {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(State::default()),
             Err(e) => return Err(e),
         };
-        serde_json::from_slice(&text).map_err(|_| io::Error::other("backup.json is not the job's"))
+        serde_json::from_slice(&text)
+            .map_err(|_| io::Error::other("job-state.json is not the job's"))
     }
 
     /// Replaces the state.

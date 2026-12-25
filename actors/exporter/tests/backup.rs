@@ -1078,10 +1078,10 @@ async fn what_a_crashed_run_left_is_removed_and_its_end_is_said() {
     let work = w.state_dir().join("work");
     std::fs::create_dir_all(&work).unwrap();
     std::fs::write(work.join("items"), b"left").unwrap();
-    std::fs::write(w.state_dir().join("backup.json.tmp"), b"half").unwrap();
+    std::fs::write(w.state_dir().join("job-state.json.tmp"), b"half").unwrap();
     drop(w.job());
     assert!(w.work_is_empty());
-    assert!(!w.state_dir().join("backup.json.tmp").exists());
+    assert!(!w.state_dir().join("job-state.json.tmp").exists());
 
     // It died before the create reached the destination: that run failed, whatever it had meant to say.
     let record = Record {

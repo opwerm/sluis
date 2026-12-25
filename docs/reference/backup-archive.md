@@ -127,7 +127,7 @@ Each line of a kind's file is one item and a newline, at most 4 MiB. The lines a
 
 exporter@ runs it. Without a `BackupPlan` it is idle. With one, it makes an archive every `interval` (at least 5 minutes).
 
-- **When it is due.** The time of the last archive is read from the names at the destination. An object is `<boundary>/<start in seconds, 10 digits>-<16 hex digits>.sluis-backup`. The file `backup.json` in exporter@'s state directory keeps the archive whose end is not announced yet, and the paths that never count: an object whose digest was wrong, and a run that was said to have failed with no object there, which the driver may still store later. No stored kind holds either.
+- **When it is due.** The time of the last archive is read from the names at the destination. An object is `<boundary>/<start in seconds, 10 digits>-<16 hex digits>.sluis-backup`. The file `job-state.json` in exporter@'s state directory keeps the archive whose end is not announced yet, and the paths that never count: an object whose digest was wrong, and a run that was said to have failed with no object there, which the driver may still store later. No stored kind holds either.
 - **One at a time.** A run holds the lease `exporter/backup` and renews it. A renewal that fails stops the run.
 - **Reading.** Values, then data key wraps, then revocations and deletions. The tenants of a kind come from `ListTenants`, and are asked for again at the end.
 - **Writing.** The archive is sealed in the state directory, created once through the `blob` port, read back and compared by its SHA-384. Then the job writes `backup.completed`. A run that dies after the create is finished by the next one.
