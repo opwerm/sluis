@@ -25,7 +25,7 @@ Nothing names a real organisation account, hostname, cluster, ticket, secret pat
 
 Internal reasoning that needs real names stays internal; only the final, generic text is public ([GOVERNANCE.md](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md), "From internal reasoning to a public ADR").
 
-CI scans every tracked text file for content that must not be public, such as account-id-shaped numbers, private key blocks and token prefixes (`just check-public`). Maintainers run additional checks before merging. One of them is a private list of names; the public address of atoom's repository is the only text it lets through although a name of the list is in it. A pass is not permission: the rule above is.
+CI scans every tracked text file for content that must not be public, such as account-id-shaped numbers, private key blocks and token prefixes (`just check-public`). Maintainers run additional checks before merging. One of them is a private list of names; it lets two public addresses through although a name of the list is in them: atoom's repository and this one. A pass is not permission: the rule above is.
 
 Never write a cloud or service account identifier in the repository, a commit message, an issue or a pull request.
 

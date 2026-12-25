@@ -341,8 +341,10 @@ const owner = 'opwerm/atoom'.split('/')[0]; // the name alone may not stand in t
 const org = { PUBLIC_CONTENT_DENYLIST: owner };
 expect("the public address of atoom's repository", 'public-content',
   pub('See https://github.com/opwerm/atoom/blob/master/README.md, github.com/opwerm/atoom.git and opwerm/atoom.'), 'pass', { env: org });
-for (const other of [owner, `${owner}/other`, `${owner}/atoom-x`, `${owner}/atoom.x`, `${owner}/atoomx`, `x-${owner}/atoom`, `${owner.toUpperCase()}/atoom`, `${owner}/atoom and ${owner}`]) {
-  expect(`a deny-listed term that is not that address: ${other}`, 'public-content', pub(`See ${other} here.`), 'fail', { env: org, has: ['matches a deny-listed term'], lacks: ['See '] });
+expect('the public addresses of this repository and its images', 'public-content',
+  pub('See https://github.com/opwerm/sluis/blob/main/README.md, github.com/opwerm/sluis.git and ghcr.io/opwerm/sluis/actor-store.'), 'pass', { env: org });
+for (const other of [owner, `${owner}/other`, `${owner}/atoom-x`, `${owner}/atoom.x`, `${owner}/atoomx`, `${owner}/sluis-x`, `${owner}/sluis.x`, `${owner}/sluis-mimic`, `x-${owner}/atoom`, `${owner.toUpperCase()}/atoom`, `${owner}/atoom and ${owner}`]) {
+  expect(`a deny-listed term that is not such an address: ${other}`, 'public-content', pub(`See ${other} here.`), 'fail', { env: org, has: ['matches a deny-listed term'], lacks: ['See '] });
 }
 expect('that address in a path', 'public-content', { 'README.md': 'x\n', [`docs/${owner}/atoom/notes.md`]: 'x\n' }, 'fail', { env: org, has: ['a tracked path matches'] });
 expect('a required deny-list that is empty', 'public-content', pub('Text.'), 'fail', { env: { REQUIRE_DENYLIST: 'true' }, has: ['required here'] });
