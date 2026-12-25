@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/call"
+	"atoom.id/common/call"
 )
 
 // HeaderCorrelation is the header that carries the correlation id of a request through every internal call it

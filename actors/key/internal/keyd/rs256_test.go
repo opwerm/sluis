@@ -28,7 +28,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/kits/go/audit"

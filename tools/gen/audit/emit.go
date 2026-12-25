@@ -64,7 +64,7 @@ func emitRust(t *tableFile, texts map[string]string) ([]byte, error) {
 		for _, o := range outcomeIDs(a) {
 			outs = append(outs, fmt.Sprint(o))
 		}
-		fmt.Fprintf(&b, "    Row {\n        name: %q,\n        component: %q,\n        class: %d,\n        activities: &[%s],\n        outcomes: &[%s],\n    },\n",
+		fmt.Fprintf(&b, "    Row {\n        name: %q,\n        component: %q,\n        class: %d,\n        activities: &[%s],\n        outcomes: &[%s],\n        meters: &[],\n    },\n",
 			a.Name, a.Actor, a.Class, strings.Join(acts, ", "), strings.Join(outs, ", "))
 	}
 	b.WriteString("];\n\n/// The JSON Schema documents of the records, by file name.\npub(crate) static SCHEMAS: &[(&str, &str)] = &[\n")

@@ -25,7 +25,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/go-jose/go-jose/v4"
 
-	krefusal "github.com/truvity/atoom/common/refusal"
+	krefusal "atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 

@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/adapter-upstream-oidc/internal/upstreamd"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"

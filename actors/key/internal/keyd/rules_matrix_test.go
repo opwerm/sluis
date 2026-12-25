@@ -15,7 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/kits/go/registry"

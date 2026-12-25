@@ -77,7 +77,7 @@ The holders are exactly three kinds of unit: store@ and exporter@ (data) and key
 - **On Lambda every function has a role.** Only the holders' roles reach storage, keys or export destinations; a work function's role lets it invoke other functions and hand records to audit's transport.
 - **A holder's compromise is bounded by what it holds.** A flaw in store@ yields ciphertext, hashes, plain values and the values of secret sources, but no plaintext of a sealed value. A flaw in key@ yields keys, but not the data they protect, since the data is in store@ ([threat model](/security/threat-model/)).
 
-store@, exporter@ and key@ are thin hosts of blocks of [atoom](https://github.com/truvity/atoom): `state`, `export` and `seal` ([atoom 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md)). The block holds the mechanics; sluis supplies the rules and the placement.
+store@, exporter@ and key@ are thin hosts of blocks of [atoom](https://github.com/opwerm/atoom): `state`, `export` and `seal` ([atoom 0008](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md)). The block holds the mechanics; sluis supplies the rules and the placement.
 
 ## The foundation and the layers
 
@@ -94,7 +94,7 @@ A work actor has three ports in common, and the ports of its own job.
 | **Emit port** | audit's emitter | Every flow is audited, so every actor has it |
 | Ports of its job | The edge, a vendor, the web | An HTTP listener (`entry` only), provider APIs (adapters), outbound fetch |
 
-An actor has no configuration loader, no secret source and no storage driver of its own, and it never sees a driver. A holder has ports of its own downward: store@ has four, one per storage class; exporter@ has one per destination; key@ has one for its card or KMS. A driver sits behind each of them. Drivers are [atoom's](https://github.com/truvity/atoom); the store and key rules decide who may call one ([ADR 0005](/decisions/0005-the-store/#drivers)). The ports are the same on every installation; what differs is the transport of each hop and the driver behind a holder's port.
+An actor has no configuration loader, no secret source and no storage driver of its own, and it never sees a driver. A holder has ports of its own downward: store@ has four, one per storage class; exporter@ has one per destination; key@ has one for its card or KMS. A driver sits behind each of them. Drivers are [atoom's](https://github.com/opwerm/atoom); the store and key rules decide who may call one ([ADR 0005](/decisions/0005-the-store/#drivers)). The ports are the same on every installation; what differs is the transport of each hop and the driver behind a holder's port.
 
 ## Naming
 

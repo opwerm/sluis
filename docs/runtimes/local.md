@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-The [local installation](/runtimes/#local) is the core of sluis on one workstation: Docker Compose, one container per actor and per driver, an rqlite engine of one node, and software keys. It is for development, continuous integration and the integration tests. It proves behaviour, not availability, and it serves no real user ([ADR 0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). The drivers are [atoom's](https://github.com/truvity/atoom/blob/master/README.md): sluis consumes them and decides which ones this installation runs.
+The [local installation](/runtimes/#local) is the core of sluis on one workstation: Docker Compose, one container per actor and per driver, an rqlite engine of one node, and software keys. It is for development, continuous integration and the integration tests. It proves behaviour, not availability, and it serves no real user ([ADR 0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/README.md): sluis consumes them and decides which ones this installation runs.
 
 It is built. The smokes of this page run in CI on every pull request, so a step that stops working fails the build. `local-up` starts the core, which leaves the token certificate off, so the key set carries no `x5c` chain; the opt-in preset `certificate` turns it on ([The hand-off of the intermediate](/contributing/local-harness/#the-hand-off-of-the-intermediate)).
 

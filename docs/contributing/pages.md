@@ -16,7 +16,7 @@ A fact is stated once, on the page that owns it, and the other pages link there 
 
 | Repository | Owns |
 |---|---|
-| [atoom](https://github.com/truvity/atoom) | Ports, drivers, blocks and kits: the store API and its loading, configuration documents, the card driver, driver packaging and conformance, the policy bundle, and the mechanics of sealing, signing and export |
+| [atoom](https://github.com/opwerm/atoom) | Ports, drivers, blocks and kits: the store API and its loading, configuration documents, the card driver, driver packaging and conformance, the policy bundle, and the mechanics of sealing, signing and export |
 | [audit](https://github.com/truvity/audit) | The audit log, its records and classes, meters, the writer, witness, indexer and reader, the audit front and `audit verify` |
 | [session](https://github.com/truvity/session) | Browser sessions for websites |
 | sluis (this repository) | Actors, boundaries and tenants, issuers, tokens and claims, sign-in, clients, workload identity, grants, integrations, the exchange for resource clients, KV, the add-ons, its installations and release train, and its console |

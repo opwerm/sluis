@@ -1,6 +1,6 @@
 [package]
 name = "sluis-driver-exporter-dir"
-description = "The host of the directory driver of exporter@: atoom's dir destination driver (github.com/truvity/atoom, destination/dir) behind sluis's socket, peer check and command line, for public material (ADR 0009, Destinations)."
+description = "The host of the directory driver of exporter@: atoom's dir destination driver (github.com/opwerm/atoom, destination/dir) behind sluis's socket, peer check and command line, for public material (ADR 0009, Destinations)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

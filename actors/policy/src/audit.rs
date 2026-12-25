@@ -135,6 +135,7 @@ pub fn decide(o: &Outcome<'_>) -> Event {
         correlation_id: None,
         entity: None,
         subject_best_effort: false,
+        ..Event::default()
     }
 }
 

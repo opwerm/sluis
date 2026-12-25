@@ -9,7 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/registry"

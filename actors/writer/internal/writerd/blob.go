@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	blobv1alpha1 "github.com/truvity/atoom/blob/gen/atoom/blob/v1alpha1"
-	"github.com/truvity/atoom/blob/gen/atoom/blob/v1alpha1/blobv1alpha1connect"
+	blobv1alpha1 "atoom.id/blob/gen/atoom/blob/v1alpha1"
+	"atoom.id/blob/gen/atoom/blob/v1alpha1/blobv1alpha1connect"
 )
 
 // The answers of the blob port that the writer acts on.

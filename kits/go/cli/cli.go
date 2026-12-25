@@ -18,7 +18,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/truvity/atoom/socket/restart"
+	"atoom.id/socket/restart"
 
 	"sluis.id/kits/go/version"
 )

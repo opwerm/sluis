@@ -72,22 +72,22 @@ func goDeps(t *testing.T, pattern string) []string {
 // config source and the secret source). A work actor has none of them: it reaches data through the store service and keys
 // through the key service. The transport port, atoom's too, is the audit-emit port that every actor has.
 
-// The key-store port and its drivers are atoom's (github.com/truvity/atoom/key and key/<driver>), not a package of this module: a work actor
+// The key-store port and its drivers are atoom's (atoom.id/key and key/<driver>), not a package of this module: a work actor
 // links none of them either.
-const atoomKey = "github.com/truvity/atoom/key"
+const atoomKey = "atoom.id/key"
 
-// The item port and its drivers are atoom's too (github.com/truvity/atoom/store and store/<driver>).
-const atoomStore = "github.com/truvity/atoom/store"
+// The item port and its drivers are atoom's too (atoom.id/store and store/<driver>).
+const atoomStore = "atoom.id/store"
 
-// The source port (the config source and the secret source) and its drivers are atoom's too (github.com/truvity/atoom/source and
+// The source port (the config source and the secret source) and its drivers are atoom's too (atoom.id/source and
 // source/<driver>).
-const atoomSource = "github.com/truvity/atoom/source"
+const atoomSource = "atoom.id/source"
 
-// The blob and index ports of the audit drivers are atoom's (github.com/truvity/atoom/blob and index, and blob/<driver>): a work actor links
-// neither. The transport port (github.com/truvity/atoom/transport) is the one every actor has, and is not listed.
+// The blob and index ports of the audit drivers are atoom's (atoom.id/blob and index, and blob/<driver>): a work actor links
+// neither. The transport port (atoom.id/transport) is the one every actor has, and is not listed.
 var atoomAuditPorts = map[string]string{
-	"github.com/truvity/atoom/blob":  "the blob port of the drivers",
-	"github.com/truvity/atoom/index": "the index port of the drivers",
+	"atoom.id/blob":  "the blob port of the drivers",
+	"atoom.id/index": "the index port of the drivers",
 }
 
 // Libraries that read configuration or secrets from a place, watch a file for it, or speak to an engine or a secret
@@ -384,11 +384,11 @@ func TestWorkActorsLinkNoConfigSourceSecretSourceOrDriver(t *testing.T) {
 			t.Error("the control failed: the matcher did not find a driver in the closure of a driver")
 		}
 		if goForbidden("session", "github.com/spf13/viper/internal") == "" || goForbidden("session", module+"/actors/key/internal/keyd") == "" ||
-			goForbidden("session", "github.com/truvity/atoom/blob/gen/atoom/blob/v1alpha1") == "" || goForbidden("session", atoomKey+"/gen/atoom/key/v1alpha1") == "" ||
+			goForbidden("session", "atoom.id/blob/gen/atoom/blob/v1alpha1") == "" || goForbidden("session", atoomKey+"/gen/atoom/key/v1alpha1") == "" ||
 			goForbidden("session", atoomStore+"/gen/atoom/store/v1alpha1") == "" || goForbidden("session", atoomSource+"/gen/atoom/source/v1alpha1") == "" {
 			t.Error("the control failed: the matcher let a known case through")
 		}
-		if goForbidden("session", module+"/actors/session/internal/sessiond") != "" || goForbidden("session", "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1") != "" {
+		if goForbidden("session", module+"/actors/session/internal/sessiond") != "" || goForbidden("session", "atoom.id/transport/gen/atoom/transport/v1alpha1") != "" {
 			t.Error("the matcher refuses what a work actor has")
 		}
 	})

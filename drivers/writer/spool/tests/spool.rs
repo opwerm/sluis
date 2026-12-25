@@ -454,6 +454,7 @@ fn test_table() -> Arc<Table> {
                 }]
             },
             outcomes: &[1, 2],
+            meters: &[],
         })
         .collect();
     let mut schemas: Vec<(&'static str, &'static str)> = vec![(DEFS_NAME, "{}")];

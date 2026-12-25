@@ -1,6 +1,6 @@
 [package]
 name = "sluis-driver-writer-spool"
-description = "The host of the spool audit transport driver of the writer: atom's spool driver (github.com/truvity/atoom, transport/spool) behind sluis's sockets, peer check, call graph and command line (ADR 0028, Transport)."
+description = "The host of the spool audit transport driver of the writer: atom's spool driver (github.com/opwerm/atoom, transport/spool) behind sluis's sockets, peer check, call graph and command line (ADR 0028, Transport)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

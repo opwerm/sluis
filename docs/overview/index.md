@@ -76,7 +76,7 @@ sluis v2 uses three other products, each with a repository and records of its ow
 | Product | What it owns |
 |---|---|
 | [sluis](https://github.com/truvity/sluis) | Identity: actors, boundaries and tenants, issuers, tokens, sign-in, clients, grants, integrations, KV and the add-ons. |
-| [atoom](https://github.com/truvity/atoom) | Ports, drivers and blocks, and the tests that every driver passes. sluis's data, keys and export actors host its blocks. |
+| [atoom](https://github.com/opwerm/atoom) | Ports, drivers and blocks, and the tests that every driver passes. sluis's data, keys and export actors host its blocks. |
 | [audit](https://github.com/truvity/audit) | The audit log: records, the usage stream, the writer, the witness, the index and the reader. |
 | [session](https://github.com/truvity/session) | Browser sessions for websites behind a proxy. |
 

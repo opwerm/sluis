@@ -6,17 +6,17 @@ sidebar:
   order: 5
 ---
 
-Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) (addresses, the kind registry, configuration, watch), which store@ links in process and hosts for its boundary ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
+Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the [state block](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md) (addresses, the kind registry, configuration, watch), which store@ links in process and hosts for its boundary ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
 
 ## Where each part lives
 
 | Part | Home |
 |---|---|
-| Items, versions, expiry, indexes, conditional writes, the change log and its epoch, the durability a driver declares | atoom's [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) |
-| Named values from a config or a secret source | atoom's [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) |
-| Addresses, the kind registry that a product extends, configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/truvity/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
-| Sealing and the envelope of a sealed value | atoom's [seal block](https://github.com/truvity/atoom/blob/master/blocks/seal/docs/seal-block.md), which key@ does not host yet. The purposes sluis declares are on [Keys](/reference/keys/) |
-| The blob contract | Not store@'s. It is atoom's [blob port](https://github.com/truvity/atoom/blob/master/blob/docs/blob-port.md), used by audit |
+| Items, versions, expiry, indexes, conditional writes, the change log and its epoch, the durability a driver declares | atoom's [store port](https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md) |
+| Named values from a config or a secret source | atoom's [source port](https://github.com/opwerm/atoom/blob/master/source/docs/source-port.md) |
+| Addresses, the kind registry that a product extends, configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/opwerm/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
+| Sealing and the envelope of a sealed value | atoom's [seal block](https://github.com/opwerm/atoom/blob/master/blocks/seal/docs/seal-block.md), which key@ does not host yet. The purposes sluis declares are on [Keys](/reference/keys/) |
+| The blob contract | Not store@'s. It is atoom's [blob port](https://github.com/opwerm/atoom/blob/master/blob/docs/blob-port.md), used by audit |
 
 ## The service
 
@@ -66,7 +66,7 @@ store@ plugs sluis's rules into the block's rules hook. It checks them on every 
 
 ## Address
 
-The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/kits/conformance/kit/store-address-vectors.json)):
+The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/kits/conformance/kit/store-address-vectors.json)):
 
 - a part is 1 to 128 characters of lower-case letters, digits, `-`, `_` and `.`, never `.` or `..`, and the whole address is at most 300 bytes; a part of an id, and no other part, may also hold `:` between two such pieces, one at a time, as in `aws:reports:admin`;
 - the tenant is `-` when the kind has none; the kind is the kebab-case form of its PascalCase name;

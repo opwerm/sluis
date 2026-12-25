@@ -30,7 +30,7 @@ After that come the Lambda and Kubernetes installations, the rest of the [milest
 
 sluis is a **core** and **add-ons** ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The core is what every installation runs; no core actor calls an add-on. There is no customer identity layer: the customers of a product sign in at an identity provider outside sluis, and the product uses its tokens ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)). The layers say what a part is. The milestones below say what a part is done when, and they are not layers.
 
-The ports, drivers and blocks that the core hosts are [atoom](https://github.com/truvity/atoom)'s, and the audit log is [audit](https://github.com/truvity/audit)'s. Their plans are theirs: [atoom's plan](https://github.com/truvity/atoom/blob/master/docs/plan.md) holds the blocks, the driver packages and the Lambda extension zips. [audit's records](https://github.com/truvity/audit/tree/master/docs/decisions) hold the log, the index and the writer.
+The ports, drivers and blocks that the core hosts are [atoom](https://github.com/opwerm/atoom)'s, and the audit log is [audit](https://github.com/truvity/audit)'s. Their plans are theirs: [atoom's plan](https://github.com/opwerm/atoom/blob/master/docs/plan.md) holds the blocks, the driver packages and the Lambda extension zips. [audit's records](https://github.com/truvity/audit/tree/master/docs/decisions) hold the log, the index and the writer.
 
 ## What runs today
 

@@ -1,6 +1,6 @@
 [package]
 name = "sluis-driver-indexer-fs"
-description = "The host of the read-only fs blob driver of the indexer and the reader: atoom's fs readonly driver (github.com/truvity/atoom, blob/fsreadonly) behind sluis's sockets, peer checks and command line (ADR 0028, Access)."
+description = "The host of the read-only fs blob driver of the indexer and the reader: atoom's fs readonly driver (github.com/opwerm/atoom, blob/fsreadonly) behind sluis's sockets, peer checks and command line (ADR 0028, Access)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
