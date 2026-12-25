@@ -16,6 +16,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"atoom.id/common/codec"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/kits/go/configpayload"
 )
@@ -34,6 +35,12 @@ const adminSocketName = "admin.sock"
 // adminReadLimit bounds a request on the admin socket: a declaration is at most configpayload.MaxDocument.
 const adminReadLimit = configpayload.MaxDocument + 4096
 
+// adminOptions are the options of a handler of the admin socket: the read limit, and atoom's JSON codec, so that the
+// error of a request that cannot be read holds no value of it (atoom.id/common/codec).
+func adminOptions(readMax int) []connect.HandlerOption {
+	return codec.HandlerOptions(connect.WithReadMaxBytes(readMax))
+}
+
 // serveAdmin serves KeyAdminService on the admin socket until ctx ends.
 func (s *Server) serveAdmin(ctx context.Context) error {
 	path := filepath.Join(s.cfg.RunDir, adminSocketName)
@@ -41,14 +48,15 @@ func (s *Server) serveAdmin(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	hpath, h := keyv2alpha1connect.NewKeyAdminServiceHandler(s, connect.WithReadMaxBytes(adminReadLimit))
+	// Every handler here is built with adminOptions: these are not rpc's, so atoom's codec is named here.
+	hpath, h := keyv2alpha1connect.NewKeyAdminServiceHandler(s, adminOptions(adminReadLimit)...)
 	mux := http.NewServeMux()
 	mux.Handle(hpath, h)
 	// The hand-off calls share the socket, and so the root-only guard (handoff.go).
-	hopath, ho := keyv2alpha1connect.NewKeyHandoffServiceHandler(s, connect.WithReadMaxBytes(maxHandoffRequest))
+	hopath, ho := keyv2alpha1connect.NewKeyHandoffServiceHandler(s, adminOptions(maxHandoffRequest)...)
 	mux.Handle(hopath, ho)
 	// The status call shares the socket, and so the root-only guard (status.go).
-	stpath, st := keyv2alpha1connect.NewKeyStatusServiceHandler(s, connect.WithReadMaxBytes(adminReadLimit))
+	stpath, st := keyv2alpha1connect.NewKeyStatusServiceHandler(s, adminOptions(adminReadLimit)...)
 	mux.Handle(stpath, st)
 	// The counters of key@ share the socket, and so the root-only guard: a scrape reads them there (metrics.go).
 	mux.Handle("/metrics", s.metrics.handler())

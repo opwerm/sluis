@@ -5622,6 +5622,24 @@ async fn an_error_from_kv_shows_the_code_and_nothing_of_its_reason() {
     }
 }
 
+/// entry reads the JSON of the KV service itself: its refusal holds no value of the request.
+#[tokio::test]
+async fn an_unreadable_json_request_of_kv_is_not_echoed() {
+    let up = up().await;
+    for body in [
+        br#""made-up-secret!""#.as_slice(),
+        br#"{"store":"dev","path":"a","data":"made-up-secret!"}"#,
+        br#"{"store":"dev","version":"made-up-secret!"}"#,
+        br#"{"made-up-secret!":1}"#,
+        br#"{"store":made-up-secret!}"#,
+    ] {
+        let r = http(&up, "POST", &kv_path("Put"), &[JSON], body).await;
+        assert_eq!(r.status, 400, "{}", r.text());
+        assert!(!r.text().contains("made-up"), "{}", r.text());
+    }
+    assert!(up.fake.calls.lock().unwrap().kv.is_empty());
+}
+
 #[tokio::test]
 async fn the_audit_front_has_no_route_to_kv() {
     let up = audit_front().await;
