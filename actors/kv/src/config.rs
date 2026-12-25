@@ -1,5 +1,6 @@
 //! What `kv` reads of the boundary through store@: the issuer and the operator's own tenant (`Boundary`), the KV stores
-//! (`KvStore`), and the public keys that sign access tokens (`SigningRing` without the keys that `KeyRevocation` lists).
+//! (`KvStore`), the public keys that sign access tokens (`SigningRing` without the keys that `KeyRevocation` lists), and the
+//! mark of the last restore (`MaintenanceMode`).
 
 use std::time::{Duration, Instant};
 
@@ -7,11 +8,12 @@ use connectrpc::ConnectError;
 use sluis_kit::Client;
 use sluis_proto::sluis::config::v2alpha1::{Boundary, KvStore};
 use sluis_proto::sluis::signer::v2alpha1::SigningRing;
+use sluis_proto::sluis::store::v2alpha1::MaintenanceMode;
 use sluis_store::revocation::{KeyRevocations, without_revoked};
 use sluis_store::{Error as StoreError, KEY_SET_CACHE, Kind, Store};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
-use crate::ports::down;
+use crate::ports::{down, integrity};
 use crate::token::{self, Key};
 
 /// The singleton id of a singleton kind (PLAN.md D-17).
@@ -40,6 +42,25 @@ impl Kind for KvStoreKind {
     const NAME: &'static str = "KvStore";
 }
 
+struct MaintenanceKind;
+impl Kind for MaintenanceKind {
+    type Id = &'static str;
+    type Value = MaintenanceMode;
+    const NAME: &'static str = "MaintenanceMode";
+}
+
+/// The characters of a mark (maintenance.proto, `MaintenanceMode.mark`).
+const MARK: usize = 8;
+
+/// Whether `mark` has the form of one; empty is no mark.
+fn mark_ok(mark: &str) -> bool {
+    mark.is_empty()
+        || (mark.len() == MARK
+            && mark
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+}
+
 /// What a token is checked against.
 #[derive(Clone, Debug)]
 pub struct Trust {
@@ -58,6 +79,9 @@ pub struct Config {
     revocations: KeyRevocations,
     /// The trust that was read last, with the time. A revoked key stops being taken at most this long after.
     kept: Mutex<Option<(Instant, Trust)>>,
+    maintenance: Store<MaintenanceKind>,
+    /// The mark of the last restore, empty for none, once it has been read.
+    mark: OnceCell<String>,
 }
 
 impl Config {
@@ -73,7 +97,37 @@ impl Config {
             kv: Store::new(store.clone())?,
             revocations: KeyRevocations::new(store)?,
             kept: Mutex::new(None),
+            maintenance: Store::new(store.clone())?,
+            mark: OnceCell::new(),
         })
+    }
+
+    /// The mark that every ETag carries, empty when no restore left one. It is read once: the item changes only while every
+    /// actor is stopped (ADR 0089). The read is a listing, so that an item that is not there is not a refusal in store@'s
+    /// audit log, and a linearizable one, so that a follower does not answer before it has the item.
+    ///
+    /// # Errors
+    ///
+    /// `unavailable` when it cannot be read, and then nothing is kept: a failed read is not "no mark". `internal` for a mark
+    /// that does not have the form of one.
+    pub async fn etag_mark(&self) -> Result<&str, ConnectError> {
+        let mark = self
+            .mark
+            .get_or_try_init(|| async {
+                let read = self.maintenance.list_linearizable("", None);
+                let Ok(Ok((items, _))) = tokio::time::timeout(READ, read).await else {
+                    return Err(down("config"));
+                };
+                let item = items.into_iter().find(|i| i.id == ID);
+                let mark = item.map(|i| i.value.mark).unwrap_or_default();
+                if mark_ok(&mark) {
+                    Ok(mark)
+                } else {
+                    Err(integrity("maintenance-mode"))
+                }
+            })
+            .await?;
+        Ok(mark)
     }
 
     /// The issuer, the tenant and the keys, at most [`KEY_SET_CACHE`] old.
@@ -136,6 +190,41 @@ impl Config {
         match tokio::time::timeout(READ, self.kv.get("", name)).await {
             Ok(Ok(item)) => Ok(item.value),
             Ok(Err(_)) | Err(_) => Err(down("config")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use connectrpc::error::ErrorCode;
+
+    #[test]
+    fn a_mark_is_empty_or_eight_characters_of_base64url() {
+        for good in ["", "AAAAAAAA", "a-_9Zz0x"] {
+            assert!(mark_ok(good), "{good}");
+        }
+        for bad in [
+            "m",
+            "AAAAAAA",
+            "AAAAAAAAA",
+            "AAAA.AAA",
+            "AAAAAA==",
+            "AAAAAAé",
+        ] {
+            assert!(!mark_ok(bad), "{bad}");
+        }
+    }
+
+    /// verifies: REQ-BACKUP-068
+    #[tokio::test]
+    async fn a_mark_that_cannot_be_read_is_not_taken_for_no_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::new(&sluis_kit::dial(&dir.path().join("store.sock"))).unwrap();
+        // Nothing is kept of the failure: each call asks again.
+        for _ in 0..2 {
+            let e = config.etag_mark().await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Unavailable);
         }
     }
 }

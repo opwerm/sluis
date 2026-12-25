@@ -82,19 +82,26 @@ pub fn made_by<'a>(secret: &'a KvSecret, request_id: &str) -> Option<&'a KvVersi
     secret.versions.iter().find(|r| r.request_id == request_id)
 }
 
-/// The etag: the random part that a secret made anew does not share, and the count of the changes (kv.proto, `Metadata.etag`).
+/// The etag: the random part that a secret made anew does not share, the count of the changes (kv.proto, `Metadata.etag`), and
+/// the mark of the last restore, if there was one, because both of the first come back from an archive (maintenance.proto,
+/// `MaintenanceMode.mark`).
 #[must_use]
-pub fn etag(secret: &KvSecret) -> String {
-    format!(
+pub fn etag(secret: &KvSecret, mark: &str) -> String {
+    let mut etag = format!(
         "{}.{}",
         URL_SAFE_NO_PAD.encode(&secret.incarnation),
         secret.revision
-    )
+    );
+    if !mark.is_empty() {
+        etag.push('.');
+        etag.push_str(mark);
+    }
+    etag
 }
 
 /// The settings and the version table as a caller sees them.
 #[must_use]
-pub fn metadata(secret: &KvSecret, store: &KvStore, now: SystemTime) -> Metadata {
+pub fn metadata(secret: &KvSecret, store: &KvStore, mark: &str, now: SystemTime) -> Metadata {
     Metadata {
         current_version: secret.current_version,
         oldest_version: secret.versions.first().map_or(0, |r| r.version),
@@ -105,7 +112,7 @@ pub fn metadata(secret: &KvSecret, store: &KvStore, now: SystemTime) -> Metadata
         delete_version_after: secret.delete_version_after.clone(),
         custom_metadata: secret.custom_metadata.clone(),
         versions: secret.versions.iter().map(|r| info(r, now)).collect(),
-        etag: etag(secret),
+        etag: etag(secret, mark),
         ..Metadata::default()
     }
 }
@@ -430,12 +437,21 @@ mod tests {
             at(1),
         )
         .secret;
-        let tags = [etag(&one), etag(&two), etag(&anew)];
+        let tags = [etag(&one, ""), etag(&two, ""), etag(&anew, "")];
         assert!(tags.iter().all(|t| t.len() <= 64));
         assert!(tags[0] != tags[1] && tags[0] != tags[2] && tags[1] != tags[2]);
-        let mut most = one;
-        most.revision = u64::MAX;
-        assert!(etag(&most).len() <= 64);
+    }
+
+    /// verifies: REQ-BACKUP-068
+    #[test]
+    fn a_mark_ends_the_etag_and_without_one_it_is_as_before() {
+        let mut s = write(None, &store(0), 1).secret;
+        // What a client of an installation that was never restored has kept stays good.
+        assert_eq!(etag(&s, ""), "BwcHBwcHBwcHBwcHBwcHBw.1");
+        assert_eq!(etag(&s, "AAAAAAAA"), "BwcHBwcHBwcHBwcHBwcHBw.1.AAAAAAAA");
+        assert_ne!(etag(&s, "AAAAAAAA"), etag(&s, "BBBBBBBB"));
+        s.revision = u64::MAX;
+        assert!(etag(&s, "AAAAAAAA").len() <= 64);
     }
 
     fn states(s: &KvSecret, now: SystemTime) -> Vec<VersionState> {
@@ -452,7 +468,7 @@ mod tests {
         let hidden = delete(&s, &[1, 3], at(10));
         assert_eq!(hidden.what, [1, 3]);
         assert_eq!(states(&hidden.secret, at(10)), [DELETED, LIVE, DELETED]);
-        assert_ne!(etag(&hidden.secret), etag(&s));
+        assert_ne!(etag(&hidden.secret, ""), etag(&s, ""));
         // The time of the hiding is that of the first call.
         let again = delete(&hidden.secret, &[1, 3], at(20));
         assert!(again.what.is_empty() && again.secret == hidden.secret);
@@ -540,18 +556,18 @@ mod tests {
     #[test]
     fn the_metadata_says_what_the_store_requires_too() {
         let s = written(&store(2), 3);
-        let m = metadata(&s, &store(2), at(9));
+        let m = metadata(&s, &store(2), "", at(9));
         assert_eq!(
             (m.current_version, m.oldest_version, m.max_versions),
             (3, 2, 0)
         );
         assert!(!m.cas_required);
         assert_eq!(m.versions.len(), 2);
-        assert_eq!(m.etag, etag(&s));
+        assert_eq!(m.etag, etag(&s, ""));
         let strict = KvStore {
             cas_required: true,
             ..KvStore::default()
         };
-        assert!(metadata(&s, &strict, at(9)).cas_required);
+        assert!(metadata(&s, &strict, "", at(9)).cas_required);
     }
 }

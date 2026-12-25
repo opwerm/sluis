@@ -17,7 +17,11 @@ message MaintenanceMode {
   MaintenanceState state = 1;
   string plan_digest = 2;     // SHA-384 hex of the plan of the restore
   string archive_sha384 = 3;  // SHA-384 hex of the archive that is restored
-  // A random value of this restore. Versions come back from the archive and repeat, so the ETags of the KV service are to
-  // carry it, to differ from the ones given out before.
+  // A random value of this restore: 6 random bytes in base64url without padding, so 8 characters of A-Z, a-z, 0-9, "-" and
+  // "_". Versions come back from the archive and repeat, so the KV service puts "." and the mark at the end of every ETag,
+  // and an ETag from before the restore fits no secret. With no item, or an empty mark, ETags have no such ending. A mark
+  // of another form is a fault: the KV service then gives out no ETag and takes none. The KV service reads the item when
+  // it first needs an ETag and keeps the answer as long as it runs, so it is stopped while a restore runs. A read that
+  // fails is not an answer: the call is refused, and a later call reads again.
   string mark = 4;
 }

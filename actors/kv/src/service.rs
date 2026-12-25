@@ -194,8 +194,8 @@ fn settings_form(q: &pb::PutMetadataRequest) -> Result<(), ConnectError> {
 }
 
 /// Whether the secret is still the one that the caller has read; without an etag there is no check.
-fn matches(secret: &KvSecret, if_match: &str) -> Result<(), ConnectError> {
-    if if_match.is_empty() || if_match == table::etag(secret) {
+fn matches(secret: &KvSecret, mark: &str, if_match: &str) -> Result<(), ConnectError> {
+    if if_match.is_empty() || if_match == table::etag(secret, mark) {
         Ok(())
     } else {
         Err(conflict("etag", "if_match"))
@@ -465,16 +465,17 @@ impl Inner {
         a: &Allowed,
         facts: &mut Facts,
     ) -> Result<pb::GetMetadataResponse, ConnectError> {
-        let (store, at) = tokio::try_join!(
+        let (store, at, mark) = tokio::try_join!(
             self.config.kv_store(&call.store),
             self.secrets.place(&call.store, &call.path),
+            self.config.etag_mark(),
         )?;
         let Some(secret) = self.secrets.load(&at, &a.grant).await?.secret else {
             return Err(absent("path"));
         };
         facts.version = Some(secret.current_version);
         Ok(pb::GetMetadataResponse {
-            metadata: table::metadata(&secret, &store, (self.now)()).into(),
+            metadata: table::metadata(&secret, &store, mark, (self.now)()).into(),
             ..pb::GetMetadataResponse::default()
         })
     }
@@ -579,7 +580,10 @@ impl Inner {
             named: versions.to_vec(),
             ..Versions::default()
         });
-        let at = self.secrets.place(&call.store, &call.path).await?;
+        let (at, mark) = tokio::try_join!(
+            self.secrets.place(&call.store, &call.path),
+            self.config.etag_mark(),
+        )?;
         for n in 1..=PUT_TRIES {
             let before = self.secrets.load(&at, &a.grant).await?;
             let now = (self.now)();
@@ -590,7 +594,7 @@ impl Inner {
             let next = change(secret, versions, now)?;
             // The state that is asked for comes before the check, so that a repeat succeeds (kv.proto, "Safe repeats").
             if !next.what.is_empty() {
-                matches(secret, if_match)?;
+                matches(secret, mark, if_match)?;
                 match self
                     .secrets
                     .write(&at, &before, &next.secret, None, &[], &a.grant)
@@ -627,7 +631,10 @@ impl Inner {
             changed: Vec::new(),
             secret: Some(q.secret),
         });
-        let at = self.secrets.place(&call.store, &call.path).await?;
+        let (at, mark) = tokio::try_join!(
+            self.secrets.place(&call.store, &call.path),
+            self.config.etag_mark(),
+        )?;
         let mut if_match = q.if_match.clone();
         let (mut gone, mut lost) = (Vec::new(), 0);
         loop {
@@ -639,7 +646,7 @@ impl Inner {
             };
             let all: Vec<u64> = if q.secret {
                 // Between two steps too: what another caller wrote since the etag is not destroyed.
-                matches(secret, &if_match)?;
+                matches(secret, mark, &if_match)?;
                 secret.versions.iter().map(|r| r.version).collect()
             } else {
                 versions.to_vec()
@@ -655,7 +662,7 @@ impl Inner {
                     return Ok(answer(secret));
                 }
                 if gone.is_empty() {
-                    matches(secret, &if_match)?;
+                    matches(secret, mark, &if_match)?;
                 }
             }
             if !*recorded {
@@ -687,7 +694,7 @@ impl Inner {
             }
             match wrote {
                 Ok(()) if last => return Ok(answer(&after)),
-                Ok(()) => if_match = table::etag(&after),
+                Ok(()) => if_match = table::etag(&after, mark),
                 Err(Refused::Failed(e)) => return Err(e),
                 Err(Refused::Conflict) => {
                     lost += 1;
@@ -708,9 +715,10 @@ impl Inner {
         facts: &mut Facts,
     ) -> Result<pb::PutMetadataResponse, ConnectError> {
         facts.settings = Some(Vec::new());
-        let (store, at) = tokio::try_join!(
+        let (store, at, mark) = tokio::try_join!(
             self.config.kv_store(&call.store),
             self.secrets.place(&call.store, &call.path),
+            self.config.etag_mark(),
         )?;
         if store.cas_required && q.cas_required == Some(false) {
             return Err(conflict("cas_required", "cas_required"));
@@ -722,7 +730,7 @@ impl Inner {
             facts.version = Some(secret.current_version);
             let next = table::settings(secret, q, now);
             if !next.what.is_empty() {
-                matches(secret, &q.if_match)?;
+                matches(secret, mark, &q.if_match)?;
                 match self
                     .secrets
                     .write(&at, &before, &next.secret, None, &[], &a.grant)
@@ -737,7 +745,7 @@ impl Inner {
                 }
             }
             return Ok(pb::PutMetadataResponse {
-                metadata: table::metadata(&next.secret, &store, now).into(),
+                metadata: table::metadata(&next.secret, &store, mark, now).into(),
                 ..pb::PutMetadataResponse::default()
             });
         }
