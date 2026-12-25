@@ -1138,16 +1138,22 @@ release-publish stage="all": rqlite-fetch
             gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file "$notes" ${pre[@]+"${pre[@]}"}
         fi
         # From here the release is operated on by its id, which is read once, here: the tag names exactly one release, a draft (the
-        # one an earlier attempt left, or the one made just now; a listing that lags behind the create fails here, closed).
-        made=$(list_releases) || { echo "release-publish: could not list the releases" >&2; exit 1; }
-        [ "$(grep -c . <<<"$made")" -eq 1 ] || { echo "release-publish: $tag has $(grep -c . <<<"$made") releases where one draft is wanted (someone else made or kept one, or the listing lags behind the create: either way it fails closed); nothing more is done, and running the job again converges the draft" >&2; exit 1; }
+        # one an earlier attempt left, or the one made just now). GitHub's listing can lag behind the create by some seconds, so a
+        # listing with no release of the tag is read again, ten times at most; any other answer is taken as it is.
+        for try in 1 2 3 4 5 6 7 8 9 10; do
+            made=$(list_releases) || { echo "release-publish: could not list the releases" >&2; exit 1; }
+            if [ -n "$made" ] || [ "$try" -eq 10 ]; then break; fi
+            sleep "${SLUIS_LISTING_RETRY_SECONDS:-3}"
+        done
+        [ "$(grep -c . <<<"$made")" -eq 1 ] || { echo "release-publish: $tag has $(grep -c . <<<"$made") releases where one draft is wanted (someone else made or kept one, or the listing still lags behind the create: either way it fails closed); nothing more is done, and running the job again converges the draft" >&2; exit 1; }
         IFS=$'\t' read -r rid isdraft <<<"$made"
         [ "$isdraft" = true ] || { echo "release-publish: the release $rid of $tag is not a draft; it is not touched" >&2; exit 1; }
         if [ "$drafts" -eq 1 ]; then
             # A draft of an earlier attempt: its title, notes and pre-release flag are set again, as this attempt has them.
             [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$rid" --jq .draft)" = true ] || { echo "release-publish: the release $rid of $tag is not a draft any more; it is not touched" >&2; exit 1; }
             # The PATCH does not mention `draft`: a request that leaves it out cannot unpublish a release the owner published since.
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$rid" -F prerelease="$prerelease" -f name="$tag" -F body=@"$notes" >/dev/null
+            # It names the tag, because GitHub takes the tag away from a draft that is changed without it.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$rid" -f tag_name="$tag" -F prerelease="$prerelease" -f name="$tag" -F body=@"$notes" >/dev/null
         fi
         # The assets: the draft is brought to hold exactly the files of the release. A file that is there complete (its size and, when
         # the API gives one, its digest) is kept, so a re-run uploads only what is missing; one that is unfinished or different is
@@ -1194,7 +1200,7 @@ release-publish stage="all": rqlite-fetch
         again=$(list_releases) || { echo "release-publish: could not list the releases" >&2; exit 1; }
         [ "$again" = "$made" ] || { echo "release-publish: the releases of $tag changed while the draft was checked ('$made' became '$again'); it is not made public" >&2; exit 1; }
         [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$rid" --jq .draft)" = true ] || { echo "release-publish: the release $rid of $tag is not a draft any more; it is not touched" >&2; exit 1; }
-        gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$rid" -F draft=false
+        gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$rid" -f tag_name="$tag" -F draft=false
         # The release is public now. It must be immutable (a release that is not has files that can still be changed): the flag is read
         # again, a few times because it is set as the release is published. If it is not set, or cannot be read, the job fails loudly.
         flag=
