@@ -207,6 +207,49 @@ func TestTheStepDownTakesTheDowngradeCommandOfThePackageManager(t *testing.T) {
 	}
 }
 
+func TestAptIsToldTheVersionWhenTheReleaseHasTheLowerNumber(t *testing.T) {
+	for _, c := range []struct {
+		fam, way string
+		pinned   bool
+	}{{"deb", "downgrade", true}, {"deb", "upgrade", false}, {"rpm", "downgrade", false}} {
+		out, err := replace(t, c.fam, c.way, "prefer_release 1")
+		if err != nil || (out != "") != c.pinned || (c.pinned && !strings.Contains(out, "/etc/apt/preferences.d/")) {
+			t.Errorf("%s, the release is a step %s: %q (%v), want a pin %v", c.fam, c.way, out, err, c.pinned)
+		}
+	}
+	out, err := replace(t, "deb", "downgrade", `x() { bash -c "${*%%>*}"; }; prefer_release 0.1.0~alpha.1`)
+	if want := "Package: sluis sluis-*\nPin: version 0.1.0~alpha.1\nPin-Priority: 1001"; err != nil || out != want {
+		t.Errorf("the pin is %q (%v), want %q", out, err, want)
+	}
+}
+
+func TestAPackageBetweenTwoStatesIsNotSettled(t *testing.T) {
+	for _, c := range []struct {
+		name, states string
+		settled      bool
+	}{
+		{"installed", "ii", true},
+		{"no package", "", true},
+		{"one removed, its configuration kept", `ii\nrc`, true},
+		{"one never installed", `ii\nun`, true},
+		{"unpacked, not configured", `ii\niU`, false},
+		{"half configured", `ii\niF`, false},
+		{"half installed", `ii\niH`, false},
+		{"waits for a trigger", `iW\nii`, false},
+		{"held", `hi`, false},
+		{"needs a reinstall", `iHR`, false},
+	} {
+		list := `$'Desired=Unknown/Install/Remove/Purge/Hold\n| Status=Not/Inst/Conf-files\n||/ Name Version\n+++-====-====\n` +
+			strings.ReplaceAll(c.states, `\n`, ` sluis-x 1 all text\n`) + ` sluis-y 1 all text'`
+		if c.states == "" {
+			list = `''`
+		}
+		if out, err := replace(t, "deb", "upgrade", "dpkg_settled "+list); (err == nil) != c.settled {
+			t.Errorf("%s: %q (%v), want settled %v", c.name, out, err, c.settled)
+		}
+	}
+}
+
 func TestAReleaseMayAddPackagesAndMayNotDropOne(t *testing.T) {
 	for _, c := range []struct {
 		name, line, want string
