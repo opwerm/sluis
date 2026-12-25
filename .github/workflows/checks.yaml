@@ -24,6 +24,7 @@ concurrency:
 jobs:
   site:
     name: site (lint, strict build, links)
+    # The last part renders the pages in Chromium. It and its fonts are of the job's devbox, because a runner may have neither.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,6 +33,8 @@ jobs:
           lfs: true
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/site-check
       # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
       # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
       - name: Find the day for the link check cache
@@ -51,8 +54,9 @@ jobs:
       # the run on main fails on those hosts too, so that a link that rots is noticed.
       # GITHUB_TOKEN: lychee's GitHub API token for its checks of github.com links, to avoid the rate limit of
       # anonymous requests (lychee --github-token); the token of the run only reads public content here.
-      - run: devbox run -- just site-check
+      - run: devbox run -c .github/devbox/site-check -- just site-check
         env:
+          CHROME: chromium
           GITHUB_TOKEN: ${{ github.token }}
           PUBLIC_CONTENT_DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
           SLUIS_LINKS_MODE: ${{ github.event_name == 'push' && 'strict' || 'lenient' }}
@@ -159,16 +163,27 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -- just check-messages
 
-  # The code gate: the Go module and the Cargo workspace (`just check-code`: contracts and
-  # registry drift when those recipes exist, lint, tests). Not path-filtered, like the rest.
-  code:
-    name: 'code (Go and Rust: proto, registry, lint, test)'
+  # The code gate: the Go module and the Cargo workspace (`just check-code`: contracts and registry drift, lint, tests), as
+  # three jobs side by side, one for each part of `check-code` (check-code-go, check-code-tools, check-code-rust): in one job
+  # it needs more time and disk than a standard runner gives. Not path-filtered, like the rest.
+  # The Rust toolchain is installed by a step of its own, before any other step runs cargo, and nothing else installs it:
+  # devbox.json sets RUSTUP_AUTO_INSTALL=0. rustup's auto-install, started by pip's `rustc --version` when devbox makes
+  # .venv and killed by pip after 0.5 s, left a half-made toolchain and failed jobs with "detected conflict:
+  # 'bin/cargo-clippy'" (2026-11-05 to 11-07). The same step is in each job that runs cargo, `advisories` included.
+  code-go:
+    name: 'code-go (contracts, registry, Go lint, main Go module tests)'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      # Go stops one package's tests after 10 minutes by default, and actors/key/internal/keyd with -race takes about
+      # 7 of them on GitHub's runners. The same tests run; only the limit is longer.
+      GOFLAGS: -timeout=30m
+      # Less disk and memory for the build; the same checks run. Some Go tests run cargo.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The history, to list the Rust packages that a pull request changes (the last step).
           fetch-depth: 0
           persist-credentials: false
           # The compatibility checks (audit-compat, config-schema-compat) read the last release's files with `git archive`,
@@ -176,26 +191,148 @@ jobs:
           # for ever; tools/checks/baseline-tag.sh fails when the remote has tags and the checkout has none.
           fetch-tags: true
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain is installed here, by itself, before any other step runs cargo, and nothing else installs it:
-      # devbox.json sets RUSTUP_AUTO_INSTALL=0. rustup's auto-install, started by pip's `rustc --version` when devbox makes
-      # .venv and killed by pip after 0.5 s, left a half-made toolchain and failed jobs with "detected conflict:
-      # 'bin/cargo-clippy'" (2026-11-05 to 11-07). The same step is in each job that runs cargo, `advisories` included.
-      - run: devbox run -- just rust-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          devbox-config: .github/devbox/code-go
+      # The caches are compressed with zstd: actions/cache takes gzip, which needs minutes here, when PATH has no zstd. The
+      # directory of devbox's zstd alone is added, not the whole profile.
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/code-go/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/build-cache/restore
+        id: cache
+        with:
+          name: code-go
+          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          paths: &code-go-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/.cargo/registry
+            ~/.cargo/git
+            .github/devbox/code-go/.devbox/virtenv/rustup
+            target
+      # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
+      - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
+      # The Rust toolchain, by itself, before any other step runs cargo (see above). It comes with the
+      # cache; the recipe checks it, and installs it when there is none.
+      - run: devbox run -c .github/devbox/code-go -- just rust-toolchain
+      - run: devbox run -c .github/devbox/code-go -- just check-code-go
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cache/golangci-lint ~/.cargo/registry ~/.cargo/git .github/devbox/code-go/.devbox/virtenv/rustup target 2>/dev/null || true
+      - uses: ./.github/actions/build-cache/save
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          name: code-go
+          paths: *code-go-paths
+          digest-key: ${{ steps.cache.outputs.digest-key }}
+          github-key: ${{ steps.cache.outputs.github-key }}
+          github-hit: ${{ steps.cache.outputs.github-hit }}
+
+  # Go only, so no Rust toolchain; the small runner is enough for it.
+  code-tools:
+    name: 'code-tools (tests of the other Go modules)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GOFLAGS: -timeout=30m
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/code-tools
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/code-tools/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/build-cache/restore
+        id: cache
+        with:
+          name: code-tools
+          lock: ${{ hashFiles('go.sum', 'tools/auditlog/go.sum', 'tools/release/packages/go.sum') }}
+          paths: &code-tools-paths |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+      - run: devbox run -c .github/devbox/code-tools -- just check-code-tools
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build 2>/dev/null || true
+      - uses: ./.github/actions/build-cache/save
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          name: code-tools
+          paths: *code-tools-paths
+          digest-key: ${{ steps.cache.outputs.digest-key }}
+          github-key: ${{ steps.cache.outputs.github-key }}
+          github-hit: ${{ steps.cache.outputs.github-hit }}
+
+  # The Cargo workspace. Some Rust tests build and run Go programs, so the Go caches are here too.
+  code-rust:
+    name: 'code-rust (fmt, clippy, tests, atoom smokes)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GOFLAGS: -timeout=30m
+      # Less disk and memory for the build; the same checks run.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to list the Rust packages that a pull request changes (the last check).
+          fetch-depth: 0
+          persist-credentials: false
+          fetch-tags: true
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+        with:
+          devbox-config: .github/devbox/code-rust
+      - name: Put zstd on PATH for the caches
+        run: |
+          set -euo pipefail
+          zstd=$(readlink -e .github/devbox/code-rust/.devbox/nix/profile/default/bin/zstd)
+          "$zstd" --version
+          dirname "$zstd" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/build-cache/restore
+        id: cache
+        with:
+          name: code-rust
+          lock: ${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          paths: &code-rust-paths |
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/.cargo/registry
             ~/.cargo/git
-            target/
-          key: code-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            code-${{ runner.os }}-
-      - run: devbox run -- just check-code
-      # One smoke test for each host of an atoom driver (they run inside check-code's `cargo test --workspace` and `go test` too; this names them).
-      # atoom's own conformance kits run in atoom's CI (decision D4 A).
-      - run: devbox run -- just atoom-smoke
+            .github/devbox/code-rust/.devbox/virtenv/rustup
+            target
+      # So that Cargo compiles only what differs from main (tools/ci/source-times.sh). A run on main compiles the whole workspace.
+      - run: tools/ci/source-times.sh ${{ github.ref == 'refs/heads/main' && 'record' || 'apply' }} target/.sources
+      # The Rust toolchain, by itself, before any other step runs cargo (see above). It comes with the
+      # cache; the recipe checks it, and installs it when there is none.
+      - run: devbox run -c .github/devbox/code-rust -- just rust-toolchain
+      - run: devbox run -c .github/devbox/code-rust -- just check-code-rust
+      # One smoke test for each host of an atoom driver (they run inside check-code too; this names them).
+      - run: devbox run -c .github/devbox/code-rust -- just atoom-smoke
+      # The musl malloc of the zig that links the Rust executables (see the recipe).
+      - run: devbox run -c .github/devbox/code-rust -- just musl-alloc-check
       # The release builds each executable alone (`cargo zigbuild --package P`), so Cargo resolves the features of P without the
       # features a sibling would add; every job above builds the workspace in one run, which unifies them. A change that
       # compiles only through a sibling's feature would pass them all and fail the release on main. This checks each Rust package
@@ -204,11 +341,27 @@ jobs:
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: devbox run -- just rust-check-isolated "$BASE"
+        run: devbox run -c .github/devbox/code-rust -- just rust-check-isolated "$BASE"
+      - name: Memory and disk used
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "peak memory of the job's cgroup: $(( $(cat /sys/fs/cgroup/memory.peak) / 1048576 )) MiB"
+          fi
+          df -h .
+          du -sh ~/go/pkg/mod ~/.cache/go-build ~/.cargo/registry ~/.cargo/git .github/devbox/code-rust/.devbox/virtenv/rustup target 2>/dev/null || true
+      - uses: ./.github/actions/build-cache/save
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          name: code-rust
+          paths: *code-rust-paths
+          digest-key: ${{ steps.cache.outputs.digest-key }}
+          github-key: ${{ steps.cache.outputs.github-key }}
+          github-hit: ${{ steps.cache.outputs.github-hit }}
 
   # The boards' build: every executable cross-compiled for arm64 (Go with CGO off, Rust through zig to static
   # musl, aws-lc-sys included), each checked to be a static aarch64 ELF; the deploy scripts through shellcheck;
-  # and the deploy staged as a dry run, with no host. The units' golden test is part of `code` (go-test).
+  # and the deploy staged as a dry run, with no host. The units' golden test is part of `code-go` (go-test).
   arm64:
     name: 'arm64 (cross-build for the boards, deploy scripts)'
     runs-on: ubuntu-latest
@@ -218,7 +371,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -324,7 +477,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -366,7 +519,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -428,7 +581,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -503,7 +656,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -562,9 +715,9 @@ jobs:
       # the build inputs (Cargo.lock and go.sum, the manifests and modules, the toolchain, the version stamp, the one docs file
       # an actor embeds), and what the rehearsal runs afterwards (the local installation and its smokes). The code of an actor
       # or a driver is not on the list, and that is a bet, not a proof: the job `arm64` builds every executable with the same
-      # toolchain and the jobs `code` and `smokes` test it, but they build the Rust workspace in one run and the release builds
+      # toolchain and the `code-*` jobs and `smokes` test it, but they build the Rust workspace in one run and the release builds
       # each package alone, with cargo auditable and remapped paths. A change that compiles only because a sibling enables a
-      # feature passes them; the last step of the job `code` (`just rust-check-isolated`) checks each changed package alone and
+      # feature passes them; the job `code-rust` (`just rust-check-isolated`) checks each changed package alone and
       # finds that one. What is left, a failure of the release build itself on code that every other job builds, shows first on
       # the push to main, which always runs this job in full; the release workflow's gate then refuses that commit. The job
       # itself runs and succeeds when it is narrowed, so the job `checks` counts it (a skipped job would fail that gate).
@@ -600,7 +753,7 @@ jobs:
           echo "the rehearsal runs: $run"
       - if: ${{ steps.scope.outputs.run == 'true' }}
         uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: devbox run -- just rust-toolchain
       - if: ${{ steps.scope.outputs.run == 'true' }}
@@ -668,7 +821,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends pkg-config libpcsclite-dev
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
-      # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code`).
+      # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -719,16 +872,16 @@ jobs:
 
   # One name to require. A job that was skipped or cancelled is not a pass.
   checks:
-    needs: [site, v1, workers, workflows, rules, code, arm64, native-arm64, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
+    needs: [site, v1, workers, workflows, rules, code-go, code-tools, code-rust, arm64, native-arm64, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
         run: |
-          echo "site v1 workers workflows rules code arm64 native-arm64 os-containers deny smokes smokes-certificate advisories release candidate: $RESULTS"
+          echo "site v1 workers workflows rules code-go code-tools code-rust arm64 native-arm64 os-containers deny smokes smokes-certificate advisories release candidate: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done

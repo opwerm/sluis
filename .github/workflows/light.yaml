@@ -1,7 +1,7 @@
 # The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
 # under /v1/, the Worker build, the workflows themselves, the repository rules and, for the jobs that the change can
-# affect (tools/ci/changed-jobs.sh), the code gate. The jobs are those of checks.yaml, copied, but for its job `code`,
-# which is several jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
+# affect (tools/ci/changed-jobs.sh), the code gate. The jobs are those of checks.yaml, copied, but for its job
+# `code-go`, which is three jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
 # that ours are not. `Checks` stays off until then, and this file goes when it is switched on. One name to require: the
 # job `light`. Every night everything runs on main, whatever changed.
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on

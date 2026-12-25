@@ -20,7 +20,7 @@
 # The audit catalogue (audit-catalogue.json, REQ-AUDIT-147) is made in the candidate's build, because making it runs the generator's
 # modules, and `release` does not trust the file: tools/release check-catalogue requires it to name the version, to list exactly the
 # actions of the action table of the tagged tree and to hold, as JSON, exactly the committed schemas of the tagged tree. The
-# committed schemas are what the job `code` of the gate's green run holds equal to the generator's output (just audit-check). That
+# committed schemas are what the job `code-go` of the gate's green run holds equal to the generator's output (just audit-check). That
 # binds the file to the tree with no dependency build code in the privileged job.
 #
 # The gate is in this file, and GitHub runs the file of the tagged commit, so it cannot stop a tag on a branch whose copy of the
