@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"reflect"
@@ -177,6 +178,73 @@ func TestBuildFixture(t *testing.T) {
 	// the key of a KV store is a scope of its own, and the actor gets the ops it lists and no more
 	if m.keys[keyUse{"entry", "kv-store", "secret"}] != 0b10 || m.keys[keyUse{"entry", "boundary", "secret"}] != 0 || m.keys[keyUse{"entry", "tenant", "secret"}] != 0 {
 		t.Errorf("key rules of a KV store %v", m.keys)
+	}
+}
+
+// The restore command gets restore on what a backup holds, and nothing else with it: no read and no write of store's.
+func TestBuildRestoreRules(t *testing.T) {
+	m, err := build(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, bits := range m.store {
+		want := k.Actor == "store" && (k.Segment == "own" || k.Segment == "fact")
+		if got := bits&bit("restore") != 0; got != want {
+			t.Errorf("%s on %s: restore = %t, want %t", k.Actor, k.Segment, got, want)
+		}
+	}
+	// On Fact store has nothing else; on Own it keeps what the reader macro gives every actor, its own ids only.
+	ownReads := bit("get") | bit("list")
+	for seg, want := range map[string]uint32{"fact": bit("restore"), "own": bit("restore") | ownReads | ownReads<<selfShift} {
+		if got := m.store[ruleKey{"store", seg}]; got != want {
+			t.Errorf("store on %s: %b, want %b", seg, got, want)
+		}
+	}
+}
+
+// verifies: REQ-DATA-006
+func TestBuildRefusesRestore(t *testing.T) {
+	// From the registry: a kind of another class that says it is backed up would hand out the verb.
+	for name, i := range map[string]int{"config": 0, "temp": 1, "secret": 0} {
+		t.Run("a backed-up "+name+" kind", func(t *testing.T) {
+			in := fixture(t)
+			in.kinds.Kinds[i].Class = name
+			in.kinds.Kinds[i].BackedUp = "yes"
+			in.kinds.Kinds[i].Merge = "latest"
+			_, err := build(in)
+			want := in.kinds.Kinds[i].Name + ": restore on a " + name + " kind"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got %v, want an error with %q", err, want)
+			}
+		})
+	}
+	// Planted in the finished table: what no registry row gives today, and a later rule of the generator might.
+	cases := map[string]struct {
+		change func(*model)
+		at     ruleKey
+		want   string
+	}{
+		"a config kind": {func(*model) {}, ruleKey{"store", "cfg"}, "Cfg: restore on a config kind"},
+		"a temp kind":   {func(*model) {}, ruleKey{"store", "tmp"}, "Tmp: restore on a temp kind"},
+		"a secret kind": {func(m *model) { m.kinds[0].Class = "secret" }, ruleKey{"store", "cfg"}, "Cfg: restore on a secret kind"},
+		"a kind that is not backed up": {func(m *model) { m.kinds[3].BackedUp = false }, ruleKey{"store", "own"},
+			"Own: restore on a kind that is not backed up"},
+		"a serving actor": {func(*model) {}, ruleKey{"exporter", "own"}, "Own: exporter has restore, which only store may have"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			m, err := build(fixture(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.change(m)
+			m.store[c.at] |= bit("restore")
+			b := &builder{}
+			b.checkRestore(m)
+			if err := errors.Join(b.errs...); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want an error with %q", err, c.want)
+			}
+		})
 	}
 }
 

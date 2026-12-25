@@ -2553,11 +2553,17 @@ fn audited_refusal(f: &F, verb: &str) {
 
 /// verifies: REQ-DATA-047
 /// atoom's `Restore` writes an item at a version the caller names, and counts as a write (atoom 0065). The registry's rule
-/// table has no such verb, so an actor that may write a kind may not restore it, with a good grant or without one.
+/// table gives the verb to `store` on the backed-up kinds, for the restore command of the binary, which hosts the block with
+/// rules of its own. The serving store@ answers it to nobody: not to an actor that may write the kind, with a good grant or
+/// without one. The name the table gives it cannot reach the socket, and `verb_word` (src/host.rs) has no word for the verb
+/// whoever asks.
 #[tokio::test]
 async fn restore_is_refused_for_every_actor() {
     let f = F::new().await;
     session_reads_and_writes(&f).await;
+    // The verb is in the table, so the refusals below are not those of a verb nobody has.
+    assert!(sluis_registry::store_allows("store", "person", "restore"));
+    assert!(!sluis_registry::may_call("store", "store"));
     let held = (f.durable_keys().await, f.temp_keys().await);
     for (actor, kind) in every_actor_and_stored_kind() {
         let tenant = match kind.scope {

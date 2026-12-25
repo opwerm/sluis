@@ -97,6 +97,7 @@ function render() {
     ['get, list', 'each reader', 'Reading items. A sealed value opens only at key@, with a grant sealed for its tenant.'],
     ['watch', 'each watcher: a reader that the kind names in `watched_by`, exporter@ for an exportable kind, and every reader of a config kind', 'A change feed from a resume point. A kind that nobody watches, such as a rate window, has none.'],
     ['list_tenants', 'exporter@ only, on every backed-up kind that has tenants', 'The names of the tenants that have items of the kind, with no item and no value. The backup job walks them. The sections below do not repeat it.'],
+    ['restore', 'the restore command of the store binary only, on every backed-up kind', 'Writing an item at the version it had, where there is none. The command (planned) runs as `store` with store@ stopped: store@ refuses the verb from every caller of its sockets. The sections and the deny matrix below do not count it.'],
   ]), '');
   out.push('A config or secret kind has no actor as its writer: infrastructure as code or the publishing pipeline writes it. The store reads the config bounds of a layered kind itself.', '');
 

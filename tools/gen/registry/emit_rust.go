@@ -103,9 +103,9 @@ func emitRust(m *model) ([]byte, error) {
 		}
 		return rules[i].Segment < rules[j].Segment
 	})
-	e.p("// (actor, kind segment, verbs): bit i is the verb at index i of VERBS in lib.rs; bit 8+i marks that verb as\n// self-scoped.\npub(crate) static STORE_RULES: &[(&str, &str, u16)] = &[\n")
+	e.p("// (actor, kind segment, verbs): bit i is the verb at index i of VERBS in lib.rs; bit 16+i marks that verb as\n// self-scoped.\npub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[\n")
 	for _, k := range rules {
-		e.p("    (%s, %s, 0x%04x), // %s\n", e.rs(k.Actor), e.rs(k.Segment), m.store[k], verbList(m.store[k]))
+		e.p("    (%s, %s, %s), // %s\n", e.rs(k.Actor), e.rs(k.Segment), ruleHex(m.store[k]), verbList(m.store[k]))
 	}
 	e.p("];\n\n")
 

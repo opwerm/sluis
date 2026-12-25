@@ -6,6 +6,37 @@ import (
 	"testing"
 )
 
+// The verb restore writes an item at a version the caller names. store has it, for the restore command of its binary,
+// on the backed-up kinds and no others, and no other actor has it on any kind.
+func TestOnlyStoreRestoresAndOnlyWhatIsBackedUp(t *testing.T) {
+	restored := 0
+	for _, k := range Kinds() {
+		for _, a := range Actors() {
+			want := a.Name == "store" && k.BackedUp
+			if got := StoreAllows(a.Name, k.Segment, "restore"); got != want {
+				t.Errorf("%s: %s restore = %t, want %t", k.Name, a.Name, got, want)
+			}
+			if StoreSelfScopedFor(a.Name, k.Segment, "restore") {
+				t.Errorf("%s: %s restores its own ids only, so a restore would leave the others out", k.Name, a.Name)
+			}
+		}
+		if !k.BackedUp {
+			continue
+		}
+		restored++
+		if k.Class != "durable" {
+			t.Errorf("%s: a %s kind is restored", k.Name, k.Class)
+		}
+	}
+	if restored == 0 {
+		t.Fatal("no backed-up kind: an empty sweep proves nothing")
+	}
+	// The serving store@ is not a caller of its own sockets.
+	if MayCall("store", "store") {
+		t.Error("store may call itself, so its rule for restore would be a socket's")
+	}
+}
+
 // The rights of the backup job (ADR 0010), which runs in exporter@: it reads every backed-up kind as ciphertext, names the
 // tenants of those that have them, and writes none of them.
 func TestExporterReadsBackedUpKindsAsCiphertextOnly(t *testing.T) {

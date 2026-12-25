@@ -22,7 +22,12 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-func verbList(bits uint16) string {
+// ruleHex writes a rule with its two halves apart: the self marks, then the verbs.
+func ruleHex(bits uint32) string {
+	return fmt.Sprintf("0x%04x_%04x", bits>>selfShift, bits&(1<<selfShift-1))
+}
+
+func verbList(bits uint32) string {
 	var out []string
 	for i, v := range verbNames {
 		if bits&(1<<i) != 0 {
@@ -102,18 +107,18 @@ func emitGo(m *model) ([]byte, error) {
 	p("}\n\n")
 
 	// store rules by actor, then by segment; the number is the bit set of registry.go
-	perActor := map[string]map[string]uint16{}
+	perActor := map[string]map[string]uint32{}
 	for k, bits := range m.store {
 		if perActor[k.Actor] == nil {
-			perActor[k.Actor] = map[string]uint16{}
+			perActor[k.Actor] = map[string]uint32{}
 		}
 		perActor[k.Actor][k.Segment] = bits
 	}
-	p("// storeRules: actor, then kind segment, then the verbs (bit i is verbNames[i]; bit 8+i marks the verb as\n// self-scoped).\nvar storeRules = map[string]map[string]uint16{\n")
+	p("// storeRules: actor, then kind segment, then the verbs (bit i is verbNames[i]; bit 16+i marks the verb as\n// self-scoped).\nvar storeRules = map[string]map[string]uint32{\n")
 	for _, a := range sortedKeys(perActor) {
 		p("\t%q: {\n", a)
 		for _, s := range sortedKeys(perActor[a]) {
-			p("\t\t%q: 0x%04x, // %s\n", s, perActor[a][s], verbList(perActor[a][s]))
+			p("\t\t%q: %s, // %s\n", s, ruleHex(perActor[a][s]), verbList(perActor[a][s]))
 		}
 		p("\t},\n")
 	}

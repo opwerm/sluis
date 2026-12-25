@@ -104,7 +104,7 @@ pub struct Actor {
 
 /// The bit of each verb in a store rule is its index here; bit `SELF_SHIFT + i` marks the verb as
 /// self-scoped.
-const VERBS: [&str; 8] = [
+const VERBS: [&str; 9] = [
     "get",
     "list",
     "create",
@@ -113,8 +113,9 @@ const VERBS: [&str; 8] = [
     "apply",
     "watch",
     "list_tenants",
+    "restore",
 ];
-const SELF_SHIFT: usize = 8;
+const SELF_SHIFT: usize = 16;
 const CREATE: usize = 2;
 
 /// The bit of each op in a key rule is its index here.
@@ -152,7 +153,7 @@ pub fn kinds() -> &'static [Kind] {
     KINDS
 }
 
-fn store_rule(actor: &str, segment: &str) -> Option<u16> {
+fn store_rule(actor: &str, segment: &str) -> Option<u32> {
     let i = STORE_RULES
         .binary_search_by(|(a, s, _)| (*a, *s).cmp(&(actor, segment)))
         .ok()?;
@@ -160,8 +161,9 @@ fn store_rule(actor: &str, segment: &str) -> Option<u16> {
 }
 
 /// Whether the actor may use the verb (`get`, `list`, `create`, `update`, `delete`, `apply`,
-/// `watch` or `list_tenants`) on the kind with the address segment. Everything the registries do not
-/// allow is denied.
+/// `watch`, `list_tenants` or `restore`) on the kind with the address segment. Everything the
+/// registries do not allow is denied. `restore` is the restore command's alone: store@ answers it on
+/// no socket.
 #[must_use]
 pub fn store_allows(actor: &str, segment: &str, verb: &str) -> bool {
     let (Some(bits), Some(i)) = (
@@ -374,14 +376,17 @@ mod tests {
         // the numbers the Go test asserts of the same tables (kits/go/registry/registry_test.go)
         assert_eq!(KINDS.len(), 114);
         assert_eq!(ACTORS.len(), 20);
-        assert_eq!(STORE_RULES.len(), 494);
+        assert_eq!(STORE_RULES.len(), 534);
         assert_eq!(KEY_RULES.len(), 65);
-        let verbs: u32 = STORE_RULES.iter().map(|r| (r.2 & 0xff).count_ones()).sum();
+        let verbs: u32 = STORE_RULES
+            .iter()
+            .map(|r| (r.2 & 0xffff).count_ones())
+            .sum();
         let self_marks: u32 = STORE_RULES
             .iter()
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1814, 704, 95));
+        assert_eq!((verbs, self_marks, ops), (1856, 704, 95));
     }
 }

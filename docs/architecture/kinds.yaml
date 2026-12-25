@@ -65,8 +65,9 @@
 #               adapters that implement that contract in actors.yaml (credential minter, provisioner,
 #               facts source, upstream, notifier); any other parenthesis is a label and is not read.
 #               One named exception to one writer per kind: the
-#               restore command of store@ writes back the kinds it restores. The console writes only two
-#               kinds itself, Switch and LogLevelOverride; every other write is routed to the owner.
+#               restore command of store@ writes back the kinds it restores, with the verb `restore`, which
+#               the generator gives to `store` on every backed-up kind and no row names. The console writes
+#               only two kinds itself, Switch and LogLevelOverride; every other write is routed to the owner.
 #   readers     actors with a get/list/watch rule (store@ itself reads config bounds; not listed).
 #               The store writes a change-log row in the same transaction only for a kind that some
 #               actor may watch (exporter@ watches the exportable kinds, key@ watches DataKeyWrap, policy

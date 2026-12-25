@@ -269,7 +269,7 @@ Every use case also emits an audit fact through the emit port, which the matrix 
 | Rotate a client secret | seal r, mac r | | create, update r | | |
 | Export a kind | open b | | get, list b (watch) | | call b |
 | Back up | wrap b | | get, list b | | call b |
-| Restore | unwrap b | get b | create, apply b | | |
+| Restore | unwrap b | get b | restore, get, list b | | |
 | Console reads and actions | open r | get r | get, list r | get r | |
 | Rotate signing keys, request intermediates | sign b | get b | create b | | |
 | Discovery and offline verification | | | | | static documents |
