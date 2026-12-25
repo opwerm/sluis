@@ -313,7 +313,7 @@ An EC2 instance or an Auto Scaling group is a possible bare-metal installation, 
 
 ## Local Docker
 
-Docker on a workstation is the development and CI form of bare-metal, one node: the [local](/runtimes/#local) installation ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). It runs as **Docker Compose, one container per actor and per driver**, each as its actor's uid, with Unix sockets on shared volumes under `/run/sluis/<actor>/`, so the call graph and the socket access lists are the ones the other installations enforce. Keys are **software keys** by default; a development card is opt-in, and only the key@ container reaches it. The first start, host names and TLS are on [The local installation](/runtimes/local/).
+Docker on a workstation is the development and CI form of bare-metal, one node: the [local](/runtimes/#local) installation ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). It runs as **Docker Compose, one container per actor and per driver**, each as its actor's uid, with Unix sockets on shared volumes under `/run/sluis/<actor>/`, so the call graph and the socket access lists are the ones the other installations enforce. Keys are **software keys** by default; a development card is opt-in, and only the key@ container reaches it. To try it, see [The local installation](/runtimes/local/). The first start, host names and TLS are on [The local test harness](/contributing/local-harness/).
 
 ## Identity and edge
 

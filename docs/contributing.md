@@ -21,6 +21,7 @@ Read the page for what you are about to do, then do it.
 | create or edit a page of this site | [Pages and writing style](/contributing/pages/) |
 | write a name, an address, an id or anything secret | [Public content and secrets](/contributing/public-content/) |
 | contribute with an AI agent, or run a team of agents | [AI agents](/contributing/agents/) |
+| change the local installation or its smokes | [The local test harness](/contributing/local-harness/) |
 
 ## The repository files
 
