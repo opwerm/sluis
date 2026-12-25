@@ -133,7 +133,7 @@ The store engine follows the installation: `rqlite` on local and boards, `dynamo
 
 ## local
 
-Docker Compose on one workstation, one container per actor and per driver, for development, continuous integration and the integration tests ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). It runs the release's published images, so a local run tests the images Kubernetes runs. It is not for production. Runtime: [bare-metal](/runtimes/bare-metal/#local-docker), one node. Its containers, host names, TLS and first start are on [The local installation](/runtimes/local/). The same page walks through a first install.
+Docker Compose on one workstation, one container per actor and per driver, for development, continuous integration and the integration tests ([0011](/decisions/0011-runtimes-and-installations/#the-local-installation)). It runs the release's published images, so a local run tests the images Kubernetes runs. It is not for production. Runtime: [bare-metal](/runtimes/bare-metal/#local-docker), one node. A first install is walked through on [The local installation](/runtimes/local/). Its containers, host names, TLS and first start are on [The local test harness](/contributing/local-harness/).
 
 - **Engine:** `rqlite` with one node, the engine of the boards with a cluster of one, so local exercises the replicated engine path.
 - **Keys:** `software` by default, which refuses to start in production. A **development card** is opt-in: the key@ container, and only it, reaches a dedicated card through the host's smart-card service, and key@ has the card to itself ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
@@ -186,4 +186,4 @@ For each, `sluis config check` applies the same rules as for a tested installati
 - [Bare-metal](/runtimes/bare-metal/): physical hosts, virtual machines and local Docker, the units, the call graph, the card and the board capacity.
 - [Serverless](/runtimes/serverless/): AWS Lambda, a function per actor and per holder.
 - [Kubernetes](/runtimes/kubernetes/): a pod per actor, drivers as sidecars, one chart.
-- [The local installation](/runtimes/local/): Compose, host names, TLS, the first start and sign-in.
+- [The local installation](/runtimes/local/): try sluis on one workstation. How it is put together is on [The local test harness](/contributing/local-harness/).
