@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 // tokenSet is one cache file: the tokens of one issuer (cli.md, "sluis login and sluis token").

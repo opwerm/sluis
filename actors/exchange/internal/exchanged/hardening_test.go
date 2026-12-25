@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	exchangev2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 // shape is everything a caller can see of a reply.

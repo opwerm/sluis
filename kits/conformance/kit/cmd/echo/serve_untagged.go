@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 // serve needs the name-resolver seam of the rpc kit, which only a build with the tag sluis_test contains: the echo

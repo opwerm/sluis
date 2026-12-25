@@ -1,4 +1,4 @@
-# The release (ADR 0013): a tag v2.*.* published by the maintainer. The tag is the maintainer's; this workflow never makes
+# The release (ADR 0013, ADR 0087): a tag v0.*.* published by the maintainer. The tag is the maintainer's; this workflow never makes
 # one. It PROMOTES a release candidate (candidate.yaml): it builds nothing, and it publishes the bytes that the candidate's run built
 # and installed as packages on three systems and both architectures, only after the gate has found the tagged commit on main with a
 # green CI run on main (REQ-SUPPLY-032) and a green candidate run for it (REQ-SUPPLY-048). What it publishes: archives with
@@ -24,7 +24,7 @@
 # binds the file to the tree with no dependency build code in the privileged job.
 #
 # The gate is in this file, and GitHub runs the file of the tagged commit, so it cannot stop a tag on a branch whose copy of the
-# workflow has no gate. What stops that is a tag ruleset on `v2.*` that only the owner can create and nobody can update or delete
+# workflow has no gate. What stops that is a tag ruleset on `v0.*` that only the owner can create and nobody can update or delete
 # (a prerequisite of the first tag; there is no `environment: release`).
 #
 # docs/distribution/packages.md, "Releasing", says what to do before and after a tag.
@@ -32,7 +32,7 @@ name: Release
 
 on:
   push:
-    tags: ['v2.*.*']
+    tags: ['v0.*.*']
 
 # No permission at workflow level (REQ-SUPPLY-033): each job asks for its own (REQ-SUPPLY-041).
 permissions: {}
@@ -67,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           [ "$REF_TYPE" = tag ] || { echo "gate: refused: the ref is a $REF_TYPE, not a tag" >&2; exit 1; }
-          [[ "$TAG" =~ ^v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$ ]] ||
-            { echo "gate: refused: $TAG is not a release tag (v2.<minor>.<patch>, or v2.0.0-alpha.<n>)" >&2; exit 1; }
+          [[ "$TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$ ]] ||
+            { echo "gate: refused: $TAG is not a release tag (v0.<minor>.<patch>, with an optional -alpha.<n>)" >&2; exit 1; }
       - name: The gate
         env:
           GH_TOKEN: ${{ github.token }}

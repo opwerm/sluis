@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
 // verifies: REQ-KEYS-053

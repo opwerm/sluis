@@ -39,14 +39,14 @@ import (
 	"github.com/truvity/atoom/common/refusal"
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/rpc"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/rpc"
 )
 
 // startServer serves one generated handler on cfg.Socket until the test ends.

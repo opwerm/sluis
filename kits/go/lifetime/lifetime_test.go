@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/kits/go/lifetime"
+	"sluis.id/kits/go/lifetime"
 )
 
 // The vector file is shared (kits/conformance/token): session and exchange are held to the same rule through this

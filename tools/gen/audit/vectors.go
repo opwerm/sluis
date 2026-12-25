@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 // The fixed inputs of the example records: the same as the shape of kits/conformance/audit/record-vectors.json, so

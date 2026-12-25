@@ -15,9 +15,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	kvv2alpha1 "sluis.id/v2/gen/go/sluis/kv/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/kv/v2alpha1/kvv2alpha1connect"
-	"sluis.id/v2/kits/go/cli"
+	kvv2alpha1 "sluis.id/gen/go/sluis/kv/v2alpha1"
+	"sluis.id/gen/go/sluis/kv/v2alpha1/kvv2alpha1connect"
+	"sluis.id/kits/go/cli"
 )
 
 // kvRewrapPagesMax bounds the pages of one rewrap. A page moves at least one secret, and a store holds at most 10,000.

@@ -29,10 +29,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/registry"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/registry"
 )
 
 // The RS256 purpose (REQ-KEYS-264): key@ signs for it only an RS256 ID token, with its own RSA-2048 key, after the same

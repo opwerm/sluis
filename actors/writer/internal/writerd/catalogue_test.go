@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/audit"
 )
 
 const schemaDir = "../../../../kits/conformance/audit/schema"

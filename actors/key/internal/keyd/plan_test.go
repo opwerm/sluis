@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // forgery is a plan that a compromised store@ wants key@ to use: it lists the thief's key beside the node's own.

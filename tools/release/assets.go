@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"sluis.id/v2/tools/verify/evidence"
+	"sluis.id/tools/verify/evidence"
 )
 
 // remoteAsset is an asset of a draft release as the API lists it (`gh api repos/<repo>/releases/<id> --jq .assets`).

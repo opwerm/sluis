@@ -12,7 +12,7 @@ import (
 	context "context"
 	errors "errors"
 	http "net/http"
-	v2alpha1 "sluis.id/v2/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
+	v2alpha1 "sluis.id/kits/conformance/kit/gen/go/sluis/conformance/v2alpha1"
 	strings "strings"
 )
 

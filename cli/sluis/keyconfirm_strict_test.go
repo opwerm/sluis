@@ -26,7 +26,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	krefusal "github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
 const kidExtra = "EXTRAEXTRAEXTRAEXTRAEXTRAEXTRAEXTRAEXTRAEXT"

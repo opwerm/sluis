@@ -18,7 +18,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"sluis.id/v2/tools/release/pkgs"
+	"sluis.id/tools/release/pkgs"
 )
 
 // arches are the architectures of every release (ADR 0013: every artifact is built for amd64 and arm64).

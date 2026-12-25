@@ -25,8 +25,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/kits/go/rpc"
-	"sluis.id/v2/tests/deny/internal/spec"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/tests/deny/internal/spec"
 )
 
 const callTimeout = 8 * time.Second

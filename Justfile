@@ -343,13 +343,13 @@ go-build:
 # version; without it the build says 0.0.0-dev, as the release build does.
 build-cli:
     mkdir -p bin
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X sluis.id/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis ./cli/sluis
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X sluis.id/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis ./cli/sluis
 
 # Build mimic, the test identity provider of development (ADR 0054), into bin/sluis-mimic. It is a test tool and is not
 # part of a release.
 build-mimic:
     mkdir -p bin
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X sluis.id/v2/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis-mimic ./tools/mimic/cmd/sluis-mimic
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X sluis.id/kits/go/version.Version=${SLUIS_VERSION:-0.0.0-dev}" -o bin/sluis-mimic ./tools/mimic/cmd/sluis-mimic
 
 # Test every Go package with the race detector, uncached. The tag sluis_test adds the test seams (the name
 # resolver of kits/go/rpc) that a normal build does not contain.
@@ -659,15 +659,15 @@ audit-compat:
     set -euo pipefail
     tag=$(tools/checks/baseline-tag.sh)
     if [ -z "$tag" ]; then
-        echo "::notice::audit-compat: NOT RUN, there is no release tag v2.* yet to compare the table with"
-        echo "audit-compat: NOT RUN, there is no release tag v2.* yet to compare the table with"
+        echo "::notice::audit-compat: NOT RUN, there is no release tag yet to compare the table with"
+        echo "audit-compat: NOT RUN, there is no release tag yet to compare the table with"
         exit 0
     fi
     old=$(mktemp)
     trap 'rm -f "$old"' EXIT
     git show "$tag:docs/architecture/audit-actions.yaml" > "$old"
     # Between two pre-releases nothing is promised (ADR 0013): against an alpha the findings are printed as a warning and do not
-    # fail; against a stable release (v2.N.N) they fail the build.
+    # fail; against a stable release (v0.N.N) they fail the build.
     go run ./tools/gen/audit -against "$old" -tag "$tag"
     echo "audit-compat: done against $tag"
 
@@ -694,8 +694,8 @@ config-schema-compat:
     set -euo pipefail
     tag=$(tools/checks/baseline-tag.sh)
     if [ -z "$tag" ]; then
-        echo "::notice::config-schema-compat: NOT RUN, there is no release tag v2.* yet to compare the schemas with"
-        echo "config-schema-compat: NOT RUN, there is no release tag v2.* yet to compare the schemas with"
+        echo "::notice::config-schema-compat: NOT RUN, there is no release tag yet to compare the schemas with"
+        echo "config-schema-compat: NOT RUN, there is no release tag yet to compare the schemas with"
         exit 0
     fi
     dir=$(mktemp -d)
@@ -777,13 +777,13 @@ release-gen:
 
 # A quick dry run of the archives: GoReleaser builds every archive and the checksums into dist/release, and nothing is
 # published and no image is built (that is `release-rehearsal`, which needs Docker). It needs no tag (the version is
-# v2.0.0-alpha.0 and the commit), no token and no network beyond the module caches. Then `tools/release` checks what came
+# v0.1.0-alpha.0 and the commit), no token and no network beyond the module caches. Then `tools/release` checks what came
 # out against the configuration: every archive, its hash in SHA256SUMS and in its .sha256, a static ELF of the
 # architecture, the version stamped.
 release-snapshot: rust-toolchain
     #!/usr/bin/env bash
     set -euo pipefail
-    export GORELEASER_CURRENT_TAG=v2.0.0-alpha.0
+    export GORELEASER_CURRENT_TAG=v0.1.0-alpha.0
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
     goreleaser release --snapshot --clean --skip=publish,announce,validate --config .goreleaser.yaml
@@ -792,12 +792,12 @@ release-snapshot: rust-toolchain
 # The build half of a release: GoReleaser builds every executable, the archives, the checksums and the SBOMs of the archives into
 # dist/release. It publishes nothing and it holds no credential: the build runs the build scripts and macros of every
 # dependency, so the tokens are taken out of its environment (the job `build` of release.yaml gives it none, and the rehearsal has
-# none). The version is that of GORELEASER_CURRENT_TAG, v2.0.0-alpha.0 when unset; `skip` is what GoReleaser leaves out, and a
+# none). The version is that of GORELEASER_CURRENT_TAG, v0.1.0-alpha.0 when unset; `skip` is what GoReleaser leaves out, and a
 # release leaves out `validate` only if it must not check the tag against HEAD.
 release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch="": rust-toolchain
     #!/usr/bin/env bash
     set -euo pipefail
-    export GORELEASER_CURRENT_TAG=${GORELEASER_CURRENT_TAG:-v2.0.0-alpha.0}
+    export GORELEASER_CURRENT_TAG=${GORELEASER_CURRENT_TAG:-v0.1.0-alpha.0}
     unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
@@ -893,12 +893,12 @@ preview-packages arch="":
 preview-rust target part: rust-toolchain
     tools/release/preview-rust.sh {{ target }} {{ part }}
 
-# Install the newest build of a directory of preview builds, and upgrade to it from the older ones, in containers and from a signed
-# repository (needs Docker and gpg; about two minutes): see tools/release/preview-smoke.sh. dist/preview needs an older build beside
-# the one of this commit: an earlier run of `preview-packages`, or a copy of the packages of the last release (`install-previous`)
-# under the name of its version.
-preview-smoke builds="dist/preview" *platforms:
-    tools/release/preview-smoke.sh {{ builds }} {{ platforms }}
+# Install one build of a directory of preview builds, and upgrade to it from the older ones, in containers and from a signed
+# repository (needs Docker and gpg; about two minutes): see tools/release/preview-smoke.sh. The build under test is `version`, by
+# default the one of this commit. dist/preview needs an older build beside it: an earlier run of `preview-packages`, or a copy of the
+# packages of the last release (`install-previous`) under the name of its version.
+preview-smoke builds="dist/preview" version=`tools/release/preview-version.sh` *platforms:
+    tools/release/preview-smoke.sh {{ builds }} {{ version }} {{ platforms }}
 
 # The packages of the previous release, for the upgrade and the downgrade of the install tier: its published archives, packaged by this
 # tree (no release has published packages yet), into dist/previous. Fetches from GitHub, anonymously; every file is held to the sums of
@@ -971,7 +971,7 @@ release-publish stage="all": rqlite-fetch
         : "${GITHUB_TOKEN:?release-publish: GITHUB_TOKEN is not set}"
         : "${GITHUB_REPOSITORY:?release-publish: GITHUB_REPOSITORY is not set}"
         tag=${GITHUB_REF_NAME:?release-publish: GITHUB_REF_NAME (the tag) is not set}
-        [[ "$tag" =~ ^v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$ ]] || { echo "release-publish: $tag is not a release tag" >&2; exit 1; }
+        [[ "$tag" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.(0|[1-9][0-9]*))?$ ]] || { echo "release-publish: $tag is not a release tag" >&2; exit 1; }
         [ "$tag" = "v$version" ] || { echo "release-publish: the tag $tag is not v$version, the version of the build" >&2; exit 1; }
         # metadata.json comes out of the build job, which runs the code of every dependency: the commit it names must be the
         # commit of the tag, and a full one (it is a label of every image and an argument of git).
@@ -1202,7 +1202,7 @@ release-publish stage="all": rqlite-fetch
 # The whole release, rehearsed against a throwaway registry (CI runs this on every pull request: the job `release` of
 # checks.yaml). It is the two halves of a release, `release-build` and `release-publish`, in one job: GoReleaser builds with no
 # credential, and the images are pushed to a registry that this recipe starts on a free loopback port and removes at the end,
-# with no credential, no token and no GitHub release. It needs Docker, and no tag (the version is v2.0.0-alpha.0). The checks
+# with no credential, no token and no GitHub release. It needs Docker, and no tag (the version is v0.1.0-alpha.0). The checks
 # are those of a release: the archives, the list of images, the release test of the images (the version tag alone, both platforms,
 # every layer by its hash, the executable of its archive), the SPDX SBOMs, and SHA256SUMS. With SLUIS_REHEARSAL_LOCAL=1 it also
 # starts the local installation from these images and runs the two smokes.
@@ -1262,7 +1262,7 @@ release-rehearsal: rqlite-fetch
         # for it. The hand-off runs it (the real `sluis key request` and `key install` against key@ of the release's image).
         arch=$(go env GOARCH)
         mkdir -p dist/local/bin/cli
-        tar -xzf "dist/handoff/sluis_2.0.0-alpha.0_linux_$arch.tar.gz" -C dist/local/bin/cli sluis
+        tar -xzf "dist/handoff/sluis_0.1.0-alpha.0_linux_$arch.tar.gz" -C dist/local/bin/cli sluis
         deploy/local/local.sh up
         just local-smoke
         just local-person-smoke

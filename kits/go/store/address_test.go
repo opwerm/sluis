@@ -10,10 +10,10 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/store"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/store"
 )
 
 func newHeader() *typev2alpha1.Header { return &typev2alpha1.Header{} }

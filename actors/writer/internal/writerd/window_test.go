@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/kits/go/audit"
 )
 
 // The tests in this file move the clock of the writer and of the emitter by days. Both are injected; nothing waits.

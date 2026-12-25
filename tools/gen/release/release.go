@@ -15,8 +15,8 @@ import (
 	"text/template"
 )
 
-// modulePath is the main Go module (ADR 0013: the path ends in /v2).
-const modulePath = "sluis.id/v2"
+// modulePath is the main Go module (ADR 0087: the path has no version suffix).
+const modulePath = "sluis.id"
 
 // versionVar is the Go variable the release build stamps (kits/go/version).
 const versionVar = modulePath + "/kits/go/version.Version"

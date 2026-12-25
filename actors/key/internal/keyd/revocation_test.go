@@ -15,9 +15,9 @@ import (
 
 	commonv1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/registry"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/registry"
 )
 
 // revoke puts a KeyRevocation item into the store as key@ would write it on an operator's declaration, at the time of

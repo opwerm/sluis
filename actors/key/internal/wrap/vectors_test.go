@@ -15,7 +15,7 @@ import (
 	"hash"
 	"testing"
 
-	"sluis.id/v2/actors/key/internal/wrap"
+	"sluis.id/actors/key/internal/wrap"
 )
 
 // The throw-away keys of the vector: a recipient scalar 01 02 ... 30 (48 bytes) and a data key A0 A1 ... BF. They are

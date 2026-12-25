@@ -20,7 +20,7 @@ import (
 
 	"github.com/truvity/atoom/socket/restart"
 
-	"sluis.id/v2/kits/go/version"
+	"sluis.id/kits/go/version"
 )
 
 // Exit codes (cli.md, "Exit codes"). The codes above 3 belong to the key commands of the sluis CLI.

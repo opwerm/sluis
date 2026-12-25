@@ -26,9 +26,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	kvv2alpha1 "sluis.id/v2/gen/go/sluis/kv/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/kv/v2alpha1/kvv2alpha1connect"
-	"sluis.id/v2/kits/go/cli"
+	kvv2alpha1 "sluis.id/gen/go/sluis/kv/v2alpha1"
+	"sluis.id/gen/go/sluis/kv/v2alpha1/kvv2alpha1connect"
+	"sluis.id/kits/go/cli"
 )
 
 const (

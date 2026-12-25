@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/kits/go/rpc"
 )
 
 // withTestCallers lets a test of another package run key@ as an ordinary user: with SLUIS_TEST_CALLER_BY_SOCKET=1 the test's own

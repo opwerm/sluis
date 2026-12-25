@@ -3,7 +3,7 @@ package sessiond
 import (
 	"time"
 
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
 )
 
 // The bounds of what a token carries of the upstream's assurance. They are the signer's: it refuses an amr of more

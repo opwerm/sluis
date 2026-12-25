@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tools/harness/kclogin"
+	"sluis.id/tools/harness/kclogin"
 )
 
 // run is one run of the smoke: the CLI's home, the proxy to the forwarder, and the cluster.

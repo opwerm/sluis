@@ -388,8 +388,8 @@ const file_sluis_signer_v2alpha1_signer_proto_rawDesc = "" +
 	"\x04node\x18\b \x01(\tR\x04node2\xc6\x01\n" +
 	"\rSignerService\x12^\n" +
 	"\tSignToken\x12'.sluis.signer.v2alpha1.SignTokenRequest\x1a(.sluis.signer.v2alpha1.SignTokenResponse\x12U\n" +
-	"\x06KeySet\x12$.sluis.signer.v2alpha1.KeySetRequest\x1a%.sluis.signer.v2alpha1.KeySetResponseB\xd7\x01\n" +
-	"\x19com.sluis.signer.v2alpha1B\vSignerProtoP\x01Z7sluis.id/v2/gen/go/sluis/signer/v2alpha1;signerv2alpha1\xa2\x02\x03SSX\xaa\x02\x15Sluis.Signer.V2alpha1\xca\x02\x15Sluis\\Signer\\V2alpha1\xe2\x02!Sluis\\Signer\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Signer::V2alpha1b\x06proto3"
+	"\x06KeySet\x12$.sluis.signer.v2alpha1.KeySetRequest\x1a%.sluis.signer.v2alpha1.KeySetResponseB\xd4\x01\n" +
+	"\x19com.sluis.signer.v2alpha1B\vSignerProtoP\x01Z4sluis.id/gen/go/sluis/signer/v2alpha1;signerv2alpha1\xa2\x02\x03SSX\xaa\x02\x15Sluis.Signer.V2alpha1\xca\x02\x15Sluis\\Signer\\V2alpha1\xe2\x02!Sluis\\Signer\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Signer::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_signer_v2alpha1_signer_proto_rawDescOnce sync.Once

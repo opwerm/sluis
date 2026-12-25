@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/kits/go/registry"
 )
 
 // The entry actor's containers (the identity front and the audit front) have no network at all: network_mode none, so no

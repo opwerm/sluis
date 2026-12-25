@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 )
 
 // The confidential client at the token and revocation endpoints (ADR 0021; RFC 6749 section 2.3).

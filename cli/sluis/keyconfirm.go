@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/kits/go/configpayload"
+	"sluis.id/kits/go/configpayload"
 )
 
 // The confirmation of `sluis key revoke` (ADR 0009, "Confirmation"; ADR 0041, "Confirmation"; REQ-KEYS-088). After

@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/store"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/store"
 )
 
 // A rejection is why the writer refused a message: a word from the closed list below and the path of the field at

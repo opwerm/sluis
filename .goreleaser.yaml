@@ -31,7 +31,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-ca
     builder: go
@@ -41,7 +41,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-entry
     builder: rust
@@ -62,7 +62,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-exporter
     builder: rust
@@ -94,7 +94,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-kv
     builder: rust
@@ -137,7 +137,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-signer
     builder: rust
@@ -169,7 +169,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: sluis
     builder: go
@@ -179,7 +179,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-exporter-dir
     builder: rust
@@ -222,7 +222,7 @@ builds:
     goarch: [amd64, arm64]
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X sluis.id/v2/kits/go/version.Version={{ .Version }}"]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-store-credential
     builder: rust

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 // `sluis doctor` (cli.md, "sluis doctor"; ADR 0006, "Algorithms"; REQ-AUDIT-017) checks the host before a key is made on it:

@@ -12,10 +12,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/store"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/store"
 )
 
 // The device authorization grant (RFC 8628): a machine with no browser asks for two codes, a person types the short one on a

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/kits/go/handoff"
 )
 
 // Requests made by hand, with extensions of any content, for the cases no honest `sluis key request` makes: what the certifier

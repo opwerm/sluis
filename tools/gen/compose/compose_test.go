@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/kits/go/registry"
 )
 
 func generate(t *testing.T) map[string]string {

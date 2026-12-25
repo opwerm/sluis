@@ -23,11 +23,11 @@ import (
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/pinrelease"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	spin "sluis.id/v2/kits/go/pinrelease"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/store"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/store"
 )
 
 // The PIN release between boards (ADR 0006, "Touch and PIN"; the wire format of kits/go/pinrelease). A locked key@

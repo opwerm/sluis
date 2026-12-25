@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
 // The revocation check reads KeyRevocation by listing it (revocation.go, revokedIDs), where it first did a Get of one id.

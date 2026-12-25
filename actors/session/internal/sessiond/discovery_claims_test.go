@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/actors/session/internal/sessiond"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 )
 
 // goldenDiscovery reads the discovery document that entry serves, as entry's own tests hold it (a golden file): the

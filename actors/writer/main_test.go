@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 func run(t *testing.T, args ...string) (int, string) {

@@ -1,7 +1,7 @@
 // Package version holds the one release version of every sluis artefact (ADR 0013, One version).
 // The release build sets Version with
 //
-//	-ldflags "-X sluis.id/v2/kits/go/version.Version=<version>"
+//	-ldflags "-X sluis.id/kits/go/version.Version=<version>"
 //
 // and a development build keeps the default.
 package version

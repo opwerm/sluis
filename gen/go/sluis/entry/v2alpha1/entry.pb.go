@@ -91,9 +91,9 @@ const file_sluis_entry_v2alpha1_entry_proto_rawDesc = "" +
 	"\n" +
 	"RateWindow\x12!\n" +
 	"\fmilli_tokens\x18\x01 \x01(\x04R\vmilliTokens\x12\x13\n" +
-	"\x05at_ms\x18\x02 \x01(\x03R\x04atMsB\xcf\x01\n" +
+	"\x05at_ms\x18\x02 \x01(\x03R\x04atMsB\xcc\x01\n" +
 	"\x18com.sluis.entry.v2alpha1B\n" +
-	"EntryProtoP\x01Z5sluis.id/v2/gen/go/sluis/entry/v2alpha1;entryv2alpha1\xa2\x02\x03SEX\xaa\x02\x14Sluis.Entry.V2alpha1\xca\x02\x14Sluis\\Entry\\V2alpha1\xe2\x02 Sluis\\Entry\\V2alpha1\\GPBMetadata\xea\x02\x16Sluis::Entry::V2alpha1b\x06proto3"
+	"EntryProtoP\x01Z2sluis.id/gen/go/sluis/entry/v2alpha1;entryv2alpha1\xa2\x02\x03SEX\xaa\x02\x14Sluis.Entry.V2alpha1\xca\x02\x14Sluis\\Entry\\V2alpha1\xe2\x02 Sluis\\Entry\\V2alpha1\\GPBMetadata\xea\x02\x16Sluis::Entry::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_entry_v2alpha1_entry_proto_rawDescOnce sync.Once

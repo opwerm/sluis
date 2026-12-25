@@ -23,9 +23,9 @@ import (
 	"github.com/truvity/atoom/common/refusal"
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
 	"github.com/truvity/atoom/key/pinrelease"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	spin "sluis.id/v2/kits/go/pinrelease"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
 )
 
 // The fake driver's side of the PIN release: the same calls as the card driver, over a PIN in memory, and an

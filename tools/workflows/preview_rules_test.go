@@ -14,6 +14,8 @@ import (
 // previewKept is the start of the name of the artifact that others take the packages from.
 const previewKept = "preview-packages-"
 
+const previewSmoke = "tools/release/preview-smoke.sh"
+
 func previewProblems(w candWF, raw string) []string {
 	var out []string
 	push, _ := w.On["push"].(map[string]any)
@@ -33,9 +35,14 @@ func previewProblems(w candWF, raw string) []string {
 			out = append(out, "`devbox run -c` runs in the environment's directory, so go -C needs an absolute path: "+strings.TrimSpace(line))
 		}
 	}
-	keepers := 0
+	keepers, named := 0, false
 	for id, j := range w.Jobs {
 		for _, s := range j.Steps {
+			// The smoke names the build under test: the highest version in the folder is not it (ADR 0087).
+			if cmd, _ := s["run"].(string); id == "smoke" && strings.Contains(cmd, previewSmoke) {
+				env, _ := s["env"].(map[string]any)
+				named = strings.Contains(cmd, previewSmoke+` dist/preview "$VERSION"`) && env["VERSION"] == "${{ needs.build.outputs.version }}"
+			}
 			uses, _ := s["uses"].(string)
 			if uses != "" && !pinned.MatchString(uses) {
 				out = append(out, fmt.Sprintf("job %s uses %q, which is not pinned by a commit", id, uses))
@@ -71,6 +78,9 @@ func previewProblems(w candWF, raw string) []string {
 	}
 	if keepers != 1 {
 		out = append(out, fmt.Sprintf("%d jobs keep packages, want one", keepers))
+	}
+	if !named {
+		out = append(out, "the job smoke does not give preview-smoke.sh the version of the build under test")
 	}
 	return out
 }
@@ -198,6 +208,7 @@ func TestOnlyAPushToMainLeavesPreviewPackages(t *testing.T) {
 		"a rehearsal that saves":    {"if: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}\n        continue-on-error", "if: ${{ steps.cache.outputs.cache-hit != 'true' }}\n        continue-on-error", "the cache step"},
 		"a cache of anything":       {"          key: preview-go-", "          restore-keys: preview-\n          key: preview-go-", "the cache step"},
 		"an action that moves":      {"actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "actions/download-artifact@v8", "not pinned"},
+		"a smoke without a version": {`preview-smoke.sh dist/preview "$VERSION"`, "preview-smoke.sh dist/preview", "under test"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := strings.Replace(raw, c.from, c.to, 1)

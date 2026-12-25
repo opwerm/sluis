@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"sluis.id/v2/kits/go/store"
+	"sluis.id/kits/go/store"
 )
 
 // A revoked key signs nothing more (ADR 0041, "The tighten-only record"; REQ-KEYS-109). KeyRevocation is a durable,

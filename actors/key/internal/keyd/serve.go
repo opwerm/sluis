@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/rpc"
 )
 
 // socketName is the socket in a caller's directory.

@@ -17,11 +17,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"sluis.id/v2/actors/session/internal/sessiond"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 const (

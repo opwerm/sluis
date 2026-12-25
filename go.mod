@@ -1,4 +1,4 @@
-module sluis.id/v2
+module sluis.id
 
 go 1.27.0
 

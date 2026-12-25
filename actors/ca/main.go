@@ -10,11 +10,11 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"sluis.id/v2/actors/ca/internal/cad"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/actors/ca/internal/cad"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/rpc"
 )
 
 // flags holds the flags beyond the common ones. A flag left empty takes the socket layout of the plan.

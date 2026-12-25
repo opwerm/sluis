@@ -16,10 +16,10 @@ import (
 	"connectrpc.com/connect"
 
 	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	"sluis.id/v2/actors/key/internal/envelope"
-	"sluis.id/v2/actors/key/internal/wrap"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	"sluis.id/kits/go/rpc"
 )
 
 // errNoKey says there is no wrap for this node and no data key at all, and the caller did not ask to make one.

@@ -23,11 +23,11 @@ import (
 
 	commonv1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
 	"github.com/truvity/atoom/common/refusal"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/configpayload"
-	"sluis.id/v2/kits/go/registry"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/registry"
 )
 
 // The errors of a call, set by the Connect code of the store's refusal (store-api.md, "Refusals"). The error a

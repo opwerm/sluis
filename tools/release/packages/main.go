@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"os"
 
-	. "sluis.id/v2/tools/release/pkgs" //nolint:revive,staticcheck // see build.go
+	. "sluis.id/tools/release/pkgs" //nolint:revive,staticcheck // see build.go
 )
 
 func main() {

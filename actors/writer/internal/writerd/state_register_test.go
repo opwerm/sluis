@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // stateWrites counts the conditional puts of the writer's state that the fakes saw.

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tools/harness/kclogin"
+	"sluis.id/tools/harness/kclogin"
 )
 
 // The names the runner knows, none of them a real host: the installation's issuer, which the harness reaches through the

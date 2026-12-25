@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/registry"
+	"sluis.id/kits/go/registry"
 )
 
 // A work container holds no storage, key or audit credential at rest: it mounts no volume of state, credentials, the

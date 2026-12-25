@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"sluis.id/v2/actors/session/internal/sessiond"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 )
 
 func TestAuthorizeSendsThePersonToTheUpstream(t *testing.T) {

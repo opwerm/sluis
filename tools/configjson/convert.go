@@ -17,10 +17,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	// The messages of the config kinds, registered for the lookup by name.
-	_ "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	"sluis.id/v2/kits/go/configpayload"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/tools/internal/jsondoc"
+	_ "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/registry"
+	"sluis.id/tools/internal/jsondoc"
 )
 
 // messagePackage is the package of the config kinds' messages: the message of the kind K is messagePackage.K.

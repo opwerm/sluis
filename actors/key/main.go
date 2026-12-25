@@ -9,8 +9,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"sluis.id/v2/actors/key/internal/keyd"
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/actors/key/internal/keyd"
+	"sluis.id/kits/go/cli"
 )
 
 // flags holds the flags of key@ beyond the common ones.

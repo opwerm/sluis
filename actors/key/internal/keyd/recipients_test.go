@@ -19,12 +19,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	commonv1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
-	"sluis.id/v2/actors/key/internal/envelope"
-	"sluis.id/v2/actors/key/internal/wrap"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/audit"
+	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/audit"
 )
 
 func mustMarshal(m proto.Message) []byte {

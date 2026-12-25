@@ -46,40 +46,50 @@ func TestAPreviewSortsByCommitTimeBetweenTheLastReleaseAndTheNext(t *testing.T) 
 	released := commitAt(t, dir, "2026-11-07T10:00:00Z")
 	git(t, dir, "tag", "v1.99.0")
 	if v, err := previewVersion(t, dir, "HEAD"); err == nil {
-		t.Errorf("with no v2 release it gave %q", v)
+		t.Errorf("with no tag of this line, as in a clone that did not fetch them, it gave %q", v)
 	}
-	git(t, dir, "tag", "v2.0.0-alpha.9")
-	if v, err := previewVersion(t, dir, released); err == nil {
-		t.Errorf("a tag on the commit itself counted: %q", v)
+	git(t, dir, "tag", "v2.0.0-alpha.1")
+	// No v0 release yet: neither the 2.x alpha nor the v1 tag is the last release.
+	z := commitAt(t, dir, "2026-11-08T10:00:00Z")
+	vz := version(z)
+	if want := "0.1.0-alpha.0.20261108100000.g" + z[:12]; vz != want {
+		t.Errorf("got %s, want %s", vz, want)
+	}
+	if v := version(released); v != "0.1.0-alpha.0.20261107100000.g"+released[:12] {
+		t.Errorf("a commit with no v0 release before it: %s", v)
+	}
+	git(t, dir, "tag", "v0.1.0-alpha.9")
+	if again := version(z); again != vz {
+		t.Errorf("a tag on the commit itself counted: %s became %s", vz, again)
 	}
 	// The second commit is earlier in the day by its text and later in UTC.
 	a := commitAt(t, dir, "2026-12-01T23:30:00+01:00")
 	b := commitAt(t, dir, "2026-12-01T23:00:00Z")
 	va, vb := version(a), version(b)
-	if want := "2.0.0-alpha.9.20261201223000.g" + a[:12]; va != want {
+	if want := "0.1.0-alpha.9.20261201223000.g" + a[:12]; va != want {
 		t.Errorf("got %s, want %s", va, want)
 	}
-	git(t, dir, "tag", "v2.0.0-alpha.10")
+	git(t, dir, "tag", "v0.1.0-alpha.10")
 	if again := version(b); again != vb {
 		t.Errorf("the release of the commit changed its version from %s to %s", vb, again)
 	}
 	c := commitAt(t, dir, "2026-12-02T08:00:00Z")
 	vc := version(c)
-	git(t, dir, "tag", "v2.0.0")
+	git(t, dir, "tag", "v0.1.0")
 	d := commitAt(t, dir, "2026-12-03T08:00:00Z")
 	vd := version(d)
 	if again := version(a); again != va {
 		t.Errorf("later releases changed the version of an old commit from %s to %s", va, again)
 	}
-	order := []string{"2.0.0-alpha.9", va, vb, "2.0.0-alpha.10", vc, "2.0.0-alpha.11", "2.0.0", vd, "2.0.1-alpha.1", "2.0.1", "2.1.0-alpha.1"}
+	order := []string{vz, "0.1.0-alpha.1", "0.1.0-alpha.9", va, vb, "0.1.0-alpha.10", vc, "0.1.0-alpha.11", "0.1.0", vd, "0.1.1-alpha.1", "0.1.1", "0.2.0-alpha.1"}
 	for i := 1; i < len(order); i++ {
 		if semver.Compare("v"+order[i-1], "v"+order[i]) >= 0 {
 			t.Errorf("%s does not sort below %s", order[i-1], order[i])
 		}
 	}
 	// What the packages accept: no hyphen after the first, which a .deb would read as a revision.
-	shape := regexp.MustCompile(`^2\.0\.[01]-alpha\.[0-9]+\.[0-9]{14}\.g[0-9a-f]{12}$`)
-	for _, v := range []string{va, vb, vc, vd} {
+	shape := regexp.MustCompile(`^0\.1\.[01]-alpha\.[0-9]+\.[0-9]{14}\.g[0-9a-f]{12}$`)
+	for _, v := range []string{vz, va, vb, vc, vd} {
 		if !shape.MatchString(v) {
 			t.Errorf("%s has another shape", v)
 		}

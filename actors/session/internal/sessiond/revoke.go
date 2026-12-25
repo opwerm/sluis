@@ -10,9 +10,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/store"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/store"
 )
 
 // maxRevokeToken bounds the token of a revocation request. It is longer than a refresh token (maxCredential) because the

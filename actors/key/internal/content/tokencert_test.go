@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/actors/key/internal/content"
-	"sluis.id/v2/kits/go/handoff"
-	"sluis.id/v2/kits/go/tokencert"
+	"sluis.id/actors/key/internal/content"
+	"sluis.id/kits/go/handoff"
+	"sluis.id/kits/go/tokencert"
 )
 
 // A throwaway intermediate and token key, and the rules key@ would hold for them. The boundary and the dates are random,

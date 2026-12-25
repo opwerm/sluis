@@ -24,10 +24,10 @@ import (
 	"github.com/truvity/atoom/common/harden"
 	"github.com/truvity/atoom/key/yubikeypiv"
 
-	"sluis.id/v2/kits/go/cli"
-	"sluis.id/v2/kits/go/pinrelease"
-	"sluis.id/v2/kits/go/registry"
-	"sluis.id/v2/kits/go/rpc"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/pinrelease"
+	"sluis.id/kits/go/registry"
+	"sluis.id/kits/go/rpc"
 )
 
 // This is the host of the card key driver: sluis's socket with peer credentials, the registry owner, the command line and the check of

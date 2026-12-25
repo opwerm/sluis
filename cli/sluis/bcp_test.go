@@ -14,7 +14,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"sluis.id/v2/tests/jwtbcp"
+	"sluis.id/tests/jwtbcp"
 )
 
 // verifies: REQ-SEC-001, REQ-SEC-012, REQ-SEC-013

@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Superseded (in part) by [0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/).** In "One version", the 2.x versions, the module suffix and the pre-releases before v2.0.0; in "Compatibility between releases", that the rules hold from v2.0.0.
+
 ## Context
 
 v1 ships from one repository on one version line, 1.x, with no major-version suffix on its Go module path. v1 ADR 0042 put every v1 product on one train, so that a change touching two of them is one pull request and one release.

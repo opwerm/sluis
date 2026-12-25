@@ -402,8 +402,8 @@ const file_sluis_reader_v2alpha1_reader_proto_rawDesc = "" +
 	"\x04hits\x18\x01 \x03(\v2\x1a.sluis.reader.v2alpha1.HitR\x04hits\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\fR\rnextPageToken2f\n" +
 	"\rReaderService\x12U\n" +
-	"\x06Search\x12$.sluis.reader.v2alpha1.SearchRequest\x1a%.sluis.reader.v2alpha1.SearchResponseB\xd7\x01\n" +
-	"\x19com.sluis.reader.v2alpha1B\vReaderProtoP\x01Z7sluis.id/v2/gen/go/sluis/reader/v2alpha1;readerv2alpha1\xa2\x02\x03SRX\xaa\x02\x15Sluis.Reader.V2alpha1\xca\x02\x15Sluis\\Reader\\V2alpha1\xe2\x02!Sluis\\Reader\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Reader::V2alpha1b\x06proto3"
+	"\x06Search\x12$.sluis.reader.v2alpha1.SearchRequest\x1a%.sluis.reader.v2alpha1.SearchResponseB\xd4\x01\n" +
+	"\x19com.sluis.reader.v2alpha1B\vReaderProtoP\x01Z4sluis.id/gen/go/sluis/reader/v2alpha1;readerv2alpha1\xa2\x02\x03SRX\xaa\x02\x15Sluis.Reader.V2alpha1\xca\x02\x15Sluis\\Reader\\V2alpha1\xe2\x02!Sluis\\Reader\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Reader::V2alpha1b\x06proto3"
 
 var (
 	file_sluis_reader_v2alpha1_reader_proto_rawDescOnce sync.Once

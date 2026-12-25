@@ -9,8 +9,8 @@ import (
 
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
 )
 
 // A token omits acr, amr and auth_time when the upstream sent none of them: the claim is not in the token at all, not

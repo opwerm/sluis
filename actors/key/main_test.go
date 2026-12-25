@@ -21,9 +21,9 @@ import (
 
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
-	"sluis.id/v2/actors/key/internal/keyd"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/actors/key/internal/keyd"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/cli"
 )
 
 func run(t *testing.T, args ...string) int {

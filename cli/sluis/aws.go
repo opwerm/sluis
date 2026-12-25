@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/kits/go/cli"
+	"sluis.id/kits/go/cli"
 )
 
 const (

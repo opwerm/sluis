@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"sluis.id/v2/tools/release/pkgs"
+	"sluis.id/tools/release/pkgs"
 )
 
 // The tags of an rpm header that the metadata reads (rpm's tag numbers, lib/rpmtag.h).

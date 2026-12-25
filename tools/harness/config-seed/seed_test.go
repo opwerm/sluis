@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/configpayload"
+	"sluis.id/kits/go/configpayload"
 )
 
 // repoConfig is the real config source of the local installation, two levels above tools/harness/config-seed.

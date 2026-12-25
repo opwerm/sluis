@@ -4,7 +4,7 @@ managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: sluis.id/v2/kits/conformance/kit/gen/go
+      value: sluis.id/kits/conformance/kit/gen/go
 plugins:
   - local: protoc-gen-go
     out: gen/go

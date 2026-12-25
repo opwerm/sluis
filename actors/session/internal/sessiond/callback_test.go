@@ -19,12 +19,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/actors/session/internal/sessiond"
-	integrationv2alpha1 "sluis.id/v2/gen/go/sluis/integration/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	storev2alpha1 "sluis.id/v2/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
+	"sluis.id/actors/session/internal/sessiond"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 // started runs authorize and returns what the browser would bring back from the upstream.

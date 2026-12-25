@@ -266,8 +266,8 @@ func releaseProblems(w wf) []string {
 			out = append(out, "the gate job has an if or continue-on-error: it must always run and always stop the release")
 		}
 		raw, _ := yaml.Marshal(gj.Steps)
-		if !strings.Contains(string(raw), "ref_type") || !strings.Contains(string(raw), `^v2\.`) {
-			out = append(out, "the gate job does not check that the ref is a tag of the form v2.* (the tag format belongs to the gate)")
+		if !strings.Contains(string(raw), "ref_type") || !strings.Contains(string(raw), `^v0\.`) {
+			out = append(out, "the gate job does not check that the ref is a tag of the form v0.* (the tag format belongs to the gate)")
 		}
 		for id, j := range w.Jobs {
 			if id == gate {
@@ -390,7 +390,7 @@ func TestTheIDTokenRuleBitesOnItsFixtures(t *testing.T) {
 		"write-all":                               {map[string]string{"a.yaml": "on: pull_request\npermissions: write-all\njobs: {}\n"}, true}, // write-all includes id-token
 		"reached through workflow_call":           {map[string]string{"a.yaml": "on: pull_request\njobs:\n  c:\n    uses: ./.github/workflows/b.yaml\n", "b.yaml": "on: workflow_call\n" + signing}, true},
 		"reached through two calls":               {map[string]string{"a.yaml": "on: pull_request\njobs:\n  c:\n    uses: ./.github/workflows/b.yaml\n", "b.yaml": "on: workflow_call\njobs:\n  d:\n    uses: ./.github/workflows/c.yaml\n", "c.yaml": "on: workflow_call\n" + signing}, true},
-		"the same job on a tag":                   {map[string]string{"a.yaml": "on: {push: {tags: ['v2.*']}}\n" + signing}, false},
+		"the same job on a tag":                   {map[string]string{"a.yaml": "on: {push: {tags: ['v0.*']}}\n" + signing}, false},
 		"the same job on a dispatch":              {map[string]string{"a.yaml": "on: workflow_dispatch\n" + signing}, false},
 		"a callee that no pull request calls":     {map[string]string{"a.yaml": "on: pull_request\njobs: {}\n", "b.yaml": "on: workflow_call\n" + signing}, false},
 		"a pull request job with read permission": {map[string]string{"a.yaml": "on: pull_request\npermissions: {contents: read}\njobs: {}\n"}, false},
@@ -503,7 +503,7 @@ func TestTheReleaseJobRecordsItsPushesBeforeItFinishes(t *testing.T) {
 }
 
 const goodRelease = `
-on: {push: {tags: ['v2.*.*']}}
+on: {push: {tags: ['v0.*.*']}}
 permissions: {}
 jobs:
   gate:
@@ -514,7 +514,7 @@ jobs:
       - env: {REF_TYPE: "${{ github.ref_type }}"}
         run: |
           [ "$REF_TYPE" = tag ]
-          [[ "$TAG" =~ ^v2\. ]]
+          [[ "$TAG" =~ ^v0\. ]]
       - run: |
           # tools/release/gate.sh is what this step runs
           tools/release/gate.sh "$GITHUB_SHA"
@@ -562,14 +562,14 @@ func TestTheReleaseRulesBiteOnTheirFixtures(t *testing.T) {
 		"a release that swallows":          {"    needs: gate\n", "    needs: gate\n    continue-on-error: true\n", "past a failed gate"},
 		"a gate that swallows":             {"  gate:\n    permissions", "  gate:\n    continue-on-error: true\n    permissions", "must always run"},
 		"a step that swallows":             {"      - run: just release-publish", "      - continue-on-error: true\n        run: just release-publish", "continue-on-error"},
-		"a tag format that is not checked": {"[[ \"$TAG\" =~ ^v2\\. ]]", "true", "tag format"},
+		"a tag format that is not checked": {"[[ \"$TAG\" =~ ^v0\\. ]]", "true", "tag format"},
 		"the release builds":               {"      - run: just release-publish", "      - run: just release-build\n      - run: just release-publish", "the tag run builds nothing"},
 		"the release packages":             {"      - run: just release-publish", "      - run: just release-packages\n      - run: just release-publish", "the tag run builds nothing"},
 		"a gate that finds no candidate":   {"          run=$(tools/release/candidate-run.sh \"$GITHUB_SHA\")\n", "          run=1\n", "does not run tools/release/candidate-run.sh"},
 		"a download from this run":         {"with: {name: release-dist, path: dist/release, run-id: \"${{ needs.gate.outputs.candidate_run }}\", repository: r, github-token: t}", "with: {name: release-dist, path: dist/release}", "not from the candidate run"},
 		"a download from a run of anyone":  {"with: {name: evidence, path: dist/candidate, run-id: \"${{ needs.gate.outputs.candidate_run }}\", repository: r, github-token: t}", "with: {name: evidence, path: dist/candidate, run-id: \"1\", repository: r, github-token: t}", "not from the candidate run"},
 		"no evidence is downloaded":        {"      - uses: actions/download-artifact@abc\n        with: {name: evidence, path: dist/candidate, run-id: \"${{ needs.gate.outputs.candidate_run }}\", repository: r, github-token: t}\n", "", "downloads 2 artifacts"},
-		"a pull request trigger":           {"on: {push: {tags: ['v2.*.*']}}", "on: {push: {tags: ['v2.*.*']}, pull_request: {}}", "tag push alone"},
+		"a pull request trigger":           {"on: {push: {tags: ['v0.*.*']}}", "on: {push: {tags: ['v0.*.*']}, pull_request: {}}", "tag push alone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := strings.Replace(goodRelease, c.from, c.to, 1)

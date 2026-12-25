@@ -15,12 +15,12 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/actors/exchange/internal/exchanged"
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
-	policyv2alpha1 "sluis.id/v2/gen/go/sluis/policy/v2alpha1"
-	typev2alpha1 "sluis.id/v2/gen/go/sluis/type/v2alpha1"
-	"sluis.id/v2/kits/go/subject"
+	"sluis.id/actors/exchange/internal/exchanged"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/subject"
 )
 
 // verifies: REQ-EXCH-010, REQ-TOKEN-033

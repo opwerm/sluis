@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"sluis.id/v2/kits/go/subject"
+	"sluis.id/kits/go/subject"
 )
 
 // The vector file is shared (kits/conformance/token); no Rust unit forms a sub today.

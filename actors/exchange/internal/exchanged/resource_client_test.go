@@ -5,8 +5,8 @@ package exchanged_test
 import (
 	"testing"
 
-	configv2alpha1 "sluis.id/v2/gen/go/sluis/config/v2alpha1"
-	exchangev2alpha1 "sluis.id/v2/gen/go/sluis/exchange/v2alpha1"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
 )
 
 // An exchange gives a token for a resource client and for no client that signs people in (ADR 0051), whoever asks and

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/kits/go/handoff"
 )
 
 // A request file over 256 KiB is refused before it is read whole: readCapped reads one byte past the limit and no more, and the

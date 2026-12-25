@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sluis.id/v2/actors/key/internal/wrap"
+	"sluis.id/actors/key/internal/wrap"
 )
 
 // TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs opens the archive keys in an archive that the Rust library wrote, and in one of the

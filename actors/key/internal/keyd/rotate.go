@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	keyv2alpha1 "sluis.id/v2/gen/go/sluis/key/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
 // The change of the data key of a KV store, which root on a node starts (ADR 0047; `sluis key rotate`). It makes the next

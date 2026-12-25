@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking** for a program that imports the Go module: its path is `sluis.id`, with no version suffix, and the releases of this line restart at 0.1.0 ([ADR 0087](docs/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0.md)). This replaces the path `sluis.id/v2` named below. No release has had that path.
+  - A release is a tag `v0.<minor>.<patch>`, with an optional `-alpha.<n>`. `v2.0.0-alpha.1` stays as it is.
+  - **For alpha testers:** for dpkg and rpm, 0.1.0 is lower than 2.0.0~alpha.1, so an installation of the alpha, or of a preview build made after it, moves to the new versions by a downgrade that you allow.
+  - The protocol names (`sluis.kv.v2alpha1` and the others), URL paths, schema identifiers and stored formats do not change.
 - The wrap of a KV store's data key is bound with the store as its scope and the purpose `secret`, and no store can be named `-` ([ADR 0086](docs/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope.md)). Nothing needs converting: KV has not been switched on anywhere.
 - **Breaking** for a program that imports the Go module: its path is `sluis.id/v2` ([ADR 0084](docs/decisions/0084-the-go-module-path-is-on-the-projects-own-domain.md)).
 - **Breaking** for alpha testers: `exchange` issues a token only for a resource client ([ADR 0051](docs/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md)). A client that can sign a person in (a public client, or one with a redirect or the device grant) is a sign-in client, and an exchange for it is answered as one for an unknown client, `invalid_target`, whatever policy says.

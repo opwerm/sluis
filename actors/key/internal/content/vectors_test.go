@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"sluis.id/v2/actors/key/internal/content"
-	"sluis.id/v2/kits/go/handoff"
+	"sluis.id/actors/key/internal/content"
+	"sluis.id/kits/go/handoff"
 )
 
 const (

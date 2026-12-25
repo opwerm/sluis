@@ -17,17 +17,17 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/truvity/atoom/common/refusal"
-	"sluis.id/v2/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
-	sessionv2alpha1 "sluis.id/v2/gen/go/sluis/session/v2alpha1"
-	"sluis.id/v2/gen/go/sluis/session/v2alpha1/sessionv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
-	"sluis.id/v2/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
-	"sluis.id/v2/kits/go/audit"
-	"sluis.id/v2/kits/go/clientauth"
-	"sluis.id/v2/kits/go/rpc"
-	"sluis.id/v2/kits/go/store"
+	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	"sluis.id/gen/go/sluis/session/v2alpha1/sessionv2alpha1connect"
+	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/clientauth"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/kits/go/store"
 )
 
 // Actor is the registry name of this actor.
