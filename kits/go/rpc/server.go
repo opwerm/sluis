@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"atoom.id/common/codec"
 	"atoom.id/socket"
 	"sluis.id/kits/go/registry"
 )
@@ -104,14 +105,17 @@ func (c ServerConfig) deadline() time.Duration {
 	return c.DefaultDeadline
 }
 
-// HandlerOptions returns the options of every generated New<Service>Handler of a server: the interceptor with the
-// default-deny check, and the read limit. The server checks every call at the HTTP layer first (atoom's socket
-// guard, with the call graph as its rule), so a refused call is answered before its message is decoded.
+// HandlerOptions returns the options of every generated New<Service>Handler of a server: atoom's JSON codec, the
+// interceptor with the default-deny check, and the read limit. The codec keeps the values of a request out of the
+// error of a JSON message that cannot be read (atoom.id/common/codec): connect-go's own quotes what it could not
+// read, and a request can hold a PIN, a plaintext or a token. The server checks every call at the HTTP layer first
+// (atoom's socket guard, with the call graph as its rule), so a refused call is answered before its message is
+// decoded.
 func HandlerOptions(cfg ServerConfig) []connect.HandlerOption {
-	return []connect.HandlerOption{
+	return codec.HandlerOptions(
 		connect.WithInterceptors(interceptor{guard: newGuard(cfg)}),
 		connect.WithReadMaxBytes(readMaxBytes),
-	}
+	)
 }
 
 // Serve serves the handlers on cfg.Socket through atoom's socket transport (atoom.id/socket): the

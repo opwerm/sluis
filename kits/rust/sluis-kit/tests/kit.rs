@@ -249,6 +249,29 @@ async fn the_uid_and_name_are_seen_by_the_handler() {
     r.stop().await;
 }
 
+/// A server of the kit never repeats a value of a JSON request that it cannot read: `serve` adds atoom's `NoEcho`
+/// around the kit's own interceptor.
+#[tokio::test]
+async fn an_unreadable_json_request_is_not_echoed() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = sock(&dir, "store.sock");
+    let r = start(
+        &s,
+        "store",
+        Allow::Exact("policy"),
+        Some(("policy", 0)),
+        0,
+        Duration::from_secs(5),
+        None,
+    );
+    wait_for(&s).await;
+    atoom_socket::check_no_echo(r.client.clone(), "/sluis.store.v2alpha1.StoreService/Get")
+        .await
+        .unwrap();
+    assert_eq!(r.calls.load(Ordering::SeqCst), 0);
+    r.stop().await;
+}
+
 #[tokio::test]
 async fn call_graph_allows_an_edge_and_refuses_the_rest_before_the_handler() {
     // The pair is taken from the registry, not assumed: assert both facts first.
