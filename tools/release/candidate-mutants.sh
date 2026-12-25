@@ -39,6 +39,11 @@ flip_digest() {
     printf '%s' "$c" | dd of="$f" bs=1 seek="$off" count=1 conv=notrunc 2>/dev/null
 }
 
+rewrite() { # change the evidence with a jq program, which must change something
+    jq "$1" "$ev" >"$work/c/candidate/evidence.json"
+    ! diff -q <(jq -S . "$ev") <(jq -S . "$work/c/candidate/evidence.json") >/dev/null || { echo "mutants: $1 changes nothing in $ev" >&2; exit 1; }
+}
+
 fresh
 gate >/dev/null || { echo "mutants: the candidate itself is refused by the gate; no case can say anything" >&2; gate; exit 1; }
 bad=0
@@ -66,7 +71,10 @@ fresh; flip "$work/c/packages/SHA256SUMS"; refused "one byte of the packages' SH
 fresh; flip_digest "$work/c/candidate/evidence.json" "$(jq -r '.release.files[0].sha256' "$ev")"; refused "one hex digit of the digest of a release file in the evidence"
 fresh; flip_digest "$work/c/candidate/evidence.json" "$(jq -r '.packages[0].sha256' "$ev")"; refused "one hex digit of the digest of a package in the evidence"
 fresh; flip_digest "$work/c/candidate/evidence.json" "$(jq -r '.sums' "$ev")"; refused "one hex digit of the digest of the packages' sums in the evidence"
-fresh; flip "$work/c/candidate/evidence.json"; refused "one byte in the middle of the evidence"
+fresh; rewrite '(.runs[0].results[] | select(.suite == "lifecycle/install") | .result) |= "fail"'; refused "an install that passed, written as failed in the evidence"
+fresh; rewrite 'del(.runs[0].results[0])'; refused "a result taken from the evidence"
+fresh; rewrite '.runs[0].results[0].installed.sluis = "9.9.9"'; refused "another version of an installed package in the evidence"
+fresh; rewrite '.runs[0].nodes[0].fetches = .runs[0].nodes[0].fetched | del(.runs[0].nodes[0].fetched)'; refused "a field of the evidence under another name"
 fresh; echo x >"$work/c/release/extra.tar.gz"; refused "a file added to the release"
 fresh; echo x >"$work/c/packages/sluis-extra_${version}_amd64.deb"; refused "a package added"
 fresh; rm "$work/c/release/metadata.json"; refused "a file taken from the release"
