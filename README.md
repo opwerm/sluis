@@ -6,7 +6,15 @@ sluis is an open-source identity and access broker for people, robots and extern
 
 ## Where it stands
 
-v2 is the line on the `main` branch. Its core is being built: `v2.0.0-alpha.1` was published on 2026-11-08. The first goal is one self-hosted installation that runs on v2 instead of v1; the [roadmap](https://sluis.id/roadmap/) shows the stages. v1 runs in production and lives on the `master` branch.
+v2 is the line on the `main` branch. Its core is being built: `v2.0.0-alpha.1` was published on 2026-11-08. The first goal is one self-hosted installation that runs on v2 instead of v1; the [roadmap](https://sluis.id/roadmap/) shows the stages. v1 runs in production and lives on the `master` branch of [truvity/sluis](https://github.com/truvity/sluis).
+
+## Code, problems and releases
+
+- **The code of v2** is in this repository, [opwerm/sluis](https://github.com/opwerm/sluis), on the branch `main`.
+- **Report a problem** or an idea in [its issues](https://github.com/opwerm/sluis/issues). Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
+- **Issue and pull request numbers** in the texts so far are numbers of [truvity/sluis](https://github.com/truvity/sluis/issues), where the earlier issues stay. The same number here means something else.
+- **The Go module** is `sluis.id`, for example `go get sluis.id@latest`. It is in development: until 1.0.0 the interfaces for other programs can change.
+- **v1**, its releases and its documentation ([sluis.id/v1](https://sluis.id/v1/)) stay in [truvity/sluis](https://github.com/truvity/sluis). The alpha release [`v2.0.0-alpha.1`](https://github.com/truvity/sluis/releases/tag/v2.0.0-alpha.1) of v2 was published there too.
 
 ## The family
 

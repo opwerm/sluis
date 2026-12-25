@@ -8,7 +8,7 @@ sidebar:
   order: 10
 ---
 
-A kind is a type of item that the [store](/decisions/0005-the-store/) keeps. The registry lists every kind with its [storage class](/decisions/0004-the-data-model/#storage-classes), scope, [treatment](/decisions/0004-the-data-model/#treatment), [profile](/decisions/0004-the-data-model/#profiles), its one writer and its readers. It is [`docs/architecture/kinds.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/architecture/kinds.yaml), and everything below is generated from it by `just kinds-write`. `just check-kinds-page` fails while the page is stale, and `just check-registries` keeps the registry true.
+A kind is a type of item that the [store](/decisions/0005-the-store/) keeps. The registry lists every kind with its [storage class](/decisions/0004-the-data-model/#storage-classes), scope, [treatment](/decisions/0004-the-data-model/#treatment), [profile](/decisions/0004-the-data-model/#profiles), its one writer and its readers. It is [`docs/architecture/kinds.yaml`](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/docs/architecture/kinds.yaml), and everything below is generated from it by `just kinds-write`. `just check-kinds-page` fails while the page is stale, and `just check-registries` keeps the registry true.
 
 Four kinds are audit's: `Meter`, `AuditLog`, `AuditWitnesses` and `AuditCatalogue`. Audit declares them through the `state` registry of [atoom](https://github.com/opwerm/atoom) once its code moves (planned); until then they are declared here, and each says so. A kind that is retired but still listed says so too.
 

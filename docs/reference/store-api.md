@@ -20,7 +20,7 @@ Every data call of a work actor goes to store@ over one generic service ([0005](
 
 ## The service
 
-store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Unix socket, an invoke or a pod address, depending on the runtime ([0003](/decisions/0003-units-transports-and-fusion/#transports)). Beside it, until step S6 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), it serves `sluis.store.v2alpha1.StoreService` ([`store.proto`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/proto/sluis/store/v2alpha1/store.proto)) mapped onto the same block, the bridge, which the actors still call: each call of the bridge is the block's call, with the same rules and the same refusals. No release is tagged while the bridge exists. The methods below are the bridge's; the block's are the same, with `Describe` and `Count`.
+store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Unix socket, an invoke or a pod address, depending on the runtime ([0003](/decisions/0003-units-transports-and-fusion/#transports)). Beside it, until step S6 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), it serves `sluis.store.v2alpha1.StoreService` ([`store.proto`](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/proto/sluis/store/v2alpha1/store.proto)) mapped onto the same block, the bridge, which the actors still call: each call of the bridge is the block's call, with the same rules and the same refusals. No release is tagged while the bridge exists. The methods below are the bridge's; the block's are the same, with `Describe` and `Count`.
 
 | Method | What it does |
 |---|---|
@@ -66,7 +66,7 @@ store@ plugs sluis's rules into the block's rules hook. It checks them on every 
 
 ## Address
 
-The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/kits/conformance/kit/store-address-vectors.json)):
+The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/opwerm/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/kits/conformance/kit/store-address-vectors.json)):
 
 - a part is 1 to 128 characters of lower-case letters, digits, `-`, `_` and `.`, never `.` or `..`, and the whole address is at most 300 bytes; a part of an id, and no other part, may also hold `:` between two such pieces, one at a time, as in `aws:reports:admin`;
 - the tenant is `-` when the kind has none; the kind is the kebab-case form of its PascalCase name;

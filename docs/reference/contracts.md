@@ -29,7 +29,7 @@ Every major component of sluis is a ConnectRPC contract, written in Protobuf und
 
 - **`v2alpha1` until 1.0.0** ([0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The name of a package says which contract it is, not which release speaks it. Before 1.0.0 a minor release may change a contract that other programs call, and the CHANGELOG names the change. The parts of sluis itself are different: from 0.1.0 on, those of two neighbouring releases work together, so that an update can roll ([0001](/decisions/0001-v1-and-v2-lines/#n-and-n-1-inside-a-major-version)).
 - **`v2` from 1.0.0 on, frozen under the compatibility rule.** A field, a method, a service or an enum value may be added; nothing may be removed, renamed, renumbered or changed in meaning. A breaking change is a new package version beside the old one, for a deprecation window.
-- **CI checks `proto/` for breaking changes** against the last release once `v2` exists ([GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md)).
+- **CI checks `proto/` for breaking changes** against the last release once `v2` exists ([GOVERNANCE.md](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md)).
 
 ## Surfaces
 

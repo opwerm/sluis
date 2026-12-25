@@ -124,9 +124,10 @@ site-v1 tag='':
     #!/usr/bin/env bash
     set -euo pipefail
     tag='{{ tag }}'
-    [ -n "$tag" ] || tag=$(site/scripts/latest-v1-tag.sh origin | cut -d' ' -f1)
+    v1=https://github.com/truvity/sluis # v1 and its tags stay there
+    [ -n "$tag" ] || tag=$(site/scripts/latest-v1-tag.sh "$v1" | cut -d' ' -f1)
     echo "v1 documentation: $tag"
-    git fetch --quiet --no-tags origin "+refs/tags/$tag:refs/tags/$tag"
+    git fetch --quiet --no-tags "$v1" "+refs/tags/$tag:refs/tags/$tag"
     rm -rf v1-src && mkdir v1-src
     git archive "$tag" | tar -x -C v1-src
     site/scripts/build-v1.sh v1-src site/dist

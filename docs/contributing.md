@@ -6,7 +6,14 @@ status: page
 
 People and AI agents work on sluis by the same rules. The rules are written once, on the pages below; the files in the repository point here instead of repeating them.
 
-Who decides what is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md). How to propose a feature is in [CONTRIBUTING.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md). A suspected vulnerability goes through [SECURITY.md](https://github.com/truvity/sluis/blob/master/SECURITY.md), never through an issue or a pull request. Questions and ideas are welcome as [issues](https://github.com/truvity/sluis/issues).
+Who decides what is in [GOVERNANCE.md](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md). How to propose a feature is in [CONTRIBUTING.md](https://github.com/opwerm/sluis/blob/v2.0.0-alpha.1/CONTRIBUTING.md). A suspected vulnerability goes through [SECURITY.md](https://github.com/opwerm/sluis/blob/main/SECURITY.md), never through an issue or a pull request. Questions and ideas are welcome as [issues](https://github.com/opwerm/sluis/issues).
+
+## Where things are
+
+- **The code of v2** is in [opwerm/sluis](https://github.com/opwerm/sluis), on the branch `main`. Pull requests for v2 are opened there.
+- **New problems and ideas** go to [the issues of opwerm/sluis](https://github.com/opwerm/sluis/issues).
+- **Issue and pull request numbers in the texts so far** (in the pages, the decision records, the requirements catalogue and the roadmap) are numbers of [truvity/sluis](https://github.com/truvity/sluis/issues), where the earlier issues and the project boards stay. The same number in opwerm/sluis means something else.
+- **v1**, its releases and its documentation stay in [truvity/sluis](https://github.com/truvity/sluis), on the branch `master`. The alpha release `v2.0.0-alpha.1` of v2 was published there too.
 
 ## The pages
 

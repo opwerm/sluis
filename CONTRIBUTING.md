@@ -4,8 +4,10 @@ Thank you for helping. This file is the entry point for work on sluis v2 (`main`
 The working rules are written once, in [docs/contributing/](docs/contributing.md), and published on [sluis.id/contributing](https://sluis.id/contributing/). People and AI agents follow the same pages.
 Who decides what is in [GOVERNANCE.md](GOVERNANCE.md). Security reports go through [SECURITY.md](SECURITY.md), not through issues.
 
-v1 lives on `master`. It builds its own roadmap and takes fixes until it is switched off ([ADR 0001](docs/decisions/0001-v1-and-v2-lines.md)). New feature requests target v2. Any other v1 feature needs a decision issue first.
-For a v1 change, branch from `master` and open the pull request against `master`.
+v2 is developed in [opwerm/sluis](https://github.com/opwerm/sluis): open its issues and pull requests there. Issue and pull request numbers in the texts so far are numbers of [truvity/sluis](https://github.com/truvity/sluis/issues).
+
+v1 lives on `master` of [truvity/sluis](https://github.com/truvity/sluis). It builds its own roadmap and takes fixes until it is switched off ([ADR 0001](docs/decisions/0001-v1-and-v2-lines.md)). New feature requests target v2. Any other v1 feature needs a decision issue first.
+For a v1 change, branch from `master` there and open the pull request against `master`.
 The two lines are in [ADR 0001](docs/decisions/0001-v1-and-v2-lines.md).
 
 An issue about v1 carries the label `line:v1`. An issue without it is about v2.
@@ -13,7 +15,7 @@ Work is tracked on two public boards: [sluis v2](https://github.com/orgs/truvity
 
 ## Before you start
 
-- Look for an existing issue or pull request first.
+- Look for an existing issue or pull request first, in [opwerm/sluis](https://github.com/opwerm/sluis/issues) and among the earlier ones in [truvity/sluis](https://github.com/truvity/sluis/issues).
 - For a bug, open an issue with the *Bug* form.
 - For a feature, open an issue with the *Feature request* form. It is planned for v2. Wait for the maintainer's answer before you build anything large.
 - For a question about direction, scope or design, open an issue with the *Decision proposal* form. The steps from there to a decision record are in [Decisions, requirements and research](docs/contributing/decisions.md).
