@@ -3,7 +3,7 @@
 # here (release.yaml publishes a candidate's bytes).
 #
 # When it runs. For a push to main, beside Light, the CI of main, and not after it: the build takes as long as the checks, so the packages
-# are ready when the checks are. A build is therefore not a word about the checks. Preview publish (preview-publish.yaml) asks for both, and a
+# are ready when the checks are. A build is therefore not a word about the checks. What takes a build to serve it asks for both, and a
 # commit whose checks are red is never signed or served. A push of several commits gives one build, of the last of them. Commits that arrive
 # while a build runs wait, and only the newest of them is built, so not every commit has packages. The version comes from the commit and its
 # tags (tools/release/preview-version.sh), so a second run for one commit makes the same version. A pull request that changes the preview
@@ -16,8 +16,9 @@
 # and their SHA256SUMS. So an artifact of that name is a build of a commit on main that was installed and upgraded to; its checks may be
 # red. The two newest are kept, for one day at most (preview-tidy.yaml).
 # When the repository variable PREVIEW_PUBLISH is set, `packages` also makes the apt and dnf repository of the build, not signed, as the
-# artifact `preview-repository`, and Preview publish signs it, and hands it to its server when the checks of the commit have passed
-# too. It stays for its day, so that a server may also fetch it.
+# artifact `preview-repository`. Only whether the variable is set counts. No workflow signs the repository or sends it anywhere: the
+# server that serves it fetches it, when the checks of the commit have passed too, and signs it (docs/distribution/packages.md). The
+# artifact stays for its day.
 #
 # A push that changes nothing of the packages (pages of docs/ and site/, other workflows) since the newest kept build is not built: the
 # job `changes` says so (tools/release/preview-changed.sh), and in doubt it builds. To force a build, run all jobs of the run again.
@@ -368,7 +369,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      # Here and not beside the key, because the repository tool is a program that `build` made.
+      # Here, where there is no key, and not where it is signed: the repository tool is a program that `build` made.
       - name: The repository of this build, not signed yet
         if: ${{ vars.PREVIEW_PUBLISH != '' }}
         env:

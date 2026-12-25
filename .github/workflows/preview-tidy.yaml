@@ -8,7 +8,7 @@
 #   kept       all but the two newest `preview-packages-<version>` of main, after a build of main: the upgrade test reads one older build;
 #   leftovers  what a run that failed or was cancelled handed on, three hours or more after it ended (every two hours). Until then its
 #              re-run (`gh run rerun --failed`) reads the files of the jobs that passed; later, run all jobs again.
-# `preview-repository` stays for its day: a server may fetch it later than the end of the run.
+# `preview-repository` stays for its day: the server that serves it fetches it after the run has ended.
 #
 # Safety. It is a workflow of its own because no job of preview.yaml, which a pull request reaches, may write anything. This one runs the
 # file of main, checks out nothing and runs no program of the repository. All it gets from a run is its number.
