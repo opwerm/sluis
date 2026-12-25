@@ -3,6 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-12-23
 
+> **Amended 2026-12-25.** Under "Decision", "One job can use it": the job is no longer a workflow of this repository. A job beside the preview server fetches the unsigned build from the CI of `main`, checks that it belongs to a push to `main` that passed CI, reads the key from the secret store into memory, signs and deletes it. No workflow can read the key now. Under "Consequences", whoever can change a workflow on `main` can still get a build signed, but cannot reach the key. Everything else stands.
+
 Proposal: [issue #1074](https://github.com/truvity/sluis/issues/1074).
 
 ## Context
