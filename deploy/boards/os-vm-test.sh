@@ -11,11 +11,15 @@
 # shellcheck disable=SC2016,SC2329,SC2034 # command lines for the machine; functions called from the library or the trap; fam is the library's
 set -euo pipefail
 
-# The pinned image: a dated build, checked against the SHA-256 that the distribution publishes (CHECKSUM beside it). When the
-# mirror drops the build, bump the version and the hash together.
-image_name=Rocky-10-GenericCloud-Base-10.2-20260525.0.x86_64.qcow2
-image_url=https://dl.rockylinux.org/pub/rocky/10/images/x86_64/$image_name
-image_sha=9fc9e9ff16888bb68ac39b0392e25c9c92684d50c85f1cce6ab549363bbc4b48
+# The pinned image: a dated build, checked against the SHA-256 that the distribution publishes (CHECKSUM beside it). When a new
+# minor release is out, the mirror moves the build of the one before to its archive (vault), so the script asks there next.
+image_release=10.3
+image_name=Rocky-10-GenericCloud-Base-$image_release-20261112.0.x86_64.qcow2
+image_urls=(
+	"https://dl.rockylinux.org/pub/rocky/$image_release/images/x86_64/$image_name"
+	"https://dl.rockylinux.org/vault/rocky/$image_release/images/x86_64/$image_name"
+)
+image_sha=68eae06d402c8b19e7dca06e85bdc43a3476089afa3ee20d93d0d43cf9871e9e
 fam=rpm
 port=${SLUIS_VM_SSH_PORT:-2222}
 
@@ -45,7 +49,11 @@ bad() { echo "FAIL $*"; fail=1; }
 # The image, from the cache or the mirror, checked.
 mkdir -p "$cache"
 if [ ! -f "$cache/$image_name" ] || ! echo "$image_sha  $cache/$image_name" | sha256sum -c - >/dev/null 2>&1; then
-	curl -fsSL --retry 5 --retry-all-errors -o "$cache/$image_name.part" "$image_url"
+	got=""
+	for url in "${image_urls[@]}"; do
+		if curl -fsSL --retry 3 -o "$cache/$image_name.part" "$url"; then got=1; break; fi
+	done
+	[ -n "$got" ] || { echo "os-vm-test: $image_name could not be downloaded: bump the version and the hash together" >&2; exit 1; }
 	echo "$image_sha  $cache/$image_name.part" | sha256sum -c - >/dev/null || { echo "os-vm-test: $image_name does not match its pinned SHA-256" >&2; rm -f "$cache/$image_name.part"; exit 1; }
 	mv "$cache/$image_name.part" "$cache/$image_name"
 fi

@@ -432,7 +432,7 @@ requirements:
     runtimes: ["bare-metal"]
     standards: []
     verification:
-      - {kind: integration-test, ref: "os-container-test.sh in a systemd container of each distribution; SELinux enforcing is os-vm-test.sh, which CI has never run (a schedule runs from the default branch only) and is run by hand; no card"}
+      - {kind: integration-test, ref: "os-container-test.sh in a systemd container of each distribution; SELinux enforcing is os-vm-test.sh in a virtual machine, each night (nightly-selinux.yaml); no card"}
       - {kind: integration-test, ref: "prereq-test.sh, recipients-test.sh: a unit that restarts or is not active within 60 s fails the deploy with its journal; a locked card board ends 'locked' with exit 0; an unreadable lock is failed"}
   - id: REQ-DEPLOY-032
     area: DEPLOY
