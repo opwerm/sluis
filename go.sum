@@ -74,6 +74,8 @@ github.com/transparency-dev/formats v0.1.1 h1:4bVHJc+KdBgpA1OJD1yjI+g0i5Z1graCpp
 github.com/transparency-dev/formats v0.1.1/go.mod h1:qtZ8goRuJ8FTBG9c9+Bj0rn2rUG7eG/AUTkr+Aw3jFw=
 github.com/truvity/audit/emitter v0.30.0 h1:7Z3VjohgnrOPjZicG68xGTI2e3jlQ/H9sKYIeVEKL98=
 github.com/truvity/audit/emitter v0.30.0/go.mod h1:b1h7zUauXaERGXWQvrCu2nSkRvt4YQi0hzQ9gVAPibI=
+github.com/truvity/mimic v0.0.0-20261224183659-64d366a9a6d3 h1:slt0x5tsISRGzr51f8SlDC9AcccK8y1ZMHgPp2ZPtBQ=
+github.com/truvity/mimic v0.0.0-20261224183659-64d366a9a6d3/go.mod h1:HcISKn0rrofSzB8N+EAgUrI6j8EcrjCAEPfJPvoMz3Q=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 go.uber.org/mock v0.6.0 h1:hyF9dfmbgIX5EfOdasqLsWD6xqpNZlXblLB/Dbnwv3Y=
