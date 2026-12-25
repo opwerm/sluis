@@ -108,7 +108,7 @@ judge() {
         tests/auditcatalogue/* | tests/conformance/* | tests/deny/* | tests/deps/* | tests/e2e/* | tests/jwtbcp/* | tests/keys/*) mark go -- "$said" ;;
         tools/advisories/* | tools/atoom/* | tools/audit/* | tools/checks/* | tools/configjson/* | tools/gen/*) mark go -- "$said" ;;
         tools/harness/* | tools/internal/* | tools/mimic/* | tools/ocsf/* | tools/workflows/*) mark go -- "$said" ;;
-        deploy/local/* | deploy/mimic/* | deploy/vendor/* | deploy/verify/*) mark go -- "$said" ;;
+        deploy/local/* | deploy/vendor/* | deploy/verify/*) mark go -- "$said" ;;
         .golangci.yaml) mark go -- "$said" ;;
         tools/musl-alloc/*) mark go rust -- "$said" ;;
 

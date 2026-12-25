@@ -20,7 +20,6 @@ const prOnly = "${{ github.event_name == 'pull_request' }}"
 // newest push wins. A deploy does so because an older commit must not be deployed over a newer one.
 var serialDeploys = map[string]string{
 	"site.yaml":    "publishes the site: one deploy at a time, the newest push replaces a pending one",
-	"mimic.yaml":   "publishes mimic's image: one push at a time, the newest push replaces a pending one",
 	"preview.yaml": "builds the preview packages: one build at a time, the newest push replaces a pending one",
 }
 
