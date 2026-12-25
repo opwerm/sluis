@@ -1,6 +1,6 @@
 [package]
 name = "sluis-driver-indexer-sqlite"
-description = "The host of the sqlite index driver of the indexer: atoom's sqlite index driver (github.com/truvity/atoom, index/sqlite) behind sluis's sockets, peer checks and command line (ADR 0028, Search and the index)."
+description = "The host of the sqlite index driver of the indexer: atoom's sqlite index driver (github.com/opwerm/atoom, index/sqlite) behind sluis's sockets, peer checks and command line (ADR 0028, Search and the index)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,5 +1,5 @@
 //! The card slot map check (ADR 0006, "The slot plan"; docs/reference/keys.md, "Board slot plan"): which PIV slot each
-//! enabled key purpose of a KeyPlan lives in. It is the Rust twin of `github.com/truvity/atoom/key/slotplan`, which key@ applies when it
+//! enabled key purpose of a KeyPlan lives in. It is the Rust twin of `atoom.id/key/slotplan`, which key@ applies when it
 //! starts and in its check command, and the two read the same vectors (atoom's `key/slotplan/testdata/vectors.json`, vendored at `third_party/atoom/testdata/slotplan-vectors.json`), so
 //! that `sluis config check`, store@ at load and key@ apply the same slot map rules (REQ-PKI-037, REQ-PKI-038, REQ-PKI-042). These are the rules common to all stores; on a card key@ adds limits of the card driver (`CheckCard`: no override of a default slot, no card-key purpose outside the default map) that only key@'s check applies.
 //!

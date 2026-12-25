@@ -9,12 +9,14 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
+use atoom_blocks_state::atoom::state::v1alpha1::ListTenantsRequest;
 use buffa::Message as _;
 use common::*;
 use connectrpc::error::ErrorCode;
 use serde_json::Value;
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_proto::sluis::store::v2alpha1::{GetRequest, GetResponse, ListRequest, Verb};
+use sluis_registry::Scope;
 
 const WRITES: [&str; 4] = ["create", "update", "delete", "apply"];
 
@@ -2383,5 +2385,50 @@ async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
     assert_eq!(
         said(f.get("session-chain", "acme", "s2").await),
         "not_found/absent"
+    );
+}
+
+/// verifies: REQ-DATA-047
+/// The block's `ListTenants` names the tenants of a kind (atoom 0064). The registry's rule table has no such verb, so it is
+/// refused for every actor on every kind, and the rules' refusal is an audit fact that names the verb. A kind of the boundary
+/// alone has no tenants: the block refuses its address before the rules are asked.
+#[tokio::test]
+async fn list_tenants_is_refused_for_every_actor() {
+    let f = F::new().await;
+    // Every actor the call graph lets reach store@; the guard answers anyone else before the block.
+    for actor in sluis_registry::actors()
+        .iter()
+        .filter(|a| sluis_registry::may_call(a.name, "store"))
+    {
+        f.as_(actor.name);
+        for kind in sluis_registry::kinds() {
+            let e = f
+                .state
+                .list_tenants(ListTenantsRequest {
+                    kind: kind.segment.into(),
+                    ..ListTenantsRequest::default()
+                })
+                .await
+                .map(|_| ())
+                .unwrap_err();
+            let want = match kind.scope {
+                Scope::BoundaryTenant => (ErrorCode::PermissionDenied, "rule"),
+                Scope::Boundary => (ErrorCode::InvalidArgument, "address"),
+            };
+            assert_eq!(
+                (e.code, reason(&e).as_str()),
+                want,
+                "{} on {}: {e:?}",
+                actor.name,
+                kind.segment
+            );
+        }
+    }
+    let events = f.audit();
+    assert!(
+        events.iter().any(|e| e.action == "store.refused"
+            && e.reason == "rule"
+            && e.fields.contains(&("verb", "list_tenants".to_owned()))),
+        "{events:?}"
     );
 }

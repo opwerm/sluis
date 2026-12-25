@@ -1,0 +1,123 @@
+// The directory port: one tenant of a company's directory, read only (docs/directory-port.md, record 0062).
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail. Only the reason absent means that the directory
+// was asked and has no such account or group; no other error says anything about a person.
+syntax = "proto3";
+
+package atoom.directory.v1alpha1;
+
+// DirectoryService reads one tenant of a company's directory. It never writes.
+service DirectoryService {
+  // Capabilities says what the driver serves.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // GetTenant gives the tenant's id and verified domains. It proves the credential too.
+  rpc GetTenant(GetTenantRequest) returns (GetTenantResponse);
+  // GetAccount gives one account, by id or by address. An address of a group or a resource is absent.
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+  // GetGroup gives one group with all its direct members.
+  rpc GetGroup(GetGroupRequest) returns (GetGroupResponse);
+  // ListAccounts streams every account of the tenant. A stream that does not end cleanly is no answer at all.
+  rpc ListAccounts(ListAccountsRequest) returns (stream ListAccountsResponse);
+  // ListGroups streams every group with all its direct members. A large group takes several messages in a row, with the same id. A
+  // stream that does not end cleanly is no answer at all.
+  rpc ListGroups(ListGroupsRequest) returns (stream ListGroupsResponse);
+  // ListGroupsOf gives the groups one account is a direct member of. Their members are not filled.
+  rpc ListGroupsOf(ListGroupsOfRequest) returns (ListGroupsOfResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  string directory = 1;         // the directory behind the driver: "google", "entra" or "memory"
+  string account_id_claim = 2;  // the claim of the directory's ID token that equals Account.id: "sub" or "oid"
+  bool lists = 3;               // ListAccounts, ListGroups and ListGroupsOf are served
+  bool domains = 4;             // GetTenant names the verified domains
+}
+
+message GetTenantRequest {}
+
+message GetTenantResponse {
+  string id = 1;                // the directory's own id of the tenant
+  repeated string domains = 2;  // the verified domains, in lower case
+}
+
+enum AccountState {
+  ACCOUNT_STATE_UNSPECIFIED = 0;
+  ACCOUNT_STATE_ACTIVE = 1;
+  ACCOUNT_STATE_SUSPENDED = 2;  // there, and cannot sign in
+}
+
+message Account {
+  string id = 1;                // permanent; never an address
+  AccountState state = 2;
+  bool guest = 3;               // an account of another organisation, invited into this tenant
+  string address = 4;           // the primary address, in lower case; empty when there is none
+  repeated string aliases = 5;  // other addresses of the same person, in lower case
+  string given_name = 6;        // empty when the directory cannot say
+  string family_name = 7;
+}
+
+enum MemberKind {
+  MEMBER_KIND_UNSPECIFIED = 0;
+  MEMBER_KIND_ACCOUNT = 1;
+  MEMBER_KIND_GROUP = 2;     // a nested group: reported, never opened
+  MEMBER_KIND_EVERYONE = 3;  // all users of the tenant
+  MEMBER_KIND_OTHER = 4;     // a device, an application, a contact, a member from outside that the directory types so
+}
+
+message Member {
+  string id = 1;       // permanent; empty only when the directory gives a member none
+  MemberKind kind = 2;
+  string address = 3;  // in lower case; empty when there is none
+}
+
+message Group {
+  string id = 1;               // permanent
+  string address = 2;          // empty for a group without mail
+  string name = 3;             // for people to read; not unique
+  repeated Member members = 4; // every direct member
+}
+
+// Ref names an account or a group.
+message Ref {
+  oneof by {
+    string id = 1;
+    string address = 2;
+  }
+}
+
+message GetAccountRequest {
+  Ref account = 1;
+}
+
+message GetAccountResponse {
+  Account account = 1;
+}
+
+message GetGroupRequest {
+  Ref group = 1;
+}
+
+message GetGroupResponse {
+  Group group = 1;
+}
+
+message ListAccountsRequest {}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+}
+
+message ListGroupsRequest {}
+
+message ListGroupsResponse {
+  Group group = 1;
+}
+
+message ListGroupsOfRequest {
+  Ref account = 1;
+}
+
+message ListGroupsOfResponse {
+  repeated Group groups = 1;
+}

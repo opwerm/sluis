@@ -24,7 +24,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/emptypb"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	"sluis.id/kits/go/rpc"
 	"sluis.id/tests/deny/internal/spec"
 )

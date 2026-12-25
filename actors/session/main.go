@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/session/internal/sessiond"
 	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"

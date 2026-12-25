@@ -18,9 +18,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/truvity/atoom/common/refusal"
-	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/common/refusal"
+	transportv1alpha1 "atoom.id/transport/gen/atoom/transport/v1alpha1"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/adapter-upstream-oidc/internal/upstreamd"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"

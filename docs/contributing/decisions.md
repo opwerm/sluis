@@ -8,7 +8,7 @@ sidebar:
 
 A decision record (ADR) says why sluis is shaped the way it is, a requirement says what sluis v2 must do, and a spike or research result is the evidence a decision is made on. Who decides is in [GOVERNANCE.md](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/GOVERNANCE.md) ("How a decision is made"); this page is the order of work, and [How we design](/contributing/design/) is the order of thinking before it.
 
-A decision lives in one repository. [atoom](https://github.com/truvity/atoom/tree/master/docs/decisions) (ports, drivers and blocks), [audit](https://github.com/truvity/audit/tree/master/docs/decisions) and [session](https://github.com/truvity/session/tree/master/docs/decisions) have their own records. Write a decision where the thing it decides lives, and link it from the others; do not restate it.
+A decision lives in one repository. [atoom](https://github.com/opwerm/atoom/tree/master/docs/decisions) (ports, drivers and blocks), [audit](https://github.com/truvity/audit/tree/master/docs/decisions) and [session](https://github.com/truvity/session/tree/master/docs/decisions) have their own records. Write a decision where the thing it decides lives, and link it from the others; do not restate it.
 
 ## The maintainer decides
 

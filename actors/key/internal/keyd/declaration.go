@@ -18,7 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/kits/go/configpayload"
 	"sluis.id/kits/go/store"

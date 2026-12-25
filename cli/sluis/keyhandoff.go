@@ -13,7 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	krefusal "github.com/truvity/atoom/common/refusal"
+	krefusal "atoom.id/common/refusal"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/kits/go/rpc"
 )

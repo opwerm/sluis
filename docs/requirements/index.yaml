@@ -65,4 +65,4 @@ catalogue:
     attestation-missing: "Its verification includes a manual check, and no attestation records that check yet."
     external-suite-not-run: "The external conformance suite or vector set named in its verification does not run in CI yet; the tests that do run are tagged as evidence."
     smoke-not-in-ci: "Covered only by a smoke program that does not run in CI."
-    proved-in-atoom: "The behaviour is atoom's: atoom's conformance kit for the port, or its kit for the block (a block that is not built yet is planned), proves it in atoom's CI, and sluis runs only a smoke test of its host. The proof is in truvity/atoom, not in a test of this repository."
+    proved-in-atoom: "The behaviour is atoom's: atoom's conformance kit for the port, or its kit for the block (a block that is not built yet is planned), proves it in atoom's CI, and sluis runs only a smoke test of its host. The proof is in opwerm/atoom, not in a test of this repository."

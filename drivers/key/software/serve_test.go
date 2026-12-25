@@ -15,14 +15,14 @@ import (
 	"connectrpc.com/connect"
 	"go.yaml.in/yaml/v3"
 
-	keyv1alpha1 "github.com/truvity/atoom/key/gen/atoom/key/v1alpha1"
-	"github.com/truvity/atoom/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
+	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
+	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 
 	"sluis.id/kits/go/cli"
 	"sluis.id/kits/go/rpc"
 )
 
-// The driver itself, its handler and its logic, is tested in atoom (github.com/truvity/atoom/key/software). What is sluis's is the host
+// The driver itself, its handler and its logic, is tested in atoom (atoom.id/key/software). What is sluis's is the host
 // around it: the socket with its mode, the peer check that only the owner passes, the production floor that sluis turns on, and the way a
 // refused state directory exits. These tests run the host over a real socket.
 

@@ -18,7 +18,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/refusal"
+	"atoom.id/common/refusal"
 )
 
 // The vector files are shared with kits/rust/sluis-audit (kits/conformance/audit): both suites must pass on them.

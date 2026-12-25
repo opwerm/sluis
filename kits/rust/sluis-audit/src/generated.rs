@@ -11,6 +11,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.refuse",
@@ -18,6 +19,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "key.data_key.make",
@@ -25,6 +27,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.wrap.write",
@@ -32,6 +35,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.sign",
@@ -39,6 +43,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Sign" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.certificate.install",
@@ -46,6 +51,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Certificate Install" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.pin.release",
@@ -53,6 +59,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "PIN Release" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.pin.unlock",
@@ -60,6 +67,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "PIN Unlock" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "key.revoke",
@@ -67,6 +75,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Revoke" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "key.revocation.removed",
@@ -74,6 +83,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Revocation Removed" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "key.store_key.rotate",
@@ -81,6 +91,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Rotate Store Key" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "store.start",
@@ -88,6 +99,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "store.refused",
@@ -95,6 +107,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "store.reload",
@@ -102,6 +115,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 99, name: "Reload" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "store.reload.refused",
@@ -109,6 +123,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "policy.decide",
@@ -116,6 +131,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Decide" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "policy.start",
@@ -123,6 +139,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "policy.reload",
@@ -130,6 +147,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 99, name: "Reload" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "policy.reload.refused",
@@ -137,6 +155,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "session.authorize",
@@ -144,6 +163,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Authorize" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.signin",
@@ -151,6 +171,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.passkey_add",
@@ -158,6 +179,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Passkey Add" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.passkey_enrol",
@@ -165,6 +187,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Passkey Enrol" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.passkey_register",
@@ -172,6 +195,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Passkey Register" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.passkey_signin",
@@ -179,6 +203,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.token",
@@ -186,6 +211,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Token Grant" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.refresh",
@@ -193,6 +219,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Token Refresh" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.chain.end",
@@ -200,6 +227,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.userinfo",
@@ -207,6 +235,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "UserInfo" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.signout",
@@ -214,6 +243,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.revoke",
@@ -221,6 +251,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Token Revocation" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.device_issue",
@@ -228,6 +259,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Device Issue" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.device_expire",
@@ -235,6 +267,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Device Expire" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "session.device_approve",
@@ -242,6 +275,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Device Approve" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.device_deny",
@@ -249,6 +283,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Device Deny" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "session.device_show",
@@ -256,6 +291,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Device Show" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "signer.refused",
@@ -263,6 +299,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "signer.sign",
@@ -270,6 +307,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Issue" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "signer.ring.add",
@@ -277,6 +315,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "signer.ring.change",
@@ -284,6 +323,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "signer.ring.drop",
@@ -291,6 +331,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 4, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "exporter.start",
@@ -298,6 +339,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6002,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "exporter.write",
@@ -305,6 +347,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "exporter.unverified",
@@ -312,6 +355,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 99, name: "Unverified" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "exporter.refused",
@@ -319,6 +363,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3004,
         activities: &[Activity { id: 99, name: "Refuse" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "exchange.token",
@@ -326,6 +371,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Token Exchange" }],
         outcomes: &[1],
+        meters: &[],
     },
     Row {
         name: "exchange.refused",
@@ -333,6 +379,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Token Exchange" }],
         outcomes: &[2],
+        meters: &[],
     },
     Row {
         name: "upstream.begin",
@@ -340,6 +387,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 99, name: "Upstream Begin" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "upstream.complete",
@@ -347,6 +395,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 3002,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.connection",
@@ -354,6 +403,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.authorize",
@@ -361,6 +411,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.callback",
@@ -368,6 +419,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.token",
@@ -375,6 +427,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.discovery",
@@ -382,6 +435,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.jwks",
@@ -389,6 +443,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.userinfo",
@@ -396,6 +451,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.revoke",
@@ -403,6 +459,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.device_authorization",
@@ -410,6 +467,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.device",
@@ -417,6 +475,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.device_decision",
@@ -424,6 +483,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.signout",
@@ -431,6 +491,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.passkeys_add",
@@ -438,6 +499,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.passkeys_register",
@@ -445,6 +507,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.passkeys_signin",
@@ -452,6 +515,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.health",
@@ -459,6 +523,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.unrouted",
@@ -466,6 +531,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.kv",
@@ -473,6 +539,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "entry.search",
@@ -480,6 +547,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "reader.search",
@@ -487,6 +555,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.read",
@@ -494,6 +563,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.metadata.read",
@@ -501,6 +571,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.list",
@@ -508,6 +579,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 2, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.write",
@@ -515,6 +587,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 1, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.delete",
@@ -522,6 +595,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 4, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.undelete",
@@ -529,6 +603,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.destroy",
@@ -536,6 +611,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 4, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.metadata.write",
@@ -543,6 +619,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.rewrap",
@@ -550,6 +627,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 3, name: "" }],
         outcomes: &[1, 2],
+        meters: &[],
     },
     Row {
         name: "kv.deny",
@@ -557,6 +635,7 @@ pub(crate) static ROWS: &[Row] = &[
         class: 6003,
         activities: &[Activity { id: 99, name: "Deny" }],
         outcomes: &[2],
+        meters: &[],
     },
 ];
 

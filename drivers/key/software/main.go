@@ -14,8 +14,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/truvity/atoom/key/purpose"
-	"github.com/truvity/atoom/key/software"
+	"atoom.id/key/purpose"
+	"atoom.id/key/software"
 
 	"sluis.id/kits/go/cli"
 	"sluis.id/kits/go/registry"
@@ -23,7 +23,7 @@ import (
 )
 
 // This is the host of the software key driver: sluis's socket with peer credentials, the registry owner and the command line. The driver
-// itself, its handler and its logic, is the library github.com/truvity/atoom/key/software; sluis declares its purposes (purpose.Reference(),
+// itself, its handler and its logic, is the library atoom.id/key/software; sluis declares its purposes (purpose.Reference(),
 // the eleven of docs/architecture/keys.yaml, each with its algorithm and its operations) and holds the production floor here, in the host:
 // since atoom 0.7.0 the driver knows no environment (atoom's record 0021), and the host decides where it runs.
 

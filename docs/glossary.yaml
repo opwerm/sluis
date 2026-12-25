@@ -72,7 +72,7 @@ terms:
     category: structure
     see: ["0002-families-of-actors#the-families", "0005-the-store#what-is-atooms", "0006-keys-and-sealing", "0009-export"]
     avoid: ["building block"]
-    notes: "The mechanics are atoom's ([atoom 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md)); what sluis adds is its rules and its placement. Not the keyring, which is ritueel's OpenPGP file."
+    notes: "The mechanics are atoom's ([atoom 0008](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md)); what sluis adds is its rules and its placement. Not the keyring, which is ritueel's OpenPGP file."
 
   - term: session
     definition: "The product truvity/session: browser sessions for websites behind a proxy or a gateway, built on atoom's ports. It is not the sign-in session of `signin`."
@@ -177,7 +177,7 @@ terms:
     avoid: ["state port", "lease port", "secrets port", "config-source port", "export port", "capability flag"]
 
   - term: driver
-    definition: "A separate binary behind one port, from [atoom](https://github.com/truvity/atoom): sluis consumes atoom's drivers and writes none. The platform starts it beside the host that has the port (store@, key@ or exporter@; key@'s card and KMS driver included), and only that host opens its socket. Each port has one contract and one conformance kit. On Lambda a driver is an extension in the host's function, or a Go library linked into it; on Kubernetes a native sidecar container in the host's pod."
+    definition: "A separate binary behind one port, from [atoom](https://github.com/opwerm/atoom): sluis consumes atoom's drivers and writes none. The platform starts it beside the host that has the port (store@, key@ or exporter@; key@'s card and KMS driver included), and only that host opens its socket. Each port has one contract and one conformance kit. On Lambda a driver is an extension in the host's function, or a Go library linked into it; on Kubernetes a native sidecar container in the host's pod."
     category: store
     see: ["0005-the-store#drivers"]
     avoid: ["per-actor driver", "mediating driver", "shared driver instance"]

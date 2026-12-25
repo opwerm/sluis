@@ -9,9 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/truvity/atoom/common/call"
-	"github.com/truvity/atoom/common/refusal"
-	"github.com/truvity/atoom/socket"
+	"atoom.id/common/call"
+	"atoom.id/common/refusal"
+	"atoom.id/socket"
 )
 
 // baseURL is the URL base of a client over a Unix socket; the host is not used.

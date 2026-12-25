@@ -10,7 +10,7 @@ sidebar:
 
 A kind is a type of item that the [store](/decisions/0005-the-store/) keeps. The registry lists every kind with its [storage class](/decisions/0004-the-data-model/#storage-classes), scope, [treatment](/decisions/0004-the-data-model/#treatment), [profile](/decisions/0004-the-data-model/#profiles), its one writer and its readers. It is [`docs/architecture/kinds.yaml`](https://github.com/truvity/sluis/blob/v2.0.0-alpha.1/docs/architecture/kinds.yaml), and everything below is generated from it by `just kinds-write`. `just check-kinds-page` fails while the page is stale, and `just check-registries` keeps the registry true.
 
-Four kinds are audit's: `Meter`, `AuditLog`, `AuditWitnesses` and `AuditCatalogue`. Audit declares them through the `state` registry of [atoom](https://github.com/truvity/atoom) once its code moves (planned); until then they are declared here, and each says so. A kind that is retired but still listed says so too.
+Four kinds are audit's: `Meter`, `AuditLog`, `AuditWitnesses` and `AuditCatalogue`. Audit declares them through the `state` registry of [atoom](https://github.com/opwerm/atoom) once its code moves (planned); until then they are declared here, and each says so. A kind that is retired but still listed says so too.
 
 `just registry-gen` also writes the registry as the declarations of atoom's state block ([ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)): `sluis.json` with sluis's kinds and `audit.json` with the four of audit, under audit's name until audit's release carries its own, beside `config.binpb`, the descriptor set of the config messages, in `kits/rust/sluis-registry/declarations`. A `boundary` kind is of the scope `SCOPE_SCOPE` and a `boundary+tenant` kind of `SCOPE_TENANT`, except `DataKeyWrap`, `KeyRevocation` and `RateWindow`, which are `SCOPE_EITHER` because some of their items name no tenant. A kind may be watched when it has `watched_by`, is exportable, or is a config kind. A temp kind whose default lifetime below is prose declares its maximum only, and its writer always names one. A config kind's document is one item of its bytes for `Policy`, `RegulatedPartyPolicy` and `GrantVocabulary`, and a mapping of ids to items for every other; such a kind names its Protobuf message when `sluis.config.v2alpha1` has one of its name. Since store@ hosts the block (step S3), every config kind has a document, the empty mapping `{}` for a kind the boundary does not configure, and a secret kind's item is read from the secret source under the name derived from its segment and id, `<segment>--<id>`, such as `upstream-secret--workforce` ([Config documents](/reference/signed-config/#the-document), [Bootstrap file](/reference/bootstrap-file/#drivers)). `just registry-check` fails while a written file is stale.
 
@@ -141,7 +141,7 @@ What usage to record and where.
 Name, unit and kind of each meter; never changes once used.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; used by audit's pieces.
-- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
+- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
 - **Writer:** `IaC`.
 - **Readers:** every actor (emitter library).
 - **Exportable:** no; **backed up:** no.
@@ -191,7 +191,7 @@ Retention windows per data class; must be at or above the built-in floor. The pe
 The logs of the boundary (audit, usage, issuance): log ids, the verifier key of each log, lock mode, lifecycle tiers, the compliance profile and the per-log retention. The verifier key (`verifier_key`) is the public half of the log's key as a C2SP verifier key text, in the document with the rest, so the indexer and the reader take it from config through the data port and from no file. Loaded and validated by store@ like every config kind; the audit pieces read it through the data port.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; used by audit's pieces.
-- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
+- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
 - **Writer:** `IaC`.
 - **Readers:** [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader).
 - **Exportable:** no; **backed up:** no.
@@ -202,7 +202,7 @@ The logs of the boundary (audit, usage, issuance): log ids, the verifier key of 
 The witnesses of each log and the cosignatures it requires. Loaded by store@ like AuditLog.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; used by audit's pieces.
-- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
+- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
 - **Writer:** `IaC`.
 - **Readers:** [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness).
 - **Exportable:** no; **backed up:** no.
@@ -213,7 +213,7 @@ The witnesses of each log and the cosignatures it requires. Loaded by store@ lik
 The catalogue: the action table of the newest release with the JSON Schema of each action's records, as the one item `default`, so the table and its schemas never move apart. Within a major version the table only grows (REQ-AUDIT-119), so it holds for the records of every older release; the writer refuses a record of a newer one. Made by tools/gen/audit. Loaded by store@ like AuditLog, which refuses an action without its schema, a schema without its action and a schema that does not compile.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; used by audit's pieces.
-- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
+- **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
 - **Writer:** `pipeline`.
 - **Readers:** [`writer`](/reference/actors/#writer), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader).
 - **Exportable:** no; **backed up:** no.

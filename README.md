@@ -10,7 +10,7 @@ v2 is the line on the `main` branch. Its core is being built: `v2.0.0-alpha.1` w
 
 ## The family
 
-sluis shares its design with three products, each with a repository of its own, and [sluis.id](https://sluis.id) is the site of the family: [atoom](https://github.com/truvity/atoom) (ports, drivers and blocks), [audit](https://github.com/truvity/audit) (the audit log) and [session](https://github.com/truvity/session) (browser sessions for websites).
+sluis shares its design with three products, each with a repository of its own, and [sluis.id](https://sluis.id) is the site of the family: [atoom](https://github.com/opwerm/atoom) (ports, drivers and blocks), [audit](https://github.com/truvity/audit) (the audit log) and [session](https://github.com/truvity/session) (browser sessions for websites).
 
 ## Read more
 

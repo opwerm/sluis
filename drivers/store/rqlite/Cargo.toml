@@ -1,6 +1,6 @@
 [package]
 name = "rqlite"
-description = "The host of the rqlite driver of store@: atoom's rqlite item driver (github.com/truvity/atoom, store/rqlite) behind sluis's socket, peer check and command line, for the durable and the temp port."
+description = "The host of the rqlite driver of store@: atoom's rqlite item driver (github.com/opwerm/atoom, store/rqlite) behind sluis's socket, peer check and command line, for the durable and the temp port."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

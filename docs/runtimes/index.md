@@ -58,7 +58,7 @@ A job that must run once at a time takes a lease, which is a temp kind of the st
 
 ## Which drivers fit which runtime
 
-The drivers are [atoom's](https://github.com/truvity/atoom#status): sluis runs them and writes none. atoom's [driver table](https://github.com/truvity/atoom/blob/master/docs/packages.md) lists every driver with its package and its Lambda form, and says which has none. This table is what sluis runs where, narrowed on Kubernetes by [0011](/decisions/0011-runtimes-and-installations/#kubernetes). A tick means the driver fits, a cross means `sluis config check` refuses it, and a note is the condition.
+The drivers are [atoom's](https://github.com/opwerm/atoom#status): sluis runs them and writes none. atoom's [driver table](https://github.com/opwerm/atoom/blob/master/docs/packages.md) lists every driver with its package and its Lambda form, and says which has none. This table is what sluis runs where, narrowed on Kubernetes by [0011](/decisions/0011-runtimes-and-installations/#kubernetes). A tick means the driver fits, a cross means `sluis config check` refuses it, and a note is the condition.
 
 | Role | Driver (atoom's) | Bare-metal, 1 node | Bare-metal, cluster | Serverless | Kubernetes |
 |---|---|---|---|---|---|
@@ -80,7 +80,7 @@ The rows of store@'s four ports are also in code (`actors/store/src/install.rs`)
 
 Every installation offers the `file` source driver: it needs nothing, and on Lambda a layer is a file and on Kubernetes a mounted ConfigMap is a file. An installation offers `appconfig` when it has AWS, because the driver needs AWS credentials. Of the four tested installations, lambda and kubernetes offer it, and local and boards do not. `sluis config check` refuses a source whose driver the installation does not offer, with the same check as for any other driver.
 
-Which documents may come from which source is [0004](/decisions/0004-the-data-model/#storage-classes): config is read-only and plain, and the path it is read by is the trust ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). The loading mechanics are [atoom's](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md); the rules and the test vectors are on [Config documents](/reference/signed-config/).
+Which documents may come from which source is [0004](/decisions/0004-the-data-model/#storage-classes): config is read-only and plain, and the path it is read by is the trust ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). The loading mechanics are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md); the rules and the test vectors are on [Config documents](/reference/signed-config/).
 
 ## The four tested installations
 

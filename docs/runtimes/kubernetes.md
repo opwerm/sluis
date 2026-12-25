@@ -37,7 +37,7 @@ flowchart LR
 
 The pod is the [unit](/decisions/0003-units-transports-and-fusion/#units), named after the actor and the boundary (`ca-prod`), with its own service account and a unique user id pinned as in the local installation. The namespace runs at the `restricted` Pod Security level.
 
-- **Drivers** are [atoom's](https://github.com/truvity/atoom/blob/master/docs/packages.md) images, run as native sidecars in their holder's pod. A driver is never a pod of its own, because its socket cannot leave the pod. Only the holder and the driver share that volume, and only the driver gets the cloud token ([0005](/decisions/0005-the-store/#drivers)).
+- **Drivers** are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md) images, run as native sidecars in their holder's pod. A driver is never a pod of its own, because its socket cannot leave the pod. Only the holder and the driver share that volume, and only the driver gets the cloud token ([0005](/decisions/0005-the-store/#drivers)).
 - **Fusion** is an explicit choice, and a holder is never fused with a work actor ([Fusion](/decisions/0003-units-transports-and-fusion/#fusion)).
 - **An adapter is a pod of its own,** with egress only to its vendor's hosts. For `adapter-upstream-oidc` these are the hosts of the one declared upstream; there is no egress proxy.
 - **No RBAC.** The chart renders no role or binding, not even for leases, which are a temp kind in the engine. The exception is exporter@ on the direct path, which may write only the named Secrets in the named namespaces.

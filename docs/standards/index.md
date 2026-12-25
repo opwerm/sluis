@@ -8,7 +8,7 @@ sidebar:
 
 This is the register of the standards sluis builds on. Each row says which standard, what sluis uses it for, and where it stands in v2. How conformance is proved is on [Conformance](/standards/conformance/).
 
-A standard that only shapes a neighbour's mechanics has a row too, with its home: [atoom](https://github.com/truvity/atoom) owns the ports, drivers and blocks, and [audit](https://github.com/truvity/audit) owns the audit log and its record formats. Such a row says what sluis adds as a host and links the owner, and the owner states the detail and makes the claim.
+A standard that only shapes a neighbour's mechanics has a row too, with its home: [atoom](https://github.com/opwerm/atoom) owns the ports, drivers and blocks, and [audit](https://github.com/truvity/audit) owns the audit log and its record formats. Such a row says what sluis adds as a host and links the owner, and the owner states the detail and makes the claim.
 
 ## How to read the status
 
@@ -200,10 +200,10 @@ The register changes with the design: a row's status changes in the pull request
 [audit-log]: https://github.com/truvity/audit/blob/master/docs/decisions/0008-the-log.md
 [audit-witnesses]: https://github.com/truvity/audit/blob/master/docs/decisions/0009-witnesses-and-verification.md
 [audit-usage]: https://github.com/truvity/audit/blob/master/docs/decisions/0006-the-usage-class.md
-[atoom-card-pin]: https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md
-[atoom-slot-plan]: https://github.com/truvity/atoom/blob/master/key/slotplan/docs/slot-plan.md
-[atoom-card]: https://github.com/truvity/atoom/blob/master/key/yubikeypiv/README.md
-[atoom-blocks]: https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md
-[atoom-connectrpc]: https://github.com/truvity/atoom/blob/master/docs/decisions/0009-connectrpc-in-process.md
-[atoom-cedar]: https://github.com/truvity/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md
-[atoom-store]: https://github.com/truvity/atoom/blob/master/store/docs/store-port.md
+[atoom-card-pin]: https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md
+[atoom-slot-plan]: https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md
+[atoom-card]: https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/README.md
+[atoom-blocks]: https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md
+[atoom-connectrpc]: https://github.com/opwerm/atoom/blob/master/docs/decisions/0009-connectrpc-in-process.md
+[atoom-cedar]: https://github.com/opwerm/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md
+[atoom-store]: https://github.com/opwerm/atoom/blob/master/store/docs/store-port.md

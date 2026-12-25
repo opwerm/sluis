@@ -22,7 +22,7 @@ sluis picks these drivers for the installation:
 | store@ | Rust | `dynamodb`, and the planned `appconfig` and `ssm` | An extension in the drivers layer |
 | store@ | Rust | `file` (config from the layer) | Linked into the function |
 
-The drivers and their extension zips are [atoom's](https://github.com/truvity/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md), and the languages follow [0012](/decisions/0012-the-language-follows-the-executable/#the-rules).
+The drivers and their extension zips are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md), and the languages follow [0012](/decisions/0012-the-language-follows-the-executable/#the-rules).
 
 ## Topology
 

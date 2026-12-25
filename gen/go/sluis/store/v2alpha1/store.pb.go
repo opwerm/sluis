@@ -9,7 +9,7 @@
 package storev2alpha1
 
 import (
-	v1alpha1 "github.com/truvity/atoom/common/gen/atoom/common/v1alpha1"
+	v1alpha1 "atoom.id/common/gen/atoom/common/v1alpha1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"

@@ -16,7 +16,7 @@ The decision is in [0013](/decisions/0013-release-train-packaging-and-distributi
 - An SPDX JSON SBOM per archive and per image.
 - A git tag, signed by hand with the signer's own OpenPGP key.
 
-GitHub Releases is the immutable record. The distribution site is to serve the same files, and when they differ, the release is right. atoom's drivers are verified against [atoom's release](https://github.com/truvity/atoom/blob/master/docs/release.md).
+GitHub Releases is the immutable record. The distribution site is to serve the same files, and when they differ, the release is right. atoom's drivers are verified against [atoom's release](https://github.com/opwerm/atoom/blob/master/docs/release.md).
 
 ## A release, before it is signed
 

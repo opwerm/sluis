@@ -1,6 +1,6 @@
 [package]
 name = "file"
-description = "The host of the file driver of store@: atoom's file source driver (github.com/truvity/atoom, source/file) behind sluis's socket, peer check and command line, the config source."
+description = "The host of the file driver of store@: atoom's file source driver (github.com/opwerm/atoom, source/file) behind sluis's socket, peer check and command line, the config source."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

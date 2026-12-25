@@ -22,7 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/session/internal/sessiond"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	integrationv2alpha1connectpkg "sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"

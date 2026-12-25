@@ -274,6 +274,7 @@ fn open_table() -> Arc<Table> {
             name: "Sign",
         }],
         outcomes: &[1, 2],
+        meters: &[],
     }];
     static SCHEMAS: &[(&str, &str)] = &[
         (DEFS_NAME, "{}"),

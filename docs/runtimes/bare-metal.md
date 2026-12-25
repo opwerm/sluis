@@ -13,7 +13,7 @@ The tested installations on bare-metal are [local](/runtimes/#local) and [boards
 ## What runs where
 
 - **One systemd unit and one uid per actor and per boundary.** Each [actor](/concepts/families/) instance, `actor@boundary`, is its own OS user and its own instance of a systemd template unit. The same holds for the holders store@, key@ and exporter@ ([0003](/decisions/0003-units-transports-and-fusion/#units)).
-- **Drivers are systemd units too,** started by the platform beside their owner's unit. The drivers are [atoom's](https://github.com/truvity/atoom/blob/master/docs/packages.md); sluis runs them and writes none. Nothing execs a driver, and an actor's unit may execute nothing but its own binary. Only the owner can open a driver's socket.
+- **Drivers are systemd units too,** started by the platform beside their owner's unit. The drivers are [atoom's](https://github.com/opwerm/atoom/blob/master/docs/packages.md); sluis runs them and writes none. Nothing execs a driver, and an actor's unit may execute nothing but its own binary. Only the owner can open a driver's socket.
 - **Templates and a generator.** The packages ship template units only (`sluis-<actor>@.service` and `.socket`, with `User=sluis-<actor>-%i`, `LoadCredentialEncrypted=` and `ListenStream=/run/sluis/<actor>/%i.sock`). A **systemd generator** reads the bootstrap files in `/etc/sluis/bootstrap.d/`, one for each boundary ([Where it lives](/reference/bootstrap-file/#where-it-lives)), and creates the instances and their `sysusers.d` entries, so a second [boundary](/concepts/boundaries/) on the same host is a second set of instances, not a second package. A driver unit has no `[Install]` section, because the owner's unit `Requires=` it.
 - **The units are generated from the registries:** the uid, the sockets, the callers and the egress of each unit come from the actor registry, and the rules from the kind registry ([0002](/decisions/0002-families-of-actors/#registries-generate-the-enforcement)). The packages ([Packages](/distribution/packages/)) install under `/usr/libexec/sluis/`, and the boards' deploy puts the executables in the same tree, so the unit files are the packages' unit files.
 - **The node agent** (`sluis-node`, planned) issues each unit a short-lived workload token and asks key@ to sign it. It holds no key credential ([0022](/decisions/0022-workload-identity-and-host-enrolment/)). Fusion of work actors is an explicit installation choice, and a holder is never fused with a work actor ([0003](/decisions/0003-units-transports-and-fusion/#fusion)).
@@ -105,7 +105,7 @@ The recipe is idempotent, and a package upgrade is the same recipe.
 
 ### Credentials are encrypted on the board
 
-The units read their credentials with `LoadCredentialEncrypted=` (the systemd floor is 252). The deploy encrypts each credential on the board with `systemd-creds encrypt --with-key=host` into `/etc/sluis/credentials/<boundary>/<owner>/`, mode 0400, and removes the plain files of the stage. The key is the board's own host key, and a reflash makes a new one, so the deploy encrypts every credential again on every run, and a reflashed board needs nothing but the next deploy. A board below the floor, or without `systemd-creds`, is refused before any credential is written. How the `credential` driver reads the directory is [atoom's](https://github.com/truvity/atoom/blob/master/source/credential/docs/credential.md).
+The units read their credentials with `LoadCredentialEncrypted=` (the systemd floor is 252). The deploy encrypts each credential on the board with `systemd-creds encrypt --with-key=host` into `/etc/sluis/credentials/<boundary>/<owner>/`, mode 0400, and removes the plain files of the stage. The key is the board's own host key, and a reflash makes a new one, so the deploy encrypts every credential again on every run, and a reflashed board needs nothing but the next deploy. A board below the floor, or without `systemd-creds`, is refused before any credential is written. How the `credential` driver reads the directory is [atoom's](https://github.com/opwerm/atoom/blob/master/source/credential/docs/credential.md).
 
 ### The secret of one more client
 
@@ -131,7 +131,7 @@ The lines add to those of the unit. A package update keeps the drop-in, and a re
 
 ### The card driver
 
-The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/README.md)). Its pages cover the card ([slots, PIN and touch](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md)), the card service on a board ([PC/SC and cards on boards](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/pcsc-and-cards-on-boards.md)), the card session after a restart ([restart and session reset](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/restart-and-session-reset.md)) and what it needs at run time ([runtime dependencies](https://github.com/truvity/atoom/blob/master/key/yubikeypiv/docs/runtime-dependencies.md)). A board runs it in place of the software key driver when the deploy runs with `SLUIS_BOARDS_KEY_DRIVER=yubikey-piv`. What sluis adds as the host:
+The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/README.md)). Its pages cover the card ([slots, PIN and touch](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md)), the card service on a board ([PC/SC and cards on boards](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/pcsc-and-cards-on-boards.md)), the card session after a restart ([restart and session reset](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/restart-and-session-reset.md)) and what it needs at run time ([runtime dependencies](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/runtime-dependencies.md)). A board runs it in place of the software key driver when the deploy runs with `SLUIS_BOARDS_KEY_DRIVER=yubikey-piv`. What sluis adds as the host:
 
 - **The unit** `sluis-drv-key-yubikey-piv@.service` requires `pcscd.socket`, runs as its own uid under the hardening of every driver unit, and has a runtime directory of its own for the admin socket that takes the PIN. The unit of key@ requires the card driver in place of the software one.
 - **The card service is closed to everyone else** by two locks: the socket of `pcscd` is readable by a group that only the card driver joins, and, where `pcscd` asks polkit, a rule admits root and the card driver's user and no one else ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
@@ -162,7 +162,7 @@ The packages and the boards run on the same three distributions ([Packages](/dis
 | Card packages | `pcscd`, `libccid`, `polkitd` | `pcsc-lite`, `pcsc-lite-ccid`, `polkit` | not used |
 | The boards | yes | yes | no |
 
-The boards' kernels are far above 5.18, which VM-clone reseeding needs (`sluis doctor` warns below it). The card driver is built natively in an older userland so that it asks for no glibc symbol newer than 2.34, the glibc of Amazon Linux 2023 ([atoom's packages](https://github.com/truvity/atoom/blob/master/docs/packages.md#what-runs-where)).
+The boards' kernels are far above 5.18, which VM-clone reseeding needs (`sluis doctor` warns below it). The card driver is built natively in an older userland so that it asks for no glibc symbol newer than 2.34, the glibc of Amazon Linux 2023 ([atoom's packages](https://github.com/opwerm/atoom/blob/master/docs/packages.md#what-runs-where)).
 
 CI runs the real deploy script against a systemd container of Ubuntu 26.04 and of Rocky 10, with stand-in executables: the refusal that names the card packages, the deploy of the card variant, the credentials, and the two locks of the card service against a real `pcscd`. It cannot check a card, a label, an AVC denial or the boards' kernel.
 
@@ -217,7 +217,7 @@ Everything on the YubiKey survives, because the card is a separate device: a boa
 
 A board's key mode is its YubiKey. key@ is the only process that talks to the card, with exclusive access, and every key of the board is born on it ([0006](/decisions/0006-keys-and-sealing/#keys-per-board)). The card runs firmware 5.7 or newer, the floor that fixes EUCLEAK, which atoom's card driver enforces ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)).
 
-sluis uses atoom's reference slot map, version 2, one slot per purpose and per algorithm ([the slot plan](/decisions/0006-keys-and-sealing/#the-slot-plan); [the map](https://github.com/truvity/atoom/blob/master/key/slotplan/docs/slot-plan.md)). The three slots of a board that carries sign-in:
+sluis uses atoom's reference slot map, version 2, one slot per purpose and per algorithm ([the slot plan](/decisions/0006-keys-and-sealing/#the-slot-plan); [the map](https://github.com/opwerm/atoom/blob/master/key/slotplan/docs/slot-plan.md)). The three slots of a board that carries sign-in:
 
 | Slot | Purpose |
 |---|---|
@@ -225,7 +225,7 @@ sluis uses atoom's reference slot map, version 2, one slot per purpose and per a
 | `9a` | Token signing |
 | `9d` | Key agreement (ECDH): unwraps data keys, the boundary's `grant` data key among them |
 
-The map goes on in slots `82` to `95`: the SSH authorities, the audit log key, the release subkey, the workload issuer, the PIN release key in `87` (the one slot that needs no PIN), further keys generated only when their purpose is enabled, and six rotation spares. The generated [keys page](/reference/keys/) lists every purpose with its algorithm, its key type on AWS and its slot. Grants do not use slot `9d` directly: they are sealed under a boundary data key, so a grant costs a memory operation, not an ECDH on the card. Timings of the card are on atoom's [algorithm page](https://github.com/truvity/atoom/blob/master/key/docs/algorithms.md).
+The map goes on in slots `82` to `95`: the SSH authorities, the audit log key, the release subkey, the workload issuer, the PIN release key in `87` (the one slot that needs no PIN), further keys generated only when their purpose is enabled, and six rotation spares. The generated [keys page](/reference/keys/) lists every purpose with its algorithm, its key type on AWS and its slot. Grants do not use slot `9d` directly: they are sealed under a boundary data key, so a grant costs a memory operation, not an ECDH on the card. Timings of the card are on atoom's [algorithm page](https://github.com/opwerm/atoom/blob/master/key/docs/algorithms.md).
 
 ### Touch, PIN and the locked board
 
