@@ -172,12 +172,15 @@ func TestAPreviewIsPublishedOnlyWhenItsChecksAndItsBuildPassed(t *testing.T) {
 		"a list that is not one":       {sha, "<html>", built, "", "could not be parsed", true},
 		"an answer with no list":       {sha, `{}`, built, "", "could not be parsed", true},
 		"an API that does not answer":  {sha, "", built, "", "could not be read", true},
+		"a build with no repository":   {sha, green, list(run(4, sha, "main", "push", "completed", pass, "10:00")), "run=\n", "keeps no repository", false},
 		"not a commit":                 {"main", green, built, "", "not a full commit id", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			stub := `#!/usr/bin/env bash
 case "$*" in
+*/runs/4/artifacts*) echo 0; exit 0 ;;
+*/runs/*/artifacts*) echo 1; exit 0 ;;
 */workflows/light.yaml/runs*) body=$LIGHT ;;
 */workflows/preview.yaml/runs*) body=$PREVIEW ;;
 esac

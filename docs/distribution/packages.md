@@ -134,7 +134,15 @@ gpgkey=file:///etc/pki/rpm-gpg/sluis-release.asc
 
 ### Preview packages
 
-A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages for arm64, the architecture of the test hosts, after a push to `main`, on our own runners, and installs them before it keeps them for a day as the artifact `preview-packages-<version>`. What the jobs hand to each other is removed as soon as the run has passed (`preview-tidy.yaml`). The build runs beside the CI of `main` and not after it, so an artifact says nothing about the checks of its commit; a build is signed and served only when they have passed too. One build runs at a time, and of the commits that wait only the newest is built. A pull request that changes the preview tools builds and installs the packages for arm64, `main` does it once every night for both architectures, and neither keeps anything for others.
+A preview build is the packages of a commit on `main` between two releases, for a test host. It is not a release: nothing holds between two of them, and old ones are removed. `preview.yaml` builds the packages for arm64, the architecture of the test hosts, after a push to `main`, on our own runners, and installs them before it keeps them as the artifact `preview-packages-<version>`. A push that changes nothing of the packages since the newest kept build (only pages of `docs/` and `site/`, or other workflows) is not built; when in doubt it is (`tools/release/preview-changed.sh`), and running all jobs of its run again forces a build. The build runs beside the CI of `main` and not after it, so an artifact says nothing about the checks of its commit; a build is signed and served only when they have passed too. One build runs at a time, and of the commits that wait only the newest is built. A pull request that changes the preview tools builds and installs the packages for arm64, `main` does it once every night for both architectures, and neither keeps anything for others.
+
+**What is stored, and how long.** An artifact costs its size for every hour it exists, so each is removed when nobody will read it:
+
+| Artifact | Removed |
+|---|---|
+| What the jobs of a run hand to each other | When the run has passed; of a run that failed or was cancelled, about three to five hours after it ended (`preview-tidy.yaml`), so run it again before that |
+| `preview-packages-<version>` | When two newer builds of `main` are kept, or after a day |
+| `preview-repository` | After a day |
 
 **The version** is the last release, the commit time in UTC and the commit, and never a guess of the next release (`tools/release/preview-version.sh`):
 

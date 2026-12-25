@@ -1,20 +1,25 @@
-# Remove the files that the jobs of a finished Preview run handed to each other (preview.yaml).
+# Remove the artifacts of Preview runs (preview.yaml) that nobody will read.
 #
-# Why. They are most of what a run stores: the executables, the packages of the last release and the packages under test, 1.3 GB for a
-# push. No one reads them after the run, and without this they stay for a day, the shortest time an artifact can have. The builds of one
-# day filled the storage of the account, and then no workflow could hand on anything.
+# Why. Storage is counted as size times the hours it is kept, and an artifact lives a day at the least unless somebody removes it. The
+# builds of one day filled the storage of the account, and then no workflow could hand on anything.
 #
-# What stays. `preview-packages-<version>` and `preview-repository`, which others take, for their day. A run that failed or was cancelled
-# keeps everything, because its re-run (`gh run rerun --failed`) reads the files of the jobs that passed; they go after a day.
+# What goes, and when:
+#   tidy       the files that the jobs of a run handed to each other, as soon as the run has passed;
+#   kept       all but the two newest `preview-packages-<version>` of main, after a build of main: the upgrade test reads one older build;
+#   leftovers  what a run that failed or was cancelled handed on, three hours or more after it ended (every two hours). Until then its
+#              re-run (`gh run rerun --failed`) reads the files of the jobs that passed; later, run all jobs again.
+# `preview-repository` stays for its day: a server may fetch it later than the end of the run.
 #
 # Safety. It is a workflow of its own because no job of preview.yaml, which a pull request reaches, may write anything. This one runs the
-# file of main, checks out nothing and runs no program of the repository. All it gets from the run is its number.
+# file of main, checks out nothing and runs no program of the repository. All it gets from a run is its number.
 name: Preview tidy
 
 on:
   workflow_run:
     workflows: [Preview]
     types: [completed]
+  schedule:
+    - cron: '47 */2 * * *'
 
 permissions: {}
 
@@ -37,5 +42,50 @@ jobs:
             --jq '.artifacts[] | select(.expired | not) | select(.name | test("^preview-(previous|smoke-input|rust-[0-9]+)$")) | "\(.id) \(.name)"' |
             while read -r id name; do
               echo "removing $name"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            done
+
+  kept:
+    name: kept (keep the two newest builds of main)
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Remove the older ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | select(.name | test("^preview-packages-[0-9]")) | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id) | "\(.created_at) \(.id) \(.name)"' |
+            LC_ALL=C sort -r | tail -n +3 |
+            while read -r _ id name; do
+              echo "removing $name"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            done
+
+  leftovers:
+    name: leftovers (of the runs that did not pass)
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Remove them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          before=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | select(.name | test("^preview-(previous|smoke-input|rust-[0-9]+)$")) | "\(.workflow_run.id) \(.id) \(.name)"' |
+            while read -r run id name; do
+              # A run that was started again is not completed, and keeps what it has.
+              read -r status ended path < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.status) \(.updated_at) \(.path)"')
+              [[ "$status" == completed && "$ended" < "$before" && "${path%@*}" == .github/workflows/preview.yaml ]] || continue
+              echo "removing $name of run $run"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             done

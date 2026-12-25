@@ -5,8 +5,8 @@
 #
 # The checks of main (light.yaml) and the build (preview.yaml) run beside each other for a push, and preview-publish.yaml asks this when
 # either of them ends. The answer is one line on the standard output, `run=<id>`, and the id is there only when the newest run of BOTH for
-# exactly this commit, on main and from a push, has succeeded. An empty id is no failure: the other one still runs and will ask again, or one
-# of them failed and there is nothing to publish. The standard error says which. An API that does not answer is a failure.
+# exactly this commit, on main and from a push, has succeeded, and that run of preview.yaml keeps `preview-repository`. An empty id is no
+# failure: the other one still runs and will ask again, one of them failed, or the commit was not built. The standard error says which. An API that does not answer is a failure.
 set -euo pipefail
 
 sha=${1:-}
@@ -30,5 +30,13 @@ for workflow in light.yaml preview.yaml; do
     fi
     [[ "$id" =~ ^[0-9]+$ ]] || { echo "preview-ready: '$id' is not the id of a run" >&2; exit 1; }
 done
+# A commit that was not built (preview-changed.sh) passes with no repository.
+kept=$(gh api "repos/$repo/actions/runs/$id/artifacts?name=preview-repository" --jq '[.artifacts[] | select(.name == "preview-repository" and (.expired | not))] | length') ||
+    { echo "preview-ready: the artifacts of run $id could not be read" >&2; exit 1; }
+if [ "$kept" = 0 ]; then
+    echo "preview-ready: not published now: run $id keeps no repository for $sha" >&2
+    echo "run="
+    exit 0
+fi
 echo "preview-ready: the checks and the build of $sha have passed" >&2
 echo "run=$id"

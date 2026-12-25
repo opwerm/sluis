@@ -14,7 +14,7 @@ api=repos/$GITHUB_REPOSITORY/actions
 # In the first pull request the workflow is not on main yet, and then the list of its runs does not exist.
 gh api "$api/workflows?per_page=100" --jq '.workflows[].path' | grep -qx '.github/workflows/preview.yaml' || { echo "preview-previous: no run of preview.yaml yet"; exit 0; }
 older() { [ "$1" != "$version" ] && [ "$(printf '%s\n%s\n' "$1" "$version" | sed 's/-/~/' | LC_ALL=C sort -V | head -1)" = "${1/-/\~}" ]; }
-for run in $(gh api "$api/workflows/preview.yaml/runs?event=push&status=success&branch=main&per_page=20" --jq '.workflow_runs[].id'); do
+for run in $(gh api "$api/workflows/preview.yaml/runs?event=push&status=success&branch=main&per_page=50" --jq '.workflow_runs[].id'); do
     for name in $(gh api "$api/runs/$run/artifacts" --jq '.artifacts[] | select(.expired | not) | .name | select(startswith("preview-packages-"))'); do
         v=${name#preview-packages-}
         older "$v" || continue

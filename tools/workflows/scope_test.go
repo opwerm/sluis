@@ -223,8 +223,30 @@ var embedRE = regexp.MustCompile(`(?:include_str!|include_bytes!)\(\s*"([^"]+)"|
 // lives. Every non-test embed of a path below docs/ or site/ must make the scope step run. Test code (the lines from the first
 // #[cfg(test)] of a Rust file, and *_test.go files) is not shipped.
 func TestNoShippedCodeEmbedsAFileTheNarrowingWouldSkip(t *testing.T) {
+	for rel, p := range shippedEmbeds(t) {
+		got, err := runScope(t, "pull_request", func(dir string) {
+			full := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte("x\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "true" {
+			t.Errorf("%s embeds %s, and a change to it would skip the rehearsal", p, rel)
+		}
+	}
+}
+
+// shippedEmbeds returns the files below docs/ and site/ that shipped code embeds, each with a file that embeds it.
+func shippedEmbeds(t *testing.T) map[string]string {
+	t.Helper()
 	root := filepath.Join("..", "..")
-	found := 0
+	found := map[string]string{}
 	for _, dir := range []string{"actors", "cli", "drivers", "kits"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
@@ -248,22 +270,7 @@ func TestNoShippedCodeEmbedsAFileTheNarrowingWouldSkip(t *testing.T) {
 				if err != nil || (!strings.HasPrefix(rel, "docs/") && !strings.HasPrefix(rel, "site/")) {
 					continue
 				}
-				found++
-				got, err := runScope(t, "pull_request", func(dir string) {
-					full := filepath.Join(dir, rel)
-					if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(full, []byte("x\n"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got != "true" {
-					t.Errorf("%s embeds %s, and a change to it would skip the rehearsal", p, rel)
-				}
+				found[rel] = p
 			}
 			return nil
 		})
@@ -271,7 +278,8 @@ func TestNoShippedCodeEmbedsAFileTheNarrowingWouldSkip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if found == 0 {
+	if len(found) == 0 {
 		t.Fatal("found no embedded docs file: the sweep is wrong, actors/policy/src/schema.rs embeds one")
 	}
+	return found
 }
