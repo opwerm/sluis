@@ -11,11 +11,14 @@
 //!
 //! Both sides stream: they hold one chunk, one item and the manifest, never the archive.
 //!
+//! - [`File::of`] gives what the manifest says of a kind for a set of items, so that what a store holds can be compared with what
+//!   it should hold.
+//!
 //! The mechanics know no program: the caller gives the [`Labels`] and the kinds. sluis's own are in [`sluis`].
 //!
 //! **An archive is not one moment.** The store has no read at one point in time, so each item is right by itself, and all of them
 //! were read between the manifest's `created_at` and `read_until`. A writer reads the values first, the data key wraps after them,
-//! and the revocations and deletions last; a restore replays the audit facts from `created_at`.
+//! and the revocations and deletions last ([`sluis::READ_ORDER`]); a restore replays the audit facts from `created_at`.
 //!
 //! **An item that [`Reader::next_item`] returns is authentic and not yet complete.** Its bytes are what the writer wrote, but
 //! that the archive is whole, with the counts and the digests of its manifest, is known only when `next_item` returns `None`.

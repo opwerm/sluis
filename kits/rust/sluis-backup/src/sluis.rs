@@ -19,3 +19,32 @@ pub fn backed_up_kinds() -> Vec<String> {
         .map(|k| k.segment.to_owned())
         .collect()
 }
+
+/// What a backed-up kind is, as far as the order of a backup and of a restore goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// Every kind that is neither of the other two, so also a kind this list does not know yet. A test makes whoever adds a
+    /// backed-up kind say which it is.
+    Value,
+    /// The data key wraps, which open the sealed values.
+    Wrap,
+    /// The revocations and deletions: what takes something back.
+    Withdrawal,
+}
+
+/// The class of a kind, by its name in an address.
+#[must_use]
+pub fn class(kind: &str) -> Class {
+    match kind {
+        "data-key-wrap" => Class::Wrap,
+        "key-revocation" | "revocation" | "ssh-revocation" | "tombstone" => Class::Withdrawal,
+        _ => Class::Value,
+    }
+}
+
+/// The order in which a writer reads the store, which has no read at one point in time: the wrap of a value that was read is
+/// read after it, and the withdrawals are as late as the read allows.
+pub const READ_ORDER: [Class; 3] = [Class::Value, Class::Wrap, Class::Withdrawal];
+
+/// The order in which a restore writes: no value stands without its wrap, and the withdrawals come after what they take back.
+pub const RESTORE_ORDER: [Class; 3] = [Class::Wrap, Class::Value, Class::Withdrawal];

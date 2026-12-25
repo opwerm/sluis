@@ -69,6 +69,79 @@ struct Open {
     last: String,
 }
 
+impl Open {
+    fn new(kind: &str, offset: u64) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            offset,
+            items: 0,
+            bytes: 0,
+            digest: Context::new(&SHA384),
+            last: String::new(),
+        }
+    }
+
+    /// The line of `item`, when it may come next in the file. [`Open::count`] takes it in, once it is where it belongs.
+    fn line(&self, boundary: &str, item: &Item) -> Result<Zeroizing<Vec<u8>>> {
+        let refuse = |rule| Error::Item {
+            kind: self.kind.clone(),
+            line: self.items + 1,
+            rule,
+        };
+        let line = Zeroizing::new(item.line(boundary, &self.kind).map_err(refuse)?);
+        if item.address <= self.last {
+            return Err(refuse("does not come after the item before it"));
+        }
+        if self.bytes + line.len() as u64 + 1 > FILE_MAX {
+            return Err(refuse("the file of the kind is larger than 8 GiB"));
+        }
+        Ok(line)
+    }
+
+    fn count(&mut self, address: &str, line: &[u8]) {
+        self.digest.update(line);
+        self.digest.update(b"\n");
+        self.bytes += line.len() as u64 + 1;
+        self.items += 1;
+        address.clone_into(&mut self.last);
+    }
+
+    fn file(self) -> File {
+        File {
+            bytes: self.bytes,
+            items: self.items,
+            kind: self.kind,
+            sha384: hex(self.digest.finish().as_ref()),
+        }
+    }
+}
+
+impl File {
+    /// What the manifest of an archive of `boundary` says of `kind` when its file holds `items`, given in any order: the count,
+    /// the size and the digest. A restore compares it with what it read back, and leaves out of `items` what it did not expect.
+    ///
+    /// Beside the items themselves it holds a reference to each and one line.
+    ///
+    /// # Errors
+    ///
+    /// As [`Builder::item`], so two items at one address are refused. The line that the refusal names counts in the order of the
+    /// addresses.
+    pub fn of<'a>(
+        boundary: &str,
+        kind: &str,
+        items: impl IntoIterator<Item = &'a Item>,
+    ) -> Result<Self> {
+        let mut items: Vec<&Item> = items.into_iter().collect();
+        items.sort_unstable_by(|a, b| a.address.cmp(&b.address));
+        let mut open = Open::new(kind, 0);
+        for item in items {
+            let line = open.line(boundary, item)?;
+            open.count(&item.address, &line);
+        }
+        Ok(open.file())
+    }
+}
+
 impl<S: Read + Write + Seek> Builder<S> {
     /// An archive of `boundary` under `labels`, which must hold every kind of `kinds`, by its name in an address, and no other.
     /// sluis gives [`crate::sluis::LABELS`] and [`crate::sluis::backed_up_kinds`] (REQ-BACKUP-045).
@@ -131,14 +204,7 @@ impl<S: Read + Write + Seek> Builder<S> {
             return refuse("was added before");
         }
         self.close();
-        self.open = Some(Open {
-            kind: kind.to_owned(),
-            offset: self.written,
-            items: 0,
-            bytes: 0,
-            digest: Context::new(&SHA384),
-            last: String::new(),
-        });
+        self.open = Some(Open::new(kind, self.written));
         Ok(())
     }
 
@@ -151,42 +217,19 @@ impl<S: Read + Write + Seek> Builder<S> {
         let Some(open) = self.open.as_mut() else {
             return Err(Error::Manifest("an item came before the first kind"));
         };
-        let refuse = |open: &Open, rule| Error::Item {
-            kind: open.kind.clone(),
-            line: open.items + 1,
-            rule,
-        };
-        let line = item
-            .line(&self.boundary, &open.kind)
-            .map_err(|rule| refuse(open, rule))?;
-        let line = Zeroizing::new(line);
-        if item.address <= open.last {
-            return Err(refuse(open, "does not come after the item before it"));
-        }
-        let bytes = open.bytes + line.len() as u64 + 1;
-        if bytes > FILE_MAX {
-            return Err(refuse(open, "the file of the kind is larger than 8 GiB"));
-        }
+        let line = open.line(&self.boundary, item)?;
         self.spool.write_all(&line)?;
         self.spool.write_all(b"\n")?;
         self.written += line.len() as u64 + 1;
-        open.digest.update(&line);
-        open.digest.update(b"\n");
-        open.bytes = bytes;
-        open.items += 1;
-        open.last.clone_from(&item.address);
+        open.count(&item.address, &line);
         Ok(())
     }
 
     fn close(&mut self) {
         if let Some(o) = self.open.take() {
-            let file = File {
-                bytes: o.bytes,
-                items: o.items,
-                kind: o.kind.clone(),
-                sha384: hex(o.digest.finish().as_ref()),
-            };
-            self.files.insert(o.kind, (o.offset, file));
+            let offset = o.offset;
+            let file = o.file();
+            self.files.insert(file.kind.clone(), (offset, file));
         }
     }
 

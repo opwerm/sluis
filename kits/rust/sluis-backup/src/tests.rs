@@ -573,6 +573,151 @@ fn a_refused_archive_stays_refused_and_gives_no_item_after_the_fault() {
     assert!(r.archive().is_none());
 }
 
+/// verifies: REQ-BACKUP-050
+#[test]
+fn a_set_of_items_has_the_count_and_the_digest_of_the_manifest_in_any_order() {
+    let (v, data) = Vectors::load();
+    let restore = v.key("restore");
+    let mut names: Vec<&str> = v.archives.iter().map(|a| a.name.as_str()).collect();
+    names.retain(|n| verify(data[*n].as_slice(), &LABELS, &restore).is_ok());
+    for name in ["small", "written-by-rust", "three-chunks"] {
+        assert!(names.contains(&name), "{names:?}");
+    }
+    for name in names {
+        let mut r = Reader::new(data[name].as_slice(), &LABELS, &restore).unwrap();
+        let mut items = Vec::new();
+        while let Some(i) = r.next_item().unwrap() {
+            items.push(i);
+        }
+        let m = r.manifest();
+        for f in &m.files {
+            let mut of_kind: Vec<&Item> = items
+                .iter()
+                .filter(|i| i.address.split('/').nth(2) == Some(f.kind.as_str()))
+                .collect();
+            for _ in 0..2 {
+                let got = File::of(&m.boundary, &f.kind, of_kind.iter().copied()).unwrap();
+                assert_eq!(&got, f, "{name}");
+                of_kind.reverse();
+            }
+        }
+    }
+}
+
+#[test]
+fn the_digest_of_a_kind_follows_every_byte_and_every_item() {
+    let of = |items: &[Item]| File::of("dev", "person", items).unwrap();
+    let all = ["c", "a", "b"].map(|id| item(&format!("dev/acme/person/{id}")));
+    let whole = of(&all);
+    assert_eq!(whole.items, 3);
+
+    let mut changed = all.clone();
+    changed[1].value[0] ^= 1;
+    assert_ne!(of(&changed).sha384, whole.sha384);
+    assert_eq!(of(&changed).bytes, whole.bytes);
+
+    // Without an item it is the file that a writer makes of the others.
+    let mut b = builder();
+    b.kind("person").unwrap();
+    b.item(&all[1]).unwrap();
+    b.item(&all[0]).unwrap();
+    b.kind("device").unwrap();
+    let (v, _) = Vectors::load();
+    let restore = v.key("restore");
+    let key = ArchiveKey::generate().unwrap();
+    let wraps = wrap_for(&LABELS, &key, "dev", &[&restore.recipient]).unwrap();
+    let sealed = b.seal(v.about(), key, wraps, Vec::new()).unwrap();
+    let smaller = of(&all[..2]);
+    assert_eq!(smaller, sealed.manifest.files[1]);
+    assert_ne!(smaller.sha384, whole.sha384);
+    // A kind with nothing left is the empty file of the manifest.
+    let empty = File {
+        kind: "person".into(),
+        ..sealed.manifest.files[0].clone()
+    };
+    assert_eq!(of(&[]), empty);
+
+    let twice = [all[0].clone(), all[1].clone(), all[0].clone()];
+    let e = File::of("dev", "person", &twice).unwrap_err().to_string();
+    assert!(e.contains("line 3: does not come after the item"), "{e}");
+    assert!(File::of("dev", "device", &all).is_err());
+}
+
+/// A new backed-up kind fails here until it is put in one of the three lists, and in [`crate::sluis::class`] if it is a wrap or a
+/// withdrawal.
+#[test]
+fn each_backed_up_kind_has_the_class_that_was_chosen_for_it() {
+    use crate::sluis::{Class, READ_ORDER, RESTORE_ORDER, backed_up_kinds, class};
+
+    let wraps = ["data-key-wrap"];
+    let withdrawals = [
+        "key-revocation",
+        "revocation",
+        "ssh-revocation",
+        "tombstone",
+    ];
+    let values = [
+        "kv-secret",
+        "kv-version",
+        "tenant",
+        "person",
+        "upstream-link",
+        "upstream-pin",
+        "person-hold",
+        "erasure-hold",
+        "person-status",
+        "staff-passkey",
+        "signing-ring",
+        "open-pgp-binding",
+        "key-certificate",
+        "issued-certificate",
+        "issued-ssh-certificate",
+        "enrolment-token",
+        "seen-instance-identity",
+        "tenant-client",
+        "client-secret",
+        "client-secret-export",
+        "tenant-branding",
+        "token-lifetime-tenant",
+        "sign-in-methods-tenant",
+        "policy-link",
+        "predefined-policy-link",
+        "switch",
+        "git-hub-app",
+        "git-hub-installation",
+        "git-hub-account-link",
+        "slack-connection",
+        "entra-connection",
+        "directory-connection",
+        "minter-connection",
+        "minter-target",
+        "reconcile-target",
+        "held-change",
+        "console-channel",
+    ];
+    let mut chosen = Vec::new();
+    for (of, kinds) in [
+        (Class::Value, &values[..]),
+        (Class::Wrap, &wraps[..]),
+        (Class::Withdrawal, &withdrawals[..]),
+    ] {
+        for k in kinds {
+            assert_eq!(class(k), of, "{k}");
+            chosen.push((*k).to_owned());
+        }
+    }
+    chosen.sort();
+    let mut backed_up = backed_up_kinds();
+    backed_up.sort();
+    assert_eq!(chosen, backed_up);
+
+    assert_eq!(READ_ORDER, [Class::Value, Class::Wrap, Class::Withdrawal]);
+    assert_eq!(
+        RESTORE_ORDER,
+        [Class::Wrap, Class::Value, Class::Withdrawal]
+    );
+}
+
 fn item(address: &str) -> Item {
     Item {
         address: address.into(),
