@@ -7,10 +7,11 @@
 #
 # When it runs. On a push to main that changes the heading at the top of CHANGELOG.md to a release version with no tag (the pull
 # request that renames `## Unreleased`; tools/release/candidate-scope.sh decides), with the version of that heading. And as a
-# rehearsal: checks.yaml calls it (workflow_call, rehearsal: true) on every pull request and every push to main that can affect the
-# packaging, the install tier or the release machinery, with the next alpha after the latest tag, so the whole path (the build, the
-# packages, the install tier on both architectures, the joined evidence, the gate on it, and the mutations of the gate) runs before
-# a candidate has to. A rehearsal keeps its artifacts for a day, a candidate for 30: the owner tags a candidate days later, and an
+# rehearsal: checks.yaml calls it (workflow_call, rehearsal: true) on every push to main and to a release/** branch (the branch of
+# a release's pull request), and in the merge queue when the change can affect the packaging, the install tier or the release
+# machinery, with the next alpha after the latest tag, so the whole path (the build, the packages, the install tier on both
+# architectures, the joined evidence, the gate on it, and the mutations of the gate) runs before a candidate has to. A pull request
+# does not run it (light.yaml). A rehearsal keeps its artifacts for a day, a candidate for 30: the owner tags a candidate days later, and an
 # expired candidate is built again by a new commit that changes CHANGELOG.md.
 #
 # Safety. Every job holds `contents: read` and nothing else, no id-token, and no job passes a token to a step that runs the code of a
@@ -33,12 +34,12 @@ on:
 
 permissions: {}
 
-# A pull request's rehearsal cancels the one it supersedes; a push to main never cancels, and shares no group with another commit's
-# (the same rule as checks.yaml, REQ-SUPPLY-031). The workflow's name is in the group because, called by checks.yaml, this workflow
-# runs on the same commit as its own push run, and the two must not queue behind each other.
+# A release/** branch's rehearsal cancels the one it supersedes; a run on main is never cancelled, and shares no group with another
+# commit's (the same rule as checks.yaml, REQ-SUPPLY-031). The workflow's name is in the group because, called by checks.yaml, this
+# workflow runs on the same commit as its own push run, and the two must not queue behind each other.
 concurrency:
-  group: candidate-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: candidate-${{ github.workflow }}-${{ startsWith(github.ref, 'refs/heads/release/') && github.ref || github.sha }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
   scope:
@@ -54,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The tags (the previous release is what deploy/verify/versions.sh reads from them; a candidate's version has no tag) and the history (what a push or a
-          # pull request changes).
+          # merge group changes).
           fetch-depth: 0
           persist-credentials: false
       - name: Is this a candidate, or a rehearsal that is needed, and which version
@@ -62,7 +63,7 @@ jobs:
         env:
           REHEARSAL: ${{ inputs.rehearsal }}
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE: ${{ github.event.merge_group.base_sha }}
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -72,7 +73,7 @@ jobs:
             exit 0
           fi
           run=true
-          if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+          if [ "$EVENT" = merge_group ]; then
             run=
             changed=$(git diff --no-renames --name-only "$BASE" HEAD)
             while IFS= read -r f; do
@@ -115,9 +116,10 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       - run: devbox run -- just rust-toolchain
       # A candidate builds from the sources and the locked dependencies alone, as a release does: no cache is restored. A rehearsal
-      # restores one, to be quick, and its bytes are never published.
+      # restores one, to be quick, and its bytes are never published. It is the cache of the job `release` of checks.yaml, which
+      # alone saves it; the paths are that job's, in its order, or nothing is found.
       - if: ${{ inputs.rehearsal }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
@@ -126,9 +128,9 @@ jobs:
             ~/.cargo/git
             ~/.cache/zig
             target/
-          key: install-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+            .cache/rqlite
+          key: release-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
-            install-${{ runner.os }}-
             release-${{ runner.os }}-
       - run: devbox run -- shellcheck deploy/verify/*.sh tools/release/*.sh
       - name: Build the executables and the packages of this tree

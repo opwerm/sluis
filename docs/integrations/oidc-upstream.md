@@ -37,7 +37,7 @@ Only to be a registered client. sluis asks for `openid email profile` and holds 
 
 Every returned ID token is checked strictly: issuer and audience match, `nonce` matches the one sent, the signature verifies against the provider's keys, the configured subject claim is present, and the claim matches the one pinned for the issuer. Anything else is refused with `INVALID`; there is no lenient fallback ([0025](/decisions/0025-integrations/#the-upstream-contract)).
 
-The subject claim is `sub` unless the connection says otherwise (`subject_claim`). Microsoft Entra needs `oid`, because its `sub` is different for each application. A person is found by the pair of the issuer and that claim's value, never by e-mail address ([0019](/decisions/0019-person-and-upstream-link/#linking-an-upstream-account)). The tests sign in through Keycloak on every pull request, and through Google Cloud Identity Free and Microsoft Entra ID Free every night ([0019](/decisions/0019-person-and-upstream-link/)).
+The subject claim is `sub` unless the connection says otherwise (`subject_claim`). Microsoft Entra needs `oid`, because its `sub` is different for each application. A person is found by the pair of the issuer and that claim's value, never by e-mail address ([0019](/decisions/0019-person-and-upstream-link/#linking-an-upstream-account)). The tests sign in through Keycloak on every push to `main`, and through Google Cloud Identity Free and Microsoft Entra ID Free every night ([0019](/decisions/0019-person-and-upstream-link/)).
 
 ## What a connection can do
 

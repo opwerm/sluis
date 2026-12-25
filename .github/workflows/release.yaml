@@ -6,7 +6,7 @@
 # ghcr.io/opwerm/sluis, and release-images.txt, as a GitHub pre-release that stays a draft until every check of the recipe has
 # passed. Nothing is signed (owner decision, 2026-11-07: signing waits for the GPG part); the tag is signed by the maintainer by hand.
 # A pull request never runs this workflow (it has no pull_request trigger, and no job here has an id-token permission); checks.yaml
-# rehearses the candidate (candidate.yaml) and the publishing half (`just release-rehearsal`) on every pull request that can affect them.
+# rehearses the candidate (candidate.yaml) and the publishing half (`just release-rehearsal`) on every push to main and to a release/** branch.
 #
 # Two jobs. `gate` refuses a tag that is not a release tag, a commit that is not on main, one whose CI run on main is not green, and
 # one without a green candidate, and finds the run of that candidate. `release` has the write permissions and runs this repository's own

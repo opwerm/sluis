@@ -17,8 +17,8 @@
 //	assets-plan      what makes the assets of a draft the files of the release (a re-run uploads only what is missing); -verify: nothing is left to do
 //	check-sums       SHA256SUMS lists the archives, release-images.txt and every SBOM, with the hashes of the files
 //
-// `just release-rehearsal` runs them against a throwaway registry on every pull request, and `just release-publish` against
-// ghcr.io on a tag (docs/distribution/packages.md, "Releasing").
+// `just release-rehearsal` runs them against a throwaway registry on every push to main and to a release/** branch, and
+// `just release-publish` against ghcr.io on a tag (docs/distribution/packages.md, "Releasing").
 package main
 
 import (

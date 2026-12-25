@@ -1,6 +1,6 @@
 # Builds the sluis.id website (Astro Starlight, site/ and docs/) together with the
 # v1 documentation of the newest stable v1 release tag (under /v1/), and deploys it
-# to Cloudflare Workers. This workflow publishes; checks.yaml judges pull requests.
+# to Cloudflare Workers. This workflow publishes; light.yaml judges pull requests.
 #
 # - `build` builds the site for Cloudflare Workers, strictly, with v1 under /v1/, checks
 #   and renders it, and gates the deploy.

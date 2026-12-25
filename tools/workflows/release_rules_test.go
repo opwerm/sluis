@@ -94,8 +94,23 @@ func writes(p any, scope string) bool {
 	return g[scope] == "write" || g["*"] == "write"
 }
 
-// reachableFromPullRequests returns the names of the workflows that a pull-request trigger reaches: those with such a trigger,
-// and those they call through `uses: ./.github/workflows/<file>` (workflow_call), transitively.
+// runsOnReleaseBranches is true when a push to a release/** branch starts the workflow: that branch is a release's pull
+// request, so what runs there is not merged yet, as on a pull request.
+func (w wf) runsOnReleaseBranches() bool {
+	on, _ := w.On.(map[string]any)
+	push, _ := on["push"].(map[string]any)
+	branches, _ := push["branches"].([]any)
+	for _, b := range branches {
+		if strings.HasPrefix(fmt.Sprint(b), "release/") {
+			return true
+		}
+	}
+	return false
+}
+
+// reachableFromPullRequests returns the names of the workflows that run code that is not merged: those with a pull-request
+// trigger or a push trigger for release/** branches, and those they call through `uses: ./.github/workflows/<file>`
+// (workflow_call), transitively.
 func reachableFromPullRequests(ws map[string]wf) map[string]bool {
 	reach := map[string]bool{}
 	var visit func(name string)
@@ -113,7 +128,7 @@ func reachableFromPullRequests(ws map[string]wf) map[string]bool {
 		}
 	}
 	for name, w := range ws {
-		if w.hasTrigger("pull_request", "pull_request_target") {
+		if w.hasTrigger("pull_request", "pull_request_target") || w.runsOnReleaseBranches() {
 			visit(name)
 		}
 	}
@@ -369,8 +384,9 @@ func releaseWorkflows(t *testing.T) map[string]wf {
 // verifies: REQ-SUPPLY-044
 func TestNoJobAPullRequestReachesHasAnIDToken(t *testing.T) {
 	ws := repoWorkflows(t)
-	if len(ws) < 3 || !ws["checks.yaml"].hasTrigger("pull_request") {
-		t.Fatalf("the sweep looks empty or misses checks.yaml: %d workflows", len(ws))
+	reach := reachableFromPullRequests(ws)
+	if len(ws) < 3 || !reach["light.yaml"] || !reach["checks.yaml"] || !reach["candidate.yaml"] {
+		t.Fatalf("the sweep looks empty or misses light.yaml, checks.yaml or candidate.yaml: %d workflows, %v", len(ws), reach)
 	}
 	if p := idTokenProblems(ws); len(p) != 0 {
 		t.Errorf("%v", p)
@@ -390,6 +406,9 @@ func TestTheIDTokenRuleBitesOnItsFixtures(t *testing.T) {
 		"write-all":                               {map[string]string{"a.yaml": "on: pull_request\npermissions: write-all\njobs: {}\n"}, true}, // write-all includes id-token
 		"reached through workflow_call":           {map[string]string{"a.yaml": "on: pull_request\njobs:\n  c:\n    uses: ./.github/workflows/b.yaml\n", "b.yaml": "on: workflow_call\n" + signing}, true},
 		"reached through two calls":               {map[string]string{"a.yaml": "on: pull_request\njobs:\n  c:\n    uses: ./.github/workflows/b.yaml\n", "b.yaml": "on: workflow_call\njobs:\n  d:\n    uses: ./.github/workflows/c.yaml\n", "c.yaml": "on: workflow_call\n" + signing}, true},
+		"a job under a push to a release branch":  {map[string]string{"a.yaml": "on: {push: {branches: [main, 'release/**']}}\n" + signing}, true},
+		"reached from a release branch":           {map[string]string{"a.yaml": "on: {push: {branches: ['release/**']}}\njobs:\n  c:\n    uses: ./.github/workflows/b.yaml\n", "b.yaml": "on: workflow_call\n" + signing}, true},
+		"the same job on a push to main":          {map[string]string{"a.yaml": "on: {push: {branches: [main]}}\n" + signing}, false},
 		"the same job on a tag":                   {map[string]string{"a.yaml": "on: {push: {tags: ['v0.*']}}\n" + signing}, false},
 		"the same job on a dispatch":              {map[string]string{"a.yaml": "on: workflow_dispatch\n" + signing}, false},
 		"a callee that no pull request calls":     {map[string]string{"a.yaml": "on: pull_request\njobs: {}\n", "b.yaml": "on: workflow_call\n" + signing}, false},
@@ -692,7 +711,7 @@ func TestThePublicContentCheckIsRequiredOnAPushToMain(t *testing.T) {
 // outside it.
 func TestOnlyDependabotsOwnPullRequestRunsAreExemptFromTheDenylist(t *testing.T) {
 	const exempt = "github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'"
-	for _, file := range []string{"checks.yaml", "light.yaml"} {
+	rulesEnv := func(file string) map[string]any {
 		var raw map[string]any
 		if err := yaml.Unmarshal(workflowFiles(t)[file], &raw); err != nil {
 			t.Fatal(err)
@@ -700,15 +719,25 @@ func TestOnlyDependabotsOwnPullRequestRunsAreExemptFromTheDenylist(t *testing.T)
 		jobs, _ := raw["jobs"].(map[string]any)
 		rules, _ := jobs["rules"].(map[string]any)
 		env, _ := rules["env"].(map[string]any)
-		expr, _ := env["REQUIRE_DENYLIST"].(string)
-		if p := denylistProblems(expr); len(p) != 0 {
-			t.Error(file, p)
-		}
-		if !strings.Contains(expr, "&& !("+exempt+"))") {
-			t.Errorf("%s: REQUIRE_DENYLIST does not exempt exactly Dependabot's own pull request runs: %q", file, expr)
-		}
-		if got, _ := env["DENYLIST_EXEMPT"].(string); got != "${{ "+exempt+" }}" {
-			t.Errorf("%s: DENYLIST_EXEMPT is %q", file, got)
-		}
+		return env
+	}
+	env := rulesEnv("light.yaml")
+	expr, _ := env["REQUIRE_DENYLIST"].(string)
+	if p := denylistProblems(expr); len(p) != 0 {
+		t.Error("light.yaml", p)
+	}
+	if !strings.Contains(expr, "&& !("+exempt+"))") {
+		t.Errorf("light.yaml: REQUIRE_DENYLIST does not exempt exactly Dependabot's own pull request runs: %q", expr)
+	}
+	if got, _ := env["DENYLIST_EXEMPT"].(string); got != "${{ "+exempt+" }}" {
+		t.Errorf("light.yaml: DENYLIST_EXEMPT is %q", got)
+	}
+	// checks.yaml runs on no pull request, so nothing is exempt there.
+	full := rulesEnv("checks.yaml")
+	if got, _ := full["REQUIRE_DENYLIST"].(string); got != "${{ github.event_name == 'merge_group' || github.event_name == 'push' }}" {
+		t.Errorf("checks.yaml: REQUIRE_DENYLIST is %q", got)
+	}
+	if got, has := full["DENYLIST_EXEMPT"]; has {
+		t.Errorf("checks.yaml: DENYLIST_EXEMPT is %v", got)
 	}
 }

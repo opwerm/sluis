@@ -1,9 +1,10 @@
-# The part of `Checks` that runs while it is switched off: the website (lint, strict build, links), the v1 build
-# under /v1/, the Worker build, the workflows themselves, the repository rules and, for the jobs that the change can
-# affect (tools/ci/changed-jobs.sh), the code gate. The jobs are those of checks.yaml, copied, but for its job
-# `code-go`, which is three jobs here; the rest (arm64, os-containers, deny, smokes, release, advisories) need Docker or a runner
-# that ours are not. `Checks` stays off until then, and this file goes when it is switched on. One name to require: the
-# job `light`. Every night everything runs on main, whatever changed.
+# The quick set, which every pull request runs: the website (lint, strict build, links), the v1 build under /v1/, the
+# Worker build, the workflows themselves, the repository rules and, for the jobs that the change can affect
+# (tools/ci/changed-jobs.sh), the code gate. One name to require: the job `light`, the required check of a pull request.
+# The full set is `Checks` (checks.yaml), which runs on every push to main and to a release/** branch: it adds what needs
+# Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, the smokes, the advisories and the
+# release and candidate rehearsals). The jobs here are those of checks.yaml, but for its job `code-go`, which is three
+# jobs here. This workflow also runs on every push to main, and every night everything of it runs, whatever changed.
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
 # GitHub's. Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`).
 name: Light

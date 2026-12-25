@@ -38,7 +38,7 @@ v2 lives on `main` of [opwerm/sluis](https://github.com/opwerm/sluis), where its
 
 `main` has an enforced ruleset with no bypass for anyone:
 
-- the `checks` job must pass on a branch that is up to date with `main`;
+- the `light` job (the quick set, workflow `Light`) must pass;
 - merges are by rebase only;
 - force-push and deletion are blocked.
 
@@ -82,6 +82,13 @@ Start a breaking bullet with **Breaking:** and say what to do first. Pure refact
 ## Checks are the gate
 
 Green CI is the merge gate: a pull request with a red or a skipped required check is not merged. Run the same checks locally first, with `devbox run -- just check` ([Tools, checks and verification](/contributing/tools/)). CI checks the site build and its links, the requirements catalogue, the decision records, file names, the agent wiring, and content that must not be public.
+
+CI has two sets:
+
+- **The quick set,** workflow `Light`, runs on every pull request. Its job `light` is the required check.
+- **The full set,** workflow `Checks`, adds what needs Docker or GitHub's runners: the boards' builds, the OS containers, the deny matrix, the smokes of the local installation, the advisories, the release rehearsal and the candidate rehearsal. It runs on every push to `main`, on every push to a `release/**` branch and in the merge queue. A red run on `main` is handled as [After the merge](#after-the-merge) says.
+
+Name the branch of a release's pull request `release/<version>`, and merge it when `Checks` is green on its head too.
 
 ## Review
 
