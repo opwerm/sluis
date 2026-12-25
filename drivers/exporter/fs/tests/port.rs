@@ -30,8 +30,9 @@ fn serve(socket: &Path, root: &Path, me_is: &'static str) -> tokio::sync::onesho
     // No pointer is declared, as the host opens it (src/main.rs).
     let router = Service(Fs::open(root).unwrap()).router();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(sluis_kit::serve_with(
+    tokio::spawn(sluis_kit::serve_reading_with(
         cfg,
+        sluis_kit::BACKUP_MESSAGE_MAX,
         router,
         async move {
             let _ = rx.await;
@@ -99,6 +100,120 @@ async fn the_atoom_driver_smoke_an_object_is_written_once_and_never_rewritten() 
         .into_owned();
     assert_eq!(got.data, b"x");
     let _ = stop.send(());
+}
+
+/// The largest archive goes through in one message and comes back; a message larger than the socket's limit is refused
+/// and nothing is written.
+#[tokio::test]
+async fn an_archive_of_the_largest_size_is_taken_and_a_larger_message_is_not() {
+    let (r, s) = (root(), tempfile::tempdir().unwrap());
+    let sock = s.path().join("blob.sock");
+    let stop = serve(&sock, r.path(), "exporter");
+    up(&sock).await;
+    let client = dial(&sock);
+    let c = BlobServiceClient::new(
+        client.transport(),
+        client
+            .config()
+            .with_default_max_message_size(sluis_kit::BACKUP_MESSAGE_MAX),
+    );
+    let create = |path: &str, n: usize| CreateRequest {
+        path: path.into(),
+        data: vec![7; n],
+        ..Default::default()
+    };
+    c.create(create("largest", sluis_kit::BACKUP_ARCHIVE_MAX))
+        .await
+        .unwrap();
+    let got = c
+        .get(BlobGetRequest {
+            path: "largest".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_owned();
+    assert_eq!(got.data.len(), sluis_kit::BACKUP_ARCHIVE_MAX);
+    let e = c
+        .create(create("larger", sluis_kit::BACKUP_MESSAGE_MAX + 1))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            e.code,
+            ErrorCode::ResourceExhausted | ErrorCode::Unavailable | ErrorCode::Internal
+        ),
+        "{e:?}"
+    );
+    assert!(!r.path().join("larger").exists());
+    let _ = stop.send(());
+}
+
+/// The driver of the next test, alone in its process so that the peak it reads is its own. Without the variables it
+/// does nothing.
+#[tokio::test]
+async fn the_driver_in_its_own_process() {
+    let (Ok(sock), Ok(root)) = (std::env::var("PORT_SOCK"), std::env::var("PORT_ROOT")) else {
+        return;
+    };
+    let _stop = serve(Path::new(&sock), Path::new(&root), "exporter");
+    std::future::pending::<()>().await;
+}
+
+/// The unit of the driver has `MemoryMax=64M`: one create and one read of the largest archive stay below it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_largest_archive_stays_within_the_memory_of_the_unit() {
+    let (r, s) = (root(), tempfile::tempdir().unwrap());
+    let sock = s.path().join("blob.sock");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "the_driver_in_its_own_process"])
+        .env("PORT_SOCK", &sock)
+        .env("PORT_ROOT", r.path())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    up(&sock).await;
+    let pid = child.id();
+    let at_rest = peak_of(pid);
+    let client = dial(&sock);
+    let c = BlobServiceClient::new(
+        client.transport(),
+        client
+            .config()
+            .with_default_max_message_size(sluis_kit::BACKUP_MESSAGE_MAX),
+    );
+    let created = c
+        .create(CreateRequest {
+            path: "largest".into(),
+            data: vec![7; sluis_kit::BACKUP_ARCHIVE_MAX],
+            ..Default::default()
+        })
+        .await;
+    let got = c
+        .get(BlobGetRequest {
+            path: "largest".into(),
+            ..Default::default()
+        })
+        .await;
+    let peak = peak_of(pid);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    created.unwrap();
+    got.unwrap();
+    println!("the driver's peak: {peak} KiB, at rest {at_rest} KiB");
+    assert!(peak < 64 * 1024, "the peak was {peak} KiB");
+}
+
+fn peak_of(pid: u32) -> u64 {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .unwrap()
+        .lines()
+        .find(|l| l.starts_with("VmHWM:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .unwrap()
+        .parse()
+        .unwrap()
 }
 
 #[tokio::test]

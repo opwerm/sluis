@@ -69,7 +69,46 @@ pub async fn serve(
     router: Router,
     shutdown: impl Future<Output = ()> + Send,
 ) -> anyhow::Result<()> {
-    serve_inner(cfg, router, shutdown, Identities::registry()?).await
+    serve_inner(cfg, router, shutdown, Identities::registry()?, None).await
+}
+
+/// [`serve`] for a server whose requests may be larger than the socket's 4 MiB: it reads at most `read_max_bytes` of
+/// one request message, compressed or not. It is for one socket that says why it needs it; every other server keeps the
+/// default.
+///
+/// # Errors
+///
+/// As [`serve`].
+pub async fn serve_reading(
+    cfg: ServerConfig,
+    read_max_bytes: usize,
+    router: Router,
+    shutdown: impl Future<Output = ()> + Send,
+) -> anyhow::Result<()> {
+    serve_inner(
+        cfg,
+        router,
+        shutdown,
+        Identities::registry()?,
+        Some(read_max_bytes),
+    )
+    .await
+}
+
+/// [`serve_reading`] with a table of uids of a test's own choosing. Test and example builds only.
+///
+/// # Errors
+///
+/// As [`serve_with`].
+#[cfg(feature = "test-identities")]
+pub async fn serve_reading_with(
+    cfg: ServerConfig,
+    read_max_bytes: usize,
+    router: Router,
+    shutdown: impl Future<Output = ()> + Send,
+    identities: Identities,
+) -> anyhow::Result<()> {
+    serve_inner(cfg, router, shutdown, identities, Some(read_max_bytes)).await
 }
 
 /// [`serve`] with a table of uids of a test's own choosing. Test and example builds only.
@@ -84,7 +123,7 @@ pub async fn serve_with(
     shutdown: impl Future<Output = ()> + Send,
     identities: Identities,
 ) -> anyhow::Result<()> {
-    serve_inner(cfg, router, shutdown, identities).await
+    serve_inner(cfg, router, shutdown, identities, None).await
 }
 
 async fn serve_inner(
@@ -92,6 +131,7 @@ async fn serve_inner(
     router: Router,
     shutdown: impl Future<Output = ()> + Send,
     identities: Identities,
+    read_max_bytes: Option<usize>,
 ) -> anyhow::Result<()> {
     let rule = Rule {
         actor: cfg.actor,
@@ -106,6 +146,9 @@ async fn serve_inner(
     socket.mode = cfg.mode;
     socket.socket_gid = cfg.socket_gid;
     socket.default_deadline = cfg.default_deadline;
+    if let Some(n) = read_max_bytes {
+        socket = socket.with_read_max_bytes(n);
+    }
     tracing::info!(actor = cfg.actor, boundary = %cfg.boundary, "listening");
     atoom_socket::serve(socket, router, shutdown).await
 }

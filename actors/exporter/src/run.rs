@@ -47,9 +47,11 @@ use sluis_kit::cli::{Commands, Flags, Refused, shutdown_signal};
 use sluis_kit::{Client, dial};
 use sluis_proto::sluis::exporter::v2alpha1::export_manifest::Entry;
 use sluis_store::{Backoff, Event, Kind, ResumePoint, Watch, WatchOpts};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::audit::Auditor;
+use crate::backup::{self, Job};
 use crate::config::{self, Doc, Refused as DocRefused, Sockets};
 use crate::publish::{Publisher, Timing};
 use crate::state::{Cursors, Manifest, Points, Read, Reports, Source, usable};
@@ -333,6 +335,12 @@ impl<D: Destination + 'static> Engine<D> {
             backoff: c.backoff,
             inner: Arc::new(inner),
         })
+    }
+
+    /// The engine's emitter, for the other work of the process.
+    #[must_use]
+    pub fn auditor(&self) -> Auditor {
+        self.inner.audit.clone()
     }
 
     /// Runs until `shutdown` resolves.
@@ -723,6 +731,9 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
             documents: d.documents,
         })
         .collect();
+    let blob = s.sockets.driver("blob");
+    let store = s.sockets.store.clone();
+    let boundary = s.boundary.clone();
     let engine = Engine::new(EngineConfig {
         audit: AuditConfig {
             actor: "exporter".into(),
@@ -742,8 +753,43 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
         backoff: Backoff::default(),
         now: SystemTime::now,
     })?;
+    // The backup job runs beside the engine, with or without a destination. It needs its state directory.
+    let (stop, stopping) = watch::channel(false);
+    let job = match s.state_dir {
+        Some(state_dir) => {
+            let job = Job::new(
+                backup::Config {
+                    boundary,
+                    store,
+                    blob,
+                    state_dir,
+                    timing: backup::Timing::default(),
+                    now: SystemTime::now,
+                },
+                engine.auditor(),
+            )?;
+            // SIGUSR1 asks for a run now: only root and exporter@'s own user can send it.
+            let trigger = Arc::new(Notify::new());
+            let mut signals = signal(SignalKind::user_defined1())?;
+            tokio::spawn({
+                let trigger = Arc::clone(&trigger);
+                async move {
+                    while signals.recv().await.is_some() {
+                        trigger.notify_one();
+                    }
+                }
+            });
+            Some(tokio::spawn(job.run(trigger, stopping)))
+        }
+        None => None,
+    };
     tracing::info!("following SigningRing and KeyRevocation");
-    engine.run(shutdown).await
+    let ended = engine.run(shutdown).await;
+    let _ = stop.send(true);
+    if let Some(job) = job {
+        let _ = job.await;
+    }
+    ended
 }
 
 /// The flags of `exporter` beyond the global ones of the kit.

@@ -1540,6 +1540,15 @@ local-kv-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person kv
 
+# The smoke of exporter@'s backup job against the running local installation (`just local-up` first, with the identity
+# provider of `just local-idp`): alice writes a KV secret and revokes a session of her own, the run gets a BackupPlan with
+# two keys made for it, exporter@ is asked for an archive with SIGUSR1, and the archive, opened with the test key, is
+# compared with what store@ holds; `backup.completed` is in the audit log. The run's own BackupPlan is put back. Needs
+# Docker. The job `smokes` of CI runs it.
+local-backup-smoke:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person backup
+
 # The smoke of `sluis kube`, `sluis kubeconfig` and `sluis aws` against the running local installation (`just local-up` first,
 # with the identity provider of `just local-idp`): etcd and a Kubernetes API server in containers on the project's network, images
 # pinned by digest, which trust the installation's issuer; alice signs in, kubectl (from its pinned image) runs with the file

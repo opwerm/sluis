@@ -1,6 +1,7 @@
 //! `exporter` (exporter@): it publishes the kinds that the kind registry marks exportable to destinations outside
 //! sluis, through the destination port (ADR 0009). It holds no signing key and serves no socket: it is a client of
-//! store@, of the audit transport and of the driver of each destination.
+//! store@, of the audit transport and of the driver of each destination. It also runs the backup job ([`backup`]),
+//! with or without a destination.
 //!
 //! The first version builds one document, the static key set: the JSON Web Key Set of the ring, without a `kid`
 //! that `KeyRevocation` lists ([`keyset`]), written whole and atomically to a directory. It watches `SigningRing`
@@ -19,6 +20,7 @@
 //! it answers a request at a time and a refusal costs one request; here the object lives on between two runs.
 
 pub mod audit;
+pub mod backup;
 pub mod config;
 pub mod digest;
 pub mod keyset;

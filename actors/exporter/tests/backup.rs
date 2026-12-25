@@ -1,0 +1,1302 @@
+//! The backup job against stand-ins for store@ (with `ListTenants` and the lease), the blob driver and the audit
+//! transport. Every call between them is Connect over `proto/`, and every archive is opened with a key of the test.
+#![allow(refining_impl_trait)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use atoom_blocks_state::atoom::state::v1alpha1::{
+    ListTenantsRequest, ListTenantsResponse, StateService, StateServiceExt,
+};
+use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
+use aws_lc_rs::encoding::AsDer;
+use buffa::Message as _;
+use buffa_types::google::protobuf::Duration as Wire;
+use common::{FakeSpool, SpoolSvc};
+use connectrpc::error::ErrorCode;
+use connectrpc::{RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream};
+use exporter::audit::Auditor;
+use exporter::backup::state::{Dir, Record, State};
+use exporter::backup::{Config, Job, Outcome, Timing};
+use sluis_backup::sluis::LABELS;
+use sluis_backup::{ArchiveKey, Error, Identity, Item as ArchiveItem, Labels, Reader, Stanza};
+use sluis_kit::{Allow, Identities, ServerConfig, refusal};
+use sluis_proto::atoom::blob::v1alpha1::{
+    BlobGetRequest, BlobGetResponse, BlobListRequest, BlobListResponse, BlobService,
+    BlobServiceExt, CreateRequest, CreateResponse, PutRequest, PutResponse,
+};
+use sluis_proto::atoom::transport::v1alpha1::TransportServiceExt;
+use sluis_proto::sluis::config::v2alpha1::{BackupPlan, BackupRecipient, Boundary};
+use sluis_proto::sluis::store::v2alpha1::{
+    GetRequest, GetResponse, GetSignedConfigRequest, GetSignedConfigResponse, Item, ListRequest,
+    ListResponse, StoreService, StoreServiceExt, Verb, WatchRequest, WatchResponse, WriteRequest,
+    WriteResponse,
+};
+use sluis_proto::sluis::r#type::v2alpha1::Address;
+use tokio::sync::oneshot;
+
+// ---------------------------------------------------------------- store@
+
+/// (kind, tenant, id).
+type Key = (String, String, String);
+
+#[derive(Default)]
+struct Vault {
+    items: BTreeMap<Key, Vec<u8>>,
+    /// Every `list` and `list_tenants`, in order: `list <kind> <tenant>`, `tenants <kind>`.
+    calls: Vec<String>,
+    /// The lease: its version and whether it is held.
+    lease: (u64, bool),
+    /// Items that appear when a `list` of the kind named first is answered.
+    appear: Vec<(String, Key, Vec<u8>)>,
+    /// Kinds whose next page token is refused, once for each entry.
+    expire: Vec<String>,
+    /// Kinds whose page tokens are refused always.
+    expired: BTreeSet<String>,
+    /// Kinds whose tenant token is refused once.
+    expire_tenants: Vec<String>,
+}
+
+#[derive(Default)]
+struct Store {
+    vault: Mutex<Vault>,
+    /// Every write of the lease is refused as lost after the list of this kind began, and the list waits.
+    steal_at: Mutex<Option<String>>,
+    stolen: AtomicBool,
+    down: AtomicBool,
+    /// A renewal of the lease is applied at once and answered a second later.
+    slow_renewal: AtomicBool,
+}
+
+impl Store {
+    fn put(&self, kind: &str, tenant: &str, id: &str, value: &[u8]) {
+        self.vault
+            .lock()
+            .unwrap()
+            .items
+            .insert((kind.into(), tenant.into(), id.into()), value.to_vec());
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.vault.lock().unwrap().calls.clone()
+    }
+}
+
+fn wire(k: &Key, value: &[u8]) -> Item {
+    Item {
+        address: Address {
+            kind: k.0.clone(),
+            tenant: k.1.clone(),
+            id: k.2.clone(),
+            ..Address::default()
+        }
+        .into(),
+        version: 1,
+        value: value.to_vec(),
+        ..Item::default()
+    }
+}
+
+struct StoreSvc(Arc<Store>);
+
+impl StoreService for StoreSvc {
+    async fn get(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, GetRequest>,
+    ) -> ServiceResult<GetResponse> {
+        let key = (
+            r.address.kind.to_string(),
+            r.address.tenant.to_string(),
+            r.address.id.to_string(),
+        );
+        match self.0.vault.lock().unwrap().items.get(&key) {
+            Some(v) => Response::ok(GetResponse {
+                item: Some(wire(&key, v)).into(),
+                ..GetResponse::default()
+            }),
+            None => Err(refusal(ErrorCode::NotFound, "absent", "")),
+        }
+    }
+
+    /// A page holds one item, so that every kind with two has a token.
+    async fn list(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, ListRequest>,
+    ) -> ServiceResult<ListResponse> {
+        let (kind, tenant, token) = (
+            r.kind.to_string(),
+            r.tenant.to_string(),
+            r.page_token.to_string(),
+        );
+        let config = matches!(kind.as_str(), "backup-plan" | "boundary");
+        if self.0.down.load(Ordering::SeqCst) && !config {
+            return Err(refusal(ErrorCode::Unavailable, "engine", ""));
+        }
+        let steal = self.0.steal_at.lock().unwrap().as_deref() == Some(&kind);
+        if steal {
+            self.0.stolen.store(true, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        let mut v = self.0.vault.lock().unwrap();
+        if !config {
+            v.calls.push(format!("list {kind} {tenant}"));
+        }
+        if !token.is_empty() {
+            let once = v.expire.iter().position(|k| *k == kind);
+            if let Some(i) = once {
+                v.expire.remove(i);
+            }
+            if once.is_some() || v.expired.contains(&kind) {
+                return Err(refusal(ErrorCode::InvalidArgument, "schema", "page_token"));
+            }
+        }
+        let skip: usize = token.parse().unwrap_or(0);
+        let rows: Vec<Item> = v
+            .items
+            .iter()
+            .filter(|((k, t, _), _)| *k == kind && *t == tenant)
+            .map(|(k, b)| wire(k, b))
+            .collect();
+        let more = rows.len() > skip + 1;
+        let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut v.appear)
+            .into_iter()
+            .partition(|(at, _, _)| *at == kind);
+        v.appear = later;
+        for (_, key, value) in now {
+            v.items.insert(key, value);
+        }
+        Response::ok(ListResponse {
+            items: rows.into_iter().skip(skip).take(1).collect(),
+            next_page_token: if more {
+                (skip + 1).to_string()
+            } else {
+                String::new()
+            },
+            ..ListResponse::default()
+        })
+    }
+
+    async fn write(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, WriteRequest>,
+    ) -> ServiceResult<WriteResponse> {
+        let req = r.to_owned_message();
+        let [op] = req.operations.as_slice() else {
+            return Err(refusal(ErrorCode::InvalidArgument, "schema", "operations"));
+        };
+        assert_eq!(op.address.kind, "lease", "the job writes the lease only");
+        assert_eq!(op.address.id, "exporter/backup");
+        let version = {
+            let mut v = self.0.vault.lock().unwrap();
+            let (version, held) = v.lease;
+            match op.verb.as_known() {
+                Some(Verb::CREATE) if held => {
+                    return Err(refusal(ErrorCode::AlreadyExists, "exists", ""));
+                }
+                Some(Verb::CREATE) => {}
+                Some(Verb::UPDATE)
+                    if op.if_version != version || self.0.stolen.load(Ordering::SeqCst) =>
+                {
+                    return Err(refusal(ErrorCode::Aborted, "version", ""));
+                }
+                Some(Verb::UPDATE) => {}
+                _ => return Err(refusal(ErrorCode::PermissionDenied, "rule", "verb")),
+            }
+            v.lease = (version + 1, true);
+            version
+        };
+        let renewal = op.verb.as_known() == Some(Verb::UPDATE);
+        if renewal && self.0.slow_renewal.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let key = ("lease".into(), String::new(), "exporter/backup".into());
+        let mut item = wire(&key, &[]);
+        item.version = version + 1;
+        Response::ok(WriteResponse {
+            items: vec![item],
+            ..WriteResponse::default()
+        })
+    }
+
+    async fn get_signed_config(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, GetSignedConfigRequest>,
+    ) -> ServiceResult<GetSignedConfigResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn watch(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, WatchRequest>,
+    ) -> ServiceResult<ServiceStream<WatchResponse>> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+}
+
+struct StateSvc(Arc<Store>);
+
+impl StateService for StateSvc {
+    /// A page names one tenant, after an empty first page: only an empty token ends the walk.
+    async fn list_tenants(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, ListTenantsRequest>,
+    ) -> ServiceResult<ListTenantsResponse> {
+        let (kind, token) = (r.kind.to_string(), r.page_token.to_string());
+        let mut v = self.0.vault.lock().unwrap();
+        v.calls.push(format!("tenants {kind}"));
+        if !token.is_empty()
+            && let Some(i) = v.expire_tenants.iter().position(|k| *k == kind)
+        {
+            v.expire_tenants.remove(i);
+            return Err(refusal(ErrorCode::InvalidArgument, "schema", "page_token"));
+        }
+        let all: BTreeSet<String> = v
+            .items
+            .keys()
+            .filter(|(k, _, _)| *k == kind)
+            .map(|(_, t, _)| t.clone())
+            .collect();
+        let at: Option<usize> = token.parse().ok();
+        let next = at.map_or(0, |a| a + 1);
+        Response::ok(ListTenantsResponse {
+            tenants: at
+                .and_then(|a| all.iter().nth(a).cloned())
+                .into_iter()
+                .collect(),
+            next_page_token: if at.is_none_or(|a| a + 1 < all.len()) && !all.is_empty() {
+                next.to_string()
+            } else {
+                String::new()
+            },
+            ..ListTenantsResponse::default()
+        })
+    }
+
+    async fn get(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::GetRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::GetResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn list(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::ListRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::ListResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn write(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::WriteRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::WriteResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn watch(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::WatchRequest>,
+    ) -> ServiceResult<ServiceStream<atoom_blocks_state::atoom::state::v1alpha1::WatchResponse>>
+    {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn describe(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::DescribeRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::DescribeResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn count(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, atoom_blocks_state::atoom::state::v1alpha1::CountRequest>,
+    ) -> ServiceResult<atoom_blocks_state::atoom::state::v1alpha1::CountResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+}
+
+// ---------------------------------------------------------------- the blob driver
+
+#[derive(Default)]
+struct Blob {
+    objects: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// Refuse a create with this code.
+    refuse: Mutex<Option<ErrorCode>>,
+    /// Store another byte than the one given.
+    corrupt: AtomicBool,
+    /// A create takes this many milliseconds.
+    slow: AtomicU64,
+    /// What a refused create was given: a driver may still store it, after it gave no answer.
+    late: Mutex<Vec<(String, Vec<u8>)>>,
+}
+
+impl Blob {
+    fn objects(&self) -> BTreeMap<String, Vec<u8>> {
+        self.objects.lock().unwrap().clone()
+    }
+}
+
+struct BlobSvc(Arc<Blob>);
+
+impl BlobService for BlobSvc {
+    async fn put(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, PutRequest>,
+    ) -> ServiceResult<PutResponse> {
+        Err(refusal(ErrorCode::Unimplemented, "unsupported", ""))
+    }
+
+    async fn create(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, CreateRequest>,
+    ) -> ServiceResult<CreateResponse> {
+        if let Some(code) = *self.0.refuse.lock().unwrap() {
+            let given = (r.path.to_string(), r.data.to_vec());
+            self.0.late.lock().unwrap().push(given);
+            return Err(refusal(code, "engine", ""));
+        }
+        let slow = self.0.slow.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(slow)).await;
+        let mut data = r.data.to_vec();
+        if self.0.corrupt.load(Ordering::SeqCst) {
+            data[0] ^= 1;
+        }
+        self.0
+            .objects
+            .lock()
+            .unwrap()
+            .insert(r.path.to_string(), data);
+        Response::ok(CreateResponse::default())
+    }
+
+    async fn get(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, BlobGetRequest>,
+    ) -> ServiceResult<BlobGetResponse> {
+        match self.0.objects.lock().unwrap().get(r.path) {
+            Some(data) => Response::ok(BlobGetResponse {
+                data: data.clone(),
+                ..BlobGetResponse::default()
+            }),
+            None => Err(refusal(ErrorCode::NotFound, "absent", "")),
+        }
+    }
+
+    async fn list(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, BlobListRequest>,
+    ) -> ServiceResult<BlobListResponse> {
+        let paths: Vec<String> = self
+            .0
+            .objects
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|p| p.starts_with(r.prefix) && p.as_str() > r.page_token)
+            .cloned()
+            .collect();
+        Response::ok(BlobListResponse {
+            next_page_token: if paths.len() > 1 {
+                paths[0].clone()
+            } else {
+                String::new()
+            },
+            paths: paths.into_iter().take(1).collect(),
+            ..BlobListResponse::default()
+        })
+    }
+}
+
+// ---------------------------------------------------------------- the keys and the world
+
+struct Key384 {
+    key: PrivateKey,
+}
+
+impl Key384 {
+    fn new() -> Self {
+        Self {
+            key: PrivateKey::generate(&ECDH_P384).unwrap(),
+        }
+    }
+
+    fn spki(&self) -> Vec<u8> {
+        let public = self.key.compute_public_key().unwrap();
+        let der: aws_lc_rs::encoding::PublicKeyX509Der<'_> = public.as_der().unwrap();
+        der.as_ref().to_vec()
+    }
+}
+
+impl Identity for Key384 {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
+        let secret = agreement::agree(
+            &self.key,
+            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
+            Error::Unwrap,
+            |s| Ok(s.to_vec()),
+        )?;
+        Ok(sluis_backup::open_p384(labels, stanza, boundary, &secret).ok())
+    }
+}
+
+fn open(archive: &[u8], key: &Key384) -> Vec<ArchiveItem> {
+    let mut r = Reader::new(archive, &LABELS, key).unwrap();
+    std::iter::from_fn(|| r.next_item().unwrap()).collect()
+}
+
+struct World {
+    store: Arc<Store>,
+    blob: Arc<Blob>,
+    spool: Arc<FakeSpool>,
+    restore: Key384,
+    recovery: Key384,
+    dir: tempfile::TempDir,
+    stops: Vec<oneshot::Sender<()>>,
+}
+
+fn serve(socket: &Path, actor: &'static str, router: Router) -> oneshot::Sender<()> {
+    let me = rustix::process::geteuid().as_raw();
+    let cfg = ServerConfig {
+        actor,
+        boundary: "dev".into(),
+        socket: socket.to_path_buf(),
+        mode: 0o660,
+        socket_gid: None,
+        allow: Allow::Exact("exporter"),
+        default_deadline: Duration::from_secs(60),
+    };
+    let (tx, rx) = oneshot::channel::<()>();
+    tokio::spawn(sluis_kit::serve_reading_with(
+        cfg,
+        sluis_kit::BACKUP_MESSAGE_MAX,
+        router,
+        async move {
+            let _ = rx.await;
+        },
+        Identities::with(0, move |u| (u == me).then_some(("exporter", 0))),
+    ));
+    tx
+}
+
+/// A job over the sockets of `dir`, with its state directory in it.
+fn job_at(dir: &Path) -> Job {
+    job_clocked(dir, SystemTime::now)
+}
+
+fn job_clocked(dir: &Path, now: fn() -> SystemTime) -> Job {
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    let audit = Auditor::new(sluis_audit::Config {
+        actor: "exporter".into(),
+        boundary: "dev".into(),
+        release: "0.0.0-test".into(),
+        transport_socket: dir.join("emit.sock"),
+        key_socket: None,
+        now: None,
+    })
+    .unwrap();
+    Job::new(
+        Config {
+            boundary: "dev".into(),
+            store: dir.join("store.sock"),
+            blob: dir.join("blob.sock"),
+            state_dir: dir.join("state"),
+            timing: Timing {
+                tick: Duration::from_millis(20),
+                lease_ttl: Duration::from_secs(10),
+                renew: Duration::from_millis(50),
+                retry: Duration::from_secs(300),
+            },
+            now,
+        },
+        audit,
+    )
+    .unwrap()
+}
+
+fn plan(interval: Option<i64>, recipients: &[&Key384]) -> Vec<u8> {
+    BackupPlan {
+        interval: interval
+            .map(|seconds| Wire {
+                seconds,
+                ..Wire::default()
+            })
+            .into(),
+        recipients: recipients
+            .iter()
+            .zip(["restore", "recovery"])
+            .map(|(k, role)| BackupRecipient {
+                role: role.into(),
+                public_key: k.spki(),
+                ..BackupRecipient::default()
+            })
+            .collect(),
+        ..BackupPlan::default()
+    }
+    .encode_to_vec()
+}
+
+impl World {
+    /// A world with a plan and items of two tenants.
+    async fn new() -> Self {
+        let w = Self::empty().await;
+        w.store.put(
+            "backup-plan",
+            "",
+            "default",
+            &plan(Some(3600), &[&w.restore, &w.recovery]),
+        );
+        for tenant in ["acme", "beta"] {
+            w.store
+                .put("kv-secret", "", &format!("{tenant}/app"), b"sealed-kv");
+            w.store.put("person", tenant, "p1", b"one");
+            w.store.put("person", tenant, "p2", b"two");
+            w.store.put("data-key-wrap", tenant, "key/1", b"wrap");
+            w.store.put("key-revocation", tenant, "kid/a", b"revoked");
+            w.store.put("tombstone", tenant, "person/gone", b"gone");
+        }
+        w
+    }
+
+    async fn empty() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::default());
+        let blob = Arc::new(Blob::default());
+        let spool = Arc::new(FakeSpool::default());
+        store.put(
+            "boundary",
+            "",
+            "default",
+            &Boundary::default().encode_to_vec(),
+        );
+        let router = Arc::new(StoreSvc(Arc::clone(&store))).register(Router::new());
+        let router = Arc::new(StateSvc(Arc::clone(&store))).register(router);
+        let stops = vec![
+            serve(&dir.path().join("store.sock"), "store", router),
+            serve(
+                &dir.path().join("blob.sock"),
+                "drv",
+                Arc::new(BlobSvc(Arc::clone(&blob))).register(Router::new()),
+            ),
+            serve(
+                &dir.path().join("emit.sock"),
+                "transport",
+                Arc::new(SpoolSvc(Arc::clone(&spool))).register(Router::new()),
+            ),
+        ];
+        for n in ["store.sock", "blob.sock", "emit.sock"] {
+            for _ in 0..500 {
+                if dir.path().join(n).exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+        Self {
+            store,
+            blob,
+            spool,
+            restore: Key384::new(),
+            recovery: Key384::new(),
+            dir,
+            stops,
+        }
+    }
+
+    fn state_dir(&self) -> PathBuf {
+        self.dir.path().join("state")
+    }
+
+    fn job(&self) -> Job {
+        job_at(self.dir.path())
+    }
+
+    fn state(&self) -> State {
+        Dir::new(self.state_dir()).load().unwrap()
+    }
+
+    fn work_is_empty(&self) -> bool {
+        std::fs::read_dir(self.state_dir().join("work")).map_or(true, |mut d| d.next().is_none())
+    }
+
+    /// The one `backup.failed` fact, as text.
+    fn failure(&self) -> String {
+        let failed = self.spool.of("backup.failed");
+        assert_eq!(failed.len(), 1, "one failure");
+        assert!(self.spool.of("backup.completed").is_empty());
+        failed[0].to_string()
+    }
+
+    /// The TTL of the lease passed: the next job may take it.
+    fn lease_ends(&self) {
+        self.store.vault.lock().unwrap().lease.1 = false;
+    }
+
+    fn only_archive(&self) -> (String, Vec<u8>) {
+        let mut objects = self.blob.objects().into_iter();
+        let one = objects.next().unwrap();
+        assert!(objects.next().is_none());
+        one
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        for s in self.stops.drain(..) {
+            let _ = s.send(());
+        }
+    }
+}
+
+fn addresses(items: &[ArchiveItem]) -> BTreeSet<&str> {
+    items.iter().map(|i| i.address.as_str()).collect()
+}
+
+// ---------------------------------------------------------------- the tests
+
+/// The whole run: every item as store@ holds it, both recipients, the order of reading, the fact and the state.
+///
+/// verifies: REQ-BACKUP-017
+/// verifies: REQ-BACKUP-019
+/// verifies: REQ-BACKUP-046
+/// verifies: REQ-BACKUP-047
+/// verifies: REQ-BACKUP-051
+/// verifies: REQ-BACKUP-054
+#[tokio::test]
+async fn a_run_reads_in_order_seals_stores_compares_and_announces() {
+    let w = World::new().await;
+    let mut job = w.job();
+    let Outcome::Done(path) = job.tick(false).await else {
+        panic!("no archive");
+    };
+    let (stored, archive) = w.only_archive();
+    assert_eq!(stored, path);
+    let items = open(&archive, &w.restore);
+    assert_eq!(items.len(), open(&archive, &w.recovery).len());
+    assert_eq!(items.len(), 12);
+    for tenant in ["acme", "beta"] {
+        for a in [
+            format!("dev/-/kv-secret/{tenant}/app"),
+            format!("dev/{tenant}/person/p2"),
+            format!("dev/{tenant}/data-key-wrap/key/1"),
+            format!("dev/{tenant}/tombstone/person/gone"),
+        ] {
+            assert!(addresses(&items).contains(a.as_str()), "{a}");
+        }
+    }
+    let kv = items
+        .iter()
+        .find(|i| i.address == "dev/-/kv-secret/acme/app")
+        .unwrap();
+    assert_eq!(kv.value, b"sealed-kv", "as the store holds it");
+
+    let calls = w.store.calls();
+    let lists: Vec<&str> = calls
+        .iter()
+        .filter_map(|c| c.strip_prefix("list "))
+        .filter_map(|c| c.split(' ').next())
+        .collect();
+    let phase = |k: &str| match k {
+        "key-revocation" | "revocation" | "ssh-revocation" | "tombstone" => 2,
+        "data-key-wrap" => 1,
+        _ => 0,
+    };
+    let phases: Vec<u8> = lists.iter().map(|k| phase(k)).collect();
+    assert!(phases.is_sorted(), "values, wraps, revocations: {lists:?}");
+    assert_eq!(phases.last(), Some(&2));
+    assert!(
+        calls.iter().filter(|c| *c == "tenants person").count() >= 2,
+        "the tenants are asked for again"
+    );
+
+    let done = w.spool.of("backup.completed");
+    assert_eq!(done.len(), 1);
+    let fact = done[0].to_string();
+    let sha = sluis_backup::verify(&archive[..], &LABELS, &w.restore)
+        .unwrap()
+        .sha384;
+    assert!(fact.contains(&sha), "the digest is in the fact");
+    assert_eq!(w.state(), State::default());
+    assert!(w.store.vault.lock().unwrap().lease.0 > 0, "under a lease");
+
+    assert_eq!(job.tick(false).await, Outcome::NotDue);
+    assert_eq!(w.spool.of("backup.completed").len(), 1);
+}
+
+#[tokio::test]
+async fn without_a_plan_the_job_is_idle_and_without_an_interval_it_waits_to_be_asked() {
+    let w = World::empty().await;
+    let mut job = w.job();
+    assert_eq!(job.tick(false).await, Outcome::Idle);
+    assert_eq!(job.tick(true).await, Outcome::Idle);
+    assert_eq!(w.store.vault.lock().unwrap().lease, (0, false));
+    assert!(w.spool.records().is_empty());
+
+    w.store
+        .put("backup-plan", "", "default", &plan(None, &[&w.restore]));
+    assert_eq!(job.tick(false).await, Outcome::Idle);
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+}
+
+#[tokio::test]
+async fn a_run_is_due_when_the_newest_archive_is_older_than_the_interval() {
+    let w = World::new().await;
+    w.blob.objects.lock().unwrap().insert(
+        "dev/0000000001-0000000000000000.sluis-backup".into(),
+        vec![1],
+    );
+    let mut job = w.job();
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(w.blob.objects().len(), 2);
+    assert_eq!(w.job().tick(false).await, Outcome::NotDue);
+}
+
+/// verifies: REQ-BACKUP-051
+#[tokio::test]
+async fn a_lease_that_is_lost_midway_stops_the_run() {
+    let w = World::new().await;
+    *w.store.steal_at.lock().unwrap() = Some("person".into());
+    let mut job = w.job();
+    let outcome = tokio::time::timeout(Duration::from_secs(10), job.tick(false))
+        .await
+        .expect("the run stops, it does not wait for the list");
+    assert_eq!(outcome, Outcome::Failed("lease_lost"));
+    assert!(w.failure().contains("lease_lost"));
+    assert!(w.blob.objects().is_empty());
+    let calls = w.store.calls();
+    assert!(!calls.iter().any(|c| c.starts_with("list key-revocation")));
+}
+
+#[tokio::test]
+async fn a_run_does_not_begin_while_another_holds_the_lease() {
+    let w = World::new().await;
+    w.store.vault.lock().unwrap().lease = (7, true);
+    assert_eq!(w.job().tick(false).await, Outcome::Held);
+    assert!(w.store.calls().is_empty());
+    assert!(w.spool.records().is_empty());
+}
+
+/// A run that ends while a renewal is under way still learns the token of the lease, and the next run takes it.
+#[tokio::test]
+async fn a_renewal_under_way_at_the_end_of_a_run_does_not_cost_the_lease() {
+    let w = World::new().await;
+    w.store.slow_renewal.store(true, Ordering::SeqCst);
+    // The run ends after the first renewal was applied and before it is answered.
+    w.blob.slow.store(300, Ordering::SeqCst);
+    let mut job = w.job();
+    for run in ["first", "second"] {
+        let outcome = job.tick(true).await;
+        assert!(matches!(outcome, Outcome::Done(_)), "{run}: {outcome:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_tenant_that_appears_midway_is_read_and_the_revocations_after_it() {
+    let w = World::new().await;
+    for (kind, id, value) in [("person", "p1", "late"), ("data-key-wrap", "key/1", "late")] {
+        w.store.vault.lock().unwrap().appear.push((
+            "data-key-wrap".into(),
+            (kind.into(), "gamma".into(), id.into()),
+            value.into(),
+        ));
+    }
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+    let items = open(&w.only_archive().1, &w.restore);
+    assert!(addresses(&items).contains("dev/gamma/person/p1"));
+    assert!(addresses(&items).contains("dev/gamma/data-key-wrap/key/1"));
+    let calls = w.store.calls();
+    let late = calls.iter().position(|c| c == "list person gamma").unwrap();
+    assert!(
+        calls[late..]
+            .iter()
+            .any(|c| c.starts_with("list key-revocation")),
+        "the revocations are read again after the late tenant"
+    );
+}
+
+#[tokio::test]
+async fn an_expired_page_token_starts_the_kind_again() {
+    let w = World::new().await;
+    {
+        let mut v = w.store.vault.lock().unwrap();
+        v.expire = vec!["person".into()];
+        v.expire_tenants = vec!["person".into()];
+    }
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+    assert_eq!(open(&w.only_archive().1, &w.restore).len(), 12);
+    let v = w.store.vault.lock().unwrap();
+    assert!(v.expire.is_empty() && v.expire_tenants.is_empty());
+}
+
+#[tokio::test]
+async fn a_token_that_is_always_refused_ends_the_run() {
+    let w = World::new().await;
+    w.store
+        .vault
+        .lock()
+        .unwrap()
+        .expired
+        .insert("person".into());
+    assert_eq!(w.job().tick(false).await, Outcome::Failed("read_unstable"));
+    assert!(w.failure().contains("read_unstable"));
+    assert!(w.blob.objects().is_empty());
+}
+
+#[tokio::test]
+async fn a_store_that_is_down_fails_the_run_and_the_next_one_waits() {
+    let w = World::new().await;
+    w.store.down.store(true, Ordering::SeqCst);
+    let mut job = w.job();
+    assert_eq!(job.tick(false).await, Outcome::Failed("store_unavailable"));
+    w.store.down.store(false, Ordering::SeqCst);
+    assert_eq!(job.tick(false).await, Outcome::NotDue, "not at once");
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+}
+
+/// A record of an archive whose create never reached the destination.
+fn lost_record() -> Record {
+    Record {
+        id: "0123456789abcdef".into(),
+        path: "dev/0000000001-0123456789abcdef.sluis-backup".into(),
+        started_at: 1,
+        bytes: 3,
+        sha384: "0".repeat(96),
+        ..Record::default()
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_was_asked_for_follows_an_earlier_archive_that_failed() {
+    let w = World::new().await;
+    let mut job = w.job();
+    Dir::new(w.state_dir())
+        .save(&State {
+            pending: Some(lost_record()),
+            ..State::default()
+        })
+        .unwrap();
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+    assert_eq!(w.spool.of("backup.failed").len(), 1);
+    assert_eq!(w.spool.of("backup.completed").len(), 1);
+}
+
+/// The loop is asked while the audit log takes nothing, with an earlier archive that is not announced (`earlier`) or
+/// without one; then the audit log comes back. `wanted` facts of success are waited for, and no more may follow. The
+/// number of archives at the destination at the end.
+async fn asked_while_the_audit_log_is_away(earlier: bool, wanted: usize) -> usize {
+    let mut w = World::empty().await;
+    w.store
+        .put("backup-plan", "", "default", &plan(None, &[&w.restore]));
+    let _ = w.stops.pop().unwrap().send(());
+    std::fs::remove_file(w.dir.path().join("emit.sock")).ok();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let job = w.job();
+    if earlier {
+        let data = b"abc".to_vec();
+        let sha = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &data);
+        let record = Record {
+            sha384: sha.as_ref().iter().map(|b| format!("{b:02x}")).collect(),
+            ..lost_record()
+        };
+        w.blob
+            .objects
+            .lock()
+            .unwrap()
+            .insert(record.path.clone(), data);
+        Dir::new(w.state_dir())
+            .save(&State {
+                pending: Some(record),
+                ..State::default()
+            })
+            .unwrap();
+    }
+    let trigger = Arc::new(tokio::sync::Notify::new());
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(job.run(Arc::clone(&trigger), stopping));
+    trigger.notify_one();
+    // Every look with a pending archive takes the lease: at the third, the asked-for look has ended.
+    for _ in 0..600 {
+        if w.store.vault.lock().unwrap().lease.0 >= 3 && w.state().pending.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(w.spool.records().is_empty());
+    assert!(w.state().pending.is_some());
+    w.stops.push(serve(
+        &w.dir.path().join("emit.sock"),
+        "transport",
+        Arc::new(SpoolSvc(Arc::clone(&w.spool))).register(Router::new()),
+    ));
+    for _ in 0..300 {
+        if w.spool.of("backup.completed").len() >= wanted {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Time for a run too many.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    stop.send(true).unwrap();
+    running.await.unwrap();
+    assert_eq!(w.spool.of("backup.completed").len(), wanted);
+    w.blob.objects().len()
+}
+
+#[tokio::test]
+async fn a_run_that_was_asked_for_is_still_owed_while_an_earlier_archive_is_pending() {
+    assert_eq!(asked_while_the_audit_log_is_away(true, 2).await, 2);
+}
+
+#[tokio::test]
+async fn an_asked_for_run_whose_own_archive_is_pending_is_not_made_twice() {
+    assert_eq!(asked_while_the_audit_log_is_away(false, 1).await, 1);
+}
+
+#[tokio::test]
+async fn an_object_that_arrives_after_its_run_was_said_to_have_failed_does_not_count() {
+    let w = World::new().await;
+    *w.blob.refuse.lock().unwrap() = Some(ErrorCode::Unavailable);
+    assert_eq!(
+        w.job().tick(false).await,
+        Outcome::Failed("destination_unavailable")
+    );
+    *w.blob.refuse.lock().unwrap() = None;
+    let (path, data) = w.blob.late.lock().unwrap().pop().unwrap();
+    w.blob.objects.lock().unwrap().insert(path, data);
+    w.lease_ends();
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+    assert_eq!(w.blob.objects().len(), 2);
+}
+
+/// What `skewed` is ahead of the clock, in seconds.
+static SKEW: AtomicU64 = AtomicU64::new(0);
+
+fn skewed() -> SystemTime {
+    SystemTime::now() + Duration::from_secs(SKEW.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn the_wait_after_failures_in_a_row_doubles_up_to_the_interval() {
+    let w = World::new().await;
+    w.store.down.store(true, Ordering::SeqCst);
+    let mut job = job_clocked(w.dir.path(), skewed);
+    let failed = Outcome::Failed("store_unavailable");
+    assert_eq!(job.tick(false).await, failed);
+    // The plan's interval is an hour and the first wait 5 minutes.
+    for wait in [300, 600, 1200, 2400, 3600, 3600] {
+        SKEW.fetch_add(wait - 10, Ordering::SeqCst);
+        assert_eq!(job.tick(false).await, Outcome::NotDue, "before {wait} s");
+        SKEW.fetch_add(10, Ordering::SeqCst);
+        assert_eq!(job.tick(false).await, failed, "after {wait} s");
+    }
+    // A run that was asked for succeeds: the next failure waits 5 minutes again.
+    w.store.down.store(false, Ordering::SeqCst);
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+    w.store.down.store(true, Ordering::SeqCst);
+    SKEW.fetch_add(3600, Ordering::SeqCst);
+    assert_eq!(job.tick(false).await, failed);
+    SKEW.fetch_add(300, Ordering::SeqCst);
+    assert_eq!(job.tick(false).await, failed, "the wait began again");
+}
+
+/// verifies: REQ-BACKUP-051
+#[tokio::test]
+async fn an_archive_that_is_too_large_is_refused() {
+    // 10 MiB of items cannot be read into an archive; 7 MiB are read, and their archive is too large.
+    for items in [10, 7] {
+        let w = World::new().await;
+        for i in 0..items {
+            w.store
+                .put("person", "acme", &format!("big{i:02}"), &vec![7; 1 << 20]);
+        }
+        assert_eq!(w.job().tick(false).await, Outcome::Failed("too_large"));
+        assert!(w.failure().contains("too_large"));
+        assert!(w.blob.objects().is_empty());
+        assert_eq!(w.state(), State::default());
+        assert!(w.work_is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_destination_that_refuses_or_stores_something_else_fails_the_run() {
+    for (code, why) in [
+        (ErrorCode::PermissionDenied, "destination_refused"),
+        (ErrorCode::ResourceExhausted, "destination_refused"),
+        (ErrorCode::Unavailable, "destination_unavailable"),
+    ] {
+        let w = World::new().await;
+        *w.blob.refuse.lock().unwrap() = Some(code);
+        assert_eq!(w.job().tick(false).await, Outcome::Failed(why));
+        assert!(w.failure().contains(why));
+        assert!(w.state().pending.is_none());
+    }
+
+    let w = World::new().await;
+    w.blob.corrupt.store(true, Ordering::SeqCst);
+    assert_eq!(
+        w.job().tick(false).await,
+        Outcome::Failed("digest_mismatch")
+    );
+    assert!(w.failure().contains("digest_mismatch"));
+    assert_eq!(w.state().rejected, vec![w.only_archive().0]);
+    // The object is not a backup: a job that starts anew runs.
+    w.blob.corrupt.store(false, Ordering::SeqCst);
+    w.lease_ends();
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+}
+
+#[tokio::test]
+async fn what_a_crashed_run_left_is_removed_and_its_end_is_said() {
+    let w = World::new().await;
+    let work = w.state_dir().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("items"), b"left").unwrap();
+    std::fs::write(w.state_dir().join("backup.json.tmp"), b"half").unwrap();
+    drop(w.job());
+    assert!(w.work_is_empty());
+    assert!(!w.state_dir().join("backup.json.tmp").exists());
+
+    // It died before the create reached the destination: that run failed, whatever it had meant to say.
+    let record = Record {
+        id: "0123456789abcdef".into(),
+        path: "dev/0000000001-0123456789abcdef.sluis-backup".into(),
+        started_at: 1,
+        bytes: 3,
+        sha384: "0".repeat(96),
+        ..Record::default()
+    };
+    let dir = Dir::new(w.state_dir());
+    dir.save(&State {
+        pending: Some(record.clone()),
+        ..State::default()
+    })
+    .unwrap();
+    assert_eq!(w.job().tick(false).await, Outcome::Failed("interrupted"));
+    assert!(w.failure().contains("interrupted"));
+    assert_eq!(
+        w.state(),
+        State {
+            rejected: vec![record.path.clone()],
+            ..State::default()
+        }
+    );
+
+    // It died after the create: the object is compared, and the fact says what is there.
+    w.lease_ends();
+    let data = b"abc".to_vec();
+    let sha: String = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &data)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    w.blob
+        .objects
+        .lock()
+        .unwrap()
+        .insert(record.path.clone(), data);
+    dir.save(&State {
+        pending: Some(Record {
+            sha384: sha,
+            ..record.clone()
+        }),
+        ..State::default()
+    })
+    .unwrap();
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(p) if p == record.path));
+    assert_eq!(w.spool.of("backup.completed").len(), 1);
+    assert_eq!(w.state(), State::default());
+}
+
+#[tokio::test]
+async fn a_fact_that_the_transport_does_not_take_is_said_later() {
+    let mut w = World::new().await;
+    // The transport goes away: it was started last.
+    let _ = w.stops.pop().unwrap().send(());
+    std::fs::remove_file(w.dir.path().join("emit.sock")).ok();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut job = w.job();
+    assert_eq!(job.tick(false).await, Outcome::Pending);
+    assert!(w.state().pending.is_some(), "no success is lost");
+    assert_eq!(job.tick(false).await, Outcome::Pending);
+    assert_eq!(w.blob.objects().len(), 1, "and no second archive");
+    w.stops.push(serve(
+        &w.dir.path().join("emit.sock"),
+        "transport",
+        Arc::new(SpoolSvc(Arc::clone(&w.spool))).register(Router::new()),
+    ));
+    for _ in 0..200 {
+        if matches!(job.tick(false).await, Outcome::Done(_)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(w.spool.of("backup.completed").len(), 1);
+    assert_eq!(w.state(), State::default());
+}
+
+#[tokio::test]
+async fn the_loop_runs_when_it_is_asked_and_stops_when_it_is_told() {
+    let w = World::empty().await;
+    w.store
+        .put("backup-plan", "", "default", &plan(None, &[&w.restore]));
+    let trigger = Arc::new(tokio::sync::Notify::new());
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let job = tokio::spawn(w.job().run(Arc::clone(&trigger), stopping));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(w.blob.objects().is_empty());
+    trigger.notify_one();
+    for _ in 0..600 {
+        if !w.spool.of("backup.completed").is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(w.blob.objects().len(), 1);
+    stop.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), job)
+        .await
+        .expect("the job stops")
+        .unwrap();
+}
+
+/// The job of the next test, alone in its process so that the peak it reads is its own: one run against the sockets of
+/// the parent. Without the variable it does nothing.
+#[tokio::test]
+async fn the_job_in_its_own_process() {
+    let Ok(dir) = std::env::var("JOB_DIR") else {
+        return;
+    };
+    assert!(matches!(
+        job_at(Path::new(&dir)).tick(false).await,
+        Outcome::Done(_)
+    ));
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|l| l.starts_with("VmHWM:")).unwrap();
+    println!("PEAK {}", line.split_whitespace().nth(1).unwrap());
+}
+
+/// exporter@'s unit has `MemoryMax=96M`: a run whose archive is near the bound stays below it, with room for the rest of
+/// the process.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_at_nearly_the_largest_archive_stays_within_the_memory_of_the_unit() {
+    let w = World::new().await;
+    for i in 0..22 {
+        w.store
+            .put("person", "acme", &format!("big{i:02}"), &vec![7; 1 << 18]);
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", "the_job_in_its_own_process", "--nocapture"])
+        .env("JOB_DIR", w.dir.path());
+    // The other threads of the runtime serve the child while this one waits.
+    let out = tokio::task::spawn_blocking(move || child.output().unwrap())
+        .await
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    let peak: u64 = said
+        .split("PEAK ")
+        .nth(1)
+        .and_then(|s| s.split_whitespace().next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    let bytes = w.only_archive().1.len();
+    println!("an archive of {bytes} bytes; the job's peak: {peak} KiB");
+    assert!(bytes > 7 << 20, "{bytes} bytes are not near the bound");
+    assert!(peak < 80 * 1024, "the peak was {peak} KiB");
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Neither a value, nor the name of a tenant or of an item, is in a log line or a fact; the archive holds no value in the
+/// clear.
+///
+/// verifies: REQ-BACKUP-032
+#[tokio::test]
+async fn nothing_secret_is_logged_or_said() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    // For the process: a thread's own subscriber misses callsites that another test reached first. The lines of the
+    // other tests of this file are held to the same rule.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
+
+    let w = World::new().await;
+    w.store.put(
+        "kv-secret",
+        "",
+        "hidden-tenant/hidden-item",
+        b"HIDDEN-VALUE",
+    );
+    w.store
+        .put("person", "hidden-tenant", "hidden-item", b"HIDDEN-VALUE");
+    w.store.vault.lock().unwrap().expire = vec!["person".into()];
+    let mut job = w.job();
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    w.blob.corrupt.store(true, Ordering::SeqCst);
+    assert!(matches!(job.tick(true).await, Outcome::Failed(_)));
+    w.store.down.store(true, Ordering::SeqCst);
+    assert!(matches!(job.tick(true).await, Outcome::Failed(_)));
+
+    let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(said.contains("store_unavailable"), "the log was captured");
+    let facts: String = w.spool.records().iter().map(ToString::to_string).collect();
+    for secret in [
+        "HIDDEN",
+        "hidden-tenant",
+        "hidden-item",
+        "acme",
+        "sealed-kv",
+    ] {
+        assert!(!said.contains(secret), "{secret} is in the log");
+        assert!(!facts.contains(secret), "{secret} is in a fact");
+    }
+    let (_, archive) = w.blob.objects().into_iter().next().unwrap();
+    for secret in [b"HIDDEN-VALUE".as_slice(), b"hidden-tenant"] {
+        assert!(!archive.windows(secret.len()).any(|x| x == secret));
+    }
+}
