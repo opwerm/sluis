@@ -1053,12 +1053,13 @@ requirements:
     rationale: "A restore that leaves out what was withdrawn later must be a choice that is recorded (ADR 0091)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/cli.rs]
     verification:
       - {kind: integration-test, ref: "a plan with neither flag, or with both, is refused"}
   - id: REQ-BACKUP-083

@@ -38,7 +38,7 @@ use sluis_kit::cli::Refused;
 use sluis_proto::atoom::store::v1alpha1::DriverItem;
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
-use super::plan::{self, Plan, Request, by_kind};
+use super::plan::{self, Plan, Request, Withdrawals, by_kind};
 use super::target::{self, Target};
 use crate::{maintenance, messages};
 
@@ -102,6 +102,7 @@ pub struct Report {
     pub resumed: bool,
     /// Every backed-up kind, in the order of a restore.
     pub kinds: Vec<Row>,
+    pub withdrawals: Withdrawals,
 }
 
 /// Why a restore that had begun stopped: the closed reason of `restore.failed`, and what the operator is told.
@@ -168,8 +169,8 @@ pub async fn apply(
     let planned: BTreeMap<&str, u64> = plan
         .kinds
         .iter()
-        .filter(|r| r.items > 0)
-        .map(|r| (r.kind.as_str(), r.items))
+        .filter(|r| r.to_write() > 0)
+        .map(|r| (r.kind.as_str(), r.to_write()))
         .collect();
     let fact = |action, reason| fact(&plan, action, &planned, reason);
     if !said(apply.audit, fact(STARTED, "")).await {
@@ -194,6 +195,7 @@ pub async fn apply(
             plan_digest: plan.digest,
             resumed: plan.resume,
             kinds,
+            withdrawals: plan.withdrawals,
         }),
         Err(stop) => {
             if !said(apply.audit, fact(FAILED, stop.reason)).await {
@@ -392,7 +394,7 @@ impl Run<'_> {
             .map(|r| {
                 let row = Row {
                     kind: r.kind.clone(),
-                    items: r.items,
+                    items: r.to_write(),
                     ..Row::default()
                 };
                 (r.kind.clone(), row)
@@ -650,6 +652,20 @@ fn fact(plan: &Plan, action: &str, kinds: &BTreeMap<&str, u64>, reason: &str) ->
     members.insert("plan_digest".into(), Value::String(plan.digest.clone()));
     members.insert("resumed".into(), Value::Bool(plan.resume));
     members.insert("kinds".into(), Value::Object(kinds));
+    // The row of restore.failed has no member of the withdrawals.
+    if action != FAILED {
+        let w = &plan.withdrawals;
+        if let Some(sha384) = &w.prepared_sha384 {
+            members.insert("prepared_sha384".into(), json!(sha384));
+        }
+        if let Some(node) = &w.node_thumbprint {
+            members.insert("node_thumbprint".into(), json!(node));
+        }
+        members.insert("wraps_added".into(), json!(w.wraps_added));
+        members.insert("withheld".into(), json!(w.withheld));
+        members.insert("revocations_added".into(), json!(w.revocations_added));
+        members.insert("without_log".into(), json!(w.without_log));
+    }
     Event {
         action: Action {
             name: action.to_owned(),
@@ -689,7 +705,7 @@ async fn said(audit: &Emitter, event: Event) -> bool {
 impl Report {
     /// What the operator does next.
     fn next(&self) -> Vec<String> {
-        vec![
+        let mut steps = vec![
             "start the durable driver again without --allow-restore".into(),
             "delete the job-state.json of exporter@".into(),
             "start store@, then the other actors".into(),
@@ -698,7 +714,14 @@ impl Report {
                 self.boundary
             ),
             "wait one hour before users are let in: spent grants and replay guards are not restored".into(),
-        ]
+        ];
+        if self.withdrawals.node_thumbprint.is_some() {
+            steps.push(
+                "when the node is a new one, revoke the token keys of the lost node (`sluis key revoke`, reason lost-board): until then the new key waits to sign"
+                    .into(),
+            );
+        }
+        steps
     }
 
     /// The report as one JSON object (cli.md, "JSON output").
@@ -720,6 +743,8 @@ impl Report {
             "plan_digest": self.plan_digest,
             "resumed": self.resumed,
             "kinds": kinds,
+            "prepared_sha384": self.withdrawals.prepared_sha384,
+            "without_log": self.withdrawals.without_log,
             "mark_kept": true,
             "next": self.next(),
         })
@@ -739,12 +764,15 @@ impl Report {
         writeln!(s, "archive {}", self.archive)?;
         writeln!(s, "  sha384 {}", self.sha384)?;
         writeln!(s, "plan digest {}", self.plan_digest)?;
+        if self.withdrawals.without_log {
+            writeln!(s, "the audit log was not read")?;
+        }
         if self.resumed {
             writeln!(s, "this run finished a restore that had stopped")?;
         }
         writeln!(s, "kinds, in the order of a restore:")?;
         for r in &self.kinds {
-            if r.items == 0 {
+            if r.items == 0 && r.read_back == 0 {
                 writeln!(s, "  {}: empty", r.kind)?;
                 continue;
             }

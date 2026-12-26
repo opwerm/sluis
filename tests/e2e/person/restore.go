@@ -213,7 +213,8 @@ func restoreSmoke() error {
 func (c *config) restoreSteps(ctx context.Context, source, identity, sha string) error {
 	fmt.Println("== 4. store restore: a wrong plan digest, plan, apply, and apply again")
 	restore := func(args ...string) (string, error) {
-		return c.local(ctx, append([]string{"restore", args[0], source, identity, sha}, args[1:]...)...)
+		// The audit log is not read here: `plan` and `apply` take that choice from the operator.
+		return c.local(ctx, append([]string{"restore", args[0], source, identity, sha, "--without-log"}, args[1:]...)...)
 	}
 	if _, err := restore("apply", "--plan-digest", strings.Repeat("0", 96)); refusedWith(err, "--plan-digest") != nil {
 		return fmt.Errorf("apply with a wrong plan digest: %w", refusedWith(err, "--plan-digest"))

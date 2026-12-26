@@ -30,7 +30,7 @@ const KEYS: [(&str, &str, &str, &str, [u8; 32]); 3] = [
     ("-", "secret/dev", "dev", "secret", [0xa3; 32]),
 ];
 
-fn label(k: &Key) -> String {
+pub(super) fn label(k: &Key) -> String {
     thumbprint_label(k.recipient().thumbprint()).unwrap()
 }
 
@@ -45,7 +45,7 @@ fn context<'a>(tenant: &'a str, purpose: &'a str, recipient: &'a str) -> WrapCon
 }
 
 /// The wrap of one data key for `holder`, as key@ writes it.
-fn wrap_item(of: usize, holder: &Key) -> Item {
+pub(super) fn wrap_item(of: usize, holder: &Key) -> Item {
     let (tenant, name, scope, purpose, key) = KEYS[of];
     let to = label(holder);
     let made = wrap_data_key(
@@ -76,7 +76,7 @@ fn wrap_item(of: usize, holder: &Key) -> Item {
 }
 
 /// Adds items to the content, in the order an archive has them.
-fn add(content: &mut Content, items: impl IntoIterator<Item = Item>) {
+pub(super) fn add(content: &mut Content, items: impl IntoIterator<Item = Item>) {
     for i in items {
         let kind = i.address.split('/').nth(2).unwrap().to_owned();
         content.items.entry(kind).or_default().push(i);
@@ -87,15 +87,15 @@ fn add(content: &mut Content, items: impl IntoIterator<Item = Item>) {
 }
 
 /// A lost node: the world, the archive of its data keys and the two keys of the new node.
-struct Lost {
-    w: World,
-    content: Content,
-    node: Key,
-    transport: Key,
+pub(super) struct Lost {
+    pub(super) w: World,
+    pub(super) content: Content,
+    pub(super) node: Key,
+    pub(super) transport: Key,
 }
 
 impl Lost {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let w = World::new();
         let mut content = Content::default();
         for of in 0..KEYS.len() {
@@ -112,7 +112,7 @@ impl Lost {
         }
     }
 
-    fn rewrap(&self) -> Rewrap {
+    pub(super) fn rewrap(&self) -> Rewrap {
         Rewrap {
             node: self.node.recipient(),
             archive: self.transport.recipient(),
@@ -120,13 +120,13 @@ impl Lost {
     }
 
     /// An archive of the content for the recovery key, put where `prepare` reads it.
-    fn archive(&self) -> Vec<u8> {
+    pub(super) fn archive(&self) -> Vec<u8> {
         let archive = self.content.write(&self.w.recovery, false);
         self.w.put_archive(BOUNDARY, &archive);
         archive
     }
 
-    fn prepare(
+    pub(super) fn prepare(
         &self,
         identity: &Key,
         boundary: &str,
