@@ -8,6 +8,8 @@ mod common;
 
 #[path = "restore_apply/mod.rs"]
 mod restore_apply;
+#[path = "restore_board/mod.rs"]
+mod restore_board;
 #[path = "restore_prepare/mod.rs"]
 mod restore_prepare;
 
@@ -289,6 +291,7 @@ impl World {
                 expect_sha384: expect,
                 release: RELEASE,
                 now: UNIX_EPOCH + Duration::from_secs(now),
+                prepared: None,
             },
         )
         .await

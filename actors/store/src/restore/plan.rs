@@ -1,9 +1,13 @@
 //! The plan of a restore: the archive read to its end and checked against the target.
 //!
 //! The plan digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's digest, the target (boundary, release,
-//! config digest, `KeyPlan` recipients), the row of each kind (kind, items, tenants, digest of its file) and the withdrawals
-//! that are applied (none yet). No clock and no random value is in it, so two runs give one digest, and a restore that
-//! stopped can be resumed however late. What has expired is printed, and is fixed by the archive's digest.
+//! config digest, `KeyPlan` recipients), the row of each kind (kind, items, tenants, digest of its file), the SHA-384 of the
+//! prepared document and whether the audit log was left unread. No clock and no random value is in it, so two runs give one
+//! digest, and a restore that stopped can be resumed however late. What has expired is printed, and is fixed by the
+//! archive's digest.
+//!
+//! A prepared document ([`super::input`]) changes what is restored: it adds wraps and revocations and withholds KV items.
+//! It is held to the archive and to the target here; the rows say what the store holds after those changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -16,25 +20,26 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use serde_json::{Value, json};
 use sluis_backup::sluis::{Class, LABELS, RESTORE_ORDER, SCHEMA_VERSION, backed_up_kinds, class};
-use sluis_backup::{File, Identity, Item, Manifest, Reader};
+use sluis_backup::{ArchiveKey, Error, File, Identity, Item, Labels, Manifest, Reader, Stanza};
 use sluis_kit::BACKUP_ARCHIVE_MAX;
 use sluis_kit::cli::{Refused, Usage};
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 use sluis_store::revocation::thumbprint_label;
 
+use super::input::Input;
+use super::prepared::{
+    Changes, KV_SECRET_KIND, KV_VERSION_KIND, Prepared, REVOCATION_KIND, WRAP_KIND, wrap_label,
+};
 use super::source::ArchiveSource;
 use super::target::{self, Target};
 use crate::{maintenance, messages};
 
 /// The name of the form that the plan digest covers.
-const FORMAT: &str = "restore-plan/1";
+const FORMAT: &str = "restore-plan/2";
 /// The highest version that a `Restore` of the store port takes: a driver keeps a version in a signed number and must
 /// still be able to add to it.
 const MAX_VERSION: u64 = 1 << 62;
 
-const WRAP_KIND: &str = "data-key-wrap";
-const KV_SECRET_KIND: &str = "kv-secret";
-const KV_VERSION_KIND: &str = "kv-version";
 /// The purpose of the data key of a KV store, the one that can be rotated on demand.
 const STORE_PURPOSE: &str = "secret";
 
@@ -50,6 +55,8 @@ pub struct Request<'a> {
     pub release: &'a str,
     /// What an expiry is compared with, for the count that is printed.
     pub now: SystemTime,
+    /// The document of `store restore prepare`; None for `--without-log`.
+    pub prepared: Option<&'a Prepared>,
 }
 
 /// What a restore would write of one kind.
@@ -67,6 +74,34 @@ pub struct Row {
     pub sha384: String,
     /// Of what the store would hold of the kind after the restore.
     pub expected_sha384: String,
+    /// Items the prepared document adds to the kind.
+    pub added: u64,
+    /// Items of the archive that the prepared document withholds.
+    pub withheld: u64,
+}
+
+impl Row {
+    /// What a restore writes of the kind: the archive's items, less what is withheld, with what is added.
+    #[must_use]
+    pub fn to_write(&self) -> u64 {
+        self.items.saturating_sub(self.withheld) + self.added
+    }
+}
+
+/// What a restore does beside writing the archive's items.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Withdrawals {
+    /// Of the prepared document; None with `--without-log`.
+    pub prepared_sha384: Option<String>,
+    /// The audit log was not read.
+    pub without_log: bool,
+    /// The thumbprint of the new node's wrapping key, when the document wraps for one.
+    pub node_thumbprint: Option<String>,
+    pub wraps_added: u64,
+    pub revocations_added: u64,
+    /// Revocations of the document that the archive already has.
+    pub revocations_held: u64,
+    pub withheld: u64,
 }
 
 /// A plan that nothing refuses.
@@ -83,6 +118,7 @@ pub struct Plan {
     pub kinds: Vec<Row>,
     /// How many data keys the archive has wraps of, by purpose.
     pub data_keys: BTreeMap<String, u64>,
+    pub withdrawals: Withdrawals,
     /// The target is in a restore of this plan that has not finished.
     pub resume: bool,
     pub digest: String,
@@ -121,8 +157,13 @@ struct Seen {
     stores: BTreeMap<String, u64>,
     /// The items that the store would not take ([`fits`]), by kind.
     unfit: BTreeMap<String, u64>,
-    /// Every item, for an apply; None for a plan, which holds the items of one kind at a time.
+    /// Every item that is to be written, for an apply; None for a plan, which holds the items of one kind at a time.
     all: Option<Vec<Item>>,
+    /// What the prepared document still has to change.
+    changes: Changes,
+    /// Addresses of the open kind that were withheld.
+    withheld: u64,
+    revocations_held: u64,
 }
 
 impl Seen {
@@ -139,6 +180,10 @@ impl Seen {
         }
         if tenant != "-" {
             self.tenants.insert(tenant.to_owned());
+        }
+        if self.changes.withhold.remove(&item.address) {
+            self.withheld += 1;
+            return Ok(());
         }
         match kind {
             WRAP_KIND => {
@@ -179,8 +224,14 @@ impl Seen {
         let items = std::mem::take(&mut self.items);
         let tenants = std::mem::take(&mut self.tenants);
         let expired = std::mem::take(&mut self.expired);
-        let Some(file) = manifest.files.iter().find(|f| f.kind == kind) else {
-            return Ok(());
+        let withheld = std::mem::take(&mut self.withheld);
+        let mut items = items;
+        let added = self.add(&kind, &mut items)?;
+        let in_archive = manifest.files.iter().find(|f| f.kind == kind);
+        let file = match in_archive {
+            Some(file) => file.clone(),
+            None if added == 0 => return Ok(()),
+            None => File::of(&manifest.boundary, &kind, []).map_err(archive_error)?,
         };
         if let Some(all) = &mut self.all {
             all.extend(items.iter().cloned());
@@ -189,15 +240,17 @@ impl Seen {
             kind.clone(),
             Row {
                 kind,
-                in_archive: true,
+                in_archive: in_archive.is_some(),
                 items: file.items,
                 tenants: tenants.len() as u64,
                 expired,
                 sha384: file.sha384.clone(),
                 expected_sha384: file.sha384.clone(),
+                added,
+                withheld,
             },
         );
-        if expired > 0 {
+        if expired > 0 || withheld > 0 || added > 0 {
             let left = items.iter().filter(|i| {
                 // Every expiry was read once in `take`, so none fails here.
                 !matches!(
@@ -213,6 +266,58 @@ impl Seen {
             }
         }
         Ok(())
+    }
+
+    /// Adds the prepared document's items of the kind to those of the archive, and says how many. A wrap is added only
+    /// for a data key that the archive has, at an address it does not have; a revocation that the archive has is left
+    /// as the archive has it.
+    fn add(&mut self, kind: &str, items: &mut Vec<Item>) -> anyhow::Result<u64> {
+        let mut added = 0;
+        for item in self.changes.add.remove(kind).unwrap_or_default() {
+            let mut parts = item.address.splitn(4, '/').skip(1);
+            let tenant = parts.next().unwrap_or_default().to_owned();
+            let id = parts.nth(1).unwrap_or_default().to_owned();
+            let held = items.iter().any(|i| i.address == item.address);
+            if kind == WRAP_KIND {
+                let name = id.rsplit_once('/').map_or("", |(name, _)| name);
+                let labels = self.keys.get_mut(&(tenant.clone(), name.to_owned()));
+                let (Some(labels), false) = (labels, held) else {
+                    return Err(refused(
+                        "the prepared document adds a wrap of a data key that the archive does not have, or one that it has already",
+                    ));
+                };
+                labels.insert(wrap_label(&id).unwrap_or_default().to_owned());
+            } else if held {
+                self.revocations_held += 1;
+                continue;
+            }
+            if !fits(&tenant, kind, &id, &item) {
+                *self.unfit.entry(kind.to_owned()).or_insert(0) += 1;
+            }
+            added += 1;
+            items.push(item);
+        }
+        items.sort_by(|a, b| a.address.cmp(&b.address));
+        Ok(added)
+    }
+}
+
+/// The operator's identity, which opens the stanza of the prepared document in place of those of the archive's header:
+/// the archive key is the same, and the header's MAC says so.
+struct Restanza<'a> {
+    inner: &'a dyn Identity,
+    stanza: Option<&'a Stanza>,
+}
+
+impl Identity for Restanza<'_> {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
+        self.inner
+            .open(labels, self.stanza.unwrap_or(stanza), boundary)
     }
 }
 
@@ -308,17 +413,30 @@ pub(super) async fn read(
     }
     let now = request.now.duration_since(UNIX_EPOCH).unwrap_or_default();
 
-    let mut reader =
-        Reader::new(file.take(max), &LABELS, request.identity).map_err(archive_error)?;
+    let input = request.prepared.map(|p| &p.input);
+    let identity = Restanza {
+        inner: request.identity,
+        stanza: input.and_then(|i| i.archive_stanza.as_ref()),
+    };
+    let mut reader = Reader::new(file.take(max), &LABELS, &identity).map_err(archive_error)?;
     let manifest = reader.manifest().clone();
     let mut seen = Seen {
         all: keep.then(Vec::new),
+        changes: match input {
+            Some(input) => Changes::of(input, boundary)?,
+            None => Changes::default(),
+        },
         ..Seen::default()
     };
     while let Some(item) = reader.next_item().map_err(archive_error)? {
         seen.take(&manifest, item, now)?;
     }
     seen.close(&manifest, now)?;
+    // The kinds that the document adds to and the archive has no item of.
+    for kind in seen.changes.add.keys().cloned().collect::<Vec<_>>() {
+        seen.kind = kind;
+        seen.close(&manifest, now)?;
+    }
     let (sha384, bytes) = reader
         .archive()
         .ok_or_else(|| refused("the archive was not read to its end"))?;
@@ -356,6 +474,17 @@ pub(super) async fn read(
             f.kind
         )));
     }
+    if input.is_some_and(|i| i.archive_sha384 != sha384) {
+        return Err(refused("the prepared document is of another archive"));
+    }
+    if !seen.changes.withhold.is_empty() {
+        return Err(refused(
+            "the prepared document withholds an item that the archive does not have",
+        ));
+    }
+    if let Some(input) = input {
+        check_node(target, input)?;
+    }
     check_keys(target, &seen)?;
     let lost: u64 = seen
         .stores
@@ -383,6 +512,8 @@ pub(super) async fn read(
                     expired: 0,
                     sha384: empty.sha384.clone(),
                     expected_sha384: empty.sha384,
+                    added: 0,
+                    withheld: 0,
                 }
             }
         };
@@ -396,7 +527,8 @@ pub(super) async fn read(
         *data_keys.entry(purpose.to_owned()).or_insert(0) += 1;
     }
 
-    let digest = plan_digest(&sha384, target, request.release, &kinds)?;
+    let withdrawals = withdrawals(request.prepared, &kinds, seen.revocations_held);
+    let digest = plan_digest(&sha384, target, request.release, &kinds, &withdrawals)?;
     let resume = check_target(target, &digest).await?;
     // The last check: what the store would refuse when it is written.
     if !seen.unfit.is_empty() {
@@ -415,10 +547,54 @@ pub(super) async fn read(
         config_digest: target.config.digest.clone(),
         kinds,
         data_keys,
+        withdrawals,
         resume,
         digest,
     };
     Ok((plan, seen.all.unwrap_or_default()))
+}
+
+/// The wraps of a document are for one node, and that node is one of the target's `KeyPlan`: whoever replaced the key
+/// that `prepare` wrapped for would otherwise be given every data key.
+fn check_node(target: &Target, input: &Input) -> anyhow::Result<()> {
+    let listed =
+        |t: &String| target.config.recipients.contains(t) && !target.config.recovery.contains(t);
+    if input.node_thumbprint.as_ref().is_some_and(|t| !listed(t)) {
+        return Err(refused(
+            "the prepared document wraps for a key that the target's KeyPlan does not list",
+        ));
+    }
+    let node = input.node_thumbprint.as_deref().and_then(thumbprint_label);
+    let other = input
+        .add
+        .iter()
+        .filter(|a| a.address.split('/').nth(2) == Some(WRAP_KIND))
+        .any(|a| wrap_label(&a.address) != node.as_deref());
+    if other {
+        return Err(refused(
+            "the prepared document adds a wrap for another key than its node's",
+        ));
+    }
+    Ok(())
+}
+
+fn withdrawals(prepared: Option<&Prepared>, kinds: &[Row], revocations_held: u64) -> Withdrawals {
+    let added = |kind: &str| {
+        kinds
+            .iter()
+            .filter(|r| r.kind == kind)
+            .map(|r| r.added)
+            .sum()
+    };
+    Withdrawals {
+        prepared_sha384: prepared.map(|p| p.sha384.clone()),
+        without_log: prepared.is_none_or(|p| p.input.without_log),
+        node_thumbprint: prepared.and_then(|p| p.input.node_thumbprint.clone()),
+        wraps_added: added(WRAP_KIND),
+        revocations_added: added(REVOCATION_KIND),
+        revocations_held,
+        withheld: kinds.iter().map(|r| r.withheld).sum(),
+    }
 }
 
 /// Every data key needs a wrap that a node of the target can open: for a recipient of the `KeyPlan` other than the backup
@@ -465,6 +641,7 @@ fn plan_digest(
     target: &Target,
     release: &str,
     kinds: &[Row],
+    withdrawals: &Withdrawals,
 ) -> anyhow::Result<String> {
     let rows: Vec<Value> = kinds
         .iter()
@@ -482,7 +659,8 @@ fn plan_digest(
             "recipients": target.config.recipients,
         },
         "kinds": rows,
-        "withdrawals": [],
+        "prepared_sha384": withdrawals.prepared_sha384,
+        "without_log": withdrawals.without_log,
     });
     let bytes = serde_json_canonicalizer::to_vec(&covered)?;
     Ok(hex(digest(&SHA384, &bytes).as_ref()))
@@ -529,18 +707,34 @@ impl Plan {
             .filter(|(p, _)| *p != STORE_PURPOSE)
             .map(|(_, n)| n)
             .sum::<u64>();
-        vec![
+        let w = &self.withdrawals;
+        let mut notes = vec![
             "nothing was written; `store restore apply` with --plan-digest writes this plan".into(),
             "temporary state is not in an archive: everyone signs in again".into(),
             format!("data keys that cannot be rotated after a restore: {fixed}"),
-            "withdrawals applied: none, this release does not read the audit log".into(),
-            format!(
-                "secrets written after {} are not listed",
+        ];
+        if w.without_log {
+            notes.push(format!(
+                "the audit log was not read: what was withdrawn after {} comes back, and secrets written since are not listed",
                 self.manifest.created_at
-            ),
+            ));
+        } else {
+            notes.push(format!(
+                "from the audit log: {} key revocations added ({} already in the archive), {} items of the KV service withheld; records after the last copy of the log are not known",
+                w.revocations_added, w.revocations_held, w.withheld
+            ));
+        }
+        if let Some(node) = &w.node_thumbprint {
+            notes.push(format!(
+                "data key wraps added for the node {node}: {}",
+                w.wraps_added
+            ));
+        }
+        notes.push(
             "the key check compares thumbprints only: check the node's key with `sluis key status`"
                 .into(),
-        ]
+        );
+        notes
     }
 
     fn warnings(&self) -> Vec<String> {
@@ -561,6 +755,7 @@ impl Plan {
                 json!({
                     "kind": r.kind, "in_archive": r.in_archive, "items": r.items, "tenants": r.tenants,
                     "expired": r.expired, "sha384": r.sha384, "expected_sha384": r.expected_sha384,
+                    "added": r.added, "withheld": r.withheld,
                 })
             })
             .collect();
@@ -577,6 +772,15 @@ impl Plan {
             },
             "kinds": kinds,
             "data_keys": self.data_keys,
+            "withdrawals": {
+                "prepared_sha384": self.withdrawals.prepared_sha384,
+                "without_log": self.withdrawals.without_log,
+                "node_thumbprint": self.withdrawals.node_thumbprint,
+                "wraps_added": self.withdrawals.wraps_added,
+                "revocations_added": self.withdrawals.revocations_added,
+                "revocations_held": self.withdrawals.revocations_held,
+                "withheld": self.withdrawals.withheld,
+            },
             "warnings": self.warnings(),
             "notes": self.notes(),
             "plan_digest": self.digest,
@@ -612,7 +816,7 @@ impl Plan {
         writeln!(s, "  {state}")?;
         writeln!(s, "kinds, in the order of a restore:")?;
         for r in &self.kinds {
-            if r.items == 0 {
+            if r.items == 0 && r.added == 0 {
                 let why = if r.in_archive {
                     ""
                 } else {
@@ -626,6 +830,9 @@ impl Plan {
                 "  {}: {} items, {} tenants, {} expired",
                 r.kind, r.items, r.tenants, r.expired
             )?;
+            if r.added > 0 || r.withheld > 0 {
+                writeln!(s, "    {} added, {} withheld", r.added, r.withheld)?;
+            }
             writeln!(s, "    sha384 {}", r.sha384)?;
             if r.expected_sha384 != r.sha384 {
                 writeln!(s, "    after the restore {}", r.expected_sha384)?;
@@ -636,6 +843,9 @@ impl Plan {
                 s,
                 "data keys for {purpose}: {n}, each with a wrap a node can open"
             )?;
+        }
+        if let Some(sha384) = &self.withdrawals.prepared_sha384 {
+            writeln!(s, "prepared document, sha384 {sha384}")?;
         }
         for w in self.warnings() {
             writeln!(s, "warning: {w}")?;

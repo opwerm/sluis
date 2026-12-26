@@ -16,6 +16,7 @@ use atoom_store_memory::MemoryEngine;
 use buffa::Message as _;
 use connectrpc::error::ErrorCode;
 use connectrpc::{RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream};
+use sluis_backup::Identity;
 use sluis_backup::{Index, Item};
 use sluis_kit::cli::Refused;
 use sluis_kit::{Allow, Client, Identities, ServerConfig, refusal};
@@ -26,6 +27,7 @@ use sluis_proto::atoom::transport::v1alpha1::{
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState, Verb as WriteVerb};
 use store::restore::apply::{Apply, Report, apply};
 use store::restore::plan::Request;
+use store::restore::prepared::Prepared;
 use store::restore::source::Folder;
 use store::restore::target::{self, Target};
 
@@ -68,14 +70,14 @@ impl TransportService for Spool {
     }
 }
 
-struct Audit {
+pub(super) struct Audit {
     spool: Arc<Spool>,
-    sock: PathBuf,
+    pub(super) sock: PathBuf,
     _dir: tempfile::TempDir,
 }
 
 impl Audit {
-    async fn up() -> Self {
+    pub(super) async fn up() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let spool = Arc::new(Spool::default());
         let sock = dir.path().join("emit.sock");
@@ -115,7 +117,7 @@ impl Audit {
     }
 
     /// The records, each with whether the emit waited for it to be durable.
-    fn facts(&self) -> Vec<(serde_json::Value, bool)> {
+    pub(super) fn facts(&self) -> Vec<(serde_json::Value, bool)> {
         self.spool
             .reqs
             .lock()
@@ -390,6 +392,20 @@ async fn run(
     digest: &str,
     audit: &std::path::Path,
 ) -> anyhow::Result<Report> {
+    let (identity, now) = (&w.operator, None);
+    run_with(w, durable, archive, digest, audit, identity, now).await
+}
+
+/// [`run`] with another identity and a prepared document.
+pub(super) async fn run_with(
+    w: &World,
+    durable: Option<Client>,
+    archive: &[u8],
+    digest: &str,
+    audit: &std::path::Path,
+    identity: &dyn Identity,
+    prepared: Option<&Prepared>,
+) -> anyhow::Result<Report> {
     let mut target: Target = w.target().await;
     if let Some(durable) = durable {
         target.durable = durable;
@@ -419,10 +435,11 @@ async fn run(
     let request = Request {
         source: &folder,
         archive: None,
-        identity: &w.operator,
+        identity,
         expect_sha384: &sha,
         release: RELEASE,
         now: SystemTime::now(),
+        prepared,
     };
     Box::pin(apply(
         &target,

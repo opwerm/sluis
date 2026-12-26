@@ -146,7 +146,10 @@ fn check_refuses_a_file_another_uid_can_write_and_a_file_that_is_not_the_schema(
     );
 }
 
-/// The exit codes of `store restore plan`: 2 for input it cannot act on, 1 for a driver that does not answer.
+/// The exit codes of `store restore plan`: 2 for input it cannot act on, 1 for a driver that does not answer. Neither
+/// or both of `--prepared` and `--without-log` is such input.
+///
+/// verifies: REQ-BACKUP-082
 #[test]
 fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
     let dir = tempfile::tempdir().unwrap();
@@ -170,6 +173,7 @@ fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
             identity.to_str().unwrap(),
             "--expect-sha384",
             expect,
+            "--without-log",
         ])
     };
     let expect = "0".repeat(96);
@@ -190,9 +194,38 @@ fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
             "--expect-sha384",
             &expect,
         ];
+        args.push("--without-log");
         args.extend_from_slice(extra);
         store(&args)
     };
+    // Whether the audit log was read is the operator's choice: one of the two, and not both.
+    let chosen = |extra: &[&str]| {
+        let mut args = vec![
+            "restore",
+            "plan",
+            "--bootstrap",
+            &file,
+            "--from",
+            dir.path().to_str().unwrap(),
+            "--identity",
+            key.to_str().unwrap(),
+            "--expect-sha384",
+            &expect,
+        ];
+        args.extend_from_slice(extra);
+        store(&args)
+    };
+    let both = [
+        "--without-log",
+        "--prepared",
+        "x",
+        "--expect-prepared-sha384",
+        &expect,
+    ];
+    for flags in [&[][..], &both[..], &both[1..3]] {
+        let o = chosen(flags);
+        assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    }
     let o = apply(&[]);
     assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
     let o = apply(&["--plan-digest", "ABC"]);

@@ -17,6 +17,7 @@ pub mod apply;
 pub mod input;
 pub mod plan;
 pub mod prepare;
+pub mod prepared;
 pub mod rules;
 pub mod source;
 pub mod target;
@@ -27,7 +28,7 @@ use std::time::SystemTime;
 
 use anyhow::Context as _;
 use atoom_blocks_state::Binding;
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use sluis_kit::cli::{Flags, Refused, Usage};
 use sluis_kit::dial;
 
@@ -56,19 +57,47 @@ pub fn command() -> Command {
                 ),
             )
     };
+    // `plan` and `apply` take one of the two: whether the log was read is not taken for the operator.
+    let chosen = |c: Command| {
+        c.arg(
+            Arg::new("prepared")
+                .long("prepared")
+                .value_name("FILE")
+                .requires("expect-prepared-sha384")
+                .help("The document of `store restore prepare`"),
+        )
+        .arg(
+            Arg::new("expect-prepared-sha384")
+                .long("expect-prepared-sha384")
+                .value_name("HEX")
+                .requires("prepared")
+                .help("The SHA-384 of the document, as `prepare` printed it"),
+        )
+        .arg(
+            Arg::new("without-log")
+                .long("without-log")
+                .action(ArgAction::SetTrue)
+                .help("Read no audit log: nothing that was withdrawn after the backup is withheld"),
+        )
+        .group(
+            ArgGroup::new("log")
+                .args(["prepared", "without-log"])
+                .required(true),
+        )
+    };
     Command::new("restore")
         .about("Restore a backup archive into an empty target; run with store@ stopped")
         .subcommand(flags(prepare_flags(Command::new("prepare").about(
             "On the operator's machine: wrap the data keys for a new node into a document for plan and apply",
         ))))
         .subcommand_required(true)
-        .subcommand(flags(Command::new("plan").about(
+        .subcommand(chosen(flags(Command::new("plan").about(
             "Check an archive against the target and print what a restore would write; writes nothing",
-        )))
+        ))))
         .subcommand(
-            flags(Command::new("apply").about(
+            chosen(flags(Command::new("apply").about(
                 "Write the archive into the empty target under the digest of its plan, and open the store",
-            ))
+            )))
             .arg(value("plan-digest", "HEX").help("The plan digest that `store restore plan` printed")),
         )
 }
@@ -235,6 +264,14 @@ pub async fn run(b: &Bootstrap, f: &Flags) -> anyhow::Result<()> {
     };
     let identity = source::KeyFile::read(&PathBuf::from(flag("identity").context("--identity")?))?;
     let folder = source::Folder::new(PathBuf::from(from));
+    let prepared = match flag("prepared") {
+        Some(file) => {
+            let sha384 = digest(args, "expect-prepared-sha384")?.to_owned();
+            let input = input::Input::read(&PathBuf::from(file), &sha384)?;
+            Some(prepared::Prepared { input, sha384 })
+        }
+        None => None,
+    };
 
     let durable = dial(&b.durable.socket);
     let temp = dial(&b.temp.socket);
@@ -259,6 +296,7 @@ pub async fn run(b: &Bootstrap, f: &Flags) -> anyhow::Result<()> {
         expect_sha384: expect,
         release: sluis_version::VERSION,
         now: SystemTime::now(),
+        prepared: prepared.as_ref(),
     };
     let (text, json) = if let Some(plan_digest) = given {
         let block = target::apply_options(

@@ -337,17 +337,25 @@ It refuses, with exit 3, an archive that `--identity` does not open or whose SHA
 A command of the store binary, not of `sluis`, run with store@ and every actor stopped ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)). It checks a [backup archive](/reference/backup-archive/) against the target and prints what a restore would write. [`store restore apply`](#store-restore-apply) writes it.
 
 ```
-store restore plan --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX
+store restore plan --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX (--prepared FILE --expect-prepared-sha384 HEX | --without-log)
 ```
+
+Exactly one of the last two is given ([ADR 0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
+
+- `--prepared` is the document of [`prepare`](#store-restore-prepare), and `--expect-prepared-sha384` is the SHA-384 that it printed. When the document wraps for a new node, `--identity` is the private key of the key given to `--for-archive`.
+- `--without-log` says that no audit log was read: what was withdrawn after the backup comes back.
 
 `--from` is a folder that holds `<boundary>/<name>.sluis-backup`; without `--archive` the greatest name of the boundary is taken. `--identity` is the private key of a recipient of the archive, P-384 in PKCS#8 DER, a test key: a key on a card or in a KMS cannot be used yet. `--expect-sha384` is the SHA-384 of the archive, from the audit fact `backup.completed`. The durable and temp drivers, the config source and the secret source of the bootstrap file must run.
 
-It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys and the **plan digest**. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's SHA-384, the target's boundary, release, config digest and recipients, and the items, tenants and digest of each kind. No clock and no random value goes into it.
+It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys, what a prepared document adds and withholds, as counts, and the **plan digest**. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785), of the form `restore-plan/2`, of the archive's SHA-384, the target's boundary, release, config digest and recipients, the items, tenants and digest of each kind, the SHA-384 of the prepared document and whether the audit log was left unread. No clock and no random value goes into it.
+
+**The board does not trust a prepared document.** It may add data key wraps and key revocations, and withhold KV secrets and versions, and nothing else. An added wrap is of a data key that the archive has, at an address that it does not have, for the node whose thumbprint the document names, which is a recipient of the target's KeyPlan and not the recovery key. A revocation that the archive has already is left as it is. A withheld address is in the archive. The kind's row and its digest are those of the store after these changes.
 
 It refuses, with exit 3:
 
 - an archive larger than 8 MiB, one that does not open with the key or does not pass its checks, or one whose SHA-384 is not the expected one;
 - an archive of another boundary or schema version, of a newer release, or with a kind that this release does not back up;
+- a prepared document that does not have the expected SHA-384, is not of the form `restore-input/1`, is of another archive or boundary, or does more than the board takes (above);
 - a target in which a restore of this plan has finished;
 - a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count), and KV items of a store that no KvStore document declares;
 - a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken;
@@ -360,7 +368,7 @@ A target that is `restoring` under the same plan digest is reported as a resume,
 It writes the archive into the empty target and opens the store. It is run like [`plan`](#store-restore-plan), with the same flags and the digest that `plan` printed:
 
 ```
-store restore apply --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX --plan-digest HEX [--transport-socket PATH]
+store restore apply --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX (--prepared FILE --expect-prepared-sha384 HEX | --without-log) --plan-digest HEX [--transport-socket PATH]
 ```
 
 Before it starts:
@@ -375,11 +383,11 @@ It does this, in this order:
 2. It refuses a durable driver that serves no `Restore`. Nothing is written so far.
 3. It records `restore.started`. When the transport does not take the fact, nothing is written.
 4. It writes `MaintenanceMode` with the state `restoring`, the plan digest, the archive's SHA-384 and a new random mark.
-5. It writes the items: the data key wraps first, then the other values, then revocations and tombstones. A batch holds one storage class, at most 64 items and about 1 MiB. Versions, expiry times and index entries are those of the archive.
-6. It reads all items back from the drivers. The count and the digest of each kind must be those of the archive. An item that the archive does not hold is a mismatch.
+5. It writes the items: the data key wraps first, then the other values, then revocations and tombstones. A batch holds one storage class, at most 64 items and about 1 MiB. Versions, expiry times and index entries are those of the archive; an added item has version 1. A withheld item is not written.
+6. It reads all items back from the drivers. The count and the digest of each kind must be those of the plan. An item that the plan does not hold is a mismatch.
 7. It records `restore.completed`, and then sets `MaintenanceMode` to `open`. The mark stays.
 
-The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. They hold no person, tenant name or address.
+The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. `restore.started` and `restore.completed` also say whether the log was left unread (`without_log`), and hold the SHA-384 of the prepared document, the node's thumbprint and the counts of the wraps and revocations added and of the items withheld. They hold no person, tenant name or address.
 
 It prints, for each kind, the items, how many were written, were already there or had expired, and how many were read back with their digest. It does not print the mark. It then says what to do next:
 
@@ -388,6 +396,7 @@ It prints, for each kind, the items, how many were written, were already there o
 3. Start store@, then the other actors.
 4. Give each KV store a new data key with `sluis key rotate`.
 5. Wait one hour before users are let in: spent grants and replay guards are not restored.
+6. With a new node: revoke the token keys of the lost node with [`sluis key revoke`](#sluis-key-revoke), reason `lost-board`. Until then the restored signing ring counts the lost node's key as active, and the new key waits to sign.
 
 **Expiry.** The plan digest does not depend on the clock. An item can expire after the plan, or between a stop and a resume. Such an item is not written, or is gone at the read-back, and that is not a mismatch.
 
