@@ -82,7 +82,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
-| [0017](0017-identity-and-sign-in.md) | Each boundary has its own issuer, a token has one audience, staff sign in with passkeys and step-up, and break-glass recovery uses passkeys held in config | core | Accepted |
+| [0017](0017-identity-and-sign-in.md) | Each boundary has its own issuer, a token has one audience, staff sign in with passkeys and step-up, and break-glass recovery uses passkeys held in config | core | Accepted; amended by 0092 |
+| [0092](0092-a-person-may-approve-a-sign-in-from-chat-and-that-session-is-weak.md) | A person may approve a sign-in from chat, and that session is weak | core | Accepted |
 | [0019](0019-person-and-upstream-link.md) | A person is tied to an upstream account by issuer and subject claim | core | Accepted |
 | [0020](0020-grant-vocabulary-and-token-claims.md) | Grant names come from a declared vocabulary, and a token carries fixed claims for one audience | core | Accepted; partly superseded by 0055 |
 | [0055](0055-a-grant-name-is-three-segments-or-five.md) | A grant name is three segments or five, and its thing is one word or three | core | Accepted |

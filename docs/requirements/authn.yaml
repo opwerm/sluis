@@ -1879,3 +1879,81 @@ requirements:
     issues: [912]
     verification:
       - {kind: integration-test, ref: "a request_uri older than 60 seconds is refused"}
+  - id: REQ-AUTHN-122
+    area: AUTHN
+    statement: "An approval of a sign-in from chat MUST be off until the operator turns it on for the installation and the person turns it on for themselves."
+    rationale: "An installation chooses to trust a chat vendor, and so does each person (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "a request for approval is refused when either consent is missing"}
+  - id: REQ-AUTHN-123
+    area: AUTHN
+    statement: "The person's consent to approvals from chat MUST be given after a passkey or an upstream sign-in of that person."
+    rationale: "A weak session must not switch on the way in that made it (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "the setting is refused in a session that an approval from chat started"}
+  - id: REQ-AUTHN-124
+    area: AUTHN
+    statement: "An approval from chat MUST name the number that the sign-in page shows, out of three that the message offers."
+    rationale: "A person who did not start the sign-in cannot know the number (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "a wrong number ends the attempt, and the right one no longer helps"}
+  - id: REQ-AUTHN-125
+    area: AUTHN
+    statement: "An approval from chat MUST be accepted once at most, within two minutes, for the browser that started the attempt."
+    rationale: "A late or repeated approval must open nothing (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "a second use, a use after two minutes and a use from another browser are each refused"}
+  - id: REQ-AUTHN-126
+    area: AUTHN
+    statement: "A session that an approval from chat started MUST be refused for administration, keys, signing, account linking, adding a passkey, recovery, device login and KV."
+    rationale: "The weakest way in must not reach what protects the rest (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "each of the named actions is refused in such a session, and allowed after a passkey sign-in"}
+  - id: REQ-AUTHN-127
+    area: AUTHN
+    statement: "sluis MUST refuse a session that an approval from chat started to every client that does not declare that it accepts one."
+    rationale: "Each service decides whether a weak session is enough for it (ADR 0092)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: backlog
+    runtimes: all
+    standards: []
+    issues: [909]
+    verification:
+      - {kind: integration-test, ref: "a client without the setting sends the person to a passkey or an upstream sign-in"}
