@@ -368,6 +368,7 @@ fn stolen() -> (Lost, Key, Vec<u8>) {
     (lost, kept, archive)
 }
 
+/// verifies: REQ-BACKUP-087
 #[tokio::test]
 async fn the_wraps_of_a_stolen_node_are_left_out() {
     let (lost, kept, archive) = stolen();
@@ -449,6 +450,7 @@ async fn a_stolen_node_is_left_out_beside_a_prepared_document() {
     assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (3, 3, 6));
 }
 
+/// verifies: REQ-BACKUP-087
 #[tokio::test]
 async fn a_restore_refuses_to_leave_out_what_is_not_a_stolen_node() {
     let (lost, kept, archive) = stolen();
