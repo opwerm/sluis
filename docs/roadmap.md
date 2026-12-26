@@ -143,6 +143,10 @@ These are not planned. Their records are superseded, and their requirement rows 
 
 **Staff keys** are Backlog: card binding per employee, and a company's own OpenPGP keys for its staff synced to their GitHub accounts ([0043](/decisions/0043-a-person-binds-their-own-keys-to-their-identity-in-sluis/), [0042](/decisions/0042-sluis-syncs-company-issued-openpgp-keys-to-staff-github-accounts/)). Binding is for staff and operators only: a customer has no sluis session ([0052](/decisions/0052-a-customer-has-no-sluis-session-so-0043-binds-staff-keys-only/)). No milestone waits for them. They need the hardware-attested sign-in, the directory and `adapter-github` first.
 
+**Keys for other programs** are planned and have no stage: a program locks its own data with a key that sluis keeps and never gives out. The proposal is [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-an-interface-of-its-own-and-signs-nothing-for-them/). It comes after stage 7 at the earliest, because it needs keys on hardware, a second board, and boards that cosign each other's audit log ([ADR 0094](/decisions/0094-the-audit-logs-key-stays-in-key-and-another-board-must-cosign-the-log/), also a proposal). Nothing in the stages waits for it.
+
+**An SSH agent in the `sluis` command,** so that `ssh` and `git` use a short-lived certificate without a key file, is planned with the [SSH add-on](#the-pki-ssh-and-database-add-on), which issues the certificates. An agent for OpenPGP signatures is a later idea with no design.
+
 **Signing of release artifacts** is Backlog: a release carries checksums and SBOMs, and its tag is signed by hand ([0013](/decisions/0013-release-train-packaging-and-distribution/#signing-and-checksums)). The signing API ([#890](https://github.com/truvity/sluis/issues/890)) is a separate thing and is in parity.
 
 ## Where the work is tracked

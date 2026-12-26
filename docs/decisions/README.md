@@ -132,6 +132,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0082 |
 | [0076](0076-the-backup-archive-is-written-once-through-the-blob-port-and-a-node-signs-in-with-roles-anywhere-until-it-has-its-own-identity.md) | The backup archive is written once through the blob port, and a node signs in with IAM Roles Anywhere until it has its own identity | core | Accepted; partly superseded by 0090 |
 | [0082](0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter.md) | A board copies its audit log to a locked bucket, through the exporter | core | Accepted; partly superseded by 0090 |
+| [0094](0094-the-audit-logs-key-stays-in-key-and-another-board-must-cosign-the-log.md) | The audit log's key stays in `key@`, and another board must cosign the log | core | Proposed |
 | [0088](0088-the-backup-job-writes-through-a-blob-driver-of-its-own-and-only-exporter-may-list-tenants.md) | The backup job writes through a blob driver of its own, and only exporter@ may list the tenants of a backed-up kind | core | Accepted |
 | [0089](0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target.md) | A restore is a one-shot command of the store binary, run with store@ stopped, into an empty target | core | Accepted; partly superseded by 0091 |
 | [0090](0090-a-node-adds-its-backups-to-two-locked-buckets-through-a-driver-that-alone-holds-the-cloud-identity.md) | A node adds its backups to two locked buckets through a driver that alone holds the cloud identity | core | Accepted |
@@ -142,6 +143,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0081](0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets.md) | `sluis kv` speaks a contract of its own, and the Vault subset is for External Secrets | core | Accepted |
 | [0085](0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again.md) | KV is a package of its own, and its calls can be sent again | core | Accepted |
 | [0086](0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope.md) | The wrap of a KV store's data key has the store as its scope, with the purpose `secret` | core | Accepted |
+| [0093](0093-sluis-keeps-keys-for-other-programs-behind-an-interface-of-its-own-and-signs-nothing-for-them.md) | sluis keeps keys for other programs behind an interface of its own, and signs nothing for them | core | Proposed |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 
