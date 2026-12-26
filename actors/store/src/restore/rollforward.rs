@@ -184,6 +184,8 @@ pub struct Findings {
     passkeys: u64,
     /// The records of tenants that the archive has no evidence key of, by tenant.
     unopened: BTreeMap<String, u64>,
+    /// Those of them whose class and activity are of an action that withdraws, by tenant: they were not applied.
+    possible_withdrawals: BTreeMap<String, u64>,
 }
 
 /// What a restore is to take from the log: the items to add and the addresses to withhold.
@@ -306,6 +308,10 @@ impl Records<'_> {
                 ));
             }
             *self.findings.unopened.entry(tenant.to_owned()).or_insert(0) += 1;
+            if Emitter::may_withdraw(e.class_uid, e.activity_id) {
+                let of = &mut self.findings.possible_withdrawals;
+                *of.entry(tenant.to_owned()).or_insert(0) += 1;
+            }
             return Ok(());
         };
         let id = seal_id(PRODUCT, LOG_KIND, log, &e.uid);
@@ -572,7 +578,7 @@ impl Findings {
         }
         for (title, of) in [
             (
-                "secrets written since, restored with their old value: write or rotate them",
+                "secrets written since, whose new value is not restored: write or rotate them",
                 &self.written,
             ),
             ("secrets whose settings changed", &self.settings),
@@ -594,6 +600,13 @@ impl Findings {
             writeln!(
                 s,
                 "records not opened, of the tenant {} that the archive has no key of: {n}",
+                shown(tenant)
+            )?;
+        }
+        for (tenant, n) in &self.possible_withdrawals {
+            writeln!(
+                s,
+                "of those of the tenant {}, {n} may be deletions or revocations that were NOT applied: compare the secrets with that tenant before users are let in",
                 shown(tenant)
             )?;
         }
@@ -623,7 +636,7 @@ impl Findings {
             "logs": logs, "revoked": revoked, "withheld": gone, "written": self.written,
             "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
-            "unopened": self.unopened,
+            "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,
         })
     }
 }
