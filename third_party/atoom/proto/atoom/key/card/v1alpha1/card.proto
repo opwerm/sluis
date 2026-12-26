@@ -20,6 +20,11 @@ service CardService {
   rpc ChangePin(ChangePinRequest) returns (ChangePinResponse);
   // ChangePuk replaces the PUK. A wrong current PUK spends a try.
   rpc ChangePuk(ChangePukRequest) returns (ChangePukResponse);
+  // CheckPuk proves a PUK and leaves its value as it is. The card has no command that only checks, so it is a change of the PUK to
+  // itself: a right one gives the PUK all its tries again, a wrong one spends a try. Measured on firmware 5.8.0 with the factory PUK;
+  // not measured on other firmware, nor with another PUK. The last try is guarded as for ChangePuk. A card whose own rules refuse the
+  // value as a new one answers with the reason value, and then nothing says whether it is the PUK.
+  rpc CheckPuk(CheckPukRequest) returns (CheckPukResponse);
   // UnblockPin sets a new PIN on a card whose PIN is blocked, with the PUK. A wrong PUK spends a try of the PUK.
   rpc UnblockPin(UnblockPinRequest) returns (UnblockPinResponse);
 
@@ -141,6 +146,13 @@ message ChangePukRequest {
 
 message ChangePukResponse {}
 
+message CheckPukRequest {
+  bytes puk = 1 [debug_redact = true]; // 6 to 8 octets, of any kind, not ending in FF
+  bool allow_last_try = 2;             // the last try of the PUK: a wrong value blocks it
+}
+
+message CheckPukResponse {}
+
 message UnblockPinRequest {
   bytes puk = 1 [debug_redact = true];
   bytes new_pin = 2 [debug_redact = true];
@@ -185,6 +197,10 @@ message MakeKeyResponse {
   string slot = 3;
   string pin_policy = 4;    // as the attestation of the key states it
   string touch_policy = 5;
+  // The certificate that the card made for the key, and the card's attestation certificate (slot f9) that signed it, both DER: what
+  // the driver read and checked before it adopted the key.
+  bytes attestation = 6;
+  bytes attestation_signer = 7;
 }
 
 message ReadUnacceptedAttestationRequest {

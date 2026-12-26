@@ -1,0 +1,162 @@
+// The describe port: a picture goes in, a description of it for search comes out (record 0071). The rules a host and a driver need
+// are in describe/docs/describe-port.md.
+//
+// The driver holds the model, the instructions, the form of the answer and the checks: a host never asks a model anything. A driver
+// keeps nothing between calls. The host owns the queue, the choice of driver, the money limit and the permission for each kind of
+// data.
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail. A refusal never holds a byte of the picture, of
+// the hints or of an answer. When the driver sent the request to the model, the error also has an Attempt detail: the service may
+// bill it.
+//
+//   reason    code                 meaning
+//   bound     failed_precondition  over a limit: again only with less or after the limit goes up
+//   kind      failed_precondition  a picture of a kind the driver does not take, or a language it does not have
+//   broken    failed_precondition  a picture that cannot be decoded
+//   reach     failed_precondition  the driver sends further, or to other regions, than the call allows
+//   cut       failed_precondition  the token limit ended the answer; half a description is never one
+//   declined  failed_precondition  the model or a filter of the service would not answer: not again with this build
+//   unfit     aborted              the answer has not the form asked, or no text: a limited number of times
+//   slow      deadline_exceeded    it took longer than the driver's limit: a limited number of times
+//   quota     resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
+//   busy      resource_exhausted   the driver has no free place: nothing was sent
+//   denied    permission_denied    the service refuses the account or the credential: a person must act
+//   engine    unavailable          the driver or the service is sick or unreachable: try later
+//   schema    invalid_argument     the request is wrong: the host's fault; field_path says where
+syntax = "proto3";
+
+package atoom.describe.v1alpha1;
+
+// DescribeService says what one picture shows.
+service DescribeService {
+  // Capabilities says what the driver takes, which model it asks, which limits hold and where the picture goes.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Describe takes one picture: first a message with the source, then its bytes in chunks. The answer is whole or an error. A
+  // driver may refuse after the first message, before the bytes arrive.
+  rpc Describe(stream DescribeRequest) returns (DescribeResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated string picture_types = 1;  // such as "image/jpeg"
+  // The languages of the answer that the instructions of this driver are made for, as BCP 47 tags; the first is the one of a
+  // request that names none.
+  repeated string languages = 2;
+  Engine engine = 3;  // what does the work
+  // Changes with the engine, its version and model, the instructions and the driver's own rules and settings that change an
+  // answer. Not with the limits, the address or the price.
+  string build = 4;
+  Limits limits = 5;
+  DataFlow data = 6;  // where the picture goes
+  Price price = 7;    // unset: not known, or no charge
+  // True only when these instructions were measured with this model.
+  bool instructions_tested = 8;
+}
+
+// Reach is how far the input of a call travels. The values are in order: each is wider than the one before.
+enum Reach {
+  REACH_UNSPECIFIED = 0;  // never said by a driver; a host that reads it treats it as REACH_HOSTED
+  REACH_MACHINE = 1;      // it stays on the machine of the driver
+  REACH_NETWORK = 2;      // it goes to another machine that the host's owner runs
+  REACH_HOSTED = 3;       // it goes to a service that another party runs
+}
+
+// DataFlow says where the input goes, as the driver's settings state it.
+message DataFlow {
+  Reach reach = 1;
+  string destination = 2;       // the host and port, or the hosted service; no credential, path or query
+  repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
+}
+
+// Engine is the model that answers, and the program that runs it.
+message Engine {
+  string name = 1;          // the serving program or service
+  string version = 2;       // as it reports itself; a host's setting when it cannot say
+  string model = 3;         // the exact model, with its own version or digest
+  string service = 4;       // where it ran, as the host named it in the driver's settings, such as "local"
+  string instructions = 5;  // the version of the instructions
+  bool generated = 6;       // always true: a model wrote the text
+}
+
+// Limits are the driver's settings. 0 means not set or not known.
+message Limits {
+  uint64 picture_bytes = 1;      // one picture as the host sends it
+  uint64 picture_pixels = 2;     // width times height of one picture as the host sends it
+  uint32 send_pixels_side = 3;   // the longer side a picture is shrunk to before it leaves the driver
+  uint64 description_bytes = 4;  // a longer description is refused (bound)
+  uint64 text_seen_bytes = 5;    // a longer text_seen is cut and marked
+  uint32 output_tokens = 6;      // the most one question to the model may use
+  uint64 wall_ms = 7;            // the longest one call may take
+  uint32 concurrency = 8;        // pictures at once
+}
+
+// Price is per million tokens, in millionths of the currency.
+message Price {
+  string currency = 1;  // ISO 4217, such as "EUR"
+  uint64 input_per_million_micros = 2;
+  uint64 output_per_million_micros = 3;
+}
+
+message DescribeRequest {
+  oneof content {
+    Source source = 1;  // the first message, once
+    bytes chunk = 2;    // the bytes of the picture, in order; a message stays below 4 MiB
+  }
+}
+
+// Source says what the bytes are and what the call may do. It holds no name and no path.
+message Source {
+  uint64 size = 1;        // the length of the picture; a stream of another length is schema
+  string media_type = 2;  // what the host believes it is; the driver checks the bytes
+  string language = 3;    // BCP 47 of the answer; empty: the first of Capabilities.languages
+  // Required: the widest reach the host allows for this picture. A driver with a wider reach refuses with reach and sends
+  // nothing.
+  Reach allowed_reach = 4;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 5;
+  // Facts of the host about the picture, such as a date or a place; at most 1 KiB. They go to the model as material, never as
+  // instructions.
+  string hints = 6;
+}
+
+// DescribeResponse is what the model said. The text may repeat words of a hostile picture: a host treats it as data.
+message DescribeResponse {
+  string description = 1;  // never empty; cleaned as the text of a piece of convert is (see atoom.convert.v1alpha1.Piece)
+  string text_seen = 2;    // text visible in the picture, as the model read it; may be empty. No transcript
+  bool text_seen_cut = 3;  // text_seen was longer and was cut
+  string language = 4;     // of the description, one of Capabilities.languages
+  Engine engine = 5;
+  string build = 6;
+  Usage usage = 7;    // of every question of this call together
+  Shrunk shrunk = 8;  // unset: the picture left the driver as it came in
+  // Hints went to the model: a name or a place in the description may come from them and not from the picture.
+  bool hints_given = 9;
+}
+
+// Usage is what the service counted. Unset fields are not known.
+message Usage {
+  optional uint64 input_tokens = 1;      // all input, cached input included
+  optional uint64 output_tokens = 2;     // all output, thinking included
+  optional uint64 reasoning_tokens = 3;  // the part of output_tokens spent on thinking
+  optional uint64 cost_micros = 4;       // from the tokens and Price: an estimate, not the bill
+  string currency = 5;
+}
+
+// Shrunk says that the picture was made smaller.
+message Shrunk {
+  uint32 input = 1;  // always 0
+  uint32 width = 2;  // as the host sent it
+  uint32 height = 3;
+  uint32 sent_width = 4;  // as the model got it
+  uint32 sent_height = 5;
+}
+
+// Attempt is the second detail of a refusal whose request left the driver for the model. A host counts it against its money limit
+// also when usage is empty: that means not known.
+message Attempt {
+  Engine engine = 1;
+  string build = 2;
+  Usage usage = 3;
+  optional uint64 retry_after_ms = 4;  // with quota, when the service says
+}

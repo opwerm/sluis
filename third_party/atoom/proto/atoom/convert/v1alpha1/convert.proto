@@ -1,0 +1,194 @@
+// The convert port: a document goes in, its text comes out by page (record 0068). Recordings are the transcribe port (record 0074).
+// The rules a host and a driver need are in convert/docs/convert-port.md.
+//
+// A driver keeps nothing: no queue, no file after the call, no text. The host owns the queue, the retries and the text.
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail. A refusal never holds text, a name or a byte of
+// the file. The reason says whose fault it is, and only the reason does: an error without a detail says nothing about the file.
+//
+//   reason     code                 meaning
+//   bound      failed_precondition  the file is larger than a limit: again only after the limit goes up
+//   kind       failed_precondition  not a file of a kind this driver reads: never with this build
+//   encrypted  failed_precondition  it needs a password: never with this build
+//   broken     failed_precondition  the engine ended with a normal error exit: never with this build
+//   slow       deadline_exceeded    it took longer than the driver's limit: the host may try again, a limited number of times
+//   killed     aborted              the engine was killed and nothing says why: a limited number of times, as slow
+//   busy       resource_exhausted   the driver has no free place: not the file's fault
+//   engine     unavailable          the driver or its engine cannot work: never the file's fault
+//   schema     invalid_argument     the request is wrong: the host's fault
+//
+// And for a driver that asks a model or a service (record 0071):
+//
+//   reason     code                 meaning
+//   reach      failed_precondition  the driver sends further, or to other regions, than the call allows
+//   declined   failed_precondition  the model or a filter of the service would not answer: not again with this build
+//   quota      resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
+//   denied     permission_denied    the service refuses the account or the credential: a person must act
+//
+// When such a driver sent the file, or a part of it, out of its own process to a model or a service, a refusal also has an Attempt
+// detail: the service may bill it.
+syntax = "proto3";
+
+package atoom.convert.v1alpha1;
+
+// ConvertService turns one file into text. It reads the file it is given and nothing else of the host's.
+service ConvertService {
+  // Capabilities says what the driver takes, which engine it runs and which limits hold.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Convert takes one file: first a message with the source, then its bytes in chunks. The answer is whole or an error. A driver
+  // may refuse after the first message, before the bytes arrive.
+  rpc Convert(stream ConvertRequest) returns (ConvertResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated string media_types = 1;  // the kinds the driver reads, such as "application/pdf"
+  Engine engine = 2;                // what does the work
+  Limits limits = 3;                // the limits in force
+  // Changes with the engine, its version, its model and the driver's own rules, not with the limits. The host keeps it and the
+  // limits with every text and every refusal. It may convert again when build differs; after a limit goes up, only the files with
+  // input_cut, text_cut, bound, slow or killed.
+  string build = 4;
+  // Where the file goes. Unset: a driver of an earlier release, which reads no allowed_reach either; the host then knows from its
+  // own settings where that driver is.
+  DataFlow data = 5;
+  Price price = 6;  // unset: not known, or no charge
+}
+
+// Reach is how far the input of a call travels. The values are in order: each is wider than the one before.
+enum Reach {
+  REACH_UNSPECIFIED = 0;  // never said by a driver that sets DataFlow
+  REACH_MACHINE = 1;      // it stays on the machine of the driver
+  REACH_NETWORK = 2;      // it goes to another machine that the host's owner runs
+  REACH_HOSTED = 3;       // it goes to a service that another party runs
+}
+
+// DataFlow says where the input goes, as the driver's settings state it.
+message DataFlow {
+  Reach reach = 1;
+  string destination = 2;       // the host and port, or the hosted service; no credential, path or query; empty on the machine
+  repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
+}
+
+// Price is what the service asks, in millionths of the currency.
+message Price {
+  string currency = 1;  // ISO 4217, such as "EUR"
+  uint64 input_per_million_micros = 2;   // per million tokens
+  uint64 output_per_million_micros = 3;  // per million tokens
+}
+
+// Usage is what the service counted. Unset fields are not known.
+message Usage {
+  optional uint64 input_tokens = 1;      // all input, cached input included
+  optional uint64 output_tokens = 2;     // all output, thinking included
+  optional uint64 reasoning_tokens = 3;  // the part of output_tokens spent on thinking
+  optional uint64 cost_micros = 4;       // from the counts and Price: an estimate, not the bill
+  string currency = 5;
+}
+
+// Attempt is the second detail of a refusal of a call whose file left the driver for a model or a service. A host counts it against
+// its money limit also when usage is unset: that means not known.
+message Attempt {
+  Engine engine = 1;
+  string build = 2;
+  Usage usage = 3;
+  optional uint64 retry_after_ms = 4;  // with quota, when the service says
+}
+
+// Engine is the program or the model that reads the file.
+message Engine {
+  string name = 1;     // such as "pdftotext"
+  string version = 2;  // as the engine itself reports it; a host's setting when the engine cannot say
+  string model = 3;    // the exact model, with its own version or digest, for a driver that has one; else empty
+  // Where the engine ran, as the host named it in the driver's settings: a machine of its own or a hosted service, such as
+  // "local" or "aws-bedrock/eu-central-1". It tells later which files left the house.
+  string service = 4;
+  // For a model that is told in words what to do: the version or the digest of those instructions. Else empty.
+  string instructions = 5;
+  // A model wrote the text, so it can hold words that are not in the file. False for a parser, which only copies.
+  bool generated = 6;
+}
+
+// Limits are the driver's settings. A value of 0 means that the limit does not apply to this driver.
+message Limits {
+  uint64 input_bytes = 1;  // the largest file
+  uint32 pages = 2;        // the pages that are read; more are left out and marked
+  reserved 3;
+  reserved "duration_ms";  // recordings are the transcribe port's (record 0074)
+  // The text that is kept; more is cut and marked. Always set, from 1 byte to 16 MiB: the 0 above does not apply. It counts, for
+  // each piece, the bytes of its text, its language and its section's unit, and 128 more; see ConvertResponse.
+  uint64 text_bytes = 4;
+  uint64 wall_ms = 5;      // the longest one file may take
+  uint32 concurrency = 6;  // the files read at once
+  uint64 memory_bytes = 7; // the memory limit of the job that reads the file; each driver's page says what it bounds
+}
+
+message ConvertRequest {
+  oneof content {
+    Source source = 1;  // the first message, once
+    bytes chunk = 2;    // the bytes of the file, in order; a message stays below the socket's read limit
+  }
+}
+
+// Source says what the bytes are. It holds no name and no path.
+message Source {
+  uint64 size = 1;                // the length of the file; a stream of another length is schema
+  string media_type = 2;          // what the host believes the file is; the driver checks the bytes itself
+  repeated string languages = 3;  // BCP 47 hints for a driver that reads pictures; may be empty
+  // The widest reach the host allows for this file. A driver whose reach is wider refuses with reach and sends nothing: a driver
+  // that leaves the machine needs it. Unset is enough for a driver that stays on its machine.
+  Reach allowed_reach = 4;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 5;
+}
+
+// ConvertResponse is the text of one file. No pieces means: the file was read and there is nothing in it. It is one message: a
+// host of a driver with more than 3 MiB of text_bytes raises its client's read limit to at least twice text_bytes and 64 KiB more.
+// The pieces stay within twice text_bytes, binary and JSON: text_bytes counts, for each piece, the bytes of its text, its language
+// and its section's unit, and 128 more, so that many small pieces take their room. What it leaves out is cut and marked text_cut.
+message ConvertResponse {
+  repeated Piece pieces = 1;  // in the order of the file; a place without text has no piece
+  Extent extent = 2;          // how much of the file was read
+  Engine engine = 3;          // the engine that made this answer; the host keeps it with the text
+  string build = 4;           // the build that made this answer
+  Usage usage = 5;            // of every question of this call together; unset: the driver counts nothing
+}
+
+// Piece is one text and where it is. The text is UTF-8 with no control character but line feed and tab, and none of U+115F,
+// U+1160, U+2028 to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+3164, U+FEFF, U+FFA0, U+1D173 to U+1D17A, U+E0000 to U+E007F
+// and U+E0100 to U+E01EF. Every other character can be in it, also others that show as nothing. It comes from a file that may be
+// hostile: a host treats it as data.
+message Piece {
+  string text = 1;  // never empty
+  reserved 3, 7;
+  reserved "time", "no_speech";  // recordings are the transcribe port's (record 0074)
+  oneof place {
+    uint32 page = 2;      // the page, from 1
+    Section section = 4;  // a named kind of part, such as a sheet or a slide
+  }
+  string language = 5;  // BCP 47, when the engine says; else empty
+  // How sure the engine is of the text, from 0 to 1. Unset: the engine does not say. It is the engine's own estimate and no
+  // measurement: compare it only between answers of one engine and one build. A host may use it to ask another engine.
+  optional double confidence = 6;
+}
+
+// Section is a numbered part of a file that is not a page.
+message Section {
+  string unit = 1;    // "sheet", "slide"
+  uint32 number = 2;  // from 1
+}
+
+// Extent says how much there was and how much was read. A value of 0 means not known or not of this kind.
+message Extent {
+  uint32 pages_total = 1;  // the pages of the file; 0 = not known, as when the engine does not say
+  uint32 pages_read = 2;   // the pages that were read, those without text included
+  reserved 3, 4;
+  reserved "total_ms", "read_ms";  // recordings are the transcribe port's (record 0074)
+  bool input_cut = 5;      // the file has more than was read: "only the first pages were read"
+  bool text_cut = 6;       // text of what was read was cut at the text limit
+  // The file holds, or may hold, text that is not in the answer and that no cut at a limit of the port explains: a part that the
+  // driver leaves unread on purpose, such as the value of a password field, or one whose reading it gave up, such as a form too
+  // large for its time. Each driver's page says which; a driver that never says so leaves it false.
+  bool text_unread = 7;
+}
