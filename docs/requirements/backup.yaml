@@ -1117,6 +1117,34 @@ requirements:
     issues: [835]
     verification:
       - {kind: integration-test, ref: "the named node's wraps are absent after a restore; a node that the KeyPlan still lists, and a data key that would keep no wrap, are refused"}
+  - id: REQ-BACKUP-088
+    area: BACKUP
+    statement: "`store restore prepare` MUST open a recovery key file that is locked with a passphrase."
+    rationale: "A recovery key in a password manager needs a second protection (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a locked key file opens with its passphrase; a wrong passphrase is refused"}
+  - id: REQ-BACKUP-089
+    area: BACKUP
+    statement: "`store restore prepare` MUST NOT take the passphrase of a key file from an argument or an environment variable."
+    rationale: "Other processes and the shell history can hold those (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a passphrase given as an argument or in the environment is refused or not read"}
 
   # ---- the buckets and the copy of the audit log (decision 0090)
   - id: REQ-BACKUP-071
