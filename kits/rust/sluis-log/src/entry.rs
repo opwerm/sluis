@@ -18,13 +18,9 @@
 //!   before sealing, so a reader that opens the record checks that the two agree and catches a writer
 //!   that lies in the envelope (0029, "Encryption and crypto-shredding"). [`Opened::check`] does.
 
-use aws_lc_rs::digest;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
-use sluis_proto::atoom::index::v1alpha2::Row;
-
-use crate::columns;
 
 /// The height of every tile of a `tlog-tiles` log: 256 hashes or entries.
 pub const TILE: u64 = 256;
@@ -69,6 +65,24 @@ pub fn parse_bundle(mut b: &[u8]) -> Option<Vec<&[u8]>> {
         b = &b[2 + n..];
     }
     Some(out)
+}
+
+/// The first `width` entries of the bundle that starts at entry `first`, read from its own path or, with `full`, from the
+/// path of the full bundle that stands in for it (C2SP tlog-tiles: a client falls back to the full bundle when a partial
+/// one is gone). A bundle read from its own path holds exactly its entries; a full one holds at least that many.
+///
+/// # Errors
+///
+/// `None` when the bundle is cut short or does not hold that many entries.
+#[must_use]
+pub fn bundle_entries(data: &[u8], width: u64, full: bool) -> Option<Vec<&[u8]>> {
+    let mut bundle = parse_bundle(data)?;
+    let width = usize::try_from(width).ok()?;
+    if bundle.len() < width || (!full && bundle.len() != width) {
+        return None;
+    }
+    bundle.truncate(width);
+    Some(bundle)
 }
 
 /// An entry of the log.
@@ -249,88 +263,16 @@ impl Opened {
         Ok(())
     }
 
-    /// The row of the index for this record: the fixed columns of the index port, the columns of the declaration
-    /// ([`crate::columns`]) and the record once, as the entry. `tenant` is the
-    /// tenant the entry is filed under ([`RecordEntry::filed_under`]). `plaintext` is the bytes key@ opened,
-    /// which are kept as they are (RFC 8785 bytes; nothing re-encodes a record).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Record`] when a column the writer requires is missing.
-    pub fn row(
-        &self,
-        e: &RecordEntry,
-        tenant: &str,
-        seq: u64,
-        plaintext: Vec<u8>,
-    ) -> Result<Row, Error> {
-        let v = &self.value;
-        let req = |p: &[&str]| text(v, p).filter(|s| !s.is_empty()).ok_or(Error::Record);
-        let opt = |p: &[&str]| text(v, p).unwrap_or_default().to_owned();
-        // The hash of the record is the SHA-384 of its bytes, the digest 0006 fixes for hashes.
-        let hash = digest::digest(&digest::SHA384, &plaintext)
-            .as_ref()
-            .to_vec();
-        let mut row = Row {
-            tenant: tenant.to_owned(),
-            hash,
-            seq: i64::try_from(seq).map_err(|_| Error::Record)?,
-            time_ms: e.time_ms,
-            entry_id: e.uid.clone(),
-            entry: plaintext,
-            ..Row::default()
-        };
-        let (col_text, col_int) = (columns::text, columns::int);
-        let c = &mut row.columns;
-        c.insert(columns::RECORDED_MS.into(), col_int(e.recorded_ms));
-        c.insert(
-            columns::BOUNDARY.into(),
-            col_text(req(&["metadata", "log_name"])?),
-        );
-        c.insert(
-            columns::ACTION.into(),
-            col_text(req(&["metadata", "event_code"])?),
-        );
-        c.insert(columns::CLASS_UID.into(), col_int(e.class_uid));
-        c.insert(columns::ACTIVITY_ID.into(), col_int(e.activity_id));
-        c.insert(columns::STATUS_ID.into(), col_int(e.status_id));
-        c.insert(
-            columns::ACTOR_UID.into(),
-            col_text(req(&["actor", "user", "uid"])?),
-        );
-        c.insert(columns::ACTOR_TYPE_ID.into(), col_int(e.actor_type_id));
-        c.insert(
-            columns::PRODUCT.into(),
-            col_text(req(&["metadata", "product", "name"])?),
-        );
-        // An optional text the record leaves out is no column: a match on it finds nothing, as an empty value did before.
-        for (name, path) in [
-            (columns::STATUS_CODE, &["status_code"][..]),
-            (columns::TRACE_ID, &["metadata", "correlation_uid"][..]),
-        ] {
-            let found = opt(path);
-            if !found.is_empty() {
-                c.insert(name.into(), col_text(&found));
-            }
-        }
-        Ok(row)
+    /// The text at a path of members of the record; `None` when there is none.
+    #[must_use]
+    pub fn text(&self, path: &[&str]) -> Option<&str> {
+        text(&self.value, path)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const RECORD_VECTORS: &str =
-        include_str!("../../../kits/conformance/audit/record-vectors.json");
-
-    fn hex(b: &[u8]) -> String {
-        use std::fmt::Write as _;
-        b.iter().fold(String::new(), |mut s, x| {
-            let _ = write!(s, "{x:02x}");
-            s
-        })
-    }
 
     const RECORD: &str = r#"{"activity_id":3,"actor":{"user":{"type_id":3,"uid":"key@dev"}},"class_uid":6003,"metadata":{"event_code":"key.open","log_name":"dev","product":{"name":"sluis"},"tenant_uid":"acme","uid":"01950000-0000-7000-8000-000000000001"},"status_id":1,"time":1793750400000}"#;
 
@@ -380,42 +322,6 @@ mod tests {
             Err(Error::Envelope),
             "metadata.log_name"
         );
-    }
-
-    /// verifies: REQ-AUDIT-004
-    #[test]
-    fn the_hash_of_a_record_is_the_sha384_of_its_canonical_bytes() {
-        let f: Value = serde_json::from_str(RECORD_VECTORS).unwrap();
-        let cases = f["cases"].as_array().unwrap();
-        assert!(!cases.is_empty(), "no record vectors");
-        for c in cases {
-            let text = c["expected"].as_str().unwrap();
-            let rec: Value = serde_json::from_str(text).unwrap();
-            let int = |p: &[&str]| super::int(&rec, p).unwrap();
-            let e = RecordEntry {
-                uid: super::text(&rec, &["metadata", "uid"]).unwrap().to_owned(),
-                tenant: super::text(&rec, &["metadata", "tenant_uid"])
-                    .unwrap_or_default()
-                    .to_owned(),
-                time_ms: int(&["time"]),
-                class_uid: int(&["class_uid"]),
-                activity_id: int(&["activity_id"]),
-                status_id: int(&["status_id"]),
-                actor_type_id: int(&["actor", "user", "type_id"]),
-                recorded_ms: 0,
-                sealed: Vec::new(),
-            };
-            let opened = Opened::parse(text.as_bytes()).unwrap();
-            let row = opened
-                .row(&e, "operator", 1, text.as_bytes().to_vec())
-                .unwrap();
-            assert_eq!(
-                hex(&row.hash),
-                c["sha384"].as_str().unwrap(),
-                "{}",
-                c["name"]
-            );
-        }
     }
 
     /// An entry of a record that names no tenant has no `metadata.tenant_uid` (audit 0025): it is read, it is

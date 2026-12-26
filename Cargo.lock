@@ -1890,13 +1890,12 @@ dependencies = [
  "connectrpc",
  "rustix",
  "serde_json",
- "signed_note",
  "sluis-kit",
+ "sluis-log",
  "sluis-proto",
  "sluis-store",
  "sluis-version",
  "tempfile",
- "tlog_checkpoint",
  "tlog_core",
  "tokio",
  "tracing",
@@ -3625,6 +3624,19 @@ dependencies = [
  "connectrpc",
  "connectrpc-build",
  "serde",
+]
+
+[[package]]
+name = "sluis-log"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "serde_json",
+ "signed_note",
+ "tempfile",
+ "tlog_checkpoint",
+ "tlog_core",
 ]
 
 [[package]]

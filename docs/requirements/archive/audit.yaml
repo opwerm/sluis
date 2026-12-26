@@ -127,7 +127,7 @@ requirements:
     tests:
       - kits/go/audit/merkle_vectors_test.go
       - actors/indexer/tests/merkle_vectors.rs
-      - actors/indexer/src/merkle.rs
+      - kits/rust/sluis-log/src/merkle.rs
     verification:
       - {kind: test-vectors, ref: "RFC 6962 examples: the Certificate Transparency reference tree, its eight roots, in the first eight leaves of the vector file"}
       - {kind: test-vectors, ref: "shared Merkle vector file (merkle-vectors.json): 14 roots and 91 inclusion and 91 consistency proofs from an independent program; Go and Rust both pass it"}
