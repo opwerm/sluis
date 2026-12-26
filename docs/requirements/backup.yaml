@@ -71,12 +71,15 @@ requirements:
     rationale: "Bearer credentials must not travel in archives (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    # The restore smoke shows a refresh token from before the restore refused. No test tries a browser session.
+    status: partial
+    gap: no-proving-test
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
     issues: [834, 835]
+    tests: [tests/e2e/person/restore.go]
     verification:
       - {kind: integration-test, ref: "post-restore test: every session and refresh token from before the restore is refused"}
   - id: REQ-BACKUP-003
@@ -651,13 +654,12 @@ requirements:
     rationale: "Versions repeat after a restore, so an ETag from before it could match other content (ADR 0089)."
     level: MUST
     source: design-decision
-    # The KV service carries the mark and its tests write the item by hand. The restore command that writes it is not built.
-    status: partial
-    gap: partly-built
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [835]
+    tests: [tests/e2e/person/restore.go]
     verification:
       - {kind: integration-test, ref: "after a restore the ETag of a secret differs and a change with the old if_match is refused"}
   - id: REQ-BACKUP-069
@@ -877,12 +879,13 @@ requirements:
     rationale: "A restore overwrites state, so it must work while entry and signer are down and cannot be reached from a request path (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/store.rs, tests/e2e/person/restore.go]
     verification:
       - {kind: integration-test, ref: "the console and every work actor call the restore; refused"}
       - {kind: integration-test, ref: "a restore with entry and signer stopped completes"}
