@@ -572,12 +572,12 @@ terms:
     avoid: ["data-key", "data-key escrow"]
 
   - term: backup recovery key
-    definition: "A cloud KMS key in the anchor account of a boundary, one for each environment, for which every data key and every backup archive key is also wrapped. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
+    definition: "A P-384 key kept off every node, at least one for each environment, for which every data key and every backup archive key is also wrapped. On AWS it is a cloud KMS key in the anchor account of a boundary; a self-hosted installation keeps it in a file locked with a passphrase, and may add keys on root cards. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
     category: keys
     shared: true
     see: ["0006-keys-and-sealing#the-backup-recovery-key"]
     avoid: ["offline recovery key", "escrow recipient", "offline copy of the sealing key"]
-    notes: "sluis's own key, not a ritueel object. There is one for each environment. sluis does not use \"recovery recipient\" for it: that is a ritueel word for a recipient of a key file."
+    notes: "sluis's own key, not a root key. Each environment has its own. sluis does not use \"recovery recipient\" for it: that is a ritueel word for a recipient of a key file."
 
   - term: TrustAnchors
     definition: "sluis's own config kind. It holds copies of the root list with its signature, the CA bundle and the SSH CA key list that ritueel builds. It is not a ritueel file."
