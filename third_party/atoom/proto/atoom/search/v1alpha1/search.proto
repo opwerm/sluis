@@ -1,0 +1,278 @@
+// The search port: full-text search over documents that change (docs/search-port.md, record 0067).
+//
+// A document has fields, which a filter and a count reach, and parts, which words reach. The port keeps no copy of a text: an answer
+// names documents and places, and the host reads its own store for the rest. All of it is derived data and can be built again.
+//
+// The write side is what a feeder uses, and the read side is what a reader uses. They are two services, which a host puts on two
+// sockets, so a driver serves the read side without any way to write.
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail.
+syntax = "proto3";
+
+package atoom.search.v1alpha1;
+
+// SearchWriteService is the write side, for the feeder only.
+service SearchWriteService {
+  // Capabilities says what the driver serves and what it was built with.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // GetCursor gives where the feeder stands in one scope. A feeder reads it before it reads the documents it will send.
+  rpc GetCursor(GetCursorRequest) returns (GetCursorResponse);
+  // Apply writes changes of one scope and its next cursor, in one transaction.
+  // Remove or replace very large documents at most about 50 changes at a time (docs/search-port.md, "Limits").
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  // Erase frees what removed and replaced documents left in the driver's own storage. Optional (Capabilities.erase).
+  rpc Erase(EraseRequest) returns (EraseResponse);
+}
+
+// SearchReadService is the read side, for the reader only. Every query names its scopes and its tenants.
+service SearchReadService {
+  rpc Search(SearchRequest) returns (SearchResponse);  // documents that match, newest first
+  rpc Facets(FacetsRequest) returns (FacetsResponse);  // how many documents match, in all and for each value of a field
+  rpc Mark(MarkRequest) returns (MarkResponse);        // where the words of a query are in a text the caller has; reads no data
+}
+
+// Declaration is what the host declares to the driver it starts. Its JSON form (the proto JSON mapping) is the file of a thin main's
+// --declaration flag. Another declaration is another build of the search.
+message Declaration {
+  repeated FieldDeclaration fields = 1;  // at most 32
+  repeated string languages = 2;         // BCP 47 tags of the languages the words library knows, such as "nl"; from 1 to 32
+  string word_lists = 3;                 // the SHA-384 of the word lists' manifest.json, in hex; empty: the stemming rules alone
+  repeated string exact_parts = 4;       // names of the parts that hold names of people and addresses; at most 32. Their words are found
+                                         // as written only, never by another form, and are searched together with each text of the document
+  int32 beside_names = 5;                // the most words of the names kept beside one place; 0: 2,000; at most 100,000
+  int32 beside_text = 6;                 // the most words of the other places of a long text kept beside one place; 0: 8,000; at most 100,000
+}
+
+// FieldDeclaration is one declared field. Every field is reached by a filter; no field is reached by words.
+message FieldDeclaration {
+  string name = 1;                       // [a-z][a-z0-9_]{0,31}, not a fixed name
+  FieldType type = 2;                    // text, int or group
+  bool many = 3;                         // several values; a group always has several elements, and does not set it
+  bool facet = 4;                        // counted by Facets; not for a group itself, but for a member of one
+  repeated FieldDeclaration members = 5; // a group's members, from 1 to 8: text or int, one value each, no group
+}
+
+// FieldType is the type of a declared field.
+enum FieldType {
+  FIELD_TYPE_UNSPECIFIED = 0;
+  FIELD_TYPE_TEXT = 1;   // a string of at most 1024 bytes, no NUL, matched as it is
+  FIELD_TYPE_INT = 2;    // a signed 64-bit integer; a time is one, in milliseconds
+  FIELD_TYPE_GROUP = 3;  // a list of elements whose members belong together, such as a folder and the flags in it
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  string engine = 1;            // the engine behind the driver: "sqlite", "rqlite", "postgres" or "memory"
+  bytes build = 2;              // a digest of the declaration, the version of the words library and the driver's schema
+  bool erase = 3;               // Erase is served
+  repeated string languages = 4; // the languages in force
+  uint64 document_beside_bytes = 5;  // the bytes of words kept beside all places of one document; what is over is left out and the
+                                     // document is partly searchable
+  uint64 request_bytes = 6;          // what an Apply of several documents writes at most, counted in bytes over its words as written,
+                                     // their base forms, the words beside, places and values (docs/search-port.md, "Limits"); more
+                                     // is refused, and the feeder sends fewer documents. An Apply of one document is not held to it
+}
+
+// Value is one value.
+message Value {
+  oneof kind {
+    string text = 1;
+    int64 int = 2;
+  }
+}
+
+// Element is one element of a group field: at least one member.
+message Element {
+  map<string, Value> members = 1;  // by the declared name; a member may be left out
+}
+
+// FieldValue is what a document has in one field: values, or elements for a group. Empty is the same as no field.
+message FieldValue {
+  repeated Value values = 1;      // one, or at most 1000 for a field declared many; an equal value counts once
+  repeated Element elements = 2;  // a group's elements, at most 1000
+}
+
+// Part is one text of a document and where it is.
+message Part {
+  string name = 1;       // what the position counts, for the host: "text", "page", "second"; at most 128 bytes
+  int64 position = 2;    // the page, the second; 0 when there is one text
+  string text = 3;       // read, turned into words and not kept
+  string language = 4;   // a hint, a BCP 47 tag: used where a paragraph is too short to tell; empty for none
+}
+
+// Document is one document as the feeder sends it.
+message Document {
+  string id = 1;                       // the host's id, unique in the scope; from 1 to 512 bytes, no control character
+  string tenant = 2;                   // the owner; the grant filters on it; as an id, and not "*"
+  int64 time_ms = 3;                   // the order of the answers
+  map<string, FieldValue> fields = 4;  // the declared fields
+  repeated Part parts = 5;             // the texts
+}
+
+// FieldUpdate replaces fields of a document and leaves its texts, its tenant and its time as they are.
+message FieldUpdate {
+  string id = 1;                       // the document
+  map<string, FieldValue> fields = 2;  // each replaces the whole field; an empty value clears it
+}
+
+// Change is one change. The changes of a request are applied in their order.
+message Change {
+  oneof kind {
+    Document put = 1;       // writes the document, in place of one with its id
+    FieldUpdate set = 2;    // replaces fields; a document that is not there stays absent and is named in the answer
+    string remove_id = 3;   // removes the document; one that is not there is no error
+  }
+}
+
+// Cursor is where the feeder stands in one scope.
+message Cursor {
+  uint64 revision = 1;  // set by the driver: 0 before the first Apply, plus 1 at each
+  bytes state = 2;      // the feeder's own state, opaque to the driver; at most 64 KiB
+}
+
+message GetCursorRequest {
+  string scope = 1;  // the host's partition key
+}
+
+message GetCursorResponse {
+  Cursor cursor = 1;
+}
+
+message ApplyRequest {
+  string scope = 1;             // the host's partition key
+  uint64 expect_revision = 2;   // the revision the feeder read before it read the documents; refused when it has moved
+  bytes next_state = 3;         // the feeder's state after these changes
+  repeated Change changes = 4;  // at most 1000; none is allowed, to move the state alone
+}
+
+message ApplyResponse {
+  uint64 revision = 1;             // the revision after the write
+  repeated string absent_ids = 2;  // the documents that were not there when a set came to them, each once: the feeder puts them whole
+  repeated string partly_searchable_ids = 3;  // the documents written here that are partly searchable (Hit.partly_searchable), each once
+}
+
+message EraseRequest {}
+
+message EraseResponse {}
+
+// Filter is one condition on a declared field. It holds when a value (or an element) of the document satisfies it.
+message Filter {
+  string field = 1;  // the declared name
+  oneof condition {
+    ValueSet any_of = 2;       // a value is one of these
+    Range range = 3;           // a value is in the range; an int field
+    ElementMatch element = 4;  // one element satisfies every condition; a group
+  }
+  bool none = 5;  // turns it round: no value satisfies it, so a document without the field passes
+}
+
+message ValueSet {
+  repeated Value values = 1;  // at least one, at most 100
+}
+
+// Range is from at_least up to and without below; either may be left out. Both are int values.
+message Range {
+  Value at_least = 1;
+  Value below = 2;
+}
+
+// ElementMatch is conditions that one element of a group must all satisfy.
+message ElementMatch {
+  repeated MemberFilter members = 1;  // at least one
+}
+
+// MemberFilter is one condition on a member of a group. An element without the member does not satisfy it.
+message MemberFilter {
+  string member = 1;  // the declared name in the group
+  oneof condition {
+    ValueSet any_of = 2;
+    Range range = 3;
+  }
+}
+
+// Query says which documents match. The scopes and the tenants are mandatory: they are the grant's filter.
+message Query {
+  repeated string scopes = 1;     // the scopes to read; from 1 to 100
+  repeated string tenants = 2;    // the tenants to read; from 1 to 100, "*" alone for every tenant
+  string text = 3;                // the words (docs/search-port.md): word, "a phrase", begin*, -without, a OR b; at most 1024 bytes
+                                  // and 64 words; empty for filters alone
+  repeated string languages = 4;  // the languages the words may be in; empty for every declared one
+  repeated Filter filters = 5;    // all must hold; at most 16
+  Range time_ms = 6;              // the document's time
+}
+
+message SearchRequest {
+  Query query = 1;
+  int32 page_size = 2;   // hits per page; 0 is the driver's default, at most its largest page
+  bytes page_token = 3;  // from the previous page; opaque, and good for this query and this build only
+}
+
+message SearchResponse {
+  repeated Hit hits = 1;      // newest first
+  bytes next_page_token = 2;  // empty on the last page
+}
+
+// Hit is one document that matches. The host reads the document itself in its own store.
+message Hit {
+  string scope = 1;
+  string id = 2;
+  string tenant = 3;
+  int64 time_ms = 4;
+  Place first = 5;   // the first place that matches; unset for a query without words
+  int64 places = 6;  // how many places match; 0 for a query without words
+  bool partly_searchable = 7;  // some words were more than a budget of the declaration keeps beside a place: a query that needs them
+                               // together with other words may miss the document
+}
+
+// Place is where a text of a document is: the name and the position of its part. The place of the names (Declaration.exact_parts) has those
+// of the first part in it.
+message Place {
+  string name = 1;
+  int64 position = 2;
+}
+
+message FacetsRequest {
+  Query query = 1;
+  repeated FacetField fields = 2;  // the fields to count, each declared as a facet; at most 32, or none to count the documents alone
+  int32 limit = 3;                 // values per field; 0 is the driver's default, at most its largest number
+}
+
+// FacetField names a field, or a member of a group.
+message FacetField {
+  string field = 1;
+  string member = 2;  // empty for a field that is no group
+}
+
+message FacetsResponse {
+  int64 documents = 1;         // how many documents match
+  repeated Facet facets = 2;   // in the order asked
+}
+
+message Facet {
+  FacetField field = 1;
+  repeated ValueCount values = 2;  // the largest counts first, then by value
+}
+
+message ValueCount {
+  Value value = 1;
+  int64 documents = 2;  // the documents that have it, each once
+}
+
+message MarkRequest {
+  string query = 1;               // the words, as in Query.text
+  repeated string languages = 2;  // as in Query.languages
+  string text = 3;                // the text to mark, at most 1 MiB
+  string language = 4;            // a hint, as in Part.language
+  string part = 5;                // the name of the part that the text is; one of Declaration.exact_parts is marked as written only
+}
+
+message MarkResponse {
+  repeated Span spans = 1;  // in the order of the text, never over one another
+}
+
+// Span is a piece of the text that was sent, in bytes of its UTF-8 form.
+message Span {
+  int64 start = 1;
+  int64 end = 2;  // the first byte after it
+}

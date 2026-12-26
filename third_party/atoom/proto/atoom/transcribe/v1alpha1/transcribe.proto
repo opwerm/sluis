@@ -1,0 +1,187 @@
+// The transcribe port: a recording goes in, what was said in it comes out, by time and language (record 0074). The rules a host
+// and a driver need are in transcribe/docs/transcribe-port.md.
+//
+// A driver keeps nothing: no queue, no file after the call, no text. The host owns the queue, the retries and the text.
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail. A refusal never holds text, a name or a byte of
+// the recording. The reason says whose fault it is, and only the reason does: an error without a detail says nothing about the
+// recording.
+//
+//   reason     code                 meaning
+//   bound      failed_precondition  the recording is over a limit: again only after the limit goes up
+//   kind       failed_precondition  not a recording of a kind this driver takes: never with this build
+//   broken     failed_precondition  the engine reads a known sample and not this recording: never with this build
+//   slow       deadline_exceeded    it took longer than the driver's limit: the host may try again, a limited number of times
+//   killed     aborted              the engine failed and nothing says why: a limited number of times, as slow
+//   busy       resource_exhausted   the driver has no free place: not the recording's fault
+//   engine     unavailable          the driver or its engine cannot work: never the recording's fault
+//   schema     invalid_argument     the request is wrong: the host's fault
+//   reach      failed_precondition  the driver sends further, or to other regions, than the call allows
+//   declined   failed_precondition  the model or a filter of the service would not answer: not again with this build
+//   quota      resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
+//   denied     permission_denied    the service refuses the account or the credential: a person must act
+//
+// When the driver sent the recording, or a part of it, out of its own process to a model or a service, a refusal also has an
+// Attempt detail: the service may bill it.
+syntax = "proto3";
+
+package atoom.transcribe.v1alpha1;
+
+// TranscribeService writes down one recording. It reads the recording it is given and nothing else of the host's.
+service TranscribeService {
+  // Capabilities says what the driver takes, which engine it runs and which limits hold.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Transcribe takes one recording: first a message with the source, then its bytes in chunks. The answer is whole or an error.
+  // A driver may refuse after the first message, before the bytes arrive.
+  rpc Transcribe(stream TranscribeRequest) returns (TranscribeResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated string media_types = 1;  // the kinds the driver takes, such as "audio/ogg"
+  Engine engine = 2;                // what does the work
+  Limits limits = 3;                // the limits in force
+  // Changes with the engine, its version, its model and the driver's own rules, not with the limits. The host keeps it and the
+  // limits with every transcript and every refusal. It may transcribe again when build differs; after a limit goes up, only the
+  // recordings with input_cut, text_cut, bound, slow or killed.
+  string build = 4;
+  DataFlow data = 5;  // where the recording goes
+  Price price = 6;    // unset: not known, or no charge
+}
+
+// Reach is how far the input of a call travels. The values are in order: each is wider than the one before.
+enum Reach {
+  REACH_UNSPECIFIED = 0;  // never said by a driver; a host that reads it treats it as REACH_HOSTED
+  REACH_MACHINE = 1;      // it stays on the machine of the driver
+  REACH_NETWORK = 2;      // it goes to another machine that the host's owner runs
+  REACH_HOSTED = 3;       // it goes to a service that another party runs
+}
+
+// DataFlow says where the input goes, as the driver's settings state it.
+message DataFlow {
+  Reach reach = 1;
+  string destination = 2;       // the host and port, or the hosted service; no credential, path or query; empty on the machine
+  repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
+}
+
+// Price is what the service asks, in millionths of the currency.
+message Price {
+  string currency = 1;  // ISO 4217, such as "EUR"
+  uint64 input_per_million_micros = 2;   // per million tokens
+  uint64 output_per_million_micros = 3;  // per million tokens
+}
+
+// Usage is what the service counted. Unset fields are not known.
+message Usage {
+  optional uint64 input_tokens = 1;      // all input, cached input included
+  optional uint64 output_tokens = 2;     // all output, thinking included
+  optional uint64 reasoning_tokens = 3;  // the part of output_tokens spent on thinking
+  optional uint64 cost_micros = 4;       // from the counts and Price: an estimate, not the bill
+  string currency = 5;
+}
+
+// Attempt is the second detail of a refusal of a call whose recording left the driver for a model or a service. A host counts it
+// against its money limit also when usage is unset: that means not known.
+message Attempt {
+  Engine engine = 1;
+  string build = 2;
+  Usage usage = 3;
+  optional uint64 retry_after_ms = 4;  // with quota, when the service says
+  // A driver that sends a known sample after a failure, to tell the recording from a server that cannot work: whether the server
+  // took it. Unset: no sample was sent.
+  optional bool sample_read = 5;
+}
+
+// Engine is the program or the model that hears the recording.
+message Engine {
+  string name = 1;     // the serving program or service
+  string version = 2;  // as the engine itself reports it; a host's setting when the engine cannot say
+  string model = 3;    // the exact model, with its own version or digest, for a driver that has one; else empty
+  // Where the engine ran, as the host named it in the driver's settings: a machine of its own or a hosted service, such as
+  // "local". It tells later which recordings left the house.
+  string service = 4;
+  // For a model that is told in words what to do: the version or the digest of those instructions. Else empty.
+  string instructions = 5;
+  // A model wrote the text, so it can hold words that were not said.
+  bool generated = 6;
+}
+
+// Limits are the driver's settings. A value of 0 means that the limit does not apply to this driver.
+message Limits {
+  uint64 input_bytes = 1;  // the largest recording
+  uint64 duration_ms = 2;  // the audio that is kept; more is left out and marked
+  // The text that is kept; more is cut and marked. Always set, from 1 byte to 16 MiB: the 0 above does not apply. It counts, for
+  // each segment, the bytes of its text and 128 more; see TranscribeResponse.
+  uint64 text_bytes = 3;
+  uint64 wall_ms = 4;      // the longest one recording may take
+  uint32 concurrency = 5;  // the recordings written down at once
+}
+
+message TranscribeRequest {
+  oneof content {
+    Source source = 1;  // the first message, once
+    bytes chunk = 2;    // the bytes of the recording, in order; a message stays below the socket's read limit
+  }
+}
+
+// Source says what the bytes are and what the call may do. It holds no name and no path.
+message Source {
+  uint64 size = 1;        // the length of the recording; a stream of another length is schema
+  string media_type = 2;  // what the host believes it is; the driver checks the bytes itself
+  // BCP 47 hints of what is spoken. Optional: empty leaves the language to the engine. A driver that can name one language to its
+  // engine does so when there is exactly one hint it knows.
+  repeated string languages = 3;
+  // The widest reach the host allows for this recording. A driver whose reach is wider refuses with reach and sends nothing: a
+  // driver that leaves the machine needs it. Unset is enough for a driver that stays on its machine.
+  Reach allowed_reach = 4;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 5;
+}
+
+// TranscribeResponse is what was said in one recording. It is one message: a host of a driver with more than 3 MiB of text_bytes
+// raises its client's read limit to at least twice text_bytes and 64 KiB more. The segments stay within twice text_bytes, binary
+// and JSON: text_bytes counts, for each segment, the bytes of its text and 128 more, so that many small segments take their room.
+// What it leaves out is cut and marked text_cut.
+message TranscribeResponse {
+  // In the order of the recording; a time without speech has no segment. No segments means: the recording was heard and nothing
+  // of what was said is here.
+  repeated Segment segments = 1;
+  // The language of the recording as BCP 47, when the engine says. An engine names one language for a recording, so there is one
+  // place for it. Empty when there is no segment: a recording without speech has no language.
+  string language = 2;
+  // How sure the engine is that language is the language of the recording, from 0 to 1. It is the engine's own estimate. Unset:
+  // the engine does not say, or was not asked, or the host named the language, or language is empty.
+  optional double language_confidence = 3;
+  Extent extent = 4;  // how much of the recording was heard
+  Engine engine = 5;  // the engine that made this answer, always set; the host keeps it with the text
+  string build = 6;   // the build that made this answer
+  Usage usage = 7;    // of every question of this call together; unset: the driver counts nothing
+}
+
+// Segment is one stretch of speech. The text is UTF-8 with no control character but line feed and tab, cleaned as
+// atoom.id/common/cleantext says. It comes from a recording that may be hostile: a host treats it as data.
+message Segment {
+  string text = 1;    // never empty
+  TimeSpan time = 2;  // the part of the recording
+  // How sure the engine is of the text, from 0 to 1. Unset: the engine does not say. It is the engine's own estimate and no
+  // measurement: compare it only between answers of one engine and one build. A host may use it to mark doubtful text or to ask
+  // another engine.
+  optional double confidence = 3;
+  // How likely it is, from 0 to 1, that there was no speech here and the engine made the text up. Unset: the engine does not say.
+  optional double no_speech = 4;
+}
+
+// TimeSpan is a part of a recording, from its start.
+message TimeSpan {
+  uint64 start_ms = 1;
+  uint64 end_ms = 2;
+}
+
+// Extent says how much there was and how much was heard. A value of 0 means not known.
+message Extent {
+  uint64 total_ms = 1;  // the length of the recording
+  uint64 read_ms = 2;   // the part that was heard
+  bool input_cut = 3;   // the recording is longer than what was kept: "only the first minutes"
+  bool text_cut = 4;    // text of what was heard was cut at the text limit
+}
