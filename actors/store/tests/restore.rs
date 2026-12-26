@@ -13,7 +13,7 @@ mod restore_board;
 #[path = "restore_prepare/mod.rs"]
 mod restore_prepare;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -292,6 +292,7 @@ impl World {
                 release: RELEASE,
                 now: UNIX_EPOCH + Duration::from_secs(now),
                 prepared: None,
+                without: &BTreeSet::new(),
             },
         )
         .await

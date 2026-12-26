@@ -1,6 +1,7 @@
 //! What `plan` and `apply` take of a prepared document, and what they refuse of one. The board holds no key that could
 //! check a document against the audit log, so it takes additions of two kinds and KV items to withhold, and nothing else.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -12,7 +13,7 @@ use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_store::revocation::thumbprint_label;
 use store::restore::input::{Added, FORMAT, Input};
-use store::restore::plan::{Plan, Request, plan};
+use store::restore::plan::{Plan, Request, plan, recipient_label};
 use store::restore::prepared::Prepared;
 use store::restore::source::Folder;
 
@@ -95,6 +96,18 @@ async fn planned(
     identity: &dyn Identity,
     prepared: Option<&Prepared>,
 ) -> anyhow::Result<Plan> {
+    planned_without(w, archive, identity, prepared, &[]).await
+}
+
+/// [`planned`] with the recipients of `without` left out.
+async fn planned_without(
+    w: &World,
+    archive: &[u8],
+    identity: &dyn Identity,
+    prepared: Option<&Prepared>,
+    without: &[&Key],
+) -> anyhow::Result<Plan> {
+    let without = without.iter().map(|k| label(k)).collect();
     let target = w.target().await;
     w.put_archive(BOUNDARY, archive);
     let folder = Folder::new(PathBuf::from(w.folder.path()));
@@ -108,6 +121,7 @@ async fn planned(
             release: RELEASE,
             now: UNIX_EPOCH + Duration::from_secs(NOW),
             prepared,
+            without: &without,
         },
     )
     .await
@@ -162,6 +176,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         &audit.sock,
         &lost.transport,
         Some(&doc),
+        &BTreeSet::new(),
     )
     .await
     .unwrap();
@@ -339,4 +354,131 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
     })
     .await;
     assert_eq!(input.format, FORMAT);
+}
+
+/// An archive of which every data key has a wrap for two nodes and the recovery key. The first node was stolen: the
+/// `KeyPlan` lists the second alone.
+fn stolen() -> (Lost, Key, Vec<u8>) {
+    let mut lost = Lost::new();
+    lost.w.parts.durable = atoom_store_memory::MemoryEngine::new().with_allow_restore(true);
+    let kept = Key::new();
+    add(&mut lost.content, (0..3).map(|of| wrap_item(of, &kept)));
+    let archive = lost.archive();
+    lost.w.recipients(&[&kept, &lost.w.recovery]);
+    (lost, kept, archive)
+}
+
+#[tokio::test]
+async fn the_wraps_of_a_stolen_node_are_left_out() {
+    let (lost, kept, archive) = stolen();
+    let (w, stolen) = (&lost.w, &lost.w.node);
+    let whole = planned(w, &archive, &w.operator, None).await;
+    // The archive here is for the recovery key.
+    assert!(whole.is_err());
+    let whole = planned(w, &archive, &w.recovery, None).await.unwrap();
+    assert_eq!(row(&whole, "data-key-wrap").to_write(), 9);
+    assert!(whole.withdrawals.without_recipients.is_empty());
+
+    let p = planned_without(w, &archive, &w.recovery, None, &[stolen])
+        .await
+        .unwrap();
+    assert_ne!(p.digest, whole.digest);
+    let wraps = row(&p, "data-key-wrap");
+    assert_eq!((wraps.left_out, wraps.to_write()), (3, 6));
+    assert_ne!(wraps.expected_sha384, wraps.sha384);
+    assert_eq!(p.withdrawals.without_recipients, [label(stolen)]);
+    assert_eq!(p.withdrawals.wraps_left_out, 3);
+    let said = p.to_text();
+    assert!(said.contains("--without-recipient: 3;"), "{said}");
+
+    let audit = Audit::up().await;
+    let without = BTreeSet::from([label(stolen)]);
+    let report = run_with(
+        w,
+        None,
+        &archive,
+        &p.digest,
+        &audit.sock,
+        &w.recovery,
+        None,
+        &without,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.withdrawals, p.withdrawals);
+    let held: Vec<String> = w
+        .held()
+        .await
+        .into_iter()
+        .map(|(key, ..)| String::from_utf8(key).unwrap())
+        .filter(|k| k.contains("/data-key-wrap/"))
+        .collect();
+    assert_eq!(held.len(), 6);
+    assert!(!held.iter().any(|k| k.ends_with(&label(stolen))));
+    assert_eq!(
+        held.iter().filter(|k| k.ends_with(&label(&kept))).count(),
+        3
+    );
+    let facts = audit.facts();
+    assert_eq!(facts.len(), 2);
+    for (fact, _) in &facts {
+        let said = &fact["unmapped"]["sluis"];
+        assert_eq!(
+            said["without_recipients"],
+            serde_json::json!([label(stolen)])
+        );
+        assert_eq!(said["wraps_left_out"], 3);
+    }
+}
+
+/// With a prepared document: the lost node's wraps of the archive are left out and the new node's are added.
+#[tokio::test]
+async fn a_stolen_node_is_left_out_beside_a_prepared_document() {
+    let (lost, archive, input) = ready().await;
+    let doc = document(input);
+    let p = planned_without(
+        &lost.w,
+        &archive,
+        &lost.transport,
+        Some(&doc),
+        &[&lost.w.node],
+    )
+    .await
+    .unwrap();
+    let wraps = row(&p, "data-key-wrap");
+    assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (3, 3, 6));
+}
+
+#[tokio::test]
+async fn a_restore_refuses_to_leave_out_what_is_not_a_stolen_node() {
+    let (lost, kept, archive) = stolen();
+    let w = &lost.w;
+    let refused = async |without: &[&Key]| {
+        let e = planned_without(w, &archive, &w.recovery, None, without)
+            .await
+            .unwrap_err();
+        assert!(e.downcast_ref::<Refused>().is_some(), "{e:?}");
+        e.to_string()
+    };
+    let why = refused(&[&kept]).await;
+    assert!(why.contains("take it out of the KeyPlan first"), "{why}");
+    let why = refused(&[&w.recovery]).await;
+    assert!(why.contains("backup recovery key"), "{why}");
+    let why = refused(&[&w.node, &Key::new()]).await;
+    assert!(why.contains("no data key wrap of the archive"), "{why}");
+
+    // A new node that has no wrap: the stolen node's were the only ones that a node could open.
+    w.recipients(&[&Key::new(), &w.recovery]);
+    let why = refused(&[&w.node]).await;
+    assert!(why.contains("data keys with no wrap"), "{why}");
+}
+
+/// The label of an address is taken as it is, and a thumbprint as `key check` prints it gives the same.
+#[test]
+fn a_recipient_is_named_by_its_label_or_its_thumbprint() {
+    let key = Key::new();
+    let named = label(&key);
+    assert_eq!(recipient_label(&named), Some(named.clone()));
+    assert_eq!(recipient_label(key.recipient().thumbprint()), Some(named));
+    assert_eq!(recipient_label("node-1"), None);
 }

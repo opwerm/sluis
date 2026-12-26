@@ -2,12 +2,15 @@
 //!
 //! The plan digest is the SHA-384 of the canonical JSON (RFC 8785) of the archive's digest, the target (boundary, release,
 //! config digest, `KeyPlan` recipients), the row of each kind (kind, items, tenants, digest of its file), the SHA-384 of the
-//! prepared document and whether the audit log was left unread. No clock and no random value is in it, so two runs give one
+//! prepared document, whether the audit log was left unread and the recipients whose wraps are left out. No clock and no random value is in it, so two runs give one
 //! digest, and a restore that stopped can be resumed however late. What has expired is printed, and is fixed by the
 //! archive's digest.
 //!
 //! A prepared document ([`super::input`]) changes what is restored: it adds wraps and revocations and withholds KV items.
 //! It is held to the archive and to the target here; the rows say what the store holds after those changes.
+//!
+//! The wraps of a node that was stolen are left out when the operator names it ([`Request::without`]). The archive's wraps
+//! of a node that only broke are restored as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -57,6 +60,8 @@ pub struct Request<'a> {
     pub now: SystemTime,
     /// The document of `store restore prepare`; None for `--without-log`.
     pub prepared: Option<&'a Prepared>,
+    /// The recipient labels whose data key wraps are not written ([`recipient_label`]).
+    pub without: &'a BTreeSet<String>,
 }
 
 /// What a restore would write of one kind.
@@ -78,13 +83,15 @@ pub struct Row {
     pub added: u64,
     /// Items of the archive that the prepared document withholds.
     pub withheld: u64,
+    /// Wraps of the archive that are not written, of the recipients that were named.
+    pub left_out: u64,
 }
 
 impl Row {
     /// What a restore writes of the kind: the archive's items, less what is withheld, with what is added.
     #[must_use]
     pub fn to_write(&self) -> u64 {
-        self.items.saturating_sub(self.withheld) + self.added
+        self.items.saturating_sub(self.withheld + self.left_out) + self.added
     }
 }
 
@@ -104,6 +111,10 @@ pub struct Withdrawals {
     pub withheld: u64,
     /// The entries of the copies of the log that the document was read from; None without a log.
     pub log_size: Option<u64>,
+    /// The recipient labels that were named to be left out, sorted.
+    pub without_recipients: Vec<String>,
+    /// The wraps that are left out for them.
+    pub wraps_left_out: u64,
 }
 
 /// A plan that nothing refuses.
@@ -144,6 +155,17 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// The label that names a recipient in the address of a wrap, from the label itself or from the thumbprint that `key check`
+/// prints; `None` for anything else.
+#[must_use]
+pub fn recipient_label(of: &str) -> Option<String> {
+    let base32 = |c: u8| c.is_ascii_lowercase() || (b'2'..=b'7').contains(&c);
+    if of.len() == 52 && of.bytes().all(base32) {
+        return Some(of.to_owned());
+    }
+    thumbprint_label(of)
+}
+
 /// What one reading of the archive keeps: counts, and the names that the checks ask for. The items of one kind are held at a
 /// time, for the digest of what would be left of it.
 #[derive(Default)]
@@ -166,6 +188,12 @@ struct Seen {
     /// Addresses of the open kind that were withheld.
     withheld: u64,
     revocations_held: u64,
+    /// The recipient labels whose wraps are left out.
+    without: BTreeSet<String>,
+    /// Those of them that a wrap of the archive has.
+    dropped: BTreeSet<String>,
+    /// Wraps of the open kind that were left out.
+    left_out: u64,
 }
 
 impl Seen {
@@ -192,10 +220,16 @@ impl Seen {
                 let Some((name, label)) = id.rsplit_once('/') else {
                     return Err(refused("a data key wrap of the archive names no recipient"));
                 };
-                self.keys
+                let labels = self
+                    .keys
                     .entry((tenant.to_owned(), name.to_owned()))
-                    .or_default()
-                    .insert(label.to_owned());
+                    .or_default();
+                if self.without.contains(label) {
+                    self.dropped.insert(label.to_owned());
+                    self.left_out += 1;
+                    return Ok(());
+                }
+                labels.insert(label.to_owned());
             }
             // `<store>.<path>` and `<store>.<path>.<version>`.
             KV_SECRET_KIND | KV_VERSION_KIND => {
@@ -227,6 +261,7 @@ impl Seen {
         let tenants = std::mem::take(&mut self.tenants);
         let expired = std::mem::take(&mut self.expired);
         let withheld = std::mem::take(&mut self.withheld);
+        let left_out = std::mem::take(&mut self.left_out);
         let mut items = items;
         let added = self.add(&kind, &mut items)?;
         let in_archive = manifest.files.iter().find(|f| f.kind == kind);
@@ -250,9 +285,10 @@ impl Seen {
                 expected_sha384: file.sha384.clone(),
                 added,
                 withheld,
+                left_out,
             },
         );
-        if expired > 0 || withheld > 0 || added > 0 {
+        if expired > 0 || withheld > 0 || left_out > 0 || added > 0 {
             let left = items.iter().filter(|i| {
                 // Every expiry was read once in `take`, so none fails here.
                 !matches!(
@@ -424,6 +460,7 @@ pub(super) async fn read(
     let manifest = reader.manifest().clone();
     let mut seen = Seen {
         all: keep.then(Vec::new),
+        without: request.without.clone(),
         changes: match input {
             Some(input) => Changes::of(input, boundary)?,
             None => Changes::default(),
@@ -487,6 +524,7 @@ pub(super) async fn read(
     if let Some(input) = input {
         check_node(target, input)?;
     }
+    check_without(target, request.without, &seen.dropped)?;
     check_keys(target, &seen)?;
     let lost: u64 = seen
         .stores
@@ -516,6 +554,7 @@ pub(super) async fn read(
                     expected_sha384: empty.sha384,
                     added: 0,
                     withheld: 0,
+                    left_out: 0,
                 }
             }
         };
@@ -529,7 +568,8 @@ pub(super) async fn read(
         *data_keys.entry(purpose.to_owned()).or_insert(0) += 1;
     }
 
-    let withdrawals = withdrawals(request.prepared, &kinds, seen.revocations_held);
+    let mut withdrawals = withdrawals(request.prepared, &kinds, seen.revocations_held);
+    withdrawals.without_recipients = request.without.iter().cloned().collect();
     let digest = plan_digest(&sha384, target, request.release, &kinds, &withdrawals)?;
     let resume = check_target(target, &digest).await?;
     // The last check: what the store would refuse when it is written.
@@ -599,7 +639,37 @@ fn withdrawals(prepared: Option<&Prepared>, kinds: &[Row], revocations_held: u64
         log_size: prepared
             .filter(|p| !p.input.without_log)
             .map(|p| p.input.logs.iter().map(|l| l.size).sum()),
+        without_recipients: Vec::new(),
+        wraps_left_out: kinds.iter().map(|r| r.left_out).sum(),
     }
+}
+
+/// What is left out is a node that the target no longer has: one that the `KeyPlan` lists keeps its wraps, so does the
+/// backup recovery key, and a name that no wrap of the archive has is a mistake of the operator.
+fn check_without(
+    target: &Target,
+    without: &BTreeSet<String>,
+    dropped: &BTreeSet<String>,
+) -> anyhow::Result<()> {
+    let labels = |of: &mut dyn Iterator<Item = &String>| -> BTreeSet<String> {
+        of.filter_map(|t| thumbprint_label(t)).collect()
+    };
+    if !without.is_disjoint(&labels(&mut target.config.recovery.iter())) {
+        return Err(refused(
+            "--without-recipient names the backup recovery key of the BackupPlan, whose wraps are never left out",
+        ));
+    }
+    if !without.is_disjoint(&labels(&mut target.config.recipients.iter())) {
+        return Err(refused(
+            "--without-recipient names a recipient that the target's KeyPlan lists: take it out of the KeyPlan first",
+        ));
+    }
+    if without != dropped {
+        return Err(refused(
+            "--without-recipient names a recipient that no data key wrap of the archive is for",
+        ));
+    }
+    Ok(())
 }
 
 /// Every data key needs a wrap that a node of the target can open: for a recipient of the `KeyPlan` other than the backup
@@ -666,6 +736,7 @@ fn plan_digest(
         "kinds": rows,
         "prepared_sha384": withdrawals.prepared_sha384,
         "without_log": withdrawals.without_log,
+        "without_recipients": withdrawals.without_recipients,
     });
     let bytes = serde_json_canonicalizer::to_vec(&covered)?;
     Ok(hex(digest(&SHA384, &bytes).as_ref()))
@@ -735,6 +806,13 @@ impl Plan {
                 w.wraps_added
             ));
         }
+        if !w.without_recipients.is_empty() {
+            notes.push(format!(
+                "data key wraps left out, of {} recipients named with --without-recipient: {}; this does not protect what their holder has read already",
+                w.without_recipients.len(),
+                w.wraps_left_out
+            ));
+        }
         notes.push(
             "the key check compares thumbprints only: check the node's key with `sluis key status`"
                 .into(),
@@ -760,7 +838,7 @@ impl Plan {
                 json!({
                     "kind": r.kind, "in_archive": r.in_archive, "items": r.items, "tenants": r.tenants,
                     "expired": r.expired, "sha384": r.sha384, "expected_sha384": r.expected_sha384,
-                    "added": r.added, "withheld": r.withheld,
+                    "added": r.added, "withheld": r.withheld, "left_out": r.left_out,
                 })
             })
             .collect();
@@ -786,6 +864,8 @@ impl Plan {
                 "revocations_held": self.withdrawals.revocations_held,
                 "withheld": self.withdrawals.withheld,
                 "log_size": self.withdrawals.log_size,
+                "without_recipients": self.withdrawals.without_recipients,
+                "wraps_left_out": self.withdrawals.wraps_left_out,
             },
             "warnings": self.warnings(),
             "notes": self.notes(),
@@ -838,6 +918,9 @@ impl Plan {
             )?;
             if r.added > 0 || r.withheld > 0 {
                 writeln!(s, "    {} added, {} withheld", r.added, r.withheld)?;
+            }
+            if r.left_out > 0 {
+                writeln!(s, "    {} left out", r.left_out)?;
             }
             writeln!(s, "    sha384 {}", r.sha384)?;
             if r.expected_sha384 != r.sha384 {

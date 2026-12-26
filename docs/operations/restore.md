@@ -49,6 +49,17 @@ The recovery key stays on your own machine. It is never copied to a node.
 5. **Copy the document to the node.** In the steps below, `--identity` is then the private key of step 3, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
 6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign. Then delete the private key of step 3.
 
+## When the node was stolen
+
+A restore keeps the data key wraps of the archive as they are, also those of a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave its wraps out:
+
+1. Take the node's recipient out of the target's KeyPlan.
+2. Add `--without-recipient T` to `plan` and `apply`, where `T` is the thumbprint that the KeyPlan listed for it (the `wrapping key id:` of `key check`), or the recipient label that the ids of its wraps end with. Give it once for each stolen node. It works with `--prepared` and with `--without-log`.
+
+The plan shows how many wraps are left out, and `restore.started` records the labels.
+
+**This protects nothing that the thief has already read.** Whoever has the stolen node's key and an older copy of its wraps, from the node or from an earlier archive, can still use the data keys, which are the same after the restore. New generations of the data keys are the other half of the answer and are not built yet: only the data key of a KV store can be rotated (`sluis key rotate`), and that protects what is written afterwards. Treat every secret that the node could read as known to the thief: rotate it at its provider, and revoke the node's token keys.
+
 ## Steps
 
 1. **Stop** store@ and every actor. Keep running the engine of the durable and temp stores, their drivers, the config source, the secret source and the audit transport. The transport must take facts of the actor `store`.

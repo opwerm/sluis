@@ -1,6 +1,6 @@
 //! The tests of `store restore apply`, over the world of the plan's tests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -393,10 +393,12 @@ async fn run(
     audit: &std::path::Path,
 ) -> anyhow::Result<Report> {
     let (identity, now) = (&w.operator, None);
-    run_with(w, durable, archive, digest, audit, identity, now).await
+    let without = BTreeSet::new();
+    run_with(w, durable, archive, digest, audit, identity, now, &without).await
 }
 
 /// [`run`] with another identity and a prepared document.
+#[allow(clippy::too_many_arguments)] // each is one thing that a test changes
 pub(super) async fn run_with(
     w: &World,
     durable: Option<Client>,
@@ -405,6 +407,7 @@ pub(super) async fn run_with(
     audit: &std::path::Path,
     identity: &dyn Identity,
     prepared: Option<&Prepared>,
+    without: &BTreeSet<String>,
 ) -> anyhow::Result<Report> {
     let mut target: Target = w.target().await;
     if let Some(durable) = durable {
@@ -440,6 +443,7 @@ pub(super) async fn run_with(
         release: RELEASE,
         now: SystemTime::now(),
         prepared,
+        without,
     };
     Box::pin(apply(
         &target,
