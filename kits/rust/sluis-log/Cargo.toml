@@ -1,0 +1,25 @@
+[package]
+name = "sluis-log"
+description = "The audit log as the writer makes it, for its readers: the signed checkpoint, the Merkle tree, the entry bundles, and the check of a downloaded copy."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = "1"
+base64 = "0.23"
+serde_json = "1"
+# The C2SP signed-note, tlog-checkpoint and RFC 6962 code of Cloudflare's azul, at the commit of its v0.3.0 tag
+# (2026-10-15, BSD-3-Clause). The 0.2.0 release on crates.io is older than a year and has no `NoteVerifier`; the
+# tag is not published there, so the pin is a revision (docs/reference/approved-libraries.md, C2SP section).
+signed_note = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
+tlog_checkpoint = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
+tlog_core = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
+
+[dev-dependencies]
+tempfile = "3"

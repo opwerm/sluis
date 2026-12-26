@@ -36,6 +36,7 @@ use crate::entry::{self, Entry, Opened, RecordEntry, TILE};
 use crate::merkle::{Range, leaf_hash};
 use crate::note::{Checkpoint, LogKey};
 use crate::ports::{CALL, Failure, Ports};
+use crate::row::row;
 
 /// The most entries one step takes when the history lets it stop sooner (see the module comment).
 pub const CHUNK: u64 = 4096;
@@ -291,15 +292,9 @@ impl Follower {
                     None => return Err(Failure::refused("bundle.missing", first)),
                 },
             };
-            let bundle = entry::parse_bundle(&data)
+            let bundle = entry::bundle_entries(&data, width, full)
                 .ok_or_else(|| Failure::refused("bundle.format", first))?;
-            // A bundle read from its own path holds exactly its entries; a full one that stands in for a
-            // partial one holds at least that many.
-            let w = usize::try_from(width).unwrap_or(usize::MAX);
-            if bundle.len() < w || (!full && bundle.len() != w) {
-                return Err(Failure::refused("bundle.format", first));
-            }
-            for (i, e) in bundle.iter().take(w).enumerate() {
+            for (i, e) in bundle.iter().enumerate() {
                 let g = first + i as u64;
                 if g >= from {
                     range.append(leaf_hash(e));
@@ -398,8 +393,7 @@ impl Follower {
                     .filed_under(&log.operator)
                     .ok_or_else(|| Failure::refused("tenant.operator", g))?;
                 rows.push(
-                    rec.row(e, tenant, *g, pt)
-                        .map_err(|er| Failure::refused(er.word(), g))?,
+                    row(&rec, e, tenant, *g, pt).map_err(|er| Failure::refused(er.word(), g))?,
                 );
             }
         }
