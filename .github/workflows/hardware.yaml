@@ -3,8 +3,9 @@
 # runners. The board has no tool chain and no checkout: it downloads one archive, checks its SHA-256 and runs it. The board's runner takes
 # one job and is then gone, so its label is new for every run and is an input.
 #
-#   gh workflow run hardware.yaml --ref main -f runner=sluis-hw-<8 hex> -f serial=<serial of the test card>
+#   gh workflow run hardware.yaml --ref main -f runner=sluis-hw-<8 hex> -f reader='<reader of the test card>' -f serial=<its serial>
 #
+# The reader is the exact PC/SC name, and the only reader the run connects to.
 # THE KEY MUST BE A TEST KEY. The test makes keys in its PIV slots 9a, 9c, 9d and 82 to 88 and leaves them there. It needs the factory PIN and
 # management key, and refuses a card with another serial, with fewer than three PIN attempts or with another PIN.
 name: Hardware
@@ -14,6 +15,10 @@ on:
     inputs:
       runner:
         description: The one-time label of the test board's runner (sluis-hw- and 8 hex digits)
+        required: true
+        type: string
+      reader:
+        description: The exact PC/SC reader name of the board's test YubiKey (the only reader connected to)
         required: true
         type: string
       serial:
@@ -53,6 +58,15 @@ jobs:
           fi
           if ! [[ "$serial" =~ ^[1-9][0-9]{0,9}$ ]]; then
             echo "::error::serial must be the card's serial number, digits only"
+            exit 1
+          fi
+          # The name reaches a shell on the board: only the characters such names have, and at most 127. The same rule as in
+          # deploy/boards/hardware-run.sh. The value is not printed: a name may carry a serial number.
+          reader=$(jq -r '.inputs.reader // ""' "$GITHUB_EVENT_PATH")
+          LC_ALL=C
+          reader_pattern='^[A-Za-z0-9][][A-Za-z0-9 ._+()/-]{0,126}$'
+          if ! [[ "$reader" =~ $reader_pattern ]]; then
+            echo "::error::reader must be the exact PC/SC reader name: letters, digits, spaces and ._+()[]/- only, at most 127"
             exit 1
           fi
 
@@ -126,7 +140,11 @@ jobs:
           serial=$(sed -nE 's/.*"serial": *"([0-9]+)".*/\1/p' "$GITHUB_EVENT_PATH")
           echo "::add-mask::$serial"
           [ -n "$serial" ] || { echo "::error::no serial in the event" >&2; exit 1; }
-          SLUIS_YUBIKEY_SERIAL=$serial /tmp/sluis-hardware/hardware-run.sh card
+          # The pattern takes no quote and no backslash, so a name that JSON had to escape comes out empty here and is refused.
+          # hardware-run.sh checks the characters and the length again.
+          reader=$(sed -nE 's/.*"reader": *"([^"\\]*)".*/\1/p' "$GITHUB_EVENT_PATH")
+          [ -n "$reader" ] || { echo "::error::no reader in the event" >&2; exit 1; }
+          SLUIS_YUBIKEY_READER=$reader SLUIS_YUBIKEY_SERIAL=$serial /tmp/sluis-hardware/hardware-run.sh card
       - name: Remove the archive
         if: ${{ always() }}
         run: rm -rf /tmp/sluis-hardware

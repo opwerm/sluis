@@ -3,8 +3,8 @@
 // an administrator delivers it on the local admin socket with `sluis node unlock`.
 //
 //	yubikey-piv serve --socket PATH --admin-socket PATH --node NAME --environment development|staging|production
-//	              --config-dir PATH --state-dir PATH [--serial N] [--socket-gid GID]
-//	yubikey-piv check [--serial N]
+//	              --config-dir PATH --state-dir PATH [--reader NAME] [--serial N] [--socket-gid GID]
+//	yubikey-piv check [--reader NAME] [--serial N]
 //	yubikey-piv version
 //
 // The executable that talks to a card is built natively with the tag atoom_card and CGO_ENABLED=1 (`just
@@ -101,11 +101,23 @@ func main() {
 	cli.Main("yubikey-piv", cli.Commands{Serve: serve, Check: check}, flags)
 }
 
+// readerHelp is the text of --reader, as the library's own command says it: the driver connects to this reader only, and
+// refuses to choose among several. Without it, the only reader there is gets opened.
+const readerHelp = "the exact PC/SC reader name of the card; required when there is more than one reader (the refusal lists them), and the only reader the driver connects to"
+
+// runDriver and checkCardFn are the seams of the two calls that open a card: a test replaces them to see the options that
+// reach the library, which chooses the reader. Nothing else replaces them.
+var (
+	runDriver   = yubikeypiv.Run
+	checkCardFn = yubikeypiv.Check
+)
+
 func flags(fs *flag.FlagSet) {
 	fs.String("environment", "", "development, staging or production (required); only development makes a key with the factory management key")
 	fs.String("node", "", "the node whose card this is (required for serve)")
 	fs.String("admin-socket", "", "the absolute path of the local admin socket that takes the PIN (required for serve); root only")
 	fs.Uint("serial", 0, "the serial number of the card the driver is bound to; required outside development (in development, none means the only card, and two cards are refused)")
+	fs.String("reader", "", readerHelp)
 	fs.String("config-dir", "", "the boundary's config directory (required for serve), mounted read-only: the driver reads the KeyPlan of a PIN release from it, as key@ does")
 	fs.String("state-dir", "", "the driver's own state directory, mode 0700 (required for serve)")
 	fs.Uint("socket-gid", 0, "open the socket (mode 0660) to this group, which the owner joins; 0 keeps mode 0600 for the driver's user alone")
@@ -230,8 +242,8 @@ func serve(ctx context.Context, f cli.Flags) error {
 			return rpc.Serve(ctx, cfg, rpc.Handler{Path: path, H: h})
 		},
 	}
-	opts := yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, PeerKeys: peers, StateDir: stateDir, Caller: peerName}
-	return refused(yubikeypiv.Run(ctx, opts, host, admin))
+	opts := yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, Reader: value(f, "reader"), PeerKeys: peers, StateDir: stateDir, Caller: peerName}
+	return refused(runDriver(ctx, opts, host, admin))
 }
 
 // check opens the card, applies the firmware floor and verifies the attestation of every key it holds. It
@@ -251,5 +263,5 @@ func check(_ context.Context, f cli.Flags) error {
 	if env != development && sn == 0 {
 		return cli.Usage(errors.New("--serial is required outside development"))
 	}
-	return refused(yubikeypiv.Check(yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Serial: sn}))
+	return refused(checkCardFn(yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Serial: sn, Reader: value(f, "reader")}))
 }

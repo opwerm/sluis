@@ -147,7 +147,8 @@ var drivers = map[string]driverSpec{
 	// [--socket-gid]. The card driver of a board (ADR 0006), the alternative to the software driver: same socket, same
 	// owner. It needs the card service; its admin socket, the only way the PIN reaches it, is in a directory of its own
 	// that only it and root enter. The unit passes --serial from a file the deploy writes (EnvironmentFile below): the
-	// driver is bound to the board's card. It reads the KeyPlan of a PIN release itself, as a plain document, from the
+	// driver is bound to the board's card. It passes --reader from the same file; without a name there the argument is
+	// empty, and the driver opens the only reader there is. It reads the KeyPlan of a PIN release itself, as a plain document, from the
 	// boundary's config directory that key@ reads too and that it has read-only.
 	"driver-key-yubikey-piv": {
 		Language: "Go", Instead: "driver-key-software",
@@ -157,6 +158,7 @@ var drivers = map[string]driverSpec{
 				"--environment", "development", "--node", "%H",
 				"--admin-socket", "/run/sluis-drv-key-yubikey-piv-%i/admin.sock",
 				"--config-dir", configDir, "--state-dir", "%STATE%",
+				"--reader", "${SLUIS_CARD_READER}",
 				"--serial", "${SLUIS_CARD_SERIAL}",
 			},
 			ReadOnly: []string{configDir},

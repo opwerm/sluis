@@ -1023,7 +1023,7 @@ func TestOnlyTheCardDriverGetsThePcscGroup(t *testing.T) {
 // The driver is bound to the board's card: the serial comes from a file the deploy writes, not from the repository.
 func TestCardDriverIsBoundToTheBoardsCard(t *testing.T) {
 	unit := generate(t)["sluis-drv-key-yubikey-piv@.service"]
-	for _, want := range []string{"--serial ${SLUIS_CARD_SERIAL}", "EnvironmentFile=/etc/sluis/yubikey-piv-%i.env"} {
+	for _, want := range []string{"--reader ${SLUIS_CARD_READER} ", "--serial ${SLUIS_CARD_SERIAL}", "EnvironmentFile=/etc/sluis/yubikey-piv-%i.env"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("the card driver unit lacks %q", want)
 		}

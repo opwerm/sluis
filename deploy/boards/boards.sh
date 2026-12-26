@@ -100,6 +100,12 @@
 #                               recipients, check, unlock, avc) and the smoke do not. The driver is bound to that card and adopts no other, so a
 #                               genuine YubiKey that is not the board's is refused. The serial is written to
 #                               /etc/sluis/yubikey-piv-dev.env on the board and is in no file of the repository.
+#   SLUIS_BOARD_CARD_READERS    the reader of each board's card, for a board with more than one reader: board=name pairs on one
+#                               line, separated by `;`, since a name holds spaces. The name is the exact PC/SC reader name
+#                               (letters, digits, spaces and ._+()[]/-, at most 127). The driver connects to that reader only.
+#                               A board that is not listed gets no name, and its driver opens the only reader there is and
+#                               refuses several. Read by the same runs as the serials, written to the same file, and needed
+#                               again at every redeploy. An entry that is not one of these refuses the run (status 2).
 #   SLUIS_BOARDS_DRY_RUN=1      stage and print the plan; no ssh, no board touched
 #   SLUIS_PURGE_STATE=1         undeploy also removes the state of the units (their keys)
 #
@@ -221,6 +227,33 @@ card_serial() { # board
 	done
 	echo "boards: no card serial for the board '$1': set SLUIS_BOARD_CARD_SERIALS to board=serial pairs" >&2
 	return 1
+}
+
+# card_reader prints the reader name of the card of a board, from SLUIS_BOARD_CARD_READERS, or nothing when the board has none. It
+# fails on a list it cannot read in full: an entry that is dropped would leave the choice of the reader to the driver.
+card_reader() { # board
+	local LC_ALL=C named=${SLUIS_BOARD_CARD_READERS:-} pair name found="" pairs
+	local pattern='^[A-Za-z0-9][][A-Za-z0-9 ._+()/-]{0,126}$'
+	[[ "$named" != *$'\n'* ]] || { echo "boards: SLUIS_BOARD_CARD_READERS is one line: board=name pairs separated by ';'" >&2; return 1; }
+	IFS=';' read -ra pairs <<<"$named"
+	for pair in ${pairs[@]+"${pairs[@]}"}; do
+		pair=${pair#"${pair%%[! ]*}"} # spaces after the ';'
+		[ -n "$pair" ] || continue
+		name=${pair#*=}
+		if [[ "$pair" != *=* ]] || ! [[ "$name" =~ $pattern ]]; then
+			echo "boards: an entry of SLUIS_BOARD_CARD_READERS is not board=name with a reader name" >&2
+			return 1
+		fi
+		[ "${pair%%=*}" = "$1" ] || continue
+		[ -z "$found" ] || { echo "boards: SLUIS_BOARD_CARD_READERS names two readers for the board '$1'" >&2; return 1; }
+		found=$name
+	done
+	printf '%s' "$found"
+}
+
+# card_named fails unless the card of a board is named well enough to write its file.
+card_named() { # board
+	card_serial "$1" >/dev/null && card_reader "$1" >/dev/null
 }
 
 # seed_is_plain refuses a seed whose documents are signed (a JWS: a JSON object with a `payload` string and a `signatures`
@@ -379,6 +412,11 @@ run_on() { # board mode stage
 	if [ "$m" = deploy ] && [ -d "$s/files/card" ]; then
 		# The driver is bound to this board's card.
 		printf 'SLUIS_CARD_SERIAL=%s\n' "$(card_serial "$b")" >"$s/files/card/yubikey-piv.env"
+		# And, where the run names it, to the one reader it connects to. The stage is shared by boards: the file is written anew
+		# above for each, so no board gets the name of another.
+		local reader
+		reader=$(card_reader "$b")
+		[ -z "$reader" ] || printf 'SLUIS_CARD_READER="%s"\n' "$reader" >>"$s/files/card/yubikey-piv.env"
 	fi
 	tar -C "$s" -cf - . | board_ssh "$b" "tar -xf - -C '$d'"
 	if [ -n "${run_on_log:-}" ]; then
@@ -551,7 +589,7 @@ deploy)
 		# Nothing is read from the boards: one stage, of the driver the run names (software if none).
 		stage "$tmp/stage"
 		if [ -d "$tmp/stage/files/card" ]; then
-			for b in "${boards[@]}"; do card_serial "$b" >/dev/null || exit 2; done
+			for b in "${boards[@]}"; do card_named "$b" || exit 2; done
 		fi
 		[ "${#boards[@]}" -lt 2 ] || echo "dry run: the key driver of the boards is not read, so the one-board-at-a-time rule is not checked" >&2
 		echo "plan: $(wc -l <"$tmp/stage/plan.tsv") units, in this order:"
@@ -615,7 +653,7 @@ deploy)
 		[ -d "$tmp/stage-$keydrv-$bkpdrv" ] || stage "$tmp/stage-$keydrv-$bkpdrv"
 	done
 	for b in "${boards[@]}"; do
-		if [ "${drv[$b]}" = yubikey-piv ]; then card_serial "$b" >/dev/null || exit 2; fi
+		if [ "${drv[$b]}" = yubikey-piv ]; then card_named "$b" || exit 2; fi
 		if [ "${bkp[$b]}" = s3 ]; then board_has_s3_files "$b" || exit 2; fi
 	done
 	first=$tmp/stage-${drv[${boards[0]}]}-${bkp[${boards[0]}]}
