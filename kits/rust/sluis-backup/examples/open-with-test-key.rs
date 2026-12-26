@@ -1,5 +1,6 @@
-//! Opens an archive with a **test** key held in a file, and prints a line for each item: `{"address":..,"value":..}`, the
-//! value in base64. For the local smoke (`just local-backup-smoke`), which makes the key itself and throws it away.
+//! Opens an archive with a **test** key held in a file, and prints a line for each item:
+//! `{"address":..,"expires_at":..,"indexes":[[name,value]],"value":..,"version":..}`, the bytes in base64. For the local
+//! smokes (`just local-backup-smoke`, `just local-restore-smoke`), which make the key themselves and throw it away.
 //!
 //! It is no tool for a real archive: a recipient's private key stays in its key store.
 //!
@@ -47,8 +48,18 @@ fn main() -> Result<(), Box<dyn StdError>> {
     let mut reader = Reader::new(archive, &LABELS, &TestKey(key))?;
     let mut out = stdout().lock();
     while let Some(item) = reader.next_item()? {
-        let line =
-            serde_json::json!({"address": item.address, "value": STANDARD.encode(&item.value)});
+        let indexes: Vec<_> = item
+            .indexes
+            .iter()
+            .map(|i| (i.name.as_str(), STANDARD.encode(&i.value)))
+            .collect();
+        let line = serde_json::json!({
+            "address": item.address,
+            "expires_at": item.expires_at,
+            "indexes": indexes,
+            "value": STANDARD.encode(&item.value),
+            "version": item.version,
+        });
         writeln!(out, "{line}")?;
     }
     Ok(())
