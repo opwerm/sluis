@@ -1,4 +1,4 @@
-# 0094 — The audit log's key stays in `key@`, and another board must cosign the log
+# 0094 — The audit log's key stays in `key@`, and the other boards must cosign the log
 
 **Status:** Proposed
 **Layer:** core
@@ -17,7 +17,8 @@ Audit makes a witness optional everywhere, because an installation with one node
 ## Decision
 
 - **The key stays where it is:** purpose `audit-log`, one key for each board, used by that board's audit writer and by nobody else. The card's slot and its name do not change.
-- **On an installation with two boards or more, the other boards are witnesses, and a checkpoint counts only with the cosignature of at least one of them.** The witness signs with a key of its own on its own board. The configuration check refuses such an installation without it.
+- **On an installation with two boards or more, the other boards are witnesses, and a checkpoint counts only when more than half of them cosigned it.** With two boards that is the one other board, with three it is both. A witness signs with a key of its own on its own board. This holds for the usage log too. The configuration check refuses such an installation without it.
+- **The log never waits for a witness.** The writer signs and stores each checkpoint at once. While too few witnesses are up, new checkpoints stay without enough cosignatures, and the next one that gets them covers them all. A verifier says up to which size the log is cosigned.
 - **An installation with one board gets a warning.** Its protection is the locked copy of the log away from the board ([0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/)).
 - **The auditor gets the public keys of the logs and the witnesses once, by another way than the log.** Nothing in the copy can add a key.
 - **A witness outside the installation is recommended where somebody must be convinced who does not trust the operator.** The boards of one installation have one operator, so their cosignatures do not bind that operator.
@@ -25,14 +26,15 @@ Audit makes a witness optional everywhere, because an installation with one node
 
 ## Consequences
 
-- Whoever takes one board can add false entries from then on, but cannot change what another board has cosigned.
+- Whoever takes one board can add false entries from then on, but cannot change what the other boards have cosigned. More than half is needed for that: with one of two witnesses, the board could show each of them another history.
 - Whoever takes every board, or administers them all, can still agree on a false log from that moment. The locked copy keeps what was written before.
 - A bad release of sluis that reaches every board is the same case. Only a witness outside the installation covers it.
-- When only one board runs, new checkpoints wait for a witness. The log goes on, and the gap is visible.
-- The witness is planned and not built, so this adds work before 0093.
+- With three boards, one that is down stops the cosigning, not the log. A board that is lost for good is taken out of the configuration.
+- This depends on audit: the exchange between witnesses, the check of cosignatures and the report of the cosigned size are planned there and not built. sluis must first move to audit's writer. All of it comes before 0093.
 
 ## Roads not taken
 
+- **One cosignature is enough.** With three boards or more, a taken board can get one for each of two histories.
 - **A key that audit's own program holds.** The program runs on the same board, so whoever has the board has the key, and in software it could also be copied.
 - **A second card for audit alone.** It is on the same board and unlocked by the same start, so it stops only an error in `key@`.
 - **Only the locked copy.** It keeps the old entries, but it does not show that two readers were given two histories.
@@ -41,4 +43,4 @@ Audit makes a witness optional everywhere, because an installation with one node
 ## Follow-ups
 
 - Open: whether the locked copy uses the mode that nobody can lift, or one that an administrator can ([#955](https://github.com/truvity/sluis/issues/955)).
-- Audit builds the witness between boards ([#955](https://github.com/truvity/sluis/issues/955)).
+- The witness between boards, in audit's plan, and where a cosignature is stored ([#955](https://github.com/truvity/sluis/issues/955)).
