@@ -442,6 +442,7 @@ board_backup_driver() { # board
 # board_has_s3_files refuses, before anything is written, a board that gets the S3 backup driver and lacks a file the operator
 # puts there (docs/runtimes/bare-metal.md, "Backups to a bucket"): the unit would not start and exporter@ would be down.
 board_has_s3_files() { # board
+	# shellcheck disable=SC2016 # the loop runs on the board
 	board_ssh_n "$1" 'for f in /etc/sluis/backup-s3-dev.env /etc/sluis/backup-s3-dev.aws /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.crt /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.key; do sudo -n test -f "$f" || { echo "boards: missing on the board: $f" >&2; exit 1; }; done' || {
 		echo "boards: the board '$1' is not ready for the S3 backup driver" >&2
 		return 1
