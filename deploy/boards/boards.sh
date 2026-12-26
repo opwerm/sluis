@@ -80,6 +80,13 @@
 #                               SLUIS_BOARDS_NO_DATA_KEYS=1 only for a first deploy where no actor has made a data key yet;
 #                               it is not taken on trust: the deploy asks the rqlite node of each switching board (read
 #                               only) and refuses when it holds a DataKeyWrap item.
+#   SLUIS_BOARDS_BACKUP_DRIVER  the blob driver of the backup job of exporter@ for every board of the run: folder or s3.
+#                               UNSET, each board keeps the one it runs now (none yet: folder). s3 installs the S3 driver's
+#                               unit and an exporter@ unit that requires it instead of the folder driver; the operator puts
+#                               the bucket, the AWS config file, the certificate and the credential helper on the board first
+#                               (docs/runtimes/bare-metal.md, "Backups to a bucket"), and the run refuses a board that lacks
+#                               one of the files. It needs drivers/exporter/s3 in dist/arm64. Switching back is a deploy with
+#                               folder. Archives written by one driver are not moved to the other.
 #   SLUIS_BOARD_CARD_SERIALS    the serial of each board's card: space-separated board=serial pairs (the board named as in
 #                               SLUIS_BOARDS; a serial is 1 to 10 digits). Required for every deploy that reaches a board
 #                               that runs the card driver, whether or not the run names SLUIS_BOARDS_KEY_DRIVER: with the
@@ -166,7 +173,13 @@ profile=${SLUIS_BOARDS_PROFILE:-}
 boundary=dev
 keydrv_set=${SLUIS_BOARDS_KEY_DRIVER:-} # unset: every board keeps the key driver it runs now (none yet: software)
 keydrv=${keydrv_set:-software}
+bkp_set=${SLUIS_BOARDS_BACKUP_DRIVER:-} # unset: every board keeps the backup driver it runs now (none yet: folder)
+bkpdrv=${bkp_set:-folder}
 state=${SLUIS_BOARDS_STATE:-.cache/boards}
+case "$bkpdrv" in
+folder | s3) ;;
+*) echo "boards: SLUIS_BOARDS_BACKUP_DRIVER must be folder or s3, not '$bkpdrv'" >&2; exit 2 ;;
+esac
 case "$keydrv" in
 software | yubikey-piv) ;;
 *) echo "boards: SLUIS_BOARDS_KEY_DRIVER must be software or yubikey-piv, not '$keydrv'" >&2; exit 2 ;;
@@ -249,6 +262,9 @@ stage() { # dir
 		case "$binary" in
 		drivers/key/software) [ "$keydrv" = software ] || continue ;;
 		drivers/key/yubikey-piv) [ "$keydrv" = yubikey-piv ] || continue ;;
+		# The two blob drivers of the backup job serve one socket too.
+		drivers/exporter/fs) [ "$bkpdrv" = folder ] || continue ;;
+		drivers/exporter/s3) [ "$bkpdrv" = s3 ] || continue ;;
 		actors/ca) [ "$tokencert" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		esac
 		[ -f "$dist/$binary" ] || continue
@@ -281,6 +297,12 @@ stage() { # dir
 		cp "$units/pcscd-socket.dropin" "$units/pcsc-polkit.rules" "$s/files/card/"
 		# The group of the card service's socket is made by the sysusers file of the card driver's package, with its user.
 		cp "$units/sluis-key@.service.card" "$s/files/systemd/sluis-key@.service" # key@ after the card driver, in place of the default
+	fi
+	if [ "$bkpdrv" = s3 ]; then
+		[ -f "$s/files/systemd/sluis-exporter@.service" ] || { echo "boards: the S3 backup driver needs exporter@ in the plan (SLUIS_BOARDS_ONLY or the profile leaves out actors/exporter)" >&2; return 1; }
+		[ -f "$dist/drivers/exporter/s3" ] || { echo "boards: no $dist/drivers/exporter/s3: run 'just build-arm64' first" >&2; return 1; }
+		grep -q '^sluis-drv-exporter-s3@' "$s/plan.tsv" || { echo "boards: SLUIS_BOARDS_ONLY leaves out drivers/exporter/s3" >&2; return 1; }
+		cp "$units/sluis-exporter@.service.s3" "$s/files/systemd/sluis-exporter@.service" # exporter@ with the S3 driver, in place of the default
 	fi
 	want["sluis"]=1 # the package `sluis`: the base directories of every unit, and the users of policy and entry
 	# The uids of the boundary's block, which the units read as ${SLUIS_UID_<NAME>} (UIDsFile in tools/gen/units).
@@ -406,6 +428,26 @@ done') || {
 	esac
 }
 
+# board_backup_driver prints which blob driver the backup job of a board has now: s3 when the deploy enabled its unit, else
+# folder (the default, also of a board with nothing deployed). It fails when the board cannot be read.
+board_backup_driver() { # board
+	local out
+	out=$(board_ssh_n "$1" 'systemctl show -p UnitFileState --value sluis-drv-exporter-s3@dev.service 2>/dev/null || true') || {
+		echo "boards: cannot read the backup driver of the board '$1'" >&2
+		return 1
+	}
+	if [ "$out" = enabled ]; then echo s3; else echo folder; fi
+}
+
+# board_has_s3_files refuses, before anything is written, a board that gets the S3 backup driver and lacks a file the operator
+# puts there (docs/runtimes/bare-metal.md, "Backups to a bucket"): the unit would not start and exporter@ would be down.
+board_has_s3_files() { # board
+	board_ssh_n "$1" 'for f in /etc/sluis/backup-s3-dev.env /etc/sluis/backup-s3-dev.aws /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.crt /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.key; do sudo -n test -f "$f" || { echo "boards: missing on the board: $f" >&2; exit 1; }; done' || {
+		echo "boards: the board '$1' is not ready for the S3 backup driver" >&2
+		return 1
+	}
+}
+
 # unit_kind reads the line of one unit in the answer of board_key_driver: enabled, disabled, or absent (LoadState not-found).
 # Any other state (masked, error, static, ...) is an error.
 unit_kind() { # answer unit
@@ -516,15 +558,20 @@ deploy)
 		if [ -f "$tmp/stage/files/systemd/sluis-key@.service" ]; then
 			echo "key@ unit requires: $(grep -E '^Requires=sluis-drv-key-' "$tmp/stage/files/systemd/sluis-key@.service" | tr '\n' ' ')"
 		fi
+		if [ -f "$tmp/stage/files/systemd/sluis-exporter@.service" ]; then
+			echo "exporter@ unit requires: $(grep -E '^Requires=sluis-drv-exporter-' "$tmp/stage/files/systemd/sluis-exporter@.service" | tr '\n' ' ')"
+		fi
 		exit 0
 	fi
 	# The key driver of each board now, and the one it gets: SLUIS_BOARDS_KEY_DRIVER for every board, or, when it is unset, the
 	# one it runs (a board with nothing deployed yet gets software). A switch changes a board's wrapping key, and only a node that
 	# still holds an old one can wrap the data keys for the new one (see the header): one board at a time, and the next only
 	# after `check` passed for the last.
-	declare -A cur drv
+	declare -A cur drv bkp
 	switching=()
 	for b in "${boards[@]}"; do
+		bkp[$b]=$bkp_set
+		[ -n "$bkp_set" ] || bkp[$b]=$(board_backup_driver "$b") || exit 1
 		cur[$b]=$(board_key_driver "$b") || exit 1
 		if [ -n "$keydrv_set" ]; then
 			drv[$b]=$keydrv_set
@@ -558,15 +605,17 @@ deploy)
 			done
 		fi
 	fi
-	# One stage for each key driver that a board gets.
-	for d in $(printf '%s\n' "${drv[@]}" | sort -u); do
-		keydrv=$d
-		stage "$tmp/stage-$d"
+	# One stage for each pair of drivers that a board gets.
+	for b in "${boards[@]}"; do
+		keydrv=${drv[$b]}
+		bkpdrv=${bkp[$b]}
+		[ -d "$tmp/stage-$keydrv-$bkpdrv" ] || stage "$tmp/stage-$keydrv-$bkpdrv"
 	done
 	for b in "${boards[@]}"; do
 		if [ "${drv[$b]}" = yubikey-piv ]; then card_serial "$b" >/dev/null || exit 2; fi
+		if [ "${bkp[$b]}" = s3 ]; then board_has_s3_files "$b" || exit 2; fi
 	done
-	first=$tmp/stage-${drv[${boards[0]}]}
+	first=$tmp/stage-${drv[${boards[0]}]}-${bkp[${boards[0]}]}
 	echo "plan: $(wc -l <"$first/plan.tsv") units, in this order:"
 	sed 's/^/  /' "$first/plan.tsv" | cut -f1
 	# A switching board is first checked (remote.sh preflight: what its image must carry, and that its pinned uids and gids are
@@ -574,7 +623,7 @@ deploy)
 	# pending before anything is changed on it, on the board and in the cache. If the check fails or the mark cannot be made,
 	# nothing is deployed.
 	for b in "${switching[@]}"; do
-		run_on "$b" preflight "$tmp/stage-${drv[$b]}" || { echo "boards: the board '$b' failed the checks before its switch; it is not marked pending and nothing was deployed" >&2; exit 1; }
+		run_on "$b" preflight "$tmp/stage-${drv[$b]}-${bkp[$b]}" || { echo "boards: the board '$b' failed the checks before its switch; it is not marked pending and nothing was deployed" >&2; exit 1; }
 	done
 	for b in "${switching[@]}"; do
 		board_marker_set "$b" || { echo "boards: cannot mark the board '$b' as pending; nothing was deployed" >&2; exit 1; }
@@ -587,7 +636,7 @@ deploy)
 		echo "== board $b: deploy (key driver ${drv[$b]})"
 		brc=0
 		: >"$tmp/deploy-$b.out"
-		run_on_log=$tmp/deploy-$b.out run_on "$b" deploy "$tmp/stage-${drv[$b]}" || brc=$?
+		run_on_log=$tmp/deploy-$b.out run_on "$b" deploy "$tmp/stage-${drv[$b]}-${bkp[$b]}" || brc=$?
 		# The outcome "locked" (remote.sh, settle_units): every unit is as it should be except key@, which waits for the card's
 		# PIN. The line that remote.sh prints says it; the status 10 is only the second check, so a locked board is neither
 		# a status that was lost on the way nor a 10 that something else exited with. A deploy that exits 0 and prints no

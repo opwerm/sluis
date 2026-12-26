@@ -1331,12 +1331,13 @@ var callers = map[string][]string{
 }
 
 // uidNames: the append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs"}
+var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3"}
 
 // driverOwners: the user of a driver to the actor that owns it.
 var driverOwners = map[string]string{
 	"driver-exporter-dir":     "exporter",
 	"driver-exporter-fs":      "exporter",
+	"driver-exporter-s3":      "exporter",
 	"driver-indexer-fs":       "indexer",
 	"driver-indexer-sqlite":   "indexer",
 	"driver-key-software":     "key",

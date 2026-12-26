@@ -60,3 +60,5 @@ names:
   - kv
   # the file blob driver of exporter's backup job: write once, in a directory of its own (ADR 0010)
   - driver-exporter-fs
+  # the S3 blob driver of exporter's backup job, chosen instead of driver-exporter-fs on the same socket (ADR 0076, ADR 0088)
+  - driver-exporter-s3

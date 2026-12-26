@@ -349,6 +349,14 @@ deploy)
 			systemctl disable --now "$other" 2>&1 | sed "s|^|disable $other: |" || true # takes the link of add-wants away too
 		fi
 	done
+	# The two blob drivers of the backup job serve one socket too: where this deploy starts one, the other is stopped.
+	for pair in fs:s3 s3:fs; do
+		printf '%s\n' "${units[@]}" | grep -qx "sluis-drv-exporter-${pair%:*}@$boundary.service" || continue
+		other=sluis-drv-exporter-${pair#*:}@$boundary.service
+		if systemctl cat "$other" >/dev/null 2>&1; then
+			systemctl disable --now "$other" 2>&1 | sed "s|^|disable $other: |" || true
+		fi
+	done
 	# A unit the stage leaves out on purpose (drop.tsv: ca, where the token certificate is off) and an earlier deploy started is
 	# stopped and disabled, so that a core board runs no ca. Its files stay listed in the manifest for undeploy.
 	if [ -f "$stage/drop.tsv" ]; then

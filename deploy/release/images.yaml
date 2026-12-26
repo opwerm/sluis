@@ -148,6 +148,15 @@ images:
     licence: MIT
     layers: 1
     files: [/usr/libexec/sluis/drivers/exporter/fs]
+  - name: driver-exporter-s3
+    dockerfile: deploy/release/Dockerfile.driver-exporter-s3
+    title: "sluis driver exporter-s3"
+    package: sluis-driver-exporter-s3
+    source: archive
+    bin: s3
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/drivers/exporter/s3]
   - name: driver-indexer-fs
     dockerfile: deploy/release/Dockerfile.driver-indexer-fs
     title: "sluis driver indexer-fs"

@@ -8,7 +8,7 @@ members = [
 # The Go executables live beside the Rust ones (ADR 0012 per-actor table); Cargo must skip them.
 exclude = [
   "actors/ca", "actors/key", "actors/session", "actors/exchange", "actors/writer", "actors/adapter-upstream-oidc",
-  "drivers/key/software", "drivers/key/yubikey-piv",
+  "drivers/exporter/s3", "drivers/key/software", "drivers/key/yubikey-piv",
 ]
 
 [workspace.dependencies]

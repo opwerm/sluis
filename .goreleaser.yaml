@@ -203,6 +203,16 @@ builds:
       - "SLUIS_VERSION={{ .Version }}"
       - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
     targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+  - id: driver-exporter-s3
+    builder: go
+    main: ./drivers/exporter/s3
+    binary: s3
+    goos: [linux]
+    goarch: [amd64, arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-indexer-fs
     builder: rust
     dir: .
@@ -376,6 +386,11 @@ archives:
     ids: [driver-exporter-fs]
     formats: [tar.gz]
     name_template: "sluis-driver-exporter-fs_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: driver-exporter-s3
+    ids: [driver-exporter-s3]
+    formats: [tar.gz]
+    name_template: "sluis-driver-exporter-s3_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: driver-indexer-fs
     ids: [driver-indexer-fs]

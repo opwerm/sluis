@@ -8,7 +8,7 @@ sidebar:
 
 A backup archive is one file: a tar of a manifest and one file for each backed-up kind, encrypted as a whole under a key made for that archive ([0010](/decisions/0010-backup-and-recovery/)). This page is the format, version 1. It is written so that a tool outside sluis can open an archive once it has one recipient's private key ([REQ-BACKUP-006](/requirements/backup/#REQ-BACKUP-006)).
 
-**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, [the vectors](#vectors), and [the backup job](#the-backup-job) of exporter@, which writes to the directory of its blob driver, and [`store restore plan`](/reference/cli/#store-restore-plan), which checks an archive against a target, and [`store restore apply`](/reference/cli/#store-restore-apply), which writes it. **Planned:** a bucket as the destination and the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
+**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, [the vectors](#vectors), and [the backup job](#the-backup-job) of exporter@, which writes to the directory of its blob driver, or to a bucket with the [S3 blob driver](/runtimes/bare-metal/#backups-to-a-bucket) (not yet run on a board), [`store restore plan`](/reference/cli/#store-restore-plan), which checks an archive against a target, and [`store restore apply`](/reference/cli/#store-restore-apply), which writes it. **Planned:** the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
 
 ## At a glance
 

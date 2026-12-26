@@ -431,7 +431,7 @@ atoom-smoke: rust-toolchain rqlite-fetch
     echo "atoom-smoke: the Rust hosts"
     cargo test --locked --workspace -- the_atoom_driver_smoke_ --test-threads=4
     echo "atoom-smoke: the key host"
-    go test -count=1 -tags sluis_test -run '^TestAtoomDriverSmoke' ./drivers/key/software/
+    go test -count=1 -tags sluis_test -run '^TestAtoomDriverSmoke' ./drivers/key/software/ ./drivers/exporter/s3/
     echo "atoom-smoke: done"
 
 # Format check and Clippy over the Cargo workspace.

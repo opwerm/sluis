@@ -1045,7 +1045,7 @@ func TestUnitsAreRestartedWithoutAStartLimit(t *testing.T) {
 	limit := regexp.MustCompile(`(?m)^StartLimitIntervalSec=0$`)
 	actors, drivers := 0, 0
 	for name, body := range files {
-		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile {
+		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile && name != S3ExporterUnitFile {
 			continue
 		}
 		if strings.HasPrefix(name, "sluis-drv-") {
@@ -1086,6 +1086,7 @@ func TestUnitsAreRestartedWithoutAStartLimit(t *testing.T) {
 	}
 	want++ // the audit front of entry
 	want++ // the card variant of key@
+	want++ // the S3 variant of exporter@
 	if actors != want {
 		t.Errorf("%d actor units checked, want %d", actors, want)
 	}
@@ -1192,7 +1193,7 @@ func TestTheConfigDirectoryIsReadOnlyToKeyAndTheCardDriverAndWrittenByNoUnit(t *
 	// ProtectSystem=strict, which keeps the rest of the file system, /etc included, read-only.
 	n := 0
 	for name, body := range files {
-		if !strings.HasSuffix(name, ".service") && name != CardKeyUnitFile {
+		if !strings.HasSuffix(name, ".service") && name != CardKeyUnitFile && name != S3ExporterUnitFile {
 			continue
 		}
 		n++

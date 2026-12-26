@@ -66,6 +66,8 @@ var exposureExceptions = map[string]struct {
 	"sluis-adapter-github@.service":           {15, "calls the API of GitHub"},
 	"sluis-adapter-slack@.service":            {15, "calls the API of Slack"},
 	"sluis-adapter-upstream-oidc@.service":    {15, "calls the upstream identity provider"},
+	"sluis-drv-exporter-s3@.service":          {15, "calls S3 and the credential service of AWS"},
+	S3ExporterUnitFile:                        {15, "is sluis-exporter@.service with the S3 blob driver"},
 	"sluis-drv-store-rqlite-durable@.service": {15, "calls the board's rqlite node"},
 	"sluis-drv-store-rqlite-temp@.service":    {15, "calls the board's rqlite node"},
 	"sluis-exchange@.service":                 {15, "fetches the keys of the issuers of a proof"},
@@ -170,7 +172,7 @@ func TestEveryUnitKeepsTheBaseline(t *testing.T) {
 			t.Errorf("%s has an exception and is not generated", name)
 		}
 	}
-	known := []string{".service", ".service.card", ".sysusers", ".tmpfiles", ".tsv", ".env", ".rules"}
+	known := []string{".service", ".service.card", ".service.s3", ".sysusers", ".tmpfiles", ".tsv", ".env", ".rules"}
 	for name, body := range files {
 		if name == PcscdSocketFile {
 			d := directives(section(body, "Socket"))
@@ -264,7 +266,7 @@ var exposureLine = regexp.MustCompile(`Overall exposure level for \S+: ([0-9]+)\
 func exposure(t *testing.T, tool, name, body string, threshold int) (score int, passes bool) {
 	t.Helper()
 	dir := t.TempDir()
-	unit := filepath.Join(dir, strings.TrimSuffix(name, ".card"))
+	unit := filepath.Join(dir, strings.TrimSuffix(strings.TrimSuffix(name, ".card"), ".s3"))
 	if err := os.WriteFile(unit, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
