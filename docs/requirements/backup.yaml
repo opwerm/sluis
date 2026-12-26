@@ -1003,8 +1003,10 @@ requirements:
     rationale: "A revocation made after the archive, or one in the target, must never be dropped by an older archive (ADR 0041)."
     level: MUST
     source: design-decision
-    status: planned
-    milestone: parity
+    # Withdrawn 2026-12-26: a restore goes only into an empty target (ADR 0089), so the target holds nothing to merge with.
+    # A revocation made after the archive is applied again by the roll-forward.
+    status: withdrawn
+    superseded_by: [REQ-BACKUP-064]
     runtimes: all
     standards: []
     features: ["design"]
