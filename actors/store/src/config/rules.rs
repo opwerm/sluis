@@ -24,6 +24,7 @@ use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
 use atoom_blocks_state::secret::secret_name;
 use buffa::Message;
 use buffa_types::google::protobuf::Duration as PbDuration;
+use sluis_backup::P384Recipient;
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_registry::Class;
 use sluis_store::ratebound;
@@ -598,6 +599,71 @@ fn key_plan(p: &pb::KeyPlan) -> F {
             purposes.push(&k.purpose);
         }
     }
+    recovery_keys(p)
+}
+
+/// The backup recovery recipients of the KeyPlan (ADR 0006, "The backup recovery key"), as key@ reads them (recipients.go
+/// `recoveryRecipients`): each a P-384 public key, listed once, not the key of a node in the slot map, and its thumbprint in
+/// `recipients`, which stays the one list of who may receive a wrap.
+fn recovery_keys(p: &pb::KeyPlan) -> F {
+    for (i, key) in p.recovery_keys.iter().enumerate() {
+        let at = format!("recovery_keys[{i}]");
+        let Ok(recipient) = P384Recipient::from_spki(key) else {
+            return no(at, "is not the SubjectPublicKeyInfo of a P-384 public key");
+        };
+        if p.recovery_keys[..i].contains(key) {
+            return no(at, "is listed twice");
+        }
+        if p.slot_map
+            .iter()
+            .any(|n| n.slots.iter().any(|k| k.public_key == *key))
+        {
+            return no(at, "is the key of a node in the slot map");
+        }
+        if !p.recipients.iter().any(|r| r == recipient.thumbprint()) {
+            return no(at, "has a thumbprint that recipients does not list");
+        }
+    }
+    Ok(())
+}
+
+/// The rule of [`unwrapped_recovery`], as a refusal and a warning word it.
+pub(crate) const UNWRAPPED_RECOVERY: &str = "is a recovery key that the KeyPlan's recovery_keys does not list, so no data key is wrapped for it";
+
+/// The first recovery key of the BackupPlan, by its index in `recipients`, that the KeyPlan does not list in
+/// `recovery_keys`, for a KeyPlan that has recipients (a board). Such a key opens the archives and none of the data keys in
+/// them, so a lost board cannot be restored with it. A KeyPlan without recipients (AWS) is not concerned: its wrap for the
+/// recovery key is made another way (REQ-KEYS-100, planned).
+#[must_use]
+pub(crate) fn unwrapped_recovery(keys: &pb::KeyPlan, backup: &pb::BackupPlan) -> Option<usize> {
+    if keys.recipients.is_empty() {
+        return None;
+    }
+    backup
+        .recipients
+        .iter()
+        .position(|r| r.role == BACKUP_RECOVERY && !keys.recovery_keys.contains(&r.public_key))
+}
+
+/// Holds [`unwrapped_recovery`] over the set: a production Boundary refuses it, every other one is warned.
+fn recovery_wraps(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    let Some((_, keys)) = messages::<pb::KeyPlan>(v, "KeyPlan")?.into_iter().next() else {
+        return Ok(());
+    };
+    let Some((id, backup)) = messages::<pb::BackupPlan>(v, "BackupPlan")?
+        .into_iter()
+        .next()
+    else {
+        return Ok(());
+    };
+    let Some(i) = unwrapped_recovery(&keys, &backup) else {
+        return Ok(());
+    };
+    let path = format!("recipients[{i}].public_key");
+    if b.environment == "production" {
+        return Err(at("BackupPlan", id, &path, UNWRAPPED_RECOVERY));
+    }
+    tracing::warn!(path = %format!("BackupPlan.{id}.{path}"), "{UNWRAPPED_RECOVERY}");
     Ok(())
 }
 
@@ -1137,6 +1203,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     acr_values(&b, v)?;
     kv_names(v)?;
     backup_plans(&b, v)?;
+    recovery_wraps(&b, v)?;
     key_plans(&b, v)
 }
 
@@ -2896,6 +2963,92 @@ mod tests {
         passes(&s);
         environment(&mut s, "production");
         refused(&s, "BackupPlan: ", "production needs a backup plan");
+    }
+
+    /// The cases of `recovery_keys` that key@ reads too (actors/key/internal/keyd/recovery_keys_test.go): the same plans are
+    /// accepted and the same refused, naming the field, its index and the rule.
+    ///
+    /// verifies: REQ-KEYS-285
+    #[test]
+    fn the_shared_cases_of_recovery_keys_are_judged_as_key_judges_them() {
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/testdata/signed-config/keyplan-recovery-cases.json"
+        ))
+        .unwrap();
+        let cases = f["cases"].as_array().unwrap();
+        assert!(cases.len() >= 10, "a sweep over nothing proves nothing");
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let mut s = Set::new();
+            s.insert(
+                "key-plan".into(),
+                typed::<pb::KeyPlan>(c["payload"].as_str().unwrap()),
+            );
+            let got = check_kind("KeyPlan", &s);
+            match c["refused_path"].as_str() {
+                None => assert!(got.is_ok(), "{name}: {got:?}"),
+                Some(path) => {
+                    let e = got.expect_err(name);
+                    assert!(
+                        e.starts_with(&format!("KeyPlan default: {path}: "))
+                            && e.contains(c["rule"].as_str().unwrap()),
+                        "{name}: {e}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// verifies: REQ-KEYS-287
+    #[test]
+    fn production_refuses_a_board_whose_backup_recovery_key_gets_no_wrap() {
+        let production = |s: &mut Set| {
+            edit(s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.environment = "production".into();
+            });
+            edit(s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.issuer = "https://idp.example.com".into();
+            });
+        };
+        let backup =
+            pb::BackupPlan::decode_from_slice(&local()["backup-plan"][SINGLETON_ID]).unwrap();
+        let recovery = backup
+            .recipients
+            .iter()
+            .position(|r| r.role == BACKUP_RECOVERY)
+            .unwrap();
+        let key = backup.recipients[recovery].public_key.clone();
+        let id = P384Recipient::from_spki(&key)
+            .unwrap()
+            .thumbprint()
+            .to_owned();
+        let node = format!("{}A", "n".repeat(42));
+        let board = |with_recovery: bool| {
+            with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.recipients = vec![node.clone(), id.clone()];
+                if with_recovery {
+                    p.recovery_keys = vec![key.clone()];
+                }
+            })
+        };
+
+        // Without recovery_keys: refused in production, and only there, whatever recipients lists.
+        let mut s = board(false);
+        passes(&s);
+        production(&mut s);
+        refused(
+            &s,
+            &format!("BackupPlan default: recipients[{recovery}].public_key: "),
+            "recovery_keys does not list",
+        );
+        // With it, production passes.
+        let mut s = board(true);
+        production(&mut s);
+        passes(&s);
+        // A KeyPlan without recipients (AWS) is not concerned.
+        let mut s = local();
+        production(&mut s);
+        passes(&s);
     }
 
     /// verifies: REQ-KV-040

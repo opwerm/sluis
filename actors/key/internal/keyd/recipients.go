@@ -1,12 +1,14 @@
 package keyd
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -20,9 +22,10 @@ import (
 )
 
 // Who may receive a wrap (ADR 0006): the recipients are the signed list in the KeyPlan, each the RFC 7638
-// thumbprint of a node's wrapping public key, and no one else. The KeyCertificate items in the store are not
-// signed. They only supply the public key of a recipient the list already names, and a certificate is used only
-// when the thumbprint of its key equals a listed id (REQ-KEYS-075).
+// thumbprint of a node's wrapping public key or of a backup recovery key, and no one else. The KeyCertificate items
+// in the store are not signed. They only supply the public key of a node that the list already names, and a
+// certificate is used only when the thumbprint of its key equals a listed id (REQ-KEYS-075). The public key of a
+// recovery recipient comes from the KeyPlan itself (recovery_keys), never from the store.
 
 // reasonRecipient is the reason of an audit fact about the recipients: a certificate that is not used, or a listed
 // recipient that has no key.
@@ -59,8 +62,53 @@ func plannedRecipients(plan *configv2alpha1.KeyPlan) ([]string, error) {
 		}
 		seen[id] = true
 	}
+	if _, err := recoveryRecipients(plan); err != nil {
+		return nil, err
+	}
 	out := slices.Clone(plan.GetRecipients())
 	slices.Sort(out)
+	return out, nil
+}
+
+// p384SPKILen is the length of the SubjectPublicKeyInfo of a P-384 key with its point uncompressed, the one encoding
+// that is taken, as store@ takes it: a key has one spelling, so a key that is listed twice is seen.
+const p384SPKILen = 120
+
+// recoveryRecipients reads recovery_keys of the KeyPlan: the public key of each backup recovery recipient, by its
+// thumbprint. Each is a P-384 key, listed once, not the key of a node in the slot map, and its thumbprint is in
+// recipients, which stays the one list of who may receive a wrap. An error names the index in the document, as
+// store@ does, and never a key.
+func recoveryRecipients(plan *configv2alpha1.KeyPlan) (map[string]*ecdh.PublicKey, error) {
+	out := map[string]*ecdh.PublicKey{}
+	for i, der := range plan.GetRecoveryKeys() {
+		refused := func(rule string) error {
+			return fmt.Errorf("keyplan/default: recovery_keys[%d] %s", i, rule)
+		}
+		pub, err := parseP384(der)
+		if err != nil || len(der) != p384SPKILen {
+			return nil, refused("is not the SubjectPublicKeyInfo of a P-384 public key")
+		}
+		ek, err := pub.ECDH()
+		if err != nil {
+			return nil, refused("is not the SubjectPublicKeyInfo of a P-384 public key")
+		}
+		id, err := thumbprint(pub)
+		if err != nil {
+			return nil, refused("is not the SubjectPublicKeyInfo of a P-384 public key")
+		}
+		if _, dup := out[id]; dup {
+			return nil, refused("is listed twice")
+		}
+		for _, n := range plan.GetSlotMap() {
+			if slices.ContainsFunc(n.GetSlots(), func(k *configv2alpha1.SlotKey) bool { return bytes.Equal(k.GetPublicKey(), der) }) {
+				return nil, refused("is the key of a node in the slot map")
+			}
+		}
+		if !slices.Contains(plan.GetRecipients(), id) {
+			return nil, refused("has a thumbprint that recipients does not list")
+		}
+		out[id] = ek
+	}
 	return out, nil
 }
 
@@ -107,6 +155,10 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	if err != nil {
 		return recipientSet{}, err
 	}
+	recovery, err := recoveryRecipients(plan)
+	if err != nil {
+		return recipientSet{}, err
+	}
 	certs, err := s.listCertificates(ctx)
 	if err != nil {
 		return recipientSet{}, unavailable(reasonStore)
@@ -117,6 +169,14 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 		set.self = true
 		found[s.wrappingID] = true
 		set.wrap = append(set.wrap, recipient{id: s.wrappingID, label: s.recipient, pub: s.wrappingPub})
+	}
+	// The recovery recipients, from the KeyPlan alone. They are found before the certificates are read, so a
+	// certificate in the store for one of these ids is ignored.
+	for id, pub := range recovery {
+		if !found[id] {
+			found[id] = true
+			set.wrap = append(set.wrap, recipient{id: id, label: recipientLabel(id), pub: pub})
+		}
 	}
 	for _, c := range certs {
 		if c.id == s.wrappingID {
@@ -238,18 +298,26 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		_, _ = fmt.Fprintf(out, "wrapping public key: %s\n", base64.RawURLEncoding.EncodeToString(spki))
 		_, _ = fmt.Fprintf(out, "wrapping key listed: %t\n", slices.Contains(listed, id))
 	}
+	recovery, err := recoveryRecipients(plan)
+	if err != nil {
+		return err
+	}
 	certs, err := s.listCertificates(ctx)
 	if err != nil {
 		return errors.New("store@: the wrapping certificates cannot be listed")
 	}
 	var missing []string
 	for _, l := range listed {
-		if l == id || slices.ContainsFunc(certs, func(c certificate) bool { return c.id == l && c.canonical }) {
+		if l == id || recovery[l] != nil || slices.ContainsFunc(certs, func(c certificate) bool { return c.id == l && c.canonical }) {
 			continue
 		}
 		missing = append(missing, l)
 	}
 	_, _ = fmt.Fprintf(out, "recipients listed: %d\n", len(listed))
+	_, _ = fmt.Fprintf(out, "recovery recipients: %d\n", len(recovery))
+	for _, r := range slices.Sorted(maps.Keys(recovery)) {
+		_, _ = fmt.Fprintf(out, "recovery recipient id: %s\n", r)
+	}
 	var problems []error
 	if len(missing) > 0 {
 		problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d listed recipients have no key (%s)", len(missing), strings.Join(missing, " ")))

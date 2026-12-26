@@ -1,6 +1,7 @@
 package keyd
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -203,6 +204,19 @@ func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
 				return nil, fmt.Errorf("%s[%d]: must be a non-empty string", o.at("recipients"), i)
 			}
 			plan.Recipients = append(plan.Recipients, r.Value)
+		}
+	}
+	if n := o.take("recovery_keys"); !isNull(n) {
+		if n.Kind != yaml.SequenceNode {
+			return nil, fmt.Errorf("%s: must be a list", o.at("recovery_keys"))
+		}
+		for i, k := range n.Content {
+			// base64url without padding, as the byte fields of the slot map are (the schema holds the alphabet).
+			der, err := base64.RawURLEncoding.Strict().DecodeString(k.Value)
+			if !configpayload.IsString(k) || k.Value == "" || err != nil {
+				return nil, fmt.Errorf("%s[%d]: must be base64url without padding", o.at("recovery_keys"), i)
+			}
+			plan.RecoveryKeys = append(plan.RecoveryKeys, der)
 		}
 	}
 	if n := o.take("slot_map"); !isNull(n) {

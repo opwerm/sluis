@@ -817,8 +817,73 @@ requirements:
     actors: [key]
     standards: []
     issues: [1208]
+    tests:
+      - actors/key/internal/keyd/wraps_rows_test.go
+      - actors/key/internal/keyd/recovery_keys_test.go
     verification:
       - {kind: integration-test, ref: "a data key has one wrap per board and one for the backup recovery key; each opens it"}
+      - {kind: integration-test, ref: "with the recovery key listed in the KeyPlan and nothing put into the store, its holder opens the wrap of a new and of an already existing data key"}
+  - id: REQ-KEYS-285
+    area: KEYS
+    statement: "The KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
+    rationale: "The list of recipients stays the one answer to who may receive a wrap, and a node's own key is not a recovery key (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    tests:
+      - actors/key/internal/keyd/recovery_keys_test.go
+      - actors/store/src/config/rules.rs
+    verification:
+      - {kind: test-vectors, ref: "the shared cases of recovery_keys: key@ and store@ accept and refuse the same plans, naming the field and index"}
+  - id: REQ-KEYS-286
+    area: KEYS
+    statement: "key@ MUST take the public key of a backup recovery recipient from recovery_keys of the KeyPlan and never from the store."
+    rationale: "Nothing writes a KeyCertificate for a key that no node holds, and the store is not part of the reviewed configuration (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    tests:
+      - actors/key/internal/keyd/recovery_keys_test.go
+    verification:
+      - {kind: integration-test, ref: "a KeyCertificate under the recovery recipient's label holds another key; the wrap opens for the key of the KeyPlan"}
+  - id: REQ-KEYS-287
+    area: KEYS
+    statement: "store@ MUST refuse a production configuration set whose KeyPlan has recipients and whose BackupPlan has a recovery key that recovery_keys does not list."
+    rationale: "Such a key opens the archives and none of their data keys, so a lost board could not be restored (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [store]
+    standards: []
+    tests:
+      - actors/store/src/config/rules.rs
+    verification:
+      - {kind: test-vectors, ref: "a production set with recipients and a recovery key of the BackupPlan outside recovery_keys; refused"}
+  - id: REQ-KEYS-288
+    area: KEYS
+    statement: "The offline configuration check SHOULD warn, outside production, of a BackupPlan recovery key that recovery_keys does not list while the KeyPlan has recipients."
+    rationale: "An operator learns of it before the installation is one that must be restored (ADR 0006)."
+    level: SHOULD
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [store]
+    standards: []
+    tests:
+      - actors/store/tests/validate.rs
+    verification:
+      - {kind: integration-test, ref: "store check --validate over a development set prints the recovery-keys warning and exits 0"}
   - id: REQ-KEYS-053
     area: KEYS
     statement: "A board wrap MUST use ECDH on P-384, HKDF-SHA384 and AES key wrap, bound to the wrap's own address."

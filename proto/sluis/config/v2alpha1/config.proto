@@ -60,6 +60,11 @@ message KeyPlan {
   // with the public key of the pin-release slot of the node that signed it, and only after its own card driver has
   // verified that slot's attestation (0006 "Touch and PIN").
   repeated NodeSlotMap slot_map = 4;
+  // The public keys of the backup recovery recipients (0006 "The backup recovery key"): each the SubjectPublicKeyInfo in
+  // DER of an ECDH P-384 key, whose private key is held outside the installation. The thumbprint of each is in `recipients`
+  // too, which stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and
+  // never from the store. None is listed twice, and none is the key of a node in the slot map.
+  repeated bytes recovery_keys = 5;
 }
 
 // NodeSlotMap is the slots of one node's card.

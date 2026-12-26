@@ -15,6 +15,7 @@ use std::path::Path;
 
 use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
 use atoom_blocks_state::config as block;
+use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_registry::{Class, Kind};
 
 use super::rules::{KindRules, SetRules};
@@ -25,6 +26,9 @@ const SET_REFUSED: &str = "the host's config set check refused: ";
 
 /// The name of the check that reports the lock mode of the audit log's blob.
 pub const LOCK_MODE: &str = "lock-mode";
+
+/// The name of the warning about a recovery key that no data key is wrapped for.
+pub const RECOVERY_KEYS: &str = "recovery-keys";
 
 /// The result of one check: cli.md "JSON output", the `checks` list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,6 +173,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
     match block::check_dir(&b.boundary, &declarations, path, Some(&rules)) {
         Ok(_) => {
             // Before the set, which stays the last line.
+            out.extend(recovery_warning(&docs));
             out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
             (out, if keep { docs } else { Vec::new() })
@@ -190,6 +195,25 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
             (out, Vec::new())
         }
     }
+}
+
+/// The warning of a recovery key of the `BackupPlan` that the `KeyPlan` does not list in `recovery_keys`
+/// ([`super::rules::unwrapped_recovery`]). The set has passed its checks, so this is one outside production.
+fn recovery_warning(docs: &[Document]) -> Option<Check> {
+    fn item<M: serde::de::DeserializeOwned>(docs: &[Document], kind: &str) -> Option<M> {
+        let d = docs.iter().find(|d| d.kind.name == kind)?;
+        let mut items: std::collections::BTreeMap<String, M> =
+            serde_json::from_slice(&d.payload).ok()?;
+        items.remove(super::rules::SINGLETON_ID)
+    }
+    let keys = item::<pb::KeyPlan>(docs, "KeyPlan")?;
+    let backup = item::<pb::BackupPlan>(docs, "BackupPlan")?;
+    let i = super::rules::unwrapped_recovery(&keys, &backup)?;
+    Some(Check::warn(
+        RECOVERY_KEYS,
+        &format!("BackupPlan.default.recipients[{i}].public_key"),
+        super::rules::UNWRAPPED_RECOVERY,
+    ))
 }
 
 /// The lock mode of the logs' blob, as the `AuditLog` document declares it, for a set that declares one: the report of
