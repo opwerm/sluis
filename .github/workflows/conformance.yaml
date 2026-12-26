@@ -9,52 +9,23 @@
 # does not end. See tests/conformance/run.sh. The plans are the certification plans for Config, Basic and Form Post OP, with
 # confidential clients; some modules still fail or wait for a person, so a green run is not a claim of OpenID certification.
 #
-# When it runs: on a push to main, and on a pull request that touches anything the installation is built from (actors, drivers,
-# kits, schemas, tools, the installation's configuration, the toolchain files) or the runner. It is a separate workflow and not a job of Checks because a job
-# of Checks cannot be path-filtered and stay a required check, and the run costs more than the other jobs of Checks (the cost is in
-# docs/standards/conformance.md, "What runs today"). It is NOT a required check (owner decision of 2026-11-07, until it joins the
-# shared `checks` gate, which was to follow the confidential clients and is not done), so a red run cannot stop a merge: the
-# maintainer who merged reads a red run on main. The results artifact holds the suite's logs of this run's throwaway installation, with the codes and
-# tokens of alice, the test user, and the clients' ids and throwaway secrets; kept 14 days. It reads the repository only: no secret, no write, no id-token, no
-# pull_request_target, and a pull request from a fork runs the code of its own head with the same read-only token.
+# When it runs: the job `conformance` of light.yaml calls it, with no condition, in every run of Light: every pull request,
+# whatever it changes (documents too), every push to main and every night. The required check `light` needs it, so a red,
+# skipped or cancelled run stops a merge (maintainer's decision of 2026-12-26). It can also be started by hand. It has no
+# trigger of its own for a push or a pull request, so it runs once for a commit, and no concurrency group of its own: the
+# group of Light covers it, and a group here could make a run of Light wait for, or lose its place to, a run by hand.
+#
+# The results artifact holds the suite's logs of this run's throwaway installation, with the codes and tokens of alice, the
+# test user, and the clients' ids and throwaway secrets; kept 14 days. It reads the repository only: no secret, no write, no
+# id-token, no pull_request_target, and a pull request from a fork runs the code of its own head with the same read-only token.
 name: Conformance
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    # Everything the installation is built from: a change to any actor, driver, kit, schema or tool the installation runs can
-    # change what the suite sees, so the filter is wide on purpose.
-    paths:
-      - actors/**
-      - drivers/**
-      - cli/**
-      - kits/**
-      - gen/**
-      - schema/**
-      - proto/**
-      - third_party/**
-      - tools/**
-      - tests/conformance/**
-      - tests/installations/local/**
-      - deploy/local/**
-      - Cargo.toml
-      - Cargo.lock
-      - go.mod
-      - go.sum
-      - rust-toolchain.toml
-      - Justfile
-      - devbox.json
-      - devbox.lock
-      - .github/workflows/conformance.yaml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: conformance-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   conformance:
@@ -102,7 +73,8 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: conformance-results
+          # A name for each attempt: a second upload under one name fails, and then a run that is started again could not pass.
+          name: conformance-results-${{ github.run_attempt }}
           path: .cache/conformance
           if-no-files-found: warn
           retention-days: 14

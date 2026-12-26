@@ -2,6 +2,8 @@
 # Worker build, the workflows themselves, the repository rules and, for the jobs that the change can affect
 # (tools/ci/changed-jobs.sh), the code gate. A pull request that changes dependencies runs the advisory check too
 # (advisories.yaml). One name to require: the job `light`, the required check of a pull request.
+# The OpenID conformance suite (conformance.yaml, the job `conformance`) runs in every run, whatever changed, and `light`
+# needs it: every merge waits for it, about 15 minutes.
 # The full set is `Checks` (checks.yaml), which runs on every push to main and to a release/** branch: it adds what needs
 # Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, the smokes and the release and
 # candidate rehearsals), and runs the advisory check always. The jobs here are those of checks.yaml, but for its job
@@ -449,18 +451,28 @@ jobs:
     permissions:
       contents: read
 
+  # The OpenID Foundation conformance suite (conformance.yaml), in every run of this workflow. No condition and no `needs`:
+  # it does not depend on what changed, and nothing may skip it.
+  conformance:
+    name: conformance
+    uses: ./.github/workflows/conformance.yaml
+    permissions:
+      contents: read
+
   # One name to require. A job that was skipped or cancelled is not a pass, except a code job that `changes` said does
   # not have to run, and the advisory check where it does not run: a pull request that changes no dependency, and every
   # other event.
+  # `always()`, not `!cancelled()`: in a run that somebody cancels the job would be skipped, and GitHub takes a skipped
+  # required check for a passed one.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, advisories]
-    if: ${{ !cancelled() }}
+    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, advisories, conformance]
+    if: ${{ always() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every light check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.changes.result }} ${{ needs.conformance.result }}
           # For each code job what `changes` said of it, and how it ended.
           GO_CHECKS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-checks.result }}
           # One result for the two parts of the matrix: success only when both succeeded.
@@ -471,7 +483,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           ADVISORIES: ${{ needs.changes.outputs.deps }} ${{ needs.advisories.result }}
         run: |
-          echo "site v1 workers workflows rules changes: $RESULTS"
+          echo "site v1 workers workflows rules changes conformance: $RESULTS"
           echo "has to run, result: code-go-checks $GO_CHECKS; code-go-tests $GO_TESTS; code-tools $TOOLS; code-rust $RUST"
           echo "on $EVENT, dependencies changed, result: advisories $ADVISORIES"
           case "$EVENT $ADVISORIES" in

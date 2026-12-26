@@ -163,7 +163,8 @@ func TestTheAdvisoryCheckCountsByTheEvent(t *testing.T) {
 
 func TestTheRequiredCheckIsStrict(t *testing.T) {
 	gate := light(t)["light"]
-	if gate.If != "${{ !cancelled() }}" {
+	// Under `!cancelled()` a cancelled run would skip the job, and GitHub takes a skipped required check for a passed one.
+	if gate.If != "${{ always() }}" {
 		t.Errorf("the job light runs if %q", gate.If)
 	}
 	// passes runs the check of a pull request that changes no dependency, where the code jobs ended as `of` says.
