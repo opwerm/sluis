@@ -20,7 +20,7 @@ A program may need its key when nobody can sign in, for example after a power cu
 
 - **Four calls:** `Seal` and `Open` a small value, make a data key (the program gets the key and its sealed copy), and give the public half of a key pair. What was sealed to the public half is opened with `Open`. The private half never leaves `key@`. One `Open` takes several values, so that a program with many small files does not make a call for each.
 - **No signing.** A signature speaks for somebody, so each kind of signature needs a decision of its own.
-- **The interface is sluis's own, a ConnectRPC contract** like that of KV ([0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/)). A small part of Vault Transit may come later as a second front, for a named tool that cannot use the contract.
+- **The interface is sluis's own, a ConnectRPC contract** like that of KV ([0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/)). A small part of Vault Transit comes later as a second front with no rule of its own, for tools that cannot use the contract: SOPS, the secrets provider of Pulumi and the auto-unseal of OpenBao. It is built after the first cutover from v1, and only once a spike shows that the three work with it.
 - **KV stays what it is.** KV gives a secret out. This service never gives out the key that it keeps.
 
 ### Who may use which key
@@ -67,7 +67,7 @@ A program may need its key when nobody can sign in, for example after a power cu
 ## Roads not taken
 
 - **A product of its own beside sluis.** It needs the same card, store and backup, and two holders of one card need a third that shares it out.
-- **Vault Transit first.** Existing tools could use it at once, but its paths and its key names decide the design, and no tool that is waiting has been named.
+- **Vault Transit first.** Three known tools could use it at once, but its paths and its key names would then decide the design for every program, and the three can keep their cloud key service until the cutover.
 - **Keys through KV.** A program would read its key and keep it, and a taken key cannot be taken back.
 - **Programs talk to `key@` directly.** The process that holds every key would then face the network.
 - **A wrapping key on the card for the programs alone.** The same process would use both keys with the same PIN, so it protects little, and it takes one of the six spare slots. It can still be added later by wrapping the keys again.
@@ -76,6 +76,7 @@ A program may need its key when nobody can sign in, for example after a power cu
 
 ## Follow-ups
 
+- Open: how a person's tool, such as SOPS on a workstation, proves who it acts for. It has no pod and no ServiceAccount token ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether an existing key may be brought in once, by an administrator on the board, so that a program can move without encrypting its data again ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether the programs' keys get a recovery key of their own, so that a person who recovers one program cannot open sluis ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether a key pair may be of the post-quantum kind of the age file format, X25519 with ML-KEM-768. It would be one more named exception of [0006](/decisions/0006-keys-and-sealing/#named-exceptions), and its private half would still be wrapped with P-384 at rest ([#2117](https://github.com/truvity/sluis/issues/2117)).
