@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The backup job only adds to its destination: it no longer lists it and no longer reads an archive back, so a credential that can only add an object is enough ([Backup archive](docs/reference/backup-archive.md#the-backup-job)). A send that gets no answer is repeated with the same file under the same name. **For operators:** when the next archive is due is now kept in exporter@'s `job-state.json`, so the job makes one archive at once after the update; an archive that was unfinished at the update is announced as `interrupted`.
+- The backup job can write its archives to a bucket of S3: a new blob driver, `sluis-driver-exporter-s3`, in place of the folder driver, which stays the default. **For operators:** a board takes it with `SLUIS_BOARDS_BACKUP_DRIVER=s3` ([Backups to a bucket](docs/runtimes/bare-metal.md#backups-to-a-bucket)). The role of a board needs only `s3:PutObject` under its prefix. Not yet run on a board or against AWS.
 
 ## 0.1.0-alpha.1
 

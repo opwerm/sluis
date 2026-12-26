@@ -282,6 +282,15 @@ check "profile m1: no sysusers file is named for a unit's prefix" bash -c '! gre
 card=$(SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_KEY_DRIVER=yubikey-piv SLUIS_BOARD_CARD_SERIALS="192.0.2.12=1234567" "$here/boards.sh" deploy 2>/dev/null)
 check "profile m1 with the card: twelve executables" test "$(execs "$card")" = 12
 check "profile m1 with the card: the card driver replaces the software one" bash -c 'grep -q "sluis-drv-key-yubikey-piv@dev.service" <<<"$1" && ! grep -q "sluis-drv-key-software@" <<<"$1"' _ "$card"
+# The backup driver of exporter@: the folder driver unless the run names s3, which puts the S3 driver and its exporter@ unit in its
+# place.
+full=$("$here/boards.sh" deploy 2>/dev/null)
+check "backup: the folder driver by default, and not the S3 driver" bash -c 'grep -q "sluis-drv-exporter-fs@dev.service" <<<"$1" && ! grep -q "exporter-s3\|drivers/exporter/s3" <<<"$1"' _ "$full"
+s3=$(SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy 2>/dev/null)
+check "backup: s3 replaces the folder driver" bash -c 'grep -q "sluis-drv-exporter-s3@dev.service" <<<"$1" && ! grep -q "sluis-drv-exporter-fs@" <<<"$1"' _ "$s3"
+check "backup: and exporter@ requires it" grep -q '^exporter@ unit requires: .*sluis-drv-exporter-s3@%i.service' <<<"$s3"
+SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: s3 without exporter@ is refused" || check "backup: s3 without exporter@ is refused" grep -q 'needs exporter@' "$work/err"
+SLUIS_BOARDS_BACKUP_DRIVER=tape "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: an unknown driver is refused" || check "backup: an unknown driver is refused" grep -q 'folder or s3' "$work/err"
 # ca is an add-on: the full set leaves it out where the Boundary that prepare signed leaves the token certificate off (the core),
 # lists it to be stopped, and stages it only where the Boundary turns the certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1).
 mkdir -p "$work/state-core/config" "$work/state-cert/config"

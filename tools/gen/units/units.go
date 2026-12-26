@@ -64,7 +64,7 @@ type Unit struct {
 	Front string
 	// Driver is, for an actor, the alternative driver it starts instead of the default one of its owner's drivers (the
 	// card driver for key@ on a board with a card); empty for the default.
-	Driver string
+	Driver string // (the S3 blob driver for exporter@ likewise)
 }
 
 // A driver the generator knows how to run. A driver of the registry that has no row here is "pending" until
@@ -72,9 +72,10 @@ type Unit struct {
 type driverSpec struct {
 	Language string // Go or Rust, for the memory ceiling of the Go ones
 	Network  bool   // the driver reaches the network (an engine); every other unit has AF_UNIX only
-	// Instead names the driver of the same owner that this one replaces on a board that has the hardware: the owner's unit
-	// starts the first by default, and a whole key@ unit (cardFiles) switches it to this one. The two serve the same socket, so
-	// a board runs one of them. An alternative is not in the owner's Requires= or groups.
+	// Instead names the driver of the same owner that this one replaces where it is chosen (the card driver for the software
+	// key driver, the S3 blob driver for the folder one): the owner's unit starts the first by default, and a whole unit of the
+	// owner (variantUnit) switches it to this one. The two serve the same socket, so a board runs one of them. An alternative
+	// is not in the owner's Requires= or groups.
 	Instead string
 	// Units are the processes of the driver. Most drivers are one process; the rqlite driver serves one port per process
 	// (--namespace), so it is two units of one binary and one user.
@@ -220,6 +221,26 @@ var drivers = map[string]driverSpec{
 	"driver-exporter-fs": {
 		Language: "Rust",
 		Units:    []driverProc{{Socket: "blob.sock", State: true, Args: []string{"--root", "%STATE%"}}},
+	},
+	// drivers/exporter/s3: serve --socket --bucket --region [--prefix] [--socket-gid]. The same port in a bucket of S3, the
+	// alternative to the folder driver: same socket, same owner, and no state of its own. It alone of exporter@'s pieces has
+	// the node's cloud certificate, as systemd credentials. The bucket is in a file that the operator writes, and the AWS
+	// config file beside it names the credential_process that reads the certificate from $CREDENTIALS_DIRECTORY (the SDK
+	// starts it with sh, as a child in this unit's sandbox). No access key is in a file or a flag, and the instance metadata
+	// service is not asked.
+	"driver-exporter-s3": {
+		Language: "Go", Network: true, Instead: "driver-exporter-fs",
+		Units: []driverProc{{
+			Socket:          "blob.sock",
+			Args:            []string{"--bucket", "${SLUIS_BACKUP_BUCKET}", "--region", "${SLUIS_BACKUP_REGION}", "--prefix", "${SLUIS_BACKUP_PREFIX}"},
+			EnvironmentFile: "/etc/sluis/backup-s3-%i.env",
+			Environment: []string{
+				"AWS_CONFIG_FILE=/etc/sluis/backup-s3-%i.aws",
+				"AWS_SHARED_CREDENTIALS_FILE=/dev/null",
+				"AWS_EC2_METADATA_DISABLED=true",
+			},
+			Credentials: []string{"backup-s3.crt", "backup-s3.key"},
+		}},
 	},
 	// drivers/store/rqlite: serve --socket --rqlite-url --namespace durable|temp. One process per port. The engine's URL is
 	// the board's own and differs per board, so the repository carries the loopback default of bare-metal.md ("Engines")
@@ -432,12 +453,21 @@ func Generate(o Options) ([]File, error) {
 		return nil, err
 	}
 	files = append(files, card...)
+	s3Exporter, err := variantUnit(o, units, "driver-exporter-s3")
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, File{S3ExporterUnitFile, s3Exporter})
 	return files, nil
 }
 
 // BasePackage is the package of the command-line tool, the one every other package needs: it makes the directories that all
 // of them are below (/run/sluis, the state root).
 const BasePackage = "sluis"
+
+// S3ExporterUnitFile is the unit of exporter@ that requires the S3 blob driver instead of the folder one; the boards' deploy
+// installs it in place of sluis-exporter@.service where SLUIS_BOARDS_BACKUP_DRIVER=s3 (deploy/boards/boards.sh).
+const S3ExporterUnitFile = "sluis-exporter@.service.s3"
 
 // UIDsFileName is the name of the boundary's uid plan among the generated files; the deploy installs it as UIDsFile.
 const UIDsFileName = "uids.env"
@@ -1340,6 +1370,32 @@ const (
 	PolkitRulesFile = "pcsc-polkit.rules"
 )
 
+// variantUnit is the unit of the owner of the alternative driver reg: it requires reg instead of the driver reg replaces and
+// joins reg's group in place of that one's. A drop-in cannot take a Requires= away in systemd 249, so the whole unit is the
+// variant.
+func variantUnit(o Options, units []Unit, reg string) (string, error) {
+	spec := drivers[reg]
+	owner, _, err := splitDriver(reg)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(units, func(u Unit) bool { return u.Registry == owner && u.Kind == "actor" })
+	if i < 0 {
+		return "", fmt.Errorf("the owner %s of %s has no unit", owner, reg)
+	}
+	u := units[i]
+	u.Driver = reg
+	u.Joins = slices.Clone(u.Joins)
+	for j, n := range u.Joins {
+		if n == spec.Instead {
+			u.Joins[j] = reg
+		}
+	}
+	slices.Sort(u.Joins)
+	svc, _, _, err := actorUnit(o, u)
+	return svc, err
+}
+
 // cardFiles makes the files of the card driver's board: the key@ unit that starts after the card driver and joins its
 // group in place of the software driver's (a drop-in cannot take a Requires= away in systemd 249, so the whole unit
 // is the variant), and the two files that let nobody but the card driver (and root) reach the card service
@@ -1350,25 +1406,7 @@ func cardFiles(o Options, units []Unit) ([]File, error) {
 	if !ok || spec.Instead == "" {
 		return nil, nil
 	}
-	owner, _, err := splitDriver(reg)
-	if err != nil {
-		return nil, err
-	}
-	ownerIdx := slices.IndexFunc(units, func(u Unit) bool { return u.Registry == owner && u.Kind == "actor" })
-	if ownerIdx < 0 {
-		return nil, fmt.Errorf("the owner %s of %s has no unit", owner, reg)
-	}
-	// key@ joins the groups its unit has, with the software driver's replaced by the card driver's.
-	ku := units[ownerIdx]
-	ku.Driver = reg
-	ku.Joins = slices.Clone(ku.Joins)
-	for i, n := range ku.Joins {
-		if n == spec.Instead {
-			ku.Joins[i] = reg
-		}
-	}
-	slices.Sort(ku.Joins)
-	svc, _, _, err := actorUnit(o, ku)
+	svc, err := variantUnit(o, units, reg)
 	if err != nil {
 		return nil, err
 	}

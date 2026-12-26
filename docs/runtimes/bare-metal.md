@@ -141,6 +141,47 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/
 - **Switching a board to the card, or back, goes one board at a time.** A new card is a new wrapping key and a new token key, and a data key is wrapped only to the keys the `KeyPlan` lists ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)), so a switch is a rewrap. The deploy refuses a run that switches more than one board, and marks the switched board pending until `boards-key-check` shows its key listed and the wrap set complete.
 - **The first board of a new `KeyPlan` needs its PIN by hand.** A peer releases a locked board only if its own `KeyPlan` lists the board. After a new `KeyPlan` that lists a key the old one does not, the first board to get the new `KeyPlan` has no peer that holds it, so the deploy ends `locked`, which is expected; the next boards then unlock from it with no operator step. Prefer one board at a time when the `KeyPlan` has changed.
 
+### Backups to a bucket
+
+The backup job of exporter@ writes its archives through one of two blob drivers on one socket. The **folder driver** (`drivers/exporter/fs`) is the default. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to a bucket. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs `sluis-drv-exporter-s3@.service` and an exporter@ unit that requires it in place of the folder driver. The packages ship the driver's unit and not that variant of the exporter@ unit. Archives in the folder are not moved.
+
+**The role only adds.** The job never lists and never reads an archive back, so the role of the board needs `s3:PutObject` under its prefix and nothing else ([REQ-BACKUP-052](/requirements/backup/#REQ-BACKUP-052)). Put versioning and Object Lock on the bucket. An operator who restores reads the archive with another role.
+
+The driver sends each object once, with `If-None-Match: *` and its SHA-256, and has no delete. A refusal by S3 and an outage are both `unavailable` to the job, which keeps the archive and sends it again. The driver's journal line has the HTTP status and the S3 error code, and no address or credential.
+
+**The unit.** Only the S3 driver's unit has the node's certificate. It runs as its own uid under the hardening of every driver unit, with a network. It starts `/bin/sh`, which starts the credential helper, as a child in the same sandbox and under the same `MemoryMax`. No local credential server runs and no access key is stored. The instance metadata service is switched off.
+
+**What the operator puts on the board** before the deploy, which refuses a board that lacks one of the files:
+
+1. The credential helper, AWS's [`aws_signing_helper`](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/credential-helper.html), as `/usr/local/bin/aws_signing_helper`, mode 0755. sluis does not package it.
+2. `/etc/sluis/backup-s3-dev.env`, with the bucket, its region and a prefix that is empty or ends in `/`:
+
+   ```sh
+   SLUIS_BACKUP_BUCKET=example-backups
+   SLUIS_BACKUP_REGION=eu-west-1
+   SLUIS_BACKUP_PREFIX=node-1/
+   ```
+
+3. `/etc/sluis/backup-s3-dev.aws`, mode 0644. It holds no secret. The shell fills in `$CREDENTIALS_DIRECTORY`. Do not add `--debug`: the helper's messages go to the journal as they are.
+
+   ```ini
+   [default]
+   credential_process = /usr/local/bin/aws_signing_helper credential-process --certificate $CREDENTIALS_DIRECTORY/backup-s3.crt --private-key $CREDENTIALS_DIRECTORY/backup-s3.key --trust-anchor-arn TRUST_ANCHOR_ARN --profile-arn PROFILE_ARN --role-arn ROLE_ARN
+   ```
+
+4. The certificate and its key, encrypted on the board ([above](#credentials-are-encrypted-on-the-board)) under the names `backup-s3.crt` and `backup-s3.key`. Encrypt them again after a reflash, and remove the plain key:
+
+   ```sh
+   install -d -m 0700 /etc/sluis/credentials /etc/sluis/credentials/dev /etc/sluis/credentials/dev/sluis-drv-exporter-s3
+   for f in backup-s3.crt backup-s3.key; do
+     systemd-creds encrypt --with-key=host --name="$f" "$f" "/etc/sluis/credentials/dev/sluis-drv-exporter-s3/$f"
+   done
+   ```
+
+`check` of the driver reads its flags and the AWS config file. It does not start the helper or reach the bucket, so the first archive is the first proof.
+
+**Not yet run on a board or against AWS.** The tests run the driver against a small S3 server in the test process, with a credential process that only prints a key.
+
 ### SELinux and the firewall
 
 On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with `restorecon` over the paths it wrote, never forcing a label and never walking the state directories. **The sluis units run as `unconfined_service_t`:** the binaries are `bin_t`, and the policy of RHEL and Rocky starts a `bin_t` program from systemd unconfined. SELinux confines nothing of sluis; the isolation is the uids, the socket modes, the call-graph check and the systemd sandbox, as on Ubuntu, where the units run unconfined by AppArmor unless a profile names them. A policy module with a domain for each actor would be a third lock and is later work. [REQ-DEPLOY-033](/requirements/deploy/#REQ-DEPLOY-033) asks that sluis runs with no denial under each family's default policy; `boards-avc` reads the denials, and a virtual machine test (`deploy/boards/os-vm-test.sh`, each night) checks labels, which the container jobs cannot see.
@@ -278,6 +319,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-console@.service` | 96 | estimate: as the signer |
 | `sluis-drv-exporter-dir@.service` | 64 | 3.4 |
 | `sluis-drv-exporter-fs@.service` | 64 | estimate: as the writer's blob driver, which is the same driver |
+| `sluis-drv-exporter-s3@.service` | 128 | estimate: the driver held 51 MiB in its test with the largest archive, and the credential helper shares the limit and was not measured |
 | `sluis-drv-indexer-fs@.service` | 64 | 4.4 |
 | `sluis-drv-indexer-sqlite@.service` | 64 | 8.7 |
 | `sluis-drv-key-software@.service` | 96 | 26.9 |

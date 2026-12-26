@@ -375,7 +375,7 @@ func TestUnitsAreTheSameForEveryBoundary(t *testing.T) {
 	}
 	units, differ := 0, map[string]bool{}
 	for _, f := range a {
-		isUnit := strings.HasSuffix(f.Name, "@.service") || f.Name == CardKeyUnitFile
+		isUnit := strings.HasSuffix(f.Name, "@.service") || f.Name == CardKeyUnitFile || f.Name == S3ExporterUnitFile
 		if isUnit {
 			units++
 			if other[f.Name] != f.Body {
@@ -398,7 +398,7 @@ func TestUnitsAreTheSameForEveryBoundary(t *testing.T) {
 	// What a unit does not hold: a number of a uid block.
 	number := regexp.MustCompile(`\b6[0-9]{4}\b`)
 	for _, f := range a {
-		if strings.HasSuffix(f.Name, "@.service") || f.Name == CardKeyUnitFile {
+		if strings.HasSuffix(f.Name, "@.service") || f.Name == CardKeyUnitFile || f.Name == S3ExporterUnitFile {
 			if m := number.FindString(f.Body); m != "" {
 				t.Errorf("%s holds the number %s, which is the uid block's", f.Name, m)
 			}
@@ -413,7 +413,7 @@ func TestUnitsNameNoBoundary(t *testing.T) {
 	name := regexp.MustCompile(`(^|[^a-z/-])dev([^a-z/]|$)`)
 	n := 0
 	for fname, body := range generate(t) {
-		if !strings.HasSuffix(fname, "@.service") && fname != CardKeyUnitFile {
+		if !strings.HasSuffix(fname, "@.service") && fname != CardKeyUnitFile && fname != S3ExporterUnitFile {
 			continue
 		}
 		n++
@@ -454,7 +454,7 @@ func TestUnitsReadTheirUIDsFromTheBoundarysFile(t *testing.T) {
 	ref := regexp.MustCompile(`\$\{(SLUIS_UID_[A-Z0-9_]+)\}`)
 	refs := 0
 	for name, body := range files {
-		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile {
+		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile && name != S3ExporterUnitFile {
 			continue
 		}
 		found := ref.FindAllStringSubmatch(body, -1)
@@ -663,7 +663,7 @@ func TestAuditPackagesNeedNoIdentityPackage(t *testing.T) {
 func TestDriverUnitsHaveNoInstallSection(t *testing.T) {
 	nDrivers, actors := 0, 0
 	for name, body := range generate(t) {
-		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile {
+		if !strings.HasSuffix(name, "@.service") && name != CardKeyUnitFile && name != S3ExporterUnitFile {
 			continue
 		}
 		hasInstall := strings.Contains(body, "\n[Install]\n")
@@ -698,6 +698,51 @@ func TestDriverUnitsHaveNoInstallSection(t *testing.T) {
 	}
 	if !strings.Contains(files[CardKeyUnitFile], "Requires=sluis-drv-key-yubikey-piv@%i.service") {
 		t.Error("the card variant of key@ does not require the card driver")
+	}
+	if !strings.Contains(files[S3ExporterUnitFile], "sluis-drv-exporter-s3@%i.service") {
+		t.Error("the S3 variant of exporter@ does not require the S3 driver")
+	}
+}
+
+// The S3 blob driver is the one unit of exporter@'s pieces that has the node's cloud certificate and the files that name it; the
+// default unit of exporter@ keeps the folder driver, and its variant differs from it only in which of the two it starts and joins.
+// This reads the units; it starts none.
+func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
+	files := generate(t)
+	drv := files["sluis-drv-exporter-s3@.service"]
+	for _, want := range []string{
+		"LoadCredentialEncrypted=backup-s3.key:/etc/sluis/credentials/%i/sluis-drv-exporter-s3/backup-s3.key\n",
+		"LoadCredentialEncrypted=backup-s3.crt:/etc/sluis/credentials/%i/sluis-drv-exporter-s3/backup-s3.crt\n",
+		"Environment=AWS_CONFIG_FILE=/etc/sluis/backup-s3-%i.aws\n",
+		"Environment=AWS_EC2_METADATA_DISABLED=true\n",
+		"EnvironmentFile=/etc/sluis/backup-s3-%i.env\n",
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n",
+	} {
+		if !strings.Contains(drv, want) {
+			t.Errorf("the S3 driver's unit lacks %q", want)
+		}
+	}
+	if strings.Contains(drv, "AWS_ACCESS_KEY") || strings.Contains(drv, "StateDirectory=") {
+		t.Error("the S3 driver's unit holds an access key or a state directory")
+	}
+	for name, body := range files {
+		if strings.Contains(name, ".service") && name != "sluis-drv-exporter-s3@.service" &&
+			(strings.Contains(body, "backup-s3") || strings.Contains(body, "AWS_")) {
+			t.Errorf("%s names the cloud credential or its configuration", name)
+		}
+	}
+	def, variant := files["sluis-exporter@.service"], files[S3ExporterUnitFile]
+	if strings.Contains(def, "exporter-s3") {
+		t.Error("the default unit of exporter@ names the S3 driver")
+	}
+	back := strings.ReplaceAll(variant, "sluis-drv-exporter-s3", "sluis-drv-exporter-fs")
+	sorted := func(s string) []string {
+		words := strings.Fields(s)
+		slices.Sort(words)
+		return words
+	}
+	if !slices.Equal(sorted(back), sorted(def)) {
+		t.Errorf("the S3 variant of exporter@ differs in more than the driver:\n%s", variant)
 	}
 }
 

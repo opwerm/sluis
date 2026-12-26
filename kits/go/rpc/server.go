@@ -33,6 +33,9 @@ type ServerConfig struct {
 	GID uint32
 	// DefaultDeadline is the deadline of a call that carries none. 0 means DefaultDeadlineValue.
 	DefaultDeadline time.Duration
+	// ReadMaxBytes bounds a request message this server reads; 0 is 4 MiB, the limit of every socket. A driver whose
+	// request holds a whole object raises it: the blob drivers of exporter@'s backup job (ADR 0088), and no other.
+	ReadMaxBytes int
 	// Allow decides whether a peer may call. The default (nil) is registry.MayCall(peer.Name, Actor).
 	// Drivers pass OwnerOnly(owner); key@ passes ExactCaller(name) per socket.
 	Allow func(peer Peer, procedure string) bool
@@ -114,8 +117,15 @@ func (c ServerConfig) deadline() time.Duration {
 func HandlerOptions(cfg ServerConfig) []connect.HandlerOption {
 	return codec.HandlerOptions(
 		connect.WithInterceptors(interceptor{guard: newGuard(cfg)}),
-		connect.WithReadMaxBytes(readMaxBytes),
+		connect.WithReadMaxBytes(cfg.readMax()),
 	)
+}
+
+func (c ServerConfig) readMax() int {
+	if c.ReadMaxBytes <= 0 {
+		return readMaxBytes
+	}
+	return c.ReadMaxBytes
 }
 
 // Serve serves the handlers on cfg.Socket through atoom's socket transport (atoom.id/socket): the
@@ -152,6 +162,7 @@ func Serve(ctx context.Context, cfg ServerConfig, handlers ...Handler) error {
 		Allow:           socket.AllowFunc(g.rule),
 		OnRefused:       g.onRefused,
 		DefaultDeadline: cfg.deadline(),
+		ReadMaxBytes:    int64(cfg.readMax()),
 	}, "/", g.named(mux))
 	if err != nil {
 		return fmt.Errorf("rpc: serve %s: %w", cfg.Actor, err)
