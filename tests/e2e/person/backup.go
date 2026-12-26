@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -95,7 +96,9 @@ func backupSmoke() error {
 	}
 
 	fmt.Println("== 2. a BackupPlan with two keys of the smoke's own")
-	keyFile, err := writePlan(cfg, tmp)
+	// The plan asks for the copy of the audit log too; its interval is the shortest there is, so within this run a copy
+	// after the first one can only be the one that follows an archive.
+	keyFile, err := writePlan(cfg, tmp, "300s")
 	if err != nil {
 		return err
 	}
@@ -170,11 +173,20 @@ func backupSmoke() error {
 	for _, k := range comparedKinds {
 		fmt.Printf("same:          %-16s x%d\n", k, kinds[k])
 	}
+
+	fmt.Println("== 5. the copy of the audit log, judged alone, and its read-only source")
+	if err := cfg.copiedLog(ctx, tmp, from, archive.sha384); err != nil {
+		return fmt.Errorf("the copy of the audit log: %w", err)
+	}
+	if err := cfg.sourceRefusesAWrite(ctx); err != nil {
+		return err
+	}
 	return auditTrail(cfg, logCopy, from, []string{"backup.completed"}, "the backup smoke passed")
 }
 
-// writePlan writes the run's own BackupPlan with two new keys, and the private key of the restore role into dir.
-func writePlan(cfg *config, dir string) (keyFile string, err error) {
+// writePlan writes the run's own BackupPlan with two new keys, and the private key of the restore role into dir. A
+// non-empty copyEvery asks for the copy of the audit log at that interval.
+func writePlan(cfg *config, dir, copyEvery string) (keyFile string, err error) {
 	var list []map[string]string
 	for _, role := range []string{"restore", "recovery"} {
 		k, err := ecdh.P384().GenerateKey(rand.Reader)
@@ -197,9 +209,11 @@ func writePlan(cfg *config, dir string) (keyFile string, err error) {
 		}
 		list = append(list, map[string]string{"role": role, "public_key": base64.StdEncoding.EncodeToString(pub)})
 	}
-	plan, err := json.Marshal(map[string]any{"default": map[string]any{
-		"interval": "86400s", "retention": "2592000s", "recipients": list,
-	}})
+	doc := map[string]any{"interval": "86400s", "retention": "2592000s", "recipients": list}
+	if copyEvery != "" {
+		doc["audit_log_copy_interval"] = copyEvery
+	}
+	plan, err := json.Marshal(map[string]any{"default": doc})
 	if err != nil {
 		return "", err
 	}
@@ -232,8 +246,9 @@ func (c *config) container(ctx context.Context, service string) (id, user string
 }
 
 type archiveFile struct {
-	path string
-	size int
+	path   string
+	size   int
+	sha384 string // in lower-case hexadecimal, as backup.completed names it
 }
 
 // objects are the archives of the destination, read out of its volume as the driver's uid.
@@ -314,7 +329,7 @@ func (c *config) newArchive(ctx context.Context, dir, keyFile string) (map[strin
 				last = err
 				continue
 			}
-			return items, archiveFile{path: name, size: len(b)}, nil
+			return items, archiveFile{path: name, size: len(b), sha384: fmt.Sprintf("%x", sha512.Sum384(b))}, nil
 		}
 	}
 	return nil, archiveFile{}, fmt.Errorf("within %s: %w", backupWait, last)

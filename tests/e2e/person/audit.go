@@ -82,9 +82,14 @@ func isTemporary(name string) bool {
 	return strings.HasPrefix(filepath.Base(name), ".tmp-")
 }
 
-// copyLog copies the log of the writer's blob into dst, as the uid that owns the blob, by way of a tar stream. Only
-// directories and regular files are taken.
+// copyLog copies the log of the writer's blob into dst, as the uid that owns the blob.
 func (c *config) copyLog(dst string) error {
+	return c.copyVolume("state-blob", "/blob/audit/main", "driver-writer-fs", dst)
+}
+
+// copyVolume copies the folder `from` of the project's volume, mounted at /blob, into dst, as the uid of the driver that
+// owns it, by way of a tar stream. Only directories and regular files are taken.
+func (c *config) copyVolume(volume, from, owner, dst string) error {
 	compose, err := os.ReadFile(filepath.Join(c.root, "deploy", "local", "compose.yaml"))
 	if err != nil {
 		return err
@@ -93,13 +98,13 @@ func (c *config) copyLog(dst string) error {
 	if alpine == "" {
 		return errors.New("deploy/local/compose.yaml names no alpine image")
 	}
-	u, err := uidOf("driver-writer-fs")
+	u, err := uidOf(owner)
 	if err != nil {
 		return err
 	}
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", u+":"+u, //nolint:gosec // the image is pinned in the Compose file of this repository
-		"-v", c.project+"_state-blob:/blob:ro", alpine, "tar", "-C", "/blob/audit/main", "-cf", "-", ".")
+		"-v", c.project+"_"+volume+":/blob:ro", alpine, "tar", "-C", from, "-cf", "-", ".")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil && !vanishedTemporaries(stderr.String()) {
 		return fmt.Errorf("copy the log: %s", strings.TrimSpace(stderr.String()))
@@ -261,8 +266,11 @@ func runStep(args []string) error {
 	if len(args) > 0 && args[0] == "backup-second-tenant" {
 		return stepSecondTenant()
 	}
+	if len(args) > 0 && args[0] == "log-source-write" {
+		return stepLogSourceWrite()
+	}
 	if len(args) == 0 || args[0] != "audit-events" {
-		return errors.New("step: audit-events, backup-items and backup-second-tenant are the steps")
+		return errors.New("step: audit-events, backup-items, backup-second-tenant and log-source-write are the steps")
 	}
 	fs := flag.NewFlagSet("audit-events", flag.ContinueOnError)
 	blob := fs.String("blob", "", "the directory of the log")
@@ -309,7 +317,7 @@ func auditEvents(ctx context.Context, blob string, from int64) (*eventsOut, erro
 	kh, kurl := rpc.Dial("/run/sluis/key/" + boundary + "/key.sock")
 	kc := keyv2alpha1connect.NewKeyServiceClient(kh, kurl, rpc.ClientOptions()...)
 
-	head, err := os.ReadFile(filepath.Join(blob, "checkpoint")) //nolint:gosec // the copy of the run
+	head, err := headOf(blob)
 	if err != nil {
 		return nil, fmt.Errorf("the log has no checkpoint yet: %w", err)
 	}

@@ -108,7 +108,7 @@ func restoreSmoke() error {
 	}
 
 	fmt.Println("== 2. the backup, with two keys of the smoke's own")
-	keyFile, err := writePlan(cfg, tmp)
+	keyFile, err := writePlan(cfg, tmp, "")
 	if err != nil {
 		return err
 	}

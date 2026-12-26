@@ -1150,8 +1150,9 @@ requirements:
     rationale: "The fact names the digest that a restore asks for, so it must not be lost with the node (ADR 0089, ADR 0090)."
     level: MUST
     source: design-decision
-    # A copy runs ten seconds after a stored archive and stays owed until one is complete. Nothing checks that the writer
-    # had sealed the fact into the checkpoint that was copied. The copy also stops fitting its memory limit in the end:
+    # A copy runs ten seconds after a stored archive and stays owed until one that began then or later is complete. The
+    # backup smoke sees the fact in the copy, but nothing makes the copy check that the writer had sealed the fact into
+    # the checkpoint it took. The copy also stops fitting its memory limit in the end:
     # it remembers every segment path, about 4,000 a day at the writer's top rate (docs/reference/backup-archive.md).
     status: partial
     gap: partly-built

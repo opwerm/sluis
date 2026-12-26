@@ -1558,8 +1558,9 @@ local-kv-smoke:
 # The smoke of exporter@'s backup job against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): alice writes a KV secret and revokes a session of her own, the run gets a BackupPlan with
 # two keys made for it, exporter@ is asked for an archive with SIGUSR1, and the archive, opened with the test key, is
-# compared with what store@ holds; `backup.completed` is in the audit log. The run's own BackupPlan is put back. Needs
-# Docker. The job `smokes` of CI runs it.
+# compared with what store@ holds; `backup.completed` is in the audit log. The plan asks for the copy of the audit log
+# too: the copy's folder alone holds that fact and no pointer and passes `sluis audit verify`, and the driver over the
+# writer's folder refuses a write. The run's own BackupPlan is put back. Needs Docker. The job `smokes` of CI runs it.
 local-backup-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person backup

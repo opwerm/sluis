@@ -519,8 +519,9 @@ impl Job {
             None => None,
         };
         self.token = Some(renewal.end().await);
-        // A copy owed to an archive stays owed until one is complete.
-        if matches!(done, Some(Ok(_))) {
+        // A copy owed to an archive stays owed until one that began after the archive had time to reach the log is
+        // complete: a copy that runs for another reason at once after the archive does not hold its fact.
+        if owed && matches!(done, Some(Ok(_))) {
             self.copy_times.owed = None;
         }
         let outcome = match done {
@@ -861,10 +862,15 @@ impl Job {
                     Outcome::Pending => !self.began_run,
                     _ => false,
                 };
+            // The next look is a tick away, or earlier where a copy is owed to an archive before that.
+            let wait = match self.copy_times.owed.map(|at| at.saturating_sub(self.now())) {
+                Some(left) if left > 0 => self.timing.tick.min(Duration::from_secs(left)),
+                _ => self.timing.tick,
+            };
             tokio::select! {
                 _ = stop.wait_for(|s| *s) => return,
                 () = trigger.notified() => forced = true,
-                () = tokio::time::sleep(self.timing.tick) => {}
+                () = tokio::time::sleep(wait) => {}
             }
         }
     }
