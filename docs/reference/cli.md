@@ -330,7 +330,8 @@ It refuses, with exit 3:
 - an archive of another boundary or schema version, of a newer release, or with a kind that this release does not back up;
 - a target in which a restore of this plan has finished;
 - a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count), and KV items of a store that no KvStore document declares;
-- a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken.
+- a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken;
+- an archive with an item that the store would not take, by kind: a value or an index that is not of the kind, or a version above 2^62. This is checked last, so this refusal says that the archive passed every check before it.
 
 A target that is `restoring` under the same plan digest is reported as a resume, and under another digest is refused. Exit 1 is a driver or a source that did not answer, exit 2 a flag or a file that cannot be used.
 
@@ -351,7 +352,7 @@ Before it starts:
 It does this, in this order:
 
 1. It makes the plan again. It refuses when the digest is not `--plan-digest`, and it refuses all that `plan` refuses.
-2. It refuses an archive with an item that the store would not take: a value or an index that is not of the kind, or a version above 2^62. It refuses a durable driver that serves no `Restore`. Nothing is written so far.
+2. It refuses a durable driver that serves no `Restore`. Nothing is written so far.
 3. It records `restore.started`. When the transport does not take the fact, nothing is written.
 4. It writes `MaintenanceMode` with the state `restoring`, the plan digest, the archive's SHA-384 and a new random mark.
 5. It writes the items: the data key wraps first, then the other values, then revocations and tombstones. A batch holds one storage class, at most 64 items and about 1 MiB. Versions, expiry times and index entries are those of the archive.

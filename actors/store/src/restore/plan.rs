@@ -24,10 +24,13 @@ use sluis_store::revocation::thumbprint_label;
 
 use super::source::ArchiveSource;
 use super::target::{self, Target};
-use crate::maintenance;
+use crate::{maintenance, messages};
 
 /// The name of the form that the plan digest covers.
 const FORMAT: &str = "restore-plan/1";
+/// The highest version that a `Restore` of the store port takes: a driver keeps a version in a signed number and must
+/// still be able to add to it.
+const MAX_VERSION: u64 = 1 << 62;
 
 const WRAP_KIND: &str = "data-key-wrap";
 const KV_SECRET_KIND: &str = "kv-secret";
@@ -116,6 +119,8 @@ struct Seen {
     keys: BTreeMap<(String, String), BTreeSet<String>>,
     /// The KV stores that items are of, with how many.
     stores: BTreeMap<String, u64>,
+    /// The items that the store would not take ([`fits`]), by kind.
+    unfit: BTreeMap<String, u64>,
     /// Every item, for an apply; None for a plan, which holds the items of one kind at a time.
     all: Option<Vec<Item>>,
 }
@@ -160,6 +165,9 @@ impl Seen {
             .transpose()?;
         if expired == Some(true) {
             self.expired += 1;
+        }
+        if !fits(tenant, kind, id, &item) {
+            *self.unfit.entry(kind.to_owned()).or_insert(0) += 1;
         }
         self.items.push(item);
         Ok(())
@@ -208,6 +216,36 @@ impl Seen {
     }
 }
 
+/// Whether the store would take the item: the durable class, a version that a driver takes, the declared indexes, and the
+/// value as store@'s own values hook holds it. An item that it would refuse is found by the plan, not in the middle of a
+/// restore. `tenant` is the address's, `-` for none.
+fn fits(tenant: &str, segment: &str, id: &str, item: &Item) -> bool {
+    let tenant = if tenant == "-" { "" } else { tenant };
+    sluis_registry::kind_by_segment(segment).is_some_and(|k| {
+        let value = if k.treatment == "sealed" {
+            messages::envelope_ok(segment, &item.value)
+        } else {
+            messages::decodes(segment, tenant, id, &item.value) != Some(false)
+        };
+        k.class == sluis_registry::Class::Durable
+            && (1..=MAX_VERSION).contains(&item.version)
+            && item
+                .indexes
+                .iter()
+                .all(|i| k.indexes.contains(&i.name.as_str()))
+            && value
+    })
+}
+
+/// `a 1, b 2`.
+pub(super) fn by_kind(counts: &BTreeMap<String, u64>) -> String {
+    counts
+        .iter()
+        .map(|(kind, n)| format!("{kind} {n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Whether the time `at` of an item has passed at `now`, since the epoch.
 pub(super) fn passed(at: &str, now: Duration) -> anyhow::Result<bool> {
     let t: Timestamp = serde_json::from_value(Value::String(at.to_owned()))
@@ -240,8 +278,9 @@ pub(super) fn place(kind: &str) -> usize {
 ///
 /// [`Refused`]: the archive does not verify, has another digest than the one given, or is of another boundary, schema
 /// version or release, or holds a kind that this release does not back up; a data key has no wrap that a node of the target
-/// can open; a KV item is of a store that the target does not configure; or the target is not empty and is not in a restore
-/// of this plan. [`Usage`] when there is no archive. Any other error for a driver that did not answer.
+/// can open; a KV item is of a store that the target does not configure; the target is not empty and is not in a restore
+/// of this plan; or an item is one that the store would not take. [`Usage`] when there is no archive. Any other error for a
+/// driver that did not answer.
 pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan> {
     read(target, request, false).await.map(|(plan, _)| plan)
 }
@@ -359,6 +398,13 @@ pub(super) async fn read(
 
     let digest = plan_digest(&sha384, target, request.release, &kinds)?;
     let resume = check_target(target, &digest).await?;
+    // The last check: what the store would refuse when it is written.
+    if !seen.unfit.is_empty() {
+        return Err(refused(format!(
+            "the archive holds items that the store would refuse (a value or an index that is not of the kind, or a version that no driver takes), by kind: {}",
+            by_kind(&seen.unfit)
+        )));
+    }
     let plan = Plan {
         archive: name,
         bytes,
