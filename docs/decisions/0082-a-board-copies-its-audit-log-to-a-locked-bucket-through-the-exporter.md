@@ -1,9 +1,11 @@
 # 0082 — A board copies its audit log to a locked bucket, through the exporter
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0090
 **Date:** 2026-12-24
 
 Proposal: [issue #834](https://github.com/truvity/sluis/issues/834).
+
+> **Superseded (in part) by [0090](/decisions/0090-a-node-adds-its-backups-to-two-locked-buckets-through-a-driver-that-alone-holds-the-cloud-identity/)** (2026-12-26). The exporter's S3 driver holds the cloud credential, and on a test installation the lock may be shorter than the log is kept.
 
 ## Context
 
