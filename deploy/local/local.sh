@@ -2,6 +2,14 @@
 # The local installation (docs/runtimes/local.md): prepare its state, build its images, start it, report on it, stop it.
 #
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
+#   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
+#
+# The four of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
+# but the engine, the store drivers, the config and secret sources and the audit transport, DELETES what the durable and
+# the temp store hold and exporter@'s job state, and starts the durable driver with --allow-restore. The keys, the backup
+# archives and the audit log stay. `restore` runs `store restore` with FROM (a folder that holds <boundary>/<archive>) and
+# KEY (the private key of a recipient, a test key). `restore-end` takes --allow-restore away and starts everything. All
+# three refuse a project whose containers this checkout did not make; `owns` only says whether it is this checkout's.
 #
 # Run it from the repository root, inside devbox, through the Justfile: `devbox run -- just local-up`.
 #
@@ -64,7 +72,13 @@ case "$preset" in
 *) echo "local: SLUIS_LOCAL_PRESET is '$preset', want certificate or nothing (the core)" >&2; exit 2 ;;
 esac
 compose=(docker compose -f deploy/local/compose.yaml)
-if [ "${1:-}" != up ] || [ "$preset" = certificate ]; then compose+=(--profile certificate); fi
+# `restore-end` starts services, as `up` does, under the preset of the run.
+if [ "${1:-}" = restore-end ]; then
+	preset=$(cat "$state/preset" 2>/dev/null || true)
+	if [ "$preset" = certificate ]; then compose+=(--profile certificate); fi
+elif [ "${1:-}" != up ] || [ "$preset" = certificate ]; then
+	compose+=(--profile certificate)
+fi
 # The images: built from this checkout, or the images of a release (deploy/local/compose.release.yaml replaces them).
 images_mode=${SLUIS_LOCAL_IMAGES:-build}
 exec_key=/sluis
@@ -211,9 +225,10 @@ default_subnet() {
 	return 1
 }
 
-# Only `up` and `tamper` (which recreates a container) give the network its subnet; down, status and logs read the project.
+# Only `up`, `tamper` and the restore commands (which create containers) give the network its subnet; down, status and
+# logs read the project.
 case "${1:-}" in
-up | tamper)
+up | tamper | restore | restore-window | restore-end)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -554,6 +569,71 @@ cmd_tamper() {
 	fi
 }
 
+# own_project refuses a Compose project that is not this checkout's: every container of it must have been made from
+# deploy/local of this checkout, and there must be one. A restore deletes data, so it never acts on a project by its name
+# alone.
+own_project() {
+	local project=${COMPOSE_PROJECT_NAME:-sluis-local} dirs
+	dirs=$(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
+	[ -n "$dirs" ] || { echo "local: the project $project has no container; start it with 'just local-up'. Nothing was touched" >&2; exit 1; }
+	[ "$dirs" = "$root/deploy/local" ] || { echo "local: the containers of the project $project were not made by this checkout; nothing was touched" >&2; exit 1; }
+	[ -d "$seed/config" ] || { echo "local: there is no state of a run in $state; nothing was touched" >&2; exit 1; }
+}
+
+# restore_env is what a command of a restore that starts containers needs: the run's own upstream, which a recreated
+# sidecar would otherwise lose.
+restore_env() {
+	[ -n "${SLUIS_UPSTREAM_TARGET:-}" ] || { echo "local: SLUIS_UPSTREAM_TARGET is not set; give the value that 'local-up' had" >&2; exit 1; }
+}
+
+# volume_sh runs a shell command as a uid over one volume of the project, mounted at /d. The volume must exist: `docker
+# run` would make an empty one for a name it does not know.
+volume_sh() { # volume uid command
+	local volume=${COMPOSE_PROJECT_NAME:-sluis-local}_$1 image
+	docker volume inspect "$volume" >/dev/null || { echo "local: there is no volume $volume" >&2; return 1; }
+	image=$(grep -m1 -o 'alpine@sha256:[0-9a-f]*' deploy/local/compose.yaml)
+	docker run --rm --network none --read-only --cap-drop ALL --user "$2:$2" -v "$volume:/d" --entrypoint sh "$image" -c "$3"
+}
+
+cmd_restore_window() {
+	own_project
+	restore_env
+	# Every service stops: a write of any actor would make the target not empty.
+	"${compose[@]}" stop >/dev/null
+	# The engine holds the durable and the temp store and nothing else. exporter@'s job state is of the deleted store.
+	volume_sh rqlite-data 60999 'find /d -mindepth 1 -delete'
+	volume_sh state-exporter 61013 'find /d -name job-state.json -delete'
+	"${compose[@]}" up -d --wait --wait-timeout 120 rqlite drv-store-file drv-store-credential drv-writer-spool
+	# The durable driver serves Restore for the time of the window only: its command as generated, and the flag.
+	local command
+	command=$("${compose[@]}" config --format json | jq -c '.services["drv-store-rqlite-durable"].command + ["--allow-restore"]')
+	printf 'services:\n  drv-store-rqlite-durable:\n    command: %s\n' "$command" >"$state/restore-window.yaml"
+	"${compose[@]}" -f "$state/restore-window.yaml" up -d --no-deps --force-recreate --wait --wait-timeout 120 drv-store-rqlite-durable
+	"${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 120 drv-store-rqlite-temp
+	echo "local: the restore window is open: the durable and temp stores are empty, and only the drivers and the audit transport run"
+}
+
+# restore runs `store restore plan|apply` as store@ (its uid, its sockets), once, in a container of its own.
+cmd_restore() { # phase from key sha384 [flag...]
+	local phase=${1:-} from=${2:-} key=${3:-} sha=${4:-}
+	case "$phase" in plan | apply) ;; *) echo "usage: local.sh restore plan|apply FROM KEY SHA384 [FLAG...]" >&2; exit 2 ;; esac
+	[ -d "$from" ] && [ -f "$key" ] || { echo "local: FROM must be a folder and KEY a file" >&2; exit 2; }
+	shift 4 || { echo "usage: local.sh restore plan|apply FROM KEY SHA384 [FLAG...]" >&2; exit 2; }
+	own_project
+	restore_env
+	"${compose[@]}" run --rm --no-deps -T -v "$(realpath "$from"):/restore/from:ro" -v "$(realpath "$key"):/restore/key:ro" \
+		store restore "$phase" --boundary dev --bootstrap /etc/sluis/bootstrap.d/dev.yaml --from /restore/from \
+		--identity /restore/key --expect-sha384 "$sha" "$@"
+}
+
+cmd_restore_end() {
+	own_project
+	restore_env
+	rm -f "$state/restore-window.yaml"
+	"${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 120 drv-store-rqlite-durable
+	"${compose[@]}" up -d --wait --wait-timeout 180 || { echo "local: the project did not become healthy after the restore; see 'just local-status' and 'just local-logs'" >&2; cmd_status || true; exit 1; }
+}
+
 case "${1:-}" in
 up) cmd_up ;;
 down) cmd_down ;;
@@ -564,5 +644,9 @@ handoff) cmd_handoff ;;
 handoff-check) cmd_handoff_check ;;
 keyset-check) cmd_keyset_check 0 ;;
 reseed) cmd_reseed ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check" >&2; exit 2 ;;
+owns) own_project ;;
+restore-window) cmd_restore_window ;;
+restore) shift; cmd_restore "$@" ;;
+restore-end) cmd_restore_end ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end" >&2; exit 2 ;;
 esac

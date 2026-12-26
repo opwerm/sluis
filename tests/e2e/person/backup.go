@@ -320,8 +320,26 @@ func (c *config) newArchive(ctx context.Context, dir, keyFile string) (map[strin
 	return nil, archiveFile{}, fmt.Errorf("within %s: %w", backupWait, last)
 }
 
-// open opens the archive with the test key, with the example of the archive's crate.
+// open opens the archive with the test key: address to base64 value.
 func (c *config) open(ctx context.Context, keyFile, archive string) (map[string]string, error) {
+	lines, err := c.openLines(ctx, keyFile, archive)
+	if err != nil {
+		return nil, err
+	}
+	items := map[string]string{}
+	for address, line := range lines {
+		var it struct{ Value string }
+		if err := json.Unmarshal([]byte(line), &it); err != nil {
+			return nil, err
+		}
+		items[address] = it.Value
+	}
+	return items, nil
+}
+
+// openLines opens the archive with the test key, with the example of the archive's crate: address to the item's line
+// (version, value, expiry and index entries).
+func (c *config) openLines(ctx context.Context, keyFile, archive string) (map[string]string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "cargo", "run", "--quiet", "--package", "sluis-backup", "--example", "open-with-test-key", "--", keyFile, archive) //nolint:gosec // the arguments are the smoke's own files
 	cmd.Dir, cmd.Stdout, cmd.Stderr = c.root, &stdout, &stderr
@@ -332,11 +350,11 @@ func (c *config) open(ctx context.Context, keyFile, archive string) (map[string]
 	lines := bufio.NewScanner(&stdout)
 	lines.Buffer(nil, 1<<24)
 	for lines.Scan() {
-		var it struct{ Address, Value string }
+		var it struct{ Address string }
 		if err := json.Unmarshal(lines.Bytes(), &it); err != nil {
 			return nil, err
 		}
-		items[it.Address] = it.Value
+		items[it.Address] = lines.Text()
 	}
 	return items, lines.Err()
 }

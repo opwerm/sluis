@@ -1564,6 +1564,17 @@ local-backup-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person backup
 
+# The proof of a restore against the running local installation (`just local-up` first, with the identity provider of
+# `just local-idp`; ADR 0089). IT DELETES THE RUN'S DATA and brings it back from a backup made in the same run: alice signs in,
+# writes a KV secret and keeps a refresh token; the run is backed up; `local.sh restore-window` stops the actors and empties
+# the durable and temp stores; `store restore plan` and `apply` restore, and a second apply is refused; everything starts
+# again, a second archive holds the items of the first, the secret reads under a new ETag, the old refresh token is refused
+# and `sluis audit verify` checks the log. It acts only on a project whose containers this checkout made. Needs Docker. The
+# job `smokes` of CI runs it.
+local-restore-smoke:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person restore
+
 # The smoke of `sluis kube`, `sluis kubeconfig` and `sluis aws` against the running local installation (`just local-up` first,
 # with the identity provider of `just local-idp`): etcd and a Kubernetes API server in containers on the project's network, images
 # pinned by digest, which trust the installation's issuer; alice signs in, kubectl (from its pinned image) runs with the file

@@ -227,6 +227,9 @@ type eventOut struct {
 	Status string `json:"status,omitempty"`
 	// Reason is the closed reason of a failed step (status_code): a rule's name, never a value.
 	Reason string `json:"reason,omitempty"`
+	// Archive and SHA384 are of a backup.completed record alone: the id of the archive and its digest.
+	Archive string `json:"archive,omitempty"`
+	SHA384  string `json:"sha384,omitempty"`
 }
 
 // logSize is the size in the checkpoint of a copy of the log, 0 for a log with no checkpoint yet.
@@ -359,11 +362,20 @@ func auditEvents(ctx context.Context, blob string, from int64) (*eventsOut, erro
 			} `json:"actor"`
 			Status     string `json:"status"`
 			StatusCode string `json:"status_code"`
+			Unmapped   struct {
+				Sluis map[string]json.RawMessage `json:"sluis"`
+			} `json:"unmapped"`
 		}
 		if json.Unmarshal(r.Msg.GetPlaintexts()[0], &rec) != nil {
 			return nil, errors.New("an opened record is not JSON")
 		}
-		out.Records = append(out.Records, eventOut{Event: rec.Metadata.EventCode, Actor: rec.Actor.User.UID, Status: rec.Status, Reason: rec.StatusCode})
+		o := eventOut{Event: rec.Metadata.EventCode, Actor: rec.Actor.User.UID, Status: rec.Status, Reason: rec.StatusCode}
+		if o.Event == "backup.completed" {
+			if json.Unmarshal(rec.Unmapped.Sluis["archive"], &o.Archive) != nil || json.Unmarshal(rec.Unmapped.Sluis["sha384"], &o.SHA384) != nil {
+				return nil, errors.New("a backup.completed record names no archive or no digest")
+			}
+		}
+		out.Records = append(out.Records, o)
 	}
 	return out, nil
 }
