@@ -52,6 +52,17 @@
             "$ref": "#/$defs/NodeSlotMap"
           },
           "description": "The slot map (0006 \"The slot plan\", decided 2026-11-04 as D20b): which card slot of each node holds which key, under the publisher's signature with the rest of the KeyPlan. A peer's key@ verifies a PinReleaseRequest and a PinRelease with the public key of the pin-release slot of the node that signed it, and only after its own card driver has verified that slot's attestation (0006 \"Touch and PIN\")."
+        },
+        "recovery_keys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]*$"
+          },
+          "description": "The public keys of the backup recovery recipients (0006 \"The backup recovery key\"): each the SubjectPublicKeyInfo in DER of an ECDH P-384 key, whose private key is held outside the installation. The thumbprint of each is in `recipients` too, which stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and never from the store. None is listed twice, and none is the key of a node in the slot map."
         }
       },
       "required": [

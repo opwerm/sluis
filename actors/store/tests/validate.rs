@@ -14,6 +14,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
 
+use base64::Engine as _;
 use config_support::{LOCAL, bootstrap, local, put, sha384_hex, signed, write_local};
 use serde_json::Value;
 use store::config::offline;
@@ -558,6 +559,58 @@ fn against_lines(checks: &[Value]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// A board whose recovery key is not in the KeyPlan's `recovery_keys` gets no data key wrapped for it: outside
+/// production the check warns, naming the field of the `BackupPlan`, and exits 0; with the key listed there is no line.
+///
+/// verifies: REQ-KEYS-288
+#[test]
+fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_production() {
+    let e = env();
+    let backup: Value = serde_json::from_str(local("backup-plan")).unwrap();
+    let recipients = backup["default"]["recipients"].as_array().unwrap();
+    let at = recipients
+        .iter()
+        .position(|r| r["role"] == "recovery")
+        .unwrap();
+    let key = recipients[at]["public_key"].as_str().unwrap().to_owned();
+    let id = sluis_backup::P384Recipient::from_spki(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&key)
+            .unwrap(),
+    )
+    .unwrap()
+    .thumbprint()
+    .to_owned();
+    let warnings = |checks: &[Value]| -> Vec<String> {
+        checks
+            .iter()
+            .filter(|c| c["name"] == "recovery-keys")
+            .map(|c| format!("{} {}", c["result"], c["path"]))
+            .collect()
+    };
+
+    e.edit("key-plan", |v| {
+        v["default"]["recipients"] = serde_json::json!([id]);
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        warnings(&checks),
+        [format!(
+            "\"warn\" \"BackupPlan.default.recipients[{at}].public_key\""
+        )],
+        "{all}"
+    );
+
+    e.edit("key-plan", |v| {
+        v["default"]["recipients"] = serde_json::json!([id]);
+        v["default"]["recovery_keys"] = serde_json::json!([key]);
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert!(warnings(&checks).is_empty(), "{all}");
 }
 
 /// `--against OLD` is a warning for each setting of the bootstrap file that differs from the previous file, with the

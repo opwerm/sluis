@@ -142,6 +142,41 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/
 - **Switching a board to the card, or back, goes one board at a time.** A new card is a new wrapping key and a new token key, and a data key is wrapped only to the keys the `KeyPlan` lists ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)), so a switch is a rewrap. The deploy refuses a run that switches more than one board, and marks the switched board pending until `boards-key-check` shows its key listed and the wrap set complete.
 - **The first board of a new `KeyPlan` needs its PIN by hand.** A peer releases a locked board only if its own `KeyPlan` lists the board. After a new `KeyPlan` that lists a key the old one does not, the first board to get the new `KeyPlan` has no peer that holds it, so the deploy ends `locked`, which is expected; the next boards then unlock from it with no operator step. Prefer one board at a time when the `KeyPlan` has changed.
 
+### The backup recovery key
+
+A lost board is restored with the backup recovery key only when every data key has a wrap for it ([The backup recovery key](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Listing the key in the `BackupPlan` opens the archives and not the data keys in them: the `KeyPlan` lists it too.
+
+1. **Take the public key** as SubjectPublicKeyInfo in DER, the same key as the `role: recovery` entry of the `BackupPlan`. The private key stays off the boards.
+
+   ```sh
+   openssl pkey -in recovery-key.pem -pubout -outform DER -out recovery.der
+   basenc --base64url -w0 recovery.der | tr -d '='; echo
+   ```
+
+2. **Compute its thumbprint** (RFC 7638):
+
+   ```sh
+   b64() { basenc --base64url -w0 | tr -d '='; }
+   x=$(tail -c 96 recovery.der | head -c 48 | b64)
+   y=$(tail -c 48 recovery.der | b64)
+   printf '{"crv":"P-384","kty":"EC","x":"%s","y":"%s"}' "$x" "$y" | openssl dgst -sha256 -binary | b64; echo
+   ```
+
+3. **Add both to the `KeyPlan`**: the public key of step 1 to `recovery_keys`, and the thumbprint of step 2 to `recipients`. Several keys may be listed, each with its thumbprint.
+
+   ```yaml
+   default:
+     recipients:
+       - "<thumbprint of each board, as before>"
+       - "<thumbprint of the recovery key>"
+     recovery_keys:
+       - "<public key of the recovery key>"
+   ```
+
+4. **Run `sluis config check`, then deploy.** `boards-key-check` then prints `recovery recipients: 1` and the thumbprint as `recovery recipient id:`. The data keys that exist already get their wrap at the next rewrap pass of a board that can open them; no sealed value changes. That pass visits the boundary's own keys, the default tenant and the tenants that the board has served since its key@ started, and no other: the keys of a tenant that nothing has used have no wrap for the new recipient, `store restore prepare` refuses an archive that holds them, and `boards-key-check` does not look for them. Where there are tenants beside the default one, make one call that uses a key of each of them after the deploy, and let a pass run.
+
+In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose recovery key is not in `recovery_keys` is refused; elsewhere `sluis config check` warns (`recovery-keys`). A release before this field refuses a `KeyPlan` that has it, so the new executables and the new documents go to a board in the same deploy.
+
 ### Backups to a bucket
 
 exporter@ writes two things through blob drivers: the backup job its archives, and the [copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log) its objects. The **folder driver** (`drivers/exporter/fs`) is the default for both. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to buckets. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs two units of the driver, `sluis-drv-exporter-s3@.service` for the archives and `sluis-drv-exporter-s3-copy@.service` for the copy of the log, and an exporter@ unit that requires them in place of the two of the folder driver. The folder driver's unit that reads the audit log for the copy is installed and required with either. The packages ship the driver's units and not that variant of the exporter@ unit. What is in the folders is not moved.

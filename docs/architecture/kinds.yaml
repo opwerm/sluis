@@ -232,7 +232,7 @@ kinds:
     readers: [key@, signer, ca, ssh-ca]
     exportable: no
     backed_up: no
-    notes: "Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, and reads this kind itself from its read-only config directory, ADR 0006, ADR 0071), key@ cache TTL (under the built-in maximum)."
+    notes: "Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, and reads this kind itself from its read-only config directory, ADR 0006, ADR 0071), the public keys of the backup recovery recipients (recovery_keys), key@ cache TTL (under the built-in maximum)."
 
   - name: Tunables
     serves: work

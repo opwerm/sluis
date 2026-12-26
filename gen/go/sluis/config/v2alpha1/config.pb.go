@@ -186,7 +186,12 @@ type KeyPlan struct {
 	// the publisher's signature with the rest of the KeyPlan. A peer's key@ verifies a PinReleaseRequest and a PinRelease
 	// with the public key of the pin-release slot of the node that signed it, and only after its own card driver has
 	// verified that slot's attestation (0006 "Touch and PIN").
-	SlotMap       []*NodeSlotMap `protobuf:"bytes,4,rep,name=slot_map,json=slotMap,proto3" json:"slot_map,omitempty"`
+	SlotMap []*NodeSlotMap `protobuf:"bytes,4,rep,name=slot_map,json=slotMap,proto3" json:"slot_map,omitempty"`
+	// The public keys of the backup recovery recipients (0006 "The backup recovery key"): each the SubjectPublicKeyInfo in
+	// DER of an ECDH P-384 key, whose private key is held outside the installation. The thumbprint of each is in `recipients`
+	// too, which stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and
+	// never from the store. None is listed twice, and none is the key of a node in the slot map.
+	RecoveryKeys  [][]byte `protobuf:"bytes,5,rep,name=recovery_keys,json=recoveryKeys,proto3" json:"recovery_keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -245,6 +250,13 @@ func (x *KeyPlan) GetRecipients() []string {
 func (x *KeyPlan) GetSlotMap() []*NodeSlotMap {
 	if x != nil {
 		return x.SlotMap
+	}
+	return nil
+}
+
+func (x *KeyPlan) GetRecoveryKeys() [][]byte {
+	if x != nil {
+		return x.RecoveryKeys
 	}
 	return nil
 }
@@ -2018,14 +2030,15 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x14acr_values_supported\x18\t \x03(\tB$\xbaH!\x92\x01\x1e\x10\x10\x18\x01\"\x18r\x162\x14^[!#-\\[\\]-~]{1,256}$R\x12acrValuesSupported\x12+\n" +
 	"\x11token_certificate\x18\n" +
 	" \x01(\bR\x10tokenCertificate\x12\\\n" +
-	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\"\x8e\x02\n" +
+	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\"\xb3\x02\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12A\n" +
 	"\n" +
 	"recipients\x18\x03 \x03(\tB!\xbaH\x1e\x92\x01\x1b\x18\x01\"\x17r\x152\x13^[A-Za-z0-9_-]{43}$R\n" +
 	"recipients\x12=\n" +
-	"\bslot_map\x18\x04 \x03(\v2\".sluis.config.v2alpha1.NodeSlotMapR\aslotMap\"v\n" +
+	"\bslot_map\x18\x04 \x03(\v2\".sluis.config.v2alpha1.NodeSlotMapR\aslotMap\x12#\n" +
+	"\rrecovery_keys\x18\x05 \x03(\fR\frecoveryKeys\"v\n" +
 	"\vNodeSlotMap\x121\n" +
 	"\x04node\x18\x01 \x01(\tB\x1d\xbaH\x1a\xc8\x01\x01r\x152\x13^[a-z0-9._-]{1,64}$R\x04node\x124\n" +
 	"\x05slots\x18\x02 \x03(\v2\x1e.sluis.config.v2alpha1.SlotKeyR\x05slots\"\xd0\x01\n" +
