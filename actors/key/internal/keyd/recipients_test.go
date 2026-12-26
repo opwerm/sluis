@@ -373,6 +373,15 @@ func TestMissingListedKeyIsReported(t *testing.T) {
 	if !strings.Contains(out.String(), "wrapping key id: "+a.srv.wrappingID) || !strings.Contains(out.String(), "wrapping key listed: true") {
 		t.Fatalf("check printed %q", out.String())
 	}
+	_, printed, _ := strings.Cut(out.String(), "wrapping public key: ")
+	printed, _, _ = strings.Cut(printed, "\n")
+	spki, err := base64.RawURLEncoding.DecodeString(printed)
+	if err != nil {
+		t.Fatalf("the public key of check: %v", err)
+	}
+	if id, err := spkiThumbprint(spki); err != nil || id != a.srv.wrappingID {
+		t.Fatalf("the printed public key has the id %q (%v), want %q", id, err, a.srv.wrappingID)
+	}
 
 	e.inject(missing)
 	if err := a.srv.Rewrap(context.Background()); err != nil {

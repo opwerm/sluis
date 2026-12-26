@@ -1,6 +1,7 @@
 //! The restore of a backup archive into an empty target (ADR 0089): `store restore plan` and `store restore apply`, each
-//! run once with store@ stopped.
+//! run once with store@ stopped, and `store restore prepare`, run before them on the operator's machine.
 //!
+//! - [`prepare`](mod@prepare) does what needs a key of the operator and gives the document of [`input`].
 //! - [`source`] is where the archive comes from and the key that opens it.
 //! - [`target`] is what is read of the target: its config, through atoom's state block, and what its stores hold, asked of
 //!   the store port itself, because a listing of the block hides items.
@@ -13,7 +14,9 @@
 //! address.
 
 pub mod apply;
+pub mod input;
 pub mod plan;
+pub mod prepare;
 pub mod rules;
 pub mod source;
 pub mod target;
@@ -24,8 +27,8 @@ use std::time::SystemTime;
 
 use anyhow::Context as _;
 use atoom_blocks_state::Binding;
-use clap::{Arg, ArgMatches, Command};
-use sluis_kit::cli::{Flags, Usage};
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use sluis_kit::cli::{Flags, Refused, Usage};
 use sluis_kit::dial;
 
 use crate::bootstrap::Bootstrap;
@@ -55,6 +58,9 @@ pub fn command() -> Command {
     };
     Command::new("restore")
         .about("Restore a backup archive into an empty target; run with store@ stopped")
+        .subcommand(flags(prepare_flags(Command::new("prepare").about(
+            "On the operator's machine: wrap the data keys for a new node into a document for plan and apply",
+        ))))
         .subcommand_required(true)
         .subcommand(flags(Command::new("plan").about(
             "Check an archive against the target and print what a restore would write; writes nothing",
@@ -65,6 +71,130 @@ pub fn command() -> Command {
             ))
             .arg(value("plan-digest", "HEX").help("The plan digest that `store restore plan` printed")),
         )
+}
+
+/// The flags of `prepare` beside those of the archive.
+fn prepare_flags(c: Command) -> Command {
+    let value =
+        |name: &'static str, value: &'static str| Arg::new(name).long(name).value_name(value);
+    let together = ["for-archive", "for-node", "for-node-thumbprint"];
+    let mut c = c
+        .arg(
+            value("out", "FILE")
+                .required(true)
+                .help("The document that is written, a new file"),
+        )
+        .arg(
+            Arg::new("without-log")
+                .long("without-log")
+                .action(ArgAction::SetTrue)
+                .required(true)
+                .help("Read no audit log: nothing that was withdrawn after the backup is withheld"),
+        );
+    for (name, hint, help) in [
+        (
+            "for-archive",
+            "PUB",
+            "The public key made on the board to open the archive with",
+        ),
+        (
+            "for-node",
+            "PUB",
+            "The wrapping public key of the new node, as `key check` prints it",
+        ),
+        (
+            "for-node-thumbprint",
+            "T",
+            "The thumbprint of that key, typed from the board's console",
+        ),
+    ] {
+        c = c.arg(
+            value(name, hint)
+                .requires_all(together.into_iter().filter(|o| *o != name))
+                .help(help),
+        );
+    }
+    c
+}
+
+/// Whether the command is `restore prepare`, which reads no bootstrap file.
+#[must_use]
+pub fn is_prepare(f: &Flags) -> bool {
+    f.matches
+        .subcommand_matches("restore")
+        .is_some_and(|m| m.subcommand_name() == Some("prepare"))
+}
+
+/// Runs `store restore prepare`: offline, over files of the operator's machine.
+///
+/// # Errors
+///
+/// As [`prepare::prepare`] and [`input::Input::write_new`], and [`Refused`] for another thumbprint than given.
+pub fn run_prepare(f: &Flags) -> anyhow::Result<()> {
+    let args = f
+        .matches
+        .subcommand_matches("restore")
+        .and_then(|m| m.subcommand_matches("prepare"))
+        .ok_or_else(|| Usage("restore: a command is needed".into()))?;
+    let flag = |name: &str| args.get_one::<String>(name).map(String::as_str);
+    let path = |name: &str| flag(name).map(PathBuf::from);
+    if f.boundary.is_empty() {
+        return Err(Usage("--boundary NAME is required".into()).into());
+    }
+    let expect = digest(args, "expect-sha384")?;
+    let rewrap = match (path("for-node"), path("for-archive")) {
+        (Some(node), Some(archive)) => {
+            let node = prepare::read_public_key("for-node", &node)?;
+            if Some(node.thumbprint()) != flag("for-node-thumbprint") {
+                return Err(Refused(
+                    "--for-node holds a key with another thumbprint than --for-node-thumbprint gives"
+                        .into(),
+                )
+                .into());
+            }
+            Some(prepare::Rewrap {
+                node,
+                archive: prepare::read_public_key("for-archive", &archive)?,
+            })
+        }
+        _ => None,
+    };
+    let identity = source::KeyFile::read(&path("identity").context("--identity")?)?;
+    let folder = source::Folder::new(path("from").context("--from")?);
+    let input = prepare::prepare(&prepare::Request {
+        boundary: &f.boundary,
+        source: &folder,
+        archive: flag("archive"),
+        identity: &identity,
+        expect_sha384: expect,
+        rewrap,
+    })?;
+    let sha384 = input.write_new(&path("out").context("--out")?)?;
+    let added = input.added_by_kind();
+    let mut out = std::io::stdout().lock();
+    if f.json {
+        let json = serde_json::json!({
+            "prepared_sha384": sha384, "without_log": input.without_log,
+            "node_thumbprint": input.node_thumbprint, "identity_thumbprint": input.identity_thumbprint,
+            "added": added,
+        });
+        writeln!(out, "{json}")?;
+    } else {
+        writeln!(out, "prepared document written, sha384 {sha384}")?;
+        match &input.node_thumbprint {
+            Some(t) => writeln!(
+                out,
+                "data keys wrapped for the node {t}: {}",
+                plan::by_kind(&added)
+            )?,
+            None => writeln!(out, "no data key was wrapped anew")?,
+        }
+        writeln!(
+            out,
+            "without the audit log: what was withdrawn after the backup comes back"
+        )?;
+    }
+    Ok(())
 }
 
 /// A digest the operator gives: SHA-384 in lower-case hex.

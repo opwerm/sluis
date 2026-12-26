@@ -3,6 +3,7 @@ package keyd
 import (
 	"context"
 	"crypto/ecdh"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -225,7 +226,7 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	if err != nil {
 		return err
 	}
-	id, err := s.currentWrappingID(ctx)
+	id, spki, err := s.currentWrappingKey(ctx)
 	if err != nil {
 		return err
 	}
@@ -233,6 +234,8 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		_, _ = fmt.Fprintln(out, "wrapping key id: none yet")
 	} else {
 		_, _ = fmt.Fprintf(out, "wrapping key id: %s\n", id)
+		// The public key too, always: `store restore prepare --for-node` reads it, from a node whose store is not up.
+		_, _ = fmt.Fprintf(out, "wrapping public key: %s\n", base64.RawURLEncoding.EncodeToString(spki))
 		_, _ = fmt.Fprintf(out, "wrapping key listed: %t\n", slices.Contains(listed, id))
 	}
 	certs, err := s.listCertificates(ctx)
@@ -267,18 +270,16 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	return errors.Join(problems...)
 }
 
-// currentWrappingID asks the key store for the wrapping public key without making one. An empty id means the key
-// store has none yet.
-func (s *Server) currentWrappingID(ctx context.Context) (string, error) {
-	if s.wrappingID != "" {
-		return s.wrappingID, nil
-	}
+// currentWrappingKey asks the key store for the wrapping public key without making one, and gives its id and its
+// SubjectPublicKeyInfo. An empty id means the key store has none yet.
+func (s *Server) currentWrappingKey(ctx context.Context) (id string, spki []byte, err error) {
 	res, err := s.driver.PublicKey(ctx, connect.NewRequest(&keyv1alpha1.PublicKeyRequest{Purpose: wrappingPurpose}))
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound {
-			return "", nil
+			return "", nil, nil
 		}
-		return "", fmt.Errorf("key-store driver public key: %w", err)
+		return "", nil, fmt.Errorf("key-store driver public key: %w", err)
 	}
-	return spkiThumbprint(res.Msg.GetSpkiDer())
+	id, err = spkiThumbprint(res.Msg.GetSpkiDer())
+	return id, res.Msg.GetSpkiDer(), err
 }
