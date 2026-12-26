@@ -1,4 +1,4 @@
-# 0093 — sluis keeps keys for other programs behind an interface of its own, and signs nothing for them
+# 0093 — sluis keeps keys for other programs behind atoom's seal contract, and signs nothing for them
 
 **Status:** Proposed
 **Layer:** core
@@ -18,14 +18,19 @@ A program may need its key when nobody can sign in, for example after a power cu
 
 ### What a program gets
 
-- **Four calls:** `Seal` and `Open` a small value, make a data key (the program gets the key and its sealed copy), and give the public half of a key pair. What was sealed to the public half is opened with `Open`. The private half never leaves `key@`. One `Open` takes several values, so that a program with many small files does not make a call for each.
+- **Two calls: `Seal` and `Open`.** A program locks a small value and opens it again. One `Open` takes several values, so that a program with many small files does not make a call for each. The key never leaves `key@`.
+- **A program with large files makes the key of each file itself** and has only that key locked here. sluis never sees the file.
 - **No signing.** A signature speaks for somebody, so each kind of signature needs a decision of its own.
-- **The interface is sluis's own, a ConnectRPC contract** like that of KV ([0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/)). A small part of Vault Transit comes later as a second front with no rule of its own, for tools that cannot use the contract: SOPS, the secrets provider of Pulumi and the auto-unseal of OpenBao. It is built after the first cutover from v1, and only once a spike shows that the three work with it.
+- **The interface is the `Seal` and `Open` of [atoom's seal contract](https://github.com/opwerm/atoom/blob/master/blocks/seal/docs/seal-block.md),** served over TLS. A program that already uses atoom's block changes its driver and not its code. The other calls of the contract are refused, except `Capabilities`, which shows a program its own names only.
+- **More calls come only when a program needs them:** a data key for the program itself, or the public half of a key pair. A small part of Vault Transit comes later as a second front with no rule of its own, for tools that cannot use the contract: SOPS, the secrets provider of Pulumi and the auto-unseal of OpenBao. It is built after the first cutover from v1, and only once a spike shows that the three work with it.
 - **KV stays what it is.** KV gives a secret out. This service never gives out the key that it keeps.
 
 ### Who may use which key
 
 - **A key is named `<program>/<purpose>`** and belongs to one program. Two programs never share a key.
+- **The name and the full address are part of what is sealed,** so a name never changes. `Open` refuses a value that is presented under any other address.
+- **`policy` decides every call,** from the program, the call and the key's name, with actions and a resource type of their own in the schema. The fixed rule of `key@` says only which part of sluis may use these keys at all. Neither check is enough alone ([0007](/decisions/0007-policy-and-sealed-grants/#two-independent-checks)).
+- **A key is made at the first `Seal`,** and only for a name that the configuration lists for that program.
 - **The program is known by its proof, never by what it says.** The first proof is the ServiceAccount token of its pod (`k8s-sa-token`, [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)), made for an audience of this service only and valid for an hour at most.
 - **Plain configuration lists each program, its keys and the calls it may make.** One program may have several identities with different calls: one that may only seal, and one that may only open. An identity that is not listed is refused before any key is made.
 - **Every call is an audit fact,** as in KV. A call that cannot be recorded fails. No record holds a value or a key.
@@ -46,6 +51,7 @@ A program may need its key when nobody can sign in, for example after a power cu
 
 ### What it asks of a program
 
+- **Nothing that repairs sluis, its boards or its backup depends on a key from here,** and neither does the audit log of the boards.
 - **A program that cannot reach the service stops or waits.** It never makes a new key in place of one it cannot open.
 - **A backup needs no service.** It is sealed to public recovery keys, and the program that writes it can open nothing.
 
