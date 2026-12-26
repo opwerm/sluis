@@ -1017,8 +1017,9 @@ requirements:
       - {kind: integration-test, ref: "restore over a target that holds a revocation the archive lacks: both are present afterwards"}
   - id: REQ-BACKUP-066
     area: BACKUP
-    statement: "Until the node agent exists, a self-hosted installation MUST give exporter@ its bucket credential without a local credential server."
-    rationale: "A local credential server serves every process on the node (ADR 0076)."
+    # Reworded 2026-12-26: ADR 0090 gives the identity to the S3 driver of exporter@, not to exporter@.
+    statement: "Until the node agent exists, a self-hosted installation MUST give the bucket identity to the S3 driver of exporter@ alone, without a local credential server."
+    rationale: "A local credential server serves every process on the node (ADR 0076), and the job needs no key of its own (ADR 0090)."
     level: MUST
     source: design-decision
     status: planned
@@ -1028,4 +1029,155 @@ requirements:
     standards: []
     issues: [2118]
     verification:
-      - {kind: integration-test, ref: "a process of another unit asks for the credential; it gets none"}
+      - {kind: integration-test, ref: "a process of another unit, and the job of exporter@, ask for the credential; they get none"}
+
+  # ---- the buckets and the copy of the audit log (decision 0090)
+  - id: REQ-BACKUP-071
+    area: BACKUP
+    statement: "The role that writes to a backup bucket MUST allow only the put of an object under the node's own prefix."
+    rationale: "A compromised node must not read, list or delete, nor write where another node writes (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "with the writer's role: a put under the node's prefix succeeds; a put under another prefix and a list are refused"}
+  - id: REQ-BACKUP-072
+    area: BACKUP
+    statement: "A backup bucket MUST refuse a put that has no If-None-Match condition."
+    rationale: "The writer then cannot put a new version over an object (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "a put without the header is refused; with it, a second put of one name is refused"}
+  - id: REQ-BACKUP-073
+    area: BACKUP
+    statement: "A node MUST NOT be able to assume the role that reads a backup bucket."
+    rationale: "Reading a backup is an act of an operator for a restore (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "the node's certificate asks for the reader role; refused"}
+  - id: REQ-BACKUP-074
+    area: BACKUP
+    statement: "Each backup bucket MUST lock every new object by default for at least 35 days."
+    rationale: "The driver sends no retention, so the bucket's default is the only lock (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "a new object of each bucket has a retain-until date at least 35 days ahead, and a delete of that version without the lock bypass is refused"}
+  - id: REQ-BACKUP-075
+    area: BACKUP
+    statement: "On a production-grade installation the lock of the copy of the audit log MUST NOT be shorter than the retention of the log."
+    rationale: "A copy that can be deleted before the log ends is not the log's second place (ADR 0082, ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "a production installation whose bucket locks for less than the log's retention is refused"}
+  - id: REQ-BACKUP-076
+    area: BACKUP
+    statement: "A production-grade installation MUST keep its backup buckets in a cloud account apart from the installation's."
+    rationale: "Real data needs a copy that survives the loss of the main account (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [834]
+    manual_reason: "The layout of the cloud accounts is outside sluis."
+    verification:
+      - {kind: manual, ref: "account layout review"}
+  - id: REQ-BACKUP-077
+    area: BACKUP
+    statement: "The copy of the audit log MUST NOT include an object that the writer overwrites."
+    rationale: "The copy only adds, so it takes tiles, bundles, segments and numbered checkpoints and no pointer (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter]
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "after several copies the destination holds no checkpoint pointer and no writer state, and no name was put twice"}
+  - id: REQ-BACKUP-078
+    area: BACKUP
+    statement: "The copy of the audit log MUST write a checkpoint only after every object that the checkpoint covers."
+    rationale: "An interrupted copy is then a shorter log and never a broken one (ADR 0082)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter]
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "a copy stopped before each of its writes leaves a destination whose largest checkpoint verifies"}
+  - id: REQ-BACKUP-079
+    area: BACKUP
+    statement: "After each stored archive the copy of the audit log MUST take the backup.completed fact of that archive, without waiting for the interval."
+    rationale: "The fact names the digest that a restore asks for, so it must not be lost with the node (ADR 0089, ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter]
+    standards: []
+    issues: [834]
+    verification:
+      - {kind: integration-test, ref: "after a backup and before the next interval the destination holds a checkpoint that covers the fact"}
+  - id: REQ-BACKUP-080
+    area: BACKUP
+    statement: "The certificate authority of the nodes' backup identities MUST NOT issue a certificate for another purpose."
+    rationale: "A node that also does other work then shares no trust with the installation's secrets service (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: ["bare-metal"]
+    standards: []
+    issues: [834]
+    manual_reason: "The authority is kept by the operator, outside sluis."
+    verification:
+      - {kind: manual, ref: "review of what the authority has issued and which trust anchors name it"}
+  - id: REQ-BACKUP-081
+    area: BACKUP
+    statement: "store@ MUST NOT have a driver for a backup bucket."
+    rationale: "An operator gives the archive to the restore as a file, so store@ needs no cloud identity (ADR 0090)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "the units and the actor registry give store@ no blob driver"}

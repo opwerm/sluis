@@ -1,9 +1,11 @@
 # 0076 — The backup archive is written once through the blob port, and a node signs in with IAM Roles Anywhere until it has its own identity
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0090
 **Date:** 2026-12-20
 
 Proposal: [issue #2118](https://github.com/truvity/sluis/issues/2118).
+
+> **Superseded (in part) by [0090](/decisions/0090-a-node-adds-its-backups-to-two-locked-buckets-through-a-driver-that-alone-holds-the-cloud-identity/)** (2026-12-26). The S3 driver of `exporter@`, not `exporter@`, has the certificate and signs in.
 
 ## Context
 
