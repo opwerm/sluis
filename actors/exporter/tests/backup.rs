@@ -1564,6 +1564,29 @@ async fn the_log_is_copied_on_its_interval_and_after_a_stored_archive() {
     assert_eq!(w.spool.of("backup.completed").len(), 2);
 }
 
+static FIRST_SKEW: AtomicU64 = AtomicU64::new(0);
+
+fn first_skewed() -> SystemTime {
+    frozen(&FIRST_SKEW)
+}
+
+/// The first copy of all is due at once, also right after an archive, before the writer has sealed the archive's fact:
+/// it does not pay what is owed to the archive.
+///
+/// verifies: REQ-BACKUP-079
+#[tokio::test]
+async fn a_copy_at_once_after_an_archive_leaves_the_archive_owed() {
+    let (w, mut log, drivers) = copying(Some(3600)).await;
+    let mut job = job_copying(w.dir.path(), first_skewed, Some(drivers.sockets.clone()));
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(entries(&job.copy().await), 3, "there was never a copy");
+
+    log.grow(5);
+    FIRST_SKEW.fetch_add(10, Ordering::SeqCst);
+    assert_eq!(entries(&job.copy().await), 5);
+    assert_eq!(job.copy().await, CopyOutcome::NotDue, "owed once");
+}
+
 /// verifies: REQ-BACKUP-079
 #[tokio::test]
 async fn without_an_interval_nothing_is_copied() {
