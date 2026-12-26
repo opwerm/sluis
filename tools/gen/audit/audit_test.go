@@ -141,7 +141,9 @@ func TestTheTableIsCompatibleWithItself(t *testing.T) {
 }
 
 // The table refuses what it must: an unbounded list, a pattern outside the subset, a member of the emitter's own, a
-// type nobody declared.
+// type nobody declared. A row without roll_forward is refused too.
+//
+// verifies: REQ-BACKUP-085
 func TestTheTableRefusesWhatItMust(t *testing.T) {
 	for _, c := range []struct{ name, from, to, want string }{
 		{"a list with no bound", "list: {items: ident, max: 8}", "list: {items: ident}", "unbounded"},

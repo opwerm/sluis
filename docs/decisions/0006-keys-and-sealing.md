@@ -9,6 +9,8 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Amended 2026-12-24 by [0086](/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope/).** 0086 adds, under "DataKeyWrap", what the wrap of a KV store's key is bound to: the store in the place of the tenant, and the purpose `secret`.
 
+> **Superseded (in part) by [0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/),** besides 0071 (2026-12-26). A data key is opened only in the memory of `key@`, except in `store restore prepare`, on the operator's machine, when a restore wraps it again for a new node or reads the audit log.
+
 ## Context
 
 Every token, certificate and signed log head that sluis makes is signed, and every secret it keeps is sealed. Three groups of readers constrain the algorithms: verifiers that do not belong to sluis (many OIDC libraries were written for RS256), standards that fix a set (the FAPI 2.0 Security Profile, section 5.4.1, names PS256, ES256 and EdDSA), and key stores (a cloud key service, a hardware key and a software key support different algorithms at very different speeds). The volume is low: a production installation of v1 saw about 25,000 tokens in 7 days, a peak of 0.8 a second, 95 % of them token exchange. Installations differ: AWS with a key service, small boards with a YubiKey in each board, a workstation with software keys for development.
