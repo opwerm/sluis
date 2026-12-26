@@ -46,10 +46,9 @@ exclude = [
   # www.iso.org answers an automated client with 403 Forbidden (seen on the check of the pull
   # request that added the ISO/IEC 27017 catalogue entry); the page opens in a browser.
   '^https://www\.iso\.org/',
-  # Two addresses of the front page's "Where this fits" that do not answer yet (2026-12-26): they go online in the same
-  # wave as this text. Remove both lines once they answer.
+  # An address of the front page's "Where this fits" that does not answer yet (2026-12-26): it goes online in the same
+  # wave as this text. Remove the line once it answers.
   '^https://atoom\.id/together/?$',
-  '^https://hive\.tsarev\.id/?$',
   # Needs a token or a session.
   '^https://(www\.)?linkedin\.com',
 ]
