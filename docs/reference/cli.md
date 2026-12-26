@@ -335,7 +335,7 @@ It prints, and does not write into the document: the keys to revoke; the secrets
 The three flags of the new node are given together or not at all:
 
 - `--for-node` is the wrapping public key of the node's key@, as `key check` prints it (`wrapping public key:`), or its SubjectPublicKeyInfo in DER;
-- `--for-node-thumbprint` is that key's thumbprint (`wrapping key id:`), typed from the node's console and not copied with the file: whoever replaces the key would get every data key;
+- `--for-node-thumbprint` is that key's thumbprint (`wrapping key id:`), typed from the node's console and not copied with the file: whoever replaces the key would get every data key. A value that is not a thumbprint is a usage error (exit 2);
 - `--for-archive` is a P-384 public key made on the board for this restore. The archive key is wrapped for it, and the board opens the archive with its private key.
 
 The document (`restore-input/1`, canonical JSON) holds the archive's SHA-384, the wrap of the archive key, and one wrap for each data key that has none for the node. It holds no KV path, no secret's name, no value and no unwrapped key; the address of a wrap names a tenant or a KV store by its id. The file is made with mode 0600 and is never written over. The command prints the SHA-384 of the document.

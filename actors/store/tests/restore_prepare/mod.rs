@@ -374,6 +374,54 @@ fn store(args: &[&str]) -> (Option<i32>, String) {
     (out.status.code(), said)
 }
 
+/// A thumbprint that begins with a hyphen, as one in 64 does.
+const HYPHEN_THUMBPRINT: &str = "-AECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+/// `--without-recipient` on `plan` and `apply` takes a thumbprint that begins with a hyphen.
+#[test]
+fn a_recipient_thumbprint_may_begin_with_a_hyphen() {
+    let label = thumbprint_label(HYPHEN_THUMBPRINT).unwrap();
+    let parse = |command: &str, more: &[&str]| {
+        let mut args = vec![
+            "restore",
+            command,
+            "--from",
+            "d",
+            "--identity",
+            "k",
+            "--expect-sha384",
+            "0",
+            "--without-log",
+        ];
+        if command == "apply" {
+            args.extend(["--plan-digest", "0"]);
+        }
+        args.extend(more);
+        store::restore::command().try_get_matches_from(args)
+    };
+    let joined = format!("--without-recipient={HYPHEN_THUMBPRINT}");
+    for command in ["plan", "apply"] {
+        for more in [&["--without-recipient", HYPHEN_THUMBPRINT][..], &[&joined]] {
+            let matches = parse(command, more).unwrap();
+            let (_, args) = matches.subcommand().unwrap();
+            let got: Vec<&String> = args.get_many("without-recipient").unwrap().collect();
+            assert_eq!(got, [&label], "{command} {more:?}");
+        }
+        for more in [
+            &["--without-recipient", "--archive", "a"][..],
+            &["--without-recipient", "--without-log"],
+        ] {
+            let said = parse(command, more).unwrap_err().to_string();
+            assert!(
+                said.contains(
+                    "for '--without-recipient <LABEL>': neither a recipient label nor a thumbprint"
+                ),
+                "{said}"
+            );
+        }
+    }
+}
+
 /// The command: no bootstrap file and no socket, one new file that only its owner reads.
 #[tokio::test]
 async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
@@ -427,9 +475,32 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
     assert_eq!(code, Some(2), "{said}");
     let (code, said) = with(&["--without-log", "--for-node", &node]);
     assert_eq!(code, Some(2), "{said}");
-    let (code, said) = with(&[&keys[..], &["another"]].concat());
-    assert_eq!(code, Some(3), "{said}");
-    assert!(said.contains("--for-node-thumbprint"), "{said}");
+    // Another key's thumbprint, one that begins with a hyphen: in both spellings it is taken as the value.
+    for spelled in [
+        [&keys[..], &[HYPHEN_THUMBPRINT]].concat(),
+        [
+            &keys[..keys.len() - 1],
+            &[&format!("--for-node-thumbprint={HYPHEN_THUMBPRINT}")],
+        ]
+        .concat(),
+    ] {
+        let (code, said) = with(&spelled);
+        assert_eq!(code, Some(3), "{said}");
+        assert!(said.contains("another thumbprint"), "{said}");
+    }
+    // A forgotten value names its own flag, not the one that was taken for it.
+    for more in [
+        &["--log-key", "a.key"][..],
+        &["--without-log"],
+        &["another"],
+    ] {
+        let (code, said) = with(&[&keys[..], more].concat());
+        assert_eq!(code, Some(2), "{said}");
+        assert!(
+            said.contains("for '--for-node-thumbprint <T>': not a thumbprint"),
+            "{said}"
+        );
+    }
     assert!(!out.exists());
 
     let all = [&keys[..], &[thumbprint.thumbprint()]].concat();
