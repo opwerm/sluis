@@ -17,8 +17,12 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 atoom-blob-fs.workspace = true
+atoom-blob-fsdir.workspace = true
+atoom-blob-fsreadonly.workspace = true
 clap = { version = "4", features = ["derive", "string"] }
+rustix = { version = "1", features = ["process"] }
 sluis-kit = { path = "../../../kits/rust/sluis-kit" }
+sluis-registry = { path = "../../../kits/rust/sluis-registry" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tracing = "0.1"
 

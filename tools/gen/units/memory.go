@@ -13,6 +13,8 @@ var memoryMax = map[string]int{
 	"sluis-drv-exporter-dir@.service":         64,
 	"sluis-drv-exporter-fs@.service":          64,
 	"sluis-drv-exporter-s3@.service":          128,
+	"sluis-drv-exporter-fs-copy@.service":     64,
+	"sluis-drv-exporter-fs-log@.service":      64,
 	"sluis-drv-indexer-fs@.service":           64,
 	"sluis-drv-indexer-sqlite@.service":       64,
 	"sluis-drv-key-software@.service":         96,

@@ -202,11 +202,16 @@ var driverSpecs = map[string]driverSpec{
 		Args:  []string{"--root", publicDir, "--state-dir", "/var/lib/sluis-state/%B/drv-exporter-dir"},
 		State: "state-export", Public: "export-public", Health: true, Gid: true,
 	}}},
-	// The blob store of exporter@'s backup job, write once, in a volume of its own.
-	"driver-exporter-fs": {Units: []driverProc{{
-		Service: "drv-exporter-fs", Socket: "/run/sluis/exporter/%B/blob.sock", Flag: "--socket",
-		Args: []string{"--root", "/var/lib/sluis-state/%B/drv-exporter-fs"}, State: "state-backup", Health: true, Gid: true,
-	}}},
+	// The blob stores of exporter@'s jobs, one service each: the backups and the copy of the audit log, write once, each in a
+	// volume of its own, and the source of that copy, which reads the writer's blob directory and writes nothing.
+	"driver-exporter-fs": {Units: []driverProc{
+		{Service: "drv-exporter-fs", Socket: "/run/sluis/exporter/%B/blob.sock", Flag: "--socket",
+			Args: []string{"--root", "/var/lib/sluis-state/%B/drv-exporter-fs"}, State: "state-backup", Health: true, Gid: true},
+		{Service: "drv-exporter-fs-copy", Socket: "/run/sluis/exporter/%B/log-copy.sock", Flag: "--socket",
+			Args: []string{"--root", "/var/lib/sluis-state/%B/drv-exporter-fs"}, State: "state-log-copy", Health: true, Gid: true},
+		{Service: "drv-exporter-fs-log", Socket: "/run/sluis/exporter/%B/log-source.sock", Flag: "--socket",
+			Args: []string{"--root", "/var/lib/sluis-state/%B/drv-writer-fs", "--read-only"}, Reads: "blob", Health: true, Gid: true},
+	}},
 	"driver-writer-spool": {Units: []driverProc{{
 		Service: "drv-writer-spool", Socket: "/run/sluis/audit/%B", Flag: "--socket-dir",
 		Args: []string{"--root", "/var/lib/sluis-state/%B/drv-writer-spool"}, State: "state-spool", Health: true, Gid: true,
@@ -833,9 +838,11 @@ func (p *plan) deps() {
 		"indexer":        {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"reader":         {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"entry-audit":    {"reader"},
-		"exporter":       {"store", "drv-exporter-dir", "drv-exporter-fs"},
+		"exporter":       {"store", "drv-exporter-dir", "drv-exporter-fs", "drv-exporter-fs-copy", "drv-exporter-fs-log"},
 		"ca":             {"store", "key"},
 		"forwarder":      {"entry", "entry-audit"},
+
+		"drv-exporter-fs-log": {"drv-writer-fs"},
 	}
 	for _, s := range p.svcs {
 		s.DependsOn = append(s.DependsOn, dep{"init", "service_completed_successfully"})

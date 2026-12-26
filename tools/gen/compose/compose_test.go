@@ -224,12 +224,17 @@ func TestSearchPath(t *testing.T) {
 	if !has("reader", "drv-indexer:/run/sluis/indexer/dev:ro") || has("reader", "drv-writer") {
 		t.Errorf("the reader's mounts:\n%s", svcs["reader"])
 	}
-	// The read-only blob driver mounts the writer's directory read-only, and nobody else mounts it but the writer's driver.
-	if !has("drv-indexer-fs", "state-blob:/var/lib/sluis-state/dev/drv-writer-fs:ro") {
-		t.Errorf("the blob directory is not mounted read-only in drv-indexer-fs:\n%s", svcs["drv-indexer-fs"])
+	// The read-only blob drivers mount the writer's directory read-only, and nobody else mounts it but the writer's driver.
+	for _, ro := range []string{"drv-indexer-fs", "drv-exporter-fs-log"} {
+		if !has(ro, "state-blob:/var/lib/sluis-state/dev/drv-writer-fs:ro") {
+			t.Errorf("the blob directory is not mounted read-only in %s:\n%s", ro, svcs[ro])
+		}
+	}
+	if !has("drv-exporter-fs-log", `"--read-only"`) || !has("drv-exporter-fs-copy", "state-log-copy:") {
+		t.Errorf("the audit log copy's drivers:\n%s%s", svcs["drv-exporter-fs-log"], svcs["drv-exporter-fs-copy"])
 	}
 	for name, body := range svcs {
-		if strings.Contains(body, "state-blob:") && name != "drv-writer-fs" && name != "drv-indexer-fs" && name != "init" {
+		if strings.Contains(body, "state-blob:") && name != "drv-writer-fs" && name != "drv-indexer-fs" && name != "drv-exporter-fs-log" && name != "init" {
 			t.Errorf("%s mounts the blob directory", name)
 		}
 	}

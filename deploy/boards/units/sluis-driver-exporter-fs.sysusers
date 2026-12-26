@@ -3,3 +3,4 @@
 u sluis-drv-exporter-fs-dev 61033 "sluis exporter-fs (dev)" - /usr/sbin/nologin
 # groups that this package's units join and other packages own: declared here with the same number (decision 25-D)
 g sluis-exporter-drv-dev -
+g sluis-drv-writer-fs-dev 61025
