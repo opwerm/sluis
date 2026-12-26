@@ -23,6 +23,7 @@ use zeroize::Zeroizing;
 
 use super::{BOUNDARY, Content, Key, RELEASE, World, sha384};
 
+mod locked;
 mod log;
 
 /// The data keys of the archives here: the tenant in the address, the name in the id, the tenant of the wrap's context,

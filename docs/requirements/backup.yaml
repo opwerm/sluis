@@ -1128,12 +1128,13 @@ requirements:
     rationale: "A recovery key in a password manager needs a second protection (ADR 0006)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_prepare/locked.rs, actors/store/src/restore/locked.rs]
     verification:
       - {kind: integration-test, ref: "a locked key file opens with its passphrase; a wrong passphrase is refused"}
   - id: REQ-BACKUP-089
@@ -1142,12 +1143,13 @@ requirements:
     rationale: "Other processes and the shell history can hold those (ADR 0006)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_prepare/locked.rs]
     verification:
       - {kind: integration-test, ref: "a passphrase given as an argument or in the environment is refused or not read"}
 

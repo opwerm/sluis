@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
 use sluis_backup::{ArchiveKey, Error, Identity, Labels, Stanza, open_p384};
 use sluis_kit::cli::{Refused, Usage};
+use zeroize::Zeroizing;
+
+use super::locked::{self, Locked};
 
 /// The end of the name of an archive, as the backup job writes it.
 pub const SUFFIX: &str = ".sluis-backup";
@@ -87,26 +90,78 @@ fn is_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
 }
 
-/// The private key of a recipient, held in a file: for test keys. The key of a real installation stays in its key store.
+/// The private key of a recipient, held in a file: a test key, or the backup recovery key on the operator's machine.
 pub struct KeyFile(PrivateKey);
 
+/// The largest key file that is read: a P-384 key, locked or not, is far smaller.
+const KEY_FILE_MAX: u64 = 64 * 1024;
+
 impl KeyFile {
-    /// Reads a P-384 private key in PKCS#8 DER.
+    /// Reads a P-384 private key in unlocked PKCS#8 DER, for `plan` and `apply`: they run on a node, where the recovery
+    /// key is never used, so a file that is locked with a passphrase is refused and no passphrase is asked for.
     ///
     /// # Errors
     ///
-    /// The file cannot be read, or holds no such key. Nothing of its content is in the error.
+    /// The file cannot be read, is locked, or holds no such key. Nothing of its content is in the error.
     pub fn read(path: &Path) -> anyhow::Result<Self> {
-        let der = zeroize::Zeroizing::new(std::fs::read(path).map_err(|e| {
-            Usage(format!(
-                "--identity: the file cannot be read ({})",
-                e.kind()
-            ))
-        })?);
+        let file = contents(path)?;
+        if locked::is_locked(&file) {
+            return Err(Refused(
+                "--identity: the key file is locked with a passphrase; plan and apply run on a node, where the recovery \
+                 key is never used, and only `store restore prepare` opens such a file"
+                    .into(),
+            )
+            .into());
+        }
+        Self::unlocked(&file)
+    }
+
+    /// Reads a P-384 private key for `prepare`: unlocked PKCS#8 DER, or a file that is locked with a passphrase, in PEM
+    /// or DER. `ask` gives the passphrase; it is called once, and only for a locked file whose scheme is accepted.
+    ///
+    /// # Errors
+    ///
+    /// As [`KeyFile::read`] for an unlocked file. [`Refused`] for a scheme or a cost that is not accepted and for a
+    /// passphrase that does not open the file, and the error of `ask`.
+    pub fn unlock(
+        path: &Path,
+        ask: impl FnOnce() -> anyhow::Result<Zeroizing<Vec<u8>>>,
+    ) -> anyhow::Result<Self> {
+        let file = contents(path)?;
+        if !locked::is_locked(&file) {
+            return Self::unlocked(&file);
+        }
+        let sealed = locked::Locked::read(&file)?;
+        let der = sealed.open(&ask()?)?;
         PrivateKey::from_private_key_der(&ECDH_P384, &der)
+            .map(Self)
+            .map_err(|_| Locked::not_opened().into())
+    }
+
+    fn unlocked(der: &[u8]) -> anyhow::Result<Self> {
+        PrivateKey::from_private_key_der(&ECDH_P384, der)
             .map(Self)
             .map_err(|_| Usage("--identity: not a P-384 private key in PKCS#8 DER".into()).into())
     }
+}
+
+/// The bytes of a key file, in a buffer that never grows and is wiped when it is dropped.
+fn contents(path: &Path) -> anyhow::Result<Zeroizing<Vec<u8>>> {
+    let cannot = |e: std::io::Error| {
+        Usage(format!(
+            "--identity: the file cannot be read ({})",
+            e.kind()
+        ))
+    };
+    let file = std::fs::File::open(path).map_err(cannot)?;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(KEY_FILE_MAX as usize + 1));
+    file.take(KEY_FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(cannot)?;
+    if bytes.len() as u64 > KEY_FILE_MAX {
+        return Err(Usage("--identity: the file is too large for a key file".into()).into());
+    }
+    Ok(bytes)
 }
 
 impl KeyFile {

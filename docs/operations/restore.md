@@ -12,7 +12,7 @@ You can restore only when you have all of these:
 
 - **A node that can open the data keys.** Either a node that the target's KeyPlan lists still has its private key, or you [wrap the data keys for a new node](#when-the-nodes-key-is-lost) with the backup recovery key.
 - **The archive**, in a folder as `<boundary>/<name>.sluis-backup`. It is at most 8 MiB, of the same boundary, and of this release or an older one.
-- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made.
+- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. On your own machine, `prepare` also takes [a file that is locked with a passphrase](#the-recovery-key-as-a-locked-file); `plan` and `apply` take only an unlocked key, and never the recovery key.
 - **The SHA-384 of the archive**, from the audit fact `backup.completed` that names it. Take it from the audit log, not from the file: the archive does not say who wrote it.
 - **The target's configuration**, its secrets and the same release or a newer one.
 
@@ -22,6 +22,56 @@ You can restore only when you have all of these:
 - **Everything since the archive is gone**: values written, and accounts and clients added.
 - **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it. With [the audit log](#what-was-withdrawn-after-the-archive), `prepare` lists these secrets.
 - **Without the audit log, what was withdrawn since the archive comes back:** revoked keys and deleted secrets.
+
+## The recovery key as a locked file
+
+A self-hosted installation can hold the backup recovery key as a software key in a file that is locked with a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.
+
+### Make it
+
+sluis does not make the key. Use OpenSSL 3, on your own machine:
+
+1. Make the key and lock it. The unlocked key goes through the pipe and is never written to a disk. `openssl` asks for the new passphrase twice.
+
+   ```sh
+   umask 077
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 |
+     openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -iter 5000000 -out recovery.pem
+   ```
+
+2. Write the public key, which is all that the installation gets. `openssl` asks for the passphrase.
+
+   ```sh
+   openssl pkey -in recovery.pem -pubout -outform DER | openssl base64 -A
+   ```
+
+3. Put that value in the `BackupPlan`, as the `public_key` of the recipient with `role: recovery`. To open the data keys, the key has to be [a recipient of their wraps](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap) too.
+4. Keep the file and the passphrase apart, so that whoever finds one does not have the other. Without both, the key is gone.
+
+A key opens only what was made after it was listed. When you replace one, keep the old file until the last archive from before is gone.
+
+### What `prepare` opens
+
+A PKCS#8 `EncryptedPrivateKeyInfo` in PEM or DER, with PBES2 (RFC 8018), AES-256-CBC and this key derivation, so that `openssl pkcs8` opens the same file without sluis:
+
+| Key derivation | At least | At most |
+|---|---|---|
+| PBKDF2 with HMAC-SHA-256, -384 or -512 | 600,000 rounds | 10,000,000 rounds |
+
+Anything else is refused before the passphrase is asked for. A file locked with scrypt is not accepted, because scrypt is outside the [approved set of algorithms](/decisions/0006-keys-and-sealing/#algorithms).
+
+If the command is killed while it asks for the passphrase, `stty sane` gives the echo of the terminal back.
+
+### Check that it opens
+
+Do this after you make the key, and again from time to time.
+
+1. Run the command of step 2 above and compare its output with the `public_key` in the `BackupPlan`. This needs `openssl` alone.
+2. Run `prepare` with the file over a recent archive, without the three flags of a new node. It writes a document that you can delete. It shows that sluis opens the file and that the key is a recipient of the archive.
+
+   ```sh
+   store restore prepare --boundary NAME --from DIR --identity recovery.pem --expect-sha384 HEX --without-log --out drill.json
+   ```
 
 ## What was withdrawn after the archive
 
