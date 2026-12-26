@@ -416,6 +416,10 @@ impl Commands for Store {
         if name != "restore" {
             return None;
         }
+        // Before any bootstrap: `restore prepare` runs on the operator's machine and dials nothing.
+        if crate::restore::is_prepare(&f) {
+            return Some(crate::restore::run_prepare(&f));
+        }
         Some(match load(&f) {
             Ok(b) => Box::pin(crate::restore::run(&b, &f)).await,
             Err(e) => Err(e),

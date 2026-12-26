@@ -109,6 +109,13 @@ impl KeyFile {
     }
 }
 
+impl KeyFile {
+    /// The key, for the wraps of data keys (`restore prepare`).
+    pub(super) fn private(&self) -> &PrivateKey {
+        &self.0
+    }
+}
+
 impl Identity for KeyFile {
     fn open(
         &self,

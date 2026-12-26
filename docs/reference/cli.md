@@ -312,6 +312,26 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **The changes are sent again too,** as `put` is, because each names the state it asks for: a repeat finds it there and succeeds. When the attempts run out, the same command can be run again. `destroy --secret` differs: after an attempt that was cut off, `not found` (exit 1) says that no secret is at the path, not that this command removed it.
 - **A refusal says no more than sluis does.** A path that is not there and a path that a rule closes give the same answer, unless policy allows the caller the path. No message holds a value or a token.
 
+## `store restore prepare`
+
+It runs on the operator's machine, before [`plan`](#store-restore-plan). It reads no bootstrap file and dials nothing. It opens a [backup archive](/reference/backup-archive/) with a key that the archive lists, such as the backup recovery key, wraps the data keys again for a new node, and writes one document.
+
+```
+store restore prepare --boundary NAME --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX --without-log [--for-archive PUB --for-node PUB --for-node-thumbprint T] --out FILE
+```
+
+`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`. `--without-log` says that the audit log is not read, so nothing that was withdrawn after the backup is withheld.
+
+The three flags of the new node are given together or not at all:
+
+- `--for-node` is the wrapping public key of the node's key@, as `key check` prints it (`wrapping public key:`), or its SubjectPublicKeyInfo in DER;
+- `--for-node-thumbprint` is that key's thumbprint (`wrapping key id:`), typed from the node's console and not copied with the file: whoever replaces the key would get every data key;
+- `--for-archive` is a P-384 public key made on the board for this restore. The archive key is wrapped for it, and the board opens the archive with its private key.
+
+The document (`restore-input/1`, canonical JSON) holds the archive's SHA-384, the wrap of the archive key, and one wrap for each data key that has none for the node. It holds no KV path, no secret's name, no value and no unwrapped key; the address of a wrap names a tenant or a KV store by its id. The file is made with mode 0600 and is never written over. The command prints the SHA-384 of the document.
+
+It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, another thumbprint than the key of `--for-node` has, and an `--out` that exists.
+
 ## `store restore plan`
 
 A command of the store binary, not of `sluis`, run with store@ and every actor stopped ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)). It checks a [backup archive](/reference/backup-archive/) against the target and prints what a restore would write. [`store restore apply`](#store-restore-apply) writes it.

@@ -8,6 +8,8 @@ mod common;
 
 #[path = "restore_apply/mod.rs"]
 mod restore_apply;
+#[path = "restore_prepare/mod.rs"]
+mod restore_prepare;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
