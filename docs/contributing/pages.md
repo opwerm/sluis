@@ -29,7 +29,7 @@ Moving or renaming a page needs a line in the `redirects` map of `site/astro.con
 
 ### Home pages
 
-The first screen of the home page says what sluis is, who it is for, what state it is in, and where to go next, in about a hundred words. The reader's pain comes straight after it: what goes wrong for them today. What the project does about each pain, with an honest status for each (designed, built, planned), is on [Why sluis](/why/). Neither page opens with the architecture. Changes to the site's layout, home page, Worker or headers follow [Changing the site](/contributing/tools/#changing-the-site).
+The first screen of the home page says what sluis is, who it is for, what state it is in, and where to go next, on one screen of a desktop. It says the state once. The reader's pain comes straight after it: what goes wrong for them today. What the project does about each pain, with an honest status for each (designed, built, planned), is on [Why sluis](/why/). Neither page opens with the architecture. Changes to the site's layout, home page, Worker or headers follow [Changing the site](/contributing/tools/#changing-the-site).
 
 ## Page format
 

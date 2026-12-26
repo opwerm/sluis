@@ -181,7 +181,7 @@ export default defineConfig({
     starlight({
       title: 'sluis',
       description:
-        'sluis is a pluggable identity and access broker for people, robots and external systems. Open source, built in the open.',
+        'sluis is an open-source identity and access broker: one sign-in for people, programs and AI agents.',
       favicon: '/favicon.svg',
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/opwerm/sluis' },
@@ -210,7 +210,7 @@ export default defineConfig({
             '@context': 'https://schema.org',
             '@type': 'SoftwareSourceCode',
             name: 'sluis',
-            description: 'A pluggable identity and access broker for people, robots and external systems.',
+            description: 'An identity and access broker: one sign-in for people, programs and AI agents.',
             url: 'https://sluis.id/',
             codeRepository: 'https://github.com/opwerm/sluis',
             license: 'https://opensource.org/license/mit',
@@ -286,7 +286,7 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: 'sluis',
           description:
-            'sluis is a pluggable identity and access broker for people, robots and external systems. v2 is an alpha; v1 documentation is at /v1/. Each page starts with its status: target state, partly built, page complete (a page about the project itself) or shipped.',
+            'sluis is an identity and access broker: one sign-in for people, programs and AI agents. Version 1 is in service and documented at /v1/. These pages describe version 2, which is in test. Each page starts with its status: target state, partly built, page complete (a page about the project itself) or shipped.',
           // Keep the Proposed asides (notes) in llms-small.txt as well.
           minify: { note: false },
         }),
