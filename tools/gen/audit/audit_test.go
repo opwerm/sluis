@@ -60,6 +60,7 @@ types:
   source: {type: string, pattern: "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"}
 actions:
   - name: a.b
+    roll_forward: none
     actor: a
     class: 6003
     activity: {id: 99, name: B}
@@ -95,7 +96,7 @@ func TestCompatFindsWhatAReleaseOfTheSameMajorMustNotChange(t *testing.T) {
 		{"an action gone", "  - name: a.b", "  - name: a.c", "a.b: the action is gone"},
 		{"a new required member", "      kept: {type: word, required: true}", "      kept: {type: word, required: true}\n      added: {type: word, required: true}", "a.b.added: a new member is required"},
 		{"a new required member inside an object", "fields: {inner: {type: uint}}", "fields: {inner: {type: uint}, more: {type: word, required: true}}", "a.b.obj.more: a new member is required"},
-		{"a new action", "actions:\n", "actions:\n  - name: a.new\n    actor: a\n    class: 6003\n    activity: {id: 99, name: N}\n    outcomes: [success]\n    example: {caller: c, operation: o}\n", ""},
+		{"a new action", "actions:\n", "actions:\n  - name: a.new\n    roll_forward: none\n    actor: a\n    class: 6003\n    activity: {id: 99, name: N}\n    outcomes: [success]\n    example: {caller: c, operation: o}\n", ""},
 		{"another actor", "actor: a\n    class", "actor: b\n    class", "a.b: the actor changed"},
 		{"an activity gone", "activity: {id: 99, name: B}", "activity: {id: 98, name: B}", "a.b: the activity 99"},
 		{"an activity added", "activity: {id: 99, name: B}", "activities: [{id: 99, name: B}, {id: 1}]", ""},
@@ -140,11 +141,15 @@ func TestTheTableIsCompatibleWithItself(t *testing.T) {
 }
 
 // The table refuses what it must: an unbounded list, a pattern outside the subset, a member of the emitter's own, a
-// type nobody declared.
+// type nobody declared. A row without roll_forward is refused too.
+//
+// verifies: REQ-BACKUP-085
 func TestTheTableRefusesWhatItMust(t *testing.T) {
 	for _, c := range []struct{ name, from, to, want string }{
 		{"a list with no bound", "list: {items: ident, max: 8}", "list: {items: ident}", "unbounded"},
 		{"lost is the emitter's", "      kept: {type: word, required: true}", "      kept: {type: word, required: true}\n      lost: {type: word}", "lost"},
+		{"a row that does not say what a restore does", "    roll_forward: none\n", "", "roll_forward"},
+		{"a roll_forward that is not one of the three", "roll_forward: none", "roll_forward: redo", "roll_forward"},
 		{"an unknown type", "kept: {type: word, required: true}", "kept: {type: nope, required: true}", "unknown type"},
 		{"a pattern outside the subset", `"^[a-z][a-z0-9_]{0,63}$"`, `"^(a|b)+$"`, "outside the subset"},
 		{"a member of two shapes", "kept: {type: word, required: true}", "kept: {type: word, items: word, max: 1}", "exactly one"},
@@ -338,6 +343,7 @@ types:
   reason: {type: string, pattern: "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$"}
 actions:
   - name: a.make
+    roll_forward: none
     actor: a
     class: 3004
     activity: {id: 1}

@@ -1,10 +1,12 @@
 # 0089 — A restore is a one-shot command of the store binary, run with store@ stopped, into an empty target
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0091
 **Layer:** core
 **Date:** 2026-12-25
 
 Proposal: [issue #835](https://github.com/truvity/sluis/issues/835).
+
+> **Superseded (in part) by [0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)** (2026-12-26). That the restore does not read the audit log, that a restore needs the private key of a listed node, and that there is no roll-forward and no list of newer secrets.
 
 ## Context
 
