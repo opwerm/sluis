@@ -36,6 +36,7 @@ use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use sluis_kit::cli::{Flags, Refused, Usage};
 use sluis_kit::dial;
 use sluis_log::note::LogKey;
+use sluis_store::revocation::thumbprint_label;
 
 use crate::bootstrap::Bootstrap;
 
@@ -46,7 +47,8 @@ pub fn command() -> Command {
         Arg::new(name).long(name).value_name(value).required(true)
     };
     let flags = |c: Command| {
-        c.arg(value("from", "DIR").help("The folder that holds <boundary>/<archive>"))
+        c.arg(no_positional())
+            .arg(value("from", "DIR").help("The folder that holds <boundary>/<archive>"))
             .arg(
                 Arg::new("archive")
                     .long("archive")
@@ -94,6 +96,9 @@ pub fn command() -> Command {
                 .long("without-recipient")
                 .value_name("LABEL")
                 .action(ArgAction::Append)
+                // A thumbprint may begin with `-`. So a forgotten value takes the next flag, which the form check refuses.
+                .allow_hyphen_values(true)
+                .value_parser(recipient)
                 .help("Leave out the data key wraps of a stolen node: its recipient label or thumbprint"),
         )
     };
@@ -120,6 +125,15 @@ pub fn command() -> Command {
             )))
             .arg(value("plan-digest", "HEX").help("The plan digest that `store restore plan` printed")),
         )
+}
+
+/// No command of `restore` takes an argument without a flag. This one is declared to refuse it, because clap reads the
+/// value of the flag before it first: a flag whose value was forgotten is then the one that the error names.
+fn no_positional() -> Arg {
+    Arg::new("argument")
+        .hide(true)
+        .action(ArgAction::Append)
+        .value_parser(|_: &str| Err::<String, _>("no argument is taken without a flag"))
 }
 
 /// The flags of `prepare` beside those of the archive.
@@ -173,13 +187,27 @@ fn prepare_flags(c: Command) -> Command {
             "The thumbprint of that key, typed from the board's console",
         ),
     ] {
-        c = c.arg(
-            value(name, hint)
-                .requires_all(together.into_iter().filter(|o| *o != name))
-                .help(help),
-        );
+        let mut arg = value(name, hint)
+            .requires_all(together.into_iter().filter(|o| *o != name))
+            .help(help);
+        if name == "for-node-thumbprint" {
+            arg = arg.allow_hyphen_values(true).value_parser(thumbprint);
+        }
+        c = c.arg(arg);
     }
     c
+}
+
+/// The value of `--for-node-thumbprint`: an RFC 7638 thumbprint, as it was typed.
+fn thumbprint(of: &str) -> Result<String, &'static str> {
+    thumbprint_label(of)
+        .map(|_| of.to_owned())
+        .ok_or("not a thumbprint: 43 characters of base64url")
+}
+
+/// The value of `--without-recipient`: the recipient's label.
+fn recipient(of: &str) -> Result<String, &'static str> {
+    plan::recipient_label(of).ok_or("neither a recipient label nor a thumbprint")
 }
 
 /// Whether the command is `restore prepare`, which reads no bootstrap file.
@@ -299,12 +327,8 @@ fn without_recipients(args: &ArgMatches) -> anyhow::Result<BTreeSet<String>> {
         .get_many::<String>("without-recipient")
         .into_iter()
         .flatten()
-        .map(|of| {
-            plan::recipient_label(of).ok_or_else(|| {
-                Usage("--without-recipient: neither a recipient label nor a thumbprint".into())
-            })
-        })
-        .collect::<Result<BTreeSet<_>, _>>()?;
+        .cloned()
+        .collect::<BTreeSet<_>>();
     if without.len() > WITHOUT_MAX {
         return Err(Usage(format!(
             "--without-recipient: at most {WITHOUT_MAX} recipients"
