@@ -64,6 +64,8 @@ case "$cmd" in
 "uname -n") echo "${FAKE_NODE:-board-b}" ;;
 *"command -v tar"*) exit "${FAKE_TAR_RC:-0}" ;;
 "test -x /usr/sbin/nft") exit "${FAKE_NFT_RC:-0}" ;;
+# The files of the S3 backup driver: the board's loop runs here, with a sudo that finds every file but FAKE_MISSING.
+*"for f in /etc/sluis/backup-s3-dev.env "*) sudo() { [ "$4" != "${FAKE_MISSING:-}" ]; }; eval "$cmd" ;;
 *"for u in sluis-drv-key-yubikey-piv@dev.service"*) printf 'sluis-drv-key-yubikey-piv@dev.service not-found\nsluis-drv-key-software@dev.service not-found\n' ;;
 "mktemp -d") echo /tmp/fake-stage ;;
 *" firewall-status "*) n=$(($(cat "$FAKE_SSH_LOG.drops" 2>/dev/null || echo 0) + 1)); echo "$n" >"$FAKE_SSH_LOG.drops"; printf 'rqlite firewall: fake\nSLUIS-FIREWALL-RAFT: %s\nSLUIS-FIREWALL-HTTP: %s\nSLUIS-FIREWALL-DROPS: %s\nSLUIS-FIREWALL: %s\n' "${FAKE_FW_RAFT-192.0.2.11 192.0.2.12 192.0.2.13 203.0.113.5}" "${FAKE_FW_HTTP-203.0.113.5}" "${FAKE_FW_DROPS-$((n * ${FAKE_FW_DROPS_STEP:-5}))}" "${FAKE_FW_STATE:-ok}"; [ "${FAKE_FW_STATE:-ok}" = ok ] ;;
@@ -288,8 +290,9 @@ full=$("$here/boards.sh" deploy 2>/dev/null)
 check "backup: the folder driver by default, and not the S3 driver" bash -c 'grep -q "sluis-drv-exporter-fs@dev.service" <<<"$1" && ! grep -q "exporter-s3\|drivers/exporter/s3" <<<"$1"' _ "$full"
 s3=$(SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy 2>/dev/null)
 check "backup: s3 replaces the folder driver" bash -c 'grep -q "sluis-drv-exporter-s3@dev.service" <<<"$1" && ! grep -q "sluis-drv-exporter-fs@" <<<"$1"' _ "$s3"
+check "backup: and the folder of the copy of the audit log" bash -c 'grep -q "sluis-drv-exporter-s3-copy@dev.service" <<<"$1" && ! grep -q "sluis-drv-exporter-fs-copy@" <<<"$1"' _ "$s3"
 check "backup: and exporter@ requires it" grep -q '^exporter@ unit requires: .*sluis-drv-exporter-s3@%i.service' <<<"$s3"
-check "backup: s3 keeps the drivers of the copy of the audit log" bash -c 'grep -q "sluis-drv-exporter-fs-copy@dev.service" <<<"$1" && grep -q "sluis-drv-exporter-fs-log@dev.service" <<<"$1"' _ "$s3"
+check "backup: s3 keeps the reader of the audit log" grep -q "sluis-drv-exporter-fs-log@dev.service" <<<"$s3"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: s3 without exporter@ is refused" || check "backup: s3 without exporter@ is refused" grep -q 'needs exporter@' "$work/err"
 SLUIS_BOARDS_BACKUP_DRIVER=tape "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: an unknown driver is refused" || check "backup: an unknown driver is refused" grep -q 'folder or s3' "$work/err"
 # ca is an add-on: the full set leaves it out where the Boundary that prepare signed leaves the token certificate off (the core),
@@ -314,6 +317,17 @@ check "nft: and the message names nft and the fix" grep -q "has no /usr/sbin/nft
 check "nft: and no deploy or preflight ran on the board (the stage was not sent)" bash -c '! grep -q "remote.sh. \(deploy\|preflight\) " "$1"' _ "$FAKE_SSH_LOG"
 FAKE_NFT_RC=255 SLUIS_BOARDS_PROFILE=m1 "$here/boards.sh" deploy >"$work/out" 2>"$work/err" && bad "nft: an unreachable board fails the deploy" || check "nft: an unreachable board is not reported as a missing nft" bash -c 'grep -q "cannot reach" "$1" && ! grep -q "has no /usr/sbin/nft" "$1"' _ "$work/err"
 FAKE_NFT_RC=1 SLUIS_BOARDS=192.0.2.11 "$here/boards.sh" status >"$work/out" 2>"$work/err" || true; check "nft: boards-status does not need nft" bash -c '! grep -q "has no /usr/sbin/nft" "$1"' _ "$work/err"
+# The S3 backup driver: a board that lacks a file of it is refused before anything is sent, the bucket of the copy of the audit log
+# included.
+for f in /etc/sluis/backup-s3-dev.env /etc/sluis/log-copy-s3-dev.env /etc/sluis/backup-s3-dev.aws /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.key; do
+	newlog
+	if FAKE_MISSING=$f SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy >"$work/out" 2>"$work/err"; then
+		bad "backup: s3 on a board without $f is refused"
+	else
+		check "backup: s3 on a board without $f is refused, naming it" grep -qF "missing on the board: $f" "$work/err"
+		check "backup: and nothing was sent to that board ($f)" bash -c '! grep -q "^arg: mktemp" "$1" && ! grep -q "remote.sh" "$1"' _ "$FAKE_SSH_LOG"
+	fi
+done
 unset SLUIS_BOARDS_DIST SLUIS_BOARDS_DRY_RUN SLUIS_BOARDS
 
 # --- rqlite.sh ---------------------------------------------------------------------------------------------------------------------

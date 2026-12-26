@@ -235,24 +235,18 @@ var drivers = map[string]driverSpec{
 		},
 	},
 	// drivers/exporter/s3: serve --socket --bucket --region [--prefix] [--socket-gid]. The same port in a bucket of S3, the
-	// alternative to the folder driver: same socket, same owner, and no state of its own. It alone of exporter@'s pieces has
-	// the node's cloud certificate, as systemd credentials. The bucket is in a file that the operator writes, and the AWS
-	// config file beside it names the credential_process that reads the certificate from $CREDENTIALS_DIRECTORY (the SDK
-	// starts it with sh, as a child in this unit's sandbox). No access key is in a file or a flag, and the instance metadata
-	// service is not asked.
+	// alternative to the folder driver: same sockets, same owner, and no state of its own. Two processes, one for the backups
+	// and one for the copy of the audit log, each with a bucket of its own to name. They alone of exporter@'s pieces have the
+	// node's cloud certificate, as systemd credentials: one identity for a node, so both load the same files. A bucket is in a
+	// file that the operator writes, and the AWS config file beside them names the credential_process that reads the
+	// certificate from $CREDENTIALS_DIRECTORY (the SDK starts it with sh, as a child in the unit's sandbox). No access key is
+	// in a file or a flag, and the instance metadata service is not asked.
 	"driver-exporter-s3": {
 		Language: "Go", Network: true, Instead: "driver-exporter-fs",
-		Units: []driverProc{{
-			Socket:          "blob.sock",
-			Args:            []string{"--bucket", "${SLUIS_BACKUP_BUCKET}", "--region", "${SLUIS_BACKUP_REGION}", "--prefix", "${SLUIS_BACKUP_PREFIX}"},
-			EnvironmentFile: "/etc/sluis/backup-s3-%i.env",
-			Environment: []string{
-				"AWS_CONFIG_FILE=/etc/sluis/backup-s3-%i.aws",
-				"AWS_SHARED_CREDENTIALS_FILE=/dev/null",
-				"AWS_EC2_METADATA_DISABLED=true",
-			},
-			Credentials: []string{"backup-s3.crt", "backup-s3.key"},
-		}},
+		Units: []driverProc{
+			s3Unit("", "blob.sock", "backup-s3", "SLUIS_BACKUP"),
+			s3Unit("copy", "log-copy.sock", "log-copy-s3", "SLUIS_LOG_COPY"),
+		},
 	},
 	// drivers/store/rqlite: serve --socket --rqlite-url --namespace durable|temp. One process per port. The engine's URL is
 	// the board's own and differs per board, so the repository carries the loopback default of bare-metal.md ("Engines")
@@ -279,6 +273,22 @@ var drivers = map[string]driverSpec{
 			Socket: "secret-source.sock", Credentials: []string{"installation-client-secret--dev", "installation-client-secret--example-app", "upstream-secret--workforce"},
 		}},
 	},
+}
+
+// s3Unit is one process of the S3 blob driver. file is the stem of its environment file, and vars the prefix of the variables
+// there; the AWS config file and the certificate are the node's, the same for every process.
+func s3Unit(port, socket, file, vars string) driverProc {
+	return driverProc{
+		Port: port, Socket: socket,
+		Args:            []string{"--bucket", "${" + vars + "_BUCKET}", "--region", "${" + vars + "_REGION}", "--prefix", "${" + vars + "_PREFIX}"},
+		EnvironmentFile: "/etc/sluis/" + file + "-%i.env",
+		Environment: []string{
+			"AWS_CONFIG_FILE=/etc/sluis/backup-s3-%i.aws",
+			"AWS_SHARED_CREDENTIALS_FILE=/dev/null",
+			"AWS_EC2_METADATA_DISABLED=true",
+		},
+		Credentials: []string{"backup-s3.crt", "backup-s3.key"},
+	}
 }
 
 // rqliteUnit is one rqlite store driver. SLUIS_RQLITE_URL here is only the default: the board's own address is written to

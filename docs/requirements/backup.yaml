@@ -834,7 +834,7 @@ requirements:
     rationale: "A compromised job must not be able to read or destroy earlier archives (ADR 0010)."
     level: MUST
     source: design-decision
-    # The job only creates, and works with a destination that refuses every read. No bucket and no bucket policy yet.
+    # The job only creates, and works with a destination that refuses every read. No test of a bucket policy that refuses the rest.
     status: partial
     milestone: parity
     gap: partly-built

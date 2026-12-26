@@ -67,6 +67,7 @@ var exposureExceptions = map[string]struct {
 	"sluis-adapter-slack@.service":            {15, "calls the API of Slack"},
 	"sluis-adapter-upstream-oidc@.service":    {15, "calls the upstream identity provider"},
 	"sluis-drv-exporter-s3@.service":          {15, "calls S3 and the credential service of AWS"},
+	"sluis-drv-exporter-s3-copy@.service":     {15, "calls S3 and the credential service of AWS"},
 	S3ExporterUnitFile:                        {15, "is sluis-exporter@.service with the S3 blob driver"},
 	"sluis-drv-store-rqlite-durable@.service": {15, "calls the board's rqlite node"},
 	"sluis-drv-store-rqlite-temp@.service":    {15, "calls the board's rqlite node"},
