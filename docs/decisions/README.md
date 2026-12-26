@@ -143,7 +143,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0081](0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets.md) | `sluis kv` speaks a contract of its own, and the Vault subset is for External Secrets | core | Accepted |
 | [0085](0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again.md) | KV is a package of its own, and its calls can be sent again | core | Accepted |
 | [0086](0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope.md) | The wrap of a KV store's data key has the store as its scope, with the purpose `secret` | core | Accepted |
-| [0093](0093-sluis-keeps-keys-for-other-programs-behind-an-interface-of-its-own-and-signs-nothing-for-them.md) | sluis keeps keys for other programs behind an interface of its own, and signs nothing for them | core | Proposed |
+| [0093](0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them.md) | sluis keeps keys for other programs behind atoom's seal contract, and signs nothing for them | core | Proposed |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0067 |
 | [0067](0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md) | sluis has no quota limits, its operations are held back by rate limits and policy caps only, and a product checks its own quota | core | Accepted |
 
