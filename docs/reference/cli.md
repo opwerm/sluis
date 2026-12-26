@@ -330,7 +330,7 @@ With `--log`, `prepare` checks each copy (the signature of the newest checkpoint
 - a `KeyRevocation` for every key that a `key.revoke` record names;
 - every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions.
 
-It prints, and does not write into the document: the keys to revoke; the secrets withheld; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive.
+It prints, and does not write into the document: the keys to revoke; the secrets withheld; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
 
 The three flags of the new node are given together or not at all:
 

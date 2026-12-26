@@ -89,6 +89,19 @@ pub struct Config {
 pub struct Emitter(audit_emitter::Emitter);
 
 impl Emitter {
+    /// Whether a record with this class and activity may be one of an action that the table marks `withdraws`. A record
+    /// that cannot be opened shows these two and not its action, so another action with the same pair counts too.
+    #[must_use]
+    pub fn may_withdraw(class_uid: i64, activity_id: i64) -> bool {
+        generated::ROWS
+            .iter()
+            .filter(|r| Self::roll_forward(r.name) == Some("withdraws"))
+            .any(|r| {
+                i64::from(r.class) == class_uid
+                    && r.activities.iter().any(|a| i64::from(a.id) == activity_id)
+            })
+    }
+
     /// Returns an emitter with the table of sluis, the product `sluis`, the actor as the
     /// component, the boundary as the scope, and key@'s `Mac` when a key socket is given. Nothing
     /// is dialled until the first call, so a transport that is not up yet does not fail

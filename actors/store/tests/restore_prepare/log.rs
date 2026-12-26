@@ -84,6 +84,8 @@ struct Record {
     tenant: &'static str,
     at_ms: i64,
     action: &'static str,
+    /// `activity_id`, which the entry shows in clear: 4 is a delete.
+    activity: u8,
     release: &'static str,
     members: Value,
 }
@@ -93,6 +95,7 @@ fn record(tenant: &'static str, action: &'static str, members: Value) -> Record 
         tenant,
         at_ms: AFTER_MS,
         action,
+        activity: if action == "kv.delete" { 4 } else { 1 },
         release: "2.0.0",
         members,
     }
@@ -137,12 +140,12 @@ fn entry(n: usize, r: &Record) -> Vec<u8> {
         clear["tenant_uid"] = json!(r.tenant);
     }
     let text = json!({
-        "time": r.at_ms, "class_uid": 6003, "activity_id": 1, "status_id": 1, "actor": { "user": { "type_id": 3 } },
+        "time": r.at_ms, "class_uid": 6003, "activity_id": r.activity, "status_id": 1, "actor": { "user": { "type_id": 3 } },
         "metadata": metadata, "unmapped": { "sluis": r.members },
     });
     let sealed = seal(r.tenant, &uid, text.to_string().as_bytes());
     json!({
-        "entry": "record", "time": r.at_ms, "class_uid": 6003, "activity_id": 1, "status_id": 1,
+        "entry": "record", "time": r.at_ms, "class_uid": 6003, "activity_id": r.activity, "status_id": 1,
         "actor": { "user": { "type_id": 3 } }, "metadata": clear, "sealed": STANDARD.encode(sealed),
         "writer": { "instance": "w", "recorded_at": r.at_ms },
     })
@@ -458,4 +461,32 @@ async fn the_command_reads_a_copy_of_the_log() {
     assert!(said.contains("keys to revoke: 0"), "{said}");
     assert!(!said.contains("without the audit log"), "{said}");
     assert!(out.exists());
+}
+
+/// A tenant that is newer than the archive has no key there, so its records are not opened. One that may be a deletion
+/// is said as such, by the class and activity that its entry shows.
+#[tokio::test]
+async fn a_record_that_is_not_opened_and_may_withdraw_is_said() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let records = [
+        completed(&archive),
+        record("newco", "kv.delete", kv("db/password")),
+        record("newco", "kv.write", kv("new/secret")),
+        record("other", "kv.write", kv("new/secret")),
+    ];
+    let copy = Copy::new(&signer, &records);
+    let findings = make(&lost, &archive, &copy.logs(&signer))
+        .unwrap()
+        .findings
+        .unwrap();
+    let json = findings.to_json();
+    assert_eq!(json["unopened"], json!({ "newco": 2, "other": 1 }));
+    assert_eq!(json["possible_withdrawals"], json!({ "newco": 1 }));
+    let said = findings.to_text();
+    assert!(
+        said.contains("of those of the tenant newco, 1 may be deletions or revocations"),
+        "{said}"
+    );
+    assert!(!said.contains("tenant other, "), "{said}");
 }
