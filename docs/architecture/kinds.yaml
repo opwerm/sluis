@@ -345,7 +345,7 @@ kinds:
     profile: Fixed
     links: [AuditWitnesses, AuditCatalogue]
     writer: IaC
-    readers: [writer, witness, indexer, reader]
+    readers: [writer, witness, indexer, reader, exporter@]
     exportable: no
     backed_up: no
     notes: "The logs of the boundary (audit, usage, issuance): log ids, the verifier key of each log, lock mode, lifecycle tiers, the compliance profile and the per-log retention. The verifier key (`verifier_key`) is the public half of the log's key as a C2SP verifier key text, in the document with the rest, so the indexer and the reader take it from config through the data port and from no file. Loaded and validated by store@ like every config kind; the audit pieces read it through the data port."

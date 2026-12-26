@@ -110,8 +110,8 @@ judge() {
         # Generated Go: the other modules import the messages of the configuration (config, and buf/validate), the programs
         # of the Rust tests those of key, signer, store and type too.
         gen/go/sluis/entry/* | gen/go/sluis/exchange/* | gen/go/sluis/exporter/* | gen/go/sluis/integration/*) mark go -- "$said" ;;
-        gen/go/sluis/kv/* | gen/go/sluis/policy/* | gen/go/sluis/reader/* | gen/go/sluis/session/*) mark go -- "$said" ;;
-        gen/go/sluis/key/* | gen/go/sluis/signer/* | gen/go/sluis/store/* | gen/go/sluis/type/*) mark go rust -- "$said" ;;
+        gen/go/sluis/policy/* | gen/go/sluis/reader/* | gen/go/sluis/session/*) mark go -- "$said" ;;
+        gen/go/sluis/key/* | gen/go/sluis/kv/* | gen/go/sluis/signer/* | gen/go/sluis/store/* | gen/go/sluis/type/*) mark go rust -- "$said" ;;
 
         # The local installation: the AuditLog renderer (tools/auditlog) reads its audit documents and these two files.
         tests/installations/local/config/audit-log.json | tests/installations/local/config/boundary.json | tests/installations/local/audit/*)
@@ -127,6 +127,9 @@ judge() {
         # Go programs that a Rust test builds or runs, and Go files that a Rust test reads (tools/ci/changed_test.go).
         actors/key/* | actors/signer/tests/gojose/* | drivers/key/software/* | tools/verify/evidence/*) mark go rust -- "$said" ;;
         actors/session/internal/sessiond/passkey.go | actors/exchange/internal/exchanged/subject.go) mark go rust -- "$said" ;;
+
+        # The product program: the tests of the exporter verify the copy of the audit log with `sluis audit verify`.
+        cli/sluis/* | tests/jwtbcp/*) mark go rust -- "$said" ;;
 
         # Trees of Go that neither the other modules nor the Rust workspace read.
         cli/* | actors/ca/* | actors/exchange/* | actors/session/* | actors/writer/* | actors/adapter-upstream-oidc/*) mark go -- "$said" ;;

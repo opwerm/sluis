@@ -47,7 +47,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis login [--issuer URL] [--device]` | The group issuer; the boundaries' token endpoints | Tokens in the user's cache | 0, 1, 2, 3 |
 | `sluis token --audience CLIENT_ID` | The user's cache; the token endpoint | A refreshed or exchanged token in the cache; the access token on standard output | 0, 1, 2, 3 |
 | `sluis logout [--issuer URL] [--local]` | The user's cache; the issuer's metadata and revocation endpoint | The end of the session at the issuer; the tokens are removed from the cache | 0, 1, 2, 3 |
-| `sluis audit verify DIR --key VKEY` | The files of a tiled audit log in `DIR` | Nothing | 0, 1, 2, 3 |
+| `sluis audit verify DIR --key VKEY` | The files of a tiled audit log in `DIR`, or of [a copy of one](/reference/backup-archive/#the-copy-of-the-audit-log), which has no `checkpoint` | Nothing | 0, 1, 2, 3 |
 | `sluis node unlock NODE [--socket PATH] [--secret-fd N]` | The PIN, from standard input or the descriptor; the card driver's status | The PIN into the locked card driver of the node it runs on | 0, 1, 2, 3 |
 | `sluis node status NODE [--socket PATH]` | The card driver's status: whether it holds the PIN | Nothing | 0, 1, 2, 3 |
 | `sluis key revoke --kid KID --reason REASON [--out FILE]` | Nothing | A key revocation declaration, to `FILE` or standard output | 0, 2 |

@@ -4,11 +4,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
+#[path = "common/log.rs"]
+mod log;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use atoom_blocks_state::atoom::state::v1alpha1::{
@@ -23,7 +25,9 @@ use connectrpc::error::ErrorCode;
 use connectrpc::{RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream};
 use exporter::audit::Auditor;
 use exporter::backup::state::{Dir, Record, State};
-use exporter::backup::{Config, Job, Outcome, Timing};
+use exporter::backup::{Config, CopyOutcome, Job, Outcome, Timing};
+use exporter::logcopy::Sockets;
+use log::{Drivers, Log as AuditLogFiles};
 use sluis_backup::sluis::LABELS;
 use sluis_backup::{ArchiveKey, Error, Identity, Item as ArchiveItem, Labels, Reader, Stanza};
 use sluis_kit::{Allow, Identities, ServerConfig, refusal};
@@ -547,6 +551,11 @@ fn job_at(dir: &Path) -> Job {
 }
 
 fn job_clocked(dir: &Path, now: fn() -> SystemTime) -> Job {
+    job_copying(dir, now, None)
+}
+
+/// As [`job_clocked`], with the sockets of the copy of the audit log.
+fn job_copying(dir: &Path, now: fn() -> SystemTime, copy: Option<Sockets>) -> Job {
     std::fs::create_dir_all(dir.join("state")).unwrap();
     let audit = Auditor::new(sluis_audit::Config {
         actor: "exporter".into(),
@@ -562,6 +571,7 @@ fn job_clocked(dir: &Path, now: fn() -> SystemTime) -> Job {
             boundary: "dev".into(),
             store: dir.join("store.sock"),
             blob: dir.join("blob.sock"),
+            copy,
             state_dir: dir.join("state"),
             timing: Timing {
                 tick: Duration::from_millis(20),
@@ -1482,4 +1492,122 @@ async fn nothing_secret_is_logged_or_said() {
     for secret in [b"HIDDEN-VALUE".as_slice(), b"hidden-tenant"] {
         assert!(!archive.windows(secret.len()).any(|x| x == secret));
     }
+}
+
+// ---------------------------------------------------------------- the copy of the audit log, as the job runs it
+
+/// A world with an audit log, the drivers of its copy, and a plan that copies it every `interval` seconds.
+async fn copying(interval: Option<i64>) -> (World, AuditLogFiles, Drivers) {
+    let w = World::new().await;
+    let mut log = AuditLogFiles::new();
+    log.grow(3);
+    let drivers = Drivers::new(&log, w.dir.path()).await;
+    w.store.put(
+        "audit-log",
+        "",
+        "default",
+        &log::audit_log().encode_to_vec(),
+    );
+    let mut plan_message =
+        BackupPlan::decode_from_slice(&plan(Some(86_400), &[&w.restore, &w.recovery])).unwrap();
+    plan_message.audit_log_copy_interval = interval
+        .map(|seconds| Wire {
+            seconds,
+            ..Wire::default()
+        })
+        .into();
+    w.store
+        .put("backup-plan", "", "default", &plan_message.encode_to_vec());
+    (w, log, drivers)
+}
+
+/// A clock that stands still but for what a test adds, so that a busy machine does not move a wait on.
+fn frozen(skew: &AtomicU64) -> SystemTime {
+    static START: OnceLock<SystemTime> = OnceLock::new();
+    *START.get_or_init(SystemTime::now) + Duration::from_secs(skew.load(Ordering::SeqCst))
+}
+
+static COPY_SKEW: AtomicU64 = AtomicU64::new(0);
+
+fn copy_skewed() -> SystemTime {
+    frozen(&COPY_SKEW)
+}
+
+fn entries(outcome: &CopyOutcome) -> u64 {
+    match outcome {
+        CopyOutcome::Done(c) => c.entries,
+        other => panic!("no copy: {other:?}"),
+    }
+}
+
+/// verifies: REQ-BACKUP-079
+#[tokio::test]
+async fn the_log_is_copied_on_its_interval_and_after_a_stored_archive() {
+    let (w, mut log, drivers) = copying(Some(3600)).await;
+    let mut job = job_copying(w.dir.path(), copy_skewed, Some(drivers.sockets.clone()));
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(entries(&job.copy().await), 3, "there was never a copy");
+
+    log.grow(5);
+    assert_eq!(job.copy().await, CopyOutcome::NotDue);
+    // An archive is stored: a copy follows a moment later.
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+    assert_eq!(job.copy().await, CopyOutcome::NotDue, "not at once");
+    COPY_SKEW.fetch_add(10, Ordering::SeqCst);
+    assert_eq!(entries(&job.copy().await), 5);
+
+    log.grow(6);
+    assert_eq!(job.copy().await, CopyOutcome::NotDue);
+    COPY_SKEW.fetch_add(3600, Ordering::SeqCst);
+    assert_eq!(entries(&job.copy().await), 6);
+    // No fact is said of a copy: the log would grow by each.
+    assert_eq!(w.spool.of("backup.completed").len(), 2);
+}
+
+/// verifies: REQ-BACKUP-079
+#[tokio::test]
+async fn without_an_interval_nothing_is_copied() {
+    let (w, _log, drivers) = copying(None).await;
+    let mut job = job_copying(w.dir.path(), SystemTime::now, Some(drivers.sockets.clone()));
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(job.copy().await, CopyOutcome::Off);
+    assert!(drivers.faults.creates().is_empty());
+}
+
+static RETRY_SKEW: AtomicU64 = AtomicU64::new(0);
+
+fn retry_skewed() -> SystemTime {
+    frozen(&RETRY_SKEW)
+}
+
+/// The copy takes the job's lease, and waits longer after each failure in a row.
+///
+/// verifies: REQ-BACKUP-079
+#[tokio::test]
+async fn a_copy_waits_for_the_lease_and_backs_off() {
+    let (w, _log, drivers) = copying(Some(3600)).await;
+    let mut job = job_copying(w.dir.path(), retry_skewed, Some(drivers.sockets.clone()));
+    w.store.vault.lock().unwrap().lease = (1, true);
+    assert_eq!(job.tick(false).await, Outcome::Held);
+    assert_eq!(job.copy().await, CopyOutcome::Held);
+    assert!(drivers.faults.creates().is_empty());
+
+    w.store.vault.lock().unwrap().lease = (1, false);
+    *drivers.faults.refuse.lock().unwrap() = Some(ErrorCode::PermissionDenied);
+    let failed = CopyOutcome::Failed("destination_refused");
+    assert_eq!(job.copy().await, failed);
+    for wait in [300, 600] {
+        RETRY_SKEW.fetch_add(wait - 10, Ordering::SeqCst);
+        assert_eq!(job.copy().await, CopyOutcome::NotDue, "before {wait} s");
+        RETRY_SKEW.fetch_add(10, Ordering::SeqCst);
+        assert_eq!(job.copy().await, failed, "after {wait} s");
+    }
+    // An archive is stored: the copy it owes does not wait out the back-off, and stays owed while it fails.
+    assert!(matches!(job.tick(true).await, Outcome::Done(_)));
+    RETRY_SKEW.fetch_add(10, Ordering::SeqCst);
+    assert_eq!(job.copy().await, failed);
+    assert_eq!(job.copy().await, CopyOutcome::NotDue);
+    *drivers.faults.refuse.lock().unwrap() = None;
+    RETRY_SKEW.fetch_add(3600, Ordering::SeqCst);
+    assert_eq!(entries(&job.copy().await), 3);
 }

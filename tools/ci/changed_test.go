@@ -236,6 +236,7 @@ var rustPrograms = []struct {
 }{
 	{"./actors/key", false},
 	{"./actors/signer/tests/gojose", true},
+	{"./cli/sluis", false},
 	{"./drivers/key/software", true},
 	{"./kits/conformance/kit/cmd/echo", false},
 	{"./tools/release", false},

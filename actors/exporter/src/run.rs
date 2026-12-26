@@ -732,6 +732,10 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
         })
         .collect();
     let blob = s.sockets.driver("blob");
+    let copy = crate::logcopy::Sockets {
+        source: s.sockets.driver("log-source"),
+        destination: s.sockets.driver("log-copy"),
+    };
     let store = s.sockets.store.clone();
     let boundary = s.boundary.clone();
     let engine = Engine::new(EngineConfig {
@@ -762,6 +766,7 @@ pub async fn serve(s: Settings, shutdown: impl Future<Output = ()>) -> anyhow::R
                     boundary,
                     store,
                     blob,
+                    copy: Some(copy),
                     state_dir,
                     timing: backup::Timing::default(),
                     now: SystemTime::now,

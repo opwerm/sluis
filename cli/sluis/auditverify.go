@@ -373,6 +373,19 @@ func historySizes(d logDir) ([]int64, error) {
 	return sizes, nil
 }
 
+// newestOfHistory is the head of a log without a `checkpoint` pointer: the largest checkpoints/<size>. A log with no
+// history either is refused as before, with the error of the absent pointer.
+func newestOfHistory(d logDir, vk *logKey, absent error) (checkpoint, error) {
+	sizes, err := historySizes(d)
+	if err != nil {
+		return checkpoint{}, err
+	}
+	if len(sizes) == 0 {
+		return checkpoint{}, absent
+	}
+	return readCheckpoint(d, filepath.Join("checkpoints", strconv.FormatInt(sizes[len(sizes)-1], 10)), vk)
+}
+
 // readHistoryFile reads checkpoints/<size> and checks it: signed by the log key, a checkpoint of that size, of the
 // origin the log's pointer names.
 func readHistoryFile(d logDir, size int64, origin string, vk *logKey) (checkpoint, error) {
@@ -402,6 +415,13 @@ func verifyLog(dir string, vk *logKey, wantOrigin string) (*auditOut, error) {
 		return nil, fmt.Errorf("%s: not a directory", filepath.Base(dir))
 	}
 	head, err := readCheckpoint(d, "checkpoint", vk)
+	pointers := 1
+	// A copy of a log holds no pointer, which is overwritten and a copy only adds (ADR 0082): its newest checkpoint is
+	// the largest of the history.
+	if errors.Is(err, os.ErrNotExist) {
+		pointers = 0
+		head, err = newestOfHistory(d, vk, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +478,7 @@ func verifyLog(dir string, vk *logKey, wantOrigin string) (*auditOut, error) {
 		Origin:      top.Origin,
 		Size:        top.N,
 		RootHash:    base64.StdEncoding.EncodeToString(top.Hash[:]),
-		Checkpoints: 1 + len(sizes),
+		Checkpoints: pointers + len(sizes),
 		Entries:     top.N,
 	}, nil
 }

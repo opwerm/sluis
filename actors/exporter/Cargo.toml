@@ -32,6 +32,11 @@ clap = { version = "4", features = ["derive", "string"] }
 connectrpc = { version = "=0.9.1", default-features = false, features = ["json", "gzip", "client"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The C2SP signed-note, tlog-checkpoint and tlog-tiles code of Cloudflare's azul, at the revision the indexer pins (actors/indexer):
+# the audit log copy reads checkpoints and recomputes tree hashes with it.
+signed_note = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
+tlog_checkpoint = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
+tlog_core = { git = "https://github.com/cloudflare/azul", rev = "662c80c05a5969a2c5eb4e75a48e3cf50dba5790" }
 sluis-audit = { path = "../../kits/rust/sluis-audit" }
 sluis-backup = { path = "../../kits/rust/sluis-backup" }
 sluis-kit = { path = "../../kits/rust/sluis-kit" }
@@ -49,6 +54,10 @@ futures = "0.3"
 rustix = { version = "1", features = ["process"] }
 # The directory driver is the other end of the destination port in the tests.
 atoom-destination-dir.workspace = true
+# The folder blob drivers are both ends of the audit log copy in its tests.
+atoom-blob-fs.workspace = true
+atoom-blob-fsdir.workspace = true
+atoom-blob-fsreadonly.workspace = true
 # Only a dev-dependency turns the test uid table on, so no product build has it (just rust-feature-guard).
 sluis-kit = { path = "../../kits/rust/sluis-kit", features = ["test-identities"] }
 tempfile = "3"

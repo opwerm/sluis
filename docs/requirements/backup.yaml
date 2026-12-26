@@ -1117,15 +1117,16 @@ requirements:
   - id: REQ-BACKUP-077
     area: BACKUP
     statement: "The copy of the audit log MUST NOT include an object that the writer overwrites."
-    rationale: "The copy only adds, so it takes tiles, bundles, segments and numbered checkpoints and no pointer (ADR 0090)."
+    rationale: "The copy only adds, so it takes tiles, bundles, segments and numbered checkpoints and no pointer (ADR 0082, ADR 0090)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: ["bare-metal"]
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [actors/exporter/tests/logcopy.rs, cli/sluis/auditverify_test.go]
     verification:
       - {kind: integration-test, ref: "after several copies the destination holds no checkpoint pointer and no writer state, and no name was put twice"}
   - id: REQ-BACKUP-078
@@ -1134,12 +1135,13 @@ requirements:
     rationale: "An interrupted copy is then a shorter log and never a broken one (ADR 0082)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: ["bare-metal"]
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [actors/exporter/tests/logcopy.rs, actors/exporter/src/logcopy/tree.rs]
     verification:
       - {kind: integration-test, ref: "a copy stopped before each of its writes leaves a destination whose largest checkpoint verifies"}
   - id: REQ-BACKUP-079
@@ -1148,12 +1150,17 @@ requirements:
     rationale: "The fact names the digest that a restore asks for, so it must not be lost with the node (ADR 0089, ADR 0090)."
     level: MUST
     source: design-decision
-    status: planned
+    # A copy runs ten seconds after a stored archive and stays owed until one is complete. Nothing checks that the writer
+    # had sealed the fact into the checkpoint that was copied. The copy also stops fitting its memory limit in the end:
+    # it remembers every segment path, about 4,000 a day at the writer's top rate (docs/reference/backup-archive.md).
+    status: partial
+    gap: partly-built
     milestone: parity
     runtimes: ["bare-metal"]
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [actors/exporter/tests/backup.rs]
     verification:
       - {kind: integration-test, ref: "after a backup and before the next interval the destination holds a checkpoint that covers the fact"}
   - id: REQ-BACKUP-080

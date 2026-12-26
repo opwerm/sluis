@@ -80,11 +80,8 @@ impl Dir {
     /// The file cannot be read, or is not the job's. A run does not start then: it could forget an archive that is not
     /// announced.
     pub fn load(&self) -> io::Result<State> {
-        let mut text = Vec::new();
-        match File::open(self.0.join(STATE)) {
-            Ok(mut f) => f.read_to_end(&mut text)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(State::default()),
-            Err(e) => return Err(e),
+        let Some(text) = read(&self.0.join(STATE))? else {
+            return Ok(State::default());
         };
         serde_json::from_slice(&text)
             .map_err(|_| io::Error::other("job-state.json is not the job's"))
@@ -96,12 +93,7 @@ impl Dir {
     ///
     /// The file cannot be written.
     pub fn save(&self, state: &State) -> io::Result<()> {
-        let tmp = self.0.join(TEMPORARY);
-        let mut f = private(&tmp)?;
-        f.write_all(&serde_json::to_vec(state)?)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, self.0.join(STATE))?;
-        File::open(&self.0)?.sync_all()
+        replace(&self.0, STATE, TEMPORARY, &serde_json::to_vec(state)?)
     }
 
     /// Removes what a run that did not end left: every file of `work/` and a half-written state. The one file that is
@@ -158,6 +150,27 @@ impl Dir {
     pub fn sync_work(&self) -> io::Result<()> {
         File::open(self.0.join(WORK))?.sync_all()
     }
+}
+
+/// The bytes of a state file, or `None` when there is none.
+pub(crate) fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut text = Vec::new();
+    match File::open(path) {
+        Ok(mut f) => f.read_to_end(&mut text)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(Some(text))
+}
+
+/// Replaces `dir/name` whole: the temporary file, synced, renamed, and the directory synced.
+pub(crate) fn replace(dir: &Path, name: &str, temporary: &str, data: &[u8]) -> io::Result<()> {
+    let tmp = dir.join(temporary);
+    let mut f = private(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, dir.join(name))?;
+    File::open(dir)?.sync_all()
 }
 
 fn private(path: &Path) -> io::Result<File> {
