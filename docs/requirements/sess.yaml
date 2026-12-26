@@ -936,3 +936,16 @@ requirements:
     issues: [1894]
     verification:
       - {kind: integration-test, ref: "a token issued for the first tenant of a browser that holds two sessions carries no claim, subject or group of the second"}
+  - id: REQ-SESS-064
+    area: SESS
+    statement: "An agent session MUST NOT give its client a right that the person who consented does not hold."
+    rationale: "An agent acts for a person, so it gets the smallest of three: what the client may do, what the person may do and what the person allowed it (ADR 0018, ADR 0021)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [794, 822]
+    verification:
+      - {kind: integration-test, ref: "an agent session whose consent names a scope that the person does not hold gets a token without it; a scope that the person loses is gone at the next refresh"}
