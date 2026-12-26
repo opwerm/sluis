@@ -664,7 +664,8 @@ async fn without_the_audit_transport_nothing_is_written() {
 }
 
 /// The vectors are vectors of the format: their values are no envelopes, a person has indexes there that the kind does not
-/// declare and a version above what a driver takes, so a store takes none of them, and an apply says so before it writes.
+/// declare and a version above what a driver takes, so a store takes none of them. A plan refuses them, and so does an
+/// apply, whatever digest it is given, before it writes.
 ///
 /// verifies: REQ-BACKUP-003
 #[tokio::test]
@@ -677,13 +678,14 @@ async fn an_archive_with_items_that_the_store_would_refuse_is_refused_before_the
         w.parts.durable = MemoryEngine::new().with_allow_restore(true);
         let archive = &archives[name];
         let key = vector_key(&v, "restore");
-        let digest = w
+        let planned = w
             .plan_with(archive, &key, &sha384(archive), NOW)
             .await
-            .unwrap()
-            .digest;
+            .unwrap_err()
+            .to_string();
         w.operator = key;
-        let why = words(run(&w, None, archive, &digest, &audit.sock).await);
+        let why = words(run(&w, None, archive, &sha384(b"any"), &audit.sock).await);
+        assert_eq!(why, planned);
         assert!(
             why.ends_with("by kind: key-revocation 1, person 2"),
             "{why}"

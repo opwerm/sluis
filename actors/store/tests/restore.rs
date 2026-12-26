@@ -36,6 +36,7 @@ use sluis_backup::{
     wrap_for,
 };
 use sluis_kit::cli::Refused;
+use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 use sluis_store::revocation::thumbprint_label;
 use store::config::rules::SetRules;
@@ -117,10 +118,19 @@ impl Content {
                 parts.next().unwrap(),
                 parts.next().unwrap(),
             );
+            // A sealed kind is given an envelope of its own purpose with the value behind it, or a plan refuses it.
+            let sealed =
+                sluis_registry::kind_by_segment(kind).is_some_and(|k| k.treatment == "sealed");
+            let mut bytes = if sealed {
+                common::sealed_for(kind)
+            } else {
+                Vec::new()
+            };
+            bytes.extend_from_slice(value.as_bytes());
             c.items.entry(kind.to_owned()).or_default().push(Item {
                 address: format!("{BOUNDARY}/{tenant}/{kind}/{id}"),
                 version: 3,
-                value: value.as_bytes().to_vec(),
+                value: bytes,
                 expires_at: expires.map(str::to_owned),
                 indexes: Vec::new(),
             });
@@ -366,30 +376,74 @@ fn vector_key(v: &serde_json::Value, name: &str) -> Key {
     Key(PrivateKey::from_private_key(&ECDH_P384, &private).unwrap())
 }
 
-/// verifies: REQ-BACKUP-043, REQ-BACKUP-069
+/// The golden vectors are vectors of the format: their values are no envelopes, a person has indexes there that the kind
+/// does not declare and a version above what a driver takes, and their revocation is no message. So they open and pass
+/// every check of a plan but the last one, what the store would take, which says so.
+///
+/// verifies: REQ-BACKUP-003, REQ-BACKUP-043, REQ-BACKUP-069
 #[tokio::test]
-async fn the_golden_archives_are_planned_against_an_empty_target() {
+async fn the_golden_archives_open_and_are_refused_only_for_what_the_store_would_not_take() {
     let (dir, v) = vectors();
     let archives = vector_archives(&dir, &v);
     for name in ["small", "written-by-rust"] {
         let w = World::new();
         let archive = &archives[name];
-        let p = w
-            .plan_with(archive, &vector_key(&v, "restore"), &sha384(archive), NOW)
-            .await
-            .unwrap();
-        assert_eq!(p.kinds.len(), backed_up_kinds().len(), "{name}");
-        assert_eq!(row(&p, "person").items, 2);
-        assert_eq!(row(&p, "person").tenants, 2);
-        assert_eq!(row(&p, "key-revocation").items, 1);
-        assert_eq!(row(&p, "tombstone").items, 0);
-        assert!(row(&p, "tombstone").in_archive);
-        assert!(!p.resume);
-        // Withdrawals come after the values they take back.
-        let at = |k: &str| p.kinds.iter().position(|r| r.kind == k).unwrap();
-        assert!(at("data-key-wrap") < at("person") && at("person") < at("key-revocation"));
+        let why = refusal(
+            w.plan_with(archive, &vector_key(&v, "restore"), &sha384(archive), NOW)
+                .await,
+        );
+        assert!(
+            why.starts_with("the archive holds items that the store would refuse")
+                && why.ends_with("by kind: key-revocation 1, person 2"),
+            "{name}: {why}"
+        );
         assert!(w.held().await.is_empty());
     }
+}
+
+/// verifies: REQ-BACKUP-043, REQ-BACKUP-069
+#[tokio::test]
+async fn a_good_archive_is_planned_against_an_empty_target() {
+    let w = World::new();
+    let thumbprint = Key::new().recipient().thumbprint().to_owned();
+    let id = format!("kid/{}", thumbprint_label(&thumbprint).unwrap());
+    let revocation = KeyRevocation {
+        target_kind: "kid".to_owned(),
+        target: thumbprint,
+        reason_code: "drill".to_owned(),
+        revoked_at: Some(Timestamp {
+            seconds: 1,
+            ..Timestamp::default()
+        })
+        .into(),
+        ..KeyRevocation::default()
+    };
+    let mut content = Content::with(&[
+        ("acme/person/a", "one", None),
+        ("zed/person/b", "two", None),
+    ]);
+    content.items.insert(
+        "key-revocation".to_owned(),
+        vec![Item {
+            address: format!("{BOUNDARY}/-/key-revocation/{id}"),
+            version: 1,
+            value: revocation.encode_to_vec(),
+            expires_at: None,
+            indexes: Vec::new(),
+        }],
+    );
+    let p = w.plan(&content).await.unwrap();
+    assert_eq!(p.kinds.len(), backed_up_kinds().len());
+    assert_eq!(row(&p, "person").items, 2);
+    assert_eq!(row(&p, "person").tenants, 2);
+    assert_eq!(row(&p, "key-revocation").items, 1);
+    assert_eq!(row(&p, "tombstone").items, 0);
+    assert!(row(&p, "tombstone").in_archive);
+    assert!(!p.resume);
+    // Withdrawals come after the values they take back.
+    let at = |k: &str| p.kinds.iter().position(|r| r.kind == k).unwrap();
+    assert!(at("data-key-wrap") < at("person") && at("person") < at("key-revocation"));
+    assert!(w.held().await.is_empty());
 }
 
 /// verifies: REQ-BACKUP-003, REQ-BACKUP-044

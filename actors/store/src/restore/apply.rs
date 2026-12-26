@@ -1,8 +1,8 @@
 //! `store restore apply`: the archive written into the empty target under the digest of its plan, read back, and only then
 //! the store opened (ADR 0089).
 //!
-//! The order is: the plan again, with every refusal of a plan; the digest the operator gives; that the store would take
-//! every item and that the durable driver serves `Restore`; the audit fact `restore.started`; `MaintenanceMode` as
+//! The order is: the plan again, with every refusal of a plan (that the store would take every item is one of them); the
+//! digest the operator gives; that the durable driver serves `Restore`; the audit fact `restore.started`; `MaintenanceMode` as
 //! `restoring`; the items in batches of one class, in [`sluis_backup::sluis::RESTORE_ORDER`]; the read-back of
 //! everything both stores hold; `restore.completed`; `MaintenanceMode` as `open`. Nothing before `restore.started` writes.
 //!
@@ -38,7 +38,7 @@ use sluis_kit::cli::Refused;
 use sluis_proto::atoom::store::v1alpha1::DriverItem;
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
-use super::plan::{self, Plan, Request};
+use super::plan::{self, Plan, Request, by_kind};
 use super::target::{self, Target};
 use crate::{maintenance, messages};
 
@@ -135,10 +135,10 @@ fn engine(what: impl std::fmt::Display) -> Stop {
 ///
 /// # Errors
 ///
-/// [`Refused`]: every refusal of [`plan::plan`]; another plan digest than the one given; an item the store would not
-/// take; a durable driver without `Restore` (all of these before the first write); and, after it, an address that is
-/// taken, an item refused as expired that is not, or a read-back that differs. [`sluis_kit::cli::Usage`] as a plan gives
-/// it. Any other error for a driver, a source or an audit transport that did not answer.
+/// [`Refused`]: every refusal of [`plan::plan`]; another plan digest than the one given; a durable driver without
+/// `Restore` (all of these before the first write); and, after it, an address that is taken, an item refused as expired
+/// that is not, or a read-back that differs. [`sluis_kit::cli::Usage`] as a plan gives it. Any other error for a driver, a
+/// source or an audit transport that did not answer.
 pub async fn apply(
     target: &Target,
     request: &Request<'_>,
@@ -151,7 +151,6 @@ pub async fn apply(
         )
         .into());
     }
-    acceptable(&items)?;
     if !target::serves_restore(&target.durable).await? {
         return Err(Refused(NO_RESTORE.into()).into());
     }
@@ -261,60 +260,6 @@ fn kind_of(address: &str) -> &str {
 fn order(item: &Item) -> (usize, &str, &str) {
     let kind = kind_of(&item.address);
     (plan::place(kind), kind, &item.address)
-}
-
-/// `a 1, b 2`.
-fn by_kind(counts: &BTreeMap<String, u64>) -> String {
-    counts
-        .iter()
-        .map(|(kind, n)| format!("{kind} {n}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// The highest version that a `Restore` of the store port takes: a driver keeps a version in a signed number and must
-/// still be able to add to it.
-const MAX_VERSION: u64 = 1 << 62;
-
-/// That the store would take every item of the archive: the durable class, a version that a driver takes, the declared
-/// indexes, and the value as store@'s own values hook holds it. An item that it would refuse is found before the first
-/// write, not in the middle.
-fn acceptable(items: &[Item]) -> anyhow::Result<()> {
-    let mut refused = BTreeMap::new();
-    for item in items {
-        let mut parts = item.address.splitn(4, '/').skip(1);
-        let (tenant, segment, id) = (
-            parts.next().unwrap_or_default(),
-            parts.next().unwrap_or_default(),
-            parts.next().unwrap_or_default(),
-        );
-        let tenant = if tenant == "-" { "" } else { tenant };
-        let ok = sluis_registry::kind_by_segment(segment).is_some_and(|k| {
-            let value = if k.treatment == "sealed" {
-                messages::envelope_ok(segment, &item.value)
-            } else {
-                messages::decodes(segment, tenant, id, &item.value) != Some(false)
-            };
-            k.class == sluis_registry::Class::Durable
-                && (1..=MAX_VERSION).contains(&item.version)
-                && item
-                    .indexes
-                    .iter()
-                    .all(|i| k.indexes.contains(&i.name.as_str()))
-                && value
-        });
-        if !ok {
-            *refused.entry(segment.to_owned()).or_insert(0) += 1;
-        }
-    }
-    if refused.is_empty() {
-        return Ok(());
-    }
-    Err(Refused(format!(
-        "the archive holds items that the store would refuse (a value or an index that is not of the kind, or a version that no driver takes), by kind: {}",
-        by_kind(&refused)
-    ))
-    .into())
 }
 
 fn timestamp(text: &str) -> Option<Timestamp> {
