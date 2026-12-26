@@ -125,7 +125,7 @@ The `evidence` and `pseudonym` keys follow the [data-key rule](#data-keys).
 
 - **An AWS wrapping key.** Make a new KMS key, rewrap every data key under it, and only then disable the old key. Every data key is also wrapped for the backup recovery key, so the old archives stay restorable by the operator after the disable. KMS automatic rotation is not an answer: it keeps the old key material.
 - **A customer-account KMS key.** The customer revokes the grant. sluis fails closed for that tenant and alerts.
-- **The backup recovery key.** The operator makes a new key in the anchor account, and every wrap is rewrapped for the new one.
+- **The backup recovery key.** The operator makes a new key where the installation keeps it, puts it in the place of the old one in the lists of recipients, and every data key is wrapped for the new one. The old archives stay readable with the old key until they are gone.
 - **The backup archive key.** Replace it and make the archives again. The old archives expire with their retention.
 - **The enrolment key of `exchange`.** A bundle change replaces it.
 
