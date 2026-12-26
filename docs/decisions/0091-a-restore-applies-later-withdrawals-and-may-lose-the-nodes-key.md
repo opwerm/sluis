@@ -4,6 +4,8 @@
 **Layer:** core
 **Date:** 2026-12-26
 
+> **Amended 2026-12-26.** Under "Decision", "The old wraps are restored as they are": this stays the rule for a node that broke. For a node that was stolen, the operator names it, and the restore leaves its data key wraps out ([REQ-BACKUP-087](/requirements/backup/#REQ-BACKUP-087)). The target's `KeyPlan` must no longer list that node, and every data key must keep a wrap for a recipient that the `KeyPlan` lists. This stops the stolen key from opening the restored store. It does not protect what the thief already has: the data keys that the node's key opened stay the same until each has a new generation, which is not built yet. This closes the open follow-up about a stolen node. Everything else stands.
+
 Proposal: [issue #835](https://github.com/truvity/sluis/issues/835).
 
 ## Context
