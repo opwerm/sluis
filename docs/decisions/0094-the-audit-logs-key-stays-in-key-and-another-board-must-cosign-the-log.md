@@ -1,0 +1,43 @@
+# 0094 — The audit log's key stays in `key@`, and another board must cosign the log
+
+**Status:** Proposed
+**Layer:** core
+**Date:** 2026-12-26
+
+Proposal: [issue #955](https://github.com/truvity/sluis/issues/955).
+
+## Context
+
+The audit log records what sluis does, and `key@`, a part of sluis, holds the key that signs it. So the system that is watched holds the key of its own log. This matters more when sluis also keeps keys for other programs ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-an-interface-of-its-own-and-signs-nothing-for-them/)), because the log is then the only trace of who used them.
+
+Audit has already said what each arrangement proves ([audit 0009](https://github.com/truvity/audit/blob/master/docs/decisions/0009-witnesses-and-verification.md)). With the key in `key@`, the log's writer cannot sign at will. But whoever holds a whole board has both the writer and `key@`, and can sign a changed history. Another key on the same board does not help against that. Only a party that saw the original can show the change.
+
+Audit makes a witness optional everywhere, because an installation with one node has nobody to ask.
+
+## Decision
+
+- **The key stays where it is:** purpose `audit-log`, one key for each board, used by that board's audit writer and by nobody else. The card's slot and its name do not change.
+- **On an installation with two boards or more, the other boards are witnesses, and a checkpoint counts only with the cosignature of at least one of them.** The witness signs with a key of its own on its own board. The configuration check refuses such an installation without it.
+- **An installation with one board gets a warning.** Its protection is the locked copy of the log away from the board ([0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/)).
+- **The auditor gets the public keys of the logs and the witnesses once, by another way than the log.** Nothing in the copy can add a key.
+- **A witness outside the installation is recommended where somebody must be convinced who does not trust the operator.** The boards of one installation have one operator, so their cosignatures do not bind that operator.
+- **The witnesses are built before a program with real data uses the service of 0093.**
+
+## Consequences
+
+- Whoever takes one board can add false entries from then on, but cannot change what another board has cosigned.
+- Whoever takes every board, or administers them all, can still agree on a false log from that moment. The locked copy keeps what was written before.
+- When only one board runs, new checkpoints wait for a witness. The log goes on, and the gap is visible.
+- The witness is planned and not built, so this adds work before 0093.
+
+## Roads not taken
+
+- **A key that audit's own program holds.** The program runs on the same board, so whoever has the board has the key, and in software it could also be copied.
+- **A second card for audit alone.** It is on the same board and unlocked by the same start, so it stops only an error in `key@`.
+- **Only the locked copy.** It keeps the old entries, but it does not show that two readers were given two histories.
+- **Only a time stamp from an outside service.** It proves when a log existed, not that there was one log.
+
+## Follow-ups
+
+- Open: whether the locked copy uses the mode that nobody can lift, or one that an administrator can ([#955](https://github.com/truvity/sluis/issues/955)).
+- Audit builds the witness between boards ([#955](https://github.com/truvity/sluis/issues/955)).
