@@ -133,14 +133,24 @@ fn paths(f: &Flags, boundary: &str) -> Paths {
     Paths {
         key: flag("key-socket")
             .unwrap_or_else(|| format!("/run/sluis/key/{boundary}/store/key.sock").into()),
-        transport: flag("transport-socket")
-            .unwrap_or_else(|| format!("/run/sluis/audit/{boundary}/emit.sock").into()),
+        transport: transport_socket(f, boundary),
         service: if f.socket.as_os_str().is_empty() {
             format!("/run/sluis/store/{boundary}.sock").into()
         } else {
             f.socket.clone()
         },
     }
+}
+
+/// The audit transport's emit socket, from the flag or the boundary.
+pub(crate) fn transport_socket(f: &Flags, boundary: &str) -> PathBuf {
+    f.matches
+        .get_one::<String>("transport-socket")
+        .filter(|s| !s.is_empty())
+        .map_or_else(
+            || format!("/run/sluis/audit/{boundary}/emit.sock").into(),
+            PathBuf::from,
+        )
 }
 
 fn load(f: &Flags) -> anyhow::Result<Bootstrap> {

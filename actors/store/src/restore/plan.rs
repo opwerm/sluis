@@ -116,6 +116,8 @@ struct Seen {
     keys: BTreeMap<(String, String), BTreeSet<String>>,
     /// The KV stores that items are of, with how many.
     stores: BTreeMap<String, u64>,
+    /// Every item, for an apply; None for a plan, which holds the items of one kind at a time.
+    all: Option<Vec<Item>>,
 }
 
 impl Seen {
@@ -172,6 +174,9 @@ impl Seen {
         let Some(file) = manifest.files.iter().find(|f| f.kind == kind) else {
             return Ok(());
         };
+        if let Some(all) = &mut self.all {
+            all.extend(items.iter().cloned());
+        }
         self.rows.insert(
             kind.clone(),
             Row {
@@ -204,7 +209,7 @@ impl Seen {
 }
 
 /// Whether the time `at` of an item has passed at `now`, since the epoch.
-fn passed(at: &str, now: Duration) -> anyhow::Result<bool> {
+pub(super) fn passed(at: &str, now: Duration) -> anyhow::Result<bool> {
     let t: Timestamp = serde_json::from_value(Value::String(at.to_owned()))
         .map_err(|_| refused("an expiry of the archive is not a time"))?;
     let at = (t.seconds, t.nanos);
@@ -221,7 +226,7 @@ fn version(release: &str) -> Option<semver::Version> {
 }
 
 /// The place of a kind in the order of a restore.
-fn place(kind: &str) -> usize {
+pub(super) fn place(kind: &str) -> usize {
     let c: Class = class(kind);
     RESTORE_ORDER
         .iter()
@@ -237,8 +242,18 @@ fn place(kind: &str) -> usize {
 /// version or release, or holds a kind that this release does not back up; a data key has no wrap that a node of the target
 /// can open; a KV item is of a store that the target does not configure; or the target is not empty and is not in a restore
 /// of this plan. [`Usage`] when there is no archive. Any other error for a driver that did not answer.
-#[allow(clippy::too_many_lines)]
 pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan> {
+    read(target, request, false).await.map(|(plan, _)| plan)
+}
+
+/// [`plan`], with the items of the archive when `keep` asks for them: what [`super::apply`] writes is what was checked,
+/// read once. No item is given unless the archive was read to its end and nothing refused it.
+#[allow(clippy::too_many_lines)]
+pub(super) async fn read(
+    target: &Target,
+    request: &Request<'_>,
+    keep: bool,
+) -> anyhow::Result<(Plan, Vec<Item>)> {
     let boundary = target.boundary.as_str();
     let name = match request.archive {
         Some(name) => name.to_owned(),
@@ -257,7 +272,10 @@ pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan
     let mut reader =
         Reader::new(file.take(max), &LABELS, request.identity).map_err(archive_error)?;
     let manifest = reader.manifest().clone();
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        all: keep.then(Vec::new),
+        ..Seen::default()
+    };
     while let Some(item) = reader.next_item().map_err(archive_error)? {
         seen.take(&manifest, item, now)?;
     }
@@ -341,7 +359,7 @@ pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan
 
     let digest = plan_digest(&sha384, target, request.release, &kinds)?;
     let resume = check_target(target, &digest).await?;
-    Ok(Plan {
+    let plan = Plan {
         archive: name,
         bytes,
         sha384,
@@ -353,7 +371,8 @@ pub async fn plan(target: &Target, request: &Request<'_>) -> anyhow::Result<Plan
         data_keys,
         resume,
         digest,
-    })
+    };
+    Ok((plan, seen.all.unwrap_or_default()))
 }
 
 /// Every data key needs a wrap that a node of the target can open: for a recipient of the `KeyPlan` other than the backup
@@ -429,15 +448,18 @@ async fn check_target(target: &Target, digest: &str) -> anyhow::Result<bool> {
         .await
         .map_err(|why| anyhow!("the durable store did not give MaintenanceMode ({why})"))?;
     if let Some(item) = item {
-        let restoring = MaintenanceMode::decode_from_slice(&item)
-            .ok()
-            .filter(|m| m.state.as_known() == Some(MaintenanceState::MAINTENANCE_STATE_RESTORING));
-        return match restoring {
-            Some(m) if m.plan_digest == digest => Ok(true),
-            Some(_) => Err(refused(
+        let mode = MaintenanceMode::decode_from_slice(&item).ok();
+        let state = mode.as_ref().and_then(|m| m.state.as_known());
+        let same = mode.is_some_and(|m| m.plan_digest == digest);
+        return match state {
+            Some(MaintenanceState::MAINTENANCE_STATE_RESTORING) if same => Ok(true),
+            Some(MaintenanceState::MAINTENANCE_STATE_RESTORING) => Err(refused(
                 "the target is in a restore of another plan: wipe it, or give the archive and the config of that plan",
             )),
-            None => Err(refused(
+            Some(MaintenanceState::MAINTENANCE_STATE_OPEN) if same => Err(refused(
+                "the restore of this plan has finished and the store is open: there is nothing to restore; start store@",
+            )),
+            _ => Err(refused(
                 "the target is not empty: it has a MaintenanceMode item and no restore under way",
             )),
         };
@@ -462,7 +484,7 @@ impl Plan {
             .map(|(_, n)| n)
             .sum::<u64>();
         vec![
-            "nothing was written; this release has no `store restore apply`".into(),
+            "nothing was written; `store restore apply` with --plan-digest writes this plan".into(),
             "temporary state is not in an archive: everyone signs in again".into(),
             format!("data keys that cannot be rotated after a restore: {fixed}"),
             "withdrawals applied: none, this release does not read the audit log".into(),

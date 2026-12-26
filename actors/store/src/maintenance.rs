@@ -26,6 +26,15 @@ pub async fn closed(durable: &Client, boundary: &str) -> Result<bool, String> {
 ///
 /// As [`closed`].
 pub async fn item(durable: &Client, boundary: &str) -> Result<Option<Vec<u8>>, String> {
+    Ok(stored(durable, boundary).await?.map(|(value, _)| value))
+}
+
+/// The item with the version the store gave it, which a change of it names.
+///
+/// # Errors
+///
+/// As [`closed`].
+pub async fn stored(durable: &Client, boundary: &str) -> Result<Option<(Vec<u8>, u64)>, String> {
     let request = ItemGetRequest {
         key: atoom_blocks_state::address::key(
             boundary,
@@ -42,7 +51,7 @@ pub async fn item(durable: &Client, boundary: &str) -> Result<Option<Vec<u8>>, S
         .await
     {
         Ok(r) => match r.into_owned().item.into_option() {
-            Some(item) => Ok(Some(item.value)),
+            Some(item) => Ok(Some((item.value, item.version))),
             None => Err("the reply holds no item".into()),
         },
         Err(e) if e.code == ErrorCode::NotFound => Ok(None),

@@ -16,18 +16,23 @@ use anyhow::{Context as _, anyhow, bail};
 use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
 use atoom_blocks_state::{Binding, ConfigBinding, Options, StartError, start};
 use buffa::Message as _;
+use connectrpc::error::ErrorCode;
 use sluis_backup::P384Recipient;
 use sluis_kit::Client;
 use sluis_kit::cli::Refused;
-use sluis_proto::atoom::store::v1alpha1::{ItemServiceClient, QueryRequest, QueryResponse};
+use sluis_proto::atoom::store::v1alpha1::{
+    CapabilitiesRequest, DriverItem, ItemServiceClient, QueryRequest, QueryResponse,
+};
 use sluis_proto::sluis::config::v2alpha1 as pb;
 
 use super::rules::{self, RestoreRules};
 use crate::config::rules::{SINGLETON_ID, SetRules};
-use crate::host;
+use crate::host::{self, SluisValues};
 
 /// How long a driver may take to answer.
 const ANSWER: Duration = Duration::from_secs(10);
+/// The page of a read of everything.
+const PAGE: i32 = 100;
 /// The role of the backup recovery key in a `BackupPlan`.
 const RECOVERY: &str = "recovery";
 
@@ -105,8 +110,8 @@ fn read(snapshot: &Snapshot) -> Result<TargetConfig, String> {
     })
 }
 
-/// The options of the block of the command: the declarations, [`RestoreRules`] and the four bindings. `config_set` is what
-/// checks the loaded set.
+/// The options of the block of the command for a plan: the declarations, [`RestoreRules`], store@'s values hook and the
+/// four bindings. `config_set` is what checks the loaded set.
 ///
 /// # Errors
 ///
@@ -119,7 +124,52 @@ pub fn options(
     secrets: Client,
     config_set: impl ConfigSet,
 ) -> anyhow::Result<Options> {
-    let mut o = Options::new(boundary, RestoreRules, rules::identify)
+    hosted(
+        RestoreRules::PLAN,
+        boundary,
+        durable,
+        temp,
+        config,
+        secrets,
+        config_set,
+    )
+}
+
+/// [`options`] with the rules of an apply, which add `Restore` and the writes of `MaintenanceMode`.
+///
+/// # Errors
+///
+/// A declaration that cannot be read.
+pub fn apply_options(
+    boundary: &str,
+    durable: Binding,
+    temp: Binding,
+    config: Client,
+    secrets: Client,
+) -> anyhow::Result<Options> {
+    let set = SetRules::new(boundary);
+    hosted(
+        RestoreRules::APPLY,
+        boundary,
+        durable,
+        temp,
+        config,
+        secrets,
+        set,
+    )
+}
+
+fn hosted(
+    rules: RestoreRules,
+    boundary: &str,
+    durable: Binding,
+    temp: Binding,
+    config: Client,
+    secrets: Client,
+    config_set: impl ConfigSet,
+) -> anyhow::Result<Options> {
+    let mut o = Options::new(boundary, rules, rules::identify)
+        .values(SluisValues)
         .config_set(config_set)
         .durable(durable)
         .temp(temp)
@@ -193,6 +243,62 @@ pub async fn holds_any(client: &Client, boundary: &str, class: &str) -> anyhow::
         .map_err(|_| anyhow!("the {class} store did not answer in time"))?
         .map_err(|e| anyhow!("the {class} store did not answer ({})", e.code.as_str()))?;
     Ok(shows_an_item(&answer.into_owned()))
+}
+
+/// Whether the driver behind `client` says that it serves `Restore`: its host turned the call on.
+///
+/// # Errors
+///
+/// The driver did not answer.
+pub async fn serves_restore(client: &Client) -> anyhow::Result<bool> {
+    let client = ItemServiceClient::new(client.transport(), client.config());
+    let answer = tokio::time::timeout(ANSWER, client.capabilities(CapabilitiesRequest::default()))
+        .await
+        .map_err(|_| anyhow!("the durable store did not answer in time"))?;
+    match answer {
+        Ok(r) => Ok(r.into_owned().restore),
+        // A driver from before `Capabilities` offers no Restore.
+        Err(e) if e.code == ErrorCode::Unimplemented => Ok(false),
+        Err(e) => Err(anyhow!(
+            "the durable store did not answer ({})",
+            e.code.as_str()
+        )),
+    }
+}
+
+/// Every item of `boundary` that the store behind `client` holds and has not expired, page after page.
+///
+/// # Errors
+///
+/// The driver did not answer, or gave the same page token twice.
+pub async fn everything(
+    client: &Client,
+    boundary: &str,
+    class: &str,
+) -> anyhow::Result<Vec<DriverItem>> {
+    let client = ItemServiceClient::new(client.transport(), client.config());
+    let mut request = QueryRequest {
+        prefix: format!("{boundary}/").into_bytes(),
+        page_size: PAGE,
+        linearizable: true,
+        ..QueryRequest::default()
+    };
+    let mut items = Vec::new();
+    loop {
+        let page = tokio::time::timeout(ANSWER, client.query(request.clone()))
+            .await
+            .map_err(|_| anyhow!("the {class} store did not answer in time"))?
+            .map_err(|e| anyhow!("the {class} store did not answer ({})", e.code.as_str()))?
+            .into_owned();
+        items.extend(page.items);
+        if page.next_page_token.is_empty() {
+            return Ok(items);
+        }
+        if page.next_page_token == request.page_token {
+            bail!("the {class} store does not end its listing");
+        }
+        request.page_token = page.next_page_token;
+    }
 }
 
 fn shows_an_item(page: &QueryResponse) -> bool {

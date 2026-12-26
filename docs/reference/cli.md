@@ -314,7 +314,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 
 ## `store restore plan`
 
-A command of the store binary, not of `sluis`, run with store@ and every actor stopped ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)). It checks a [backup archive](/reference/backup-archive/) against the target and prints what a restore would write. **The plan is built, `apply` is not.**
+A command of the store binary, not of `sluis`, run with store@ and every actor stopped ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)). It checks a [backup archive](/reference/backup-archive/) against the target and prints what a restore would write. [`store restore apply`](#store-restore-apply) writes it.
 
 ```
 store restore plan --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX
@@ -328,10 +328,57 @@ It refuses, with exit 3:
 
 - an archive larger than 8 MiB, one that does not open with the key or does not pass its checks, or one whose SHA-384 is not the expected one;
 - an archive of another boundary or schema version, of a newer release, or with a kind that this release does not back up;
+- a target in which a restore of this plan has finished;
 - a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count), and KV items of a store that no KvStore document declares;
 - a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken.
 
 A target that is `restoring` under the same plan digest is reported as a resume, and under another digest is refused. Exit 1 is a driver or a source that did not answer, exit 2 a flag or a file that cannot be used.
+
+## `store restore apply`
+
+It writes the archive into the empty target and opens the store. It is run like [`plan`](#store-restore-plan), with the same flags and the digest that `plan` printed:
+
+```
+store restore apply --bootstrap FILE --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX --plan-digest HEX [--transport-socket PATH]
+```
+
+Before it starts:
+
+- store@ and every actor are stopped;
+- the durable driver is started with `--allow-restore`, for this time only;
+- the temp driver, the config source, the secret source and the audit transport of the boundary run. The transport must take facts of the actor `store`.
+
+It does this, in this order:
+
+1. It makes the plan again. It refuses when the digest is not `--plan-digest`, and it refuses all that `plan` refuses.
+2. It refuses an archive with an item that the store would not take: a value or an index that is not of the kind, or a version above 2^62. It refuses a durable driver that serves no `Restore`. Nothing is written so far.
+3. It records `restore.started`. When the transport does not take the fact, nothing is written.
+4. It writes `MaintenanceMode` with the state `restoring`, the plan digest, the archive's SHA-384 and a new random mark.
+5. It writes the items: the data key wraps first, then the other values, then revocations and tombstones. A batch holds one storage class, at most 64 items and about 1 MiB. Versions, expiry times and index entries are those of the archive.
+6. It reads all items back from the drivers. The count and the digest of each kind must be those of the archive. An item that the archive does not hold is a mismatch.
+7. It records `restore.completed`, and then sets `MaintenanceMode` to `open`. The mark stays.
+
+The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. They hold no person, tenant name or address.
+
+It prints, for each kind, the items, how many were written, were already there or had expired, and how many were read back with their digest. It does not print the mark. It then says what to do next:
+
+1. Start the durable driver again without `--allow-restore`.
+2. Delete the `job-state.json` of exporter@.
+3. Start store@, then the other actors.
+4. Give each KV store a new data key with `sluis key rotate`.
+5. Wait one hour before users are let in: spent grants and replay guards are not restored.
+
+**Expiry.** The plan digest does not depend on the clock. An item can expire after the plan, or between a stop and a resume. Such an item is not written, or is gone at the read-back, and that is not a mismatch.
+
+**A stop.** A restore that stopped leaves the store `restoring`, and store@ refuses every write. A `restore.failed` fact says why, when the transport takes it.
+
+| Exit | What happened | What to do |
+|---|---|---|
+| 1 | A driver, a source or the transport did not answer. | Run the same command again. It goes on with the same mark. |
+| 3, before `restore.started` | A check refused. Nothing was written. | Correct what the message names. |
+| 3, after it | An address holds something else, a batch was refused, or the read-back differs. | Wipe the target and restore again. |
+
+A finished restore is not run again: the command says so and exits 3.
 
 ## Exit codes
 
@@ -389,7 +436,6 @@ Members are lower-case words with underscores; times are RFC 3339 in UTC; the ob
 These come with the parity milestone and follow the conventions above ([#1097](https://github.com/truvity/sluis/issues/1097)); none is built:
 
 - `sluis trust sync` and `trust enroll` ([0022](/decisions/0022-workload-identity-and-host-enrolment/#the-trust-bundle));
-- `store restore apply` ([`store restore plan`](#store-restore-plan) is built); the backup is a job of exporter@, not a command ([0009](/decisions/0009-export/));
 - `sluis pki` and `sluis ssh`, the commands for integrations, clients and credentials, and the rest of the replacements for v1's `sluisctl` sign-in helpers (listing what a person is granted, writing AWS profiles, database and vendor wrappers).
 
 The rest of the audit commands (`audit read`, `audit search`, `audit reindex`) are audit's ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Until a command is built, the integration pages that show one show the shape, not decided names ([Examples are illustrative](/integrations/#examples-are-illustrative)).

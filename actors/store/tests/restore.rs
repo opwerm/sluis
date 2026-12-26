@@ -1,9 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! `store restore plan` over atoom's memory store: the config is loaded by the block as the command loads it, the archives
-//! are the vectors of `kits/conformance/backup` and ones written here, and the target is read back to see that nothing was
-//! written.
+//! `store restore plan` and `apply` over atoom's memory store: the config is loaded by the block as the command loads it,
+//! the archives are the vectors of `kits/conformance/backup` and ones written here, and the target is read back to see what
+//! was written. A failure of a driver is made by a driver in front of the memory store, so that the program has no hook for
+//! a test.
 
 mod common;
+
+#[path = "restore_apply/mod.rs"]
+mod restore_apply;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -689,7 +693,7 @@ async fn a_restore_of_the_same_plan_is_a_resume_and_of_another_is_refused() {
     for (bytes, words) in [
         (mode(restoring, "0"), "of another plan"),
         (
-            mode(MaintenanceState::MAINTENANCE_STATE_OPEN, &digest),
+            mode(MaintenanceState::MAINTENANCE_STATE_OPEN, "0"),
             "no restore under way",
         ),
         (vec![0xff, 0xff], "no restore under way"),

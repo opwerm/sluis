@@ -29,6 +29,8 @@ atoom-common.workspace = true
 # atoom's state block, which store@ hosts in process (ADR 0066): sluis's rules are its hooks (src/host.rs, src/config/rules.rs).
 # It reads the config as plain documents, trusted by their source (atoom record 0052), so no signature is verified here.
 atoom-blocks-state.workspace = true
+# `store restore apply` calls the block it hosts in process, over no socket (src/restore/apply.rs).
+atoom-socket.workspace = true
 aws-lc-rs = "1"
 base64 = "0.23"
 buffa = { version = "=0.9.2", features = ["json"] }
@@ -75,9 +77,6 @@ atoom-store-conformance.workspace = true
 atoom-store-memory.workspace = true
 atoom-store-rqlite.workspace = true
 sluis-kit = { path = "../../kits/rust/sluis-kit", features = ["test-identities"] }
-# The socket client atoom's state block is called through in process: the test that starts the block with the declarations of
-# sluis and audit (tests/declaration.rs; ADR 0066, step S2).
-atoom-socket.workspace = true
 tempfile = "3"
 # Reads the journal line of a refused reload (REQ-DATA-084).
 tracing-subscriber = "0.3"

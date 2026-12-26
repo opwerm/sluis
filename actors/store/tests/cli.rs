@@ -176,6 +176,30 @@ fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
 
     assert_eq!(store(&["restore"]).status.code(), Some(2));
     assert_eq!(store(&["restore", "apply"]).status.code(), Some(2));
+    // `apply` takes the flags of `plan` and the plan digest, which it needs.
+    let apply = |extra: &[&str]| {
+        let mut args = vec![
+            "restore",
+            "apply",
+            "--bootstrap",
+            &file,
+            "--from",
+            dir.path().to_str().unwrap(),
+            "--identity",
+            key.to_str().unwrap(),
+            "--expect-sha384",
+            &expect,
+        ];
+        args.extend_from_slice(extra);
+        store(&args)
+    };
+    let o = apply(&[]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    let o = apply(&["--plan-digest", "ABC"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    assert!(stderr(&o).contains("--plan-digest"), "{}", stderr(&o));
+    let o = apply(&["--plan-digest", &expect]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
     let o = plan(&key, "ABC");
     assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
     for identity in [&dir.path().join("no-such.der"), &not_a_key] {
