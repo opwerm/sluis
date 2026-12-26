@@ -1,5 +1,5 @@
 {
-  "note": "Known answers for key@'s Mac (REQ-KEYS-042): HMAC-SHA384 under the data key over u16be(len(label)) | label | input. The epoch of a pseudonym is not in the input; it names the key's generation. key, input and mac are hex; the keys are test values: key = sha384('sluis mac vector key: ' + key_name)[:32], with the case's key_name field (boundary-mac, acme-pseudonym-202611 or acme-pseudonym-202612), not its name. Generated with Python 3's hmac and hashlib, not with the Go code: for each case, hmac.new(key, struct.pack('>H', len(label)) + label + input, hashlib.sha384).hexdigest().",
+  "note": "Known answers for key@'s Mac (REQ-KEYS-042): HMAC-SHA384 under the data key over u16be(len(label)) | label | input. The epoch of a pseudonym is not in the input; it names the key's generation. key, input and mac are hex; the keys are test values: key = sha384('sluis mac vector key: ' + key_name)[:32], with the case's key_name field (boundary-mac, acme-pseudonym-202611 or acme-pseudonym-202612), not its name. Generated with Python 3's hmac and hashlib, not with the Go code: for each case, hmac.new(key, struct.pack('>H', len(label)) + label + input, hashlib.sha384).hexdigest(). The case with kv_id was made with the Go standard library: it is the path of a KV secret, and kv_id is the id of its item (the store, a dot, and the lower-case base32 of the mac).",
   "cases": [
     {
       "name": "mac: link-id",
@@ -130,6 +130,20 @@
       "label": "audit-subject",
       "input": "616c696365",
       "mac": "21f409379df27eb1e6d0067424600c93ebee7cadee0103b893b49bea86471af104533459bc83038fe467475ad49032ae"
+    },
+    {
+      "name": "mac: the path of a KV secret, store team, path db/password",
+      "key_name": "boundary-mac",
+      "caller": "kv",
+      "purpose": "mac",
+      "tenant": "",
+      "epoch": "",
+      "generation": 1,
+      "key": "a701e65c432b7ad0f5de0a8a4b04835d329a95b36b7a83587ff52446e11d99bf",
+      "label": "sluis-kv-path-v1",
+      "input": "7465616d0064622f70617373776f7264",
+      "mac": "ab0f416346273cdc1c5298325b363e4b4b2d1080a4cbb64fba199aaefed36e8f81f15a23e454643fa0bf8aa616048030",
+      "kv_id": "team.vmhucy2ge46nyhcstazfwnr6jnfs2eeautf3mt52dgnk57wtn2hyd4k2epsfizb7uc7yvjqwasada"
     }
   ]
 }
