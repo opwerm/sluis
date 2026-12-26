@@ -78,6 +78,6 @@ A program may need its key when nobody can sign in, for example after a power cu
 
 - Open: how a person's tool, such as SOPS on a workstation, proves who it acts for. It has no pod and no ServiceAccount token ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether an existing key may be brought in once, by an administrator on the board, so that a program can move without encrypting its data again ([#2117](https://github.com/truvity/sluis/issues/2117)).
-- Open: whether the programs' keys get a recovery key of their own, so that a person who recovers one program cannot open sluis ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- Open: whether the programs' keys get a recovery key of their own, so that a person who recovers one program cannot open sluis. It is decided before the first real data ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether a key pair may be of the post-quantum kind of the age file format, X25519 with ML-KEM-768. It would be one more named exception of [0006](/decisions/0006-keys-and-sealing/#named-exceptions), and its private half would still be wrapped with P-384 at rest ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - The requirement rows, the name of the actor and its limits come with the acceptance ([#2117](https://github.com/truvity/sluis/issues/2117)).

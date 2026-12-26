@@ -27,6 +27,7 @@ Audit makes a witness optional everywhere, because an installation with one node
 
 - Whoever takes one board can add false entries from then on, but cannot change what another board has cosigned.
 - Whoever takes every board, or administers them all, can still agree on a false log from that moment. The locked copy keeps what was written before.
+- A bad release of sluis that reaches every board is the same case. Only a witness outside the installation covers it.
 - When only one board runs, new checkpoints wait for a witness. The log goes on, and the gap is visible.
 - The witness is planned and not built, so this adds work before 0093.
 
