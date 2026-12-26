@@ -8,11 +8,16 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use sluis_log::copy::{Error, check};
+use sluis_log::copy::{self, Error};
 use sluis_log::entry::bundle_path;
 use sluis_log::merkle::{Range, leaf_hash};
-use sluis_log::note::{self, LogKey};
+use sluis_log::note::{self, Checkpoint, LogKey};
 use tempfile::TempDir;
+
+/// [`copy::check`] of a test that does not read the entries.
+fn check(dir: &Path, key: &LogKey, origin: &str) -> Result<Checkpoint, Error> {
+    copy::check(dir, key, origin, |_| {})
+}
 
 const ORIGIN: &str = "example.test/dev/p/audit/main";
 /// The DER prefix of a P-256 `SubjectPublicKeyInfo` (RFC 5480), up to the point.
@@ -108,8 +113,10 @@ fn a_whole_copy_gives_its_largest_checkpoint() {
     // Sizes whose names sort otherwise than their numbers, and more than one bundle.
     let dir = log(&s, &[9, 100, 300]);
     write(dir.path(), "checkpoints/0400", b"not a checkpoint's name");
-    let head = check(dir.path(), &s.key(), ORIGIN).unwrap();
+    let mut given = Vec::new();
+    let head = copy::check(dir.path(), &s.key(), ORIGIN, |e| given.push(e.to_vec())).unwrap();
     assert_eq!((head.size, head.origin.as_str()), (300, ORIGIN));
+    assert_eq!(given, (0..300).map(entry).collect::<Vec<_>>());
 }
 
 #[test]

@@ -1,0 +1,461 @@
+//! The roll-forward of `store restore prepare` (ADR 0091), over logs made here: records sealed under the evidence keys
+//! that the archive holds wraps of, in a signed tree as the writer files them.
+
+use std::path::{Path, PathBuf};
+
+use aws_lc_rs::aead::{AES_256_GCM, Aad, RandomizedNonceKey};
+use aws_lc_rs::digest;
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use sluis_backup::Item;
+use sluis_backup::datakey::DataKey;
+use sluis_log::entry::{SEAL_KIND, bundle_path, seal_id};
+use sluis_log::merkle::{Range, leaf_hash};
+use sluis_log::note::LogKey;
+use sluis_store::kvid::{PATH_LABEL, hashed, secret_id};
+use sluis_store::revocation::thumbprint_label;
+use store::restore::prepare::Made;
+use store::restore::rollforward::Logs;
+use tempfile::TempDir;
+use zeroize::Zeroizing;
+
+use super::{Lost, add, assert_no_key, key_file, store, wrap_of};
+use crate::{BOUNDARY, Key, sha384};
+
+const ORIGIN: &str = "example.test/dev/sluis/audit/main";
+/// The id of the log, which is the name of the folder that holds its copy.
+const LOG: &str = "main";
+/// The creation time of the archives of these tests, and a time after it.
+const CREATED_MS: i64 = 1_798_131_600_000;
+const AFTER_MS: i64 = CREATED_MS + 3_600_000;
+/// The DER prefix of a P-256 `SubjectPublicKeyInfo` (RFC 5480), up to the point.
+const SPKI_P256_PREFIX: [u8; 26] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
+    0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+
+/// The evidence keys of the tenants that the archive knows: one of its own, and one of a tenant.
+const EVIDENCE: [(&str, [u8; 32]); 2] = [("-", [0xe1; 32]), ("acme", [0xe2; 32])];
+/// The `mac` key of the archive, as [`super::KEYS`] has it.
+const MAC: [u8; 32] = [0xa2; 32];
+
+struct Signer {
+    pair: EcdsaKeyPair,
+    spki: Vec<u8>,
+}
+
+impl Signer {
+    fn new() -> Self {
+        let pair = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+        let spki = [&SPKI_P256_PREFIX[..], pair.public_key().as_ref()].concat();
+        Self { pair, spki }
+    }
+
+    fn id(&self) -> [u8; 4] {
+        digest::digest(&digest::SHA256, &self.spki).as_ref()[..4]
+            .try_into()
+            .unwrap()
+    }
+
+    /// The verifier key, as `--log-key` takes it.
+    fn text(&self) -> String {
+        let hex: String = self.id().iter().map(|b| format!("{b:02x}")).collect();
+        let data = STANDARD.encode([&[0x02u8][..], &self.spki].concat());
+        format!("{ORIGIN}+{hex}+{data}")
+    }
+
+    fn note(&self, size: u64, root: &[u8]) -> Vec<u8> {
+        let text = format!("{ORIGIN}\n{size}\n{}\n", STANDARD.encode(root));
+        let sig = self
+            .pair
+            .sign(&SystemRandom::new(), text.as_bytes())
+            .unwrap();
+        let blob = [&self.id()[..], sig.as_ref()].concat();
+        format!("{text}\n\u{2014} {ORIGIN} {}\n", STANDARD.encode(blob)).into_bytes()
+    }
+}
+
+/// One record of a test.
+#[derive(Clone)]
+struct Record {
+    tenant: &'static str,
+    at_ms: i64,
+    action: &'static str,
+    release: &'static str,
+    members: Value,
+}
+
+fn record(tenant: &'static str, action: &'static str, members: Value) -> Record {
+    Record {
+        tenant,
+        at_ms: AFTER_MS,
+        action,
+        release: "2.0.0",
+        members,
+    }
+}
+
+/// The key a record of the tenant is sealed under; a tenant that the archive does not know has one of its own.
+fn evidence(tenant: &str) -> DataKey {
+    let key = EVIDENCE
+        .iter()
+        .find(|(t, _)| *t == tenant)
+        .map_or([0xee; 32], |(_, k)| *k);
+    DataKey::from_bytes(Zeroizing::new(key))
+}
+
+/// The envelope of a record of generation 1, bound to its address.
+fn seal(tenant: &str, uid: &str, text: &[u8]) -> Vec<u8> {
+    let id = seal_id("sluis", "audit", LOG, uid);
+    let header = [1u8, sluis_backup::envelope::EVIDENCE, 0, 0, 0, 1];
+    let mut aad = [&b"sluis-seal-v1"[..], &header].concat();
+    for part in [BOUNDARY, tenant, SEAL_KIND, &id] {
+        aad.extend(u16::try_from(part.len()).unwrap().to_be_bytes());
+        aad.extend(part.as_bytes());
+    }
+    let mut sealed = text.to_vec();
+    let nonce = RandomizedNonceKey::new(&AES_256_GCM, evidence(tenant).as_bytes())
+        .unwrap()
+        .seal_in_place_append_tag(Aad::from(aad), &mut sealed)
+        .unwrap();
+    [&header[..], nonce.as_ref(), &sealed].concat()
+}
+
+/// The entry of the log for a record.
+fn entry(n: usize, r: &Record) -> Vec<u8> {
+    let uid = format!("01950000-0000-7000-8000-{n:012}");
+    let mut metadata = json!({
+        "uid": uid, "log_name": BOUNDARY, "event_code": r.action,
+        "product": { "name": "sluis", "version": r.release },
+    });
+    let mut clear = json!({ "uid": uid });
+    if r.tenant != "-" {
+        metadata["tenant_uid"] = json!(r.tenant);
+        clear["tenant_uid"] = json!(r.tenant);
+    }
+    let text = json!({
+        "time": r.at_ms, "class_uid": 6003, "activity_id": 1, "status_id": 1, "actor": { "user": { "type_id": 3 } },
+        "metadata": metadata, "unmapped": { "sluis": r.members },
+    });
+    let sealed = seal(r.tenant, &uid, text.to_string().as_bytes());
+    json!({
+        "entry": "record", "time": r.at_ms, "class_uid": 6003, "activity_id": 1, "status_id": 1,
+        "actor": { "user": { "type_id": 3 } }, "metadata": clear, "sealed": STANDARD.encode(sealed),
+        "writer": { "instance": "w", "recorded_at": r.at_ms },
+    })
+    .to_string()
+    .into_bytes()
+}
+
+fn write(dir: &Path, path: &str, data: &[u8]) {
+    let p = dir.join(path);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+
+/// A copy of a log of the records, with a checkpoint of all of them, in a folder named by the log's id.
+struct Copy {
+    root: TempDir,
+}
+
+impl Copy {
+    fn new(signer: &Signer, records: &[Record]) -> Self {
+        let root = TempDir::new().unwrap();
+        let copy = Self { root };
+        let dir = copy.dir();
+        let (mut bundle, mut range) = (Vec::new(), Range::new());
+        for (n, r) in records.iter().enumerate() {
+            let e = entry(n, r);
+            bundle.extend(u16::try_from(e.len()).unwrap().to_be_bytes());
+            range.append(leaf_hash(&e));
+            bundle.extend(e);
+        }
+        let size = records.len() as u64;
+        write(&dir, &bundle_path(0, size), &bundle);
+        write(
+            &dir,
+            &format!("checkpoints/{size}"),
+            &signer.note(size, &range.root()),
+        );
+        copy
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.root.path().join(LOG)
+    }
+
+    fn logs(&self, signer: &Signer) -> Logs {
+        Logs {
+            dirs: vec![self.dir()],
+            keys: vec![LogKey::parse(&signer.text()).unwrap()],
+        }
+    }
+}
+
+/// The id of a KV secret's item.
+fn kv_id(store: &str, path: &str) -> String {
+    let tag = DataKey::from_bytes(Zeroizing::new(MAC))
+        .mac(PATH_LABEL, &hashed(store, path))
+        .unwrap();
+    secret_id(store, &tag)
+}
+
+fn item(address: String) -> Item {
+    Item {
+        address,
+        version: 1,
+        value: b"sealed".to_vec(),
+        expires_at: None,
+        indexes: Vec::new(),
+    }
+}
+
+/// The archive of a lost node, with the evidence keys and the items of two KV secrets. Returns the addresses of the
+/// secret that the log deletes.
+fn lost() -> (Lost, Vec<u8>, Vec<String>) {
+    let mut lost = Lost::new();
+    for (tenant, key) in EVIDENCE {
+        add(
+            &mut lost.content,
+            [&lost.w.recovery, &lost.w.node]
+                .map(|holder| wrap_of(tenant, "evidence", tenant, "evidence", key, holder)),
+        );
+    }
+    let gone = kv_id("dev", "db/password");
+    let kept = kv_id("dev", "api/token");
+    let secret = format!("{BOUNDARY}/-/kv-secret/{gone}");
+    let version = format!("{BOUNDARY}/-/kv-version/{gone}.1");
+    add(
+        &mut lost.content,
+        [
+            item(secret.clone()),
+            item(version.clone()),
+            item(format!("{BOUNDARY}/-/kv-secret/{kept}")),
+        ],
+    );
+    let archive = lost.archive();
+    (lost, archive, vec![secret, version])
+}
+
+fn completed(archive: &[u8]) -> Record {
+    record(
+        "-",
+        "backup.completed",
+        json!({ "sha384": sha384(archive) }),
+    )
+}
+
+fn kv(path: &str) -> Value {
+    json!({ "kv_store": "dev", "path": path })
+}
+
+fn revoke(kid: &str) -> Value {
+    json!({ "written": [kid], "already": [], "pending": [], "unknown": [], "reason": "compromised" })
+}
+
+fn make(lost: &Lost, archive: &[u8], logs: &Logs) -> anyhow::Result<Made> {
+    lost.make(
+        &lost.w.recovery,
+        BOUNDARY,
+        &sha384(archive),
+        Some(lost.rewrap()),
+        Some(logs),
+    )
+}
+
+#[track_caller]
+fn why(r: anyhow::Result<Made>) -> String {
+    match r {
+        Ok(made) => panic!("a document was made: {:?}", made.input),
+        Err(e) => {
+            let e = e.to_string();
+            assert_no_key(&e);
+            e
+        }
+    }
+}
+
+/// What was revoked and deleted since the archive is in the document; what was written is only said.
+///
+/// verifies: REQ-BACKUP-034, REQ-BACKUP-064, REQ-BACKUP-083
+#[tokio::test]
+async fn the_log_since_the_archive_revokes_withholds_and_lists() {
+    let (lost, archive, gone) = lost();
+    let kid = Key::new().recipient().thumbprint().to_owned();
+    let signer = Signer::new();
+    let mut before = record("acme", "kv.delete", kv("api/token"));
+    before.at_ms = CREATED_MS - 120_000;
+    let records = [
+        before,
+        completed(&archive),
+        record("-", "key.revoke", revoke(&kid)),
+        record("acme", "kv.delete", kv("db/password")),
+        record("acme", "kv.write", kv("api/token")),
+        record("acme", "kv.delete", kv("never/there")),
+        record("acme", "session.signin", json!({})),
+        record("acme", "session.signin", json!({})),
+        record("newco", "kv.write", kv("new/secret")),
+    ];
+    let copy = Copy::new(&signer, &records);
+    let made = make(&lost, &archive, &copy.logs(&signer)).unwrap();
+    let input = &made.input;
+
+    assert!(!input.without_log);
+    assert_eq!(input.withhold, gone);
+    assert_eq!(input.logs.len(), 1);
+    assert_eq!(
+        (input.logs[0].origin.as_str(), input.logs[0].size),
+        (ORIGIN, records.len() as u64)
+    );
+    let label = thumbprint_label(&kid).unwrap();
+    let address = format!("{BOUNDARY}/-/key-revocation/kid/{label}");
+    assert!(
+        input.add.iter().any(|a| a.address == address),
+        "{:?}",
+        input.add
+    );
+    let said = made.findings.unwrap().to_text();
+    for line in [
+        "keys to revoke: 1",
+        "secrets withheld, to write again: 2",
+        "  dev/db/password (deleted)",
+        "  dev/never/there (deleted, not in the archive)",
+        "  dev/api/token",
+        "sign-ins since: 2",
+        "of the tenant newco that the archive has no key of: 1",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    // A path is said to the operator and is not in the document.
+    let document = String::from_utf8(input.to_bytes().unwrap()).unwrap();
+    for path in ["db/password", "api/token", "never/there", "newco"] {
+        assert!(!document.contains(path), "{document}");
+    }
+    assert_no_key(&document);
+    assert_no_key(&said);
+}
+
+/// verifies: REQ-BACKUP-083
+#[tokio::test]
+async fn prepare_refuses_a_log_that_is_changed_cut_short_or_signed_otherwise() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let records = [
+        record("acme", "kv.write", kv("api/token")),
+        completed(&archive),
+    ];
+
+    let copy = Copy::new(&signer, &records);
+    assert!(make(&lost, &archive, &copy.logs(&signer)).is_ok());
+    let said = why(make(&lost, &archive, &copy.logs(&Signer::new())));
+    assert!(said.contains("signed by no key"), "{said}");
+
+    let bundle = copy.dir().join(bundle_path(0, 2));
+    let mut changed = std::fs::read(&bundle).unwrap();
+    *changed.last_mut().unwrap() ^= 1;
+    std::fs::write(&bundle, changed).unwrap();
+    let said = why(make(&lost, &archive, &copy.logs(&signer)));
+    assert!(said.contains("does not verify"), "{said}");
+
+    // A shorter log, of which everything verifies, without the record of the backup.
+    let short = Copy::new(&signer, &records[..1]);
+    let said = why(make(&lost, &archive, &short.logs(&signer)));
+    assert!(said.contains("does not cover the archive"), "{said}");
+    let other = Copy::new(&signer, &[completed(b"another archive")]);
+    let said = why(make(&lost, &archive, &other.logs(&signer)));
+    assert!(said.contains("does not cover the archive"), "{said}");
+}
+
+#[tokio::test]
+async fn prepare_refuses_a_log_that_it_cannot_act_on() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let refused = |records: &[Record]| {
+        let copy = Copy::new(&signer, records);
+        why(make(&lost, &archive, &copy.logs(&signer)))
+    };
+
+    let said = refused(&[completed(&archive), record("acme", "kv.purge", json!({}))]);
+    assert!(said.contains("does not know"), "{said}");
+    let mut newer = record("acme", "session.signin", json!({}));
+    newer.release = "2.1.0";
+    let said = refused(&[completed(&archive), newer]);
+    assert!(
+        said.contains("a release that this one does not know"),
+        "{said}"
+    );
+    let said = refused(&[completed(&archive), record("-", "key.revoke", json!({}))]);
+    assert!(
+        said.contains("does not say what its action needs"),
+        "{said}"
+    );
+
+    // The folder is not the log's id, so no record opens.
+    let copy = Copy::new(&signer, &[completed(&archive)]);
+    let renamed = copy.root.path().join("copy");
+    std::fs::rename(copy.dir(), &renamed).unwrap();
+    let mut logs = copy.logs(&signer);
+    logs.dirs = vec![renamed];
+    let said = why(make(&lost, &archive, &logs));
+    assert!(said.contains("named by the"), "{said}");
+}
+
+/// The command takes the folder of the copy and the file of its key, and writes no document for a log that it refuses.
+///
+/// verifies: REQ-BACKUP-083
+#[tokio::test]
+async fn the_command_reads_a_copy_of_the_log() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let dir = TempDir::new().unwrap();
+    let path = |p: &Path| p.to_str().unwrap().to_owned();
+    let identity = path(&key_file(dir.path(), &lost.w.recovery));
+    let key = dir.path().join("log.key");
+    std::fs::write(&key, signer.text() + "\n").unwrap();
+    let out = dir.path().join("prepared.json");
+    let sha = sha384(&archive);
+    let (from, key, out_arg) = (path(lost.w.folder.path()), path(&key), path(&out));
+    let base = [
+        "restore",
+        "prepare",
+        "--boundary",
+        BOUNDARY,
+        "--from",
+        &from,
+        "--identity",
+        &identity,
+        "--expect-sha384",
+        &sha,
+        "--out",
+        &out_arg,
+    ];
+    let with = |more: &[&str]| store(&[&base[..], more].concat());
+
+    // A version of this release, so that the records are not of a newer one.
+    let mut done = completed(&archive);
+    done.release = sluis_version::VERSION;
+    let copy = Copy::new(&signer, std::slice::from_ref(&done));
+    let log = path(&copy.dir());
+
+    for usage in [
+        &["--log", &log][..],
+        &["--log-key", &key],
+        &["--log", &log, "--log-key", &key, "--without-log"],
+    ] {
+        let (code, said) = with(usage);
+        assert_eq!(code, Some(2), "{usage:?}: {said}");
+    }
+    let empty = TempDir::new().unwrap();
+    let (code, said) = with(&["--log", &path(empty.path()), "--log-key", &key]);
+    assert_eq!(code, Some(3), "{said}");
+    assert!(!out.exists());
+
+    let (code, said) = with(&["--log", &log, "--log-key", &key]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("keys to revoke: 0"), "{said}");
+    assert!(!said.contains("without the audit log"), "{said}");
+    assert!(out.exists());
+}

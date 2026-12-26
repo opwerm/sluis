@@ -3792,6 +3792,7 @@ dependencies = [
  "sluis-audit",
  "sluis-backup",
  "sluis-kit",
+ "sluis-log",
  "sluis-proto",
  "sluis-registry",
  "sluis-schema",

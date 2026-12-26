@@ -665,6 +665,9 @@ fn fact(plan: &Plan, action: &str, kinds: &BTreeMap<&str, u64>, reason: &str) ->
         members.insert("withheld".into(), json!(w.withheld));
         members.insert("revocations_added".into(), json!(w.revocations_added));
         members.insert("without_log".into(), json!(w.without_log));
+        if let Some(size) = w.log_size {
+            members.insert("log_size".into(), json!(size));
+        }
     }
     Event {
         action: Action {

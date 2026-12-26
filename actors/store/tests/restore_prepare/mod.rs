@@ -16,11 +16,14 @@ use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_store::revocation::thumbprint_label;
 use store::restore::input::Input;
-use store::restore::prepare::{self, Request, Rewrap};
+use store::restore::prepare::{self, Made, Request, Rewrap};
+use store::restore::rollforward::Logs;
 use store::restore::source::{Folder, KeyFile};
 use zeroize::Zeroizing;
 
-use super::{BOUNDARY, Content, Key, World, sha384};
+use super::{BOUNDARY, Content, Key, RELEASE, World, sha384};
+
+mod log;
 
 /// The data keys of the archives here: the tenant in the address, the name in the id, the tenant of the wrap's context,
 /// the purpose and the key.
@@ -47,6 +50,17 @@ fn context<'a>(tenant: &'a str, purpose: &'a str, recipient: &'a str) -> WrapCon
 /// The wrap of one data key for `holder`, as key@ writes it.
 pub(super) fn wrap_item(of: usize, holder: &Key) -> Item {
     let (tenant, name, scope, purpose, key) = KEYS[of];
+    wrap_of(tenant, name, scope, purpose, key, holder)
+}
+
+pub(super) fn wrap_of(
+    tenant: &str,
+    name: &str,
+    scope: &str,
+    purpose: &str,
+    key: [u8; 32],
+    holder: &Key,
+) -> Item {
     let to = label(holder);
     let made = wrap_data_key(
         &holder.recipient(),
@@ -133,6 +147,18 @@ impl Lost {
         expect: &str,
         rewrap: Option<Rewrap>,
     ) -> anyhow::Result<Input> {
+        self.make(identity, boundary, expect, rewrap, None)
+            .map(|made| made.input)
+    }
+
+    pub(super) fn make(
+        &self,
+        identity: &Key,
+        boundary: &str,
+        expect: &str,
+        rewrap: Option<Rewrap>,
+        log: Option<&Logs>,
+    ) -> anyhow::Result<Made> {
         let dir = tempfile::tempdir().unwrap();
         let identity = KeyFile::read(&key_file(dir.path(), identity)).unwrap();
         let folder = Folder::new(PathBuf::from(self.w.folder.path()));
@@ -143,6 +169,8 @@ impl Lost {
             identity: &identity,
             expect_sha384: expect,
             rewrap,
+            log,
+            release: RELEASE,
         })
     }
 }

@@ -20,8 +20,23 @@ You can restore only when you have all of these:
 
 - **Everyone signs in again.** Sessions, refresh tokens, grants and replay guards are not in an archive.
 - **Everything since the archive is gone**: values written, and accounts and clients added.
-- **What was revoked or erased since the archive comes back.** The roll-forward from the audit log is not built. Read the log from the archive's time, and revoke and erase again before users are let in.
-- **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it.
+- **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it. With [the audit log](#what-was-withdrawn-after-the-archive), `prepare` lists these secrets.
+- **Without the audit log, what was withdrawn since the archive comes back:** revoked keys and deleted secrets.
+
+## What was withdrawn after the archive
+
+An archive holds what was there when it was made. A key that was revoked later, and a KV secret that was deleted later, are in the audit log. Have [a copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) on your own machine and give it to [`store restore prepare`](/reference/cli/#store-restore-prepare), with or without a new node:
+
+```
+store restore prepare --boundary NAME --from DIR --identity FILE --expect-sha384 HEX --log DIR/main --log-key main.vkey --out prepared.json
+```
+
+- `--identity` is a key that opens the data keys, so the backup recovery key will do.
+- `--log` is the folder of one log in the copy. **Its name is the log's id**, as `AuditLog` has it. `--log-key` is that log's `verifier_key`. Give both once for each log and each copy.
+- The log must hold the fact `backup.completed` of the archive, so take the copy after that fact was filed.
+- `prepare` cannot know what was recorded after the newest checkpoint of the copy. It prints the time of the newest record: compare it with the time you lost the service.
+
+The document then revokes the keys again and leaves the deleted secrets out. The lists that `prepare` prints are for you alone and are not in the document. Keep them: write the withheld secrets again, and write or rotate those that were written since the archive.
 
 ## When the node's key is lost
 
@@ -30,7 +45,7 @@ The recovery key stays on your own machine. It is never copied to a node.
 1. **On the new node**, with store@ stopped, start key@ once. It makes its wrapping key and stops before it writes to the store. `key check` then prints the wrapping public key and its id.
 2. **List that thumbprint** as a recipient in the target's KeyPlan.
 3. **On the node, make a P-384 key pair for this restore alone.** Its public half goes to your machine; its private half, in PKCS#8 DER, stays on the node.
-4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the recovery key, the two public keys and the thumbprint typed from the node's console. Keep the SHA-384 of the document that it prints.
+4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the recovery key, the two public keys, the thumbprint typed from the node's console and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
 5. **Copy the document to the node.** In the steps below, `--identity` is then the private key of step 3, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
 6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign. Then delete the private key of step 3.
 
@@ -57,7 +72,7 @@ The recovery key stays on your own machine. It is never copied to a node.
 7. **Start store@**, then the other actors.
 8. **Give each KV store a new data key** with `sluis key rotate`.
 9. **Wait one hour** before users are let in, so that no spent grant or replayed request is accepted again.
-10. **Revoke and erase again** what was revoked or erased after the archive (see above).
+10. **Write again** the secrets that `prepare` listed. If no log was read, **revoke and delete again** what was revoked or deleted after the archive.
 
 ## Try it on the local installation
 

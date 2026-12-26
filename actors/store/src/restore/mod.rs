@@ -18,6 +18,7 @@ pub mod input;
 pub mod plan;
 pub mod prepare;
 pub mod prepared;
+pub mod rollforward;
 pub mod rules;
 pub mod source;
 pub mod target;
@@ -31,6 +32,7 @@ use atoom_blocks_state::Binding;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use sluis_kit::cli::{Flags, Refused, Usage};
 use sluis_kit::dial;
+use sluis_log::note::LogKey;
 
 use crate::bootstrap::Bootstrap;
 
@@ -114,11 +116,27 @@ fn prepare_flags(c: Command) -> Command {
                 .help("The document that is written, a new file"),
         )
         .arg(
+            value("log", "DIR")
+                .action(ArgAction::Append)
+                .requires("log-key")
+                .help("A copy of one audit log, in a folder named by the log's id"),
+        )
+        .arg(
+            value("log-key", "FILE")
+                .action(ArgAction::Append)
+                .requires("log")
+                .help("The verifier key of a log, as `sluis audit verify --key` takes it"),
+        )
+        .arg(
             Arg::new("without-log")
                 .long("without-log")
                 .action(ArgAction::SetTrue)
-                .required(true)
                 .help("Read no audit log: nothing that was withdrawn after the backup is withheld"),
+        )
+        .group(
+            ArgGroup::new("log-choice")
+                .args(["log", "without-log"])
+                .required(true),
         );
     for (name, hint, help) in [
         (
@@ -190,13 +208,16 @@ pub fn run_prepare(f: &Flags) -> anyhow::Result<()> {
     };
     let identity = source::KeyFile::read(&path("identity").context("--identity")?)?;
     let folder = source::Folder::new(path("from").context("--from")?);
-    let input = prepare::prepare(&prepare::Request {
+    let logs = logs(args)?;
+    let prepare::Made { input, findings } = prepare::prepare(&prepare::Request {
         boundary: &f.boundary,
         source: &folder,
         archive: flag("archive"),
         identity: &identity,
         expect_sha384: expect,
         rewrap,
+        log: logs.as_ref(),
+        release: sluis_version::VERSION,
     })?;
     let sha384 = input.write_new(&path("out").context("--out")?)?;
     let added = input.added_by_kind();
@@ -205,7 +226,8 @@ pub fn run_prepare(f: &Flags) -> anyhow::Result<()> {
         let json = serde_json::json!({
             "prepared_sha384": sha384, "without_log": input.without_log,
             "node_thumbprint": input.node_thumbprint, "identity_thumbprint": input.identity_thumbprint,
-            "added": added,
+            "added": added, "withheld": input.withhold.len(),
+            "log": findings.as_ref().map(rollforward::Findings::to_json),
         });
         writeln!(out, "{json}")?;
     } else {
@@ -218,12 +240,33 @@ pub fn run_prepare(f: &Flags) -> anyhow::Result<()> {
             )?,
             None => writeln!(out, "no data key was wrapped anew")?,
         }
-        writeln!(
-            out,
-            "without the audit log: what was withdrawn after the backup comes back"
-        )?;
+        match &findings {
+            Some(findings) => write!(out, "{}", findings.to_text())?,
+            None => writeln!(
+                out,
+                "without the audit log: what was withdrawn after the backup comes back"
+            )?,
+        }
     }
     Ok(())
+}
+
+/// The copies of the audit log of `prepare` and their keys; `None` with `--without-log`.
+fn logs(args: &ArgMatches) -> anyhow::Result<Option<rollforward::Logs>> {
+    let all = |name: &str| args.get_many::<String>(name).into_iter().flatten();
+    let dirs: Vec<PathBuf> = all("log").map(PathBuf::from).collect();
+    if dirs.is_empty() {
+        return Ok(None);
+    }
+    let keys = all("log-key")
+        .map(|file| {
+            let text = std::fs::read_to_string(file)
+                .map_err(|e| Usage(format!("--log-key: the file cannot be read ({})", e.kind())))?;
+            LogKey::parse(&text)
+                .map_err(|e| Usage(format!("--log-key: not a verifier key ({e})")).into())
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(Some(rollforward::Logs { dirs, keys }))
 }
 
 /// A digest the operator gives: SHA-384 in lower-case hex.

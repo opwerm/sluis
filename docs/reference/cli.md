@@ -317,10 +317,20 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 It runs on the operator's machine, before [`plan`](#store-restore-plan). It reads no bootstrap file and dials nothing. It opens a [backup archive](/reference/backup-archive/) with a key that the archive lists, such as the backup recovery key, wraps the data keys again for a new node, and writes one document.
 
 ```
-store restore prepare --boundary NAME --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX --without-log [--for-archive PUB --for-node PUB --for-node-thumbprint T] --out FILE
+store restore prepare --boundary NAME --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX (--log DIR... --log-key FILE... | --without-log) [--for-archive PUB --for-node PUB --for-node-thumbprint T] --out FILE
 ```
 
-`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`. `--without-log` says that the audit log is not read, so nothing that was withdrawn after the backup is withheld.
+`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`. Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
+
+- `--log DIR` is the folder of one log in [a copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log). The folder's name is the log's id. `--log-key FILE` holds the log's verifier key, as `sluis audit verify --key` takes it. Both may be given more than once, for more logs and copies;
+- `--without-log` says that the log is not read, so nothing that was withdrawn after the backup is withheld.
+
+With `--log`, `prepare` checks each copy (the signature of the newest checkpoint, the root hash and every entry bundle), requires the fact `backup.completed` with the archive's SHA-384, and opens the records from a minute before the archive on with the archive's `evidence` keys. The document then has:
+
+- a `KeyRevocation` for every key that a `key.revoke` record names;
+- every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions.
+
+It prints, and does not write into the document: the keys to revoke; the secrets withheld; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive.
 
 The three flags of the new node are given together or not at all:
 
@@ -330,7 +340,14 @@ The three flags of the new node are given together or not at all:
 
 The document (`restore-input/1`, canonical JSON) holds the archive's SHA-384, the wrap of the archive key, and one wrap for each data key that has none for the node. It holds no KV path, no secret's name, no value and no unwrapped key; the address of a wrap names a tenant or a KV store by its id. The file is made with mode 0600 and is never written over. The command prints the SHA-384 of the document.
 
-It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, another thumbprint than the key of `--for-node` has, and an `--out` that exists.
+It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, another thumbprint than the key of `--for-node` has, and an `--out` that exists. With `--log` it also refuses:
+
+- a copy that does not verify, or whose newest checkpoint no `--log-key` signed;
+- a log that holds no `backup.completed` of the archive;
+- a record of an action that this release does not know, or has no code for, and a record of a newer release;
+- a record that does not open (the name of the `--log` folder is not the log's id), that disagrees with its entry, or that lacks what its action needs.
+
+No document is written then.
 
 ## `store restore plan`
 
@@ -387,7 +404,7 @@ It does this, in this order:
 6. It reads all items back from the drivers. The count and the digest of each kind must be those of the plan. An item that the plan does not hold is a mismatch.
 7. It records `restore.completed`, and then sets `MaintenanceMode` to `open`. The mark stays.
 
-The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. `restore.started` and `restore.completed` also say whether the log was left unread (`without_log`), and hold the SHA-384 of the prepared document, the node's thumbprint and the counts of the wraps and revocations added and of the items withheld. They hold no person, tenant name or address.
+The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. `restore.started` and `restore.completed` also say whether the log was left unread (`without_log`) or how many entries the copies held (`log_size`), and hold the SHA-384 of the prepared document, the node's thumbprint and the counts of the wraps and revocations added and of the items withheld. They hold no person, tenant name or address.
 
 It prints, for each kind, the items, how many were written, were already there or had expired, and how many were read back with their digest. It does not print the mark. It then says what to do next:
 

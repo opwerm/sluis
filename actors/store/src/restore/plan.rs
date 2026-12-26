@@ -102,6 +102,8 @@ pub struct Withdrawals {
     /// Revocations of the document that the archive already has.
     pub revocations_held: u64,
     pub withheld: u64,
+    /// The entries of the copies of the log that the document was read from; None without a log.
+    pub log_size: Option<u64>,
 }
 
 /// A plan that nothing refuses.
@@ -594,6 +596,9 @@ fn withdrawals(prepared: Option<&Prepared>, kinds: &[Row], revocations_held: u64
         revocations_added: added(REVOCATION_KIND),
         revocations_held,
         withheld: kinds.iter().map(|r| r.withheld).sum(),
+        log_size: prepared
+            .filter(|p| !p.input.without_log)
+            .map(|p| p.input.logs.iter().map(|l| l.size).sum()),
     }
 }
 
@@ -780,6 +785,7 @@ impl Plan {
                 "revocations_added": self.withdrawals.revocations_added,
                 "revocations_held": self.withdrawals.revocations_held,
                 "withheld": self.withdrawals.withheld,
+                "log_size": self.withdrawals.log_size,
             },
             "warnings": self.warnings(),
             "notes": self.notes(),
