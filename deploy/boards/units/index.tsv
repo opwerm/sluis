@@ -3,6 +3,7 @@ sluis-drv-exporter-dir@dev.service	sluis-drv-exporter-dir@.service	driver	driver
 sluis-drv-exporter-fs-copy@dev.service	sluis-drv-exporter-fs-copy@.service	driver	drivers/exporter/fs	sluis-drv-exporter-fs-dev	61033	sluis-driver-exporter-fs	sluis-exporter
 sluis-drv-exporter-fs-log@dev.service	sluis-drv-exporter-fs-log@.service	driver	drivers/exporter/fs	sluis-drv-exporter-fs-dev	61033	sluis-driver-exporter-fs	sluis-driver-writer-fs,sluis-exporter
 sluis-drv-exporter-fs@dev.service	sluis-drv-exporter-fs@.service	driver	drivers/exporter/fs	sluis-drv-exporter-fs-dev	61033	sluis-driver-exporter-fs	sluis-exporter
+sluis-drv-exporter-s3-copy@dev.service	sluis-drv-exporter-s3-copy@.service	driver	drivers/exporter/s3	sluis-drv-exporter-s3-dev	61034	sluis-driver-exporter-s3	sluis-exporter
 sluis-drv-exporter-s3@dev.service	sluis-drv-exporter-s3@.service	driver	drivers/exporter/s3	sluis-drv-exporter-s3-dev	61034	sluis-driver-exporter-s3	sluis-exporter
 sluis-drv-indexer-fs@dev.service	sluis-drv-indexer-fs@.service	driver	drivers/indexer/fs	sluis-drv-indexer-fs-dev	61028	sluis-driver-indexer-fs	sluis-audit-search,sluis-driver-writer-fs
 sluis-drv-indexer-sqlite@dev.service	sluis-drv-indexer-sqlite@.service	driver	drivers/indexer/sqlite	sluis-drv-indexer-sqlite-dev	61026	sluis-driver-indexer-sqlite	sluis-audit-search

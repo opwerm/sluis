@@ -82,11 +82,12 @@
 #                               only) and refuses when it holds a DataKeyWrap item.
 #   SLUIS_BOARDS_BACKUP_DRIVER  the blob driver of the backup job of exporter@ for every board of the run: folder or s3.
 #                               UNSET, each board keeps the one it runs now (none yet: folder). s3 installs the S3 driver's
-#                               unit and an exporter@ unit that requires it instead of the folder driver; the operator puts
-#                               the bucket, the AWS config file, the certificate and the credential helper on the board first
-#                               (docs/runtimes/bare-metal.md, "Backups to a bucket"), and the run refuses a board that lacks
-#                               one of the files. It needs drivers/exporter/s3 in dist/arm64. Switching back is a deploy with
-#                               folder. Archives written by one driver are not moved to the other.
+#                               two units (the archives, the copy of the audit log) and an exporter@ unit that requires them
+#                               instead of the folder driver; the operator puts the two buckets' files, the AWS config file,
+#                               the certificate and the credential helper on the board first (docs/runtimes/bare-metal.md,
+#                               "Backups to a bucket"), and the run refuses a board that lacks one of the files. It needs
+#                               drivers/exporter/s3 in dist/arm64. Switching back is a deploy with folder. What one driver
+#                               wrote is not moved to the other; after a switch, remove exporter@'s log-copy.json (same page).
 #   SLUIS_BOARD_CARD_SERIALS    the serial of each board's card: space-separated board=serial pairs (the board named as in
 #                               SLUIS_BOARDS; a serial is 1 to 10 digits). Required for every deploy that reaches a board
 #                               that runs the card driver, whether or not the run names SLUIS_BOARDS_KEY_DRIVER: with the
@@ -262,9 +263,9 @@ stage() { # dir
 		case "$binary" in
 		drivers/key/software) [ "$keydrv" = software ] || continue ;;
 		drivers/key/yubikey-piv) [ "$keydrv" = yubikey-piv ] || continue ;;
-		# The two blob drivers of the backup job serve one socket too. The folder driver's other units (the copy of the audit
-		# log and its source) run with either.
-		drivers/exporter/fs) [ "$bkpdrv" = folder ] || [ "$template" != sluis-drv-exporter-fs@.service ] || continue ;;
+		# The two blob drivers of the backup job serve one socket too, for the archives and for the copy of the audit log. The
+		# folder driver's unit that reads the log runs with either.
+		drivers/exporter/fs) [ "$bkpdrv" = folder ] || [ "$template" = sluis-drv-exporter-fs-log@.service ] || continue ;;
 		drivers/exporter/s3) [ "$bkpdrv" = s3 ] || continue ;;
 		actors/ca) [ "$tokencert" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		esac
@@ -444,7 +445,7 @@ board_backup_driver() { # board
 # puts there (docs/runtimes/bare-metal.md, "Backups to a bucket"): the unit would not start and exporter@ would be down.
 board_has_s3_files() { # board
 	# shellcheck disable=SC2016 # the loop runs on the board
-	board_ssh_n "$1" 'for f in /etc/sluis/backup-s3-dev.env /etc/sluis/backup-s3-dev.aws /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.crt /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.key; do sudo -n test -f "$f" || { echo "boards: missing on the board: $f" >&2; exit 1; }; done' || {
+	board_ssh_n "$1" 'for f in /etc/sluis/backup-s3-dev.env /etc/sluis/log-copy-s3-dev.env /etc/sluis/backup-s3-dev.aws /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.crt /etc/sluis/credentials/dev/sluis-drv-exporter-s3/backup-s3.key; do sudo -n test -f "$f" || { echo "boards: missing on the board: $f" >&2; exit 1; }; done' || {
 		echo "boards: the board '$1' is not ready for the S3 backup driver" >&2
 		return 1
 	}

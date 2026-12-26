@@ -349,8 +349,9 @@ deploy)
 			systemctl disable --now "$other" 2>&1 | sed "s|^|disable $other: |" || true # takes the link of add-wants away too
 		fi
 	done
-	# The two blob drivers of the backup job serve one socket too: where this deploy starts one, the other is stopped.
-	for pair in fs:s3 s3:fs; do
+	# The two blob drivers of the backup job serve one socket too, and one more for the copy of the audit log: where this
+	# deploy starts one, the other is stopped.
+	for pair in fs:s3 s3:fs fs-copy:s3-copy s3-copy:fs-copy; do
 		printf '%s\n' "${units[@]}" | grep -qx "sluis-drv-exporter-${pair%:*}@$boundary.service" || continue
 		other=sluis-drv-exporter-${pair#*:}@$boundary.service
 		if systemctl cat "$other" >/dev/null 2>&1; then

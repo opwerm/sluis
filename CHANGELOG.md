@@ -3,7 +3,8 @@
 ## Unreleased
 
 - The backup job only adds to its destination: it no longer lists it and no longer reads an archive back, so a credential that can only add an object is enough ([Backup archive](docs/reference/backup-archive.md#the-backup-job)). A send that gets no answer is repeated with the same file under the same name. **For operators:** when the next archive is due is now kept in exporter@'s `job-state.json`, so the job makes one archive at once after the update; an archive that was unfinished at the update is announced as `interrupted`.
-- The backup job can write its archives to a bucket of S3: a new blob driver, `sluis-driver-exporter-s3`, in place of the folder driver, which stays the default. **For operators:** a board takes it with `SLUIS_BOARDS_BACKUP_DRIVER=s3` ([Backups to a bucket](docs/runtimes/bare-metal.md#backups-to-a-bucket)). The role of a board needs only `s3:PutObject` under its prefix. Not yet run on a board or against AWS.
+- The backup job can write its archives to a bucket of S3: a new blob driver, `sluis-driver-exporter-s3`, in place of the folder driver, which stays the default. **For operators:** a board takes it with `SLUIS_BOARDS_BACKUP_DRIVER=s3` ([Backups to a bucket](docs/runtimes/bare-metal.md#backups-to-a-bucket)). The role of a board needs only `s3:PutObject` under its prefix. An external test board has written archives to a locked bucket.
+- With the S3 driver, the [copy of the audit log](docs/reference/backup-archive.md#the-copy-of-the-audit-log) goes to a bucket too, through a second unit, `sluis-drv-exporter-s3-copy@.service`. It has not run against a bucket yet. **For operators:** a board that runs the S3 driver needs `/etc/sluis/log-copy-s3-dev.env` before its next deploy, which is refused without it. Then remove exporter@'s `log-copy.json`, so that the whole log is sent ([Backups to a bucket](docs/runtimes/bare-metal.md#backups-to-a-bucket)).
 
 ## 0.1.0-alpha.1
 

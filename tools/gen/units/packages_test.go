@@ -704,9 +704,9 @@ func TestDriverUnitsHaveNoInstallSection(t *testing.T) {
 	}
 }
 
-// The S3 blob driver is the one unit of exporter@'s pieces that has the node's cloud certificate and the files that name it; the
-// default unit of exporter@ keeps the folder driver, and its variant differs from it only in which of the two it starts and joins.
-// This reads the units; it starts none.
+// The units of the S3 blob driver are the only ones of exporter@'s pieces that have the node's cloud certificate and the files that
+// name it; the default unit of exporter@ keeps the folder driver, and its variant differs from it only in which of the two it
+// starts and joins. This reads the units; it starts none.
 func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
 	files := generate(t)
 	drv := files["sluis-drv-exporter-s3@.service"]
@@ -722,11 +722,29 @@ func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
 			t.Errorf("the S3 driver's unit lacks %q", want)
 		}
 	}
-	if strings.Contains(drv, "AWS_ACCESS_KEY") || strings.Contains(drv, "StateDirectory=") {
-		t.Error("the S3 driver's unit holds an access key or a state directory")
+	// The copy of the audit log has a process of its own: the node's identity, the same, and a bucket of its own.
+	logCopy := files["sluis-drv-exporter-s3-copy@.service"]
+	for _, want := range []string{
+		"/exporter/s3 serve --boundary %i --socket /run/sluis/exporter/%i/log-copy.sock " +
+			"--bucket ${SLUIS_LOG_COPY_BUCKET} --region ${SLUIS_LOG_COPY_REGION} --prefix ${SLUIS_LOG_COPY_PREFIX} ",
+		"User=sluis-drv-exporter-s3-%i\n",
+		"LoadCredentialEncrypted=backup-s3.key:/etc/sluis/credentials/%i/sluis-drv-exporter-s3/backup-s3.key\n",
+		"LoadCredentialEncrypted=backup-s3.crt:/etc/sluis/credentials/%i/sluis-drv-exporter-s3/backup-s3.crt\n",
+		"Environment=AWS_CONFIG_FILE=/etc/sluis/backup-s3-%i.aws\n",
+		"Environment=AWS_EC2_METADATA_DISABLED=true\n",
+		"EnvironmentFile=/etc/sluis/log-copy-s3-%i.env\n",
+	} {
+		if !strings.Contains(logCopy, want) {
+			t.Errorf("the S3 driver's unit for the copy of the audit log lacks %q", want)
+		}
+	}
+	for _, unit := range []string{drv, logCopy} {
+		if strings.Contains(unit, "AWS_ACCESS_KEY") || strings.Contains(unit, "StateDirectory=") {
+			t.Error("a unit of the S3 driver holds an access key or a state directory")
+		}
 	}
 	for name, body := range files {
-		if strings.Contains(name, ".service") && name != "sluis-drv-exporter-s3@.service" &&
+		if strings.Contains(name, ".service") && !strings.HasPrefix(name, "sluis-drv-exporter-s3") &&
 			(strings.Contains(body, "backup-s3") || strings.Contains(body, "AWS_")) {
 			t.Errorf("%s names the cloud credential or its configuration", name)
 		}
@@ -735,9 +753,12 @@ func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
 	if strings.Contains(def, "exporter-s3") {
 		t.Error("the default unit of exporter@ names the S3 driver")
 	}
-	// The S3 driver takes the socket of the folder driver's first unit. The units of the copy of the audit log stay, and so
-	// does the folder driver's group, which exporter@ reaches their sockets through.
-	want := strings.ReplaceAll(def, "sluis-drv-exporter-fs@%i.service", "sluis-drv-exporter-s3@%i.service")
+	// The S3 driver takes the sockets of the folder driver's units that write. The unit that reads the audit log stays, and so
+	// does the folder driver's group, which exporter@ reaches its socket through.
+	want := strings.NewReplacer(
+		"sluis-drv-exporter-fs@%i.service", "sluis-drv-exporter-s3@%i.service",
+		"sluis-drv-exporter-fs-copy@%i.service", "sluis-drv-exporter-s3-copy@%i.service",
+	).Replace(def)
 	sorted := func(s string) []string {
 		words := strings.Fields(s)
 		slices.Sort(words)
@@ -747,10 +768,13 @@ func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
 	if !strings.Contains(variant, added) || !slices.Equal(sorted(strings.Replace(variant, added, "", 1)), sorted(want)) {
 		t.Errorf("the S3 variant of exporter@ differs in more than the driver:\n%s", variant)
 	}
-	for _, unit := range []string{"sluis-drv-exporter-fs-copy@%i.service", "sluis-drv-exporter-fs-log@%i.service"} {
+	for _, unit := range []string{"sluis-drv-exporter-s3-copy@%i.service", "sluis-drv-exporter-fs-log@%i.service"} {
 		if !strings.Contains(variant, unit) {
 			t.Errorf("the S3 variant of exporter@ does not require %s", unit)
 		}
+	}
+	if strings.Contains(variant, "sluis-drv-exporter-fs-copy@") {
+		t.Error("the S3 variant of exporter@ still starts the folder of the copy, on the socket of the bucket")
 	}
 }
 
