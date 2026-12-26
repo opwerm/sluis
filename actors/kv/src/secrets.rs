@@ -18,6 +18,7 @@ use sluis_proto::sluis::store::v2alpha1::{
     Consistency, GetRequest, Item, ListRequest, Operation, Verb, WriteRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::Address;
+use sluis_store::kvid::{PATH_LABEL, hashed, secret_id};
 
 use crate::names;
 use crate::ports::{CALL, Ports, down, failed, integrity};
@@ -33,7 +34,6 @@ const BY_ANCESTOR: &str = "by_ancestor";
 pub const PAGE: usize = 64;
 
 /// The labels of the keyed hashes, one for each use of the key purpose `mac`.
-const PATH_LABEL: &str = "sluis-kv-path-v1";
 const FOLDER_LABEL: &str = "sluis-kv-folder-v1";
 /// The label of the tag of a page token ([`crate::page`]).
 pub const PAGE_LABEL: &str = "sluis-kv-page-v1";
@@ -127,31 +127,6 @@ fn generation(envelope: &[u8]) -> Option<u32> {
     rest.first_chunk().map(|g| u32::from_be_bytes(*g))
 }
 
-/// Base32 of RFC 4648 in lower case and without padding: the characters an id may have, and the same id for the same hash.
-fn base32(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
-    let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
-    let (mut held, mut bits) = (0u32, 0u32);
-    for b in bytes {
-        held = (held << 8) | u32::from(*b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            out.push(char::from(ALPHABET[(held >> bits & 31) as usize]));
-        }
-        held &= (1 << bits) - 1;
-    }
-    if bits > 0 {
-        out.push(char::from(ALPHABET[(held << (5 - bits) & 31) as usize]));
-    }
-    out
-}
-
-/// The input of a keyed hash of a name in a store. The name of a store holds no zero byte, so two pairs never give one input.
-fn hashed(store: &str, name: &str) -> Vec<u8> {
-    [store.as_bytes(), &[0], name.as_bytes()].concat()
-}
-
 impl Secrets {
     #[must_use]
     pub fn new(ports: Ports) -> Self {
@@ -192,7 +167,7 @@ impl Secrets {
         Ok(Place {
             store: store.to_owned(),
             path: path.to_owned(),
-            id: format!("{store}.{}", base32(&h)),
+            id: secret_id(store, &h),
         })
     }
 
@@ -641,22 +616,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_id_is_lower_case_base32_without_padding() {
-        for (plain, coded) in [
-            ("", ""),
-            ("f", "my"),
-            ("fo", "mzxq"),
-            ("foo", "mzxw6"),
-            ("foob", "mzxw6yq"),
-            ("fooba", "mzxw6ytb"),
-            ("foobar", "mzxw6ytboi"),
-        ] {
-            assert_eq!(base32(plain.as_bytes()), coded);
-        }
-        assert_eq!(base32(&[0xff; MAC]).len(), 77);
-    }
-
-    #[test]
     fn the_generation_is_in_the_clear_header_of_the_two_kinds() {
         let sealed = [&[0x01, 0x07, 0, 0, 1, 2][..], &[9; 28]].concat();
         assert_eq!(generation(&sealed), Some(258));
@@ -668,11 +627,5 @@ mod tests {
         ] {
             assert_eq!(generation(bad), None);
         }
-    }
-
-    #[test]
-    fn the_input_of_a_hash_keeps_the_store_and_the_name_apart() {
-        assert_ne!(hashed("a", "b/c"), hashed("a", "b"));
-        assert_ne!(hashed("ab", "c"), hashed("a", "bc"));
     }
 }

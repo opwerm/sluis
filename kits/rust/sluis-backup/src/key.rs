@@ -2,14 +2,13 @@
 
 use aws_lc_rs::aead::{AES_256_GCM, RandomizedNonceKey};
 use aws_lc_rs::agreement::{
-    ECDH_P384, EphemeralPrivateKey, ParsedPublicKey, ParsedPublicKeyFormat, UnparsedPublicKey,
-    agree_ephemeral,
+    ECDH_P384, ParsedPublicKey, ParsedPublicKeyFormat, PrivateKey, UnparsedPublicKey, agree,
 };
 use aws_lc_rs::key_wrap::{AES_256, AesKek, KeyWrap};
-use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::{digest, hkdf, hmac};
 use zeroize::Zeroizing;
 
+use crate::datakey::WrapContext;
 use crate::error::{Error, Result};
 use crate::header::Stanza;
 use crate::json::base64url;
@@ -20,7 +19,7 @@ pub const P384_METHOD: &str = "ECDH-P384-HKDF-SHA384-A256KW";
 /// The SubjectPublicKeyInfo of an uncompressed P-384 point: this prefix length, then the point.
 const SPKI: usize = 120;
 const POINT: usize = 97;
-const KEY: usize = 32;
+pub(crate) const KEY: usize = 32;
 /// A 32-byte key under AES key wrap (RFC 3394).
 const WRAPPED: usize = KEY + 8;
 
@@ -172,14 +171,9 @@ impl P384Recipient {
 
 impl Recipient for P384Recipient {
     fn wrap(&self, labels: &Labels, key: &ArchiveKey, boundary: &str) -> Result<Stanza> {
-        let ephemeral = EphemeralPrivateKey::generate(&ECDH_P384, &SystemRandom::new())?;
-        let enc = ephemeral.compute_public_key()?.as_ref().to_vec();
-        let peer = UnparsedPublicKey::new(&ECDH_P384, &self.point);
-        let wrapped = agree_ephemeral(ephemeral, peer, Error::Crypto, |secret| {
-            let mut out = vec![0; WRAPPED];
-            kek(labels, secret, boundary, &self.thumbprint)?.wrap(key.as_bytes(), &mut out)?;
-            Ok(out)
-        })?;
+        let ephemeral = PrivateKey::generate(&ECDH_P384)?;
+        let context = archive(labels, boundary, &self.thumbprint);
+        let (enc, wrapped) = wrap_key(labels.wrap, &context, &ephemeral, self, key.as_bytes())?;
         Stanza::new(P384_METHOD, &self.thumbprint, enc, wrapped)
     }
 }
@@ -199,34 +193,83 @@ pub fn open_p384(
     if stanza.method() != P384_METHOD || stanza.wrapped().len() != WRAPPED {
         return Err(Error::Unwrap);
     }
+    let context = archive(labels, boundary, stanza.recipient());
+    unwrap_key(labels.wrap, &context, secret, stanza.wrapped()).map(ArchiveKey)
+}
+
+/// What the wrap of an archive key is bound to, as key@ binds a data key: the boundary, no tenant, the purpose, the
+/// generation (an archive key has one) and the recipient.
+fn archive<'a>(labels: &'a Labels, boundary: &'a str, recipient: &'a str) -> WrapContext<'a> {
+    WrapContext {
+        boundary,
+        tenant: "-",
+        purpose: labels.purpose,
+        generation: 1,
+        recipient,
+    }
+}
+
+/// Wraps `key` for `recipient` with the ephemeral key `ephemeral`; returns the ephemeral public point and the wrap. The one
+/// wrap of an archive key and of a data key.
+pub(crate) fn wrap_key(
+    prefix: &str,
+    context: &WrapContext<'_>,
+    ephemeral: &PrivateKey,
+    recipient: &P384Recipient,
+    key: &[u8; KEY],
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let enc = ephemeral.compute_public_key()?.as_ref().to_vec();
+    let peer = UnparsedPublicKey::new(&ECDH_P384, &recipient.point);
+    let wrapped = agree(ephemeral, peer, Error::Crypto, |secret| {
+        let mut out = vec![0; WRAPPED];
+        kek(prefix, context, secret)?.wrap(key, &mut out)?;
+        Ok(out)
+    })?;
+    Ok((enc, wrapped))
+}
+
+/// The unwrap of [`wrap_key`], from the shared secret.
+pub(crate) fn unwrap_key(
+    prefix: &str,
+    context: &WrapContext<'_>,
+    secret: &[u8],
+    wrapped: &[u8],
+) -> Result<Zeroizing<[u8; KEY]>> {
+    if wrapped.len() != WRAPPED {
+        return Err(Error::Unwrap);
+    }
     let mut key = Zeroizing::new([0; KEY]);
     // The library wants room for the whole wrapped key.
     let mut out = Zeroizing::new([0; WRAPPED]);
-    let plain = kek(labels, secret, boundary, stanza.recipient())?
-        .unwrap(stanza.wrapped(), &mut *out)
+    let plain = kek(prefix, context, secret)?
+        .unwrap(wrapped, &mut *out)
         .map_err(|_| Error::Unwrap)?;
     if plain.len() != KEY {
         return Err(Error::Unwrap);
     }
     key.copy_from_slice(plain);
-    Ok(ArchiveKey(key))
+    Ok(key)
 }
 
-/// The key-encryption key of a wrap, bound to what the wrap is for, as key@ binds a data key: the boundary, no tenant, the purpose,
-/// the generation (an archive key has one) and the recipient.
-fn kek(labels: &Labels, secret: &[u8], boundary: &str, recipient: &str) -> Result<AesKek> {
-    let mut info = labels.wrap.as_bytes().to_vec();
+/// The key-encryption key of a wrap, bound to its context.
+fn kek(prefix: &str, context: &WrapContext<'_>, secret: &[u8]) -> Result<AesKek> {
+    let mut info = prefix.as_bytes().to_vec();
     let text = |info: &mut Vec<u8>, s: &str| -> Result<()> {
         let len = u16::try_from(s.len()).map_err(|_| Error::Crypto)?;
         info.extend(len.to_be_bytes());
         info.extend(s.as_bytes());
         Ok(())
     };
-    text(&mut info, boundary)?;
-    text(&mut info, "-")?;
-    text(&mut info, labels.purpose)?;
-    info.extend(1u32.to_be_bytes());
-    text(&mut info, recipient)?;
+    let tenant = if context.tenant.is_empty() {
+        "-"
+    } else {
+        context.tenant
+    };
+    text(&mut info, context.boundary)?;
+    text(&mut info, tenant)?;
+    text(&mut info, context.purpose)?;
+    info.extend(context.generation.to_be_bytes());
+    text(&mut info, context.recipient)?;
     let k = expand::<KEY>(&[], secret, &info)?;
     Ok(AesKek::new(&AES_256, &*k)?)
 }

@@ -59,21 +59,7 @@ pub fn thumbprint_label(thumbprint: &str) -> Option<String> {
     if raw.len() != 32 {
         return None;
     }
-    const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
-    let (mut out, mut buf, mut bits) = (String::new(), 0u32, 0u32);
-    for b in raw {
-        buf = (buf << 8) | u32::from(b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            out.push(char::from(ALPHABET[((buf >> bits) & 31) as usize]));
-        }
-        buf &= (1 << bits) - 1;
-    }
-    if bits > 0 {
-        out.push(char::from(ALPHABET[((buf << (5 - bits)) & 31) as usize]));
-    }
-    Some(out)
+    Some(crate::kvid::base32(&raw))
 }
 
 /// The id of the item that revokes the key `kid` (an RFC 7638 thumbprint), or `None` for a kid that is not one.

@@ -14,6 +14,9 @@
 //! - [`File::of`] gives what the manifest says of a kind for a set of items, so that what a store holds can be compared with what
 //!   it should hold.
 //!
+//! The wrap of an archive key is key@'s wrap of a data key, so this crate has both, and the envelope that such a key
+//! seals: [`datakey`] and [`envelope`], for a restore on the operator's machine.
+//!
 //! The mechanics know no program: the caller gives the [`Labels`] and the kinds. sluis's own are in [`sluis`].
 //!
 //! **An archive is not one moment.** The store has no read at one point in time, so each item is right by itself, and all of them
@@ -25,6 +28,8 @@
 //! Whoever writes what it reads runs [`verify`] over the archive first (REQ-BACKUP-003).
 
 mod chunks;
+pub mod datakey;
+pub mod envelope;
 mod error;
 mod header;
 mod item;

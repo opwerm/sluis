@@ -16,7 +16,7 @@ pub enum Error {
     #[error("no key that was given is a recipient of the archive")]
     NoKey,
     #[error(
-        "the archive key cannot be unwrapped: the wrap was changed, or it was made for another boundary or key"
+        "the key cannot be unwrapped: the wrap was changed, or it was made for another boundary or key"
     )]
     Unwrap,
     #[error("the header of the archive was changed")]
@@ -40,6 +40,8 @@ pub enum Error {
         line: u64,
         rule: &'static str,
     },
+    #[error("the envelope cannot be opened: it was changed, or it is of another key or address")]
+    Envelope,
     /// The cryptographic library failed, which it does for no input of an archive.
     #[error("the cryptographic library failed")]
     Crypto,
@@ -69,6 +71,7 @@ impl Error {
             Self::ReadWindow => "read-window",
             Self::File { .. } => "file",
             Self::Item { .. } => "item",
+            Self::Envelope => "envelope",
             Self::Crypto => "crypto",
         }
     }

@@ -13,5 +13,39 @@
   "info": "736c7569732d777261702d7631000470726f6400047465616d0006736563726574000000010013726563697069656e742d6c6162656c2d6f6e65",
   "kek": "68be5fbb4abb39f97cd442bce13a4bec2fe27eff8e857dc4983c38cab2319c8f",
   "data_key": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
-  "wrapped_key": "519a5bf7f56fbe6ff6cdfa1c5a7ec93d1a41375f6098eb3d4b35e5a4237159687d0e382e9723fa6a"
+  "wrapped_key": "519a5bf7f56fbe6ff6cdfa1c5a7ec93d1a41375f6098eb3d4b35e5a4237159687d0e382e9723fa6a",
+  "more_note": "The members wraps and record are for a restore on the operator's machine, read by Go and by Rust. Each wrap is for the recipient key above, in the same installation; its recipient is that key's label (the lower-case base32 of its RFC 7638 thumbprint), and a tenant of \"\" is a key of the boundary. The record is an audit record sealed under the data key of the tenant wrap (docs/reference/store-api.md, the sealed envelope; a fixed nonce, for the vector alone). The boundary wrap holds the mac key of mac-vectors.json. Made with a program of the Go standard library alone.",
+  "wraps": [
+    {
+      "name": "tenant",
+      "tenant": "acme",
+      "purpose": "evidence",
+      "generation": 1,
+      "recipient": "5ky6e3d7vguuib5kmmo67g5252nwmizuwl7x2xbbcpap5uh5k54a",
+      "ephemeral_private": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f70",
+      "ephemeral_public": "04dcd1d3e36f25e675bda55b28b3cfbe3d284287e1f9d16ac575b76c3c7036df30fe2a8f9be472194323e98b7441fd8eab4f8c2842a047ff97feeb592f6c00f252d07c5089eff7b3dd47498178e64989c5fa1257dc00dbc644bbc864ba5616aae4",
+      "data_key": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "wrapped_key": "7aa136871b7ecc932e53bf89e6031c39dbfd7e46ece35473e75204ed27b18a4a74dce94d451e59ad"
+    },
+    {
+      "name": "boundary",
+      "tenant": "",
+      "purpose": "mac",
+      "generation": 1,
+      "recipient": "5ky6e3d7vguuib5kmmo67g5252nwmizuwl7x2xbbcpap5uh5k54a",
+      "ephemeral_private": "5152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+      "ephemeral_public": "043a860a21309191547654d50924258b60a2c1b2fd84db70684f5c7e3dfe39692b39dfb8b82466ec9df9b6b44abea785c5ac6dac482b11a1bc30c2a200db9851075a5f92af4e29c002be346efb7b268f3ab886cb323f63521129e8d567ebd94c44",
+      "data_key": "a701e65c432b7ad0f5de0a8a4b04835d329a95b36b7a83587ff52446e11d99bf",
+      "wrapped_key": "e786ff86b7f72c1c0b71ca6bbfafe6c6fd28bceb6416158591abffcd5ba7e60218569926f49db74b"
+    }
+  ],
+  "record": {
+    "wrap": "tenant",
+    "tenant": "acme",
+    "kind": "audit-entry",
+    "id": "p/audit/main/01950000-0000-7000-8000-000000000001",
+    "generation": 1,
+    "plaintext": "{\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"key@prod\"}},\"class_uid\":6003,\"metadata\":{\"event_code\":\"key.open\",\"log_name\":\"prod\",\"product\":{\"name\":\"sluis\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\"},\"status_id\":1,\"time\":1793750400000}",
+    "envelope": "010200000001707172737475767778797a7b8ce9491c733827731c18d71f681df39bbe9c7618b391ccf70fc3e030d5eb424acb7cf94f0f1bacef346a5e346fddf48a3cbf824d7fc4fcaf68a06ad2c9fda06fa90e1b3ddd4e2276c8879f2c12e84d36f2c121f0a798000823b43bee9d765d4edaccbb8866b0c9b4f5442d7aba5305a27dc0fd2bc79f893a0517be8f9b19eff2c3aa1a8cf1a8da5e72b56ea9d303763ef561d7c8714b3156a124882e180c03bc1fc1bf99188e6ff8385e473998fbe63bb4f20b64af45cf3db9bee4068787eb811e07dfed081bca32c8ff29d94a6d7a560b779ff8f6f60df197a6d24f98360b4e4bedc82a1ed6a2ce3c91f6e826f8cb9bacbe257719bc9bf669bc2d76a2f6e498cc64163dfd1c48ac9a85b42beba28c50690a20fb9b5d3ee2"
+  }
 }
