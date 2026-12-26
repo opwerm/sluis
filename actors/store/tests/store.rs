@@ -2551,7 +2551,7 @@ fn audited_refusal(f: &F, verb: &str) {
     );
 }
 
-/// verifies: REQ-DATA-047
+/// verifies: REQ-DATA-047, REQ-BACKUP-055
 /// atoom's `Restore` writes an item at a version the caller names, and counts as a write (atoom 0065). The registry's rule
 /// table gives the verb to `store` on the backed-up kinds, for the restore command of the binary, which hosts the block with
 /// rules of its own. The serving store@ answers it to nobody: not to an actor that may write the kind, with a good grant or

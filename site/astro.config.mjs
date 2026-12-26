@@ -239,6 +239,7 @@ export default defineConfig({
         { label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
         { label: 'Security', items: [{ autogenerate: { directory: 'security' } }] },
         { label: 'Runtimes', items: [{ autogenerate: { directory: 'runtimes' } }] },
+        { label: 'Operations', items: [{ autogenerate: { directory: 'operations' } }] },
         { label: 'Integrations', items: [{ autogenerate: { directory: 'integrations' } }] },
         {
           label: 'Install and release',

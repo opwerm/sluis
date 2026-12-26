@@ -526,6 +526,11 @@ jobs:
       - run: devbox run -- just local-smoke
       - run: devbox run -- just local-person-smoke
       - run: devbox run -- just local-backup-smoke
+      # A restore (ADR 0089): the run is backed up, its durable and temp stores are DELETED, `store restore plan` and `apply`
+      # bring them back, and a second archive, the KV service, the sign-in and the audit log are checked. It runs before the
+      # smokes below, so that they also run on a restored installation: it leaves the keys, the audit log and the run's own
+      # BackupPlan as they were. Two to four minutes.
+      - run: devbox run -- just local-restore-smoke
       # The key-value store (M3): every command of `sluis kv`, a new key for the store, and the records in the audit log.
       - run: devbox run -- just local-kv-smoke
       # A real Kubernetes API server and a fake STS take the tokens of a person's sign-in (tests/e2e/kube). About a minute, most of
