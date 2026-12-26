@@ -78,18 +78,21 @@ type example struct {
 }
 
 type action struct {
-	Name       string               `yaml:"name"`
-	Actor      string               `yaml:"actor"`
-	Class      int                  `yaml:"class"`
-	Activity   *activity            `yaml:"activity"`
-	Activities []activity           `yaml:"activities"`
-	Outcomes   []string             `yaml:"outcomes"`
-	Tenant     string               `yaml:"tenant"`
-	Subject    string               `yaml:"subject"`
-	Policy     string               `yaml:"policy"`
-	Entity     *entitySpec          `yaml:"entity"`
-	Fields     map[string]fieldSpec `yaml:"fields"`
-	Example    example              `yaml:"example"`
+	Name string `yaml:"name"`
+	// RollForward is what a restore does with a record of the action that is later than the archive: none, withdraws or
+	// list (ADR 0091).
+	RollForward string               `yaml:"roll_forward"`
+	Actor       string               `yaml:"actor"`
+	Class       int                  `yaml:"class"`
+	Activity    *activity            `yaml:"activity"`
+	Activities  []activity           `yaml:"activities"`
+	Outcomes    []string             `yaml:"outcomes"`
+	Tenant      string               `yaml:"tenant"`
+	Subject     string               `yaml:"subject"`
+	Policy      string               `yaml:"policy"`
+	Entity      *entitySpec          `yaml:"entity"`
+	Fields      map[string]fieldSpec `yaml:"fields"`
+	Example     example              `yaml:"example"`
 }
 
 type tableFile struct {
@@ -176,6 +179,16 @@ func (t *tableFile) checkAs(current bool) error {
 		seen[a.Name] = true
 		if a.Actor == "" || a.Class < 1000 || a.Class > 99999 {
 			return fmt.Errorf("action %s: actor and class are required", a.Name)
+		}
+		switch a.RollForward {
+		case "none", "withdraws", "list":
+		case "":
+			// The table of a release from before the field says nothing, and is read as it was.
+			if current {
+				return fmt.Errorf("action %s: roll_forward is required: none, withdraws or list (ADR 0091)", a.Name)
+			}
+		default:
+			return fmt.Errorf("action %s: roll_forward %q: none, withdraws or list", a.Name, a.RollForward)
 		}
 		acts := a.activities()
 		if (a.Activity != nil) == (len(a.Activities) > 0) {

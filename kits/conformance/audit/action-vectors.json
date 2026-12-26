@@ -1651,15 +1651,22 @@
        "items": 2
       }
      },
+     "log_size": 40,
+     "node_thumbprint": "wrap-key-2",
      "plan_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-     "resumed": false
+     "prepared_sha384": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "resumed": false,
+     "revocations_added": 1,
+     "withheld": 1,
+     "without_log": false,
+     "wraps_added": 3
     },
     "entity": {
      "type": "backup_archive",
      "name": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     }
    },
-   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.completed\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false}}}"
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.completed\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"log_size\":40,\"node_thumbprint\":\"wrap-key-2\",\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"prepared_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false,\"revocations_added\":1,\"withheld\":1,\"without_log\":false,\"wraps_added\":3}}}"
   },
   {
    "name": "restore.failed",
@@ -1713,15 +1720,22 @@
        "items": 2
       }
      },
+     "log_size": 40,
+     "node_thumbprint": "wrap-key-2",
      "plan_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-     "resumed": false
+     "prepared_sha384": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "resumed": false,
+     "revocations_added": 1,
+     "withheld": 1,
+     "without_log": false,
+     "wraps_added": 3
     },
     "entity": {
      "type": "backup_archive",
      "name": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     }
    },
-   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.started\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false}}}"
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.started\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"log_size\":40,\"node_thumbprint\":\"wrap-key-2\",\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"prepared_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false,\"revocations_added\":1,\"withheld\":1,\"without_log\":false,\"wraps_added\":3}}}"
   },
   {
    "name": "session.authorize",

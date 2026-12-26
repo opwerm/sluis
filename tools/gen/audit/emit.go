@@ -74,7 +74,22 @@ func emitRust(t *tableFile, texts map[string]string) ([]byte, error) {
 		}
 		fmt.Fprintf(&b, "    (\n        %q,\n        r####\"%s\"####,\n    ),\n", n, strings.TrimSpace(texts[n]))
 	}
-	b.WriteString("];\n")
+	b.WriteString("];\n\n/// What a restore does with a record of each action that is later than the archive (ADR 0091).\n")
+	b.WriteString("static ROLL_FORWARD: &[(&str, &str)] = &[\n")
+	for _, a := range t.Actions {
+		fmt.Fprintf(&b, "    (%q, %q),\n", a.Name, a.RollForward)
+	}
+	b.WriteString("];\n\nimpl crate::Emitter {\n" +
+		"    /// `\"none\"`, `\"withdraws\"` or `\"list\"` for an action of sluis (`roll_forward` in the action table),\n" +
+		"    /// and `None` for a name that the table lacks.\n" +
+		"    #[must_use]\n" +
+		"    pub fn roll_forward(action: &str) -> Option<&'static str> {\n" +
+		"        ROLL_FORWARD\n" +
+		"            .iter()\n" +
+		"            .find(|(name, _)| *name == action)\n" +
+		"            .map(|(_, value)| *value)\n" +
+		"    }\n" +
+		"}\n")
 	return b.Bytes(), nil
 }
 

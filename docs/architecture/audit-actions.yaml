@@ -20,6 +20,11 @@
 # Rules for a change here (REQ-AUDIT-119): within a major version of sluis a member of `unmapped.sluis` is only
 # added, never removed or retyped, and a new member is optional.
 #
+# Every row says in `roll_forward` what a restore does with a record of the action that is later than the archive
+# (ADR 0091). `withdraws`: the record takes something away, and a restore takes it away again. `list`: something is
+# lost or comes back old, and the operator is told. `none`: nothing to do. The generator refuses a row without it.
+# It is for the restore and not part of a record, so it is in no schema and not in the AuditCatalogue.
+#
 # To add an action: add its row and an example below, run `just audit-gen` and commit what it makes, add the name to
 # the AuditCatalogue of the local installation (tests/installations/local/config/audit-catalogue.json), and, for a new
 # actor, to `goActors` or `rustActors` in tests/auditcatalogue. `go test ./tests/auditcatalogue` then checks the table, the
@@ -112,6 +117,7 @@ types:
 actions:
   # key@ (actors/key). The reasons are the closed list of actors/key/internal/keyd/refuse.go.
   - name: key.start
+    roll_forward: none
     actor: key
     class: 6002
     activity: {id: 3}
@@ -135,6 +141,7 @@ actions:
         boundary_sha384: *sha
 
   - name: key.refuse
+    roll_forward: none
     actor: key
     class: 6003
     activity: {id: 99, name: Refuse}
@@ -171,6 +178,7 @@ actions:
       sluis: {caller: session, op: seal, purpose: sealing, code: permission_denied, path: ""}
 
   - name: key.data_key.make
+    roll_forward: none
     actor: key
     class: 3004
     activity: {id: 1}
@@ -189,6 +197,7 @@ actions:
       sluis: {purpose: data, generation: 1, recipients: 3}
 
   - name: key.wrap.write
+    roll_forward: none
     actor: key
     class: 3004
     activity: {id: 1}
@@ -207,6 +216,7 @@ actions:
       sluis: {purpose: data, generation: 1, recipient: wrap-key-1}
 
   - name: key.sign
+    roll_forward: none
     actor: key
     class: 6003
     activity: {id: 99, name: Sign}
@@ -228,6 +238,7 @@ actions:
   # A certificate chain that root custody returned for a key, installed by `sluis key install` (ADR 0024, "The hand-off").
   # A certification is not a creation, so it is 6003 / 99 and not 3004 / 1.
   - name: key.certificate.install
+    roll_forward: list
     actor: key
     class: 6003
     activity: {id: 99, name: Certificate Install}
@@ -258,6 +269,7 @@ actions:
 
   # A PIN sealed to a peer and a PIN taken from one are uses of the card key of slot 87 (ADR 0030, "Key use").
   - name: key.pin.release
+    roll_forward: none
     actor: key
     class: 6003
     activity: {id: 99, name: PIN Release}
@@ -271,6 +283,7 @@ actions:
       sluis: {node: node2, request: req-1}
 
   - name: key.pin.unlock
+    roll_forward: none
     actor: key
     class: 6003
     activity: {id: 99, name: PIN Unlock}
@@ -285,6 +298,7 @@ actions:
 
   # A key revocation declaration. A declaration names at most 64 keys (actors/key/internal/keyd/declaration.go).
   - name: key.revoke
+    roll_forward: withdraws
     actor: key
     class: 6003
     activity: {id: 99, name: Revoke}
@@ -329,6 +343,7 @@ actions:
   # The key stays revoked: a revocation is sticky. The fact is one for each removal, and the counter sluis_key_revocation_removed_total
   # counts it; the page on either is a rule of the platform's alerting.
   - name: key.revocation.removed
+    roll_forward: none
     actor: key
     class: 6003
     activity: {id: 99, name: Revocation Removed}
@@ -351,6 +366,7 @@ actions:
   # A person with root on the node started a new generation of the key of a KV store (actors/key/internal/keyd/rotate.go). The key
   # itself and its wraps have their own facts, key.data_key.make and key.wrap.write.
   - name: key.store_key.rotate
+    roll_forward: list
     actor: key
     class: 6003
     activity: {id: 99, name: Rotate Store Key}
@@ -369,6 +385,7 @@ actions:
 
   # store@ (actors/store/src/audit.rs). `documents` has one member for each config kind in force.
   - name: store.start
+    roll_forward: none
     actor: store
     class: 6002
     activity: {id: 3}
@@ -395,6 +412,7 @@ actions:
           KeyPlan: {seq: 2, sha384: *sha}
 
   - name: store.refused
+    roll_forward: none
     actor: store
     class: 6003
     activity: {id: 99, name: Refuse}
@@ -412,6 +430,7 @@ actions:
       sluis: {caller: session, kind: Person, verb: create, code: permission_denied}
 
   - name: store.reload
+    roll_forward: none
     actor: store
     class: 6002
     activity: {id: 99, name: Reload}
@@ -429,6 +448,7 @@ actions:
           Boundary: {seq: 2, sha384: *sha}
 
   - name: store.reload.refused
+    roll_forward: none
     actor: store
     class: 6002
     activity: {id: 99, name: Refuse}
@@ -442,17 +462,22 @@ actions:
       status_code: config
       sluis: {boundary: dev, document: KeyPlan, why: "a step and a rule"}
 
-  # The restore command of the store binary (actors/store/src/restore/apply.rs; ADR 0089). `restore.started` is durable
-  # before the first write, and `restore.completed` before the store opens. The entity is the archive, named by its
-  # SHA-384. `kinds` counts items by kind: those of the archive, and in `restore.completed` those read back. No fact
+  # The restore command of the store binary (actors/store/src/restore/apply.rs; ADR 0089, ADR 0091). `restore.started` is
+  # durable before the first write, and `restore.completed` before the store opens. The entity is the archive, named by
+  # its SHA-384. `kinds` counts items by kind: those of the archive, and in `restore.completed` those read back. No fact
   # names an item, a person or a tenant.
+  #
+  # What the restore took from the prepared document: its digest, the data key wraps and key revocations that it added,
+  # the secrets and versions that it withheld, the size of the log that the document was read from, and the thumbprint of
+  # the wrapping key of the node that the wraps are for. `without_log` says that the operator restored without the log.
   - name: restore.started
+    roll_forward: none
     actor: store
     class: 3004
     activity: {id: 99, name: Restore}
     outcomes: [success]
     entity: {type: backup_archive, name: true}
-    fields:
+    fields: &restore
       archive_sha384: {type: hex96, required: true}
       plan_digest: {type: hex96, required: true}
       resumed: {type: bool, required: true}
@@ -461,31 +486,43 @@ actions:
         key: {type: ident}
         max: 64
         required: true
+      prepared_sha384: {type: hex96}
+      wraps_added: {type: uint}
+      node_thumbprint: {type: ident}
+      withheld: {type: uint}
+      revocations_added: {type: uint}
+      log_size: {type: uint}
+      without_log: {type: bool}
     example:
       entity: {name: *sha}
-      sluis: {archive_sha384: *sha, plan_digest: *sha, resumed: false, kinds: {person: {items: 2}}}
+      sluis: &restored
+        archive_sha384: *sha
+        plan_digest: *sha
+        resumed: false
+        kinds: {person: {items: 2}}
+        prepared_sha384: *sha
+        wraps_added: 3
+        node_thumbprint: wrap-key-2
+        withheld: 1
+        revocations_added: 1
+        log_size: 40
+        without_log: false
 
   - name: restore.completed
+    roll_forward: none
     actor: store
     class: 3004
     activity: {id: 99, name: Restore}
     outcomes: [success]
     entity: {type: backup_archive, name: true}
-    fields:
-      archive_sha384: {type: hex96, required: true}
-      plan_digest: {type: hex96, required: true}
-      resumed: {type: bool, required: true}
-      kinds:
-        map: {fields: {items: {type: uint, required: true}}}
-        key: {type: ident}
-        max: 64
-        required: true
+    fields: *restore
     example:
       entity: {name: *sha}
-      sluis: {archive_sha384: *sha, plan_digest: *sha, resumed: false, kinds: {person: {items: 2}}}
+      sluis: *restored
 
   # status_code is a closed word: engine, driver, batch, taken, expired, mismatch or audit.
   - name: restore.failed
+    roll_forward: none
     actor: store
     class: 3004
     activity: {id: 99, name: Restore}
@@ -506,6 +543,7 @@ actions:
 
   # policy (actors/policy/src/audit.rs).
   - name: policy.decide
+    roll_forward: none
     actor: policy
     class: 6003
     activity: {id: 99, name: Decide}
@@ -531,6 +569,7 @@ actions:
       sluis: {cedar_action: sign_in, asker: session, principal_type: Person, grant_count: 2, step_up: false, layers: [boundary]}
 
   - name: policy.start
+    roll_forward: none
     actor: policy
     class: 6002
     activity: {id: 3}
@@ -543,6 +582,7 @@ actions:
       sluis: {digest: v1, policies: 3}
 
   - name: policy.reload
+    roll_forward: none
     actor: policy
     class: 6002
     activity: {id: 99, name: Reload}
@@ -555,6 +595,7 @@ actions:
       sluis: {digest: v2, policies: 3}
 
   - name: policy.reload.refused
+    roll_forward: none
     actor: policy
     class: 6002
     activity: {id: 99, name: Refuse}
@@ -573,6 +614,7 @@ actions:
   # An authorization request that the browser's session answers, without the upstream (ADR 0059), has `browser_session: true`, the
   # person as its subject and the decision that admitted them; every other one is about the client and asks no policy.
   - name: session.authorize
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Authorize}
@@ -591,6 +633,7 @@ actions:
       sluis: {browser_session: true, ignored_acr_values: 2, pkce: s256}
 
   - name: session.signin
+    roll_forward: list
     actor: session
     class: 3002
     activity: {id: 1}
@@ -610,6 +653,7 @@ actions:
   # and shows the registration page, and the registration. The class and the format are words; no credential, challenge or
   # web origin is in a record.
   - name: session.passkey_add
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Passkey Add}
@@ -621,6 +665,7 @@ actions:
       subject: true
 
   - name: session.passkey_enrol
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Passkey Enrol}
@@ -634,6 +679,7 @@ actions:
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
 
   - name: session.passkey_register
+    roll_forward: list
     actor: session
     class: 3002
     activity: {id: 99, name: Passkey Register}
@@ -653,6 +699,7 @@ actions:
   # A sign-in with a passkey is a logon like session.signin, and a name of its own says that the upstream had no part in it. A
   # refused one says why in `status_code` alone: the person sees one page for every reason (REQ-AUTHN-024).
   - name: session.passkey_signin
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 1}
@@ -669,6 +716,7 @@ actions:
       sluis: {passkey_class: synced}
 
   - name: session.token
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Token Grant}
@@ -691,6 +739,7 @@ actions:
       sluis: {grant_type: authorization_code, sid: s1, pkce: s256, client: {method: client_secret_basic, authenticated: true}}
 
   - name: session.refresh
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Token Refresh}
@@ -713,6 +762,7 @@ actions:
       sluis: {grant_type: refresh_token, sid: s1}
 
   - name: session.chain.end
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 2}
@@ -728,6 +778,7 @@ actions:
       sluis: {sid: s1, reason: reuse}
 
   - name: session.userinfo
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: UserInfo}
@@ -743,6 +794,7 @@ actions:
 
   # The person ends the sign-in of a browser (ADR 0018); each chain it ends is a session.chain.end of its own.
   - name: session.signout
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 2}
@@ -758,6 +810,7 @@ actions:
       sluis: {chains_ended: 2}
 
   - name: session.revoke
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Token Revocation}
@@ -784,6 +837,7 @@ actions:
   # record of entry.token names the grant. No code, address or user-agent is in a record.
   - &device
     name: session.device_issue
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Device Issue}
@@ -805,6 +859,7 @@ actions:
   # The person is the subject of the record, and the client the authorization is for is a member.
   - &device_decision
     name: session.device_approve
+    roll_forward: none
     actor: session
     class: 3002
     activity: {id: 99, name: Device Approve}
@@ -824,6 +879,7 @@ actions:
 
   # signer (actors/signer/src/audit.rs).
   - name: signer.refused
+    roll_forward: none
     actor: signer
     class: 6003
     activity: {id: 99, name: Refuse}
@@ -839,6 +895,7 @@ actions:
       sluis: {caller: exchange, method: Sign}
 
   - name: signer.sign
+    roll_forward: none
     actor: signer
     class: 6003
     activity: {id: 99, name: Issue}
@@ -856,6 +913,7 @@ actions:
       sluis: {caller: session, typ: at+jwt, key_id: key-2026-11, token: {audience: client-1}}
 
   - name: signer.ring.add
+    roll_forward: none
     actor: signer
     class: 3004
     activity: {id: 1}
@@ -871,6 +929,7 @@ actions:
       sluis: {key_id: key-2026-11, state: published, algorithm: ES384}
 
   - name: signer.ring.change
+    roll_forward: none
     actor: signer
     class: 3004
     activity: {id: 3}
@@ -882,6 +941,7 @@ actions:
       sluis: {key_id: key-2026-11, state: active, algorithm: ES384}
 
   - name: signer.ring.drop
+    roll_forward: none
     actor: signer
     class: 3004
     activity: {id: 4}
@@ -895,6 +955,7 @@ actions:
   # exporter (actors/exporter/src/audit.rs): the start, each write to a destination, a document that goes into or out of
   # `unverified`, and a document the check refused. A member never holds a list: a record carries a digest and a count of kids.
   - name: exporter.start
+    roll_forward: none
     actor: exporter
     class: 6002
     activity: {id: 3}
@@ -907,6 +968,7 @@ actions:
       sluis: {destinations: 1, documents: 1, refused: 0}
 
   - name: exporter.write
+    roll_forward: none
     actor: exporter
     class: 3004
     activity: {id: 3}
@@ -924,6 +986,7 @@ actions:
       sluis: {destination: edge, document: jwks, address: jwks, sha256: "0000000000000000000000000000000000000000000000000000000000000000", kids: 2, replaced: true}
 
   - name: exporter.unverified
+    roll_forward: none
     actor: exporter
     class: 3004
     activity: {id: 99, name: Unverified}
@@ -938,6 +1001,7 @@ actions:
       sluis: {destination: edge, document: jwks}
 
   - name: exporter.refused
+    roll_forward: none
     actor: exporter
     class: 3004
     activity: {id: 99, name: Refuse}
@@ -954,6 +1018,7 @@ actions:
   # exporter@'s backup job (ADR 0010): one record for every run that ends, with its archive as the entity. It holds the
   # names of kinds, counts, digests and the ids of keys, and no item, no value and no person.
   - name: backup.completed
+    roll_forward: none
     actor: exporter
     class: 3004
     activity: {id: 1}
@@ -977,6 +1042,7 @@ actions:
       sluis: {archive: a1b2c3, destination: local, started_at: 1794000000, ended_at: 1794000042, kinds: {Person: {items: 2}}, bytes: 4096, sha384: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", recipients: [restore-key, recovery-key]}
 
   - name: backup.failed
+    roll_forward: none
     actor: exporter
     class: 3004
     activity: {id: 1}
@@ -1001,6 +1067,7 @@ actions:
 
   # exchange (actors/exchange/internal/exchanged/audit.go): one record for every exchange.
   - name: exchange.token
+    roll_forward: none
     actor: exchange
     class: 3002
     activity: {id: 99, name: Token Exchange}
@@ -1024,6 +1091,7 @@ actions:
         client: {id: client-1, method: client_secret_basic, authenticated: true}
 
   - name: exchange.refused
+    roll_forward: none
     actor: exchange
     class: 3002
     activity: {id: 99, name: Token Exchange}
@@ -1039,6 +1107,7 @@ actions:
 
   # adapter-upstream-oidc (actors/adapter-upstream-oidc/internal/upstreamd/audit.go).
   - name: upstream.begin
+    roll_forward: none
     actor: adapter-upstream-oidc
     class: 3002
     activity: {id: 99, name: Upstream Begin}
@@ -1046,6 +1115,7 @@ actions:
     example: {}
 
   - name: upstream.complete
+    roll_forward: none
     actor: adapter-upstream-oidc
     class: 3002
     activity: {id: 1}
@@ -1064,6 +1134,7 @@ actions:
   # Read for GET and HEAD, Create for POST, Other for the rest.
   - &entry
     name: entry.connection
+    roll_forward: none
     actor: entry
     class: 6003
     activities: [{id: 2}, {id: 1}, {id: 99, name: Other}]
@@ -1109,6 +1180,7 @@ actions:
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.
   - name: reader.search
+    roll_forward: none
     actor: reader
     class: 6003
     activity: {id: 2}
@@ -1128,6 +1200,7 @@ actions:
   # the outcome, and kv.deny for a call that was refused before. A record never holds a value, a name inside a value, its length or a hash of it,
   # nor a token: the token is named by its jti. policy's own record of the decision has the same decision id and no path.
   - name: kv.read
+    roll_forward: none
     actor: kv
     class: 6003
     activity: {id: 2}
@@ -1153,6 +1226,7 @@ actions:
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 3}
 
   - name: kv.metadata.read
+    roll_forward: none
     actor: kv
     class: 6003
     activity: {id: 2}
@@ -1170,6 +1244,7 @@ actions:
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 3}
 
   - name: kv.list
+    roll_forward: none
     actor: kv
     class: 6003
     activity: {id: 2}
@@ -1190,6 +1265,7 @@ actions:
       sluis: {kv_store: dev, path: team, client: sluis-cli, jti: j-1, names: 2}
 
   - name: kv.write
+    roll_forward: list
     actor: kv
     class: 6003
     activity: {id: 1}
@@ -1216,6 +1292,7 @@ actions:
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, version: 11, cas: 10, cas_outcome: matched, replay: false, pruned: ["1"]}
 
   - name: kv.delete
+    roll_forward: withdraws
     actor: kv
     class: 6003
     activity: {id: 4}
@@ -1237,6 +1314,7 @@ actions:
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, versions: ["2", "3"], changed: ["3"]}
 
   - name: kv.undelete
+    roll_forward: list
     actor: kv
     class: 6003
     activity: {id: 3}
@@ -1256,6 +1334,7 @@ actions:
   # The record is durable before anything is removed, so a success says what the call was about to destroy. When the work fails
   # after it, a second record, a failure, says in `changed` what is gone.
   - name: kv.destroy
+    roll_forward: withdraws
     actor: kv
     class: 6003
     activity: {id: 4}
@@ -1276,6 +1355,7 @@ actions:
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1, versions: ["1"], changed: ["1"], whole: false}
 
   - name: kv.metadata.write
+    roll_forward: list
     actor: kv
     class: 6003
     activity: {id: 3}
@@ -1297,6 +1377,7 @@ actions:
 
   # One page of a store. The path is empty, for the whole store.
   - name: kv.rewrap
+    roll_forward: none
     actor: kv
     class: 6003
     activity: {id: 3}
@@ -1322,6 +1403,7 @@ actions:
   # Best effort: a flood of refusals does not stop the calls that are allowed. The store and the path are there once they have the
   # form of the contract, and the client, the jti, the tenant and the subject once the token has verified.
   - name: kv.deny
+    roll_forward: none
     actor: kv
     class: 6003
     activity: {id: 99, name: Deny}
