@@ -313,7 +313,7 @@ done
 rm -rf "$work/log"
 export DRV_a_test=software SSHFAIL_a_test=1
 refuses "a board that cannot be reached is refused" ./deploy/boards/boards.sh deploy
-grep -q "cannot read the key driver" "$work/out" || { echo "FAIL no message: $(cat "$work/out")"; fail=1; }
+grep -q "cannot read the backup driver" "$work/out" || { echo "FAIL no message: $(cat "$work/out")"; fail=1; }
 unset SSHFAIL_a_test
 
 # SLUIS_BOARDS_KEY_DRIVER unset: each board keeps the driver it runs, and the files it gets are those of that driver.
