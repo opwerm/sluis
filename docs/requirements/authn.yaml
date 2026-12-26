@@ -44,8 +44,7 @@ requirements:
     rationale: "PKCE with a strong method defeats code interception and injection, and RFC 9700 lets a confidential OpenID Connect client that checks its nonce do without it."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -54,7 +53,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [775]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: PKCE module passes; public-client probes: no challenge, plain, wrong or no verifier refused. Conformance workflow, not a required check"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: PKCE module passes; public-client probes: no challenge, plain, wrong or no verifier refused. Job conformance of the required check"}
       - {kind: integration-test, ref: "a public client, and a confidential client not set to the nonce, with and without a nonce, are refused without PKCE"}
       - {kind: test-vectors, ref: "client-vectors.json (kits/conformance/token), authorize and token: S256 for every client, the nonce for a confidential client that says so, a sent challenge always checked, the verifier held to it"}
   - id: REQ-AUTHN-026
@@ -111,8 +110,9 @@ requirements:
     rationale: "The issuer parameter defends against mix-up attacks."
     level: MUST
     source: v1-parity
+    # partial: the suite samples the responses; no test holds every response to it.
     status: partial
-    gap: external-suite-not-run
+    gap: no-proving-test
     milestone: core
     runtimes: all
     standards:
@@ -121,7 +121,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774, 775]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: iss on one code response and five error responses (4 probes, 1 module); other errors not sampled. Conformance workflow, not a required check; not a certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: iss on one code response and five error responses (4 probes, 1 module); other errors not sampled. Job conformance of the required check; not a certification"}
       - {kind: integration-test, ref: "response check"}
   - id: REQ-AUTHN-027
     area: AUTHN
@@ -173,7 +173,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774]
     verification:
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, with RS256 listed (ADR 0006). Conformance workflow, not a required check; not a certification"}
+      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, with RS256 listed (ADR 0006). Job conformance of the required check; not a certification"}
       - {kind: test-vectors, ref: "own golden (actors/entry/tests/testdata/discovery.json): no request_uri, iss on every redirect, the public subject type; entry, signin and signer tests read it"}
   - id: REQ-AUTHN-029
     area: AUTHN
@@ -201,8 +201,7 @@ requirements:
     rationale: "A mismatch breaks issuer validation in every relying party."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -211,7 +210,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [774]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: discovery issuer equals iss of the code-flow ID token and of the response (CheckDiscEndpointIssuer, ValidateIdToken). Conformance workflow, not a required check"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: discovery issuer equals iss of the code-flow ID token and of the response (CheckDiscEndpointIssuer, ValidateIdToken). Job conformance of the required check"}
       - {kind: integration-test, ref: "byte-equality test"}
   - id: REQ-AUTHN-007
     area: AUTHN
@@ -297,7 +296,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [775, 776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Conformance workflow, not a required check"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Job conformance of the required check"}
       - {kind: integration-test, ref: "federated auth_time test"}
   - id: REQ-AUTHN-009
     area: AUTHN
@@ -1183,8 +1182,7 @@ requirements:
     rationale: "Form post keeps the code out of URLs, history and Referer headers, and some relying parties require it (ADR 0017)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -1193,7 +1191,7 @@ requirements:
     issues: [979]
     verification:
       - {kind: integration-test, ref: "a code and an error come back to the client as a form that posts to the registered redirect_uri, with no Location and no code in the URL; the code of the form is accepted by /token"}
-      - {kind: conformance-suite, ref: "OIDF v5.3.4 form_post: code and one error as a form POST, none in the query, code accepted at /token; a request-object error comes as a GET (suite limit). Conformance workflow, not required"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4 form_post: code and one error as a form POST, none in the query, code accepted at /token; a request-object error comes as a GET (suite limit). Job conformance of the required check"}
   - id: REQ-AUTHN-059
     area: AUTHN
     statement: "The form post response page MUST carry a Content-Security-Policy that lets only its own auto-submit script run, by the script's hash or by a nonce fresh for each response."

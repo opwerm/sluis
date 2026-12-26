@@ -85,7 +85,7 @@ Green CI is the merge gate: a pull request with a red or a skipped required chec
 
 CI has two sets:
 
-- **The quick set,** workflow `Light`, runs on every pull request. Its job `light` is the required check. A pull request that changes dependencies runs the [advisory check](/contributing/tools/#advisories) in it too.
+- **The quick set,** workflow `Light`, runs on every pull request. Its job `light` is the required check. A pull request that changes dependencies runs the [advisory check](/contributing/tools/#advisories) in it too. Every run also has the [OpenID conformance suite](/standards/conformance/#what-runs-today), whatever changed, documents too; `light` needs it, so every merge waits for it, about 15 minutes.
 - **The full set,** workflow `Checks`, adds what needs Docker or GitHub's runners: the boards' builds, the OS containers, the deny matrix, the smokes of the local installation, the release rehearsal and the candidate rehearsal. It also runs the advisory check, always. It runs on every push to `main`, on every push to a `release/**` branch and in the merge queue. A red run on `main` is handled as [After the merge](#after-the-merge) says.
 
 Name the branch of a release's pull request `release/<version>`, and merge it when `Checks` is green on its head too.

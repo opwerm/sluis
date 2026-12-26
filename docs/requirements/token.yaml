@@ -62,8 +62,7 @@ requirements:
     level: MUST
     source: v1-parity
     # Reworded 2026-11-07 to the proof we have (signer's go-jose cross-check and claims-vectors.json hold ES384, the one algorithm there is).
-    # partial: no algorithm is configurable for an audience yet (REQ-TOKEN-019 is the default; a choice per audience is #788, v1 parity), and
-    # the OIDF Config OP plan has not run.
+    # partial: no algorithm is configurable for an audience yet (REQ-TOKEN-019 is the default; a choice per audience is #788, v1 parity).
     status: partial
     gap: partly-built
     milestone: core
@@ -108,7 +107,7 @@ requirements:
     source: v1-parity
     # Reworded 2026-11-07 to the proof we have: tests/testdata/key/keyset-vectors.json (known answers made with openssl) and the state test
     # in entry's discovery.rs. No RFC 7517 appendix vectors are in the repository.
-    # partial: the OIDF Config OP plan has not run.
+    # partial: the OIDF Config OP plan passes in CI, but no test of the conformance gate names this row.
     status: partial
     gap: external-suite-not-run
     milestone: core
@@ -121,7 +120,7 @@ requirements:
     issues: [774, 788, 800]
     verification:
       - {kind: test-vectors, ref: "tests/testdata/key/keyset-vectors.json: the key set lists a pre-published, an active and a retiring key, each with a kid, and no other state; entry and signer both hold their key set to it"}
-      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, key set conditions included. Conformance workflow, not a required check; not a certification"}
+      - {kind: conformance-suite, ref: "OIDF suite v5.3.4: Config OP passes, key set conditions included. Job conformance of the required check; not a certification"}
   - id: REQ-TOKEN-003
     area: TOKEN
     statement: "An access token MUST name exactly one audience."
@@ -337,8 +336,7 @@ requirements:
     rationale: "Tokens must never be cached."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -346,7 +344,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4 reads the token response as JSON; runner probes check application/json and no-store on success and 3 refusals. Conformance workflow, not a required check"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4 reads the token response as JSON; runner probes check application/json and no-store on success and 3 refusals. Job conformance of the required check"}
   - id: REQ-TOKEN-027
     area: TOKEN
     split_from: REQ-TOKEN-010
@@ -438,8 +436,7 @@ requirements:
     rationale: "The ID token is the proof of sign-in the client verifies."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -448,7 +445,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: code-flow ID token has iss, sub, aud equal to the client (a string), exp, iat, valid signature. Conformance workflow, not a required check; not a certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: code-flow ID token has iss, sub, aud equal to the client (a string), exp, iat, valid signature. Job conformance of the required check; not a certification"}
   - id: REQ-TOKEN-030
     area: TOKEN
     split_from: REQ-TOKEN-013
@@ -456,8 +453,7 @@ requirements:
     rationale: "The nonce binds the token to the request."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -466,7 +462,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: ValidateIdTokenNonce, the request's nonce in the code-flow ID token. Conformance workflow, not a required check; not a certification"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: ValidateIdTokenNonce, the request's nonce in the code-flow ID token. Job conformance of the required check; not a certification"}
   - id: REQ-TOKEN-031
     area: TOKEN
     split_from: REQ-TOKEN-013
@@ -484,7 +480,7 @@ requirements:
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [776]
     verification:
-      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Conformance workflow, not a required check"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4: max-age 10000 passes; max-age 1 judges a later auth_time and ends REVIEW (a person's screenshot). Job conformance of the required check"}
   - id: REQ-TOKEN-014
     area: TOKEN
     statement: "sluis MAY serve token introspection to explicitly permitted confidential clients, reporting active=false once the session has ended."
