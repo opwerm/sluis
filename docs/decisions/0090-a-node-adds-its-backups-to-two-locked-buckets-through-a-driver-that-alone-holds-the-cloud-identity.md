@@ -4,6 +4,8 @@
 **Layer:** core
 **Date:** 2026-12-26
 
+> **Amended 2026-12-26.** Under "Decision", "There are two buckets": the copy of the audit log locks in GOVERNANCE mode on a production installation too, so an administrator with the right to bypass the lock can still lift it ([REQ-BACKUP-086](/requirements/backup/#REQ-BACKUP-086)). A mistake, such as an object under a wrong prefix, can then be repaired. The price: whoever takes over such an administrator can erase the copy. The writer's role and the reader's role never have that right. This closes one half of the open follow-up; the period of the lock, and the lock mode of the archives in production, stay open. Everything else stands.
+
 Proposal: [issue #834](https://github.com/truvity/sluis/issues/834).
 
 ## Context
