@@ -15,6 +15,7 @@
 
 pub mod apply;
 pub mod input;
+mod locked;
 pub mod plan;
 pub mod prepare;
 pub mod prepared;
@@ -22,6 +23,7 @@ pub mod rollforward;
 pub mod rules;
 pub mod source;
 pub mod target;
+mod terminal;
 
 use std::collections::BTreeSet;
 use std::io::Write as _;
@@ -97,9 +99,17 @@ pub fn command() -> Command {
     };
     Command::new("restore")
         .about("Restore a backup archive into an empty target; run with store@ stopped")
-        .subcommand(flags(prepare_flags(Command::new("prepare").about(
-            "On the operator's machine: wrap the data keys for a new node into a document for plan and apply",
-        ))))
+        .subcommand(
+            flags(prepare_flags(Command::new("prepare").about(
+                "On the operator's machine: wrap the data keys for a new node into a document for plan and apply",
+            )))
+            .mut_arg("identity", |a| {
+                a.help(
+                    "The private key of a recipient of the archive, P-384 in PKCS#8: unlocked DER, or locked with a \
+                     passphrase, which is asked on the terminal",
+                )
+            }),
+        )
         .subcommand_required(true)
         .subcommand(chosen(flags(Command::new("plan").about(
             "Check an archive against the target and print what a restore would write; writes nothing",
@@ -214,7 +224,10 @@ pub fn run_prepare(f: &Flags) -> anyhow::Result<()> {
         }
         _ => None,
     };
-    let identity = source::KeyFile::read(&path("identity").context("--identity")?)?;
+    let identity = source::KeyFile::unlock(
+        &path("identity").context("--identity")?,
+        terminal::ask_passphrase,
+    )?;
     let folder = source::Folder::new(path("from").context("--from")?);
     let logs = logs(args)?;
     let prepare::Made { input, findings } = prepare::prepare(&prepare::Request {
