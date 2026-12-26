@@ -193,7 +193,7 @@ The logs of the boundary (audit, usage, issuance): log ids, the verifier key of 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; used by audit's pieces.
 - **Owner:** audit, not sluis. Audit declares the kind through [atoom's `state` registry](https://github.com/opwerm/atoom/blob/master/docs/decisions/0008-blocks.md) once its code moves (planned); until then the kind is declared here, because audit's pieces still run from this repository.
 - **Writer:** `IaC`.
-- **Readers:** [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader).
+- **Readers:** [`writer`](/reference/actors/#writer), [`witness`](/reference/actors/#witness), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader), [`exporter@`](/reference/actors/#exporter).
 - **Exportable:** no; **backed up:** no.
 - **Links:** [`AuditWitnesses`](#auditwitnesses), [`AuditCatalogue`](#auditcatalogue).
 

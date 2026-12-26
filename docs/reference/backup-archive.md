@@ -138,6 +138,37 @@ exporter@ runs it. Without a `BackupPlan` it is idle. With one, it makes an arch
 - **The size bound.** The `blob` port carries an object in one message, so an archive is at most **8 MiB**. A larger one fails with `too_large`. Larger archives need streaming.
 - **Run now.** `SIGUSR1` to the exporter process asks for a run. Only root and exporter@'s own user can send it.
 
+## The copy of the audit log
+
+exporter@ also copies the audit log of its boundary to a second `blob` destination ([0082](/decisions/0082-a-board-copies-its-audit-log-to-a-locked-bucket-through-the-exporter/), [0090](/decisions/0090-a-node-adds-its-backups-to-two-locked-buckets-through-a-driver-that-alone-holds-the-cloud-identity/)), when the `BackupPlan` has `audit_log_copy_interval` (at least 5 minutes). Without it the copy is off.
+
+**Built:** the job, and the folder driver as its destination. **Planned:** a bucket with object lock as the destination, the check that the lock is not shorter than the log's retention, and a restore that reads the copy.
+
+- **Two drivers.** The source is a read-only view of the writer's blob folder (`log-source.sock`). The destination has a socket and a folder of its own (`log-copy.sock`). exporter@ holds no key of the writer and opens no sealed record.
+- **What is copied.** For each log of kind `audit` in `AuditLog`: the entry bundles and hash tiles that the newest checkpoint needs and that were not sent, then the writer's segments (`state/seen/`) and quarantine objects (`quarantine/`) not sent, then `checkpoints/<size>` **last**. The pointers `checkpoint` and `state/writer-state` are never copied. sluis writes no usage log yet, so none is copied.
+- **It only adds.** The destination is never listed or read, and `already_exists` counts as copied.
+- **One checkpoint for each interval,** and a copy ten seconds after a stored archive. Records younger than the last copy are lost with the node.
+- **The lease** is the backup's, `exporter/backup`: one job of exporter@ does one thing at a time, and store@ knows one lease of it. A long first copy delays a backup.
+- **The state** is `log-copy.json` in exporter@'s state directory: for each log the size and root that were copied, and what of the segments was sent. If the file is lost, everything is sent again.
+- **The state grows with the log, and nothing bounds it.** It holds the path of every segment and quarantine object sent. None can be forgotten: the writer and the `blob` port delete nothing, so every path stays listed, and a new one can sort below those sent (a segment is named by an hour of record ids, which may be an older one, and a digest; a quarantine object by a digest). At the writer's top rate of one full batch of 256 records each 5 seconds, that is about 4,000 segment paths a day (about 3,500 spills of the remembered ids, the rest merges), 53 bytes each in the file: 0.2 MB a day, 77 MB a year. Each refused message adds 110 bytes. The job holds the set and its written form in memory, about 150 bytes a path, and rewrites the file every 64 objects, so in a process limited to 96 MiB the set is too large after about two months at that rate. At 10,000 records a day it is about 4,000 paths a year. These are estimates, not measurements.
+
+### A log that is not the one copied
+
+Before anything is sent, the job recomputes from the source's tiles the root at the newest size, at the size copied last and at the size an unfinished copy was sending towards. It does not check signatures: it has no log key. A source that is shorter, leads elsewhere, is signed for another log or lost its `checkpoint` is not copied.
+
+`already_exists` can hide another object under one name. That cannot happen while `log-copy.json` is there, because what was sent is part of the tree that is checked. After the file is lost it can, if the log was restored or replaced meanwhile. The job then raises `audit-log-copy-unverified` when it finds objects at the destination: verify the copy.
+
+The job logs these alerts:
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| `audit-log-copy-stale` | The last complete copy is older than two intervals | Look for the failure before it |
+| `audit-log-copy-failed` | A copy did not finish; it is tried again, later after each failure | `destination_refused` and `destination_unavailable` are the destination's; `source_unavailable` and `source_broken` are the log's |
+| `audit-log-copy-diverged` | The source is not the log that was copied, grown | Keep both. Find out why the log changed. To copy the new log, give the copy an empty destination and remove `log-copy.json` |
+| `audit-log-copy-unverified` | No state, and the destination already held objects | Verify the copy |
+
+To verify a copy, run [`sluis audit verify`](/reference/cli/) on the directory of one log in it, with the log's verifier key. A copy has no `checkpoint` pointer, so the verifier takes the largest checkpoint.
+
 ## Open an archive without sluis
 
 1. Read the three lines, and find the recipient with your key's thumbprint.

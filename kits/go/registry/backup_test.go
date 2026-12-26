@@ -43,7 +43,7 @@ func TestExporterReadsBackedUpKindsAsCiphertextOnly(t *testing.T) {
 	// The kinds exporter@ reads that are not backed up, each by a rule of its own: config it follows, what it publishes, its
 	// own cursor and report, and the self-scoped kinds of every actor. A new entry is a new right and is reviewed here.
 	other := []string{
-		"backup-plan", "boundary", "crl", "export-cursor", "export-destination", "export-manifest", "export-report", "krl",
+		"audit-log", "backup-plan", "boundary", "crl", "export-cursor", "export-destination", "export-manifest", "export-report", "krl",
 		"lease", "log-level-override", "log-settings", "maintenance-mode", "meter", "replay-guard", "retention",
 		"spent-grant", "trust-anchors", "trust-bundle", "tunables", "usage-emitter",
 	}

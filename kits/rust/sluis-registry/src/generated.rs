@@ -2399,6 +2399,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("exchange", "upstream-link", 0x0000_0003), // get list
     ("exchange", "usage-emitter", 0x0000_0043), // get list watch
     ("exchange", "verifier-key-cache", 0x0000_003f), // get list create update delete apply
+    ("exporter", "audit-log", 0x0000_0043), // get list watch
     ("exporter", "backup-plan", 0x0000_0043), // get list watch
     ("exporter", "boundary", 0x0000_0043), // get list watch
     ("exporter", "client-secret", 0x0000_0083), // get list list_tenants

@@ -1407,6 +1407,9 @@ name = "exporter"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "atoom-blob-fs",
+ "atoom-blob-fsdir",
+ "atoom-blob-fsreadonly",
  "atoom-blocks-state",
  "atoom-common 0.31.0",
  "atoom-destination",
@@ -1423,6 +1426,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "signed_note",
  "sluis-audit",
  "sluis-backup",
  "sluis-kit",
@@ -1431,6 +1435,8 @@ dependencies = [
  "sluis-store",
  "sluis-version",
  "tempfile",
+ "tlog_checkpoint",
+ "tlog_core",
  "tokio",
  "tracing",
  "tracing-subscriber",

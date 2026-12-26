@@ -68,6 +68,37 @@ func TestAuditVerifyKeyFileAndEmptyLog(t *testing.T) {
 	}
 }
 
+// A copy of a log has no `checkpoint` pointer: its head is the largest checkpoint of the history, and a directory with
+// neither is refused.
+//
+// verifies: REQ-BACKUP-077
+func TestAuditVerifyWithoutThePointer(t *testing.T) {
+	key := newFixtureKey(t)
+	l := newFixtureLog(t, key, fixtureEntries, 300)
+	// The fixture keeps the head in the pointer alone; the writer keeps it in the history too.
+	head, err := os.ReadFile(filepath.Join(l.dir, "checkpoint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.write(t, fmt.Sprintf("checkpoints/%d", fixtureEntries), head)
+	if err := os.Remove(filepath.Join(l.dir, "checkpoint")); err != nil {
+		t.Fatal(err)
+	}
+	ta := newTestApp(t)
+	if code := ta.do(verifyArgs(l)...); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
+	}
+	if !strings.Contains(ta.out.String(), "600 entries") || !strings.Contains(ta.out.String(), "2 checkpoints") {
+		t.Fatalf("stdout = %q", ta.out.String())
+	}
+	if err := os.RemoveAll(filepath.Join(l.dir, "checkpoints")); err != nil {
+		t.Fatal(err)
+	}
+	if code := newTestApp(t).do(verifyArgs(l)...); code == 0 {
+		t.Fatal("a directory with no checkpoint passed")
+	}
+}
+
 // verifies: REQ-SEC-018, REQ-AUDIT-026, REQ-AUDIT-056
 func TestAuditVerifyRefusals(t *testing.T) {
 	other := newFixtureKey(t)

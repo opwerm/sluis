@@ -14,6 +14,11 @@
 //! bytes it was given (their SHA-384), must be the archive's. When no answer comes, the same sealed file is sent again
 //! under the same name, and `already_exists` then says that it is stored: the name has 16 random hexadecimal digits and
 //! only this job sends to it. When the last run succeeded is what `job-state.json` says.
+//!
+//! The same job copies the audit log ([`crate::logcopy`], ADR 0082, ADR 0090) when the plan has `audit_log_copy_interval`: every
+//! interval, and right after each stored archive, so that the archive's audit fact leaves the board with it. It runs
+//! under **the same lease** as the backup: one lease is declared and store@ refuses every other (ADR 0088), and one job
+//! does one thing at a time. It writes no audit fact: a fact for each copy would grow the log and ask for the next.
 
 pub mod read;
 pub mod state;
@@ -37,6 +42,7 @@ use sluis_store::lease::BackupLease;
 use tokio::sync::{Notify, oneshot, watch};
 
 use crate::audit::{Auditor, Backup};
+use crate::logcopy::{self, Copied, Copier};
 use read::{Fail, Reader};
 use state::{ARCHIVE, Dir, Last, Record, State};
 
@@ -46,6 +52,9 @@ pub const DESTINATION: &str = "blob";
 const SUFFIX: &str = ".sluis-backup";
 /// The shortest time between two scheduled runs.
 const INTERVAL_MIN: u64 = 5 * 60;
+/// How long after an archive the log is copied: the writer closes a batch within 5 seconds, so the archive's fact is in
+/// the log by then.
+const SETTLE: u64 = 10;
 
 /// Why a run failed: the closed list of `backup.failed`.
 pub mod reason {
@@ -105,6 +114,8 @@ pub struct Config {
     pub store: PathBuf,
     /// The socket of the blob driver.
     pub blob: PathBuf,
+    /// The sockets of the copy of the audit log; without them it is not copied, whatever the plan says.
+    pub copy: Option<logcopy::Sockets>,
     /// exporter@'s state directory.
     pub state_dir: PathBuf,
     /// The times.
@@ -131,6 +142,72 @@ pub enum Outcome {
     Pending,
     /// The plan, the job's state or the lease could not be read: no run began.
     Unavailable,
+}
+
+/// What one look at the copy of the audit log did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CopyOutcome {
+    /// The plan has no `audit_log_copy_interval`, or there is no socket for it.
+    Off,
+    /// The last copy is younger than the interval, or the wait after a failure has not passed.
+    NotDue,
+    /// Another holds the lease.
+    Held,
+    /// The lease could not be taken.
+    Unavailable,
+    /// The log is at the destination up to its newest checkpoint.
+    Done(Copied),
+    /// The copy did not finish, with the closed reason.
+    Failed(&'static str),
+    /// The source is not the log that was copied: nothing was sent.
+    Diverged(&'static str),
+}
+
+/// When the copy runs; kept in memory only.
+#[derive(Default)]
+struct CopyTimes {
+    /// The interval of the plan last read; `None` turns the copy off.
+    interval: Option<u64>,
+    /// An archive was stored: a copy is owed from this time.
+    owed: Option<u64>,
+    /// No scheduled copy before this time, after one that failed.
+    not_before: u64,
+    failures: u32,
+    /// The first look with the copy on, from which its age counts while there never was one.
+    since: Option<u64>,
+    /// When the age was last raised.
+    stale_at: Option<u64>,
+}
+
+/// The renewal of the lease beside a piece of work.
+struct Renewal {
+    lost: watch::Receiver<bool>,
+    latest: watch::Receiver<u64>,
+    stop: oneshot::Sender<()>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Renewal {
+    fn start(lease: BackupLease, token: u64, timing: Timing) -> Self {
+        let (lost_tx, lost) = watch::channel(false);
+        let (latest_tx, latest) = watch::channel(token);
+        let (stop, stopped) = oneshot::channel();
+        let task = tokio::spawn(renew(lease, token, timing, latest_tx, lost_tx, stopped));
+        Self {
+            lost,
+            latest,
+            stop,
+            task,
+        }
+    }
+
+    /// Stops the renewal and gives the token of the lease.
+    async fn end(self) -> u64 {
+        // Not aborted: a renewal under way may already be applied, and its token is the lease from then on.
+        let _ = self.stop.send(());
+        let _ = self.task.await;
+        *self.latest.borrow()
+    }
 }
 
 /// The plan as a run uses it.
@@ -160,6 +237,8 @@ pub struct Job {
     failures: u32,
     /// The last look began a run of its own, and did not only finish an earlier one.
     began_run: bool,
+    copier: Option<Copier>,
+    copy_times: CopyTimes,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -191,9 +270,16 @@ impl Job {
     pub fn new(c: Config, audit: Auditor) -> anyhow::Result<Self> {
         let store = dial(&c.store);
         let blob = dial(&c.blob);
+        let copier = c
+            .copy
+            .as_ref()
+            .map(|s| Copier::new(&c.store, s, c.state_dir.clone()))
+            .transpose()?;
         let dir = Dir::new(c.state_dir);
         dir.clean()?;
         Ok(Self {
+            copier,
+            copy_times: CopyTimes::default(),
             plans: StoreServiceClient::new(store.transport(), store.config()),
             reader: Reader::new(&store, &c.boundary),
             blob: BlobServiceClient::new(
@@ -302,6 +388,10 @@ impl Job {
             tracing::warn!("the backup plan could not be read");
             return Outcome::Unavailable;
         };
+        self.copy_times.interval = plan
+            .as_ref()
+            .and_then(|p| p.message.audit_log_copy_interval.as_option())
+            .map(|d| u64::try_from(d.seconds).unwrap_or(0).max(INTERVAL_MIN));
         let state = match self.dir.load() {
             Ok(s) => s,
             Err(e) => {
@@ -337,28 +427,15 @@ impl Job {
                 return Outcome::Unavailable;
             }
         };
-        let (lost_tx, mut lost) = watch::channel(false);
-        let (latest_tx, latest) = watch::channel(token);
-        let (stop_tx, stop) = oneshot::channel();
-        let renewal = tokio::spawn(renew(
-            self.lease.clone(),
-            token,
-            self.timing,
-            latest_tx,
-            lost_tx,
-            stop,
-        ));
+        let mut renewal = Renewal::start(self.lease.clone(), token, self.timing);
         let mut began = None;
         let done = tokio::select! {
             // The work first: a run that ended as the lease was lost keeps its own end, and is not said to have failed too.
             biased;
             o = self.under_lease(plan.as_ref(), forced, &mut began) => Some(o),
-            _ = lost.wait_for(|l| *l) => None,
+            _ = renewal.lost.wait_for(|l| *l) => None,
         };
-        // Not aborted: a renewal under way may already be applied, and its token is the lease from then on.
-        let _ = stop_tx.send(());
-        let _ = renewal.await;
-        self.token = Some(*latest.borrow());
+        self.token = Some(renewal.end().await);
         self.began_run = began.is_some();
         let outcome = match done {
             Some(o) => o,
@@ -380,9 +457,109 @@ impl Job {
         };
         match outcome {
             Outcome::Failed(_) => self.back_off(plan.and_then(|p| p.interval)),
-            Outcome::Done(_) => (self.failures, self.not_before) = (0, 0),
+            Outcome::Done(_) => {
+                (self.failures, self.not_before) = (0, 0);
+                self.copy_times.owed = Some(self.now().saturating_add(SETTLE));
+                // The fact of this archive is not to wait for the copy's own back-off.
+                self.copy_times.not_before = 0;
+            }
             _ => {}
         }
+        outcome
+    }
+
+    /// One look at the copy of the audit log, with the interval of the plan that the last [`tick`](Self::tick) read: it
+    /// copies when the interval passed or an archive was stored.
+    pub async fn copy(&mut self) -> CopyOutcome {
+        let now = self.now();
+        let (Some(interval), Some(copier)) = (self.copy_times.interval, self.copier.as_ref())
+        else {
+            return CopyOutcome::Off;
+        };
+        let completed = copier.completed_at();
+        let since = *self.copy_times.since.get_or_insert(now);
+        // The age of the last complete copy, raised once an interval while it is over two.
+        let age = now.saturating_sub(completed.unwrap_or(since));
+        if age > interval.saturating_mul(2)
+            && self
+                .copy_times
+                .stale_at
+                .is_none_or(|at| now >= at.min(now).saturating_add(interval))
+        {
+            self.copy_times.stale_at = Some(now);
+            tracing::error!(
+                alert = "audit-log-copy-stale",
+                age_seconds = age,
+                never = completed.is_none(),
+                "the last complete copy of the audit log is older than two intervals"
+            );
+        }
+        let owed = self.copy_times.owed.is_some_and(|at| now >= at);
+        // A time of the future is a clock that went back: it counts as now.
+        let due = completed.is_none_or(|at| now >= at.min(now).saturating_add(interval));
+        // A copy that failed waits, whichever of the two asked for it.
+        if now < self.copy_times.not_before || (!owed && !due) {
+            return CopyOutcome::NotDue;
+        }
+        let token = match self.hold().await {
+            Ok(Some(t)) => t,
+            Ok(None) => return CopyOutcome::Held,
+            Err(e) => {
+                tracing::warn!(why = %e, "the lease could not be taken");
+                return CopyOutcome::Unavailable;
+            }
+        };
+        let mut renewal = Renewal::start(self.lease.clone(), token, self.timing);
+        let done = match self.copier.as_ref() {
+            Some(copier) => tokio::select! {
+                biased;
+                r = copier.run(now) => Some(r),
+                _ = renewal.lost.wait_for(|l| *l) => None,
+            },
+            None => None,
+        };
+        self.token = Some(renewal.end().await);
+        // A copy owed to an archive stays owed until one is complete.
+        if matches!(done, Some(Ok(_))) {
+            self.copy_times.owed = None;
+        }
+        let outcome = match done {
+            Some(Ok(copied)) => CopyOutcome::Done(copied),
+            Some(Err(logcopy::Fail::Failed(why))) => CopyOutcome::Failed(why),
+            Some(Err(logcopy::Fail::Diverged(why))) => CopyOutcome::Diverged(why),
+            None => CopyOutcome::Failed(reason::LEASE),
+        };
+        match &outcome {
+            CopyOutcome::Done(c) => {
+                (self.copy_times.failures, self.copy_times.not_before) = (0, 0);
+                self.copy_times.stale_at = None;
+                tracing::info!(
+                    entries = c.entries,
+                    created = c.created,
+                    "the audit log was copied"
+                );
+                return outcome;
+            }
+            CopyOutcome::Diverged(why) => tracing::error!(
+                alert = "audit-log-copy-diverged",
+                reason = why,
+                age_seconds = age,
+                "the audit log is not the one that was copied: nothing was sent"
+            ),
+            CopyOutcome::Failed(why) => tracing::error!(
+                alert = "audit-log-copy-failed",
+                reason = why,
+                age_seconds = age,
+                "the copy of the audit log failed"
+            ),
+            _ => {}
+        }
+        let first = self.timing.retry.as_secs();
+        let wait = first
+            .saturating_mul(1 << self.copy_times.failures.min(32))
+            .min(interval);
+        self.copy_times.failures = self.copy_times.failures.saturating_add(1);
+        self.copy_times.not_before = now.saturating_add(wait);
         outcome
     }
 
@@ -669,6 +846,7 @@ impl Job {
                 if !matches!(outcome, Outcome::Idle | Outcome::NotDue) {
                     let _ = self.dir.clean();
                 }
+                self.copy().await;
                 outcome
             };
             let outcome = tokio::select! {

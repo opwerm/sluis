@@ -24,6 +24,7 @@ pub mod backup;
 pub mod config;
 pub mod digest;
 pub mod keyset;
+pub mod logcopy;
 pub mod publish;
 pub mod run;
 pub mod state;

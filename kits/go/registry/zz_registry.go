@@ -821,6 +821,7 @@ var storeRules = map[string]map[string]uint32{
 		"verifier-key-cache":               0x0000_003f, // get list create update delete apply
 	},
 	"exporter": {
+		"audit-log":              0x0000_0043, // get list watch
 		"backup-plan":            0x0000_0043, // get list watch
 		"boundary":               0x0000_0043, // get list watch
 		"client-secret":          0x0000_0083, // get list list_tenants
