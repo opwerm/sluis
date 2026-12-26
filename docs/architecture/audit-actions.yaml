@@ -470,6 +470,8 @@ actions:
   # What the restore took from the prepared document: its digest, the data key wraps and key revocations that it added,
   # the secrets and versions that it withheld, the size of the log that the document was read from, and the thumbprint of
   # the wrapping key of the node that the wraps are for. `without_log` says that the operator restored without the log.
+  # `without_recipients` names the recipient labels of stolen nodes whose wraps the operator left out, and
+  # `wraps_left_out` says how many wraps that were.
   - name: restore.started
     roll_forward: none
     actor: store
@@ -493,6 +495,8 @@ actions:
       revocations_added: {type: uint}
       log_size: {type: uint}
       without_log: {type: bool}
+      without_recipients: {items: ident, max: 16}
+      wraps_left_out: {type: uint}
     example:
       entity: {name: *sha}
       sluis: &restored
@@ -507,6 +511,8 @@ actions:
         revocations_added: 1
         log_size: 40
         without_log: false
+        without_recipients: [uqzs3izalfrtz6eu3bjdtbkyb4p6gmr7ufnq7h2ydcpymwhrnb5a]
+        wraps_left_out: 3
 
   - name: restore.completed
     roll_forward: none

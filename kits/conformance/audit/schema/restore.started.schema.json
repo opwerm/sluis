@@ -182,7 +182,17 @@
       "without_log": {
        "$ref": "defs.schema.json#/$defs/bool"
       },
+      "without_recipients": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 16,
+       "type": "array"
+      },
       "wraps_added": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
+      "wraps_left_out": {
        "$ref": "defs.schema.json#/$defs/uint"
       }
      },

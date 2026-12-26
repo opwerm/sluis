@@ -668,6 +668,10 @@ fn fact(plan: &Plan, action: &str, kinds: &BTreeMap<&str, u64>, reason: &str) ->
         if let Some(size) = w.log_size {
             members.insert("log_size".into(), json!(size));
         }
+        if !w.without_recipients.is_empty() {
+            members.insert("without_recipients".into(), json!(w.without_recipients));
+            members.insert("wraps_left_out".into(), json!(w.wraps_left_out));
+        }
     }
     Event {
         action: Action {

@@ -23,6 +23,7 @@ pub mod rules;
 pub mod source;
 pub mod target;
 
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -85,6 +86,13 @@ pub fn command() -> Command {
             ArgGroup::new("log")
                 .args(["prepared", "without-log"])
                 .required(true),
+        )
+        .arg(
+            Arg::new("without-recipient")
+                .long("without-recipient")
+                .value_name("LABEL")
+                .action(ArgAction::Append)
+                .help("Leave out the data key wraps of a stolen node: its recipient label or thumbprint"),
         )
     };
     Command::new("restore")
@@ -269,6 +277,30 @@ fn logs(args: &ArgMatches) -> anyhow::Result<Option<rollforward::Logs>> {
     Ok(Some(rollforward::Logs { dirs, keys }))
 }
 
+/// The most recipients that a restore leaves out: what the audit fact of one holds.
+const WITHOUT_MAX: usize = 16;
+
+/// The recipient labels of `--without-recipient`.
+fn without_recipients(args: &ArgMatches) -> anyhow::Result<BTreeSet<String>> {
+    let without = args
+        .get_many::<String>("without-recipient")
+        .into_iter()
+        .flatten()
+        .map(|of| {
+            plan::recipient_label(of).ok_or_else(|| {
+                Usage("--without-recipient: neither a recipient label nor a thumbprint".into())
+            })
+        })
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    if without.len() > WITHOUT_MAX {
+        return Err(Usage(format!(
+            "--without-recipient: at most {WITHOUT_MAX} recipients"
+        ))
+        .into());
+    }
+    Ok(without)
+}
+
 /// A digest the operator gives: SHA-384 in lower-case hex.
 fn digest<'a>(args: &'a ArgMatches, name: &str) -> anyhow::Result<&'a str> {
     let value = args
@@ -316,6 +348,8 @@ pub async fn run(b: &Bootstrap, f: &Flags) -> anyhow::Result<()> {
         None => None,
     };
 
+    let without = without_recipients(args)?;
+
     let durable = dial(&b.durable.socket);
     let temp = dial(&b.temp.socket);
     let config = target::load(
@@ -340,6 +374,7 @@ pub async fn run(b: &Bootstrap, f: &Flags) -> anyhow::Result<()> {
         release: sluis_version::VERSION,
         now: SystemTime::now(),
         prepared: prepared.as_ref(),
+        without: &without,
     };
     let (text, json) = if let Some(plan_digest) = given {
         let block = target::apply_options(
