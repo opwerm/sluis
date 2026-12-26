@@ -60,7 +60,8 @@ func newScratch(t *testing.T) scratch {
 func fakeGH(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\n[ -n \"$FAKE_GH_BODY\" ] && [ -f \"$FAKE_GH_BODY\" ] || { echo 'HTTP 502' >&2; exit 1; }\ncat \"$FAKE_GH_BODY\"\n"
+	// FAKE_GH_LIGHT, when set, answers for light.yaml, and FAKE_GH_BODY for every other workflow.
+	script := "#!/bin/sh\ncase \"$*\" in *workflows/light.yaml/*) FAKE_GH_BODY=${FAKE_GH_LIGHT:-$FAKE_GH_BODY} ;; esac\n[ -n \"$FAKE_GH_BODY\" ] && [ -f \"$FAKE_GH_BODY\" ] || { echo 'HTTP 502' >&2; exit 1; }\ncat \"$FAKE_GH_BODY\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil { //nolint:gosec // a test stand-in
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func runs(sha, branch, event, status, conclusion string, extra ...string) string
 	return `{"workflow_runs":[` + strings.Join(all, ",") + `]}`
 }
 
-func runGate(t *testing.T, s scratch, sha, body string) (string, error) {
+func runGate(t *testing.T, s scratch, sha, body string, light ...string) (string, error) {
 	t.Helper()
 	gh := fakeGH(t)
 	env := append(os.Environ(), "PATH="+gh+":"+os.Getenv("PATH"), "GITHUB_REPOSITORY=example/repo")
@@ -90,6 +91,13 @@ func runGate(t *testing.T, s scratch, sha, body string) (string, error) {
 			t.Fatal(err)
 		}
 		env = append(env, "FAKE_GH_BODY="+f)
+	}
+	for _, l := range light {
+		f := filepath.Join(t.TempDir(), "light.json")
+		if err := os.WriteFile(f, []byte(l), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "FAKE_GH_LIGHT="+f)
 	}
 	script, err := filepath.Abs("gate.sh")
 	if err != nil {
@@ -136,6 +144,29 @@ func TestTheGate(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := runGate(t, s, c.sha, c.body)
+			if err == nil {
+				t.Fatalf("the gate let it through: %s", out)
+			}
+			if !strings.Contains(out, c.want) {
+				t.Errorf("output %q does not say %q", out, c.want)
+			}
+		})
+	}
+}
+
+// The quick set holds the OpenID conformance suite, so the full set alone does not release a commit.
+//
+// verifies: REQ-SUPPLY-032
+func TestTheGateAsksForTheQuickSetToo(t *testing.T) {
+	s := newScratch(t)
+	green := runs(s.onMain, "main", "push", "completed", "success")
+	for name, c := range map[string]struct{ light, want string }{
+		"failed":        {runs(s.onMain, "main", "push", "completed", "failure"), "the run of light.yaml for " + s.onMain + " concluded failure"},
+		"still running": {runs(s.onMain, "main", "push", "in_progress", ""), "in_progress"},
+		"no run":        {`{"workflow_runs":[]}`, "no run of light.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := runGate(t, s, s.onMain, green, c.light)
 			if err == nil {
 				t.Fatalf("the gate let it through: %s", out)
 			}
