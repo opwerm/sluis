@@ -362,14 +362,36 @@ struct Blob {
     corrupt: AtomicBool,
     /// A create takes this many milliseconds.
     slow: AtomicU64,
-    /// What a refused create was given: a driver may still store it, after it gave no answer.
-    late: Mutex<Vec<(String, Vec<u8>)>>,
+    /// Store the object and answer that the engine is unavailable: the answer is lost.
+    lose: AtomicBool,
+    /// Store the object and never answer.
+    hang: AtomicBool,
+    /// Every create, as it was given.
+    sent: Mutex<Vec<(String, Vec<u8>)>>,
+    /// Every `get` and `list`: the job has no right to them.
+    reads: AtomicU64,
 }
 
 impl Blob {
     fn objects(&self) -> BTreeMap<String, Vec<u8>> {
         self.objects.lock().unwrap().clone()
     }
+
+    fn sent(&self) -> Vec<(String, Vec<u8>)> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    fn refuse(&self, code: Option<ErrorCode>) {
+        *self.refuse.lock().unwrap() = code;
+    }
+}
+
+fn sha(data: &[u8]) -> String {
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, data)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 struct BlobSvc(Arc<Blob>);
@@ -388,62 +410,58 @@ impl BlobService for BlobSvc {
         _: RequestContext,
         r: ServiceRequest<'_, CreateRequest>,
     ) -> ServiceResult<CreateResponse> {
+        let path = r.path.to_string();
+        let mut data = r.data.to_vec();
+        self.0
+            .sent
+            .lock()
+            .unwrap()
+            .push((path.clone(), data.clone()));
         if let Some(code) = *self.0.refuse.lock().unwrap() {
-            let given = (r.path.to_string(), r.data.to_vec());
-            self.0.late.lock().unwrap().push(given);
             return Err(refusal(code, "engine", ""));
         }
         let slow = self.0.slow.load(Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(slow)).await;
-        let mut data = r.data.to_vec();
         if self.0.corrupt.load(Ordering::SeqCst) {
             data[0] ^= 1;
         }
-        self.0
-            .objects
-            .lock()
-            .unwrap()
-            .insert(r.path.to_string(), data);
-        Response::ok(CreateResponse::default())
+        let etag = sha(&data);
+        {
+            let mut objects = self.0.objects.lock().unwrap();
+            if objects.contains_key(&path) {
+                return Err(refusal(ErrorCode::AlreadyExists, "taken", ""));
+            }
+            objects.insert(path, data);
+        }
+        if self.0.hang.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_secs(600)).await;
+        }
+        if self.0.lose.load(Ordering::SeqCst) {
+            return Err(refusal(ErrorCode::Unavailable, "engine", ""));
+        }
+        Response::ok(CreateResponse {
+            etag,
+            ..CreateResponse::default()
+        })
     }
 
+    /// As a write-only bucket role: no read, in every test of this file.
     async fn get(
         &self,
         _: RequestContext,
-        r: ServiceRequest<'_, BlobGetRequest>,
+        _: ServiceRequest<'_, BlobGetRequest>,
     ) -> ServiceResult<BlobGetResponse> {
-        match self.0.objects.lock().unwrap().get(r.path) {
-            Some(data) => Response::ok(BlobGetResponse {
-                data: data.clone(),
-                ..BlobGetResponse::default()
-            }),
-            None => Err(refusal(ErrorCode::NotFound, "absent", "")),
-        }
+        self.0.reads.fetch_add(1, Ordering::SeqCst);
+        Err(refusal(ErrorCode::PermissionDenied, "rule", ""))
     }
 
     async fn list(
         &self,
         _: RequestContext,
-        r: ServiceRequest<'_, BlobListRequest>,
+        _: ServiceRequest<'_, BlobListRequest>,
     ) -> ServiceResult<BlobListResponse> {
-        let paths: Vec<String> = self
-            .0
-            .objects
-            .lock()
-            .unwrap()
-            .keys()
-            .filter(|p| p.starts_with(r.prefix) && p.as_str() > r.page_token)
-            .cloned()
-            .collect();
-        Response::ok(BlobListResponse {
-            next_page_token: if paths.len() > 1 {
-                paths[0].clone()
-            } else {
-                String::new()
-            },
-            paths: paths.into_iter().take(1).collect(),
-            ..BlobListResponse::default()
-        })
+        self.0.reads.fetch_add(1, Ordering::SeqCst);
+        Err(refusal(ErrorCode::PermissionDenied, "rule", ""))
     }
 }
 
@@ -660,7 +678,36 @@ impl World {
     }
 
     fn work_is_empty(&self) -> bool {
-        std::fs::read_dir(self.state_dir().join("work")).map_or(true, |mut d| d.next().is_none())
+        self.work().is_empty()
+    }
+
+    /// The names of the files of `work/`.
+    fn work(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.state_dir().join("work"))
+            .into_iter()
+            .flatten()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn save(&self, pending: Record) {
+        std::fs::create_dir_all(self.state_dir()).unwrap();
+        Dir::new(self.state_dir())
+            .save(&State {
+                pending: Some(pending),
+                ..State::default()
+            })
+            .unwrap();
+    }
+
+    /// The one `backup.completed` fact carries the digest of the object at `path`.
+    fn completed_once(&self, path: &str) {
+        let done = self.spool.of("backup.completed");
+        assert_eq!(done.len(), 1, "one success");
+        let digest = sha(&self.blob.objects()[path]);
+        assert!(done[0].to_string().contains(&digest));
     }
 
     /// The one `backup.failed` fact, as text.
@@ -689,6 +736,13 @@ impl Drop for World {
         for s in self.stops.drain(..) {
             let _ = s.send(());
         }
+        if !std::thread::panicking() {
+            assert_eq!(
+                self.blob.reads.load(Ordering::SeqCst),
+                0,
+                "the job only adds"
+            );
+        }
     }
 }
 
@@ -707,7 +761,7 @@ fn addresses(items: &[ArchiveItem]) -> BTreeSet<&str> {
 /// verifies: REQ-BACKUP-051
 /// verifies: REQ-BACKUP-054
 #[tokio::test]
-async fn a_run_reads_in_order_seals_stores_compares_and_announces() {
+async fn a_run_reads_in_order_seals_stores_and_announces() {
     let w = World::new().await;
     let mut job = w.job();
     let Outcome::Done(path) = job.tick(false).await else {
@@ -760,7 +814,8 @@ async fn a_run_reads_in_order_seals_stores_compares_and_announces() {
         .unwrap()
         .sha384;
     assert!(fact.contains(&sha), "the digest is in the fact");
-    assert_eq!(w.state(), State::default());
+    assert!(w.state().pending.is_none());
+    assert_eq!(w.state().last.unwrap().path, path);
     assert!(w.store.vault.lock().unwrap().lease.0 > 0, "under a lease");
 
     assert_eq!(job.tick(false).await, Outcome::NotDue);
@@ -782,17 +837,154 @@ async fn without_a_plan_the_job_is_idle_and_without_an_interval_it_waits_to_be_a
     assert!(matches!(job.tick(true).await, Outcome::Done(_)));
 }
 
+/// Past the plan's interval of an hour.
+fn two_hours_on() -> SystemTime {
+    SystemTime::now() + Duration::from_secs(2 * 3600)
+}
+
 #[tokio::test]
-async fn a_run_is_due_when_the_newest_archive_is_older_than_the_interval() {
+async fn the_state_says_when_a_run_is_due_and_a_lost_state_costs_one_archive() {
     let w = World::new().await;
-    w.blob.objects.lock().unwrap().insert(
-        "dev/0000000001-0000000000000000.sluis-backup".into(),
-        vec![1],
-    );
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+    w.lease_ends();
+    assert_eq!(w.job().tick(false).await, Outcome::NotDue);
+    let mut later = job_clocked(w.dir.path(), two_hours_on);
+    assert!(matches!(later.tick(false).await, Outcome::Done(_)));
+    std::fs::remove_file(w.state_dir().join("job-state.json")).unwrap();
+    w.lease_ends();
     let mut job = w.job();
     assert!(matches!(job.tick(false).await, Outcome::Done(_)));
+    assert_eq!(job.tick(false).await, Outcome::NotDue);
+    assert_eq!(w.blob.objects().len(), 3);
+}
+
+/// A run that stopped before the destination had the archive: the sealed file is kept, alone, and sent again under the
+/// same name.
+#[tokio::test]
+async fn an_archive_that_was_not_sent_is_sent_after_a_restart() {
+    let w = World::new().await;
+    w.blob.refuse(Some(ErrorCode::Unavailable));
+    let mut job = w.job();
+    let failed = Outcome::Failed("destination_unavailable");
+    assert_eq!(job.tick(false).await, failed);
+    assert_eq!(job.tick(false).await, Outcome::NotDue, "not at once");
+    // A run that is asked for sends the same file, and makes no other while it is not stored.
+    assert_eq!(job.tick(true).await, failed);
+    assert_eq!(w.spool.of("backup.failed").len(), 2);
+    assert!(!w.state().pending.unwrap().stored);
+    std::fs::write(w.state_dir().join("work/items"), b"left").unwrap();
+    drop(w.job());
+    assert_eq!(w.work(), ["archive"]);
+
+    w.blob.refuse(None);
+    w.lease_ends();
+    let Outcome::Done(path) = w.job().tick(false).await else {
+        panic!("not sent");
+    };
+    let sent = w.blob.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|s| *s == sent[0]), "one name, one content");
+    assert_eq!(path, sent[0].0);
+    w.completed_once(&path);
+    drop(w.job());
+    assert!(w.work_is_empty());
+}
+
+/// verifies: REQ-BACKUP-052
+#[tokio::test]
+async fn a_lost_answer_is_settled_by_sending_the_archive_again() {
+    let w = World::new().await;
+    w.blob.lose.store(true, Ordering::SeqCst);
+    assert_eq!(
+        w.job().tick(false).await,
+        Outcome::Failed("destination_unavailable")
+    );
+    assert!(w.spool.of("backup.completed").is_empty());
+    w.blob.lose.store(false, Ordering::SeqCst);
+    w.lease_ends();
+    let Outcome::Done(path) = w.job().tick(false).await else {
+        panic!("not settled");
+    };
+    assert_eq!(w.blob.sent().len(), 2);
+    assert_eq!(w.only_archive().0, path);
+    w.completed_once(&path);
+    assert_eq!(w.state().last.unwrap().path, path);
+}
+
+/// The job dies while the create is under way, after the destination stored the object: on the disk this is also a
+/// death between the answer and the state.
+#[tokio::test]
+async fn a_run_that_dies_during_the_send_is_finished_by_the_next_one() {
+    let w = World::new().await;
+    w.blob.hang.store(true, Ordering::SeqCst);
+    let mut job = w.job();
+    let run = tokio::spawn(async move { job.tick(false).await });
+    for _ in 0..600 {
+        if !w.blob.objects().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    run.abort();
+    assert!(run.await.unwrap_err().is_cancelled());
+    assert!(!w.state().pending.unwrap().stored);
+
+    w.blob.hang.store(false, Ordering::SeqCst);
+    w.lease_ends();
+    let Outcome::Done(path) = w.job().tick(false).await else {
+        panic!("not finished");
+    };
+    assert_eq!(w.only_archive().0, path);
+    w.completed_once(&path);
+    assert!(w.spool.of("backup.failed").is_empty());
+}
+
+#[tokio::test]
+async fn a_run_that_dies_between_the_fact_and_the_state_says_the_fact_again() {
+    let w = World::new().await;
+    let record = Record {
+        stored: true,
+        ended_at: 2,
+        ..lost_record()
+    };
+    w.save(record.clone());
+    let mut job = w.job();
+    assert_eq!(job.tick(false).await, Outcome::Done(record.path));
+    let done = w.spool.of("backup.completed");
+    assert_eq!(done.len(), 1);
+    assert!(done[0].to_string().contains(&record.sha384));
+    assert!(w.blob.sent().is_empty(), "nothing is sent again");
+}
+
+#[tokio::test]
+async fn an_old_pending_archive_is_sent_and_a_fresh_one_follows() {
+    let w = World::new().await;
+    w.blob.refuse(Some(ErrorCode::Unavailable));
+    assert!(matches!(w.job().tick(false).await, Outcome::Failed(_)));
+    w.blob.refuse(None);
+    w.lease_ends();
+    let mut job = job_clocked(w.dir.path(), two_hours_on);
+    let old = w.blob.sent()[0].0.clone();
+    assert_eq!(job.tick(false).await, Outcome::Done(old));
+    assert!(matches!(job.tick(false).await, Outcome::Done(_)));
     assert_eq!(w.blob.objects().len(), 2);
-    assert_eq!(w.job().tick(false).await, Outcome::NotDue);
+    assert_eq!(w.spool.of("backup.completed").len(), 2);
+}
+
+#[tokio::test]
+async fn an_archive_that_is_refused_when_it_is_sent_again_is_dropped() {
+    let w = World::new().await;
+    w.blob.refuse(Some(ErrorCode::Unavailable));
+    assert!(matches!(w.job().tick(false).await, Outcome::Failed(_)));
+    w.blob.refuse(Some(ErrorCode::PermissionDenied));
+    w.lease_ends();
+    assert_eq!(
+        w.job().tick(false).await,
+        Outcome::Failed("destination_refused")
+    );
+    assert!(w.state().pending.is_none());
+    drop(w.job());
+    assert!(w.work_is_empty());
 }
 
 /// verifies: REQ-BACKUP-051
@@ -945,9 +1137,9 @@ async fn asked_while_the_audit_log_is_away(earlier: bool, wanted: usize) -> usiz
     let job = w.job();
     if earlier {
         let data = b"abc".to_vec();
-        let sha = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &data);
         let record = Record {
-            sha384: sha.as_ref().iter().map(|b| format!("{b:02x}")).collect(),
+            sha384: sha(&data),
+            stored: true,
             ..lost_record()
         };
         w.blob
@@ -1004,22 +1196,6 @@ async fn an_asked_for_run_whose_own_archive_is_pending_is_not_made_twice() {
     assert_eq!(asked_while_the_audit_log_is_away(false, 1).await, 1);
 }
 
-#[tokio::test]
-async fn an_object_that_arrives_after_its_run_was_said_to_have_failed_does_not_count() {
-    let w = World::new().await;
-    *w.blob.refuse.lock().unwrap() = Some(ErrorCode::Unavailable);
-    assert_eq!(
-        w.job().tick(false).await,
-        Outcome::Failed("destination_unavailable")
-    );
-    *w.blob.refuse.lock().unwrap() = None;
-    let (path, data) = w.blob.late.lock().unwrap().pop().unwrap();
-    w.blob.objects.lock().unwrap().insert(path, data);
-    w.lease_ends();
-    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
-    assert_eq!(w.blob.objects().len(), 2);
-}
-
 /// What `skewed` is ahead of the clock, in seconds.
 static SKEW: AtomicU64 = AtomicU64::new(0);
 
@@ -1071,15 +1247,19 @@ async fn an_archive_that_is_too_large_is_refused() {
 
 #[tokio::test]
 async fn a_destination_that_refuses_or_stores_something_else_fails_the_run() {
-    for (code, why) in [
-        (ErrorCode::PermissionDenied, "destination_refused"),
-        (ErrorCode::ResourceExhausted, "destination_refused"),
-        (ErrorCode::Unavailable, "destination_unavailable"),
+    // `already_exists` on the first send of a name is a refusal too: nothing of the job can be there.
+    for code in [
+        ErrorCode::PermissionDenied,
+        ErrorCode::ResourceExhausted,
+        ErrorCode::AlreadyExists,
     ] {
         let w = World::new().await;
-        *w.blob.refuse.lock().unwrap() = Some(code);
-        assert_eq!(w.job().tick(false).await, Outcome::Failed(why));
-        assert!(w.failure().contains(why));
+        w.blob.refuse(Some(code));
+        assert_eq!(
+            w.job().tick(false).await,
+            Outcome::Failed("destination_refused")
+        );
+        assert!(w.failure().contains("destination_refused"));
         assert!(w.state().pending.is_none());
     }
 
@@ -1090,7 +1270,7 @@ async fn a_destination_that_refuses_or_stores_something_else_fails_the_run() {
         Outcome::Failed("digest_mismatch")
     );
     assert!(w.failure().contains("digest_mismatch"));
-    assert_eq!(w.state().rejected, vec![w.only_archive().0]);
+    assert!(w.state().pending.is_none() && w.state().last.is_none());
     // The object is not a backup: a job that starts anew runs.
     w.blob.corrupt.store(false, Ordering::SeqCst);
     w.lease_ends();
@@ -1108,55 +1288,27 @@ async fn what_a_crashed_run_left_is_removed_and_its_end_is_said() {
     assert!(w.work_is_empty());
     assert!(!w.state_dir().join("job-state.json.tmp").exists());
 
-    // It died before the create reached the destination: that run failed, whatever it had meant to say.
-    let record = Record {
-        id: "0123456789abcdef".into(),
-        path: "dev/0000000001-0123456789abcdef.sluis-backup".into(),
-        started_at: 1,
-        bytes: 3,
-        sha384: "0".repeat(96),
-        ..Record::default()
-    };
-    let dir = Dir::new(w.state_dir());
-    dir.save(&State {
-        pending: Some(record.clone()),
-        ..State::default()
-    })
-    .unwrap();
-    assert_eq!(w.job().tick(false).await, Outcome::Failed("interrupted"));
-    assert!(w.failure().contains("interrupted"));
-    assert_eq!(
-        w.state(),
-        State {
-            rejected: vec![record.path.clone()],
-            ..State::default()
-        }
-    );
+    // A file of a run that never became pending goes too.
+    std::fs::write(work.join("archive"), b"left").unwrap();
+    drop(w.job());
+    assert!(w.work_is_empty());
+}
 
-    // It died after the create: the object is compared, and the fact says what is there.
-    w.lease_ends();
-    let data = b"abc".to_vec();
-    let sha: String = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &data)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    w.blob
-        .objects
-        .lock()
-        .unwrap()
-        .insert(record.path.clone(), data);
-    dir.save(&State {
-        pending: Some(Record {
-            sha384: sha,
-            ..record.clone()
-        }),
-        ..State::default()
-    })
-    .unwrap();
-    assert!(matches!(w.job().tick(false).await, Outcome::Done(p) if p == record.path));
-    assert_eq!(w.spool.of("backup.completed").len(), 1);
-    assert_eq!(w.state(), State::default());
+/// A pending archive whose sealed file is gone, or is not the one of the record, is never sent.
+#[tokio::test]
+async fn a_pending_archive_with_nothing_to_send_is_interrupted() {
+    for file in [None, Some(b"other".as_slice())] {
+        let w = World::new().await;
+        w.save(lost_record());
+        if let Some(bytes) = file {
+            std::fs::create_dir_all(w.state_dir().join("work")).unwrap();
+            std::fs::write(w.state_dir().join("work/archive"), bytes).unwrap();
+        }
+        assert_eq!(w.job().tick(false).await, Outcome::Failed("interrupted"));
+        assert!(w.failure().contains("interrupted"));
+        assert_eq!(w.state(), State::default());
+        assert!(w.blob.sent().is_empty());
+    }
 }
 
 #[tokio::test]
@@ -1171,6 +1323,11 @@ async fn a_fact_that_the_transport_does_not_take_is_said_later() {
     assert!(w.state().pending.is_some(), "no success is lost");
     assert_eq!(job.tick(false).await, Outcome::Pending);
     assert_eq!(w.blob.objects().len(), 1, "and no second archive");
+    assert!(w.state().pending.unwrap().stored);
+    // A restart between the destination's answer and the fact: the sealed file is not needed any more.
+    w.lease_ends();
+    let mut job = w.job();
+    assert!(w.work_is_empty());
     w.stops.push(serve(
         &w.dir.path().join("emit.sock"),
         "transport",
@@ -1182,8 +1339,9 @@ async fn a_fact_that_the_transport_does_not_take_is_said_later() {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(w.spool.of("backup.completed").len(), 1);
-    assert_eq!(w.state(), State::default());
+    w.completed_once(&w.only_archive().0);
+    assert_eq!(w.blob.sent().len(), 1);
+    assert!(w.state().pending.is_none());
 }
 
 #[tokio::test]

@@ -832,12 +832,15 @@ requirements:
     rationale: "A compromised job must not be able to read or destroy earlier archives (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    # The job only creates, and works with a destination that refuses every read. No bucket and no bucket policy yet.
+    status: partial
     milestone: parity
+    gap: partly-built
     runtimes: all
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [actors/exporter/tests/backup.rs]
     verification:
       - {kind: integration-test, ref: "with the job's credential: put succeeds; get, overwrite and delete are refused by the bucket policy"}
   - id: REQ-BACKUP-053

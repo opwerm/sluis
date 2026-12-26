@@ -5,12 +5,15 @@
 //!
 //! A run holds the lease `exporter/backup` and renews it; a renewal that fails ends all of its work. It reads the
 //! backed-up kinds ([`read`]), seals them for the plan's recipients into a file of `work/` ([`sluis_backup`]), records
-//! the archive as **pending** ([`state`]), writes it once through the blob port, reads it back and compares its SHA-384,
-//! and announces the end with `backup.completed` or `backup.failed`. exporter@ opens nothing, and nothing here logs a
-//! value, a key or the name of a tenant.
+//! the archive as **pending** ([`state`]), writes it once through the blob port, and announces the end with
+//! `backup.completed` or `backup.failed`. exporter@ opens nothing, and nothing here logs a value, a key or the name of
+//! a tenant.
 //!
-//! When the last run succeeded is what the destination says (the newest object of the job), less what `job-state.json`
-//! says is not one.
+//! The job only **adds** to the destination: it never lists it and never reads an object back (REQ-BACKUP-052). The
+//! proof that the destination holds the archive is its answer to the create: the tag, which the blob port makes from the
+//! bytes it was given (their SHA-384), must be the archive's. When no answer comes, the same sealed file is sent again
+//! under the same name, and `already_exists` then says that it is stored: the name has 16 random hexadecimal digits and
+//! only this job sends to it. When the last run succeeded is what `job-state.json` says.
 
 pub mod read;
 pub mod state;
@@ -26,9 +29,7 @@ use connectrpc::error::ErrorCode;
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{About, ArchiveKey, Builder, P384Recipient, Recipient, wrap_for};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, BACKUP_MESSAGE_MAX, Transport, dial};
-use sluis_proto::atoom::blob::v1alpha1::{
-    BlobGetRequest, BlobListRequest, BlobServiceClient, CreateRequest,
-};
+use sluis_proto::atoom::blob::v1alpha1::{BlobServiceClient, CreateRequest};
 use sluis_proto::sluis::config::v2alpha1::BackupPlan;
 use sluis_proto::sluis::store::v2alpha1::{GetRequest, ListRequest, StoreServiceClient};
 use sluis_proto::sluis::r#type::v2alpha1::Address;
@@ -37,7 +38,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::audit::{Auditor, Backup};
 use read::{Fail, Reader};
-use state::{Dir, Record, State};
+use state::{ARCHIVE, Dir, Last, Record, State};
 
 /// The destination as the audit facts name it: the blob store behind the `blob` port.
 pub const DESTINATION: &str = "blob";
@@ -66,16 +67,16 @@ pub mod reason {
     pub const UNAVAILABLE: &str = "destination_unavailable";
     /// The destination refused the object.
     pub const REFUSED: &str = "destination_refused";
-    /// The object at the destination is not the archive.
+    /// The destination took other bytes than the archive's.
     pub const DIGEST: &str = "digest_mismatch";
-    /// The run ended before its object was stored.
+    /// The run ended and left nothing that can be sent.
     pub const INTERRUPTED: &str = "interrupted";
 }
 
 /// The times of the job.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
-    /// How often the plan and the destination are looked at.
+    /// How often the plan and the job's state are looked at.
     pub tick: Duration,
     /// The TTL of the lease.
     pub lease_ttl: Duration,
@@ -112,22 +113,23 @@ pub struct Config {
     pub now: fn() -> SystemTime,
 }
 
-/// What one look at the plan and the destination did.
+/// What one look at the plan and the job's state did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// There is no plan, or the plan has no interval and nothing asked for a run.
     Idle,
-    /// The last archive is younger than the interval.
+    /// The last archive is younger than the interval, or the wait after a failure has not passed.
     NotDue,
     /// Another holds the lease.
     Held,
-    /// An archive was written, compared and announced; its path.
+    /// An archive was stored and announced; its path.
     Done(String),
-    /// A run failed, with the closed reason.
+    /// A run, or a send of an earlier archive, failed, with the closed reason.
     Failed(&'static str),
-    /// An archive is not announced yet: the destination or the audit log did not answer. The next look goes on with it.
+    /// An archive is not finished: the run stopped while sending it, or the audit log did not take its fact. The next
+    /// look goes on with it.
     Pending,
-    /// The plan, the destination or the lease could not be read: no run began.
+    /// The plan, the job's state or the lease could not be read: no run began.
     Unavailable,
 }
 
@@ -178,12 +180,6 @@ fn rfc3339(secs: u64) -> Option<String> {
         Ok(serde_json::Value::String(s)) => Some(s),
         _ => None,
     }
-}
-
-/// When the object at `path` was begun, if it is an archive of the job.
-fn begun(prefix: &str, path: &str) -> Option<u64> {
-    let name = path.strip_prefix(prefix)?.strip_suffix(SUFFIX)?;
-    name.split_once('-')?.0.parse().ok()
 }
 
 impl Job {
@@ -269,43 +265,18 @@ impl Job {
         }))
     }
 
-    /// When the newest archive at the destination was begun.
-    async fn newest(&self, state: &State) -> Option<Option<u64>> {
-        let prefix = self.prefix();
-        let (mut token, mut newest) = (String::new(), None);
-        loop {
-            let page = self
-                .blob
-                .list(BlobListRequest {
-                    prefix: prefix.clone(),
-                    page_token: token,
-                    ..BlobListRequest::default()
-                })
-                .await
-                .ok()?
-                .into_owned();
-            let pending = state.pending.as_ref().map(|p| &p.path);
-            newest = page
-                .paths
-                .iter()
-                .filter(|p| Some(*p) != pending && !state.rejected.contains(p))
-                .filter_map(|p| begun(&prefix, p))
-                .chain(newest)
-                .max();
-            if page.next_page_token.is_empty() {
-                return Some(newest);
-            }
-            token = page.next_page_token;
-        }
-    }
-
-    fn due(&self, plan: &Plan, newest: Option<u64>) -> bool {
+    /// Whether a scheduled run is due: the interval passed since the last archive that was stored.
+    fn due(&self, plan: &Plan, state: &State) -> bool {
         let Some(interval) = plan.interval else {
             return false;
         };
         let now = self.now();
         // A time of the future is a clock that went back: it counts as now.
-        now >= self.not_before && newest.is_none_or(|t| now >= t.min(now).saturating_add(interval))
+        now >= self.not_before
+            && state
+                .last
+                .as_ref()
+                .is_none_or(|l| now >= l.at.min(now).saturating_add(interval))
     }
 
     /// Takes the lease, or keeps the one the job still holds.
@@ -338,18 +309,23 @@ impl Job {
                 return Outcome::Unavailable;
             }
         };
-        if state.pending.is_none() {
-            let Some(plan) = plan.as_ref() else {
-                return Outcome::Idle;
-            };
-            if !forced {
-                if plan.interval.is_none() {
+        match &state.pending {
+            // A send that failed waits like a run that failed.
+            Some(p) if !p.stored && !forced && self.now() < self.not_before => {
+                return Outcome::NotDue;
+            }
+            Some(_) => {}
+            None => {
+                let Some(plan) = plan.as_ref() else {
                     return Outcome::Idle;
-                }
-                match self.newest(&state).await {
-                    Some(newest) if self.due(plan, newest) => {}
-                    Some(_) => return Outcome::NotDue,
-                    None => return Outcome::Unavailable,
+                };
+                if !forced {
+                    if plan.interval.is_none() {
+                        return Outcome::Idle;
+                    }
+                    if !self.due(plan, &state) {
+                        return Outcome::NotDue;
+                    }
                 }
             }
         }
@@ -391,8 +367,8 @@ impl Job {
                     alert = "backup-lease",
                     "the lease was not renewed: the run stops"
                 );
-                // With a pending archive the next look says what is at the destination; without one nothing was
-                // written, and that is said here.
+                // With a pending archive the next look sends or announces it; without one nothing was written, and
+                // that is said here.
                 match self.dir.load() {
                     Ok(State { pending: None, .. }) => match began {
                         Some((id, at)) => self.failed(&id, at, reason::LEASE).await,
@@ -434,22 +410,18 @@ impl Job {
             return Outcome::Unavailable;
         };
         if let Some(record) = state.pending.clone() {
-            let outcome = self.finish(&mut state, record).await;
-            // A run that was asked for follows, however the earlier archive ended.
-            if !forced || outcome == Outcome::Pending {
+            let outcome = self.resume(&mut state, record).await;
+            // A run that was asked for follows, however the earlier archive ended; not while that one is unfinished.
+            if !forced || state.pending.is_some() {
                 return outcome;
             }
         }
         let Some(plan) = plan else {
             return Outcome::Idle;
         };
-        // Again under the lease: another may have run while this job waited for it.
-        if !forced {
-            match self.newest(&state).await {
-                Some(newest) if self.due(plan, newest) => {}
-                Some(_) => return Outcome::NotDue,
-                None => return Outcome::Unavailable,
-            }
+        // Again under the lease: the state may have changed since the look before it.
+        if !forced && !self.due(plan, &state) {
+            return Outcome::NotDue;
         }
         let mut raw = [0; 8];
         if aws_lc_rs::rand::fill(&mut raw).is_err() {
@@ -463,7 +435,7 @@ impl Job {
                 if self.dir.save(&state).is_err() {
                     return self.failed(&id, started, reason::IO).await;
                 }
-                self.store_object(&mut state, record, data).await
+                self.send(&mut state, record, data, false).await
             }
             Err(why) => self.failed(&id, started, why).await,
         }
@@ -505,7 +477,7 @@ impl Job {
         };
         let boundary = self.boundary.clone();
         let tar = self.dir.work("tar").map_err(|_| reason::IO)?;
-        let out = self.dir.work("archive").map_err(|_| reason::IO)?;
+        let out = self.dir.work(ARCHIVE).map_err(|_| reason::IO)?;
         let thumbprints: Vec<String> = recipients
             .iter()
             .map(|r| r.thumbprint().to_owned())
@@ -516,6 +488,8 @@ impl Job {
         })
         .await
         .map_err(|_| reason::SEAL)??;
+        // The pending record that follows says this file can be sent: it must be on the disk first.
+        self.dir.sync_work().map_err(|_| reason::IO)?;
         let path = format!("{}{started:010}-{id}{SUFFIX}", self.prefix());
         let record = Record {
             id: id.to_owned(),
@@ -535,12 +509,20 @@ impl Job {
                 })
                 .collect(),
             recipients: thumbprints,
+            stored: false,
         };
         Ok((record, data))
     }
 
-    /// Creates the object, once, and finishes the run.
-    async fn store_object(&self, state: &mut State, record: Record, data: Vec<u8>) -> Outcome {
+    /// Sends the sealed archive under its name. `again` says that it may have been sent before: `already_exists` is then
+    /// the answer that did not arrive, because the name is this job's own.
+    async fn send(
+        &self,
+        state: &mut State,
+        mut record: Record,
+        data: Vec<u8>,
+        again: bool,
+    ) -> Outcome {
         let created = self
             .blob
             .create(CreateRequest {
@@ -549,72 +531,76 @@ impl Job {
                 ..CreateRequest::default()
             })
             .await;
-        if let Err(e) = created {
-            tracing::warn!(code = e.code.as_str(), "the archive was not created");
-            // A refusal is certain: nothing was stored. Anything else may have stored the object, and it is looked at.
-            if matches!(
-                e.code,
-                ErrorCode::AlreadyExists
-                    | ErrorCode::PermissionDenied
-                    | ErrorCode::InvalidArgument
-                    | ErrorCode::ResourceExhausted
-                    | ErrorCode::FailedPrecondition
-            ) {
-                return self.give_up(state, record, reason::REFUSED).await;
-            }
-            return self.look(state, record, reason::UNAVAILABLE).await;
-        }
-        self.finish(state, record).await
-    }
-
-    /// Finishes a pending archive by what is at the destination.
-    async fn finish(&self, state: &mut State, record: Record) -> Outcome {
-        self.look(state, record, reason::INTERRUPTED).await
-    }
-
-    /// Reads the object back and compares it. `absent` is the reason when there is none.
-    async fn look(&self, state: &mut State, mut record: Record, absent: &'static str) -> Outcome {
-        let got = self
-            .blob
-            .get(BlobGetRequest {
-                path: record.path.clone(),
-                ..BlobGetRequest::default()
-            })
-            .await;
-        match got {
-            Ok(object) => {
-                if sha384(object.view().data) != record.sha384 {
-                    state.reject(&record.path);
+        match created {
+            // The tag is the SHA-384 of the bytes the destination was given (the blob port).
+            Ok(answer) => {
+                if answer.view().etag != record.sha384 {
                     return self.give_up(state, record, reason::DIGEST).await;
                 }
             }
-            Err(e) if e.code == ErrorCode::NotFound => {
-                // The driver may still store it: what is said to have failed never counts.
-                state.reject(&record.path);
-                return self.give_up(state, record, absent).await;
-            }
             Err(e) => {
-                tracing::warn!(
-                    code = e.code.as_str(),
-                    "the archive could not be read back yet"
-                );
-                return Outcome::Pending;
+                tracing::warn!(code = e.code.as_str(), "the archive was not created");
+                match e.code {
+                    ErrorCode::AlreadyExists if again => {}
+                    // A refusal: this send stored nothing, and another would be refused too.
+                    ErrorCode::AlreadyExists
+                    | ErrorCode::PermissionDenied
+                    | ErrorCode::InvalidArgument
+                    | ErrorCode::ResourceExhausted
+                    | ErrorCode::FailedPrecondition => {
+                        return self.give_up(state, record, reason::REFUSED).await;
+                    }
+                    // No answer says whether it is stored: it stays pending and is sent again.
+                    _ => {
+                        self.report(&record, reason::UNAVAILABLE).await;
+                        return Outcome::Failed(reason::UNAVAILABLE);
+                    }
+                }
             }
         }
-        if record.ended_at == 0 {
-            record.ended_at = self.now().max(record.started_at);
+        record.stored = true;
+        record.ended_at = self.now().max(record.started_at);
+        state.last = Some(Last {
+            at: record.started_at,
+            path: record.path.clone(),
+        });
+        state.pending = Some(record.clone());
+        // When this fails, the next look sends the archive again and is told that it is there.
+        if let Err(e) = self.dir.save(state) {
+            tracing::warn!(why = %e.kind(), "the state was not saved");
         }
+        self.complete(state, record).await
+    }
+
+    /// Goes on with a pending archive: sends it again, or announces it when it is stored.
+    async fn resume(&self, state: &mut State, record: Record) -> Outcome {
+        if record.stored {
+            return self.complete(state, record).await;
+        }
+        match self.dir.archive() {
+            Ok(data) if sha384(&data) == record.sha384 => {
+                self.send(state, record, data, true).await
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(why = %e.kind(), "the pending archive could not be read");
+                Outcome::Pending
+            }
+            // Nothing to send: whether an earlier send stored it is not known, so it does not count.
+            _ => self.give_up(state, record, reason::INTERRUPTED).await,
+        }
+    }
+
+    /// Announces a stored archive and ends its run.
+    async fn complete(&self, state: &mut State, record: Record) -> Outcome {
         // The fact first, the state after it: a run that dies between them says it again.
         if !self.announce(&record, None).await {
-            state.pending = Some(record);
-            let _ = self.dir.save(state);
             return Outcome::Pending;
         }
         state.pending = None;
         if let Err(e) = self.dir.save(state) {
             tracing::warn!(why = %e.kind(), "the state was not saved: the fact will be said again");
         }
-        tracing::info!(bytes = record.bytes, "an archive was written and compared");
+        tracing::info!(bytes = record.bytes, "an archive was written");
         Outcome::Done(record.path)
     }
 
@@ -641,14 +627,19 @@ impl Job {
             .await
     }
 
-    /// Ends a pending archive as failed.
-    async fn give_up(&self, state: &mut State, record: Record, why: &'static str) -> Outcome {
+    /// Says that an archive failed, to the log and the audit log.
+    async fn report(&self, record: &Record, why: &'static str) {
         tracing::error!(
             alert = "backup-failed",
             reason = why,
             "the backup run failed"
         );
-        self.announce(&record, Some(why)).await;
+        self.announce(record, Some(why)).await;
+    }
+
+    /// Ends a pending archive as failed.
+    async fn give_up(&self, state: &mut State, record: Record, why: &'static str) -> Outcome {
+        self.report(&record, why).await;
         state.pending = None;
         if let Err(e) = self.dir.save(state) {
             tracing::warn!(why = %e.kind(), "the state was not saved");
@@ -658,17 +649,12 @@ impl Job {
 
     /// A run that failed before it had an archive.
     async fn failed(&self, id: &str, started: u64, why: &'static str) -> Outcome {
-        tracing::error!(
-            alert = "backup-failed",
-            reason = why,
-            "the backup run failed"
-        );
         let record = Record {
             id: id.to_owned(),
             started_at: started,
             ..Record::default()
         };
-        self.announce(&record, Some(why)).await;
+        self.report(&record, why).await;
         let _ = self.dir.clean();
         Outcome::Failed(why)
     }
@@ -763,6 +749,7 @@ fn seal(
     let all: Vec<&dyn Recipient> = recipients.iter().map(|r| r as &dyn Recipient).collect();
     let stanzas = wrap_for(&LABELS, &key, boundary, &all).map_err(bad)?;
     let sealed = builder.seal(about, key, stanzas, &mut out).map_err(bad)?;
+    out.sync_all().map_err(|_| reason::IO)?;
     if sealed.bytes > BACKUP_ARCHIVE_MAX as u64 {
         return Err(reason::TOO_LARGE);
     }
@@ -777,13 +764,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_gives_its_time_back() {
-        assert_eq!(
-            begun("dev/", "dev/0001794000-0011223344556677.sluis-backup"),
-            Some(1_794_000)
-        );
-        assert_eq!(begun("dev/", "dev/notes.txt"), None);
-        assert_eq!(begun("dev/", "other/0001794000-aa.sluis-backup"), None);
+    fn a_time_is_written_as_protobuf_json_writes_it() {
         assert_eq!(rfc3339(0).as_deref(), Some("1970-01-01T00:00:00Z"));
     }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The backup job only adds to its destination: it no longer lists it and no longer reads an archive back, so a credential that can only add an object is enough ([Backup archive](docs/reference/backup-archive.md#the-backup-job)). A send that gets no answer is repeated with the same file under the same name. **For operators:** when the next archive is due is now kept in exporter@'s `job-state.json`, so the job makes one archive at once after the update; an archive that was unfinished at the update is announced as `interrupted`.
+
 ## 0.1.0-alpha.1
 
 The first release from [opwerm/sluis](https://github.com/opwerm/sluis), and the first of the line that restarts at 0.1.0. It is an alpha for trying sluis out, not for production. No update to a later alpha is promised to keep your data; that promise starts with 0.1.0.
