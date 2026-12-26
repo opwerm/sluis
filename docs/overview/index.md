@@ -38,6 +38,7 @@ State of 26 December 2026. "In service" means that it does real work today. "In 
 | Membership of Slack channels, from groups | in service | planned, before version 2 replaces version 1 |
 | Microsoft Entra | no | no plan yet |
 | KV: a store for secrets, with versions, rules by path and a record of every read | no | in test for people; reading by Kubernetes planned, stage 6 |
+| Keys for other programs: a program locks its data with a key that never leaves sluis | no | planned, no stage yet |
 
 sluis is not one program. The part that holds a key is small and parses no internet input, the part that decides is separate from the part that signs, and only the parts for storage and for keys hold a credential ([Families](/architecture/components/#the-three-families)).
 
@@ -54,7 +55,6 @@ The people who work with an installation are these.
 ## What it leaves out
 
 - **It is not a general secrets engine.** Its KV service keeps versioned static secrets, but sluis has no transit engine, lease system or dynamic secrets. Use a secrets manager for those ([Data](/concepts/data/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)). If you want only a store for secrets, you must still run sluis, and while sluis is down no secret can be read.
-- **It is not a key service.** sleutels, a key service that is in development, keeps keys that never leave; sluis keeps secrets that are handed out.
 - **It has no users of its own and holds no roots.** To your applications sluis is the identity provider: they sign people in through it with OpenID Connect. But it keeps no list of users and version 2 stores no password. People come from the identity provider you have, and root keys belong to the sister product [ritueel](https://ritueel.id). The reasons are in [what sluis is, and is not](/principles/#what-sluis-is-and-is-not).
 
 ## v1 and v2
