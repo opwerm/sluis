@@ -192,14 +192,24 @@ Never run `go mod init`, `go get` or `cargo init` outside the repository: in the
 
 ## Hardware tokens
 
-Tests that use a hardware token, a smart card or a security key use dedicated test devices only, never a device someone uses for real work. Select the test device by its serial number, never by "the first one found", and reset it to its factory state when the test is done. A serial number is not written into the repository.
+Tests that use a hardware token, a smart card or a security key use dedicated test devices only, never a device someone uses for real work. Select the test device by its reader and its serial number, never by "the first one found", and reset it to its factory state when the test is done. A serial number is not written into the repository.
 
 ### The card driver against a real YubiKey
 
 `.github/workflows/hardware.yaml` runs one test, `TestRealCard` of `drivers/key/yubikey-piv`, against a YubiKey in an external test board. A person starts it, from `main`; no pull request, push or schedule can.
 
 1. Register the board's runner for one job, which gives its one-time label.
-2. `gh workflow run hardware.yaml --ref main -f runner=sluis-hw-<8 hex digits> -f serial=<serial of the test key>`
+2. `gh workflow run hardware.yaml --ref main -f runner=sluis-hw-<8 hex digits> -f reader='<reader of the test key>' -f serial=<serial of the test key>`
+
+All three inputs are required. `reader` is the exact PC/SC reader name, such as `Yubico YubiKey OTP+FIDO+CCID 00 00`: letters, digits, spaces and `._+()[]/-`, at most 127. The run connects to that reader only, so other keys in the board's readers are not touched. `serial` is checked against the key in that reader and never chooses one. Both are checked before anything is asked of the key and before any PIN.
+
+**Finding the reader's name.** Name a reader that does not exist: the refusal lists the names there are, and no card is connected to.
+
+```sh
+sudo /usr/libexec/sluis/drivers/key/yubikey-piv check --environment development --reader none
+```
+
+The run uses a card service of its own (below), which may number the readers differently from the board's: the two digit pairs at the end of a name are an index, not a property of the key. A run with a name its card service does not know is refused the same way, and its log lists the names it sees. Check the name again after keys are added, removed or moved.
 
 GitHub's runners build the test and an archive for the board (`deploy/boards/hardware-build.sh`), and try the archive with no card. The board checks its SHA-256 and runs it (`deploy/boards/hardware-run.sh`), as an ordinary user. The card driver needs a `pcscd`, so the archive brings one, which runs for the job only and as that user. No smart-card service of the board may hold the key.
 
@@ -219,7 +229,7 @@ GitHub's runners build the test and an archive for the board (`deploy/boards/har
 | `88` | `token-signing-rs256` | RS256 |
 
 - **What the key must be:** firmware 5.7 or later, the factory PIN and the factory management key. An empty slot gets a key; a key that an earlier run made is used again. A key of another kind in one of the slots fails the test and is not replaced.
-- **What the test refuses:** a key with another serial than the one that was named, a key with fewer than three PIN attempts left, and a key that the factory PIN does not open. The PIN is sent once, so a wrong key loses one attempt. It also refuses to run in CI unless the run was started by hand by this workflow.
+- **What the test refuses:** a run that names no reader, a reader that is not there, a key with another serial than the one that was named, a key with fewer than three PIN attempts left, and a key that the factory PIN does not open. The PIN is sent once, so a wrong key loses one attempt. It also refuses to run in CI unless the run was started by hand by this workflow.
 - **The keys stay on the test key.** This is the one exception to the reset above: the board has no tool for it, and the next run adopts the keys, which is a part of the test. Reset the key before you use it for anything else.
 - **What it covers:** the check of the key and its attestations, making or adopting each key, one signature or key agreement with each key, checked outside the driver, the refusal of a second user while the driver holds the key, and a restart that starts locked, adopts the same keys and signs after the unlock.
 - **What it does not cover:** a wrong PIN, a blocked PIN, a touch, a key that is unplugged while the driver holds it, the PIN release between two boards, key@ in front of the driver, the hardening of the process, and the `pcscd` and the units of a real board.

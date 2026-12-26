@@ -3,8 +3,9 @@
 package main
 
 // The test against a REAL YubiKey. It builds only with the tags atoom_card and sluis_test, and skips unless SLUIS_YUBIKEY_SERIAL names the
-// card (realcard_gate_test.go). .github/workflows/hardware.yaml runs it on an external test board; docs/contributing/tools.md, "Hardware
-// tokens", says how to start that run and what the card must be.
+// card and SLUIS_YUBIKEY_READER its reader (realcard_gate_test.go). Every command of the test names that reader, so no other card is
+// connected to. .github/workflows/hardware.yaml runs it on an external test board; docs/contributing/tools.md, "Hardware tokens", says
+// how to start that run and what the card must be.
 //
 // THE CARD MUST BE A TEST CARD. The test makes keys in the slots 9a, 9c, 9d and 82 to 88, every slot of the card driver, and leaves them
 // there: the next run adopts them. It needs the factory PIN, the factory management key and firmware 5.7 or later. Before it writes, it
@@ -89,11 +90,11 @@ type cardDriver struct {
 }
 
 // serveCard starts `yubikey-piv serve` for the card and waits for both sockets.
-func serveCard(t *testing.T, environment, serial string) cardDriver {
+func serveCard(t *testing.T, environment, serial, reader string) cardDriver {
 	t.Helper()
 	base := t.TempDir()
 	socket, adminSocket := filepath.Join(base, "k.sock"), filepath.Join(base, "a.sock")
-	args := append([]string{"serve", "--environment", environment, "--serial", serial, "--node", realCardNode,
+	args := append([]string{"serve", "--environment", environment, "--reader", reader, "--serial", serial, "--node", realCardNode,
 		"--socket", socket, "--admin-socket", adminSocket}, pinFlags(t)...)
 	ctx, cancel := context.WithCancel(context.Background())
 	var out bytes.Buffer
@@ -256,16 +257,16 @@ func wantLocked(t *testing.T, err error) {
 }
 
 // checkCard runs `yubikey-piv check`. A command sets the default logger to its own output, so the one of a driver that serves is put back.
-func checkCard(t *testing.T, serial string) (code int, stderr string) {
+func checkCard(t *testing.T, serial, reader string) (code int, stderr string) {
 	t.Helper()
 	old := slog.Default()
 	defer slog.SetDefault(old)
-	code, _, stderr = run(t, "check", "--environment", staging, "--serial", serial)
+	code, _, stderr = run(t, "check", "--environment", staging, "--reader", reader, "--serial", serial)
 	return code, stderr
 }
 
 func TestRealCard(t *testing.T) {
-	number, refused := realCardSerial(os.Getenv)
+	number, reader, refused := realCardSerial(os.Getenv)
 	if refused != "" {
 		t.Fatal(refused)
 	}
@@ -275,19 +276,25 @@ func TestRealCard(t *testing.T) {
 	asOrdinaryUser(t)
 	serial, other := strconv.FormatUint(uint64(number), 10), strconv.FormatUint(uint64(number)-1, 10)
 
-	t.Log("another serial than the card's is refused, and check accepts the card")
+	// The card of the named reader is checked first, before anything else is asked of it and long before a PIN. The refusal of
+	// another serial names the serial of that card, so its output is not printed; the refusal of a reader that is not there lists
+	// the names the card service sees, which is how a wrong name is put right.
+	t.Log("check accepts the card of the named reader, and another serial than the card's is refused")
+	if code, stderr := checkCard(t, serial, reader); code != cli.ExitOK {
+		if strings.Contains(stderr, "has another serial") {
+			t.Fatalf("check: exit %d; the card in the named reader has another serial than the test card, and no PIN was sent", code)
+		}
+		t.Fatalf("check: exit %d; %s", code, stderr)
+	}
 	if number > 1 {
 		// The output names both serials, so it is not printed.
-		if code, stderr := checkCard(t, other); code == cli.ExitOK || !strings.Contains(stderr, "has another serial") {
+		if code, stderr := checkCard(t, other, reader); code == cli.ExitOK || !strings.Contains(stderr, "has another serial") {
 			t.Fatalf("check for another card: exit %d, and not the refusal of another serial", code)
 		}
 	}
-	if code, stderr := checkCard(t, serial); code != cli.ExitOK {
-		t.Fatalf("check: exit %d; %s", code, stderr)
-	}
 
 	t.Log("development: the keys are made on the card, or adopted from an earlier run, and used")
-	d := serveCard(t, development, serial)
+	d := serveCard(t, development, serial, reader)
 	d.unlock(t)
 	plan := pinrelease.CardPurposes()
 	keys := map[string][]byte{}
@@ -312,7 +319,7 @@ func TestRealCard(t *testing.T) {
 	}
 
 	t.Log("a second user of the card is refused as busy while the driver holds it")
-	if code, stderr := checkCard(t, serial); code == cli.ExitOK || !strings.Contains(stderr, "in use by another process") {
+	if code, stderr := checkCard(t, serial, reader); code == cli.ExitOK || !strings.Contains(stderr, "in use by another process") {
 		t.Fatalf("check beside a driver: exit %d; %s", code, stderr)
 	}
 	d.use(t, signer, keys[signer.Name])
@@ -320,7 +327,7 @@ func TestRealCard(t *testing.T) {
 	d.stop()
 
 	t.Log("staging: a new driver starts locked, adopts every key and signs after the unlock")
-	d = serveCard(t, staging, serial)
+	d = serveCard(t, staging, serial, reader)
 	for _, p := range plan {
 		res, err := d.key.PublicKey(t.Context(), connect.NewRequest(&keyv1alpha1.PublicKeyRequest{Purpose: p.Name}))
 		if err != nil {

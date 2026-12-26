@@ -284,6 +284,35 @@ check "profile m1: no sysusers file is named for a unit's prefix" bash -c '! gre
 card=$(SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_KEY_DRIVER=yubikey-piv SLUIS_BOARD_CARD_SERIALS="192.0.2.12=1234567" "$here/boards.sh" deploy 2>/dev/null)
 check "profile m1 with the card: twelve executables" test "$(execs "$card")" = 12
 check "profile m1 with the card: the card driver replaces the software one" bash -c 'grep -q "sluis-drv-key-yubikey-piv@dev.service" <<<"$1" && ! grep -q "sluis-drv-key-software@" <<<"$1"' _ "$card"
+# The reader of a board's card is optional, and a list that cannot be read in full is refused.
+cardrun() { # readers
+	SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_KEY_DRIVER=yubikey-piv SLUIS_BOARD_CARD_SERIALS="192.0.2.12=1234567" SLUIS_BOARD_CARD_READERS="$1" \
+		"$here/boards.sh" deploy >/dev/null 2>"$work/err"
+}
+check "card reader: a name with spaces and brackets is taken" cardrun "192.0.2.12=Example Reader [CCID] (0000) 01 00"
+check "card reader: another board's entry beside none for this one" cardrun "board.example.test=Example Reader 00 00; "
+for refused in "192.0.2.12" "192.0.2.12=" '192.0.2.12=Example "Reader"' '192.0.2.12=Example $(id)' \
+	"192.0.2.12=Example Reader 00 00;192.0.2.12=Example Reader 01 00" "board.example.test=a;b" $'192.0.2.12=a\n192.0.2.12=b'; do
+	cardrun "$refused" && bad "card reader: refused: $refused" || check "card reader: refused: ${refused//$'\n'/ newline }" grep -q 'SLUIS_BOARD_CARD_READERS' "$work/err"
+done
+
+# The test against a real card (hardware-run.sh) takes a reader and a serial before it does anything. Run from here it stops at the
+# latest at the check of its folder, so no card service is started and no card is opened.
+hwrun() { # reader serial
+	env SLUIS_YUBIKEY_READER="$1" SLUIS_YUBIKEY_SERIAL="$2" "$here/hardware-run.sh" card 2>&1 || true
+}
+check "hardware-run: a reader name passes the checks" grep -q 'not unpacked in' <<<"$(hwrun 'Example Reader [CCID] (0000) 01 00' 1234567)"
+check "hardware-run: no reader is refused" grep -q 'does not name the reader' <<<"$(hwrun '' 1234567)"
+check "hardware-run: no serial is refused" grep -q 'does not name the test card' <<<"$(hwrun 'Example Reader 00 00' '')"
+long=$(printf 'a%.0s' $(seq 128))
+for refused in '-reader' ' Example' 'Example "Reader"' "Example 'Reader'" 'Example $(id)' 'Example `id`' 'Example;id' 'Example\Reader' $'Example\nReader' "$long"; do
+	check "hardware-run: refused as a reader name: ${refused//$'\n'/ newline }" grep -q 'is not a reader name' <<<"$(hwrun "$refused" 1234567)"
+done
+check "hardware-run: 127 characters are a name" grep -q 'not unpacked in' <<<"$(hwrun "${long:1}" 1234567)"
+# The workflow checks the input before the board sees it, by the same rule.
+pattern=$(sed -n "s/^reader_pattern=//p" "$here/hardware-run.sh")
+check "hardware.yaml holds the same rule for a reader name" grep -qF "reader_pattern=$pattern" "$here/../../.github/workflows/hardware.yaml"
+
 # The backup driver of exporter@: the folder driver unless the run names s3, which puts the S3 driver and its exporter@ unit in its
 # place.
 full=$("$here/boards.sh" deploy 2>/dev/null)
