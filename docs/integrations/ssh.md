@@ -11,7 +11,7 @@ SSH is a client profile, like [PostgreSQL](/integrations/postgresql/): sluis cal
 ## What SSH is for
 
 - **An engineer logs in to a host** with a certificate that expires the same day. `sshd` trusts the CA, and the host decides which account the person may use; there is no `authorized_keys` to edit.
-- **A robot logs in from CI** with a certificate for its job, valid for minutes.
+- **A CI job logs in** with a certificate for its job, valid for minutes.
 - **A client trusts a host without a first-connection prompt**: one `known_hosts` line trusts the host CA for a domain.
 - **An administrator still gets in when sluis is down**, through the break-glass CA.
 

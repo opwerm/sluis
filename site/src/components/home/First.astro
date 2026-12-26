@@ -1,28 +1,41 @@
 ---
-// The first screen of the home page: what sluis is, who it is for, what state it is in, and where to go next.
+// The first screen of the home page: the state, what sluis is, the two questions a visitor asks first, and where to go
+// next. The state is said here and nowhere else on the screen, so the page shows no status badge (docs/index.mdx).
 // The pains follow it (PainBand.astro), then the stages (HomeStatus.astro). The long form of the pains is /why/.
 ---
 
 <div class="mission first">
-  <p class="mission-text">
-    People and machines prove who they are once, with the identity they already have. sluis checks one reviewed policy and
-    gives them short-lived credentials for the systems they need. It also keeps the secrets that cannot be short-lived, and
-    writes every decision to a tamper-evident log.
-  </p>
-  <p>
-    <b>For</b> a small organisation, a platform team or a self-hosted lab that today keeps the access settings of a dozen
-    systems aligned by hand.
-  </p>
-  <p>
-    <b>State.</b>{' '}
-    What runs in production today is sluis v1. The v2 core is being built: sign-in, tokens and stored secrets work for
-    people, credentials for CI jobs and cloud vendors are planned, and it serves no real user yet. This site describes v2 (<a href="#where-it-stands">its stages</a>); v1 has <a href="/v1/">its own
-    documentation</a>.
-  </p>
+  <div>
+    <p class="first-state">
+      <b>Version 1 is in service. Version 2 is in test:</b> it runs with test data only, and today it gives tokens to people
+      only. This site describes version 2. Version 1 has <a href="/v1/">its own documentation</a>.
+    </p>
+    <p class="mission-text">
+      sluis is an identity and access broker. People, programs and AI agents prove who they are with the account they already
+      have. sluis checks one reviewed set of rules and gives them short-lived access to the systems they may use. It also keeps
+      the secrets that cannot be short-lived, and writes every decision to a log that shows any later change.
+    </p>
+    <p>
+      <b>For</b> a small organisation, a platform team or a self-hosted lab that today keeps the access settings of a dozen
+      systems aligned by hand.
+    </p>
+  </div>
+  <div class="first-asked">
+    <p>
+      <b>Is it an identity provider?</b> To your applications it is the identity provider: they sign people in through sluis with
+      OpenID Connect. But sluis keeps no list of users. People come from the directory you already have.
+    </p>
+    <p>
+      <b>No passwords of its own.</b> Version 2 stores none. People use their existing account or a passkey. Programs and CI jobs
+      need no stored secret either: they trade a proof of who they are for a short-lived credential. Version 1 does this today;
+      in version 2 it is planned.
+    </p>
+  </div>
 </div>
 
 <div class="cta">
   <a class="btn btn-primary" href="/overview/">What it does</a>
   <a class="btn" href="/runtimes/local/">Try it on your machine</a>
+  <a class="btn" href="/why/">Why sluis</a>
   <a class="btn btn-quiet" href="https://github.com/opwerm/sluis">View on GitHub</a>
 </div>

@@ -34,7 +34,7 @@ The ports, drivers and blocks that the core hosts are [atoom](https://github.com
 
 ## What runs today
 
-`v2.0.0-alpha.1` was tagged on 2026-11-08. The decision records, the requirements and the design pages are ahead of the code. What the code proves was read on 2026-11-18 from the CI workflows and the CHANGELOG. Each line is a proof you can run: `devbox run -- just <recipe>`, described on [The local test harness](/contributing/local-harness/#recipes) and [Bare metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards).
+The latest release of v2 is the alpha `v0.1.0-alpha.1` of 2026-12-25. The decision records, the requirements and the design pages are ahead of the code. What the code proves was read on 2026-11-18 from the CI workflows and the CHANGELOG. Each line is a proof you can run: `devbox run -- just <recipe>`, described on [The local test harness](/contributing/local-harness/#recipes) and [Bare metal](/runtimes/bare-metal/#deploy-and-prove-on-three-boards).
 
 | Proof | State | Recipe |
 |---|---|---|

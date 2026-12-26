@@ -13,7 +13,7 @@ The **generic OpenID Connect upstream** is the same kind of integration as Googl
 - **An organisation the operator has agreed with signs in with its own provider.** The operator declares it as an `Upstream`; sluis sends the person there and accepts the proof it returns.
 - **A person is routed by the domain of their e-mail address.** `person@partner.example` goes to the upstream that declares that domain, `person@example.org` to the company directory. The operator declares which upstream serves which domain, so there is nothing to prove ([0025](/decisions/0025-integrations/#the-upstream-contract)).
 - **The group's identity provider is the trusted context realm.** sluis hosts no customer accounts ([REQ-CIAM-017](/requirements/ciam/#REQ-CIAM-017)): the identity provider holds them, and the products use its tokens. `exchange` takes a token of the trusted realm only as the subject token, and issues a token only for a resource client ([0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/), [0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)); it issues no token with a customer, an organisation or a product. Customers get no sign-in session in sluis. This is planned.
-- **One sluis trusts another.** An installation accepts people and robots vouched for by another installation, and the trust graph stays acyclic ([Boundaries](/concepts/boundaries/)).
+- **One sluis trusts another.** An installation accepts people and programs vouched for by another installation, and the trust graph stays acyclic ([Boundaries](/concepts/boundaries/)).
 
 ## Integration kinds
 

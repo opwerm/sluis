@@ -204,11 +204,24 @@ html :is(h1#_top, .sluis-title h1) {
   color: var(--h-mute);
 }
 
+/* Two columns on a wide screen: what sluis is, and the two questions a visitor asks first. */
 .home .first {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem clamp(1.5rem, 4vw, 3.5rem);
+  max-width: none;
   margin-top: 0;
 }
 .home .first p + p {
   margin-top: 0.75rem;
+}
+.home .first .first-state {
+  margin-bottom: 1.25rem;
+  padding: 0.6rem 0.9rem;
+  border-left: 4px solid var(--h-amber);
+  background: var(--h-surface);
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 .home .first + .cta {
   margin-bottom: clamp(2.5rem, 6vw, 4rem);
@@ -256,7 +269,7 @@ html :is(h1#_top, .sluis-title h1) {
 }
 
 @media (max-width: 60rem) {
-  .home .band {
+  .home :is(.band, .first) {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.4rem;
   }
@@ -595,13 +608,6 @@ html :is(h1#_top, .sluis-title h1) {
   font-family: var(--h-serif);
   font-size: clamp(1.4rem, 1rem + 1.4vw, 2rem);
   line-height: 1.2;
-  color: var(--h-ink);
-}
-.home .design-line {
-  max-width: 72ch;
-  margin: 1rem 0 0;
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 0.9375rem;
   color: var(--h-ink);
 }
 .home .figures {

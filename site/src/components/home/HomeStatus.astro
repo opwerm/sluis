@@ -4,12 +4,11 @@
 // ones from the site's status API (/api/status, ADR 0014). When the API cannot answer, the
 // build-time figures stay and the note says they are from the build.
 import { listDecisions, decisionFacts, isAccepted } from '../../lib-decisions';
-import { BUILT_AT, designLine } from '../../lib/repo';
+import { BUILT_AT } from '../../lib/repo';
 import PhaseStrip from './PhaseStrip.astro';
 
 const accepted = (await listDecisions()).map(decisionFacts).filter((d) => isAccepted(d.status)).length;
 const builtOn = BUILT_AT.slice(0, 10);
-const line = await designLine();
 ---
 
 <section class="pain status" aria-labelledby="where-it-stands" data-home-status>
@@ -19,7 +18,6 @@ const line = await designLine();
     site says how much of its content is built.
   </p>
   <PhaseStrip />
-  <p class="design-line">{line}</p>
   <dl class="figures">
     <div><dt>Milestone the issues belong to</dt><dd data-f="milestone">Core (alpha.2)</dd></div>
     <div><dt>Issues closed</dt><dd data-f="closed">–</dd></div>
