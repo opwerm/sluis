@@ -102,8 +102,10 @@ requirements:
   - id: REQ-BACKUP-009
     area: BACKUP
     split_from: REQ-BACKUP-003
-    statement: "A restore MUST verify the provenance of the backup in the audit log before writing."
-    rationale: "An archive that no audited backup produced is not trusted."
+    # Reworded 2026-12-26: ADR 0091 lets an operator restore without the log. The signature of the log's checkpoint will
+    # be checked and no witness yet, so this stays short of ADR 0010 when it is built.
+    statement: "A restore that reads the audit log MUST verify the provenance of the backup in it before writing."
+    rationale: "An archive that no audited backup produced is not trusted (ADR 0010, ADR 0091)."
     level: MUST
     source: design-decision
     status: planned
@@ -222,6 +224,8 @@ requirements:
     rationale: "The archive is as old as its time and the audit log is not (ADR 0010)."
     level: MUST
     source: design-decision
+    # Of what a restore takes away again, only key revocations and KV deletes and destroys have audit facts today
+    # (ADR 0091).
     status: planned
     milestone: parity
     runtimes: all
@@ -237,6 +241,7 @@ requirements:
     rationale: "These kinds change between backups and must not revert, while a grant is a sealed, short-lived output of policy and not a durable record (ADR 0010, ADR 0007)."
     level: MUST
     source: design-decision
+    # Only key revocations have an audit fact. Nothing writes an approval, a consent or a tenant's client with one.
     status: planned
     milestone: parity
     runtimes: all
@@ -252,6 +257,7 @@ requirements:
     rationale: "Run-time changes of an operator change between backups and must not revert (ADR 0010)."
     level: MUST
     source: design-decision
+    # No code writes a run-time change of these kinds with an audit fact yet.
     status: planned
     milestone: parity
     runtimes: all
@@ -281,6 +287,7 @@ requirements:
     rationale: "Pins and recorded acts cannot be learned again from their sources."
     level: MUST
     source: design-decision
+    # None of the three has an audit fact that a restore can act on.
     status: planned
     milestone: parity
     runtimes: all
@@ -295,6 +302,7 @@ requirements:
     rationale: "A revocation made after the archive must survive a restore."
     level: MUST
     source: design-decision
+    # Key revocations have a fact. The certificate issuance log has none that a restore can act on.
     status: planned
     milestone: parity
     runtimes: all
@@ -484,8 +492,10 @@ requirements:
       - {kind: manual, ref: "backup scope review"}
   - id: REQ-BACKUP-031
     area: BACKUP
-    statement: "A restore MUST NOT undo a tightening that was made after the archive was taken."
-    rationale: "A revocation, a switch turned on, a hold, a shorter lifetime and a suspension made later are applied again (principle 12) (ADR 0010)."
+    # Reworded 2026-12-26: ADR 0091 lets an operator restore without the log. Today only key revocations and KV deletes
+    # and destroys have facts to apply again. A KV setting that was tightened is listed and not restored.
+    statement: "A restore that reads the audit log MUST NOT undo a tightening that the log records after the archive was taken."
+    rationale: "A revocation, a switch turned on, a hold, a shorter lifetime and a suspension made later are applied again (principle 12) (ADR 0010, ADR 0091)."
     level: MUST
     source: design-decision
     status: planned
@@ -526,8 +536,9 @@ requirements:
       - {kind: integration-test, ref: "escrow restore rehearsal"}
   - id: REQ-BACKUP-034
     area: BACKUP
-    statement: "The restore preview MUST list every secret written since the archive was taken."
-    rationale: "Audit records never carry secrets, so those secrets cannot be rolled forward."
+    # Reworded 2026-12-26: the list is made by `store restore prepare`, on the operator's machine (ADR 0091).
+    statement: "`store restore prepare` MUST list every secret that the audit log records as written since the archive was taken."
+    rationale: "Audit records never carry secrets, so those secrets cannot be rolled forward (ADR 0091)."
     level: MUST
     source: design-decision
     status: planned
@@ -571,6 +582,7 @@ requirements:
     rationale: "Restoring an old archive must not bring back erased data (ADR 0029)."
     level: MUST
     source: design-decision
+    # No code deletes a data key wrap or erases a person yet, so no fact records either.
     status: planned
     milestone: parity
     runtimes: all
@@ -1033,6 +1045,64 @@ requirements:
     issues: [2118]
     verification:
       - {kind: integration-test, ref: "a process of another unit, and the job of exporter@, ask for the credential; they get none"}
+
+  # ---- later withdrawals and a lost node (decision 0091)
+  - id: REQ-BACKUP-082
+    area: BACKUP
+    statement: "`store restore plan` and `apply` MUST refuse to run without exactly one of a prepared document and `--without-log`."
+    rationale: "A restore that leaves out what was withdrawn later must be a choice that is recorded (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a plan with neither flag, or with both, is refused"}
+  - id: REQ-BACKUP-083
+    area: BACKUP
+    statement: "`store restore prepare` MUST refuse a copy of the audit log that it cannot verify or that holds no backup.completed with the archive's digest."
+    rationale: "A log that does not cover the archive cannot say what was withdrawn after it (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    verification:
+      - {kind: integration-test, ref: "a changed log, a shorter log without the fact and a wrong verifier key are refused and no document is written"}
+  - id: REQ-BACKUP-084
+    area: BACKUP
+    statement: "The private half of the backup recovery key MUST NOT be used on a node."
+    rationale: "One stolen node would then hold the key to every archive (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [835]
+    manual_reason: "Where the operator uses the key is outside sluis."
+    verification:
+      - {kind: manual, ref: "review of the restore runbook and of the rehearsal"}
+  - id: REQ-BACKUP-085
+    area: BACKUP
+    statement: "Every audit action MUST declare in roll_forward what a restore does with it."
+    rationale: "A new action that withdraws something is otherwise forgotten by the restore (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [835]
+    tests: [tools/gen/audit/audit_test.go]
+    verification:
+      - {kind: integration-test, ref: "a row of the action table without roll_forward, or with another word, fails the generator"}
 
   # ---- the buckets and the copy of the audit log (decision 0090)
   - id: REQ-BACKUP-071
