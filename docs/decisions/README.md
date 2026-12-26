@@ -170,6 +170,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0042](0042-sluis-syncs-company-issued-openpgp-keys-to-staff-github-accounts.md) | sluis syncs company-issued OpenPGP keys to staff GitHub accounts | add-on | Proposed |
 | [0043](0043-a-person-binds-their-own-keys-to-their-identity-in-sluis.md) | A person binds their own keys to their identity in sluis | add-on | Proposed; partly superseded by 0052 |
 | [0052](0052-a-customer-has-no-sluis-session-so-0043-binds-staff-keys-only.md) | A customer has no sluis session, so 0043 binds the keys of staff and operators only | add-on | Accepted |
+| [0095](0095-a-person-may-keep-a-safe-in-sluis-that-sluis-cannot-open.md) | A person may keep a safe in sluis that sluis cannot open | add-on | Proposed |
 
 ### Moved to truvity/audit
 
