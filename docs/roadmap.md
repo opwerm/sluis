@@ -19,8 +19,8 @@ The first goal is one real installation that runs on v2 instead of v1: a self-ho
 | **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
 | **4. Secrets and recovery** | The key-value store, which works; backup and restore; the audit log copied off the board | **Being built** |
 | **5. Web apps and MCP** | Sign-out started by an app, back-channel logout, listing and revoking sign-in sessions, agent sessions with consent, MCP clients | Planned |
-| **6. Console and controllers** | The console; the Google Workspace, GitHub and Cloudflare add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
-| **7. Production boards** | Keys on hardware, the network between the boards closed, and drills for a lost board and for a restore | Planned |
+| **6. Console and controllers** | The console; the Google Workspace, GitHub, Cloudflare and Slack add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
+| **7. Production boards** | Keys on hardware, a new generation for every data key, the network between the boards closed, and drills for a lost board and for a restore | Planned |
 | **8. Public endpoints** | The discovery document and the key set reachable from outside, sign-in with live Google accounts, live AWS roles | Planned |
 | **9. Cutover** | Every client of that installation moved, one at a time, and its v1 switched off | Planned |
 
@@ -113,7 +113,7 @@ After parity. The add-on replaces OpenBao.
 
 **Done when** an operator gets an SSH certificate and a PostgreSQL client certificate from a sluis token.
 
-The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation does, so both are in [stage 6](#delivery-order).
+The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation does, so both are in [stage 6](#delivery-order), and so is Slack, which its v1 serves today. Reading people and groups from Microsoft Entra is in the design and has no stage: no installation needs it yet.
 
 ## Keys and signing, decided on 2026-11-30
 
