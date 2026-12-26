@@ -617,7 +617,7 @@ requirements:
     features: [design]
     tests: [tools/release/gate_test.go, tools/workflows/release_rules_test.go]
     verification:
-      - {kind: integration-test, ref: "gate.sh over scratch repositories, gh stubbed: a green commit on main passes; an unmerged, unrun, failed, cancelled, running or unreadable one is refused; the other jobs need the gate"}
+      - {kind: integration-test, ref: "gate.sh over scratch repositories, gh stubbed: green Checks and Light on main pass; an unmerged, unrun, failed, cancelled, running or unreadable one is refused; the other jobs need the gate"}
   - id: REQ-SUPPLY-033
     area: SUPPLY
     statement: "A release workflow MUST declare no permission at workflow level."
