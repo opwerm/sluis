@@ -132,7 +132,7 @@ jobs:
       - run: devbox run -c .github/devbox/site -- just site-workers
 
   workflows:
-    name: workflows (actionlint, shellcheck)
+    name: workflows (actionlint, shellcheck, tests of the board scripts)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -146,6 +146,19 @@ jobs:
       # The same scripts as in the full set, so that a pull request shows what `main` would. devbox runs a command in the
       # folder of its configuration: hence the full paths, and -x -P to find the files that a script reads.
       - run: devbox run -c .github/devbox/workflows -- shellcheck -x -P "$PWD" "$PWD"/deploy/boards/*.sh "$PWD"/deploy/verify/*.sh "$PWD"/tools/release/*.sh
+      # The tests of the board scripts against stand-ins, as in the full set: they need no build. Two minutes for the longest.
+      - name: The tests of the board scripts
+        run: |
+          command -v nft >/dev/null || sudo apt-get install -y --no-install-recommends nftables
+          pids=()
+          for t in recipients prereq boards; do
+            "deploy/boards/$t-test.sh" </dev/null >"$RUNNER_TEMP/$t.log" 2>&1 &
+            pids+=($!)
+          done
+          rc=0
+          for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          for t in recipients prereq boards; do echo "== $t"; grep -v '^ok ' "$RUNNER_TEMP/$t.log" || true; done
+          exit "$rc"
 
   # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
   # over the commit messages and the pull request's title and body (`just check-messages`).
