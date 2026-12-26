@@ -1,6 +1,7 @@
-//! `store restore prepare` (ADR 0089): what a restore needs a key of the operator for, done on the operator's machine.
-//! It reads the archive, opens the wraps of the data keys with `--identity`, wraps them again for the new node, and
-//! writes one `restore-input/1` document. It reads no bootstrap file, dials nothing and writes nothing else.
+//! `store restore prepare` (ADR 0089, ADR 0091): what a restore needs a key of the operator for, done on the operator's
+//! machine. It reads the archive, opens the wraps of the data keys with `--identity`, wraps them again for the new node,
+//! reads a copy of the audit log ([`super::rollforward`]), and writes one `restore-input/1` document. It reads no
+//! bootstrap file, dials nothing and writes nothing else.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -13,7 +14,9 @@ use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
-use sluis_backup::datakey::{WrapContext, open_data_key, wrap_data_key};
+use buffa_types::google::protobuf::Timestamp;
+use serde_json::Value;
+use sluis_backup::datakey::{DataKey, WrapContext, open_data_key, wrap_data_key};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION};
 use sluis_backup::{
     ArchiveKey, Error, Identity, Item, Labels, P384Recipient, Reader, Recipient as _, Stanza,
@@ -24,9 +27,10 @@ use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_store::revocation::thumbprint_label;
 
 use super::input::{self, Added, Input};
+use super::prepared::{KV_SECRET_KIND, KV_VERSION_KIND, WRAP_KIND};
+use super::rollforward::{self, Findings, Logs};
 use super::source::{ArchiveSource, KeyFile};
 
-const WRAP_KIND: &str = "data-key-wrap";
 /// The purpose of the data key of a KV store, whose wraps have the store in their id.
 const STORE_PURPOSE: &str = "secret";
 
@@ -47,6 +51,17 @@ pub struct Request<'a> {
     pub identity: &'a KeyFile,
     pub expect_sha384: &'a str,
     pub rewrap: Option<Rewrap>,
+    /// The copies of the audit log to roll forward from; None for `--without-log`.
+    pub log: Option<&'a Logs>,
+    /// The release that restores.
+    pub release: &'a str,
+}
+
+/// The document, and what was found in the log for the operator to read.
+#[derive(Debug)]
+pub struct Made {
+    pub input: Input,
+    pub findings: Option<Findings>,
 }
 
 fn refused(why: impl Into<String>) -> anyhow::Error {
@@ -82,10 +97,12 @@ impl Identity for Keeping<'_> {
 }
 
 /// What one reading of an archive gives, after the whole of it was checked against the digest the operator gave.
-pub(super) struct Archive {
-    pub key: ArchiveKey,
+struct Archive {
+    key: ArchiveKey,
+    /// When the reading of the store began, as the manifest has it.
+    created_at: String,
     /// The items of the kinds that were asked for, by kind.
-    pub items: BTreeMap<String, Vec<Item>>,
+    items: BTreeMap<String, Vec<Item>>,
 }
 
 fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive> {
@@ -138,7 +155,11 @@ fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive
         .key
         .take()
         .ok_or_else(|| refused("the archive key was not unwrapped"))?;
-    Ok(Archive { key, items })
+    Ok(Archive {
+        key,
+        created_at: manifest.created_at,
+        items,
+    })
 }
 
 /// The public half of a private key, as a recipient.
@@ -159,105 +180,190 @@ fn label(recipient: &P384Recipient) -> anyhow::Result<String> {
 /// The wraps of one data key, by the label of their recipient.
 type Wraps<'a> = BTreeMap<&'a str, &'a Item>;
 
-/// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation) and KV store
-/// that has none for it yet.
-fn rewrap(
-    boundary: &str,
-    identity: &KeyFile,
-    node: &P384Recipient,
-    wraps: &[Item],
-) -> anyhow::Result<Vec<Added>> {
-    let (mine, to) = (label(&recipient_of(identity.private())?)?, label(node)?);
-    // (tenant of the address, purpose or `secret/<store>`, generation)
-    let mut keys: BTreeMap<(&str, &str, &str), Wraps<'_>> = BTreeMap::new();
-    let bad = || refused("a data key wrap of the archive is not of the form of one");
-    for item in wraps {
-        let mut parts = item.address.splitn(4, '/').skip(1);
-        let (Some(tenant), Some(_), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(bad());
-        };
-        let (rest, recipient) = id.rsplit_once('/').ok_or_else(bad)?;
-        let (name, generation) = rest.rsplit_once('/').ok_or_else(bad)?;
-        keys.entry((tenant, name, generation))
-            .or_default()
-            .insert(recipient, item);
+/// The data keys of an archive, and the key of `--identity` that opens their wraps.
+pub(super) struct DataKeys<'a> {
+    boundary: &'a str,
+    identity: &'a PrivateKey,
+    mine: String,
+    /// The wraps by (tenant of the address, purpose or `secret/<store>`, generation).
+    keys: BTreeMap<(&'a str, &'a str, &'a str), Wraps<'a>>,
+}
+
+fn not_a_wrap() -> anyhow::Error {
+    refused("a data key wrap of the archive is not of the form of one")
+}
+
+/// The purpose of a key's name, and the KV store of the key of one.
+fn purpose_of(name: &str) -> anyhow::Result<(&str, Option<&str>)> {
+    match name.split_once('/') {
+        Some((STORE_PURPOSE, store)) => Ok((STORE_PURPOSE, Some(store))),
+        Some(_) => Err(not_a_wrap()),
+        None => Ok((name, None)),
     }
-    let mut closed = BTreeMap::<&str, u64>::new();
-    let mut add = Vec::new();
-    for ((tenant, name, generation), of_key) in keys {
-        if of_key.contains_key(to.as_str()) {
-            continue;
+}
+
+impl<'a> DataKeys<'a> {
+    fn new(boundary: &'a str, identity: &'a KeyFile, wraps: &'a [Item]) -> anyhow::Result<Self> {
+        let mut keys: BTreeMap<_, Wraps<'a>> = BTreeMap::new();
+        for item in wraps {
+            let mut parts = item.address.splitn(4, '/').skip(1);
+            let (Some(tenant), Some(_), Some(id)) = (parts.next(), parts.next(), parts.next())
+            else {
+                return Err(not_a_wrap());
+            };
+            let (rest, recipient) = id.rsplit_once('/').ok_or_else(not_a_wrap)?;
+            let (name, generation) = rest.rsplit_once('/').ok_or_else(not_a_wrap)?;
+            keys.entry((tenant, name, generation))
+                .or_default()
+                .insert(recipient, item);
         }
-        let (purpose, store) = match name.split_once('/') {
-            Some((STORE_PURPOSE, store)) => (STORE_PURPOSE, Some(store)),
-            Some(_) => return Err(bad()),
-            None => (name, None),
-        };
-        let Some(item) = of_key.get(mine.as_str()) else {
-            *closed.entry(purpose).or_default() += 1;
-            continue;
-        };
-        let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| bad())?;
-        let number: u32 = generation.parse().map_err(|_| bad())?;
-        let context = |recipient| WrapContext {
+        Ok(Self {
             boundary,
+            identity: identity.private(),
+            mine: label(&recipient_of(identity.private())?)?,
+            keys,
+        })
+    }
+
+    /// Whether the archive has a data key of the purpose for the tenant.
+    pub(super) fn has(&self, tenant: &str, name: &str) -> bool {
+        self.generations(tenant, name).next().is_some()
+    }
+
+    /// The generations of the data key that the archive has.
+    pub(super) fn generations<'b>(
+        &'b self,
+        tenant: &'b str,
+        name: &'b str,
+    ) -> impl Iterator<Item = &'a str> + 'b {
+        self.keys
+            .keys()
+            .filter(move |(t, n, _)| *t == tenant && *n == name)
+            .map(|(_, _, g)| *g)
+    }
+
+    /// The data key; `None` when the archive has no wrap of it at all.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when the archive has wraps of it and `--identity` opens none.
+    pub(super) fn open(
+        &self,
+        tenant: &str,
+        name: &str,
+        generation: &str,
+    ) -> anyhow::Result<Option<DataKey>> {
+        let Some(((tenant, name, generation), of_key)) = self
+            .keys
+            .iter()
+            .find(|((t, n, g), _)| *t == tenant && *n == name && *g == generation)
+        else {
+            return Ok(None);
+        };
+        let (purpose, store) = purpose_of(name)?;
+        let item = of_key.get(self.mine.as_str()).ok_or_else(|| {
+            refused(format!(
+                "a data key of the purpose {purpose} has no wrap that --identity can open"
+            ))
+        })?;
+        let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| not_a_wrap())?;
+        let context = WrapContext {
+            boundary: self.boundary,
             tenant: store.unwrap_or(tenant),
             purpose,
-            generation: number,
-            recipient,
+            generation: generation.parse().map_err(|_| not_a_wrap())?,
+            recipient: &self.mine,
         };
-        let key = open_data_key(
-            identity.private(),
+        open_data_key(
+            self.identity,
             &held.ephemeral_public,
             &held.wrapped_key,
-            &context(mine.as_str()),
+            &context,
         )
+        .map(Some)
         .map_err(|_| {
             refused(format!(
                 "a data key wrap of the purpose {purpose} does not open with --identity"
             ))
-        })?;
-        let new = wrap_data_key(node, &key, &context(to.as_str())).map_err(archive_error)?;
-        let value = DataKeyWrap {
-            purpose: purpose.to_owned(),
-            generation: number,
-            recipient: to.clone(),
-            ephemeral_public: new.ephemeral,
-            wrapped_key: new.wrapped,
-            ..DataKeyWrap::default()
+        })
+    }
+
+    /// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation) and KV store
+    /// that has none for it yet.
+    fn rewrap(&self, node: &P384Recipient) -> anyhow::Result<Vec<Added>> {
+        let to = label(node)?;
+        let boundary = self.boundary;
+        let mut closed = BTreeMap::<&str, u64>::new();
+        let mut add = Vec::new();
+        for ((tenant, name, generation), of_key) in &self.keys {
+            if of_key.contains_key(to.as_str()) {
+                continue;
+            }
+            let (purpose, store) = purpose_of(name)?;
+            if !of_key.contains_key(self.mine.as_str()) {
+                *closed.entry(purpose).or_default() += 1;
+                continue;
+            }
+            let key = self
+                .open(tenant, name, generation)?
+                .ok_or_else(not_a_wrap)?;
+            let number: u32 = generation.parse().map_err(|_| not_a_wrap())?;
+            let context = WrapContext {
+                boundary,
+                tenant: store.unwrap_or(tenant),
+                purpose,
+                generation: number,
+                recipient: &to,
+            };
+            let new = wrap_data_key(node, &key, &context).map_err(archive_error)?;
+            let value = DataKeyWrap {
+                purpose: purpose.to_owned(),
+                generation: number,
+                recipient: to.clone(),
+                ephemeral_public: new.ephemeral,
+                wrapped_key: new.wrapped,
+                ..DataKeyWrap::default()
+            }
+            .encode_to_vec();
+            add.push(Added::new(
+                format!("{boundary}/{tenant}/{WRAP_KIND}/{name}/{generation}/{to}"),
+                &value,
+                &[
+                    ("by_purpose", purpose.as_bytes()),
+                    ("by_recipient", to.as_bytes()),
+                ],
+            ));
         }
-        .encode_to_vec();
-        add.push(Added::new(
-            format!("{boundary}/{tenant}/{WRAP_KIND}/{name}/{generation}/{to}"),
-            &value,
-            &[
-                ("by_purpose", purpose.as_bytes()),
-                ("by_recipient", to.as_bytes()),
-            ],
-        ));
+        if !closed.is_empty() {
+            let list = closed
+                .iter()
+                .map(|(purpose, n)| format!("{purpose} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(refused(format!(
+                "data keys with no wrap that --identity can open, by purpose: {list}"
+            )));
+        }
+        Ok(add)
     }
-    if !closed.is_empty() {
-        let list = closed
-            .iter()
-            .map(|(purpose, n)| format!("{purpose} {n}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        return Err(refused(format!(
-            "data keys with no wrap that --identity can open, by purpose: {list}"
-        )));
-    }
-    add.sort_by(|a, b| a.address.cmp(&b.address));
-    Ok(add)
 }
 
-/// Reads the archive and makes the document. Nothing is written.
+/// The time of a manifest, in milliseconds.
+fn milliseconds(at: &str) -> anyhow::Result<i64> {
+    let t: Timestamp = serde_json::from_value(Value::String(at.to_owned()))
+        .map_err(|_| refused("the creation time of the archive is not a time"))?;
+    Ok(t.seconds * 1000 + i64::from(t.nanos) / 1_000_000)
+}
+
+/// Reads the archive, and the copies of the audit log when there are any, and makes the document. Nothing is written.
 ///
 /// # Errors
 ///
 /// [`Refused`]: the archive does not verify, has another digest or boundary or schema version than given, or
-/// `--identity` cannot open it or one of its data keys. [`Usage`] when there is no archive.
-pub fn prepare(request: &Request<'_>) -> anyhow::Result<Input> {
-    let archive = read_archive(request, &[WRAP_KIND])?;
+/// `--identity` cannot open it or one of its data keys; a copy of the log does not verify, holds no `backup.completed`
+/// of the archive, or holds what this release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
+pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
+    let archive = read_archive(request, &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND])?;
     let identity = recipient_of(request.identity.private())?;
     let mut input = Input {
         format: input::FORMAT.to_owned(),
@@ -265,11 +371,14 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Input> {
         boundary: request.boundary.to_owned(),
         identity_thumbprint: identity.thumbprint().to_owned(),
         node_thumbprint: None,
-        without_log: true,
+        without_log: request.log.is_none(),
+        logs: Vec::new(),
         archive_stanza: None,
         add: Vec::new(),
         withhold: Vec::new(),
     };
+    let of_kind = |kind: &str| archive.items.get(kind).map_or(&[][..], Vec::as_slice);
+    let keys = DataKeys::new(request.boundary, request.identity, of_kind(WRAP_KIND))?;
     if let Some(to) = &request.rewrap {
         input.node_thumbprint = Some(to.node.thumbprint().to_owned());
         input.archive_stanza = Some(
@@ -277,15 +386,32 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Input> {
                 .wrap(&LABELS, &archive.key, request.boundary)
                 .map_err(archive_error)?,
         );
-        let wraps = archive.items.get(WRAP_KIND).map(Vec::as_slice);
-        input.add = rewrap(
-            request.boundary,
-            request.identity,
-            &to.node,
-            wraps.unwrap_or_default(),
-        )?;
+        input.add = keys.rewrap(&to.node)?;
     }
-    Ok(input)
+    let mut findings = None;
+    if let Some(logs) = request.log {
+        let kv: Vec<&Item> = of_kind(KV_SECRET_KIND)
+            .iter()
+            .chain(of_kind(KV_VERSION_KIND))
+            .collect();
+        let forward = rollforward::forward(
+            logs,
+            &rollforward::Of {
+                boundary: request.boundary,
+                archive_sha384: request.expect_sha384,
+                created_ms: milliseconds(&archive.created_at)?,
+                release: request.release,
+                keys: &keys,
+                kv: &kv,
+            },
+        )?;
+        input.add.extend(forward.add);
+        input.withhold = forward.withhold;
+        input.logs = forward.logs;
+        findings = Some(forward.findings);
+    }
+    input.add.sort_by(|a, b| a.address.cmp(&b.address));
+    Ok(Made { input, findings })
 }
 
 /// Reads a public key: SubjectPublicKeyInfo in DER, or its base64 as `key check` prints it.

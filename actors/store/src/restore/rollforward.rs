@@ -1,0 +1,669 @@
+//! The roll-forward of `store restore prepare` (ADR 0091): a copy of the audit log is checked, its records since the
+//! archive are opened with the archive's `evidence` keys, and what each record takes away is collected: keys to revoke
+//! and KV secrets to withhold. What was written or changed since is only listed, to the operator's terminal.
+//!
+//! The action table says what a restore does with a record (`roll_forward`), and this module has code for every action
+//! that it marks `withdraws` or `list` ([`HANDLED`]). An action without it refuses the log, and so does a newer release:
+//! a withdrawal that is not understood is not passed over.
+//!
+//! No refusal names a person, a tenant, a path or a value.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::anyhow;
+use buffa::Message as _;
+use buffa::MessageField;
+use buffa_types::google::protobuf::Timestamp;
+use serde_json::{Value, json};
+use sluis_audit::{Emitter, PRODUCT};
+use sluis_backup::Item;
+use sluis_backup::datakey::DataKey;
+use sluis_backup::envelope::{Address, EVIDENCE, envelope_header, open_envelope};
+use sluis_kit::cli::{Refused, Usage};
+use sluis_log::copy;
+use sluis_log::entry::{self, Entry, Opened, RecordEntry, SEAL_KIND, seal_id};
+use sluis_log::note::{self, LogKey};
+use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
+use sluis_store::kvid::{PATH_LABEL, hashed, secret_id};
+use sluis_store::revocation::thumbprint_label;
+
+use super::input::{Added, LogHead};
+use super::prepare::DataKeys;
+use super::prepared::{KV_SECRET_KIND, KV_VERSION_KIND, REVOCATION_KIND};
+
+/// The kind of a log that the writer writes.
+const LOG_KIND: &str = "audit";
+/// Records from this long before the archive on are read: a withdrawal is redone twice sooner than not at all.
+const BEFORE_MS: i64 = 60_000;
+/// The purpose of the data keys that the records are sealed under, and of the one that names a KV secret's item.
+const EVIDENCE_PURPOSE: &str = "evidence";
+const MAC_PURPOSE: &str = "mac";
+
+/// The copies of the audit log and the keys that their checkpoints are signed with. The origin of a log is the name of
+/// its key.
+pub struct Logs {
+    /// The folder of each copy of one log, named by the log's id.
+    pub dirs: Vec<PathBuf>,
+    pub keys: Vec<LogKey>,
+}
+
+/// What a record of an action is to the restore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Revoke,
+    Delete,
+    Destroy,
+    Write,
+    Settings,
+    Undelete,
+    StoreKey,
+    Certificate,
+    SignIn,
+    Passkey,
+}
+
+/// Every action that the table marks `withdraws` or `list`, with that word.
+const HANDLED: [(&str, &str, Act); 10] = [
+    ("key.revoke", "withdraws", Act::Revoke),
+    ("kv.delete", "withdraws", Act::Delete),
+    ("kv.destroy", "withdraws", Act::Destroy),
+    ("kv.write", "list", Act::Write),
+    ("kv.metadata.write", "list", Act::Settings),
+    ("kv.undelete", "list", Act::Undelete),
+    ("key.store_key.rotate", "list", Act::StoreKey),
+    ("key.certificate.install", "list", Act::Certificate),
+    ("session.signin", "list", Act::SignIn),
+    ("session.passkey_register", "list", Act::Passkey),
+];
+
+fn refused(why: impl Into<String>) -> anyhow::Error {
+    Refused(why.into()).into()
+}
+
+/// What the action is to the restore; `None` for one that a restore does nothing about.
+fn action(name: &str) -> anyhow::Result<Option<Act>> {
+    let Some(word) = Emitter::roll_forward(name) else {
+        return Err(refused(format!(
+            "the log holds the action {name:?}, which this release does not know"
+        )));
+    };
+    if word == "none" {
+        return Ok(None);
+    }
+    HANDLED
+        .iter()
+        .find(|(n, w, _)| *n == name && *w == word)
+        .map(|(_, _, act)| Some(*act))
+        .ok_or_else(|| {
+            refused(format!(
+                "a restore is to act on the action {name:?}, and this release has no code for it"
+            ))
+        })
+}
+
+/// What one record says, in the words of its members.
+#[derive(Debug, PartialEq, Eq)]
+enum Effect {
+    Revoke { kids: Vec<String>, reason: String },
+    Secret { store: String, path: String },
+    StoreKey(String),
+    Certificate(String),
+    Counted,
+    Nothing,
+}
+
+/// Reads what an action needs of a record's members.
+fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
+    let text = |name: &str| members.get(name).and_then(Value::as_str);
+    let incomplete = || refused("a record of the log does not say what its action needs");
+    Ok(match act {
+        Act::Revoke => {
+            let mut kids = Vec::new();
+            // What is revoked, and what a delivery that stopped has still to revoke.
+            for name in ["written", "already", "pending"] {
+                let of = members.get(name).and_then(Value::as_array);
+                for kid in of.ok_or_else(incomplete)? {
+                    kids.push(kid.as_str().ok_or_else(incomplete)?.to_owned());
+                }
+            }
+            Effect::Revoke {
+                kids,
+                reason: text("reason").ok_or_else(incomplete)?.to_owned(),
+            }
+        }
+        // A call that failed counts too: a write whose outcome was open may have been made. A call whose names are not
+        // those of a secret has no member of them, and changed nothing.
+        Act::Delete | Act::Destroy | Act::Write | Act::Settings | Act::Undelete => {
+            match (text("kv_store"), text("path")) {
+                (Some(store), Some(path)) => Effect::Secret {
+                    store: store.to_owned(),
+                    path: path.to_owned(),
+                },
+                _ if success => return Err(incomplete()),
+                _ => Effect::Nothing,
+            }
+        }
+        Act::StoreKey if success => {
+            Effect::StoreKey(text("kv_store").ok_or_else(incomplete)?.to_owned())
+        }
+        Act::Certificate if success => Effect::Certificate(format!(
+            "{} {}",
+            text("purpose").ok_or_else(incomplete)?,
+            text("key_id").ok_or_else(incomplete)?
+        )),
+        Act::SignIn | Act::Passkey if success => Effect::Counted,
+        Act::StoreKey | Act::Certificate | Act::SignIn | Act::Passkey => Effect::Nothing,
+    })
+}
+
+/// A checked log, as it is shown.
+#[derive(Debug)]
+struct Checked {
+    head: LogHead,
+    /// When the writer filed the newest record of the copy, in milliseconds.
+    newest_ms: Option<i64>,
+}
+
+/// What `prepare` found in the log, for the operator to read. It holds paths and key ids: it is printed, never written
+/// into the document.
+#[derive(Debug, Default)]
+pub struct Findings {
+    logs: Vec<Checked>,
+    /// The keys to revoke: the reason and the time of the first record, by key id.
+    revoked: BTreeMap<String, (i64, String)>,
+    /// The secrets that were deleted or destroyed, as `store/path`, and how many items of the archive that withholds.
+    withheld: BTreeMap<(String, String), (bool, u64)>,
+    written: BTreeSet<String>,
+    settings: BTreeSet<String>,
+    undeleted: BTreeSet<String>,
+    store_keys: BTreeSet<String>,
+    certificates: BTreeSet<String>,
+    sign_ins: u64,
+    passkeys: u64,
+    /// The records of tenants that the archive has no evidence key of, by tenant.
+    unopened: BTreeMap<String, u64>,
+}
+
+/// What a restore is to take from the log: the items to add and the addresses to withhold.
+#[derive(Debug)]
+pub(super) struct Forward {
+    pub add: Vec<Added>,
+    pub withhold: Vec<String>,
+    pub logs: Vec<LogHead>,
+    pub findings: Findings,
+}
+
+/// The id of the log: the name of the folder that holds its copy.
+fn log_id(dir: &Path) -> anyhow::Result<String> {
+    let dir = dir
+        .canonicalize()
+        .map_err(|e| Usage(format!("--log: the folder cannot be read ({})", e.kind())))?;
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_owned)
+        .ok_or_else(|| Usage("--log: the folder has no name, which is the log's id".into()).into())
+}
+
+/// Checks one copy and gives its records from `from_ms` on.
+fn read_log(
+    dir: &Path,
+    keys: &[LogKey],
+    from_ms: i64,
+) -> anyhow::Result<(Checked, Vec<RecordEntry>)> {
+    for key in keys {
+        let mut records = Vec::new();
+        let (mut newest_ms, mut bad) = (None, false);
+        let head = copy::check(dir, key, key.name(), |bytes| {
+            match entry::parse_entry(bytes) {
+                Ok(Entry::Record(r)) => {
+                    newest_ms = newest_ms.max(Some(r.recorded_ms));
+                    if r.time_ms >= from_ms {
+                        records.push(r);
+                    }
+                }
+                Ok(Entry::Seal) => {}
+                Err(_) => bad = true,
+            }
+        });
+        let head = match head {
+            Ok(head) => head,
+            Err(copy::Error::Checkpoint(note::Error::Signature)) => continue,
+            Err(e @ copy::Error::Read(_)) => {
+                return Err(Usage(format!("--log: {e}")).into());
+            }
+            Err(e) => return Err(refused(format!("the copy of the log does not verify: {e}"))),
+        };
+        if bad {
+            return Err(refused(
+                "the copy of the log holds an entry that the writer does not make",
+            ));
+        }
+        let head = LogHead {
+            origin: head.origin,
+            size: head.size,
+            root: head.root.iter().map(|b| format!("{b:02x}")).collect(),
+        };
+        return Ok((Checked { head, newest_ms }, records));
+    }
+    Err(refused(
+        "the newest checkpoint of a copy of the log is signed by no key of --log-key",
+    ))
+}
+
+/// The version of a release, which may be written with a `v`.
+fn version(release: &str) -> Option<semver::Version> {
+    semver::Version::parse(release.strip_prefix('v').unwrap_or(release)).ok()
+}
+
+/// The reading of the records, one at a time.
+struct Records<'a> {
+    boundary: &'a str,
+    archive_sha384: &'a str,
+    release: semver::Version,
+    keys: &'a DataKeys<'a>,
+    /// The evidence keys that were opened, by tenant and generation; `None` for one that the archive does not have.
+    opened: BTreeMap<(String, u32), Option<DataKey>>,
+    /// The records that were read, by id: two copies of one log hold them twice.
+    seen: BTreeSet<String>,
+    /// A record says that the archive was made.
+    covered: bool,
+    findings: Findings,
+}
+
+impl Records<'_> {
+    fn take(&mut self, log: &str, e: &RecordEntry) -> anyhow::Result<()> {
+        if !self.seen.insert(e.uid.clone()) {
+            return Ok(());
+        }
+        let tenant = if e.tenant.is_empty() { "-" } else { &e.tenant };
+        let does_not_open = || {
+            refused(
+                "a record of the log does not open with its data key: each --log is the folder of one log, named by the \
+                 log's id",
+            )
+        };
+        let header = envelope_header(&e.sealed).map_err(|_| does_not_open())?;
+        if header.purpose != EVIDENCE {
+            return Err(does_not_open());
+        }
+        let generation = header.generation;
+        let key = match self.opened.entry((tenant.to_owned(), generation)) {
+            std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
+            std::collections::btree_map::Entry::Vacant(v) => v.insert(self.keys.open(
+                tenant,
+                EVIDENCE_PURPOSE,
+                &generation.to_string(),
+            )?),
+        };
+        let Some(key) = key else {
+            // A tenant that was first seen after the archive has no key there. A record with no tenant, or of a tenant
+            // that the archive knows, is one that a withdrawal could be in.
+            if tenant == "-" || self.keys.has(tenant, EVIDENCE_PURPOSE) {
+                return Err(refused(
+                    "a record of the log is sealed under a data key that the archive does not have, of a tenant that it has",
+                ));
+            }
+            *self.findings.unopened.entry(tenant.to_owned()).or_insert(0) += 1;
+            return Ok(());
+        };
+        let id = seal_id(PRODUCT, LOG_KIND, log, &e.uid);
+        let address = Address {
+            boundary: self.boundary,
+            tenant,
+            kind: SEAL_KIND,
+            id: &id,
+        };
+        let text =
+            open_envelope(key, &e.sealed, EVIDENCE, &address).map_err(|_| does_not_open())?;
+        Opened::parse(&text)
+            .and_then(|r| r.check(e, self.boundary))
+            .map_err(|_| refused("a record of the log disagrees with its entry"))?;
+        let record: Value =
+            serde_json::from_slice(&text).map_err(|_| refused("a record of the log is not one"))?;
+        self.apply(e, &record)
+    }
+
+    /// Takes what an opened record says.
+    fn apply(&mut self, e: &RecordEntry, record: &Value) -> anyhow::Result<()> {
+        let metadata = &record["metadata"];
+        let release = metadata["product"]["version"].as_str().and_then(version);
+        if metadata["product"]["name"] != PRODUCT || release.is_none_or(|r| r > self.release) {
+            return Err(refused(
+                "the log holds a record of another product, or of a release that this one does not know",
+            ));
+        }
+        let name = metadata["event_code"]
+            .as_str()
+            .ok_or_else(|| refused("a record of the log names no action"))?;
+        let success = e.status_id == 1;
+        let members = &record["unmapped"][PRODUCT];
+        if name == "backup.completed" && success && members["sha384"] == self.archive_sha384 {
+            self.covered = true;
+        }
+        let Some(act) = action(name)? else {
+            return Ok(());
+        };
+        let f = &mut self.findings;
+        match effect(act, success, members)? {
+            Effect::Revoke { kids, reason } => {
+                for kid in kids {
+                    let first = f.revoked.entry(kid).or_insert((e.time_ms, reason.clone()));
+                    if e.time_ms < first.0 {
+                        *first = (e.time_ms, reason.clone());
+                    }
+                }
+            }
+            Effect::Secret { store, path } => match act {
+                Act::Delete | Act::Destroy => {
+                    f.withheld.entry((store, path)).or_default().0 |= act == Act::Destroy;
+                }
+                Act::Write => {
+                    f.written.insert(format!("{store}/{path}"));
+                }
+                Act::Settings => {
+                    f.settings.insert(format!("{store}/{path}"));
+                }
+                _ => {
+                    f.undeleted.insert(format!("{store}/{path}"));
+                }
+            },
+            Effect::StoreKey(store) => {
+                f.store_keys.insert(store);
+            }
+            Effect::Certificate(of) => {
+                f.certificates.insert(of);
+            }
+            Effect::Counted if act == Act::SignIn => f.sign_ins += 1,
+            Effect::Counted => f.passkeys += 1,
+            Effect::Nothing => {}
+        }
+        Ok(())
+    }
+}
+
+/// The revocation of a key, as `key@` writes it.
+fn revocation(boundary: &str, kid: &str, reason: &str, at_ms: i64) -> anyhow::Result<Added> {
+    let label = thumbprint_label(kid).ok_or_else(|| {
+        refused("a revocation of the log names a key id that is not a thumbprint")
+    })?;
+    let value = KeyRevocation {
+        target_kind: "kid".to_owned(),
+        target: kid.to_owned(),
+        reason_code: reason.to_owned(),
+        revoked_at: MessageField::some(Timestamp {
+            seconds: at_ms.div_euclid(1000),
+            nanos: i32::try_from(at_ms.rem_euclid(1000) * 1_000_000).unwrap_or(0),
+            ..Timestamp::default()
+        }),
+        ..KeyRevocation::default()
+    }
+    .encode_to_vec();
+    Ok(Added::new(
+        format!("{boundary}/-/{REVOCATION_KIND}/kid/{label}"),
+        &value,
+        &[("by_target", format!("kid/{kid}").as_bytes())],
+    ))
+}
+
+/// The addresses of the archive that hold a secret of `deleted`: the secret and every version of it. A deleted or
+/// destroyed secret is withheld whole, because the board does not edit its sealed table.
+fn withheld(
+    keys: &DataKeys<'_>,
+    kv: &[&Item],
+    deleted: &mut BTreeMap<(String, String), (bool, u64)>,
+) -> anyhow::Result<Vec<String>> {
+    let mut out = BTreeSet::new();
+    if deleted.is_empty() || kv.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut macs = Vec::new();
+    for generation in keys.generations("-", MAC_PURPOSE) {
+        if let Some(key) = keys.open("-", MAC_PURPOSE, generation)? {
+            macs.push(key);
+        }
+    }
+    if macs.is_empty() {
+        return Err(refused(
+            "the archive has KV secrets and no key that names them, so what was deleted cannot be found",
+        ));
+    }
+    for ((store, path), (_, items)) in deleted {
+        for mac in &macs {
+            let tag = mac
+                .mac(PATH_LABEL, &hashed(store, path))
+                .map_err(|_| anyhow!("the hash of a path cannot be made"))?;
+            let id = secret_id(store, &tag);
+            for item in kv {
+                let mut parts = item.address.splitn(4, '/').skip(2);
+                let (kind, held) = (parts.next(), parts.next().unwrap_or_default());
+                let of_it = match kind {
+                    Some(KV_SECRET_KIND) => held == id,
+                    Some(KV_VERSION_KIND) => held.rsplit_once('.').is_some_and(|(s, _)| s == id),
+                    _ => false,
+                };
+                if of_it && out.insert(item.address.clone()) {
+                    *items += 1;
+                }
+            }
+        }
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// What the archive is and what of it the roll-forward needs.
+pub(super) struct Of<'a> {
+    pub boundary: &'a str,
+    pub archive_sha384: &'a str,
+    pub created_ms: i64,
+    /// The release that restores.
+    pub release: &'a str,
+    pub keys: &'a DataKeys<'a>,
+    /// The KV items of the archive.
+    pub kv: &'a [&'a Item],
+}
+
+/// Checks the copies of the log and reads what was withdrawn after the archive.
+pub(super) fn forward(logs: &Logs, of: &Of<'_>) -> anyhow::Result<Forward> {
+    let mut records = Records {
+        boundary: of.boundary,
+        archive_sha384: of.archive_sha384,
+        release: version(of.release).ok_or_else(|| anyhow!("this release has no version"))?,
+        keys: of.keys,
+        opened: BTreeMap::new(),
+        seen: BTreeSet::new(),
+        covered: false,
+        findings: Findings::default(),
+    };
+    for dir in &logs.dirs {
+        let id = log_id(dir)?;
+        let (checked, entries) = read_log(dir, &logs.keys, of.created_ms - BEFORE_MS)?;
+        for e in &entries {
+            records.take(&id, e)?;
+        }
+        records.findings.logs.push(checked);
+    }
+    if !records.covered {
+        return Err(refused(
+            "the log holds no backup.completed with the archive's SHA-384: it does not cover the archive",
+        ));
+    }
+    let mut findings = records.findings;
+    let mut add = Vec::new();
+    for (kid, (at_ms, reason)) in &findings.revoked {
+        add.push(revocation(of.boundary, kid, reason, *at_ms)?);
+    }
+    let withhold = withheld(of.keys, of.kv, &mut findings.withheld)?;
+    let mut heads: Vec<LogHead> = findings.logs.iter().map(|c| c.head.clone()).collect();
+    heads.sort_by(|a, b| (&a.origin, a.size, &a.root).cmp(&(&b.origin, b.size, &b.root)));
+    Ok(Forward {
+        add,
+        withhold,
+        logs: heads,
+        findings,
+    })
+}
+
+/// A string of a record, fit for a terminal.
+fn shown(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
+fn time(ms: Option<i64>) -> String {
+    ms.and_then(|ms| {
+        serde_json::to_value(Timestamp {
+            seconds: ms.div_euclid(1000),
+            ..Timestamp::default()
+        })
+        .ok()
+    })
+    .and_then(|v| v.as_str().map(str::to_owned))
+    .unwrap_or_else(|| "none".into())
+}
+
+impl Findings {
+    /// The secrets that were deleted or destroyed, as `(store/path, how, items of the archive)`.
+    fn gone(&self) -> impl Iterator<Item = (String, &'static str, u64)> {
+        self.withheld
+            .iter()
+            .map(|((store, path), (destroyed, items))| {
+                let how = if *destroyed { "destroyed" } else { "deleted" };
+                (format!("{store}/{path}"), how, *items)
+            })
+    }
+
+    /// The lists, for the operator.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let mut s = String::new();
+        let _ = self.write_text(&mut s);
+        s
+    }
+
+    fn write_text(&self, s: &mut String) -> std::fmt::Result {
+        for log in &self.logs {
+            writeln!(
+                s,
+                "log {}: a checkpoint of {} entries, the newest record filed at {}; what was recorded later is not known",
+                shown(&log.head.origin),
+                log.head.size,
+                time(log.newest_ms)
+            )?;
+        }
+        writeln!(s, "keys to revoke: {}", self.revoked.len())?;
+        for (kid, (_, reason)) in &self.revoked {
+            writeln!(s, "  {} ({})", shown(kid), shown(reason))?;
+        }
+        writeln!(
+            s,
+            "secrets withheld, to write again: {}",
+            self.withheld.len()
+        )?;
+        for (secret, how, items) in self.gone() {
+            let held = if items == 0 {
+                ", not in the archive"
+            } else {
+                ""
+            };
+            writeln!(s, "  {} ({how}{held})", shown(&secret))?;
+        }
+        for (title, of) in [
+            (
+                "secrets written since, restored with their old value: write or rotate them",
+                &self.written,
+            ),
+            ("secrets whose settings changed", &self.settings),
+            (
+                "secrets that were undeleted, which is not done again",
+                &self.undeleted,
+            ),
+            ("KV stores whose data key was rotated", &self.store_keys),
+            ("certificates installed", &self.certificates),
+        ] {
+            writeln!(s, "{title}: {}", of.len())?;
+            for line in of {
+                writeln!(s, "  {}", shown(line))?;
+            }
+        }
+        writeln!(s, "sign-ins since: {}", self.sign_ins)?;
+        writeln!(s, "passkeys added since: {}", self.passkeys)?;
+        for (tenant, n) in &self.unopened {
+            writeln!(
+                s,
+                "records not opened, of the tenant {} that the archive has no key of: {n}",
+                shown(tenant)
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The lists as one JSON object.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        let logs: Vec<Value> = self
+            .logs
+            .iter()
+            .map(|l| {
+                json!({ "origin": l.head.origin, "size": l.head.size, "newest_record": time(l.newest_ms) })
+            })
+            .collect();
+        let revoked: Vec<Value> = self
+            .revoked
+            .iter()
+            .map(|(kid, (_, reason))| json!({ "kid": kid, "reason": reason }))
+            .collect();
+        let gone: Vec<Value> = self
+            .gone()
+            .map(|(secret, how, items)| json!({ "secret": secret, "how": how, "items": items }))
+            .collect();
+        json!({
+            "logs": logs, "revoked": revoked, "withheld": gone, "written": self.written,
+            "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys,
+            "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
+            "unopened": self.unopened,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
+
+    use super::*;
+
+    /// One example record for each action of the table, as the generator of the table makes them.
+    const VECTORS: &str = include_str!("../../../../kits/conformance/audit/action-vectors.json");
+
+    /// Every action of the table is either left alone or has code here, under the word the table has; and the code reads
+    /// the members of the record that the table's example has.
+    ///
+    /// verifies: REQ-BACKUP-085
+    #[test]
+    fn every_action_that_a_restore_acts_on_has_code() {
+        let vectors: Value = serde_json::from_str(VECTORS).unwrap();
+        let mut found = BTreeSet::new();
+        for case in vectors["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let Some(act) = action(name).unwrap_or_else(|e| panic!("{name}: {e}")) else {
+                assert_eq!(Emitter::roll_forward(name), Some("none"), "{name}");
+                continue;
+            };
+            found.insert(name.to_owned());
+            let record: Value = serde_json::from_str(case["expected"].as_str().unwrap()).unwrap();
+            let read = effect(act, true, &record["unmapped"][PRODUCT])
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_ne!(read, Effect::Nothing, "{name}");
+        }
+        let handled: BTreeSet<String> = HANDLED.iter().map(|(n, ..)| (*n).to_owned()).collect();
+        assert_eq!(found, handled);
+    }
+
+    #[test]
+    fn an_action_that_the_table_lacks_is_refused() {
+        let e = action("kv.purge").unwrap_err();
+        assert!(e.to_string().contains("does not know"), "{e}");
+    }
+}

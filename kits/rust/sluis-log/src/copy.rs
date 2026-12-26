@@ -98,12 +98,18 @@ fn read(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error> {
 }
 
 /// Checks the copy in `dir` with the log key and the origin the log's checkpoints name, and returns the largest checkpoint
-/// when every entry it signs is there and makes its root.
+/// when every entry it signs is there and makes its root. `each` is given every entry as it is read, in order, so that the
+/// bytes a caller uses are the bytes that were checked; what it was given is to be used only after `Ok`.
 ///
 /// # Errors
 ///
 /// [`Error`]. Nothing of the copy is to be used then.
-pub fn check(dir: &Path, key: &LogKey, origin: &str) -> Result<Checkpoint, Error> {
+pub fn check(
+    dir: &Path,
+    key: &LogKey,
+    origin: &str,
+    mut each: impl FnMut(&[u8]),
+) -> Result<Checkpoint, Error> {
     let size = largest_size(dir)?;
     let note =
         read(&dir.join(format!("checkpoints/{size}")), NOTE_MAX)?.ok_or(Error::NoCheckpoint)?;
@@ -128,6 +134,7 @@ pub fn check(dir: &Path, key: &LogKey, origin: &str) -> Result<Checkpoint, Error
         };
         for e in entry::bundle_entries(&data, width, full).ok_or(Error::BundleFormat(first))? {
             range.append(leaf_hash(e));
+            each(e);
         }
     }
     if range.root() != head.root {

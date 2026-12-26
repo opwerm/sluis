@@ -541,12 +541,13 @@ requirements:
     rationale: "Audit records never carry secrets, so those secrets cannot be rolled forward (ADR 0091)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
     issues: [835]
+    tests: [actors/store/tests/restore_prepare/log.rs]
     verification:
       - {kind: integration-test, ref: "restore preview secret list test"}
   - id: REQ-BACKUP-035
@@ -1008,11 +1009,12 @@ requirements:
     rationale: "A restore never loosens what was tightened, and a revoked key must not come back with an older archive (ADR 0041, principle 12)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     features: ["design"]
+    tests: [actors/store/tests/restore_prepare/log.rs]
     verification:
       - {kind: integration-test, ref: "restore an archive older than a revocation into an empty target: the KeyRevocation item exists and the key stays revoked"}
   - id: REQ-BACKUP-065
@@ -1068,12 +1070,13 @@ requirements:
     rationale: "A log that does not cover the archive cannot say what was withdrawn after it (ADR 0091)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_prepare/log.rs]
     verification:
       - {kind: integration-test, ref: "a changed log, a shorter log without the fact and a wrong verifier key are refused and no document is written"}
   - id: REQ-BACKUP-084

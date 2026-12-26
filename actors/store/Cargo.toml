@@ -54,6 +54,8 @@ serde_json_canonicalizer = "0.4"
 sluis-audit = { path = "../../kits/rust/sluis-audit" }
 sluis-backup = { path = "../../kits/rust/sluis-backup" }
 sluis-kit = { path = "../../kits/rust/sluis-kit" }
+# The copy of the audit log that `store restore prepare` checks and opens (src/restore/rollforward.rs).
+sluis-log = { path = "../../kits/rust/sluis-log" }
 sluis-proto = { path = "../../kits/rust/sluis-proto" }
 sluis-registry = { path = "../../kits/rust/sluis-registry" }
 sluis-schema = { path = "../../kits/rust/sluis-schema" }

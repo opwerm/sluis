@@ -34,12 +34,25 @@ pub struct Input {
     pub node_thumbprint: Option<String>,
     /// The audit log was not read.
     pub without_log: bool,
+    /// The checkpoint of each copy of the log that was read; none with `without_log`.
+    pub logs: Vec<LogHead>,
     /// The archive key wrapped for the key that `plan` and `apply` are given as `--identity`.
     pub archive_stanza: Option<Stanza>,
     /// Items to write beside those of the archive.
     pub add: Vec<Added>,
     /// Addresses of items of the archive that are not to be written.
     pub withhold: Vec<String>,
+}
+
+/// A copy of the audit log, as far as it was read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogHead {
+    /// The origin that the checkpoint names.
+    pub origin: String,
+    pub size: u64,
+    /// The root hash of the tree, in lower-case hex.
+    pub root: String,
 }
 
 /// An item to add. Its version is 1 and it does not expire.
