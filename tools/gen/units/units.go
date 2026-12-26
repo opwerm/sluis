@@ -101,6 +101,9 @@ type driverProc struct {
 	EnvironmentFile string
 	After           []string // units outside the generator that this one starts after
 	Requires        []string // units outside the generator that this one needs (and starts after: list them in After too)
+	// Exists is a path without which the unit is skipped, not failed (ConditionPathExists=), %WRITERSTATE% as in Args: the unit
+	// that reads another driver's directory has nothing to serve on a host that has no such driver.
+	Exists string
 	// LockMemory gives the unit LimitMEMLOCK=infinity: the process hardens itself (atoom's common/harden, record 0049) and locks
 	// its memory out of swap, which a host that has swap allows only with a limit of that size or CAP_IPC_LOCK, and the unit has no
 	// capability. The card driver holds the PIN.
@@ -215,12 +218,21 @@ var drivers = map[string]driverSpec{
 			Args: []string{"--root", "%PUBLIC%", "--state-dir", "%STATE%"},
 		}},
 	},
-	// drivers/exporter/fs: serve --socket --root [--socket-gid]. The blob store of exporter@'s backup job, write once: its
-	// directory is the driver's own (0700). The generator knows no condition for a driver, so exporter's unit requires it
-	// as it requires the directory driver, and it is idle until a backup plan is configured.
+	// drivers/exporter/fs: serve --socket --root [--socket-gid] [--read-only]. The blob stores of exporter@'s jobs, one process
+	// and one socket each: the backups (write once, the driver's own directory, 0700), the copy of the audit log (the same,
+	// another directory) and the source of that copy (--read-only, the directory of driver-writer-fs, read through that driver's
+	// group). The generator knows no configuration for a driver, so exporter's unit requires all three as it requires the
+	// directory driver, and they are idle until a backup plan asks for them.
 	"driver-exporter-fs": {
 		Language: "Rust",
-		Units:    []driverProc{{Socket: "blob.sock", State: true, Args: []string{"--root", "%STATE%"}}},
+		Units: []driverProc{
+			{Socket: "blob.sock", State: true, Args: []string{"--root", "%STATE%"}},
+			{Port: "copy", Socket: "log-copy.sock", State: true, Args: []string{"--root", "%STATE%"}},
+			{
+				Port: "log", Socket: "log-source.sock", Args: []string{"--root", "%WRITERSTATE%", "--read-only"},
+				Joins: []string{writerDriver}, After: []string{"sluis-drv-writer-fs@%i.service"}, Exists: "%WRITERSTATE%",
+			},
+		},
 	},
 	// drivers/exporter/s3: serve --socket --bucket --region [--prefix] [--socket-gid]. The same port in a bucket of S3, the
 	// alternative to the folder driver: same socket, same owner, and no state of its own. It alone of exporter@'s pieces has
@@ -719,21 +731,31 @@ func driverTemplate(regName, port string) string {
 }
 
 // driverInstances are the instances (at %i) of the units of the drivers an actor owns. An alternative driver (Instead)
-// is left out, unless chosen, and then it takes the place of the driver it replaces.
+// is left out, unless chosen, and then it takes the place of the units of the replaced driver whose sockets it serves: a
+// unit of that driver with another socket stays.
 func driverInstances(owner, chosen string) []string {
 	var out []string
 	for _, d := range knownDriverNames() {
 		if ow, _ := registry.DriverOwner(d); ow != owner {
 			continue
 		}
-		if instead := drivers[d].Instead; (instead != "" && d != chosen) || (chosen != "" && d == drivers[chosen].Instead) {
+		if drivers[d].Instead != "" && d != chosen {
 			continue
 		}
 		for _, du := range drivers[d].Units {
+			if replaced(d, du, chosen) {
+				continue
+			}
 			out = append(out, strings.TrimSuffix(driverTemplate(d, du.Port), "@.service")+"@%i.service")
 		}
 	}
 	return out
+}
+
+// replaced says whether the chosen alternative serves the socket of this unit of the driver d, in its place.
+func replaced(d string, du driverProc, chosen string) bool {
+	return chosen != "" && d == drivers[chosen].Instead &&
+		slices.ContainsFunc(drivers[chosen].Units, func(c driverProc) bool { return c.Socket == du.Socket })
 }
 
 // packageOf is the package that holds a registry name's executable, unit, user and directories (ADR 0013, "Host packages
@@ -1057,6 +1079,11 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	if len(du.After) > 0 {
 		b.line("After=%s", strings.Join(du.After, " "))
 	}
+	// The directory of the writer's driver, which a read-only driver serves.
+	writerState := fmt.Sprintf("%s/%%i/%s", StateRoot, strings.TrimPrefix(unitStem(writerDriver), "sluis-"))
+	if du.Exists != "" {
+		b.line("ConditionPathExists=%s", strings.ReplaceAll(du.Exists, "%WRITERSTATE%", writerState))
+	}
 	b.noStartLimit()
 	b.blank()
 	b.line("[Service]")
@@ -1074,6 +1101,9 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	state, public := "", ""
 	if du.State {
 		state = fmt.Sprintf("%s/%%i/%s", StateRoot, strings.TrimPrefix(stem, "sluis-"))
+		if du.Port != "" {
+			state += "-" + du.Port // each process of a driver has a directory of its own
+		}
 		dirs := strings.TrimPrefix(state, "/var/lib/")
 		if du.Public != "" {
 			public = fmt.Sprintf("%s/%%i/%s", StateRoot, du.Public)
@@ -1090,8 +1120,6 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		b.line("RuntimeDirectory=%s", du.RuntimeDirectory)
 		b.line("RuntimeDirectoryMode=0700")
 	}
-	// The read-only blob driver reads the directory of the writer's driver.
-	writerState := fmt.Sprintf("%s/%%i/%s", StateRoot, strings.TrimPrefix(unitStem(writerDriver), "sluis-"))
 	args := make([]string, 0, len(du.Args)+4)
 	for _, a := range du.Args {
 		a = strings.ReplaceAll(strings.ReplaceAll(a, "%STATE%", state), "%WRITERSTATE%", writerState)
@@ -1370,9 +1398,9 @@ const (
 	PolkitRulesFile = "pcsc-polkit.rules"
 )
 
-// variantUnit is the unit of the owner of the alternative driver reg: it requires reg instead of the driver reg replaces and
-// joins reg's group in place of that one's. A drop-in cannot take a Requires= away in systemd 249, so the whole unit is the
-// variant.
+// variantUnit is the unit of the owner of the alternative driver reg: it requires reg instead of the units of the driver reg
+// replaces whose sockets reg serves, and joins reg's group; the replaced driver's group stays where a unit of it stays. A
+// drop-in cannot take a Requires= away in systemd 249, so the whole unit is the variant.
 func variantUnit(o Options, units []Unit, reg string) (string, error) {
 	spec := drivers[reg]
 	owner, _, err := splitDriver(reg)
@@ -1386,8 +1414,11 @@ func variantUnit(o Options, units []Unit, reg string) (string, error) {
 	u := units[i]
 	u.Driver = reg
 	u.Joins = slices.Clone(u.Joins)
-	for j, n := range u.Joins {
-		if n == spec.Instead {
+	keeps := slices.ContainsFunc(drivers[spec.Instead].Units, func(du driverProc) bool { return !replaced(spec.Instead, du, reg) })
+	if j := slices.Index(u.Joins, spec.Instead); j >= 0 {
+		if keeps {
+			u.Joins = append(u.Joins, reg)
+		} else {
 			u.Joins[j] = reg
 		}
 	}

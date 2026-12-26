@@ -66,6 +66,7 @@ services:
       - state-index:/v/state-index
       - state-key:/v/state-key
       - state-key-software:/v/state-key-software
+      - state-log-copy:/v/state-log-copy
       - state-spool:/v/state-spool
       - vkeys:/v/vkeys
 
@@ -200,6 +201,58 @@ services:
     restart: "on-failure"
     depends_on:
       init: { condition: service_completed_successfully }
+
+  drv-exporter-fs-copy:
+    image: sluis-local/drv-exporter-fs:${SLUIS_LOCAL_TAG:-dev}
+    pull_policy: never
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-copy.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
+    user: "61033:61033"
+    group_add:
+      - "61513"
+    network_mode: none
+    volumes:
+      - drv-exporter:/run/sluis/exporter/dev
+      - state-log-copy:/var/lib/sluis-state/dev/drv-exporter-fs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-copy.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  drv-exporter-fs-log:
+    image: sluis-local/drv-exporter-fs:${SLUIS_LOCAL_TAG:-dev}
+    pull_policy: never
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-source.sock", "--root", "/var/lib/sluis-state/dev/drv-writer-fs", "--read-only", "--socket-gid", "61033"]
+    user: "61033:61033"
+    group_add:
+      - "61513"
+      - "61025"
+    network_mode: none
+    volumes:
+      - drv-exporter:/run/sluis/exporter/dev
+      - state-blob:/var/lib/sluis-state/dev/drv-writer-fs:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-source.sock", "--root", "/var/lib/sluis-state/dev/drv-writer-fs", "--read-only", "--socket-gid", "61033"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      drv-writer-fs: { condition: service_healthy }
 
   drv-indexer-fs:
     image: sluis-local/drv-indexer-fs:${SLUIS_LOCAL_TAG:-dev}
@@ -611,6 +664,8 @@ services:
       store: { condition: service_healthy }
       drv-exporter-dir: { condition: service_healthy }
       drv-exporter-fs: { condition: service_healthy }
+      drv-exporter-fs-copy: { condition: service_healthy }
+      drv-exporter-fs-log: { condition: service_healthy }
 
   forwarder:
     image: caddy@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
@@ -1104,5 +1159,6 @@ volumes:
   state-index: {}
   state-key: {}
   state-key-software: {}
+  state-log-copy: {}
   state-spool: {}
   vkeys: {}

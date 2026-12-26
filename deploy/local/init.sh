@@ -81,6 +81,7 @@ dir /v/state-exporter 61013 61013 0700
 dir /v/state-index 61026 61026 0700
 dir /v/state-key 61014 61014 0700
 dir /v/state-key-software 61023 61023 0700
+dir /v/state-log-copy 61033 61033 0700
 dir /v/state-spool 61024 61024 0700
 dir /v/vkeys 61017 61017 0750
 

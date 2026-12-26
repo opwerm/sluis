@@ -36,6 +36,22 @@ services:
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/drivers/exporter/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/blob.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
 
+  drv-exporter-fs-copy:
+    image: ${SLUIS_IMAGE_driver_exporter_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-exporter-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    pull_policy: missing
+    entrypoint: ["/usr/libexec/sluis/drivers/exporter/fs"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/drivers/exporter/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-copy.sock", "--root", "/var/lib/sluis-state/dev/drv-exporter-fs", "--socket-gid", "61033"]
+
+  drv-exporter-fs-log:
+    image: ${SLUIS_IMAGE_driver_exporter_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-exporter-fs:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    pull_policy: missing
+    entrypoint: ["/usr/libexec/sluis/drivers/exporter/fs"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/drivers/exporter/fs", "check", "--boundary", "dev", "--socket", "/run/sluis/exporter/dev/log-source.sock", "--root", "/var/lib/sluis-state/dev/drv-writer-fs", "--read-only", "--socket-gid", "61033"]
+
   drv-indexer-fs:
     image: ${SLUIS_IMAGE_driver_indexer_fs:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-indexer-fs:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null

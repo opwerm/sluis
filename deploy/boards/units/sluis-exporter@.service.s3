@@ -3,15 +3,15 @@
 [Unit]
 Description=sluis exporter (%i)
 Documentation=https://sluis.id/runtimes/bare-metal/
-Requires=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-s3@%i.service
-After=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-s3@%i.service
+Requires=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs-copy@%i.service sluis-drv-exporter-fs-log@%i.service sluis-drv-exporter-s3@%i.service
+After=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs-copy@%i.service sluis-drv-exporter-fs-log@%i.service sluis-drv-exporter-s3@%i.service
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=sluis-exporter-%i
 Group=sluis-exporter-%i
-SupplementaryGroups=sluis-drv-exporter-dir-%i sluis-drv-exporter-s3-%i sluis-drv-writer-spool-%i sluis-key-%i sluis-policy-%i sluis-store-%i sluis-keyc-013-%i
+SupplementaryGroups=sluis-drv-exporter-dir-%i sluis-drv-exporter-fs-%i sluis-drv-exporter-s3-%i sluis-drv-writer-spool-%i sluis-key-%i sluis-policy-%i sluis-store-%i sluis-keyc-013-%i
 ExecStart=/usr/libexec/sluis/actors/exporter serve --boundary %i --state-dir /var/lib/sluis-state/%i/exporter
 Restart=on-failure
 RestartSec=2s

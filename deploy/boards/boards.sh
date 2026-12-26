@@ -262,8 +262,9 @@ stage() { # dir
 		case "$binary" in
 		drivers/key/software) [ "$keydrv" = software ] || continue ;;
 		drivers/key/yubikey-piv) [ "$keydrv" = yubikey-piv ] || continue ;;
-		# The two blob drivers of the backup job serve one socket too.
-		drivers/exporter/fs) [ "$bkpdrv" = folder ] || continue ;;
+		# The two blob drivers of the backup job serve one socket too. The folder driver's other units (the copy of the audit
+		# log and its source) run with either.
+		drivers/exporter/fs) [ "$bkpdrv" = folder ] || [ "$template" != sluis-drv-exporter-fs@.service ] || continue ;;
 		drivers/exporter/s3) [ "$bkpdrv" = s3 ] || continue ;;
 		actors/ca) [ "$tokencert" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		esac

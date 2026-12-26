@@ -141,6 +141,11 @@ func Targets(boundary string) []Target {
 		// The blob store of exporter@'s backup job: Get of an absent object answers harmlessly to its one caller.
 		drv("drv-backup", "drv-exporter-fs", fmt.Sprintf("/run/sluis/exporter/%s/blob.sock", b),
 			blobv1alpha1connect.BlobServiceGetProcedure, "driver-exporter-fs"),
+		// The audit log copy: the destination, and the read-only view of the log it copies.
+		drv("drv-log-copy", "drv-exporter-fs-copy", fmt.Sprintf("/run/sluis/exporter/%s/log-copy.sock", b),
+			blobv1alpha1connect.BlobServiceGetProcedure, "driver-exporter-fs"),
+		drv("drv-log-source", "drv-exporter-fs-log", fmt.Sprintf("/run/sluis/exporter/%s/log-source.sock", b),
+			blobv1alpha1connect.BlobServiceGetProcedure, "driver-exporter-fs"),
 	)
 	return ts
 }
@@ -294,6 +299,9 @@ var borrowers = map[string]borrower{
 	// The loopback of the upstream (tools/gen/compose): socat in the adapter's network, with the adapter's uid and none
 	// of its groups. It is no sluis process and must reach nothing.
 	"idp-loopback": {of: "adapter-upstream-oidc"},
+	// The read-only process of driver-exporter-fs (the source of the audit log copy): the driver's uid, with the group of the
+	// writer's driver too, whose directory it reads. It calls nothing.
+	"drv-exporter-fs-log": {of: "driver-exporter-fs"},
 }
 
 // Rows are the identities to probe among the units, sorted by label. Units of one uid with the same groups are one row

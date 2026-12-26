@@ -26,6 +26,8 @@ exchange -> spool-emit
 exchange -> store
 exporter -> drv-backup
 exporter -> drv-exporter
+exporter -> drv-log-copy
+exporter -> drv-log-source
 exporter -> key/exporter
 exporter -> policy
 exporter -> spool-emit

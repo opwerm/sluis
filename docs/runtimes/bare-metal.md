@@ -143,7 +143,7 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/
 
 ### Backups to a bucket
 
-The backup job of exporter@ writes its archives through one of two blob drivers on one socket. The **folder driver** (`drivers/exporter/fs`) is the default. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to a bucket. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs `sluis-drv-exporter-s3@.service` and an exporter@ unit that requires it in place of the folder driver. The packages ship the driver's unit and not that variant of the exporter@ unit. Archives in the folder are not moved.
+The backup job of exporter@ writes its archives through one of two blob drivers on one socket. The **folder driver** (`drivers/exporter/fs`) is the default. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to a bucket. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs `sluis-drv-exporter-s3@.service` and an exporter@ unit that requires it in place of the folder driver. The folder driver's two other units, for the [copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log), are installed and required with either: the copy's destination is a folder. The packages ship the driver's unit and not that variant of the exporter@ unit. Archives in the folder are not moved.
 
 **The role only adds.** The job never lists and never reads an archive back, so the role of the board needs `s3:PutObject` under its prefix and nothing else ([REQ-BACKUP-052](/requirements/backup/#REQ-BACKUP-052)). Put versioning and Object Lock on the bucket. An operator who restores reads the archive with another role.
 
@@ -320,6 +320,8 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-drv-exporter-dir@.service` | 64 | 3.4 |
 | `sluis-drv-exporter-fs@.service` | 64 | estimate: as the writer's blob driver, which is the same driver |
 | `sluis-drv-exporter-s3@.service` | 128 | estimate: the driver held 51 MiB in its test with the largest archive, and the credential helper shares the limit and was not measured |
+| `sluis-drv-exporter-fs-copy@.service` | 64 | estimate: as the writer's blob driver; it writes the copy of the audit log |
+| `sluis-drv-exporter-fs-log@.service` | 64 | estimate: as the indexer's blob driver; it reads the audit log for that copy |
 | `sluis-drv-indexer-fs@.service` | 64 | 4.4 |
 | `sluis-drv-indexer-sqlite@.service` | 64 | 8.7 |
 | `sluis-drv-key-software@.service` | 96 | 26.9 |

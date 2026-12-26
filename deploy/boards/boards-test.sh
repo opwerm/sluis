@@ -289,6 +289,7 @@ check "backup: the folder driver by default, and not the S3 driver" bash -c 'gre
 s3=$(SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy 2>/dev/null)
 check "backup: s3 replaces the folder driver" bash -c 'grep -q "sluis-drv-exporter-s3@dev.service" <<<"$1" && ! grep -q "sluis-drv-exporter-fs@" <<<"$1"' _ "$s3"
 check "backup: and exporter@ requires it" grep -q '^exporter@ unit requires: .*sluis-drv-exporter-s3@%i.service' <<<"$s3"
+check "backup: s3 keeps the drivers of the copy of the audit log" bash -c 'grep -q "sluis-drv-exporter-fs-copy@dev.service" <<<"$1" && grep -q "sluis-drv-exporter-fs-log@dev.service" <<<"$1"' _ "$s3"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_BACKUP_DRIVER=s3 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: s3 without exporter@ is refused" || check "backup: s3 without exporter@ is refused" grep -q 'needs exporter@' "$work/err"
 SLUIS_BOARDS_BACKUP_DRIVER=tape "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "backup: an unknown driver is refused" || check "backup: an unknown driver is refused" grep -q 'folder or s3' "$work/err"
 # ca is an add-on: the full set leaves it out where the Boundary that prepare signed leaves the token certificate off (the core),

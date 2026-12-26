@@ -735,14 +735,22 @@ func TestOnlyTheS3DriverHoldsTheCloudCredential(t *testing.T) {
 	if strings.Contains(def, "exporter-s3") {
 		t.Error("the default unit of exporter@ names the S3 driver")
 	}
-	back := strings.ReplaceAll(variant, "sluis-drv-exporter-s3", "sluis-drv-exporter-fs")
+	// The S3 driver takes the socket of the folder driver's first unit. The units of the copy of the audit log stay, and so
+	// does the folder driver's group, which exporter@ reaches their sockets through.
+	want := strings.ReplaceAll(def, "sluis-drv-exporter-fs@%i.service", "sluis-drv-exporter-s3@%i.service")
 	sorted := func(s string) []string {
 		words := strings.Fields(s)
 		slices.Sort(words)
 		return words
 	}
-	if !slices.Equal(sorted(back), sorted(def)) {
+	added := " sluis-drv-exporter-s3-%i"
+	if !strings.Contains(variant, added) || !slices.Equal(sorted(strings.Replace(variant, added, "", 1)), sorted(want)) {
 		t.Errorf("the S3 variant of exporter@ differs in more than the driver:\n%s", variant)
+	}
+	for _, unit := range []string{"sluis-drv-exporter-fs-copy@%i.service", "sluis-drv-exporter-fs-log@%i.service"} {
+		if !strings.Contains(variant, unit) {
+			t.Errorf("the S3 variant of exporter@ does not require %s", unit)
+		}
 	}
 }
 

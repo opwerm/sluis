@@ -3,8 +3,8 @@
 [Unit]
 Description=sluis exporter (%i)
 Documentation=https://sluis.id/runtimes/bare-metal/
-Requires=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service
-After=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service
+Requires=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service sluis-drv-exporter-fs-copy@%i.service sluis-drv-exporter-fs-log@%i.service
+After=sluis-drv-exporter-dir@%i.service sluis-drv-exporter-fs@%i.service sluis-drv-exporter-fs-copy@%i.service sluis-drv-exporter-fs-log@%i.service
 StartLimitIntervalSec=0
 
 [Service]
