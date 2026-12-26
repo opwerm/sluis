@@ -132,7 +132,7 @@ jobs:
       - run: devbox run -c .github/devbox/site -- just site-workers
 
   workflows:
-    name: workflows (actionlint)
+    name: workflows (actionlint, shellcheck)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -143,6 +143,9 @@ jobs:
         with:
           devbox-config: .github/devbox/workflows
       - run: devbox run -c .github/devbox/workflows -- actionlint
+      # The same scripts as in the full set, so that a pull request shows what `main` would. devbox runs a command in the
+      # folder of its configuration: hence the full paths, and -x -P to find the files that a script reads.
+      - run: devbox run -c .github/devbox/workflows -- shellcheck -x -P "$PWD" "$PWD"/deploy/boards/*.sh "$PWD"/deploy/verify/*.sh "$PWD"/tools/release/*.sh
 
   # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
   # over the commit messages and the pull request's title and body (`just check-messages`).
