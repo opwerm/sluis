@@ -1113,12 +1113,13 @@ requirements:
     rationale: "The key of a stolen node must not open the restored store (ADR 0091)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_board/mod.rs]
     verification:
       - {kind: integration-test, ref: "the named node's wraps are absent after a restore; a node that the KeyPlan still lists, and a data key that would keep no wrap, are refused"}
   - id: REQ-BACKUP-088
