@@ -97,7 +97,7 @@ var goActors = map[string]string{"key": "key", "session": "session", "exchange":
 
 // rustActors are the Rust actors that audit, with the prefixes of their actions. entry is swept by its routes. exporter@
 // runs the backup job, whose actions are backup.<outcome>.
-var rustActors = map[string][]string{"store": {"store"}, "policy": {"policy"}, "signer": {"signer"}, "reader": {"reader"}, "exporter": {"exporter", "backup"}, "kv": {"kv"}}
+var rustActors = map[string][]string{"store": {"store", "restore"}, "policy": {"policy"}, "signer": {"signer"}, "reader": {"reader"}, "exporter": {"exporter", "backup"}, "kv": {"kv"}}
 
 // goActions finds the actions of the Go actors: their Action* constants, with the file.
 func goActions(t *testing.T) map[string]string {

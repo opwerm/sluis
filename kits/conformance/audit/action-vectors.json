@@ -1629,6 +1629,101 @@
    "expected": "{\"action_id\":1,\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"reader@dev\"}},\"api\":{\"operation\":\"Search\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"reader.search\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"entry\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"decisions\":[\"dec-1\"],\"hits\":4,\"tenants\":[\"acme\"]}}}"
   },
   {
+   "name": "restore.completed",
+   "actor": "store",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "action": {
+     "name": "restore.completed",
+     "class_uid": 3004,
+     "activity_id": 99,
+     "activity_name": "Restore"
+    },
+    "status": 1,
+    "sluis": {
+     "archive_sha384": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "kinds": {
+      "person": {
+       "items": 2
+      }
+     },
+     "plan_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "resumed": false
+    },
+    "entity": {
+     "type": "backup_archive",
+     "name": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+   },
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.completed\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false}}}"
+  },
+  {
+   "name": "restore.failed",
+   "actor": "store",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "action": {
+     "name": "restore.failed",
+     "class_uid": 3004,
+     "activity_id": 99,
+     "activity_name": "Restore"
+    },
+    "status": 2,
+    "status_code": "taken",
+    "sluis": {
+     "archive_sha384": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "plan_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "resumed": false
+    },
+    "entity": {
+     "type": "backup_archive",
+     "name": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+   },
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.failed\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_code\":\"taken\",\"status_id\":2,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false}}}"
+  },
+  {
+   "name": "restore.started",
+   "actor": "store",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "action": {
+     "name": "restore.started",
+     "class_uid": 3004,
+     "activity_id": 99,
+     "activity_name": "Restore"
+    },
+    "status": 1,
+    "sluis": {
+     "archive_sha384": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "kinds": {
+      "person": {
+       "items": 2
+      }
+     },
+     "plan_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+     "resumed": false
+    },
+    "entity": {
+     "type": "backup_archive",
+     "name": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+   },
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Restore\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"store@dev\"}},\"category_uid\":3,\"class_uid\":3004,\"entity\":{\"name\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"type\":\"backup_archive\",\"type_id\":99},\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"restore.started\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300499,\"unmapped\":{\"sluis\":{\"archive_sha384\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"kinds\":{\"person\":{\"items\":2}},\"plan_digest\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"resumed\":false}}}"
+  },
+  {
    "name": "session.authorize",
    "actor": "session",
    "boundary": "dev",

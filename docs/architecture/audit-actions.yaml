@@ -442,6 +442,68 @@ actions:
       status_code: config
       sluis: {boundary: dev, document: KeyPlan, why: "a step and a rule"}
 
+  # The restore command of the store binary (actors/store/src/restore/apply.rs; ADR 0089). `restore.started` is durable
+  # before the first write, and `restore.completed` before the store opens. The entity is the archive, named by its
+  # SHA-384. `kinds` counts items by kind: those of the archive, and in `restore.completed` those read back. No fact
+  # names an item, a person or a tenant.
+  - name: restore.started
+    actor: store
+    class: 3004
+    activity: {id: 99, name: Restore}
+    outcomes: [success]
+    entity: {type: backup_archive, name: true}
+    fields:
+      archive_sha384: {type: hex96, required: true}
+      plan_digest: {type: hex96, required: true}
+      resumed: {type: bool, required: true}
+      kinds:
+        map: {fields: {items: {type: uint, required: true}}}
+        key: {type: ident}
+        max: 64
+        required: true
+    example:
+      entity: {name: *sha}
+      sluis: {archive_sha384: *sha, plan_digest: *sha, resumed: false, kinds: {person: {items: 2}}}
+
+  - name: restore.completed
+    actor: store
+    class: 3004
+    activity: {id: 99, name: Restore}
+    outcomes: [success]
+    entity: {type: backup_archive, name: true}
+    fields:
+      archive_sha384: {type: hex96, required: true}
+      plan_digest: {type: hex96, required: true}
+      resumed: {type: bool, required: true}
+      kinds:
+        map: {fields: {items: {type: uint, required: true}}}
+        key: {type: ident}
+        max: 64
+        required: true
+    example:
+      entity: {name: *sha}
+      sluis: {archive_sha384: *sha, plan_digest: *sha, resumed: false, kinds: {person: {items: 2}}}
+
+  # status_code is a closed word: engine, driver, batch, taken, expired, mismatch or audit.
+  - name: restore.failed
+    actor: store
+    class: 3004
+    activity: {id: 99, name: Restore}
+    outcomes: [failure]
+    entity: {type: backup_archive, name: true}
+    fields:
+      archive_sha384: {type: hex96, required: true}
+      plan_digest: {type: hex96, required: true}
+      resumed: {type: bool, required: true}
+      kinds:
+        map: {fields: {items: {type: uint, required: true}}}
+        key: {type: ident}
+        max: 64
+    example:
+      entity: {name: *sha}
+      status_code: taken
+      sluis: {archive_sha384: *sha, plan_digest: *sha, resumed: false}
+
   # policy (actors/policy/src/audit.rs).
   - name: policy.decide
     actor: policy

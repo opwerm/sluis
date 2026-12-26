@@ -85,17 +85,15 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    # The plan reads and checks the whole archive; `apply` is not built.
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
-    tests: [actors/store/tests/restore.rs]
+    tests: [actors/store/tests/restore.rs, actors/store/tests/restore_apply/mod.rs]
     verification:
       - {kind: integration-test, ref: "corrupted-object restore test"}
   - id: REQ-BACKUP-009
@@ -122,17 +120,15 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    # The plan checks the boundary, the schema version, the release, the kinds and the KV stores; `apply` is not built.
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Partial}
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
-    tests: [actors/store/tests/restore.rs]
+    tests: [actors/store/tests/restore.rs, actors/store/tests/restore_apply/mod.rs]
     verification:
       - {kind: integration-test, ref: "incompatible-configuration restore test"}
   - id: REQ-BACKUP-011
@@ -142,8 +138,8 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    # The plan compares the recipients of the data key wraps with the KeyPlan. It cannot prove that a node holds the
-    # private key, and `apply` is not built.
+    # `plan` and `apply` compare the recipients of the data key wraps with the KeyPlan. Neither can prove that a node
+    # holds the private key.
     status: partial
     milestone: parity
     gap: partly-built
@@ -163,7 +159,7 @@ requirements:
     rationale: "A bad restore must not go live."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
@@ -171,6 +167,7 @@ requirements:
       - {id: ST-96, section: "2020-12", depth: Partial}
       - {id: ST-49, section: "7515", depth: Partial}
     issues: [835]
+    tests: [actors/store/tests/restore_apply/mod.rs]
     verification:
       - {kind: integration-test, ref: "read-back test"}
   - id: REQ-BACKUP-004
@@ -639,15 +636,13 @@ requirements:
     rationale: "The store cannot write over an item, and a restore into a live installation would mix two states (ADR 0089)."
     level: MUST
     source: design-decision
-    # The plan refuses such a target and reports a resume; `apply`, which writes, is not built.
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
-    tests: [actors/store/tests/restore.rs, actors/store/src/restore/target.rs]
+    tests: [actors/store/tests/restore.rs, actors/store/tests/restore_apply/mod.rs, actors/store/src/restore/target.rs]
     verification:
       - {kind: integration-test, ref: "a non-empty target is refused; a stopped restore resumes with its plan digest and is refused with another"}
   - id: REQ-BACKUP-068
@@ -671,10 +666,8 @@ requirements:
     rationale: "Anyone with a public recipient key can make an archive that opens (ADR 0089)."
     level: MUST
     source: design-decision
-    # The plan requires the digest and refuses another; `apply` is not built.
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: all
     actors: [store]
     standards: []
@@ -896,12 +889,13 @@ requirements:
     rationale: "The mode refuses other writes and stops sign-in, survives a crash and is lifted last (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_apply/mod.rs]
     verification:
       - {kind: integration-test, ref: "a restore interrupted after the first item leaves the installation in maintenance"}
   - id: REQ-BACKUP-058
@@ -910,12 +904,15 @@ requirements:
     rationale: "The target may use another engine than the source, and the rules of the store apply to what a restore writes (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    # `apply` writes through the state block over the drivers of the target. No test restores onto another engine.
+    status: partial
     milestone: parity
+    gap: no-proving-test
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
+    tests: [actors/store/tests/restore_apply/mod.rs]
     verification:
       - {kind: integration-test, ref: "a restore from an rqlite archive into a DynamoDB installation passes the counts and digests of the manifest"}
   - id: REQ-BACKUP-059

@@ -800,7 +800,7 @@ Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id &lt;
 
 ### `MaintenanceMode`
 
-Set first by a restore (refuse writes, stop sign-in) and lifted only after a clean read-back; survives a crash so a failed restore stays in maintenance. Written by the operator's command `store restore apply` (planned), run with store@ stopped, which also writes back every restored kind: the one named exception to one writer per kind.
+Set first by a restore (refuse writes, stop sign-in) and lifted only after a clean read-back; survives a crash so a failed restore stays in maintenance. Written by the operator's command `store restore apply`, run with store@ stopped, which also writes back every restored kind: the one named exception to one writer per kind.
 
 - **Class:** durable; scope boundary; plain; profile Operable; product layer core; serves the data family.
 - **Writer:** [`store@`](/reference/actors/#store).
