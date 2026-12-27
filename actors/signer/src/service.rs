@@ -30,6 +30,9 @@ use crate::jwks::jwks;
 use crate::keys::{Alg, KeyAt, KeyError};
 use crate::ring::{RingError, RingKeeper, Timing};
 
+/// The one caller that may ask for a logout token: the actor of the call graph that owns the sign-in sessions.
+const LOGOUT_CALLER: &str = "session";
+
 /// The clock. Production passes `SystemTime::now`.
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
@@ -216,9 +219,14 @@ impl Signer {
     /// Checks the claims against the config, and signs them through key@.
     async fn sign(
         &self,
+        caller: &str,
         m: &SignTokenRequest,
     ) -> Result<(SignTokenResponse, Typ, claims::Shaped), Refuse> {
         let typ = Typ::parse(&m.typ).ok_or(refuse(ErrorCode::InvalidArgument, "typ", "typ"))?;
+        // A logout token ends sessions at a client: the sign-in actor alone has a reason to ask for one.
+        if typ == Typ::Logout && caller != LOGOUT_CALLER {
+            return Err(refuse(ErrorCode::PermissionDenied, "caller", "typ"));
+        }
         // The audience names the client that says how the groups are written, so the groups wait for it (below).
         let c = claims::shape_with(typ, &m.claims_json, None)?;
         let issuer = self.config.issuer().await?;
@@ -236,17 +244,27 @@ impl Signer {
                 .await?
                 .ok_or(Bad("claims.client_id"))?;
         }
-        let cap = claims::cap_secs(issuer.lifetime_secs(typ), audience.ttl_cap_secs);
+        // A logout token has a cap of its own, which a client's `ttl_cap` does not shorten: it is about how long the client's
+        // sessions live, and a shorter value would only stop the client from being told that one ended.
+        let cap = match typ {
+            Typ::Logout => claims::LOGOUT_CAP_SECS,
+            Typ::Id | Typ::Access => {
+                claims::cap_secs(issuer.lifetime_secs(typ), audience.ttl_cap_secs)
+            }
+        };
         claims::check_time(&c, self.now_secs(), cap)?;
 
-        // The audience picks the algorithm, and the caller has no say: an ID token for an audience whose `signing_alg` is RS256
-        // is RS256, every other token is ES384 (an access token is read by the bearer check of `session`, which takes
+        // The audience picks the algorithm, and the caller has no say: an ID token and a logout token for an audience whose
+        // `signing_alg` is RS256 are RS256 (Back-Channel Logout 1.0 section 2.4 signs a logout token as the ID token is
+        // signed), every other token is ES384 (an access token is read by the bearer check of `session`, which takes
         // ES384 alone). When there is no active RS256 key the answer is a refusal, and never an ES384 token: a relying party
         // that asked for RS256 would see an `alg` it did not expect (REQ-TOKEN-044).
         let alg = match (typ, audience.signing_alg) {
             // A `signing_alg` this version does not know signs no ID token (a loader refuses it; this is the second line).
-            (Typ::Id, None) => return Err(refuse(ErrorCode::Unavailable, "config", "")),
-            (Typ::Id, Some(Alg::Rs256)) => Alg::Rs256,
+            (Typ::Id | Typ::Logout, None) => {
+                return Err(refuse(ErrorCode::Unavailable, "config", ""));
+            }
+            (Typ::Id | Typ::Logout, Some(Alg::Rs256)) => Alg::Rs256,
             _ => Alg::Es384,
         };
         let key = self.ring.signing_key(alg).await?;
@@ -289,7 +307,7 @@ impl SignerService for Signer {
         request: ServiceRequest<'_, SignTokenRequest>,
     ) -> ServiceResult<SignTokenResponse> {
         let caller = Self::caller(&ctx)?;
-        match self.sign(&request.to_owned_message()).await {
+        match self.sign(caller, &request.to_owned_message()).await {
             Ok((resp, typ, c)) => {
                 self.audit
                     .signed(caller, typ.header(), &resp.key_id, &c.audience)

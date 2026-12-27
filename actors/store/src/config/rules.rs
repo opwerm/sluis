@@ -834,6 +834,18 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     for (i, r) in c.post_logout_redirects.iter().enumerate() {
         check_redirect(r).or_else(|rule| no(format!("post_logout_redirects[{i}]"), rule))?;
     }
+    // Where sluis itself posts the logout token (OpenID Connect Back-Channel Logout 1.0 section 2.2, which forbids a
+    // fragment): held to the shape of a redirect, and never taken from a request (ADR 0060).
+    if !c.backchannel_logout_uri.is_empty() {
+        let field = "backchannel_logout_uri";
+        check_redirect(&c.backchannel_logout_uri).or_else(|rule| no(field, rule))?;
+        if c.backchannel_logout_uri.contains('#') {
+            return no(field, "must not hold a fragment");
+        }
+        if c.kind == "exchange" {
+            return no(field, "an exchange client signs no person in");
+        }
+    }
     // What a client asks of a person is never left out: an empty list admits nobody, and a client that nobody can sign in to
     // is a slip that should stop the load, not wait for the first request (ADR 0021, "The fields added at parity";
     // REQ-CLIENT-050).
@@ -1368,6 +1380,17 @@ fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
                         "must be https outside development",
                     ));
                 }
+            }
+            // sluis is the caller here, so a loopback address is its own host: no native exception.
+            if !c.backchannel_logout_uri.is_empty()
+                && !c.backchannel_logout_uri.starts_with("https://")
+            {
+                return Err(at(
+                    "InstallationClient",
+                    id,
+                    "backchannel_logout_uri",
+                    "must be https outside development",
+                ));
             }
         }
     }
@@ -3435,6 +3458,72 @@ mod tests {
         refused(
             &s,
             "InstallationClient example-app: post_logout_redirects[0]: ",
+            "must be https outside development",
+        );
+    }
+
+    /// Where sluis posts a logout token (ADR 0060).
+    #[test]
+    fn a_back_channel_logout_address_is_https_or_loopback_in_development_alone() {
+        for good in [
+            "https://app.local.test/logout",
+            "https://app.local.test:8443/logout?tenant=a",
+            "http://127.0.0.1:8080/logout",
+            "http://[::1]/logout",
+        ] {
+            passes(&client(|c| c.backchannel_logout_uri = good.into()));
+        }
+        for (bad, rule) in [
+            (
+                "http://app.local.test/logout",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "http://localhost/logout",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "https://user@app.local.test/logout",
+                "must not hold user information",
+            ),
+            (
+                "https://app.local.test/logout#f",
+                "must not hold a fragment",
+            ),
+            ("app.local.test/logout", "must be an http or https URL"),
+        ] {
+            let e = refused(
+                &client(|c| c.backchannel_logout_uri = bad.into()),
+                "InstallationClient example-app: backchannel_logout_uri: ",
+                rule,
+            );
+            assert!(!e.contains("app.local.test"), "{e}");
+        }
+        refused(
+            &exchange(|c| c.backchannel_logout_uri = "https://ci.example.com/logout".into()),
+            "InstallationClient ci: backchannel_logout_uri: ",
+            "an exchange client signs no person in",
+        );
+
+        // Outside development it is https, for a native client too.
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = "staging".into();
+        });
+        edit(&mut s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.issuer = "https://idp.example.com".into();
+        });
+        edit(
+            &mut s,
+            "InstallationClient",
+            "sluis-cli",
+            |c: &mut pb::InstallationClient| {
+                c.backchannel_logout_uri = "http://127.0.0.1/logout".into();
+            },
+        );
+        refused(
+            &s,
+            "InstallationClient sluis-cli: backchannel_logout_uri: ",
             "must be https outside development",
         );
     }

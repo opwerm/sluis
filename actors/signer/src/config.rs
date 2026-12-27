@@ -81,6 +81,8 @@ impl Issuer {
         match typ {
             Typ::Id => self.id_token_secs,
             Typ::Access => self.access_token_secs,
+            // A logout token has one cap, `claims::LOGOUT_CAP_SECS`: no config changes it.
+            Typ::Logout => None,
         }
     }
 }

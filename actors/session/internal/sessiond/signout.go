@@ -133,7 +133,8 @@ func (s *Service) endChains(ctx context.Context, tenant string, chains []session
 	n := 0
 	for _, c := range chains {
 		tc := &tokenCtx{tenant: tenant, client: &configv2alpha1.InstallationClient{Id: c.clientID}, now: now, action: actionSignout}
-		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reasonSignedOut)
+		// The person signed out: the client of each chain that ends here is told (ADR 0060).
+		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reasonSignedOut, true)
 		if err != nil {
 			return n, err
 		}

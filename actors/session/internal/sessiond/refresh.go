@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/store"
 )
@@ -251,9 +252,10 @@ func hashEqual(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 
 // deleteChain ends a chain at once, under the grant of the decision in hand, and records the end once. Many
 // presentations of one spent token can arrive together: each deletes at the version it read, only one succeeds, and
 // only that one records the end, so a replay storm adds one record of an end and not one for each request. A chain
-// that is gone already was ended, and recorded, by whoever ended it.
+// that is gone already was ended, and recorded, by whoever ended it. Of the reasons that come here only a reuse tells the
+// client (ADR 0060): an expiry ends at the client by the same limit, and a chain that a refresh finds dead is learnt there.
 func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, reason string) error {
-	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason)
+	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse)
 	return err
 }
 
@@ -261,7 +263,15 @@ func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, gra
 // so a caller that records more than the end (a revocation) records it only for the request that did the deleting. A caller
 // that has just read the chain gives the version it read (0 for none) and the first delete is made at it with no new read:
 // the read of a chain that is not there is a refusal that store@ audits (ADR 0005), and the chain is there but for a race.
-func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, read uint64, reason string) (bool, error) {
+// With tell, a client that registered a logout address is owed a logout token, written with the delete (logout.go).
+func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, read uint64, reason string, tell bool) (bool, error) {
+	var notice *storev2alpha1.Operation
+	if tell {
+		var err error
+		if notice, err = s.logoutNotice(ctx, tc.client.GetId(), sid, tc.now); err != nil {
+			return false, err
+		}
+	}
 	for range 3 {
 		version := read
 		read = 0
@@ -275,9 +285,12 @@ func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, gran
 			}
 			version = it.Version
 		}
-		switch err := s.chains.Delete(ctx, tc.tenant, sid, version, store.WithGrant(grant)); {
+		switch err := s.removeChain(ctx, tc.tenant, sid, version, grant, notice); {
 		case err == nil:
 			return true, s.recordChainEnd(ctx, tc, sid, reason)
+		case errors.Is(err, store.ErrExists):
+			notice, read = nil, version // the logout token of this session is owed already
+			continue
 		case errors.Is(err, store.ErrNotFound):
 			return false, nil
 		case errors.Is(err, store.ErrVersion):
@@ -287,7 +300,11 @@ func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, gran
 		}
 	}
 	// Moved under every attempt: end it whatever the version is. The end is what is owed; the record is owed once.
-	switch err := s.chains.Delete(ctx, tc.tenant, sid, 0, store.WithGrant(grant)); {
+	err := s.removeChain(ctx, tc.tenant, sid, 0, grant, notice)
+	if errors.Is(err, store.ErrExists) {
+		err = s.removeChain(ctx, tc.tenant, sid, 0, grant, nil)
+	}
+	switch {
 	case err == nil:
 		return true, s.recordChainEnd(ctx, tc, sid, reason)
 	case errors.Is(err, store.ErrNotFound):

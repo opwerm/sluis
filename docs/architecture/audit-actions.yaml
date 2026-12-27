@@ -798,6 +798,26 @@ actions:
       subject: true
       sluis: {sid: s1}
 
+  # A logout token of OpenID Connect Back-Channel Logout (ADR 0060): delivered (success), or given up (failure, with the
+  # status_code `refused` for a 400 of the client or `exhausted` when the attempts ran out). No record holds the address or
+  # the answer of the client.
+  - name: session.logout_delivery
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Logout Delivery}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    fields:
+      client_id: {type: text}
+      sid: {type: ident}
+      attempts: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      sluis: {client_id: client-1, sid: s1, attempts: 1}
+
   # The person ends the sign-in of a browser (ADR 0018); each chain it ends is a session.chain.end of its own.
   - name: session.signout
     roll_forward: none

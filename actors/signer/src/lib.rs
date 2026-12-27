@@ -19,9 +19,9 @@
 //!
 //! | Code | Reason | When |
 //! |---|---|---|
-//! | `invalid_argument` | `typ` | the token type is neither `JWT` nor `at+jwt` |
+//! | `invalid_argument` | `typ` | the token type is none of `JWT`, `at+jwt` and `logout+jwt` |
 //! | `invalid_argument` | `claims` | the claims do not fit: the same answer for a wrong issuer, an audience nobody registered and a lifetime past the cap |
-//! | `permission_denied` | `caller` | the transport names no caller |
+//! | `permission_denied` | `caller` | the transport names no caller, or a caller other than `session` asks for a `logout+jwt` |
 //! | `unavailable` | `config` | the boundary's config cannot be read |
 //! | `unavailable` | `store` | store@ cannot be reached |
 //! | `unavailable` | `key` | key@ cannot be reached or refused |

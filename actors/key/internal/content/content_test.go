@@ -71,6 +71,15 @@ func TestJWSSigningInputRS256(t *testing.T) {
 			t.Errorf("kid %q refused: %v", kid, err)
 		}
 	}
+	// A logout token of a client that takes RS256 is signed with the same key as its ID tokens, and so is one in ES384.
+	logout := b64(`{"alg":"RS256","kid":"k1","typ":"logout+jwt"}`) + "." + b64(goodBody)
+	if err := content.JWSSigningInputRS256([]byte(logout), "k1"); err != nil {
+		t.Errorf("an RS256 logout token was refused: %v", err)
+	}
+	es := b64(`{"alg":"ES384","kid":"k1","typ":"logout+jwt"}`) + "." + b64(goodBody)
+	if err := content.JWSSigningInput([]byte(es), "k1"); err != nil {
+		t.Errorf("an ES384 logout token was refused: %v", err)
+	}
 	cases := map[string]struct{ in, path string }{
 		"at+jwt":           {b64(`{"alg":"RS256","kid":"k1","typ":"at+jwt"}`) + "." + b64(goodBody), "content.header.typ"},
 		"AT+JWT":           {b64(`{"alg":"RS256","kid":"k1","typ":"AT+JWT"}`) + "." + b64(goodBody), "content.header.typ"},

@@ -30,7 +30,15 @@ pub enum Typ {
     Id,
     /// A JWT access token (RFC 9068 section 2.1): `typ` is `at+jwt`.
     Access,
+    /// A logout token (OpenID Connect Back-Channel Logout 1.0 section 2.4): `typ` is `logout+jwt`.
+    Logout,
 }
+
+/// The longest lifetime of a logout token, whatever the client's `ttl_cap` says (ADR 0060: at most two
+/// minutes). It is sent at once, and a retry carries a new one.
+pub const LOGOUT_CAP_SECS: i64 = 120;
+/// The one member of the `events` claim of a logout token (Back-Channel Logout 1.0 section 2.4).
+pub const LOGOUT_EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
 
 impl Typ {
     /// The value of the header, or `None` for a type `signer` does not issue.
@@ -39,6 +47,7 @@ impl Typ {
         match typ {
             "JWT" => Some(Self::Id),
             "at+jwt" => Some(Self::Access),
+            "logout+jwt" => Some(Self::Logout),
             _ => None,
         }
     }
@@ -49,6 +58,7 @@ impl Typ {
         match self {
             Self::Id => "JWT",
             Self::Access => "at+jwt",
+            Self::Logout => "logout+jwt",
         }
     }
 }
@@ -72,6 +82,8 @@ enum Shape {
     /// with the delimiter of the audience when it declares one (ADR 0020 "Grant names and the vocabulary", "The claims of a
     /// token"; ADR 0055).
     Groups,
+    /// The `events` of a logout token: an object with the one member [`LOGOUT_EVENT`], an empty object.
+    LogoutEvent,
 }
 
 /// How a claim may appear in a token of a type.
@@ -219,6 +231,34 @@ const TABLE: &[Claim] = &[
     },
 ];
 
+/// The closed table of a logout token (ADR 0060; Back-Channel Logout 1.0 section 2.4): these claims, all
+/// required, and no other. It has no `sub`, because the `sid` names what ended, and no `nonce`, which the
+/// specification forbids so that a logout token cannot pass for an ID token.
+const LOGOUT: &[(&str, &str, Shape)] = &[
+    ("iss", "claims.iss", Text(512)),
+    ("aud", "claims.aud", Text(512)),
+    ("exp", "claims.exp", Time),
+    ("iat", "claims.iat", Time),
+    ("jti", "claims.jti", Text(128)),
+    ("sid", "claims.sid", Text(128)),
+    ("events", "claims.events", Shape::LogoutEvent),
+];
+
+/// The claims a type may carry: name, path, shape and need.
+fn table(typ: Typ) -> Vec<(&'static str, &'static str, Shape, Need)> {
+    match typ {
+        Typ::Id => TABLE
+            .iter()
+            .map(|c| (c.name, c.path, c.shape, c.id))
+            .collect(),
+        Typ::Access => TABLE
+            .iter()
+            .map(|c| (c.name, c.path, c.shape, c.access))
+            .collect(),
+        Typ::Logout => LOGOUT.iter().map(|c| (c.0, c.1, c.2, Required)).collect(),
+    }
+}
+
 /// Claims that passed the shape check.
 #[derive(Debug)]
 pub struct Shaped {
@@ -273,18 +313,15 @@ pub fn shape_with(typ: Typ, claims_json: &[u8], delimiter: Option<&str>) -> Resu
     };
     // A claim outside the set is not issued. The name of the offender is the caller's string: the
     // path stays `claims` and never repeats it.
-    if members.keys().any(|k| !TABLE.iter().any(|c| c.name == k)) {
+    let table = table(typ);
+    if members.keys().any(|k| !table.iter().any(|c| c.0 == k)) {
         return Err(Bad("claims"));
     }
-    for c in TABLE {
-        let need = match typ {
-            Typ::Id => c.id,
-            Typ::Access => c.access,
-        };
-        match (members.get(c.name), need) {
-            (None, Required) => return Err(Bad(c.path)),
-            (Some(_), Never) => return Err(Bad(c.path)),
-            (Some(v), _) if !fits(c.shape, v, delimiter) => return Err(Bad(c.path)),
+    for (name, path, shape, need) in table {
+        match (members.get(name), need) {
+            (None, Required) => return Err(Bad(path)),
+            (Some(_), Never) => return Err(Bad(path)),
+            (Some(v), _) if !fits(shape, v, delimiter) => return Err(Bad(path)),
             _ => {}
         }
     }
@@ -314,6 +351,12 @@ fn fits(shape: Shape, v: &Value, delimiter: Option<&str>) -> bool {
         Shape::Flag => v.is_boolean(),
         Shape::Methods => v.as_array().is_some_and(|a| {
             a.len() <= 16 && a.iter().all(|m| m.as_str().is_some_and(|s| text_ok(s, 64)))
+        }),
+        Shape::LogoutEvent => v.as_object().is_some_and(|o| {
+            o.len() == 1
+                && o.get(LOGOUT_EVENT)
+                    .and_then(Value::as_object)
+                    .is_some_and(Map::is_empty)
         }),
         Shape::Groups => v.as_array().is_some_and(|a| {
             let mut seen = BTreeSet::new();
@@ -581,15 +624,16 @@ mod tests {
         let typ_of = |name: &str| match name {
             "id" => Typ::Id,
             "access" => Typ::Access,
+            "logout" => Typ::Logout,
             other => panic!("{other}"),
         };
-        for name in ["id", "access"] {
+        for name in ["id", "access", "logout"] {
             assert_eq!(typ_of(name).header(), v["typ"][name].as_str().unwrap());
             let names = |need: Need| {
-                let mut n: Vec<&str> = TABLE
-                    .iter()
-                    .filter(|c| (if name == "id" { c.id } else { c.access }) == need)
-                    .map(|c| c.name)
+                let mut n: Vec<&str> = table(typ_of(name))
+                    .into_iter()
+                    .filter(|c| c.3 == need)
+                    .map(|c| c.0)
                     .collect();
                 n.sort_unstable();
                 n
@@ -713,6 +757,100 @@ mod tests {
         assert!(
             passed > 100,
             "the run left no valid claims to check: {passed}"
+        );
+    }
+
+    /// A logout token carries its seven claims and no other: no `sub`, no `nonce`, and `events` is exactly the
+    /// back-channel logout event with an empty object. It lives at most two minutes.
+    ///
+    /// verifies: REQ-SESS-009, REQ-SESS-053
+    #[test]
+    fn a_logout_token_is_its_closed_set_of_claims() {
+        let good = json!({
+            "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120,
+            "jti": "j-1", "sid": "sid-1",
+            "events": {LOGOUT_EVENT: {}}
+        });
+        let raw = serde_json::to_vec(&good).unwrap();
+        let c = shape(Typ::Logout, &raw).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&c.payload()).unwrap(), good);
+        for name in ["iss", "aud", "iat", "exp", "jti", "sid", "events"] {
+            let mut m = good.clone();
+            m.as_object_mut().unwrap().remove(name);
+            let e = shape(Typ::Logout, &serde_json::to_vec(&m).unwrap()).unwrap_err();
+            assert_eq!(e.0, format!("claims.{name}"));
+        }
+        for (name, value) in [
+            ("sub", json!("p-1")),
+            ("nonce", json!("n")),
+            ("client_id", json!("c")),
+            ("auth_time", json!(1)),
+        ] {
+            let mut m = good.clone();
+            m[name] = value;
+            assert_eq!(
+                shape(Typ::Logout, &serde_json::to_vec(&m).unwrap()).unwrap_err(),
+                Bad("claims"),
+                "{name}"
+            );
+        }
+        for events in [
+            json!({}),
+            json!([LOGOUT_EVENT]),
+            json!({LOGOUT_EVENT: 1}),
+            json!({LOGOUT_EVENT: {"a": 1}}),
+            json!({LOGOUT_EVENT: {}, "urn:example:other": {}}),
+            json!({"urn:example:other": {}}),
+        ] {
+            let mut m = good.clone();
+            m["events"] = events.clone();
+            assert_eq!(
+                shape(Typ::Logout, &serde_json::to_vec(&m).unwrap()).unwrap_err(),
+                Bad("claims.events"),
+                "{events}"
+            );
+        }
+        // Neither of the other types may carry `events`.
+        assert_eq!(
+            shape(Typ::Id, &id(json!({"events": {LOGOUT_EVENT: {}}}))).unwrap_err(),
+            Bad("claims")
+        );
+        // At the edge of the lifetime.
+        assert_eq!(check_time(&c, 1000, LOGOUT_CAP_SECS), Ok(()));
+        assert_eq!(
+            check_time(&c, 1119, LOGOUT_CAP_SECS),
+            Err(Bad("claims.iat"))
+        );
+        assert_eq!(check_time(&c, 1060, LOGOUT_CAP_SECS), Ok(()));
+        let long = shape(
+            Typ::Logout,
+            &serde_json::to_vec(&{
+                let mut m = good.clone();
+                m["exp"] = json!(1121);
+                m
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            check_time(&long, 1000, LOGOUT_CAP_SECS),
+            Err(Bad("claims.exp"))
+        );
+        // At `exp` by the clock of signer the token is over.
+        let short = shape(
+            Typ::Logout,
+            &serde_json::to_vec(&{
+                let mut m = good.clone();
+                m["exp"] = json!(1030);
+                m
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(check_time(&short, 1029, LOGOUT_CAP_SECS), Ok(()));
+        assert_eq!(
+            check_time(&short, 1030, LOGOUT_CAP_SECS),
+            Err(Bad("claims.exp"))
         );
     }
 

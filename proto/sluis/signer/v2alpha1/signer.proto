@@ -13,7 +13,7 @@ service SignerService {
 
 // SignTokenRequest asks for a signed token.
 message SignTokenRequest {
-  string typ = 1;           // "JWT" (ID token) or "at+jwt"
+  string typ = 1;           // "JWT" (ID token), "at+jwt" or "logout+jwt" (session alone may ask for it)
   bytes claims_json = 2;    // the claims as a JSON object
 }
 

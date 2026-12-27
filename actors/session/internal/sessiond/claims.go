@@ -30,6 +30,18 @@ func (c claims) idToken() ([]byte, error) {
 	return json.Marshal(m)
 }
 
+// logoutEvent is the one member of the events claim of a logout token (OpenID Connect Back-Channel Logout 1.0 section 2.4).
+const logoutEvent = "http://schemas.openid.net/event/backchannel-logout"
+
+// logoutClaims is the claim set of a logout token (section 2.4, REQ-SESS-009, REQ-SESS-053): iss, aud, iat, exp, jti, sid
+// and events, and no other. It has no nonce and no sub: the sid names the session, and the token names no person.
+func logoutClaims(issuer, audience, sid, jti string, now time.Time) ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"iss": issuer, "aud": audience, "iat": now.Unix(), "exp": now.Add(logoutTokenLifetime).Unix(),
+		"jti": jti, "sid": sid, "events": map[string]any{logoutEvent: map[string]any{}},
+	})
+}
+
 // accessToken is the claim set of an access token (RFC 9068 section 2.2): the common ones plus jti and
 // client_id.
 func (c claims) accessToken() ([]byte, error) {

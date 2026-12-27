@@ -1332,6 +1332,19 @@ kinds:
     indexes: [by_subject, by_client]
     notes: "Interactive or agent chain: the hash of the current refresh token and its generation, class, client, sid, times, freshness per boundary, and the agent's consent (recorded on the chain). A chain that a browser sign-in started names its BrowserSession, and lives only while that item does. Listed and revocable by the person."
 
+  - name: LogoutDelivery
+    serves: work
+    scope: boundary
+    class: temp
+    treatment: plain
+    profile: "-"
+    writer: signin
+    readers: [signin]
+    exportable: no
+    backed_up: no
+    ttl: {default: 24h, max: 24h}
+    notes: "A logout token that signin still owes a client (ADR 0060): the client, the sid, the number of attempts, the time of the next one and whether it is dead. It holds no subject, no token and no address, so it is plain. Boundary-scoped: the sender loop acts with no person, so there is no grant. It is written in the same batch as the delete of the SessionChain, claimed by a conditional update before each attempt, deleted when delivered, and a dead one stays until it expires."
+
   - name: BrowserSession
     serves: work
     scope: boundary+tenant
