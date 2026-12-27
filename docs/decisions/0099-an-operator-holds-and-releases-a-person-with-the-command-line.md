@@ -1,6 +1,6 @@
 # 0099 — An operator holds and releases a person with the command line, and only a release waits for its audit record
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-27
 
 Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
@@ -34,7 +34,7 @@ A person who is held is refused at every sign-in, refresh, exchange and step-up 
 - **Both are audited under the operator's name** and name the other person by a pseudonym. The reason is not in the audit log: it is free text, so it is stored sealed and shown only by `holds`.
 - **A second hold on a held person changes nothing,** and the first reason stays.
 
-### What this amends when it is accepted
+### What this amends
 
 - **[0019](/decisions/0019-person-and-upstream-link/#states), in part:** a hold is set and lifted with the command line too, and not only on the console. The console uses the same calls when it is built.
 
