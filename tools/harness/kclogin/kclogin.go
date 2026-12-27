@@ -79,9 +79,10 @@ type Page struct {
 const maxHops = 20
 
 var (
-	formRE   = regexp.MustCompile(`(?is)<form\b[^>]*\baction="([^"]+)"`)
+	// An attribute starts after white space: a word boundary would take `data-sluis-action` for `action` too.
+	formRE   = regexp.MustCompile(`(?is)<form\b[^>]*?\saction="([^"]+)"`)
 	hiddenRE = regexp.MustCompile(`(?is)<input\b[^>]*>`)
-	attrRE   = regexp.MustCompile(`(?is)\b(type|name|value)\s*=\s*"([^"]*)"`)
+	attrRE   = regexp.MustCompile(`(?is)\s(type|name|value)\s*=\s*"([^"]*)"`)
 	// upstreamRE is the link of sluis's passkey page to the identity provider.
 	upstreamRE = regexp.MustCompile(`(?is)<a\b[^>]*\bhref="([^"]+)"[^>]*\bdata-sluis-action="upstream"`)
 	errRE      = regexp.MustCompile(`(?is)kc-feedback-text[^>]*>([^<]*)`)
