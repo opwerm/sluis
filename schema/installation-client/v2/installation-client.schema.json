@@ -106,7 +106,7 @@
         },
         "agents": {
           "type": "boolean",
-          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: every sign-in of an agent client is refused"
+          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: a person is asked on the consent page (ADR 0100), and an allowed consent is answered with temporarily_unavailable"
         },
         "scopes": {
           "type": [
@@ -264,7 +264,7 @@
             "null"
           ],
           "pattern": "^(human|agent)?$",
-          "description": "whose sessions the client has (ADR 0018, \"The classes\"): empty or \"human\" is a person's own sign-in, \"agent\" is a program that works for a person. Never for an exchange client, the device authorization grant or the client the device page is decided on. sluis issues nothing to an agent client yet: every sign-in of one is refused"
+          "description": "whose sessions the client has (ADR 0018, \"The classes\"): empty or \"human\" is a person's own sign-in, \"agent\" is a program that works for a person. Never for an exchange client, the device authorization grant or the client the device page is decided on. sluis issues nothing to an agent client yet: its sign-in ends at the consent page (ADR 0100)"
         },
         "display_name": {
           "type": [

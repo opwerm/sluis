@@ -19,11 +19,11 @@ use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
 use sluis_proto::sluis::persons::v2alpha1::PersonsServiceClient;
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
-    DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
-    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionServiceClient,
-    SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
-    UserInfoRequest,
+    AgentConsentDecisionRequest, AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest,
+    DeviceDecisionRequest, DeviceLookupRequest, DevicePageRequest, EndSessionRequest,
+    PasskeyAddRequest, PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest,
+    SessionServiceClient, SessionsEndRequest, SessionsPageRequest, SignOutPageRequest,
+    SignOutRequest, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::sessions::v2alpha1::SessionsServiceClient;
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
@@ -566,6 +566,11 @@ async fn route(
             trace.route = "device_decision";
             method_ok(&parts.method, &[Method::POST], "POST")?;
             device_decision(state, &parts.headers, query, body).await
+        }
+        (Front::Identity, "/login/agent-consent") => {
+            trace.route = "agent_consent";
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            agent_consent(state, &parts.headers, query, body).await
         }
         (Front::Identity, "/signout") => {
             trace.route = "signout";
@@ -1398,6 +1403,44 @@ async fn device_decision(
     let reply = state
         .session
         .device_decision_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The person's answer to the consent page of an agent client. A checkbox that is not checked is not posted; which scope a
+/// box stands for is its value, and session holds the values to what the page offered.
+async fn agent_consent(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    let p = page_post(
+        state,
+        Limit::AuthorizeAddress,
+        headers,
+        query,
+        body,
+        routes::AGENT_CONSENT,
+    )
+    .await?;
+    let r = AgentConsentDecisionRequest {
+        decision: p.get("decision"),
+        csrf: p.get("csrf"),
+        pending: p.get("pending"),
+        chosen: routes::agent_consent_boxes()
+            .iter()
+            .filter(|n| p.has(n))
+            .map(|n| p.get(n))
+            .collect(),
+        form_cookie: cookie_named(headers, FORM_COOKIE)?,
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..AgentConsentDecisionRequest::default()
+    };
+    let reply = state
+        .session
+        .agent_consent_decision_with_options(r, opts())
         .await
         .map_err(|e| rpc(&e))?;
     Ok(Done::Relay(reply.into_owned()))

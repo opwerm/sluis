@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -72,8 +73,8 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 	case err != nil:
 		return nil, "", unavailable("client", err)
 	}
-	// A client may have become an agent since the sign-in began.
-	if !humanSessions(cl) {
+	// A client may have become an agent since the sign-in began, or stopped being one.
+	if !fitsSignIn(cl, pending.GetAgent()) {
 		return nil, reasonSessionClass, nil
 	}
 	// The sign-in of the device page answers no client, so it has no redirect_uri and no PKCE of a client: it is held to the
@@ -92,7 +93,8 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 		return nil, reasonRedirectURI, nil
 	}
 	// A sign-in that began without PKCE was held by the nonce; it goes on only while the client is still set to it.
-	if pending.GetCodeChallenge() == "" && !takesNonce(cl) {
+	// An agent gets no ID token, so no nonce could bind its code.
+	if pending.GetCodeChallenge() == "" && (pending.GetAgent() || !takesNonce(cl)) {
 		return nil, reasonPKCE, nil
 	}
 	return cl, "", nil
@@ -122,12 +124,14 @@ func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason str
 }
 
 // admit decides about a person who has authenticated and answers the client: with a code, or with the error that says what
-// was not met. The order matters: what the client asked of the authentication first, then policy, and only then is anything
-// written, so nothing is created for a refused sign-in (0019 "Assigning a subject").
+// was not met. An agent client gets the consent page in place of the code (consent.go). The order matters: what the client
+// asked of the authentication first, then policy, and only then is anything written, so nothing is created for a refused
+// sign-in (0019 "Assigning a subject").
 func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[typev2alpha1.HttpReply], error) {
 	pending, assure, now, tenant := a.pending, a.assure, a.now, a.pending.GetTenant()
-	// Every way in has refused an agent client already. This is the one place that writes a code, so it asks again.
-	if !humanSessions(a.client) {
+	// Every way in has refused a client of another class already. This is the one place that writes a code, so it asks again.
+	agent := pending.GetAgent()
+	if !fitsSignIn(a.client, agent) {
 		return s.deny(ctx, a, "unauthorized_client", "the client may not sign a person in", reasonSessionClass, nil)
 	}
 	// acr_values (RFC 9470, REQ-AUTHN-009): the authentication must be one of the classes the client asked for, or the
@@ -158,6 +162,11 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	if pending.GetDevicePage() && !hasMFA(assure) {
 		return s.deny(ctx, a, "access_denied", "a second factor is needed", reasonStepUp, nil)
 	}
+	// So does allowing an agent (0100). The person is told on a page and not sent to the upstream again, which answered
+	// with one factor.
+	if agent && !hasMFA(assure) {
+		return s.needsPasskeyPage(ctx, a)
+	}
 
 	// A resource the sign-in asked for must still be declared (it was at /authorize).
 	var res *declaredResource
@@ -170,6 +179,10 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 		case err != nil:
 			return nil, err
 		}
+	}
+	// An agent gets a token of a resource that takes agents and of nothing else (0097).
+	if agent && (res == nil || !res.resource.GetAgents()) {
+		return s.deny(ctx, a, "invalid_target", "the resource is not one declared resource", reasonResource, nil)
 	}
 
 	// The decision is the sign-in's admission: may a person with this account have a token for this client, with how
@@ -203,6 +216,17 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 		}
 		if !rv.allow {
 			return s.deny(ctx, a, "access_denied", "the person may not sign in to this client", reasonResourceDenied, &rv)
+		}
+	}
+	// An agent is offered what it asked for and the person holds. A person who holds none of it is refused, before
+	// anything is written.
+	var offered []*configv2alpha1.ResourceScope
+	if agent {
+		if offered, err = s.heldScopes(ctx, q, res, strings.Fields(pending.GetScope())); err != nil {
+			return nil, err
+		}
+		if len(offered) == 0 {
+			return s.deny(ctx, a, "access_denied", "the person may not allow any of the scopes", reasonScope, &v)
 		}
 	}
 
@@ -252,6 +276,15 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 			return nil, aerr
 		}
 		return out, nil
+	}
+
+	// The sign-in of an agent client ends on the consent page, with the session and no code.
+	if agent {
+		if aerr := s.record(ctx, audited{action: a.action, tenant: tenant, subject: personSubject(tenant, subject), policy: v.ref(), sluis: a.recorded(created)}); aerr != nil {
+			return nil, aerr
+		}
+		return s.showConsent(ctx, a, consentShown{resource: res, offered: offered, subject: subject, session: session, policy: v.ref()},
+			slices.Concat(a.spent, a.extra, kept))
 	}
 
 	// The code is a secret the client holds: the item is found by its hash. The facts policy will need again at the

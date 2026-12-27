@@ -109,9 +109,11 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		}
 		return out, nil
 	}
-	// An agent client gets nothing yet, and never a person's session: before anything else of the request is read, and
-	// before the browser's own session could answer it (ADR 0018, "The classes").
-	if !humanSessions(cl) {
+	// An agent client is never given a person's session (ADR 0018, "The classes"): its request ends on the consent page
+	// (consent.go). A class that this build does not know, and an agent with no name to show, get nothing: before anything
+	// else of the request is read, and before the browser's own session could answer it.
+	agent := isAgent(cl)
+	if !agent && !humanSessions(cl) {
 		return fail("unauthorized_client", "the client may not sign a person in", reasonSessionClass)
 	}
 	// Parameters of OpenID Connect Core that session does not serve are answered with the error of section 3.1.2.6 for each,
@@ -154,7 +156,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		if r.GetCodeChallengeMethod() != "S256" || !validChallenge(r.GetCodeChallenge()) {
 			return fail("invalid_request", "PKCE with S256 is required", reasonPKCE)
 		}
-	case takesNonce(cl):
+	case takesNonce(cl) && !agent: // an agent gets no ID token, so its nonce would hold nothing
 		if !plausibleNonce(r.GetNonce()) {
 			return fail("invalid_request", "a nonce is required", reasonNonce)
 		}
@@ -163,13 +165,17 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		return fail("invalid_request", "PKCE with S256 is required", reasonPKCE)
 	}
 	// An unknown scope is refused, not dropped (REQ-CLIENT-022): invalid_scope is "invalid, unknown, or malformed"
-	// (RFC 6749 section 4.1.2.1). The description names no scope; the audit record says which rule refused.
-	scope, err := grantedScope(r.GetScope())
-	switch {
-	case errors.Is(err, errScopeUnknown):
-		return fail("invalid_scope", "a requested scope is not served", reasonScope)
-	case err != nil:
-		return fail("invalid_scope", "the openid scope is required", reasonRequest)
+	// (RFC 6749 section 4.1.2.1). The description names no scope; the audit record says which rule refused. The scopes of
+	// an agent are those of its resource, so they are read after it.
+	var scope string
+	if !agent {
+		scope, err = grantedScope(r.GetScope())
+		switch {
+		case errors.Is(err, errScopeUnknown):
+			return fail("invalid_scope", "a requested scope is not served", reasonScope)
+		case err != nil:
+			return fail("invalid_scope", "the openid scope is required", reasonRequest)
+		}
 	}
 	// A resource the client names (RFC 8707) is one declared URI, or the request is refused (REQ-CLIENT-024,
 	// REQ-TOKEN-021). It is kept in the sealed pending sign-in, so the upstream and the browser do not read it.
@@ -180,11 +186,27 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	case err != nil:
 		return nil, err
 	}
+	if agent {
+		// Exactly one resource, one that takes agents (0097), and at least one scope of it.
+		if res == nil || !res.resource.GetAgents() {
+			return fail("invalid_target", "an agent needs one resource that takes agents", reasonResource)
+		}
+		if scope, err = agentScope(r.GetScope(), res.resource.GetScopes()); err != nil {
+			return fail("invalid_scope", "a requested scope is not served", reasonScope)
+		}
+	}
 	// What the client asks of the person's authentication (OpenID Connect Core section 3.1.2.1). prompt=none is answered from the
 	// browser's session alone. prompt=login and max_age=0 are the upstream's to do, and never the session's: they ask it to
 	// authenticate the person again, are passed on in BeginRequest, and the callback holds the upstream to them.
-	pr, perr := parsePrompt(r.GetPrompt())
+	parse := parsePrompt
+	if agent {
+		parse = parseAgentPrompt
+	}
+	pr, perr := parse(r.GetPrompt())
 	switch {
+	case agent && pr == "none":
+		// An agent is allowed on a page, so it is never authorized without the person (0100).
+		return fail("consent_required", "the person must allow the agent", reasonPrompt)
 	case errors.Is(perr, errPromptMalformed), errors.Is(perr, errPromptNoneAndOther):
 		return fail("invalid_request", "the prompt is malformed", reasonPrompt)
 	case errors.Is(perr, errPromptConsent):
@@ -213,6 +235,10 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		v := int64(n)
 		maxAge = &v
 	}
+	// An agent is allowed only by a person who signed in a short time ago (0100), whatever the client asked.
+	if most := int64(agentAuthMaxAge / time.Second); agent && (maxAge == nil || *maxAge > most) {
+		maxAge = &most
+	}
 
 	// An id_token_hint names the person the client expects (OpenID Connect Core section 3.1.2.1). Its subject is kept in the
 	// pending sign-in, and the callback refuses a sign-in of another person with login_required: ignoring the hint would
@@ -229,7 +255,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		ClientId: cl.GetId(), RedirectUri: r.GetRedirectUri(), Scope: scope, State: r.GetState(), Nonce: r.GetNonce(),
 		CodeChallenge: r.GetCodeChallenge(), Tenant: tenant, CreatedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(pendingLife)),
 		MaxAge: maxAge, Prompt: pr, HintSubject: hintSub, ResponseMode: answerMode(r.GetResponseMode()), AcrValues: acrValues,
-		Resource: res.uri(),
+		Resource: res.uri(), Agent: agent,
 	}
 	facts := map[string]any{"pkce": pkce}
 	if ignoredACR > 0 {
@@ -244,6 +270,11 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		return nil, err
 	}
 	kept = set
+	// A session of one factor cannot allow an agent: the upstream is asked to authenticate the person anew, so that its
+	// single sign-on session does not answer with the same authentication, as for the device page.
+	if bs != nil && agent && !hasMFA(sessionAssurance(bs.rec)) {
+		bs, pending.Prompt = nil, "login"
+	}
 	if bs != nil {
 		out, err := s.admitReturning(ctx, b, cl, pending, bs, facts, now)
 		if !errors.Is(err, errStepUpNeeded) {
@@ -284,11 +315,15 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	case err != nil:
 		return nil, err
 	}
-	envelope, err := s.keys.sealFlow(ctx, pendingKind, pid, pending)
+	kind, suffix := pendingKind, ""
+	if agent {
+		kind, suffix = pendingAgentKind, agentCookieSuffix
+	}
+	envelope, err := s.keys.sealFlow(ctx, kind, pid, pending)
 	if err != nil {
 		return nil, unavailable("key", err)
 	}
-	cookie := pid + "." + base64.RawURLEncoding.EncodeToString(envelope)
+	cookie := pid + "." + base64.RawURLEncoding.EncodeToString(envelope) + suffix
 	// entry reads a cookie value of at most 4096 bytes (maxCookie). The bounds above keep a request well inside it;
 	// this is the check that no later change to them sets a cookie the browser's return would be refused for.
 	if len(cookie) > maxCookie {

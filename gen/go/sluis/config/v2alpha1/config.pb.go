@@ -568,7 +568,7 @@ type InstallationClient struct {
 	Resources []*ClientResource `protobuf:"bytes,16,rep,name=resources,proto3" json:"resources,omitempty"`
 	// whose sessions the client has (ADR 0018, "The classes"): empty or "human" is a person's own sign-in, "agent" is a
 	// program that works for a person. Never for an exchange client, the device authorization grant or the client the device
-	// page is decided on. sluis issues nothing to an agent client yet: every sign-in of one is refused
+	// page is decided on. sluis issues nothing to an agent client yet: its sign-in ends at the consent page (ADR 0100)
 	SessionClass string `protobuf:"bytes,17,opt,name=session_class,json=sessionClass,proto3" json:"session_class,omitempty"`
 	// the name a person is shown for the client: at most 128 bytes, no control or invisible character. Required for an agent
 	// client, which a person is to consent to by name
@@ -738,8 +738,8 @@ type ClientResource struct {
 	Requires []string             `protobuf:"bytes,3,rep,name=requires,proto3" json:"requires,omitempty"`
 	TtlCap   *durationpb.Duration `protobuf:"bytes,4,opt,name=ttl_cap,json=ttlCap,proto3" json:"ttl_cap,omitempty"` // the longest lifetime of a token for this resource
 	// the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource
-	// may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: every sign-in
-	// of an agent client is refused
+	// may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: a person is
+	// asked on the consent page (ADR 0100), and an allowed consent is answered with temporarily_unavailable
 	Agents bool `protobuf:"varint,5,opt,name=agents,proto3" json:"agents,omitempty"`
 	// what a person can allow an agent to do at the resource (ADR 0097). Only for a resource with `agents`; one without a
 	// scope gets no agent token

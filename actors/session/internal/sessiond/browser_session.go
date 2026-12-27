@@ -124,12 +124,24 @@ func (s *Service) openSessionCookie(ctx context.Context, cookie string) ([]*sess
 // openSignin opens the two cookies of a sign-in that is ending, in one call to key@. The sign-in cookie is what the request is
 // believed by: errNotOurs says it is missing, malformed, altered, from another boundary or kind, or past its end; any other error is
 // key@ failing. The session cookie is not: one that does not open is none, and the sign-in goes on. key@ opens all or none and does
-// not say which it refused, so a refusal is followed by one call for each.
+// not say which it refused, so a refusal is followed by one call for each. The sign-in of an agent client is sealed to a kind of
+// its own, which its cookie's suffix names, and what it holds must say the same.
 func (s *Service) openSignin(ctx context.Context, cookie, session string, now time.Time) (*sessionv2alpha1.PendingSignIn, []*sessionv2alpha1.SessionCookieEntry, error) {
 	p, sc := &sessionv2alpha1.PendingSignIn{}, &sessionv2alpha1.SessionCookie{}
-	pending, err := flowOfCookie(pendingKind, cookie, p)
+	value, agent := strings.CutSuffix(cookie, agentCookieSuffix)
+	kind := pendingKind
+	if agent {
+		kind = pendingAgentKind
+	}
+	pending, err := flowOfCookie(kind, value, p)
 	if err != nil {
 		return nil, nil, err
+	}
+	checked := func() (*sessionv2alpha1.PendingSignIn, error) {
+		if p.GetAgent() != agent {
+			return nil, errNotOurs
+		}
+		return checkPending(p, now)
 	}
 	if held, herr := flowOfCookie(sessionCookieAddr, session, sc); herr == nil {
 		switch err := s.keys.openFlows(ctx, pending, held); {
@@ -138,7 +150,7 @@ func (s *Service) openSignin(ctx context.Context, cookie, session string, now ti
 			if eerr != nil {
 				entries = nil
 			}
-			p, err = checkPending(p, now)
+			p, err = checked()
 			return p, entries, err
 		case !errors.Is(err, errNotOurs):
 			return nil, nil, err
@@ -147,7 +159,7 @@ func (s *Service) openSignin(ctx context.Context, cookie, session string, now ti
 	if err := s.keys.openFlows(ctx, pending); err != nil {
 		return nil, nil, err
 	}
-	if p, err = checkPending(p, now); err != nil {
+	if p, err = checked(); err != nil {
 		return nil, nil, err
 	}
 	entries, err := s.openSessionCookie(ctx, session)

@@ -141,7 +141,7 @@ A confidential client that asks for a resource is a requester of another client,
 
 An **agent** is a program that works for a person for a long time. A person will allow it, at each resource, only some things. A resource says what those are in `scopes`, and an application that is an agent says so with `session_class`.
 
-**No agent gets a token yet.** sluis checks both declarations and shows them, and refuses every sign-in of an agent client. There is no agent session, no consent page and no token with an `act` or `scope` claim. The rules of such a token are already in `signer` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
+**No agent gets a token yet.** sluis checks both declarations, and shows a person the consent page of an agent's sign-in, but an allowed consent is answered with `temporarily_unavailable`. There is no agent session and no token with an `act` or `scope` claim. The rules of such a token are already in `signer` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
 
 ```yaml
 # InstallationClient (example)
@@ -183,7 +183,18 @@ The resource clients `kv` and `sessions`, whose tokens sluis takes itself, canno
 | `session_class` | `human` (the default, also when empty) or `agent`. An agent client is `public` or `confidential`, has no `device_authorization`, and is neither the boundary's `device_verification_client` nor the `registration_client` of `SignInMethods` |
 | `display_name` | The name a person is shown, at most 128 bytes, with no control or invisible character. Required for an agent client |
 
-An agent client is refused with `unauthorized_client` at the authorization endpoint (by redirect), at device authorization and at the token endpoint. It cannot ask for a token exchange, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know is treated as `agent`.
+### The sign-in of an agent client
+
+An agent client asks at the authorization endpoint, with PKCE, and names:
+
+- exactly one declared `resource` with `agents`, or it gets `invalid_target`;
+- at least one scope of that resource in `scope`, or it gets `invalid_scope`, as it does for a scope that the resource does not declare. `openid` and `offline_access` are accepted and grant nothing.
+
+`prompt=none` gets `consent_required`, and `prompt=consent` changes nothing: the page is always shown. The person must have signed in with more than one factor at most 15 minutes ago, or signs in again first. A sign-in of one factor ends on a page that says a passkey is needed. A person who is held, or whom `policy` does not admit to the client and the resource, gets no page.
+
+The page shows the client's `display_name`, where the answer goes, the resource and one checkbox for each scope that was asked for and that the person holds. A scope with `changes: true` is marked and not checked beforehand. It says how long the access lasts (30 days, and 14 days unused) and that signing out does not end it. The answer is checked again against the sign-in, the hold, the declarations and `policy`: **Deny**, or **Allow** with nothing checked, answers `access_denied`, and **Allow** answers `temporarily_unavailable` until agent tokens are built.
+
+An agent client is refused with `unauthorized_client` at device authorization and at the token endpoint. It cannot ask for a token exchange, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
 
 `sluis config check` prints `client-class` for every client that signs a person in and `resource-scopes` for every resource with `agents`.
 
@@ -195,7 +206,7 @@ An agent client is refused with `unauthorized_client` at the authorization endpo
 - **What a person ends themselves.** At `/sessions` a person sees their sign-ins and the applications under each, and ends one or all ([The person's own sign-ins](/architecture/#the-persons-own-sign-ins)). An application with no `backchannel_logout_uri` keeps its own session until it refreshes, and an access token works until it expires.
 - **Resources.** A [resource](#a-token-for-a-resource) is a declared URL with its own `requires` and lifetime cap, matched exactly; an undeclared or unentitled resource is refused. Clients that describe themselves with an HTTPS URL (a client identity document) are admitted only from allow-listed hosts, and only to the groups the document gate names ([0021](/decisions/0021-clients/#self-described-clients)).
 - **Device login** (RFC 8628) is off unless the client sets `device_authorization: true`, which an exchange client cannot. The person approves at `/device`, signed in with a second factor to the client that the boundary names as `device_verification_client`; with none named, the endpoint is not offered and nothing can be approved ([Device login](/architecture/#device-login)).
-- **Long-running agents (planned)** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)). Today an [agent client](#scopes-and-agent-clients) is refused.
+- **Long-running agents (planned)** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)). Today an [agent client](#scopes-and-agent-clients) gets the page and no token.
 - **An agent never has more rights than the person it works for (planned).** It gets the smallest of three: what its client may do, what the person may do, and what the person allowed it on the consent page. A program that works for nobody in particular is a workload with an identity of its own, not an agent.
 - **Groups in the token** are narrowed to the groups the audience requires, and a client may name more things in `groups` (every scope and role of each) and a `groups_delimiter` that replaces each `:` of a name, for a verifier that splits a group on `:` ([0020](/decisions/0020-grant-vocabulary-and-token-claims/#the-claims-of-a-token)).
 

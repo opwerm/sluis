@@ -305,7 +305,7 @@ requirements:
     standards:
       - {id: ST-01, section: "3.3", depth: Partial}
     issues: [775]
-    tests: [actors/session/internal/sessiond/authorize_test.go]
+    tests: [actors/session/internal/sessiond/authorize_test.go, actors/session/internal/sessiond/consent_test.go]
     verification:
       - {kind: integration-test, ref: "negative test"}
   - id: REQ-CLIENT-012
