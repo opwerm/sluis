@@ -1,6 +1,6 @@
 # 0098 — An operator ends a person's sign-ins as a signed-in person whom policy allows, and never as root on a node
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-27
 
 Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
