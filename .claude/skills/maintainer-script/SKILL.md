@@ -29,7 +29,7 @@ Copy it, fill in `plan`, and keep the helpers. Run `bash -n` and the dry run bef
 set -euo pipefail
 
 REPO=truvity/sluis
-SIBLINGS=(truvity/ritueel)           # repositories to check for duplicate titles
+SIBLINGS=(opwerm/ritueel)           # repositories to check for duplicate titles
 PAUSE=2                              # seconds after each write
 HERE=$(cd "$(dirname "$0")" && pwd)  # bodies live next to the script
 APPLY=false
