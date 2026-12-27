@@ -820,9 +820,11 @@ requirements:
     tests:
       - actors/key/internal/keyd/wraps_rows_test.go
       - actors/key/internal/keyd/recovery_keys_test.go
+      - actors/key/internal/keyd/rewrap_test.go
     verification:
       - {kind: integration-test, ref: "a data key has one wrap per board and one for the backup recovery key; each opens it"}
       - {kind: integration-test, ref: "with the recovery key listed in the KeyPlan and nothing put into the store, its holder opens the wrap of a new and of an already existing data key"}
+      - {kind: integration-test, ref: "a recovery key listed after key@ restarted gets the wraps of tenants that nothing has used since"}
   - id: REQ-KEYS-285
     area: KEYS
     statement: "The KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
@@ -924,8 +926,78 @@ requirements:
     actors: [key]
     standards: []
     issues: [1208]
+    tests:
+      - actors/key/internal/keyd/rewrap_test.go
     verification:
       - {kind: integration-test, ref: "add a board: every data key gains a wrap for it and no sealed value changes"}
+      - {kind: integration-test, ref: "a board added after key@ restarted opens the values of tenants that nothing has used since"}
+  - id: REQ-KEYS-289
+    area: KEYS
+    statement: "Of the actors other than exporter@, only key@ MUST be allowed to list tenants, on the kind DataKeyWrap alone."
+    rationale: "key@ learns which tenants have data keys to rewrap and gets no item of another kind (ADR 0096)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [key, store]
+    standards: []
+    issues: [1216]
+    tests:
+      - actors/store/tests/store.rs
+      - actors/store/tests/bridge.rs
+      - kits/go/registry/backup_test.go
+    verification:
+      - {kind: integration-test, ref: "key@ lists the tenants of DataKeyWrap over every page; every other kind and every other caller but exporter@ is refused"}
+  - id: REQ-KEYS-290
+    area: KEYS
+    statement: "A rewrap pass MUST NOT write a wrap of a data key once the node's own wrap of that key is gone."
+    rationale: "An erased tenant stays erased while a pass is at its keys (ADR 0096)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1216]
+    tests:
+      - actors/key/internal/keyd/rewrap_test.go
+      - actors/store/tests/bridge.rs
+    verification:
+      - {kind: integration-test, ref: "the wraps of a tenant are deleted between a pass's listing and its write; no wrap comes back"}
+  - id: REQ-KEYS-291
+    area: KEYS
+    statement: "key@ MUST open data keys in a rewrap pass only to write missing wraps, at a bounded rate."
+    rationale: "A card does a few operations a second and the requests need them (ADR 0096)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1216]
+    tests:
+      - actors/key/internal/keyd/rewrap_test.go
+    verification:
+      - {kind: integration-test, ref: "a complete wrap set costs no unwrap; the unwraps of a pass are apart by the gap and no more than its number; more keys that do not open than that do not hold up the others"}
+  - id: REQ-KEYS-292
+    area: KEYS
+    statement: "`key check --wraps` MUST fail while a data key of any tenant lacks a wrap for a listed recipient."
+    rationale: "An operator learns that a new recipient is complete before relying on it (ADR 0096)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1216]
+    tests:
+      - actors/key/internal/keyd/rewrap_test.go
+    verification:
+      - {kind: integration-test, ref: "keys of idle tenants lack the wrap of a new recovery key: the check counts them, names no tenant and fails; after a pass it counts none"}
   - id: REQ-KEYS-056
     area: KEYS
     statement: "The private half of the backup recovery key MUST NOT exist inside sluis."

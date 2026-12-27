@@ -40,8 +40,8 @@ use sluis_proto::sluis::key::v2alpha1::{
 };
 use sluis_proto::sluis::store::v2alpha1::{
     GetRequest, GetResponse, GetSignedConfigRequest, GetSignedConfigResponse, ListRequest,
-    ListResponse, Operation, StoreServiceClient, StoreServiceExt as _, Verb, WatchRequest,
-    WatchResponse, WriteRequest, WriteResponse,
+    ListResponse, ListTenantsRequest, ListTenantsResponse, Operation, StoreServiceClient,
+    StoreServiceExt as _, Verb, WatchRequest, WatchResponse, WriteRequest, WriteResponse,
 };
 use sluis_proto::sluis::r#type::v2alpha1::{Address, Grant};
 use store::audit::{AuditEvent, AuditSink, Auditor};
@@ -608,6 +608,25 @@ impl F {
             ..ListRequest::default()
         })
         .await
+    }
+
+    /// `ListTenants` through sluis's contract, one page.
+    pub async fn list_tenants(
+        &self,
+        kind: &str,
+        page_size: i32,
+        page_token: &str,
+    ) -> Result<ListTenantsResponse, ConnectError> {
+        Ok(self
+            .client
+            .list_tenants(ListTenantsRequest {
+                kind: kind.into(),
+                page_size,
+                page_token: page_token.into(),
+                ..ListTenantsRequest::default()
+            })
+            .await?
+            .into_owned())
     }
 
     pub async fn write(

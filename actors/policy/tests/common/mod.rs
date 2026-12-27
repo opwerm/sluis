@@ -357,6 +357,17 @@ impl StoreService for Store {
     ) -> ServiceResult<WriteResponse> {
         unsupported()
     }
+    async fn list_tenants(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, sluis_proto::sluis::store::v2alpha1::ListTenantsRequest>,
+    ) -> ServiceResult<sluis_proto::sluis::store::v2alpha1::ListTenantsResponse> {
+        Err(connectrpc::ConnectError::new(
+            connectrpc::error::ErrorCode::Unimplemented,
+            "not served by this fake",
+        ))
+    }
+
     async fn get_signed_config(
         &self,
         _: RequestContext,

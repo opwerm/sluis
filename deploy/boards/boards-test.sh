@@ -164,6 +164,26 @@ printf '%s' "$pin" | SLUIS_BOARDS=192.0.2.12 "$here/boards.sh" unlock >/dev/null
 check "unlock: a PIN piped without a newline is passed without one" cmp -s <(printf '%s' "$pin") "$FAKE_SSH_LOG.in.$(unlock_call)"
 if SLUIS_BOARDS="192.0.2.12 192.0.2.13" "$here/boards.sh" unlock </dev/null >/dev/null 2>"$work/err"; then bad "unlock: two boards are refused"; else check "unlock: two boards are refused" grep -q 'exactly one board' "$work/err"; fi
 FAKE_CLI_RC=1 SLUIS_BOARDS=192.0.2.12 "$here/boards.sh" unlock </dev/null >/dev/null 2>"$work/err" && bad "unlock: a board without the CLI is refused" || check "unlock: a board without the CLI is refused, with the fix" grep -q 'just build-arm64' "$work/err"
+# boards-key-check looks at the data key wraps of every tenant (`key check --wraps`); boards-recipients, which only reads the
+# wrapping key ids and must give them while wraps are missing, does not. The part that runs on the board is run here
+# too, against a systemctl and a systemd-run that only answer and print.
+check_call() { grep -l '^sudo -n bash -s' "$FAKE_SSH_LOG".cmd.* | head -n 1 | sed 's/.*\.cmd\.//'; }
+mkdir -p "$work/board"
+printf '#!/bin/bash\ncase "$*" in *ExecStart*) echo "{ path=/k ; argv[]=/k serve --boundary dev ; ignore_errors=no ; }" ;; *) echo u ;; esac\n' >"$work/board/systemctl"
+printf '#!/bin/bash\necho "run: $*"\n' >"$work/board/systemd-run"
+chmod +x "$work/board/systemctl" "$work/board/systemd-run"
+for m in check recipients; do
+	newlog
+	SLUIS_BOARDS_STATE="$work/state" SLUIS_BOARDS=192.0.2.12 "$here/boards.sh" "$m" >/dev/null 2>&1 || true
+	n=$(check_call)
+	cmd=$(cat "$FAKE_SSH_LOG.cmd.$n")
+	remote=$(PATH="$work/board:$PATH" bash -c "${cmd#sudo -n }" <"$FAKE_SSH_LOG.in.$n")
+	if [ "$m" = check ]; then
+		check "key-check: key@'s check runs with --wraps" grep -qx 'run: .* /k check --boundary dev --wraps' <<<"$remote"
+	else
+		check "recipients: key@'s check runs without --wraps" grep -qx 'run: .* /k check --boundary dev' <<<"$remote"
+	fi
+done
 # The PIN of the test is in no script (the Justfile and the docs are looked at too: the files must exist, or the check would be vacuous).
 for f in "$here/boards.sh" "$here/../../Justfile" "$here/../../docs/runtimes/bare-metal.md"; do
 	[ -f "$f" ] || bad "the file to look in is missing: $f"

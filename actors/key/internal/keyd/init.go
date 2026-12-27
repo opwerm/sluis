@@ -251,12 +251,11 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.ReloadRevocations(ctx); err != nil {
 		slog.Warn("the key revocation declaration of the source was not applied at the start", "err", err)
 	}
-	// planned: #1216 — with Tenant items the rewrap pass lists the tenants of the boundary; until then it
-	// visits only the default tenant and the tenants this process has used since it started.
+	// The pass of the start visits the boundary and the default tenant; a full pass, one period later, asks store@ for
+	// every tenant that has a wrap (rewrap.go).
 	if s.defaultTenant != "" {
 		s.tenants.Store(s.defaultTenant, struct{}{})
 	}
-	slog.Info("rewrap visits only the default tenant and the tenants used since start", "default_tenant", s.defaultTenant)
 	s.audit(ctx, Event{Action: ActionStart, Fields: map[string]any{
 		"node": s.cfg.Node, "recipient": s.recipient, "purposes": int64(len(s.keys)),
 		// The KeyPlan and the Boundary this start read, by the digest of each document, so that a reviewer matches them to

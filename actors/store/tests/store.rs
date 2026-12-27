@@ -2451,15 +2451,17 @@ async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
 }
 
 /// verifies: REQ-DATA-047
-/// The block's `ListTenants` names the tenants of a kind (atoom 0064). The rule table gives the verb to `exporter` alone, on
-/// the backed-up kinds that have tenants; every other actor, and exporter on every other kind, is refused, and the rules'
-/// refusal is an audit fact that names the verb. A kind of the boundary alone has no tenants: the block refuses its address
-/// before the rules are asked.
+/// verifies: REQ-KEYS-289
+/// The block's `ListTenants` names the tenants of a kind (atoom 0064). The rule table gives the verb to `exporter`, on the
+/// backed-up kinds that have tenants, and to `key` on `DataKeyWrap` alone (ADR 0096); every other actor, and every other
+/// kind, is refused, and the rules' refusal is an audit fact that names the verb. A kind of the boundary alone has no
+/// tenants: the block refuses its address before the rules are asked.
 #[tokio::test]
-async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
+async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_and_to_key_on_its_wraps() {
     let f = F::new().await;
     session_reads_and_writes(&f).await;
     let mut allowed = 0;
+    let mut keys_wraps = 0;
     // Every actor the call graph lets reach store@; the guard answers anyone else before the block.
     for actor in sluis_registry::actors()
         .iter()
@@ -2478,6 +2480,11 @@ async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
             if actor.name == "exporter" && kind.backed_up && kind.scope == Scope::BoundaryTenant {
                 assert!(answer.is_ok(), "{}: {answer:?}", kind.segment);
                 allowed += 1;
+                continue;
+            }
+            if actor.name == "key" && kind.segment == "data-key-wrap" {
+                assert!(answer.is_ok(), "{}: {answer:?}", kind.segment);
+                keys_wraps += 1;
                 continue;
             }
             let e = answer.unwrap_err();
@@ -2500,6 +2507,7 @@ async fn list_tenants_is_allowed_to_exporter_on_backed_up_kinds_only() {
         .count();
     assert!(backed_up > 0);
     assert_eq!(allowed, backed_up, "exporter reaches store@");
+    assert_eq!(keys_wraps, 1, "key reaches store@");
     let events = f.audit();
     assert!(
         events.iter().any(|e| e.action == "store.refused"

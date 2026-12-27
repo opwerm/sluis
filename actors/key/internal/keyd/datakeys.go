@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -398,91 +397,6 @@ func (s *Server) auditWrap(ctx context.Context, ref keyRef, recipient string) {
 	s.audit(ctx, wrapEvent(ref, recipient))
 }
 
-// Rewrap is one rewrap pass: for each data key this node can open, it writes a wrap for every recipient of the
-// KeyPlan that lacks one (ADR 0006, "Keys per board": the other boards rewrap for a new card; "Who may receive a
-// wrap"). The plan is read again at each pass, so a change of the list takes effect at the next one. It is idempotent: a CREATE
-// that finds the wrap there is fine. A failure stops the pass for that tenant and is logged.
-func (s *Server) Rewrap(ctx context.Context) error {
-	set, err := s.recipients(ctx)
-	if err != nil {
-		return err
-	}
-	recips := set.wrap
-	for _, ev := range set.events {
-		s.audit(ctx, ev)
-	}
-	tenants := []string{""}
-	s.tenants.Range(func(k, _ any) bool { tenants = append(tenants, k.(string)); return true })
-	slices.Sort(tenants)
-	var errs []error
-	for _, t := range tenants {
-		if err := s.rewrapTenant(ctx, t, recips); err != nil {
-			errs = append(errs, fmt.Errorf("tenant %q: %w", t, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func (s *Server) rewrapTenant(ctx context.Context, tenant string, recips []recipient) error {
-	all, err := s.listWraps(ctx, tenant, "")
-	if err != nil {
-		return err
-	}
-	s.warnLegacy(legacyLabels(all))
-	// Group the wraps by key (purpose, generation and KV store): who has one.
-	have := map[keyRef]map[string]bool{}
-	for _, it := range all {
-		ref, r, ok := parseWrapID(it.ID)
-		if !ok {
-			continue
-		}
-		ref.tenant = tenant
-		if have[ref] == nil {
-			have[ref] = map[string]bool{}
-		}
-		have[ref][r] = true
-	}
-	s.dropErased(tenant, have)
-	if tenant == "" {
-		s.cache.setNewest(newestGenerations(all)) // the wraps of the KV stores have no tenant
-	}
-	var errs []error
-	for ref, got := range have {
-		if !got[s.recipient] {
-			continue // not ours to open: another node will wrap it for us
-		}
-		var missing []recipient
-		for _, r := range recips {
-			if !got[r.label] {
-				missing = append(missing, r)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		err := s.withKey(ctx, ref, false, func(key []byte) error {
-			for _, r := range missing {
-				it, err := s.wrapFor(ref, r, key)
-				if err != nil {
-					return err
-				}
-				switch err := s.createWraps(ctx, tenant, []wrapItem{it}); {
-				case err == nil:
-					s.auditWrap(ctx, ref, r.label)
-				case errors.Is(err, errTaken): // another node was first
-				default:
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s/%d: %w", keyName(ref), ref.generation, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
 // dropErased drops, from the cache, the data keys of a tenant that have no wrap for this node any more (REQ-KEYS-040). A
 // wrap is deleted when its tenant exits, when its evidence retention ends or when this node's recipient is removed, and a
 // key that stays in the cache would go on opening what the deletion was meant to make unreadable until its entry expired.
@@ -490,9 +404,9 @@ func (s *Server) rewrapTenant(ctx context.Context, tenant string, recips []recip
 // to live is the bound then), and a key that was made after the listing was taken is dropped for nothing and loaded
 // again from its wrap, which costs a read and nothing else. key@ has no Go client of store@'s Watch yet, so the deletion
 // is seen at the next rewrap pass, which is DefaultRewrapEvery at the most. ADR 0006 ("The cache") says watch; this is the bound until the client exists.
-func (s *Server) dropErased(tenant string, have map[keyRef]map[string]bool) {
+func (s *Server) dropErased(tenant string, have map[keyRef]map[string]wrapItem) {
 	for _, ref := range s.cache.refsOf(tenant) {
-		if !have[ref][s.recipient] {
+		if _, ok := have[ref][s.recipient]; !ok {
 			s.cache.drop(ref)
 			slog.Info("data key dropped: its wrap is gone", "purpose", ref.purpose, "generation", ref.generation)
 		}

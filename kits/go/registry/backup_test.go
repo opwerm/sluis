@@ -59,9 +59,12 @@ func TestExporterReadsBackedUpKindsAsCiphertextOnly(t *testing.T) {
 		if got := StoreAllows("exporter", k.Segment, "list_tenants"); got != tenants {
 			t.Errorf("%s: exporter list_tenants = %t, want %t", k.Name, got, tenants)
 		}
+		// One other actor has the verb, on one kind: key@ on DataKeyWrap, for the rewrap pass (ADR 0096).
+		// verifies: REQ-KEYS-289
 		for _, a := range Actors() {
-			if a.Name != "exporter" && StoreAllows(a.Name, k.Segment, "list_tenants") {
-				t.Errorf("%s: %s has list_tenants", k.Name, a.Name)
+			want := a.Name == "exporter" && tenants || a.Name == "key" && k.Name == "DataKeyWrap"
+			if got := StoreAllows(a.Name, k.Segment, "list_tenants"); got != want {
+				t.Errorf("%s: %s list_tenants = %t, want %t", k.Name, a.Name, got, want)
 			}
 		}
 		if !k.BackedUp {

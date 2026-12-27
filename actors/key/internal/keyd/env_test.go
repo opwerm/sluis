@@ -3,6 +3,7 @@
 package keyd
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdh"
@@ -145,6 +146,41 @@ type fakeStore struct {
 	// for it fail, as a store@ in the middle of a leader change does.
 	weakLists          int
 	refuseLinearizable bool
+	// failTenants makes ListTenants unavailable; tenantPage, when above zero, is the most tenants of a page of it; and
+	// beforeWrite, when set, runs at the start of each Write with the tenant it writes to and with no lock held, until it
+	// says it is done: what happens between a rewrap pass's listing and its write.
+	failTenants bool
+	tenantPage  int
+	beforeWrite func(tenant string) (done bool)
+}
+
+// ListTenants names the tenants that hold items of the kind, sorted, in pages: the token is "after:" and the last name of the
+// page before, which may be the empty name.
+func (f *fakeStore) ListTenants(_ context.Context, req *connect.Request[storev2alpha1.ListTenantsRequest]) (*connect.Response[storev2alpha1.ListTenantsResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failTenants {
+		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
+	}
+	var all []string
+	after, paged := strings.CutPrefix(req.Msg.GetPageToken(), "after:")
+	for _, it := range f.items {
+		if a := it.GetAddress(); a.GetKind() == req.Msg.GetKind() && (!paged || a.GetTenant() > after) {
+			all = append(all, a.GetTenant())
+		}
+	}
+	slices.Sort(all)
+	all = slices.Compact(all)
+	n := int(req.Msg.GetPageSize())
+	if f.tenantPage > 0 {
+		n = f.tenantPage
+	}
+	next := ""
+	if n > 0 && len(all) > n {
+		all = all[:n]
+		next = "after:" + all[n-1]
+	}
+	return connect.NewResponse(&storev2alpha1.ListTenantsResponse{Tenants: all, NextPageToken: next}), nil
 }
 
 // weakListCount is the number of Lists of listKind so far that did not ask for a linearizable read.
@@ -285,6 +321,14 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 
 func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.WriteRequest]) (*connect.Response[storev2alpha1.WriteResponse], error) {
 	f.mu.Lock()
+	hook := f.beforeWrite
+	f.mu.Unlock()
+	if ops := req.Msg.GetOperations(); hook != nil && len(ops) > 0 && hook(ops[0].GetAddress().GetTenant()) {
+		f.mu.Lock()
+		f.beforeWrite = nil
+		f.mu.Unlock()
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.itemCalls++
 	if f.failWrites {
@@ -301,6 +345,12 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 		k := itemKey(op.GetAddress())
 		if op.GetVerb() == storev2alpha1.Verb_CREATE && (f.items[k] != nil || seen[k]) {
 			return nil, refusal.New(connect.CodeAlreadyExists, "taken", "")
+		}
+		if op.GetVerb() == storev2alpha1.Verb_UPDATE {
+			// As store@ answers: an item that is not there has no version that matches.
+			if f.items[k].GetVersion() != op.GetIfVersion() {
+				return nil, refusal.New(connect.CodeAborted, "version", "")
+			}
 		}
 		seen[k] = true
 	}
@@ -736,6 +786,9 @@ type nodeOpts struct {
 	// real runs key@ against the real software key driver (realdriver_test.go) instead of the fake: the node's driver
 	// field stays a fake that nothing calls, so a test that counts the driver's signatures uses the fake.
 	real *realDriver
+	// rewrapGap and rewrapOpens are Config.RewrapOpenGap and RewrapOpens; a zero gap is no wait, zero opens the default.
+	rewrapGap   time.Duration
+	rewrapOpens int
 }
 
 // newNode makes a key@ for the node, with its run directory and driver, but does not start it.
@@ -805,6 +858,8 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 		ReloadEvery: o.reloadEvery,
 		Boundary:    testBoundary, RunDir: runDir, StoreSocket: e.sock, DriverSocket: dsock, Node: o.name,
 		ConfigDir: e.configDir, StateDir: o.stateDir, Auditor: o.audit, Now: e.clock.now, RefusalBurst: o.refusalBurst, RefusalHourly: o.refusalHourly, RefusalTotal: o.refusalTotal, RefusalWindow: o.refusalWindow, RewrapEvery: o.rewrapEvery, TransportSocket: o.transport,
+		// No wait between the keys a pass opens, unless a test asks for one.
+		RewrapOpenGap: cmp.Or(o.rewrapGap, -1), RewrapOpens: o.rewrapOpens,
 	})
 	if err != nil {
 		e.t.Fatal(err)

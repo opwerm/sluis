@@ -410,6 +410,59 @@ func (c *Client[T]) CreateAll(ctx context.Context, items []NewItem[T], opts ...W
 	return out, nil
 }
 
+// CreateWhile creates the items only while kept is still there at version, in one write: all or none. The write
+// updates kept to kept.Value, so give it the value and the indexes it has now, and its version moves. An item that
+// was deleted or changed since version was read is ErrNotFound or ErrVersion, a taken address is ErrExists, and
+// nothing is written then. It is for items that must not be made again once what they were made from is gone.
+func (c *Client[T]) CreateWhile(ctx context.Context, kept NewItem[T], version uint64, items []NewItem[T], opts ...WriteOption) error {
+	if len(items) == 0 || len(items) >= MaxBatch || version == 0 {
+		return describe("create", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
+	}
+	o := applyWriteOptions(opts)
+	ops := make([]*storev2alpha1.Operation, 0, len(items)+1)
+	add := func(verb storev2alpha1.Verb, it NewItem[T], ifVersion uint64) error {
+		idx := make([]*commonv1alpha1.IndexEntry, 0, len(it.Indexes))
+		for _, e := range it.Indexes {
+			idx = append(idx, &commonv1alpha1.IndexEntry{Name: e.Name, Value: e.Value})
+		}
+		op, err := c.operation("create", verb, it.Tenant, it.ID, it.Value, true, ifVersion, o, idx)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, op)
+		return nil
+	}
+	if err := add(storev2alpha1.Verb_UPDATE, kept, version); err != nil {
+		return err
+	}
+	for _, it := range items {
+		if err := add(storev2alpha1.Verb_CREATE, it, 0); err != nil {
+			return err
+		}
+	}
+	if _, err := c.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{Operations: ops, Grant: o.grant})); err != nil {
+		return mapErr("create", err)
+	}
+	return nil
+}
+
+// ListTenants returns one page of the names of the tenants that hold items of the kind, and the token of the next page,
+// empty on the last. The name "" stands for the items with no tenant. Only an actor with the verb list_tenants on the kind
+// may ask. A page before the last one may be short, even empty. PageSize and PageToken apply.
+func (c *Client[T]) ListTenants(ctx context.Context, opts ...ListOption) ([]string, string, error) {
+	var o listOpts
+	for _, f := range opts {
+		f(&o)
+	}
+	res, err := c.c.ListTenants(ctx, connect.NewRequest(&storev2alpha1.ListTenantsRequest{
+		Kind: c.kind.Segment, PageSize: o.pageSize, PageToken: o.pageToken,
+	}))
+	if err != nil {
+		return nil, "", mapErr("list_tenants", err)
+	}
+	return res.Msg.GetTenants(), res.Msg.GetNextPageToken(), nil
+}
+
 // Create writes a new item, only if the address is free; a taken address is ErrExists.
 func (c *Client[T]) Create(ctx context.Context, tenant, id string, v T, opts ...WriteOption) (Item[T], error) {
 	return c.write(ctx, "create", storev2alpha1.Verb_CREATE, tenant, id, v, true, 0, opts)

@@ -288,15 +288,6 @@ func TestAuditFactsCarryNoValues(t *testing.T) {
 	}
 }
 
-func TestStartLogsTheRewrapLimit(t *testing.T) {
-	log := captureLog(t)
-	e := newTestEnv(t, "development")
-	e.startedNode(nodeOpts{})
-	if !strings.Contains(log.String(), "rewrap visits only the default tenant and the tenants used since start") {
-		t.Fatalf("the rewrap limit was not logged:\n%s", log.String())
-	}
-}
-
 // A signature is an audit fact that is durable before the signature is returned: the fact is emitted blocking,
 // and when it cannot be made durable the signature is withheld. Seals, opens and macs never wait for audit; an
 // audit-log signature is not a fact at all.

@@ -903,7 +903,7 @@ var storeRules = map[string]map[string]uint32{
 	},
 	"key": {
 		"boundary":            0x0000_0043, // get list watch
-		"data-key-wrap":       0x0000_007f, // get list create update delete apply watch
+		"data-key-wrap":       0x0000_00ff, // get list create update delete apply watch list_tenants
 		"key-certificate":     0x0000_003f, // get list create update delete apply
 		"key-plan":            0x0000_0043, // get list watch
 		"key-revocation":      0x0000_0047, // get list create watch
