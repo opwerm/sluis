@@ -205,7 +205,7 @@ func TestKeyRequestWithDeclaredRanges(t *testing.T) {
 	sock := serveHandoff(t, f)
 	ta := newTestApp(t)
 	out := t.TempDir()
-	if code := doRequest(ta, sock, out, "--ip-range", "10.20.0.0/16"); code != 0 {
+	if code := doRequest(ta, sock, out, "--ip-range", "10.20.0.0/16", "--ip-range", "2001:db8::/32"); code != 0 {
 		t.Fatalf("exit %d; %s", code, ta.err.String())
 	}
 	from := time.Now()
@@ -213,8 +213,39 @@ func TestKeyRequestWithDeclaredRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cert.PermittedIPRanges) != 1 || len(cert.ExcludedIPRanges) != 0 {
+	if len(cert.PermittedIPRanges) != 2 || len(cert.ExcludedIPRanges) != 0 {
 		t.Errorf("permitted %v, excluded %v", cert.PermittedIPRanges, cert.ExcludedIPRanges)
+	}
+}
+
+// A range in a wrong form, and ranges with no name, are usage errors before key@ is asked: no server listens on the
+// socket, so a command that asked it would exit 1.
+func TestKeyRequestRefusesRangesBeforeAskingForAKey(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "none.sock")
+	name := []string{"--dns-zone", "example.org"}
+	for label, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"ranges and no name": {[]string{"--ip-range", "192.0.2.0/24"}, "IP ranges alone are refused"},
+		"host bits":          {append([]string{"--ip-range", "192.0.2.7/24"}, name...), "bits set beyond"},
+		"IPv6 host bits":     {append([]string{"--ip-range", "2001:db8::1/32"}, name...), "bits set beyond"},
+		"IPv4 written as IPv6": {
+			append([]string{"--ip-range", "::ffff:192.0.2.0/120"}, name...), "written as IPv4",
+		},
+		"a range twice": {append([]string{"--ip-range", "2001:db8::/32", "--ip-range", "2001:DB8::/32"}, name...), "named twice"},
+		"no prefix":     {append([]string{"--ip-range", "192.0.2.0"}, name...), "not a prefix"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			ta := newTestApp(t)
+			args := append([]string{"key", "request", "--boundary", "dev", "--socket", sock, "--out", t.TempDir()}, tc.args...)
+			if code := ta.do(args...); code != 2 {
+				t.Fatalf("exit %d, want 2; %s", code, ta.err.String())
+			}
+			if !strings.Contains(ta.err.String(), tc.want) {
+				t.Errorf("the error %q does not say %q", ta.err.String(), tc.want)
+			}
+		})
 	}
 }
 

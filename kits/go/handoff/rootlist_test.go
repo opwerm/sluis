@@ -30,6 +30,7 @@ type rootListManifest struct {
 		Expect      string  `json:"expect"`
 		Reason      string  `json:"reason"`
 		Warning     string  `json:"warning"`
+		WayBack     bool    `json:"wayback"`
 	} `json:"cases"`
 	Bundles []struct {
 		ID       string   `json:"id"`
@@ -99,7 +100,7 @@ func readVectorRootList(t testing.TB, id string) *RootList {
 // case is the list the host read before.
 func TestRootListVectors(t *testing.T) {
 	m := loadRootListManifest(t)
-	const wantCases = 53
+	const wantCases = 88
 	if len(m.Cases) != wantCases {
 		t.Fatalf("the manifest lists %d cases, want %d", len(m.Cases), wantCases)
 	}
@@ -142,6 +143,9 @@ func TestRootListVectors(t *testing.T) {
 			}
 			if c.ID == "same-list-again-after-its-expiry" && (len(checks.Warnings) != 1 || checks.Warnings[0] != WarningHeldExpired) {
 				t.Errorf("the held list again after its expiry: warnings %v", checks.Warnings)
+			}
+			if checks.WayBack != c.WayBack {
+				t.Errorf("way back = %v, want %v", checks.WayBack, c.WayBack)
 			}
 			if c.Bundle != "" && err == nil {
 				err = CheckBundle(mustRead(t, filepath.Join(rootListDir, bundles[c.Bundle])), got)

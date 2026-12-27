@@ -317,6 +317,7 @@ func TestRitueelRequestVectors(t *testing.T) {
 		Configs map[string]struct {
 			URIHosts []string `json:"permitted_uri_hosts"`
 			DNSNames []string `json:"permitted_dns_names"`
+			IPRanges []string `json:"permitted_ip_ranges"`
 		} `json:"configs"`
 		Requests []struct {
 			ID           string   `json:"id"`
@@ -331,8 +332,8 @@ func TestRitueelRequestVectors(t *testing.T) {
 	if err := json.Unmarshal(mustRead(t, filepath.Join(vectorDir, "manifest.json")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Requests) != 166 || len(m.Configs) != 3 {
-		t.Fatalf("the manifest lists %d requests and %d configurations, want 166 and 3", len(m.Requests), len(m.Configs))
+	if len(m.Requests) != 177 || len(m.Configs) != 3 {
+		t.Fatalf("the manifest lists %d requests and %d configurations, want 177 and 3", len(m.Requests), len(m.Configs))
 	}
 	var roots []*x509.Certificate
 	for _, f := range m.Pinned.RootList.X509 {
@@ -373,7 +374,7 @@ func TestRitueelRequestVectors(t *testing.T) {
 				}
 			}
 			cfg := m.Configs[v.Config]
-			pol := Policy{ContractShape: true, Roots: roots, Listed: &ListedNames{URIHosts: cfg.URIHosts, DNSNames: cfg.DNSNames}}
+			pol := Policy{ContractShape: true, Roots: roots, Listed: &ListedNames{URIHosts: cfg.URIHosts, DNSNames: cfg.DNSNames, IPRanges: cfg.IPRanges}}
 			store := ""
 			if p, err := handoff.ParseProof(mustRead(t, filepath.Join(requests, stem+".proof.json"))); err == nil {
 				store = p.Store
@@ -409,8 +410,8 @@ func TestRitueelRequestVectors(t *testing.T) {
 			ran++
 		})
 	}
-	if ran != 127 {
-		t.Fatalf("ran %d X.509 requests, want 127", ran)
+	if ran != 138 {
+		t.Fatalf("ran %d X.509 requests, want 138", ran)
 	}
 }
 
@@ -571,7 +572,7 @@ func TestACardRequestIsRefused(t *testing.T) {
 		"PIN policy never":                    {slot: func() handofftest.Slot { s := good("9c", 1); s.Policy = []byte{1, 1}; return s }(), want: "policy"},
 		"names outside the root's zones":      {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{URIHosts: []string{"example.org"}, DNS: []string{"example.org"}}}, want: "policy"},
 		"a zone of the name only as a suffix": {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{DNS: []string{"notboards.test"}}}, want: "policy"},
-		"no name constraints that permit":     {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{IPRanges: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}, want: "policy"},
+		"an IP range with no list":            {slot: good("9c", 1), spec: &handoff.RequestSpec{Subject: pkix.Name{CommonName: "x"}, Constraints: handoff.Constraints{DNS: []string{"boards.test"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}}, want: "policy"},
 		"the card store with no anchors":      {slot: good("9c", 1), pol: func(p *Policy) { p.Attestation = nil }, want: "store-not-allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {

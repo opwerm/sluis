@@ -1,0 +1,6 @@
+{
+  "handoff": 1,
+  "type": "x509-intermediate",
+  "request_sha256": "bfe1a286f7e1b8fbcf6489aac6ae174d6e22a9eda3c5d8a987853cf7210f3080",
+  "store": "software"
+}

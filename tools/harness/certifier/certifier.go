@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -314,7 +315,7 @@ type Outcome struct {
 type Policy struct {
 	// Attestation is the maker's roots and intermediates, pinned by the caller. Nil: the card store is not allowed.
 	Attestation *handoff.AttestationAnchors
-	// MinFirmware is the oldest firmware accepted; 5.7.0 when zero (the contract's reference policy).
+	// MinFirmware is the oldest firmware accepted; 5.7.0 when zero, the default of this harness (the contract's reference policy asks 5.7.4).
 	MinFirmware [3]byte
 	// ContractShape checks the shape of a request as ritueel's reference policy does (handoff.CheckRequestProfile: the four
 	// extensions of an intermediate, with critical name constraints of at least one permitted subtree, and a subject of the
@@ -322,11 +323,12 @@ type Policy struct {
 	// address excluded). It is for running ritueel's request vectors, which are of the first kind, and no flag of the command
 	// sets it. Either way the request is read by the strict reader and the profile applies; key@'s shape is checked besides.
 	ContractShape bool
-	// Listed, when set, is ritueel's rule for names: a permitted URI constraint is inside only when it equals a listed URI host,
-	// and a permitted DNS name only when it equals a listed DNS name (the contract's "Policy", the name constraints rule). Without
-	// it the names are inside the zones the root was made for (a zone and every name below it), which is the rule of the boards'
-	// installation: its one name is listed by the board's script as a URI host and as a DNS name, so that the exact rule would
-	// accept it too.
+	// Listed, when set, is ritueel's rule for names and ranges: a permitted URI constraint is inside only when it equals a listed
+	// URI host, a permitted DNS name only when it equals a listed DNS name, and a permitted IP range only when it equals a listed
+	// range (the contract's "Policy", the name constraints rule). Without it the names are inside the zones the root was made for
+	// (a zone and every name below it) and no IP range is inside, because that root excludes every address. That is the rule of
+	// the boards' installation: its one name is listed by the board's script as a URI host and as a DNS name, so that the exact
+	// rule would accept it too.
 	Listed *ListedNames
 	// Roots are the root certificates of a CA bundle that the policy keeps a request from naming or keying: a request whose
 	// subject is the name of one (compared as OpenSSL compares names) or whose key is the key of one is refused with `policy`. The
@@ -344,9 +346,24 @@ func (p Policy) minFirmware() [3]byte {
 	return p.MinFirmware
 }
 
-// ListedNames are the entries that ritueel's policy lists for a requester: its URI hosts and its DNS names.
+// ListedNames are the entries that ritueel's policy lists for a requester: its URI hosts, its DNS names and its IP ranges
+// (the delegation's permitted_uri_hosts, permitted_dns_names and permitted_ip_ranges).
 type ListedNames struct {
 	URIHosts, DNSNames []string
+	// IPRanges are prefixes with no host bits set, IPv6 in lower case and its shortest form (RFC 5952).
+	IPRanges []string
+}
+
+// check refuses a list whose IP ranges are not written as the delegation writes them. It is a fault of the certifier's own
+// setting, not of a request.
+func (l *ListedNames) check() error {
+	for _, s := range l.IPRanges {
+		p, err := netip.ParsePrefix(s)
+		if err != nil || p.Masked() != p || p.Addr().Is4In6() || p.String() != s {
+			return fmt.Errorf("certifier: the listed IP range %q is not a prefix in its canonical form", s)
+		}
+	}
+	return nil
 }
 
 // Certify answers every request in requests, writing <stem>.cert.pem and <stem>.result.json into answers. A request that
@@ -355,6 +372,11 @@ type ListedNames struct {
 // shape. An issued answer is read back with the requester's checks (the kit's CheckX509) against this root and its list
 // before it is kept, so the tool never leaves an answer that `sluis key install` would refuse.
 func (r *Root) Certify(requests, answers string, now time.Time, pol Policy) ([]Outcome, error) {
+	if pol.Listed != nil {
+		if err := pol.Listed.check(); err != nil {
+			return nil, err
+		}
+	}
 	entries, err := os.ReadDir(requests)
 	if err != nil {
 		return nil, err
@@ -622,16 +644,29 @@ func (p Policy) acceptsCard(c *handoff.PIVEvidence) bool {
 	return true
 }
 
-// namesInside says whether every permitted name of the certificate is inside the policy: with ritueel's lists, a DNS name or a URI
-// host that equals a listed entry; without, one that is a zone of this root or below one. No permitted IP range and no permitted
-// e-mail name at all, either way (the root excludes every address; check 9 of the contract refuses an IP range or an e-mail name
-// as a permitted subtree).
+// namesInside says whether every permitted name and range of the certificate is inside the policy: with ritueel's lists, a DNS
+// name, a URI host or an IP range that equals a listed entry (a range inside an entry is not); without, a name that is a zone of
+// this root or below one, and no IP range, because the root excludes every address. No permitted e-mail name either way (check 9
+// of the contract refuses one as a permitted subtree).
 func (r *Root) namesInside(c *x509.Certificate, listed *ListedNames) bool {
-	if len(c.PermittedIPRanges) != 0 || len(c.PermittedEmailAddresses) != 0 {
+	if len(c.PermittedEmailAddresses) != 0 {
 		return false
 	}
 	if listed != nil {
-		return allListed(c.PermittedDNSDomains, listed.DNSNames) && allListed(c.PermittedURIDomains, listed.URIHosts)
+		var ranges []string
+		for _, n := range c.PermittedIPRanges {
+			addr, ok := netip.AddrFromSlice(n.IP)
+			if !ok {
+				return false
+			}
+			ones, _ := n.Mask.Size()
+			ranges = append(ranges, netip.PrefixFrom(addr, ones).String())
+		}
+		return allListed(c.PermittedDNSDomains, listed.DNSNames) && allListed(c.PermittedURIDomains, listed.URIHosts) &&
+			allListed(ranges, listed.IPRanges)
+	}
+	if len(c.PermittedIPRanges) != 0 {
+		return false
 	}
 	inside := func(name string) bool {
 		for _, z := range r.zones {

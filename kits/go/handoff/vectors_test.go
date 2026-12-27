@@ -93,9 +93,9 @@ func vectorFile(files []string, suffix string) string {
 // The vectors that the manifest lists, in all and for the type sluis builds. A count that moves is a decision for the reader of
 // the diff: the vendored set changed.
 const (
-	wantRequests      = 166
+	wantRequests      = 177
 	wantResponses     = 38
-	wantX509Requests  = 127
+	wantX509Requests  = 138
 	wantX509Responses = 20
 )
 

@@ -1,16 +1,16 @@
 {
   "handoff": 1,
   "type": "x509-intermediate",
-  "request_sha256": "f5b706fa6001a4594859fb4add4d202d17eac8ebeea6285d4d84e011305f9782",
+  "request_sha256": "d64d0a5a6daf3269c16b76a5bd818cbbab90b9cc4c0a2c93073eb13087df013e",
   "outcome": "issued",
   "artifacts": [
     {
       "name": "x509-response-pathlen-1.cert.pem",
-      "sha256": "7608976350aaa5e6ca98bb1a369fa4bc3789d936e58b9ab35113c168d9bb67e8"
+      "sha256": "8fe97261e7eef820bcc3253db50fa581ac6bce4c0fc59d4bae3f1cd9fb307a2e"
     }
   ],
   "valid_from": "2026-11-15T12:00:00Z",
   "valid_until": "2027-12-15T12:00:00Z",
-  "issuer": "9b3c23d6e22e9dc1adb0a52a2322f700e39c731dfb8a33bdb4ecc58efff89382",
+  "issuer": "76c27780efc68326d46c5c9f43060ca266ea4032101e821158044537dd95e206",
   "trust_sequence": 7
 }

@@ -146,6 +146,10 @@ type RootListChecks struct {
 	// Warnings are raised beside a refusal or an acceptance: held-expired when the list read is the list the host holds, byte
 	// for byte, and it is past its expiry (the refusal `expired` comes with the warning, and the host keeps the held list).
 	Warnings []string
+	// WayBack is true when the list was accepted although check 6 or 7 would have refused its sequence, because it removes a root
+	// key of the held list and names every root key it removes (the root list reference, "The way back"). The sequence of the
+	// accepted list is then the host's sequence, and it may be lower than before.
+	WayBack bool
 }
 
 // ReadRootList reads `root-list.json` and its detached signatures `root-list.jws` with the eleven checks of ritueel's
@@ -230,14 +234,22 @@ func ReadRootListMin(list, jws []byte, held *RootList, pins []string, minSequenc
 		// 6. Not lower than the lowest sequence given with the initial pins.
 		return fail(RootListRollback, "sequence")
 	}
+	wayBack := false
 	if held != nil {
-		// 6. Not lower than the held list.
-		if l.Sequence < held.Sequence {
-			return fail(RootListRollback, "sequence")
+		// 6. Not lower than the held list. 7. The same sequence is the same list. Neither refuses a list that removes a held root
+		// key and names every root key it removes: checks 8 to 10 then judge the signatures and the authorisations.
+		code := ""
+		switch {
+		case l.Sequence < held.Sequence:
+			code = RootListRollback
+		case l.Sequence == held.Sequence && !bytes.Equal(l.Raw, held.Raw):
+			code = RootListSequenceConflict
 		}
-		// 7. The same sequence is the same list.
-		if l.Sequence == held.Sequence && !bytes.Equal(l.Raw, held.Raw) {
-			return fail(RootListSequenceConflict, "sequence")
+		if code != "" {
+			if !namesEveryRemovedRoot(l, held) {
+				return fail(code, "sequence")
+			}
+			wayBack = true
 		}
 	}
 	listed := map[string]bool{}
@@ -289,7 +301,25 @@ func ReadRootListMin(list, jws []byte, held *RootList, pins []string, minSequenc
 		}
 		return fail(RootListExpired, "expires_at")
 	}
+	checks.WayBack = wayBack
 	return l, checks, nil
+}
+
+// namesEveryRemovedRoot reports whether l removes at least one root key of the held list and has an entry in `removals` for
+// every root key it removes (the root list reference, "The way back"). Keys are compared by their pins alone. Whether an
+// authorisation is valid is check 9's.
+func namesEveryRemovedRoot(l, held *RootList) bool {
+	removed := false
+	for _, r := range held.Roots {
+		if l.HasPin(r.X509SPKISHA256) {
+			continue
+		}
+		removed = true
+		if !slices.ContainsFunc(l.removals, func(rm removal) bool { return rm.pin == r.X509SPKISHA256 }) {
+			return false
+		}
+	}
+	return removed
 }
 
 func isInteger(s string) bool {
