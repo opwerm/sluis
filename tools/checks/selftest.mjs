@@ -103,7 +103,7 @@ expect('an index layer that differs', 'decisions', adr(one({ layer: 'quota' })),
 expect('an unknown layer', 'decisions', adr(one({ layer: 'billing' })), 'fail', { has: ['layer "billing" is not one of'] });
 expect('the layer line after the date', 'decisions', adr({ 'docs/decisions/0001-we-use-the-example.md': record().replace('**Date:** 2026-10-31', '**Date:** 2026-10-31\n**Layer:** core') }), 'fail', { has: ['out of the template'] });
 expect('an unknown status', 'decisions', adr(one({ status: 'Maybe' })), 'fail', { has: ['not one of'] });
-expect('superseded by a missing record', 'decisions', adr(one({ status: 'Superseded by 0099' }), row('0001', 'we-use-the-example', 'Superseded by 0099')), 'fail', { has: ['0099'] });
+expect('superseded by a missing record', 'decisions', adr(one({ status: 'Superseded by 9999' }), row('0001', 'we-use-the-example', 'Superseded by 9999')), 'fail', { has: ['9999'] });
 expect('a date that is no day', 'decisions', adr(one({ date: '2026-02-30' })), 'fail', { has: ['YYYY-MM-DD'] });
 expect('a title with another number', 'decisions', adr(one({ num: '0002' })), 'fail', { has: ['number 0002'] });
 expect('an index status that differs', 'decisions', adr({}, row('0001', 'we-use-the-example', 'Proposed')), 'fail', { has: ['says "Proposed"'] });
@@ -113,8 +113,8 @@ expect('a file name that is not kebab-case', 'decisions', adr({ 'docs/decisions/
 expect('two records with one number', 'decisions', adr({ 'docs/decisions/0001-again.md': record() }), 'fail', { has: ['also used by'] });
 const page = (text) => ({ 'docs/page.md': `# A page\n\n${text}\n` });
 expect('a page citing a record and its heading', 'decisions', adr(page('See [ADR 0001](/decisions/0001-we-use-the-example/#roads-not-taken).')), 'pass', { has: ['citations'] });
-expect('a page citing a record that does not exist', 'decisions', adr(page('As ADR 0099 says.')), 'fail', { has: ['record 0099'] });
-expect('a page citing v1 and ritueel records', 'decisions', adr(page("As v1 ADR 0099 and ritueel's ADR 0098 say, and [v1](/v1/decisions/0097-old/).")), 'pass');
+expect('a page citing a record that does not exist', 'decisions', adr(page('As ADR 9999 says.')), 'fail', { has: ['record 9999'] });
+expect('a page citing v1 and ritueel records', 'decisions', adr(page("As v1 ADR 9999 and ritueel's ADR 0098 say, and [v1](/v1/decisions/0097-old/).")), 'pass');
 expect('a link to a record that is not a file', 'decisions', adr(page('See [it](/decisions/0002-gone/).')), 'fail', { has: ['"0002-gone"'] });
 expect('a link to a heading a record does not have', 'decisions', adr(page('See [it](/decisions/0001-we-use-the-example/#nowhere).')), 'fail', { has: ['#nowhere'] });
 const renumbered = (rows) => ({ 'docs/decisions/renumbered.json': JSON.stringify({ records: rows, anchors: {} }) });
@@ -479,7 +479,7 @@ expect('a mark on an edge to a core actor', 'actors', edit(actorsYaml, "call_own
 expect('an egress class that is not declared', 'actors', edit(actorsYaml, 'egress: [client-document-hosts, client-logout-uris]', 'egress: [anywhere]'), 'fail', { has: ['egress class anywhere is not declared'] });
 expect('an egress class that nothing uses', 'actors', edit(actorsYaml, 'egress_classes:\n', 'egress_classes:\n  never-used: "Nothing reaches it."\n'), 'fail', { has: ['never-used is declared and no actor uses it'] });
 expect('an unknown op in key_purposes', 'actors', edit(actorsYaml, '- { purpose: pseudonym, ops: [mac] }', '- { purpose: pseudonym, ops: [hash] }'), 'fail', { has: ['ops must list'] });
-expect('a record the actor lists that does not exist', 'actors', edit(actorsYaml, "adrs: ['0002', '0006', '0012', '0021', '0022', '0024']", "adrs: ['0002', '0006', '0012', '0021', '0022', '0024', '0099']"), 'fail', { has: ['ADR 0099 is not a record'] });
+expect('a record the actor lists that does not exist', 'actors', edit(actorsYaml, "adrs: ['0002', '0006', '0012', '0021', '0022', '0024']", "adrs: ['0002', '0006', '0012', '0021', '0022', '0024', '9999']"), 'fail', { has: ['ADR 9999 is not a record'] });
 expect('a record that does not name the actor: a warning', 'actors', editAll(stub, '`entry`', '`entr`'), 'pass', { has: ['warning', 'does not name the actor', 'entry: ADR 0002'] });
 expect('a record that does not name the actor: an error when strict', 'actors', editAll(stub, '`entry`', '`entr`'), 'fail', { args: ['--strict-adrs'], has: ['entry: ADR 0002'] });
 expect('a language that the language record does not give', 'actors', edit(lang, '| `policy` | Rust |', '| `policy` | Go |'), 'fail', { args: ['--strict-adrs'], has: ['language Rust, but the language record says "Go"'] });
@@ -688,7 +688,7 @@ expect('a definition changed, the page not rewritten', 'glossary-page', pageEdit
 expect('a retired term added, the page not rewritten', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, '  - term: Pkl\n', '  - term: Pkl2\n'), 'fail', { has: ['generated block is stale'] });
 expect('a term in a category that is not declared', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, 'category: families\n    see: ["0002-families-of-actors"]', 'category: families2\n    see: ["0002-families-of-actors"]'), 'fail', { has: ['category families2 is not in categories'] });
 expect('a term defined twice', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, '  - term: work actor\n', '  - term: family\n'), 'fail', { has: ['the term is defined twice'] });
-expect('a see that names a record that does not exist', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, '"0002-families-of-actors#the-families", "/architecture/components/#the-three-families"', '"0099-gone#the-families", "/architecture/components/#the-three-families"'), 'fail', { has: ['there is no record 0099'] });
+expect('a see that names a record that does not exist', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, '"0002-families-of-actors#the-families", "/architecture/components/#the-three-families"', '"9999-gone#the-families", "/architecture/components/#the-three-families"'), 'fail', { has: ['there is no record 9999'] });
 expect('a see that names a heading the record does not have', 'glossary-page', pageEdit(glossaryPage, GLOSSARY, '"0002-families-of-actors#the-families", "/architecture/components/#the-three-families"', '"0002-families-of-actors#nowhere", "/architecture/components/#the-three-families"'), 'fail', { has: ['has no heading #nowhere'] });
 expect('a shared word the shared file lacks', 'glossary-page', pageEdit(glossaryPage, 'docs/shared-terms.yaml', '  - term: holder\n', '  - term: holders\n'), 'fail', { has: ['shared, but docs/shared-terms.yaml has no such term'] });
 expect('a vocabulary page without its markers', 'glossary-page', { ...glossaryPage, 'docs/concepts/index.md': '---\ntitle: Concepts\n---\n\nText.\n' }, 'fail', { has: ['markers are missing'] });

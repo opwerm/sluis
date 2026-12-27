@@ -90,6 +90,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0059](0059-a-browser-sign-in-is-a-stored-browser-session-named-in-one-sealed-cookie.md) | A browser sign-in is a stored `BrowserSession` that sluis can end, and one sealed cookie names one per tenant | core | Accepted |
 | [0060](0060-back-channel-logout-is-sent-from-an-outbox-that-signin-keeps.md) | Back-channel logout is sent from an outbox of temp items that `signin` keeps, with backoff and a dead-letter alarm | core | Accepted |
 | [0098](0098-an-operator-ends-a-persons-sign-ins-as-a-signed-in-person-whom-policy-allows.md) | An operator ends a person's sign-ins as a signed-in person whom policy allows, and never as root on a node | core | Accepted |
+| [0099](0099-an-operator-holds-and-releases-a-person-with-the-command-line.md) | An operator holds and releases a person with the command line, and only a release waits for its audit record | core | Proposed |
 | [0021](0021-clients.md) | Clients: installation clients are config, tenant clients are durable, and a self-described client is admitted only from allow-listed hosts | core | Accepted; partly superseded by 0051 |
 | [0097](0097-a-token-names-the-agent-beside-the-person.md) | A token names the agent beside the person, and a server behind another gets a token of its own | core | Accepted |
 | [0038](0038-fapi-2-profile.md) | FAPI 2.0 is a profile a client declares, with PAR, DPoP, private-key client authentication and its own signing algorithm, and sender constraint is declared per audience | core | Accepted |
