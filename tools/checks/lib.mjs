@@ -92,10 +92,14 @@ export function genericHits(line) {
 // the maintainer.
 const PUBLIC_ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}_.-])(?:${['opwerm/atoom', 'opwerm/ritueel', 'opwerm/sluis'].join('|')})(?![\p{L}\p{N}_-]|\.(?!git(?![\p{L}\p{N}_-]))[\p{L}\p{N}_-])`, 'gu');
 
+// One link that the maintainer allowed (2026-12-27): the home page's link to the site of the place where these projects
+// run. Only the whole link in exactly this form is let through, never the name or the address alone.
+const PUBLIC_LINK = '<a href="https://hive.tsarev.id">The hive</a>';
+
 // The private deny-list: PUBLIC_CONTENT_DENYLIST holds one term per line; empty lines and lines
 // starting with # are ignored. A term matches case-insensitively when no letter or digit touches
-// it. Returns {text, path}, two tests that say whether a line of text or a tracked path has a term (PUBLIC_ADDRESS is let
-// through in text only), or null after printing that the part is skipped. When REQUIRE_DENYLIST is
+// it. Returns {text, path}, two tests that say whether a line of text or a tracked path has a term (PUBLIC_ADDRESS and
+// PUBLIC_LINK are let through in text only), or null after printing that the part is skipped. When REQUIRE_DENYLIST is
 // "true" (CI on this repository's own branches, once the maintainer sets the repository variable
 // DENYLIST_REQUIRED), an empty list is an error instead. DENYLIST_EXEMPT "true" (the workflows set
 // it for Dependabot's own pull request runs, which get no secrets) only changes what the skip says.
@@ -111,5 +115,5 @@ export function denyList(name, error) {
   console.log(`${name}: private deny-list loaded`);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rx = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-  return { text: (line) => rx.test(line.replace(PUBLIC_ADDRESS, '/')), path: (path) => rx.test(path) };
+  return { text: (line) => rx.test(line.replaceAll(PUBLIC_LINK, '/').replace(PUBLIC_ADDRESS, '/')), path: (path) => rx.test(path) };
 }
