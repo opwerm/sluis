@@ -33,7 +33,7 @@ The rule that has to come out is [REQ-SESS-064](/requirements/sess/#REQ-SESS-064
 
 ### What the person allowed
 
-- **A resource declares its scopes:** for each a name, a text for the consent page, and whether it changes anything. A scope may have a `requires` of its own.
+- **A resource declares its scopes:** for each a name, a text for the consent page, and whether it changes anything. A scope may have a `requires` of its own. A name means the same at every resource that declares it, such as `mail.read` at the server in front and at the program behind.
 - **The consent page lists the scopes that were asked for and that the person holds.** Those that change something are not chosen beforehand.
 - **A token of an agent session has a `scope` claim** with what the person chose and still holds, worked out again at every refresh. Without a scope there is no token.
 - **`groups` stays what the person may do,** narrowed to the audience ([0020](/decisions/0020-grant-vocabulary-and-token-claims/)). It is not what the agent may do.
@@ -47,16 +47,19 @@ The rule that has to come out is [REQ-SESS-064](/requirements/sess/#REQ-SESS-064
 ### The second server
 
 - **The server in front exchanges the token.** It authenticates with a proof of its own and no shared secret, presents the agent's token, and names the program behind it as the audience.
-- **The new token** keeps `sub`, `act`, `sid` and the sign-in facts. Its `client_id` is the server in front, its `aud` the program behind. Its `scope` is the same or smaller, and only what that program declares. It lives five minutes at most, and never longer than the token it came from.
+- **The new token** keeps `sub`, `act`, `sid` and the sign-in facts. Its `client_id` is the server in front, its `aud` the program behind. Its `scope` holds the names of the old one that the program behind declares too, or fewer. When none is left there is no token. It lives five minutes at most, and never longer than the token it came from.
 - **`exchange` refuses unless all of this holds:** the audience of the token is the resource client of the server that asks; policy allows this server to ask for that audience; the session of the agent is alive and its consent stands.
 - **An `actor_token` is refused,** as in every exchange ([REQ-EXCH-002](/requirements/exch/#REQ-EXCH-002)). The server says who it is as the client of the request, so it can never take the place of the agent in `act`.
 - **One step and no more.** After an exchange `client_id` is no longer `act.sub`. A token in which the two differ is refused as the subject of an exchange.
 - **The sidecar does it for a server that has one program behind it.** It verifies the caller, exchanges the token and forwards the call with the new token in place of the caller's. The server passes that on and handles no sign-in at all. A server with several programs behind it does the exchange itself.
 - **The program behind verifies the token offline, as every resource server does.** It trusts no header that says who is calling.
+- **A call that no person made stays a workload's call.** The program behind may accept the server's own workload token for it, from sluis or from the cluster. Such a call never gets a person's rights.
 
 ### When a consent ends
 
-- **A refresh or an exchange fails at once.** A token that is out works until it expires: five minutes for the program behind, up to 30 minutes for the server in front. A resource that needs less says so with `ttl_cap`, for instance because its server refuses a token that lives longer than 15 minutes.
+- **A refresh or an exchange fails at once.** A token that is out works until it expires: five minutes for the program behind, and up to 30 minutes for the server in front.
+- **A token with a scope that changes something lives five minutes at most,** at every server. A change made in the server in front never reaches the program behind, so its own five minutes would not help.
+- A resource that needs less says so with `ttl_cap`, for instance because its server refuses a token that lives longer than 15 minutes.
 - **Each token of an agent session, and each exchange, is an audit fact** with the person, the agent, the server and the scopes.
 
 ### What this changes in other records
@@ -71,6 +74,7 @@ The rule that has to come out is [REQ-SESS-064](/requirements/sess/#REQ-SESS-064
 - One rule file can say "this agent reads the mail folder and nothing else", because the program that holds the data sees the person, the agent and the server.
 - A server in front that is broken into can act only for the agents whose tokens it holds, inside their scopes, and only until those expire. It cannot name another person.
 - Every five minutes, for each agent that is active, the server in front asks sluis for a token. When sluis is down, agents stop within that time; people with a token go on.
+- `act.sub` is the program, not one installation of it. The same program on two computers of a person is one agent for the rules, though it has two sessions. A name that the person gives at the consent can tell them apart later.
 - A consent does not say which folders. That is for the rules of the program behind, which know folders; sluis does not.
 - A stock MCP server needs the sidecar, as 0021 says already.
 - Web pages behind a sign-in proxy stay closed to agents until the proxy hands `act` and `scope` to its rules and to the page. Until then such a page is not declared for agents.
