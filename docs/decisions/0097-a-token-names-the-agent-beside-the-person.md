@@ -1,6 +1,6 @@
 # 0097 — A token names the agent beside the person, and a server behind another gets a token of its own
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-27
 
