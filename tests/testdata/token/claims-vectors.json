@@ -9,7 +9,7 @@
     },
     "access": {
       "required": ["iss", "sub", "aud", "exp", "iat", "jti", "client_id"],
-      "optional": ["auth_time", "acr", "amr", "sid", "groups"]
+      "optional": ["auth_time", "acr", "amr", "sid", "groups", "act", "scope"]
     },
     "logout": {
       "required": ["iss", "aud", "iat", "exp", "jti", "sid", "events"],
@@ -46,6 +46,11 @@
     }
 ,
     {
+      "name": "an access token of an agent session",
+      "token": "access",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "sid": "sid-1", "act": { "sub": "example-agent" }, "scope": "example.read example.write" }
+    },
+    {
       "name": "a logout token",
       "token": "logout",
       "claims": { "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1",
@@ -53,6 +58,22 @@
     }
   ],
   "refused": [
+    { "name": "an access token with act and no scope", "token": "access", "path": "claims.scope",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "act": { "sub": "example-agent" } } },
+    { "name": "an access token with scope and no act", "token": "access", "path": "claims.act",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "scope": "example.read" } },
+    { "name": "a nested act", "token": "access", "path": "claims.act",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "act": { "sub": "example-agent", "act": { "sub": "other" } }, "scope": "example.read" } },
+    { "name": "an act with another member", "token": "access", "path": "claims.act",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "act": { "sub": "example-agent", "iss": "x" }, "scope": "example.read" } },
+    { "name": "an empty scope", "token": "access", "path": "claims.scope",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "act": { "sub": "example-agent" }, "scope": "" } },
+    { "name": "a scope named twice", "token": "access", "path": "claims.scope",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-server", "iat": 1000, "exp": 1300, "jti": "j-1", "client_id": "example-agent", "act": { "sub": "example-agent" }, "scope": "example.read example.read" } },
+    { "name": "an ID token with an act", "token": "id", "path": "claims.act",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "sluis-cli", "iat": 1000, "exp": 1600, "act": { "sub": "example-agent" } } },
+    { "name": "an ID token with a scope", "token": "id", "path": "claims.scope",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "sluis-cli", "iat": 1000, "exp": 1600, "scope": "example.read" } },
     { "name": "a logout token with a nonce", "token": "logout", "path": "claims",
       "claims": { "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1", "nonce": "n-1",
         "events": { "http://schemas.openid.net/event/backchannel-logout": {} } } },

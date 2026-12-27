@@ -1,12 +1,14 @@
 //! The access token of a call: a JWT of this boundary's issuer for the audience `kv` (RFC 9068; ADR 0020, "The claims of a
 //! token"). `entry` passes the header on and vouches for nothing in it, so the token is checked here, by the rules that `exchange`
 //! holds the tokens of the boundary to: one signature with ES384 by a published key that is not revoked, the type `at+jwt`, the
-//! issuer, the one audience and the times.
+//! issuer, the one audience and the times. A token of an agent session, with `act` or `scope` (ADR 0097), is refused: KV is no
+//! resource that is declared for agents.
 
 use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::Deserialize;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
 use sluis_proto::sluis::signer::v2alpha1::SigningRing;
 
 /// The client id of KV: the one audience whose tokens are taken (ADR 0051).
@@ -91,6 +93,15 @@ struct Payload {
     amr: Option<Vec<String>>,
     #[serde(default)]
     groups: Vec<String>,
+    #[serde(default, deserialize_with = "present")]
+    act: bool,
+    #[serde(default, deserialize_with = "present")]
+    scope: bool,
+}
+
+/// That a claim is there, whatever it holds: a `null` is there too.
+fn present<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(d).map(|_| true)
 }
 
 /// The token of an `Authorization` header (RFC 6750, section 2.1), or `None` when it holds none.
@@ -130,7 +141,8 @@ pub fn verify(raw: &str, keys: &[Key], issuer: &str, now: i64) -> Result<Claims,
         .map_err(|_| SIGNATURE)?;
     // Nothing of the payload is read before this line.
     let p: Payload = serde_json::from_slice(&decode(payload)?).map_err(|_| CLAIMS)?;
-    if p.iss != issuer || p.sub.is_empty() || p.jti.is_empty() || p.client_id.is_empty() {
+    let agent = p.act || p.scope;
+    if p.iss != issuer || p.sub.is_empty() || p.jti.is_empty() || p.client_id.is_empty() || agent {
         return Err(CLAIMS);
     }
     if p.aud != AUDIENCE {
@@ -270,9 +282,23 @@ mod tests {
             ("iat", json!(NOW + 31), "claims"),
             ("nbf", json!(NOW + 31), "claims"),
             ("groups", json!("dev:kv:reader"), "claims"),
+            // A token of an agent session, whatever the claim holds.
+            ("act", json!({"sub": "sluis-cli"}), "claims"),
+            ("scope", json!("example.read"), "claims"),
+            ("scope", json!(""), "claims"),
         ] {
             let t = token(&p, &header(), &with(payload(), name, to.clone()));
             assert_eq!(verify(&t, &ks, ISSUER, NOW), Err(why), "{name} {to}");
+        }
+        // `with` removes a member for null, so the claim that is there and holds nothing is made here.
+        for name in ["act", "scope"] {
+            let mut v = payload();
+            v[name] = Value::Null;
+            assert_eq!(
+                verify(&token(&p, &header(), &v), &ks, ISSUER, NOW),
+                Err("claims"),
+                "{name}"
+            );
         }
         let good = token(&p, &header(), &payload());
         // Another key under the same id, a changed payload, no signature, and text that is no token.

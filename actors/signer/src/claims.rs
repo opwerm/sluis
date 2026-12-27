@@ -9,7 +9,7 @@
 //!
 //! Every refusal names a field path of the closed list below and never a value.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -22,6 +22,25 @@ pub const HARD_CAP_SECS: i64 = 3600;
 pub const IAT_SKEW_SECS: i64 = 60;
 /// The largest integer a JSON number may carry without loss (RFC 7493 section 2.2).
 const SAFE_INT: i64 = (1 << 53) - 1;
+
+/// The longest lifetime of an access token of an agent session (ADR 0097, "When a consent ends").
+pub const AGENT_CAP_SECS: i64 = 1800;
+/// The longest lifetime of an agent's access token whose `scope` holds a scope that changes something.
+pub const AGENT_CHANGES_CAP_SECS: i64 = 300;
+/// The most scopes a token carries, and the longest name of one: what one resource may declare.
+const SCOPES_MAX: usize = 16;
+const SCOPE_NAME_MAX: usize = 64;
+
+/// Whose sessions a client has (ADR 0018, "The classes"), as its declaration says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// A person's own: the client declares no class, or `human`.
+    Person,
+    /// An agent that acts for a person: `agent`.
+    Agent,
+    /// A word this version does not know. It gets no token that stands for a person.
+    Unknown,
+}
 
 /// The type of the token: the `typ` header of the JWS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +103,10 @@ enum Shape {
     Groups,
     /// The `events` of a logout token: an object with the one member [`LOGOUT_EVENT`], an empty object.
     LogoutEvent,
+    /// The `act` of RFC 8693 section 4.1 as ADR 0097 fixes it: an object with the one member `sub`, so never nested.
+    Actor,
+    /// The `scope` of RFC 9068 section 2.2.3: scope names with one space between two, at least one and none twice.
+    Scope,
 }
 
 /// How a claim may appear in a token of a type.
@@ -104,7 +127,7 @@ struct Claim {
 }
 
 use Need::{Never, Optional, Required};
-use Shape::{Flag, Groups, Methods, Text, Time};
+use Shape::{Actor, Flag, Groups, Methods, Scope, Text, Time};
 
 /// The table of ADR 0020 "The claims of a token". `cnf` is not here: the first working version issues
 /// bearer tokens only (ADR 0020 "Binding"), so a token that asks for a confirmation key is refused as
@@ -201,6 +224,21 @@ const TABLE: &[Claim] = &[
         id: Optional,
         access: Optional,
     },
+    // The two of an agent session come together or not at all (ADR 0097), which `shape_with` holds.
+    Claim {
+        name: "act",
+        path: "claims.act",
+        shape: Actor,
+        id: Never,
+        access: Optional,
+    },
+    Claim {
+        name: "scope",
+        path: "claims.scope",
+        shape: Scope,
+        id: Never,
+        access: Optional,
+    },
     Claim {
         name: "email",
         path: "claims.email",
@@ -272,6 +310,10 @@ pub struct Shaped {
     pub audience: String,
     /// `client_id` of an access token.
     pub client_id: Option<String>,
+    /// `act.sub`: the agent that acts for the person. With it the token is of an agent session, and has `scopes`.
+    pub actor: Option<String>,
+    /// The names of `scope`; empty when there is no `act`.
+    pub scopes: Vec<String>,
     /// `iat` in seconds.
     pub iat: i64,
     /// `exp` in seconds.
@@ -326,6 +368,19 @@ pub fn shape_with(typ: Typ, claims_json: &[u8], delimiter: Option<&str>) -> Resu
         }
     }
     let text = |name: &str| members.get(name).and_then(Value::as_str).map(str::to_owned);
+    match (members.contains_key("act"), members.contains_key("scope")) {
+        (true, false) => return Err(Bad("claims.scope")),
+        (false, true) => return Err(Bad("claims.act")),
+        _ => {}
+    }
+    let actor = members
+        .get("act")
+        .and_then(|a| a.get("sub"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let scopes = text("scope")
+        .map(|s| s.split(' ').map(str::to_owned).collect())
+        .unwrap_or_default();
     let time = |name: &str| members.get(name).and_then(Value::as_i64);
     let (Some(issuer), Some(audience), Some(iat), Some(exp)) =
         (text("iss"), text("aud"), time("iat"), time("exp"))
@@ -335,6 +390,8 @@ pub fn shape_with(typ: Typ, claims_json: &[u8], delimiter: Option<&str>) -> Resu
     };
     Ok(Shaped {
         client_id: text("client_id"),
+        actor,
+        scopes,
         members,
         typ,
         issuer,
@@ -349,6 +406,21 @@ fn fits(shape: Shape, v: &Value, delimiter: Option<&str>) -> bool {
         Shape::Text(max) => v.as_str().is_some_and(|s| text_ok(s, max)),
         Shape::Time => v.as_i64().is_some_and(|n| (0..=SAFE_INT).contains(&n)),
         Shape::Flag => v.is_boolean(),
+        Shape::Actor => v.as_object().is_some_and(|o| {
+            o.len() == 1
+                && o.get("sub")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| text_ok(s, 512))
+        }),
+        Shape::Scope => v.as_str().is_some_and(|s| {
+            let mut seen = BTreeSet::new();
+            s.split(' ').all(|n| {
+                (1..=SCOPE_NAME_MAX).contains(&n.len())
+                    && n.bytes().all(|b| b.is_ascii_graphic())
+                    && seen.insert(n)
+                    && seen.len() <= SCOPES_MAX
+            })
+        }),
         Shape::Methods => v.as_array().is_some_and(|a| {
             a.len() <= 16 && a.iter().all(|m| m.as_str().is_some_and(|s| text_ok(s, 64)))
         }),
@@ -409,6 +481,49 @@ impl Shaped {
             None => Ok(()),
             Some(v) if fits(Shape::Groups, v, Some(delimiter)) => Ok(()),
             Some(_) => Err(Bad("claims.groups")),
+        }
+    }
+}
+
+/// Holds a token to the class of its client (ADR 0097, "Three names in a token" and "Who receives such a token"). `class`
+/// is that of the client of `client_id` for an access token, and of the audience for an ID token. `resource` is the scopes
+/// that the audience declares, each with whether it changes something, and `None` when the audience is not a resource client
+/// with a resource that has `agents`. A logout token ends sessions and stands for nobody, so it is not held to a class.
+///
+/// An agent client gets an access token with `act` and `scope` and nothing else that stands for a person: no access token
+/// without them and no ID token (ADR 0100). Nobody else gets `act`. The answer is the cap of an agent's token, and `None`
+/// for a token without an agent.
+///
+/// # Errors
+///
+/// `claims.client_id` or `claims.aud` for a class this version does not know; `claims.aud` for an ID token of an agent
+/// client and for an audience with no resource for agents; `claims.act` when the agent is missing, is not the client, or is
+/// named for a client that is no agent; `claims.scope` for a scope that the audience does not declare.
+pub fn check_class(
+    c: &Shaped,
+    class: Class,
+    resource: Option<&BTreeMap<String, bool>>,
+) -> Result<Option<i64>, Bad> {
+    match (c.typ, class) {
+        (Typ::Logout, _) | (Typ::Id, Class::Person) => Ok(None),
+        (Typ::Id, _) => Err(Bad("claims.aud")),
+        (Typ::Access, Class::Unknown) => Err(Bad("claims.client_id")),
+        (Typ::Access, Class::Person) if c.actor.is_none() => Ok(None),
+        (Typ::Access, Class::Person) => Err(Bad("claims.act")),
+        (Typ::Access, Class::Agent) => {
+            if c.actor.is_none() || c.actor != c.client_id {
+                return Err(Bad("claims.act"));
+            }
+            let declared = resource.ok_or(Bad("claims.aud"))?;
+            let mut changes = false;
+            for scope in &c.scopes {
+                changes |= *declared.get(scope).ok_or(Bad("claims.scope"))?;
+            }
+            Ok(Some(if changes {
+                AGENT_CHANGES_CAP_SECS
+            } else {
+                AGENT_CAP_SECS
+            }))
         }
     }
 }
@@ -695,6 +810,7 @@ mod tests {
                 Typ::Access,
                 access(json!({"groups": ["a:b:c", "d:e:f"], "amr": ["pwd", "otp"], "sid": "s"})),
             ),
+            (Typ::Access, agent(json!({}))),
         ];
         let paths: BTreeSet<&str> = TABLE
             .iter()
@@ -858,16 +974,153 @@ mod tests {
     #[test]
     fn a_claim_outside_the_set_is_not_issued() {
         for extra in [
-            json!({"scope": "x"}),
             json!({"cnf": {"jkt": "x"}}),
             json!({"azp": "x"}),
-            json!({"act": {}}),
+            json!({"may_act": {}}),
         ] {
             assert_eq!(
                 shape(Typ::Id, &id(extra.clone())).unwrap_err(),
                 Bad("claims"),
                 "{extra}"
             );
+        }
+    }
+
+    fn agent(extra: Value) -> Vec<u8> {
+        let mut m =
+            json!({"client_id": "an-agent", "act": {"sub": "an-agent"}, "scope": "a.read b.write"});
+        if let (Some(m), Value::Object(e)) = (m.as_object_mut(), extra) {
+            m.extend(e);
+        }
+        access(m)
+    }
+
+    #[test]
+    fn act_and_scope_are_on_access_tokens_only_and_come_together() {
+        let c = shape(Typ::Access, &agent(json!({}))).unwrap();
+        assert_eq!(c.actor.as_deref(), Some("an-agent"));
+        assert_eq!(c.scopes, ["a.read", "b.write"]);
+        for (extra, path) in [
+            (json!({"act": {"sub": "an-agent"}}), "claims.act"),
+            (json!({"scope": "a.read"}), "claims.scope"),
+        ] {
+            assert_eq!(
+                shape(Typ::Id, &id(extra.clone())).unwrap_err(),
+                Bad(path),
+                "{extra}"
+            );
+        }
+        // A logout token has a closed table of its own, which holds neither.
+        for name in ["act", "scope"] {
+            let m = json!({"iss": "i", "aud": "a", "iat": 1, "exp": 2, "jti": "j", "sid": "s",
+                           "events": {LOGOUT_EVENT: {}}, name: "x"});
+            assert_eq!(
+                shape(Typ::Logout, &serde_json::to_vec(&m).unwrap()).unwrap_err(),
+                Bad("claims")
+            );
+        }
+        assert_eq!(
+            shape(Typ::Access, &access(json!({"act": {"sub": "a"}}))).unwrap_err(),
+            Bad("claims.scope")
+        );
+        assert_eq!(
+            shape(Typ::Access, &access(json!({"scope": "a.read"}))).unwrap_err(),
+            Bad("claims.act")
+        );
+    }
+
+    #[test]
+    fn act_is_one_subject_and_never_nested() {
+        for act in [
+            json!(null),
+            json!("an-agent"),
+            json!([{"sub": "an-agent"}]),
+            json!({}),
+            json!({"sub": ""}),
+            json!({"sub": 1}),
+            json!({"client_id": "an-agent"}),
+            json!({"sub": "an-agent", "iss": "x"}),
+            json!({"sub": "an-agent", "act": {"sub": "another"}}),
+        ] {
+            assert_eq!(
+                shape(Typ::Access, &agent(json!({"act": act.clone()}))).unwrap_err(),
+                Bad("claims.act"),
+                "{act}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_scope_is_names_with_one_space_between_and_none_twice() {
+        let sixteen = (0..16).map(|i| format!("s{i}")).collect::<Vec<_>>();
+        assert!(shape(Typ::Access, &agent(json!({"scope": sixteen.join(" ")}))).is_ok());
+        for scope in [
+            json!(null),
+            json!(["a.read"]),
+            json!(""),
+            json!(" "),
+            json!(" a"),
+            json!("a "),
+            json!("a  b"),
+            json!("a\tb"),
+            json!("a b a"),
+            json!("a".repeat(65)),
+            json!(format!("{} s16", sixteen.join(" "))),
+        ] {
+            assert_eq!(
+                shape(Typ::Access, &agent(json!({"scope": scope.clone()}))).unwrap_err(),
+                Bad("claims.scope"),
+                "{scope}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_is_held_to_the_class_of_its_client() {
+        let declared = BTreeMap::from([("a.read".to_owned(), false), ("b.write".to_owned(), true)]);
+        let at = |v: Vec<u8>| shape(Typ::Access, &v).unwrap();
+        let check = |v: Vec<u8>, class| check_class(&at(v), class, Some(&declared));
+        // An agent: the cap is the shorter one once a scope in the token changes something.
+        assert_eq!(
+            check(agent(json!({"scope": "a.read"})), Class::Agent),
+            Ok(Some(AGENT_CAP_SECS))
+        );
+        assert_eq!(
+            check(agent(json!({})), Class::Agent),
+            Ok(Some(AGENT_CHANGES_CAP_SECS))
+        );
+        assert_eq!(check(access(json!({})), Class::Person), Ok(None));
+        for (token, class, path) in [
+            // An agent client gets no token that looks like a person's.
+            (
+                access(json!({"client_id": "an-agent"})),
+                Class::Agent,
+                "claims.act",
+            ),
+            (
+                agent(json!({"act": {"sub": "another"}})),
+                Class::Agent,
+                "claims.act",
+            ),
+            (agent(json!({})), Class::Person, "claims.act"),
+            (agent(json!({})), Class::Unknown, "claims.client_id"),
+            (access(json!({})), Class::Unknown, "claims.client_id"),
+            (
+                agent(json!({"scope": "a.read c.read"})),
+                Class::Agent,
+                "claims.scope",
+            ),
+        ] {
+            assert_eq!(check(token, class), Err(Bad(path)), "{class:?} {path}");
+        }
+        assert_eq!(
+            check_class(&at(agent(json!({}))), Class::Agent, None),
+            Err(Bad("claims.aud"))
+        );
+        let signin = shape(Typ::Id, &id(json!({}))).unwrap();
+        assert_eq!(check_class(&signin, Class::Person, None), Ok(None));
+        for class in [Class::Agent, Class::Unknown] {
+            assert_eq!(check_class(&signin, class, None), Err(Bad("claims.aud")));
         }
     }
 

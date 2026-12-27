@@ -173,6 +173,11 @@ func (v *Verifier) verifyOwn(ctx context.Context, tok *jose.JSONWebSignature) (*
 		return nil, err
 	}
 	s.Kind = KindOwn
+	// A token of an agent session is no subject, whatever its audience and its client: nothing exchanges one yet
+	// (ADR 0097, "The second server").
+	if agentToken(payload) {
+		return nil, invalidRequest(reasonSessionClass)
+	}
 	if s.JTI == "" || s.ClientID == "" || s.Audience == "" || s.Audience != s.ClientID {
 		// A token that the boundary issued to a client carries that client as aud and client_id (ADR 0020). One that
 		// names another audience is a token for a relying party or the product of an exchange, and an exchange only
@@ -200,6 +205,18 @@ func (v *Verifier) verifyOwn(ctx context.Context, tok *jose.JSONWebSignature) (*
 	}
 	s.Client = c
 	return s, nil
+}
+
+// agentToken says whether a verified payload has a claim of an agent session, `act` or `scope` (ADR 0097), whatever the
+// claim holds. A payload that is not an object was refused with the claims before this is asked.
+func agentToken(payload []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(payload, &m) != nil {
+		return true
+	}
+	_, act := m["act"]
+	_, scope := m["scope"]
+	return act || scope
 }
 
 // mayBeExchanged says whether a token issued to the client may be the subject of an exchange (REQ-EXCH-020). Until

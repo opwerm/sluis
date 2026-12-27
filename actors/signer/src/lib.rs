@@ -7,6 +7,11 @@
 //! checked, has key@ sign it with the `token-signing` key (ES384, RFC 7518 section 3.4) and returns
 //! the compact JWS (RFC 7515). It holds no key and no secret: the private key never leaves key@.
 //!
+//! A token of an agent session has `act` and `scope` (ADR 0097). Only an access token has them, both or neither; `act.sub`
+//! is the `client_id` and a client of the class `agent`; the audience is a resource client with a resource for agents that
+//! declares every scope; and the token lives 30 minutes at most, or five when a scope changes something. An agent client
+//! gets no access token without the two and no ID token.
+//!
 //! It also keeps the published key set, the kind `SigningRing`, in store@: a key is published for at
 //! least the prepublish window before it signs (30 minutes, derived from the key set's cache budget:
 //! REQ-KEYS-076), and stays published for the token lifetime plus the clock skew after it stops (ADR
@@ -20,7 +25,7 @@
 //! | Code | Reason | When |
 //! |---|---|---|
 //! | `invalid_argument` | `typ` | the token type is none of `JWT`, `at+jwt` and `logout+jwt` |
-//! | `invalid_argument` | `claims` | the claims do not fit: the same answer for a wrong issuer, an audience nobody registered and a lifetime past the cap |
+//! | `invalid_argument` | `claims` | the claims do not fit: the same answer for a wrong issuer, an audience nobody registered, a lifetime past the cap and every rule of `act` and `scope` |
 //! | `permission_denied` | `caller` | the transport names no caller, or a caller other than `session` asks for a `logout+jwt` |
 //! | `unavailable` | `config` | the boundary's config cannot be read |
 //! | `unavailable` | `store` | store@ cannot be reached |
