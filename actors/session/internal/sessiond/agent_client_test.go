@@ -126,11 +126,19 @@ func TestAClientThatBecameAnAgentKeepsNoHumanChain(t *testing.T) {
 			rt, at := all["refresh_token"].(string), all["access_token"].(string)
 			e.becomes(class)
 
+			_, before, _ := e.chain(sidOf(rt))
 			r := e.token(refreshRequest(rt))
-			if body(t, r)["error"] != "unauthorized_client" {
-				t.Errorf("%s", r.GetBody())
+			// An agent client may use the refresh_token grant, and finds no session of its own: a person's is not one.
+			want := map[string][2]string{"agent": {"invalid_grant", "refresh_token"}, "robot": {"unauthorized_client", "session_class"}}[class]
+			if r.GetStatus() != http.StatusBadRequest || body(t, r)["error"] != want[0] {
+				t.Errorf("%d %s", r.GetStatus(), r.GetBody())
 			}
-			refusedClient(t, e, "refresh", r.GetStatus(), r.GetBody(), "session.refresh")
+			if rec := e.lastRecord("session.refresh"); rec["status_code"] != want[1] {
+				t.Errorf("the record says %v", rec["status_code"])
+			}
+			if _, after, ok := e.chain(sidOf(rt)); !ok || after != before {
+				t.Errorf("the refused refresh wrote the chain: %v, %v and %v", ok, before, after)
+			}
 			if u := e.userinfo(bearerOf(at)); u.GetStatus() != http.StatusUnauthorized {
 				t.Errorf("userinfo: %d %s", u.GetStatus(), u.GetBody())
 			}

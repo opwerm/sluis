@@ -771,6 +771,9 @@ actions:
         fields:
           method: {type: word}
           authenticated: {type: bool}
+      # Only on the token of an agent session (ADR 0097): the agent client and the names of the scopes of this token.
+      client_id: {type: ident}
+      scopes: {items: ident, max: 16}
     example:
       tenant: acme
       subject: true

@@ -412,15 +412,14 @@ func TestAReplayedAgentCodeEndsItsSession(t *testing.T) {
 	}
 }
 
-// An agent client has the authorization_code grant alone: the refresh is not built, and the other grants are not for it.
-// The refused refresh leaves the session, and the client can end it at the revocation endpoint.
+// An agent client has the authorization_code and the refresh_token grant (agent_refresh_test.go), and the other grants are not
+// for it. A refused one leaves the session, and the client can end it at the revocation endpoint.
 func TestAnAgentClientHasNoOtherGrant(t *testing.T) {
 	e := agentEnv(t)
 	_, code := e.allowed(scopeRead)
 	all := e.agentTokens(code)
 	rt := all["refresh_token"].(string)
 	for name, r := range map[string]*sessionv2alpha1.TokenRequest{
-		"refresh":  refreshRequest(rt),
 		"device":   pollOf(testClient, "anything"),
 		"exchange": {GrantType: "urn:ietf:params:oauth:grant-type:token-exchange", ClientId: testClient},
 	} {
@@ -757,27 +756,33 @@ func TestTheLifetimeAndTheClaimsOfAnAgentToken(t *testing.T) {
 			e.resource(func(rs *configv2alpha1.InstallationClient) {
 				rs.TtlCap, rs.Resources[0].TtlCap = seconds(c.ResourceClientTTLCap), seconds(c.ResourceTTLCap)
 			})
-			_, code := e.allowed(strings.Fields(c.Scope)...)
-			all := e.agentTokens(code)
-			claims := jwtClaims(t, all["access_token"].(string))
-			iat, _ := claims["iat"].(float64)
-			exp, _ := claims["exp"].(float64)
-			if all["expires_in"] != float64(c.Lifetime) || int(exp-iat) != c.Lifetime || c.Lifetime > c.SignerCap {
-				t.Errorf("lifetime %v (%v), want %d within %d", all["expires_in"], exp-iat, c.Lifetime, c.SignerCap)
-			}
-			want := maps.Clone(v.Claims)
-			want["scope"] = c.Scope
-			for _, name := range v.PerToken {
-				if _, ok := claims[name]; !ok {
-					t.Errorf("no claim %s", name)
+			check := func(what string, all map[string]any) {
+				t.Helper()
+				claims := jwtClaims(t, all["access_token"].(string))
+				iat, _ := claims["iat"].(float64)
+				exp, _ := claims["exp"].(float64)
+				if all["expires_in"] != float64(c.Lifetime) || int(exp-iat) != c.Lifetime || c.Lifetime > c.SignerCap {
+					t.Errorf("%s: lifetime %v (%v), want %d within %d", what, all["expires_in"], exp-iat, c.Lifetime, c.SignerCap)
 				}
-				delete(claims, name)
+				want := maps.Clone(v.Claims)
+				want["scope"] = c.Scope
+				for _, name := range v.PerToken {
+					if _, ok := claims[name]; !ok {
+						t.Errorf("%s: no claim %s", what, name)
+					}
+					delete(claims, name)
+				}
+				got, _ := json.Marshal(claims)
+				expected, _ := json.Marshal(want)
+				if string(got) != string(expected) {
+					t.Errorf("%s: claims\n got %s\nwant %s", what, got, expected)
+				}
 			}
-			got, _ := json.Marshal(claims)
-			expected, _ := json.Marshal(want)
-			if string(got) != string(expected) {
-				t.Errorf("claims\n got %s\nwant %s", got, expected)
-			}
+			_, code := e.allowed(strings.Fields(c.Scope)...)
+			first := e.agentTokens(code)
+			check("the first token", first)
+			e.clk.advance(time.Hour)
+			check("the token of a refresh", e.refreshed(first["refresh_token"].(string)))
 		})
 	}
 }

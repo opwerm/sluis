@@ -141,7 +141,7 @@ A confidential client that asks for a resource is a requester of another client,
 
 An **agent** is a program that works for a person for a long time. A person will allow it, at each resource, only some things. A resource says what those are in `scopes`, and an application that is an agent says so with `session_class`.
 
-**The refresh of an agent session is not built yet, so an agent works until its first access token ends:** at most 30 minutes, or 300 seconds when a scope changes something. After that it asks the person again. A person allows it on a page of sluis, and the token carries `act` and `scope` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
+A person allows an agent once, on a page of sluis, and the agent then renews its access without them: by default for 30 days, unless it pauses for 14 days or somebody ends it. Each access token lives at most 30 minutes, or 300 seconds when a scope changes something, and it carries `act` and `scope` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
 
 ```yaml
 # InstallationClient (example)
@@ -200,7 +200,14 @@ The page shows the client's `display_name`, where the answer goes, the resource 
 
 The client redeems the code at the token endpoint within 60 seconds, with `grant_type=authorization_code`, the `redirect_uri` and its `code_verifier`. Everything is read again: the hold, the client and its class, the resource, `policy`, `leavers`, the cap and each scope. A scope that is gone, that the person holds no longer, or that changes something now and did not when it was allowed, refuses the redemption with `invalid_grant`; a resource that takes no agents any more is `invalid_target`. A code refused this way is spent, except when `policy` does not admit the person to the client any more. The answer has `access_token`, `token_type`, `expires_in`, `scope` and `refresh_token`, and no ID token, also when `openid` was asked. A code that is presented again ends the session it made. Signing out between the page and the redemption does not stop it.
 
-An agent client has the `authorization_code` grant alone. The refresh grant (until the refresh is built), device authorization and token exchange refuse it with `unauthorized_client`, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
+The client renews its access with `grant_type=refresh_token`, and gets a new refresh token each time, which replaces the one it sent. Nobody has to be there: signing out does not matter. At every refresh sluis reads again what the consent rests on, and works the scopes out again, so a program does the following:
+
+- **It reads `scope` of every answer.** A scope that the person lost, that the resource no longer declares, or that changes something now and did not when it was allowed, is left out. The others go on, and it is back when it stands again.
+- **It may ask for less** with `scope`, for one token. The next refresh without `scope` gives everything again. A scope that the person did not allow is `invalid_scope`; asking the person again is the only way to more.
+- **It keeps its refresh token when a refresh is refused, and tries again later.** While an operator holds the person, `policy` does not admit them, the resource takes no agents or no scope is left, the answer is a refusal that ends nothing, and the same refresh token works when the reason is gone.
+- **It asks the person again** when `invalid_grant` stays. sluis does not say why: the session may be past its limits, ended by the person or an operator, or ended because a refresh token was used twice.
+
+An agent client has the grants `authorization_code` and `refresh_token`. Device authorization and token exchange refuse it with `unauthorized_client`, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
 
 The lifetimes of an agent session are three settings of `TokenLifetime`:
 
@@ -222,8 +229,8 @@ The access token and the idle limit are no longer than the session, with the uns
 - **What a person ends themselves.** At `/sessions` a person sees their sign-ins and the applications under each, and ends one or all ([The person's own sign-ins](/architecture/#the-persons-own-sign-ins)). An application with no `backchannel_logout_uri` keeps its own session until it refreshes, and an access token works until it expires.
 - **Resources.** A [resource](#a-token-for-a-resource) is a declared URL with its own `requires` and lifetime cap, matched exactly; an undeclared or unentitled resource is refused. Clients that describe themselves with an HTTPS URL (a client identity document) are admitted only from allow-listed hosts, and only to the groups the document gate names ([0021](/decisions/0021-clients/#self-described-clients)).
 - **Device login** (RFC 8628) is off unless the client sets `device_authorization: true`, which an exchange client cannot. The person approves at `/device`, signed in with a second factor to the client that the boundary names as `device_verification_client`; with none named, the endpoint is not offered and nothing can be approved ([Device login](/architecture/#device-login)).
-- **Long-running agents (planned)** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)). Today an [agent client](#scopes-and-agent-clients) gets the page and no token.
-- **An agent never has more rights than the person it works for (planned).** It gets the smallest of three: what its client may do, what the person may do, and what the person allowed it on the consent page. A program that works for nobody in particular is a workload with an identity of its own, not an agent.
+- **Long-running agents** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions), [Scopes and agent clients](#scopes-and-agent-clients)).
+- **An agent never has more rights than the person it works for,** at the start and at every refresh. It gets the smallest of three: what its client may do, what the person may do, and what the person allowed it on the consent page. A program that works for nobody in particular is a workload with an identity of its own, not an agent.
 - **Groups in the token** are narrowed to the groups the audience requires, and a client may name more things in `groups` (every scope and role of each) and a `groups_delimiter` that replaces each `:` of a name, for a verifier that splits a group on `:` ([0020](/decisions/0020-grant-vocabulary-and-token-claims/#the-claims-of-a-token)).
 
 ## Verifying tokens

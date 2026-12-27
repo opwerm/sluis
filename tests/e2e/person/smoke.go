@@ -27,7 +27,7 @@ var services = []string{"policy", "signer", "key", "store", "writer", "entry", "
 // every step is audited). An event is its action name in the audit catalogue.
 var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
-	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
+	"entry.token", "session.token", "session.refresh", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
 	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.sessions", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
 	"entry.agent_consent", "session.consent_show", "session.consent_deny", "session.consent_approve",
 	"entry.sessions_api", "session.list", "session.end",
@@ -185,8 +185,8 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("resource: %w", err)
 	}
 
-	// --- 2d'''. An agent client gets the consent page; denied, it gets nothing; allowed, it gets the first token of an agent
-	// session, which the person ends.
+	// --- 2d'''. An agent client gets the consent page; denied, it gets nothing; allowed, it gets an agent session, which it
+	// refreshes, also after the person signed out, until the person ends it.
 	fmt.Println("\n== 2d'''. the sign-in of an agent client")
 	if remote {
 		skipped("2d'''. the sign-in of an agent client", "the client is declared in the local installation's configuration")

@@ -606,7 +606,7 @@ type InstallationClient struct {
 	Resources []*ClientResource `protobuf:"bytes,16,rep,name=resources,proto3" json:"resources,omitempty"`
 	// whose sessions the client has (ADR 0018, "The classes"): empty or "human" is a person's own sign-in, "agent" is a
 	// program that works for a person. Never for an exchange client, the device authorization grant or the client the device
-	// page is decided on. sluis issues nothing to an agent client yet: its sign-in ends at the consent page (ADR 0100)
+	// page is decided on. An agent client gets a session of its own from the consent page and refreshes it (ADR 0100)
 	SessionClass string `protobuf:"bytes,17,opt,name=session_class,json=sessionClass,proto3" json:"session_class,omitempty"`
 	// the name a person is shown for the client: at most 128 bytes, no control or invisible character. Required for an agent
 	// client, which a person is to consent to by name

@@ -186,6 +186,9 @@
        },
        "type": "object"
       },
+      "client_id": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "grant_type": {
        "$ref": "defs.schema.json#/$defs/word"
       },
@@ -194,6 +197,13 @@
       },
       "replay": {
        "$ref": "defs.schema.json#/$defs/bool"
+      },
+      "scopes": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 16,
+       "type": "array"
       },
       "sid": {
        "$ref": "defs.schema.json#/$defs/ident"

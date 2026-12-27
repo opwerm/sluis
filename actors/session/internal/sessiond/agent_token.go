@@ -21,15 +21,16 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// The first token of an agent session (0100 "The consent", 0097).
+// The tokens of an agent session (0100 "The consent", 0097).
 //
 // Allow on the consent page creates an AuthCode that holds the consent (consent.go). The agent redeems it once at the token
 // endpoint, and everything that the person's yes rested on is read again. The redemption is one write: the code is spent,
 // the SessionChain of the class `agent` is created, and the AgentSessionGate of the person and the client moves on from the
 // version it had before the live chains were counted, so that two redemptions at once cannot both pass the cap.
 //
-// The refresh of such a chain is not built: the refresh token is issued and refused, so an agent works until its first
-// access token ends.
+// The agent then refreshes the session as a person's client does (refresh.go, refresh_class.go). A redemption and a refresh
+// ask whether the consent holds with the same two functions, consentStands and standingScopes, and both make the token with
+// mintAgent.
 
 const (
 	// agentCodeLife is how long after the person's Allow the code of a consent is redeemed, and agentCodeKept how long its item
@@ -95,48 +96,21 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 		return s.refuse(ctx, tc, person, pol, reason, e), nil
 	}
 
-	if state == stateHeld {
-		return refused(reasonHeld, &v, errInvalidGrant())
-	}
-	declared := false
-	if accounts := facts.GetAccounts(); len(accounts) == 1 {
-		if declared, err = s.leaversDeclared(ctx, accounts[0]); err != nil {
-			return nil, err
-		}
-	}
-	if !declared {
-		return refused(reasonLeavers, &v, errInvalidGrant())
-	}
-	if ac.GetResource() == "" {
-		return refused(reasonResource, &v, errInvalidTarget())
-	}
-	res, err := s.resourceOf(ctx, ac.GetResource())
+	res, rv, fallen, err := s.consentStands(ctx, q, v, ac.GetResource(), ac.GetResourceClient())
 	switch {
-	case errors.Is(err, errResourceUndeclared):
-		return refused(reasonResource, &v, errInvalidTarget())
 	case err != nil:
 		return nil, err
+	case fallen != nil:
+		return refused(fallen.reason, fallen.policy, fallen.answer)
 	}
-	if !res.resource.GetAgents() || res.clientID() != ac.GetResourceClient() {
-		return refused(reasonResource, &v, errInvalidTarget())
-	}
-	rv, err := s.decideResource(ctx, q, res)
-	if err != nil {
-		return nil, unavailable("policy", err)
-	}
-	if !rv.allow {
-		return refused(reasonResourceDenied, &rv, errInvalidGrant())
-	}
-	// Each scope that was allowed: still declared, still held, and not changing something unless the person was told so.
+	// Each scope that was allowed must stand: one that does not refuses the redemption.
 	names := strings.Fields(ac.GetScope())
-	held, err := s.heldScopes(ctx, q, res, names)
+	consent := ac.GetConsent()
+	standing, err := s.standingScopes(ctx, q, res, names, consent)
 	if err != nil {
 		return nil, err
 	}
-	consent := ac.GetConsent()
-	if len(names) == 0 || len(held) != len(names) || slices.ContainsFunc(held, func(sc *configv2alpha1.ResourceScope) bool {
-		return sc.GetChanges() && !slices.Contains(consent.GetChangingScopes(), sc.GetName())
-	}) {
+	if len(names) == 0 || len(standing) != len(names) {
 		return refused(reasonScope, &v, errInvalidGrant())
 	}
 	if consent.GetConsentedAt() == nil {
@@ -246,6 +220,72 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 	return tokenOK(out)
 }
 
+// fallenConsent is why a consent does not hold now: the reason for the record, the decision that goes with it and the answer.
+type fallenConsent struct {
+	reason string
+	policy *verdict
+	answer *oauthError
+}
+
+// consentStands reads again what the person's yes rests on, the scopes apart: no operator holds the person, the upstream of
+// their account still declares how sluis learns that they left, the same resource client still declares the resource and lets
+// agents use it, and policy allows the person the resource. The redemption of the code asks it and every refresh does, both
+// after policy allowed the person the client: v is that answer to q. It gives the resource and policy's answer about it, or
+// why the consent does not hold.
+func (s *Service) consentStands(ctx context.Context, q question, v verdict, uri, resourceClient string) (*declaredResource, verdict, *fallenConsent, error) {
+	fallen := func(reason string, pol *verdict, e *oauthError) (*declaredResource, verdict, *fallenConsent, error) {
+		return nil, verdict{}, &fallenConsent{reason: reason, policy: pol, answer: e}, nil
+	}
+	failed := func(err error) (*declaredResource, verdict, *fallenConsent, error) { return nil, verdict{}, nil, err }
+
+	if q.state == stateHeld {
+		return fallen(reasonHeld, &v, errInvalidGrant())
+	}
+	declared := false
+	if len(q.accounts) == 1 {
+		var err error
+		if declared, err = s.leaversDeclared(ctx, q.accounts[0]); err != nil {
+			return failed(err)
+		}
+	}
+	if !declared {
+		return fallen(reasonLeavers, &v, errInvalidGrant())
+	}
+	if uri == "" {
+		return fallen(reasonResource, &v, errInvalidTarget())
+	}
+	res, err := s.resourceOf(ctx, uri)
+	switch {
+	case errors.Is(err, errResourceUndeclared):
+		return fallen(reasonResource, &v, errInvalidTarget())
+	case err != nil:
+		return failed(err)
+	}
+	if !res.resource.GetAgents() || res.clientID() != resourceClient {
+		return fallen(reasonResource, &v, errInvalidTarget())
+	}
+	rv, err := s.decideResource(ctx, q, res)
+	if err != nil {
+		return failed(unavailable("policy", err))
+	}
+	if !rv.allow {
+		return fallen(reasonResourceDenied, &rv, errInvalidGrant())
+	}
+	return res, rv, nil, nil
+}
+
+// standingScopes are those of names that the consent still gives, in the order given: the resource declares the scope, the
+// person holds it, and it does not change something now unless the person was told so when they allowed it.
+func (s *Service) standingScopes(ctx context.Context, q question, res *declaredResource, names []string, consent *sessionv2alpha1.AgentConsent) ([]string, error) {
+	held, err := s.heldScopes(ctx, q, res, names)
+	if err != nil {
+		return nil, err
+	}
+	return scopeNames(slices.DeleteFunc(held, func(sc *configv2alpha1.ResourceScope) bool {
+		return sc.GetChanges() && !slices.Contains(consent.GetChangingScopes(), sc.GetName())
+	})), nil
+}
+
 // gateOperation is the write of the gate: a create when there was none, and otherwise an update of the version that was read.
 func gateOperation(tenant, id, sid string, version uint64) (*storev2alpha1.Operation, error) {
 	value, err := proto.MarshalOptions{Deterministic: true}.Marshal(&sessionv2alpha1.AgentSessionGate{Sid: sid})
@@ -290,17 +330,23 @@ func changesSomething(client *configv2alpha1.InstallationClient, scopes []string
 	return false
 }
 
-// mintAgent makes the access token of an agent session and the response around it. There is no ID token, whatever was asked
-// (0100). It lives for the shortest of the lifetime of an agent's access token, that of any access token, 300 seconds when a
-// scope changes something, the ttl_cap of the client, of the resource client and of the resource, and what is left of the
-// chain. Each limit that signer holds is one of these, so session never asks for more than signer signs.
-func (s *Service) mintAgent(ctx context.Context, tc *tokenCtx, in agentTokenInput) (tokenResponse, error) {
+// agentExpiry is the exp of the access token of an agent session: the shortest of the lifetime of an agent's access token,
+// that of any access token, 300 seconds when a scope changes something, the ttl_cap of the client, of the resource client and
+// of the resource, and what is left of the chain. Each limit that signer holds is one of these, so session never asks for
+// more than signer signs. ok is false when less than a second is left.
+func agentExpiry(tc *tokenCtx, res *declaredResource, scopes []string, chainEnd time.Time) (exp time.Time, ok bool) {
 	var changing time.Duration // zero is no cap
-	if changesSomething(in.resource.client, in.scopes) {
+	if changesSomething(res.client, scopes) {
 		changing = lifetimekit.AgentChangesMaximum
 	}
-	exp, ok := expiry(tc.now, min(tc.life.AccessToken, tc.life.AgentAccessToken), tc.client.GetTtlCap().AsDuration(), in.chainEnd,
-		in.resource.client.GetTtlCap().AsDuration(), in.resource.resource.GetTtlCap().AsDuration(), changing)
+	return expiry(tc.now, min(tc.life.AccessToken, tc.life.AgentAccessToken), tc.client.GetTtlCap().AsDuration(), chainEnd,
+		res.client.GetTtlCap().AsDuration(), res.resource.GetTtlCap().AsDuration(), changing)
+}
+
+// mintAgent makes the access token of an agent session and the response around it. There is no ID token, whatever was asked
+// (0100). It lives as long as agentExpiry says.
+func (s *Service) mintAgent(ctx context.Context, tc *tokenCtx, in agentTokenInput) (tokenResponse, error) {
+	exp, ok := agentExpiry(tc, in.resource, in.scopes, in.chainEnd)
 	if !ok {
 		return tokenResponse{}, errSessionOver
 	}

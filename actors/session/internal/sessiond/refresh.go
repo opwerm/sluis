@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"log/slog"
+	"maps"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -29,11 +30,16 @@ import (
 // The idle limit counts from the last refresh and the absolute limit from the sign-in, and neither is reset by the
 // other (0018 "Human sessions"). Policy decides again at every refresh, with the person's state, so a held person or
 // a tightened policy ends the session at its next refresh.
+//
+// A person's session and an agent session are refreshed by this one function. What differs between them is a refreshClass
+// (refresh_class.go), and nothing here asks for the class in another way. What a refresh gives is decided before the write
+// that rotates: a refusal that does not end the chain leaves the presented token as good as it was.
 func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest) (*connect.Response[typev2alpha1.HttpReply], error) {
-	tc, done, err := s.tokenContext(ctx, r, actionRefresh)
+	tc, done, err := s.tokenContextFor(ctx, r, actionRefresh, true)
 	if done != nil || err != nil {
 		return done, err
 	}
+	class := s.refreshClassOf(tc.client)
 	clientSubj := clientSubject(tc.tenant, tc.client.GetId())
 	sid, secret, generation, ok := splitRefresh(r.GetRefreshToken())
 	if !ok {
@@ -47,7 +53,7 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return nil, unavailable("store", err)
 	}
 	chain := it.Value
-	if !equal(chain.GetClientId(), tc.client.GetId()) || chain.GetClass() != chainClassHuman {
+	if !equal(chain.GetClientId(), tc.client.GetId()) || !class.owns(chain) {
 		return s.refuse(ctx, tc, clientSubj, nil, reasonRefresh, errInvalidGrant()), nil
 	}
 	person := personSubject(tc.tenant, chain.GetSubject())
@@ -110,7 +116,7 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return nil, unavailable("policy", err)
 	}
 	if !v.allow {
-		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), deniedError(v)), nil
+		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), class.denied(v)), nil
 	}
 
 	// A spent token is answered again, with the same successor and with no write, only when it is the one the chain's
@@ -141,26 +147,23 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
 	}
 
-	// The sign-out of the browser ends the chains under its session. One that the sign-out did not reach ends here. Only a
-	// human chain is here: the refresh of any other class was refused above.
-	if id := chain.GetBrowserSession(); id != "" {
-		alive, err := s.sessionAlive(ctx, tc.tenant, id)
-		if err != nil {
+	// The sign-out of the browser ends the chains under its session. One that the sign-out did not reach ends here.
+	signedOut, err := class.signedOut(ctx, tc.tenant, chain)
+	if err != nil {
+		return nil, err
+	}
+	if signedOut {
+		if err := s.deleteChain(ctx, tc, sid, v.grant, reasonSignedOut); err != nil {
 			return nil, err
 		}
-		if !alive {
-			if err := s.deleteChain(ctx, tc, sid, v.grant, reasonSignedOut); err != nil {
-				return nil, err
-			}
-			return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
-		}
+		return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
 	}
 
 	ends := chain.GetEndsAt().AsTime()
 	// The idle limit counts from the stamp of the last rotation as it is. A stamp from the future (a replica that runs ahead)
 	// leaves the end after now whether or not it is cut back to now, so there is nothing to clamp: the chain is not ended for
 	// it, and it idles out later by as much as that replica is ahead (see inGrace).
-	idleEnd := chain.GetRefreshedAt().AsTime().Add(tc.life.RefreshIdle)
+	idleEnd := chain.GetRefreshedAt().AsTime().Add(class.idle(tc.life))
 	if !tc.now.Before(ends) || !tc.now.Before(idleEnd) {
 		if err := s.deleteChain(ctx, tc, sid, v.grant, reasonExpired); err != nil {
 			return nil, err
@@ -168,19 +171,14 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
 	}
 
-	// A chain that was started for a resource is checked for it again at every refresh: the request's parameter, the
-	// declaration, the person's entitlement and the policy of the client behind it (REQ-CLIENT-025). A refusal ends
-	// nothing: the chain is good for a refresh that fits.
+	// The resource of the chain is checked again at every refresh (REQ-CLIENT-025): the request's parameter here, and the rest
+	// by the class. A refusal ends nothing: the chain is good for a refresh that fits.
 	if !sameResource(r.GetResource(), chain.GetResource()) {
 		return s.refuse(ctx, tc, person, &v, reasonResource, errInvalidTarget()), nil
 	}
-	res, ref, done, err := s.gateResource(ctx, tc, q, person, chain.GetResource(), v)
+	terms, done, err := class.terms(ctx, tc, refreshAsk{chain: chain, person: person, q: q, v: v, scope: scope})
 	if done != nil || err != nil {
 		return done, err
-	}
-	// The audience of the chain's tokens does not move: a URI that another client declares now is another resource.
-	if res.clientID() != chain.GetResourceClient() {
-		return s.refuse(ctx, tc, person, &v, reasonResource, errInvalidTarget()), nil
 	}
 
 	if !replay {
@@ -208,20 +206,23 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		}
 	}
 
-	out, err := s.mint(ctx, tc, mintInput{
-		person: chain.GetSubject(), sid: sid, scope: scope, assure: assure,
-		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: res, held: v.grantNames,
-	})
+	out, err := class.issue(ctx, tc, mintInput{
+		person: chain.GetSubject(), sid: sid, scope: terms.scope, assure: assure,
+		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: terms.resource, held: v.grantNames,
+	}, replay)
 	switch {
 	case errors.Is(err, errSessionOver):
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+	case errors.Is(err, errSessionGone):
+		return s.refuse(ctx, tc, person, &v, reasonRefresh, errInvalidGrant()), nil
 	case err != nil:
 		return nil, err
 	}
 	record := refreshFacts(sid, replay)
-	res.nameIn(record)
+	maps.Copy(record, terms.names)
+	terms.resource.nameIn(record)
 	if aerr := s.record(ctx, audited{
-		action: tc.action, tenant: tc.tenant, subject: person, policy: ref,
+		action: tc.action, tenant: tc.tenant, subject: person, policy: terms.policy,
 		sluis: tc.facts(record),
 	}); aerr != nil {
 		return nil, aerr

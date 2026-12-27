@@ -154,7 +154,7 @@ func TestSignOutEndsNothingOfAnotherSession(t *testing.T) {
 	_, elsewhere := e.signedInWithToken("alice")
 	bob, his := e.signedInWithToken("bob")
 
-	// An agent chain under alice's browser session: no code makes one yet, so the class of a chain is changed in the store.
+	// An agent chain under alice's browser session: no redemption makes one, so the class of a chain is changed in the store.
 	code, params := e.again(alice)
 	_, all := e.redeem(code, params)
 	agent := all["refresh_token"].(string)

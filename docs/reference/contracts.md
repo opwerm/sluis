@@ -124,7 +124,7 @@ With a resource:
 
 ### Tokens of an agent session
 
-`session` issues such a token when an agent client redeems the code of a consent ([The sign-in of an agent client](/integrations/applications/#the-sign-in-of-an-agent-client)). The refresh of its session is not built, so this first token is the only one. It is for a declared resource, every other part of sluis that takes a sluis access token refuses it ([0097](/decisions/0097-a-token-names-the-agent-beside-the-person/)), and no ID token comes with it.
+`session` issues such a token when an agent client redeems the code of a consent ([The sign-in of an agent client](/integrations/applications/#the-sign-in-of-an-agent-client)), and at each refresh of the session that the redemption made. It is for a declared resource, every other part of sluis that takes a sluis access token refuses it ([0097](/decisions/0097-a-token-names-the-agent-beside-the-person/)), and no ID token comes with it.
 
 The redemption:
 
@@ -134,6 +134,17 @@ The redemption:
 | Answer | `access_token`, `token_type` (`Bearer`), `expires_in`, `scope` and `refresh_token`. No `id_token` |
 | Lifetime | The shortest of `TokenLifetime.agent_access_token`, `TokenLifetime.access_token`, 300 seconds when a scope changes something, the `ttl_cap` of the agent client, of the resource client and of the resource, and what is left of the consent |
 | Refusals | `invalid_grant` for a code that is unknown, expired or used, and for a consent that does not hold any more (the hold, `policy`, `leavers`, a scope, the cap); `invalid_target` for a resource that takes no agents any more. A code presented again ends the session it made |
+
+The refresh:
+
+| | |
+|---|---|
+| Grant | `refresh_token` with `refresh_token`; `scope` for a part of what the person allowed, and `resource` if it is the one of the session. A refresh token is replaced at each use, as a person's is: the one before it is answered again for 30 seconds with the same successor, and after that it ends the session |
+| Answer | The same members and the same lifetime as at the redemption, with a new `refresh_token`. `scope` names the scopes of this token, so read it at every answer |
+| Scopes | Those that the person allowed, that the request asks for (all when it has no `scope`), that the resource still declares and that the person still holds. One that changes something now and did not at the consent is left out. A scope that is left out is back when the reason is gone: the session keeps what the person allowed |
+| Limits | The session ends 14 days after its last refresh (`agent_refresh_idle`) and 30 days after the consent (`agent_session_absolute`), however often it is refreshed. The person's sign-out does not matter |
+| Refusals that end nothing | `invalid_grant` while an operator holds the person, `policy` does not admit them to the client or the resource, or the upstream declares no `leavers`; `invalid_target` while the resource takes no agents or belongs to another client; `invalid_scope` for a scope that the person did not allow, and when no scope is left. The same refresh token works again when the reason is gone |
+| Refusals that are final | `invalid_grant` for a session past its limits, one that the person or an operator ended, and a refresh token that was used before |
 
 An access token of an agent session has two claims more than another one:
 
