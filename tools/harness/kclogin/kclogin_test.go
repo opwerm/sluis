@@ -280,3 +280,17 @@ func TestAuthorizeTakesTheWayPastThePasskeyPage(t *testing.T) {
 		t.Fatalf("a page without the link: %v", err)
 	}
 }
+
+// The forms of sluis carry data-sluis-action after action, and that is another attribute: the form posts to its action.
+func TestAuthorizeReadsTheActionOfAFormAndNotItsDataAttributes(t *testing.T) {
+	sluis := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<form method="post" action="/login/agent-consent" autocomplete="off" data-sluis-action="agent-consent">`+
+			`<input type="hidden" name="pending" value="p1" data-sluis-value="other"></form>`)
+	}))
+	t.Cleanup(sluis.Close)
+	d := &Driver{Client: sluis.Client(), Stop: func(u *url.URL) bool { return u.Path == "/login/agent-consent" }}
+	u, err := d.Authorize(context.Background(), sluis.URL+"/authorize", Credentials{})
+	if err != nil || u.Path != "/login/agent-consent" || d.Posted.Get("pending") != "p1" {
+		t.Fatalf("Authorize = %v, %v with %v; want the form's action and its hidden field", u, err, d.Posted)
+	}
+}
