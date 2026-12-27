@@ -30,6 +30,9 @@ struct Spec {
     token: bool,
     /// What a KV action is asked about; `None` for every other action. The person's grant names are found first here too.
     kv: Option<Place>,
+    /// Whether the question is a person's about another person, who is the resource, named by an account (ADR 0098). The
+    /// asker's grant names are found first here too.
+    account: bool,
     /// The most a grant of this action may allow, whatever the asker asks and the registry gives
     /// the asker: an action cannot widen its own grant (ADR 0007 "Sealed grants"). The store verbs
     /// and key operations are those the action's work needs and no more.
@@ -54,14 +57,35 @@ const fn kv_action(name: &'static str, place: Place, ops: &'static [&'static str
         every_tenant: false,
         token: false,
         kv: Some(place),
+        account: false,
         verbs: &[],
         ops,
     }
 }
 
+/// An operator's action on the sign-ins of another person (ADR 0098): a person's, asked by `session`.
+///
+/// Its grant names the operator's tenant, which is the person's. `open` is for the link from the account to the person, and
+/// what is ended is deleted; nothing is written, sealed or applied.
+const fn sessions_action(name: &'static str, verbs: &'static [&'static str]) -> Spec {
+    Spec {
+        name,
+        principals: &["Person"],
+        askers: &["session"],
+        every_tenant: false,
+        token: false,
+        kv: None,
+        account: true,
+        verbs,
+        ops: &["open"],
+    }
+}
+
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 14] = [
+const ACTIONS: [Spec; 16] = [
+    sessions_action("session.list", &["get"]),
+    sessions_action("session.end", &["delete"]),
     Spec {
         name: "token.issue",
         principals: &["Person"],
@@ -69,6 +93,7 @@ const ACTIONS: [Spec; 14] = [
         every_tenant: false,
         token: true,
         kv: None,
+        account: false,
         verbs: &["get", "list", "create", "update", "delete", "apply"],
         // No mac: a person's subject is made of no key (ADR 0019), and the boundary's mac key and the tenant's
         // pseudonym key are used by rule alone.
@@ -83,6 +108,7 @@ const ACTIONS: [Spec; 14] = [
         every_tenant: false,
         token: true,
         kv: None,
+        account: false,
         verbs: &["get", "list", "create", "update"],
         ops: &["seal", "open"],
     },
@@ -93,6 +119,7 @@ const ACTIONS: [Spec; 14] = [
         every_tenant: false,
         token: false,
         kv: None,
+        account: false,
         verbs: &[],
         ops: &["seal"],
     },
@@ -103,6 +130,7 @@ const ACTIONS: [Spec; 14] = [
         every_tenant: true,
         token: false,
         kv: None,
+        account: false,
         verbs: &[],
         ops: &["open"],
     },
@@ -113,6 +141,7 @@ const ACTIONS: [Spec; 14] = [
         every_tenant: true,
         token: false,
         kv: None,
+        account: false,
         verbs: &[],
         ops: &["open"],
     },
@@ -242,6 +271,20 @@ fn context_of(c: Option<&Authentication>) -> Option<Value> {
     Some(Value::Object(m))
 }
 
+/// The upstream of an account id, `<upstream>/<claim value>` (policy.md "Entity types"); `None` when it is not one.
+fn account_upstream(a: &str) -> Option<&str> {
+    let (up, claim) = a.split_once('/')?;
+    (text_ok(a) && !up.is_empty() && !claim.is_empty()).then_some(up)
+}
+
+fn account_entity(id: &str, upstream: &str, org: &str) -> Value {
+    json!({
+        "uid": {"type": "Account", "id": id},
+        "attrs": {"upstream": upstream, "org": org},
+        "parents": [],
+    })
+}
+
 /// The facts of a person, checked.
 struct Person {
     subject: String,
@@ -270,11 +313,7 @@ fn person_of(req: &DecideRequest) -> Result<Person, Refused> {
     }
     let mut accounts = Vec::new();
     for a in &p.accounts {
-        // `<upstream>/<claim value>` (policy.md "Entity types").
-        let (up, claim) = a.split_once('/').ok_or(invalid("person.accounts"))?;
-        if !text_ok(a) || up.is_empty() || claim.is_empty() {
-            return Err(invalid("person.accounts"));
-        }
+        let up = account_upstream(a).ok_or(invalid("person.accounts"))?;
         if !accounts.iter().any(|(id, _): &(String, String)| id == a) {
             accounts.push((a.clone(), up.to_owned()));
         }
@@ -352,7 +391,8 @@ impl Engine {
                 return Err(invalid("person.subject"));
             }
             // No tenant owns a store, so the tenant of a KV question is the one of the person who asks (REQ-KV-019).
-            if target.is_some() && pf.org != tenant {
+            // The other person is looked for in the tenant of the operator, so that is the tenant of the question too.
+            if (target.is_some() || spec.account) && pf.org != tenant {
                 return Err(invalid("tenant"));
             }
             if target.is_none() && !pf.token_grants.is_empty() {
@@ -389,6 +429,20 @@ impl Engine {
                 }));
                 ("AuditLog", r.id.clone())
             }
+            // The other person, by the account the operator named (ADR 0098). `policy` is not told whether there is such a
+            // person, nor anything about them: an account that nobody has is decided as one that somebody has.
+            "Account" if spec.account => {
+                let up = account_upstream(&r.id).ok_or(invalid("resource.id"))?;
+                // The operator's own account gets its entity with the operator's, below.
+                if person
+                    .as_ref()
+                    .is_none_or(|p| !p.accounts.iter().any(|(id, _)| *id == r.id))
+                {
+                    entities.push(account_entity(&r.id, up, tenant));
+                }
+                ("Account", r.id.clone())
+            }
+            "Boundary" if spec.account => return Err(invalid("resource.type")),
             "Boundary" if r.id == self.boundary => ("Boundary", self.boundary.clone()),
             "Boundary" => return Err(invalid("resource.id")),
             "Client" if spec.token => {
@@ -484,11 +538,7 @@ impl Engine {
             for (id, up) in &pf.accounts {
                 // The account's own tenant is the sign-in's; the first version links an account
                 // in the tenant of the person (policy.md "Entity types").
-                entities.push(json!({
-                    "uid": {"type": "Account", "id": id},
-                    "attrs": {"upstream": up, "org": pf.org},
-                    "parents": [],
-                }));
+                entities.push(account_entity(id, up, &pf.org));
             }
             let held = if spec.kv.is_some() && pf.accounts.is_empty() {
                 // What the token says was decided when it was issued. A name that is not in the vocabulary any more gives nothing.
@@ -498,7 +548,7 @@ impl Engine {
                     .filter_map(|n| self.vocab.parse_name(n))
                     .collect();
                 Some(self.vocab.expand(&named))
-            } else if spec.token || spec.kv.is_some() {
+            } else if spec.token || spec.kv.is_some() || spec.account {
                 Some(
                     self.held_grants(pf, &entities)
                         .map_err(|()| invalid("request"))?,

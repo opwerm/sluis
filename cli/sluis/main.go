@@ -1,6 +1,7 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, the kv commands, audit verify, config check and explain, doctor, node unlock and status, key request, install,
-// status, revoke and rotate and version; the rest of the tree belongs to later milestones.
+// kube, kubeconfig, aws, the kv commands, sessions list and end, audit verify, config check and explain, doctor, node
+// unlock and status, key request, install, status, revoke and rotate and version; the rest of the tree belongs to later
+// milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
 // the global flags --boundary, --output and --log-level. The kit's Run knows only serve, check, version and
@@ -99,6 +100,8 @@ commands:
   kv undelete STORE PATH   bring hidden versions back (--versions N,N)
   kv destroy STORE PATH    remove versions for good (--versions N,N), or the whole secret (--secret --if-match ETAG)
   kv rewrap STORE          seal every value of a store under the newest generation of its key (--generation N)
+  sessions list            print the browser sign-ins of another person (--person UPSTREAM/VALUE)
+  sessions end             end one of them or all (--person UPSTREAM/VALUE, and --session N of the last list or --all)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -172,6 +175,15 @@ func (a *app) run(ctx context.Context, args []string) int {
 			}
 		}
 		_, _ = fmt.Fprintf(a.stderr, "sluis: kv: expected the command get, put, list, metadata, delete, undelete, destroy or rewrap\n\n%s", usageText)
+		return cli.ExitUsage
+	case "sessions":
+		if len(args) > 1 && args[1] == "list" {
+			return a.exec(ctx, a.sessionsListCommand(), args[2:])
+		}
+		if len(args) > 1 && args[1] == "end" {
+			return a.exec(ctx, a.sessionsEndCommand(), args[2:])
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: sessions: expected the command list or end\n\n%s", usageText)
 		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {

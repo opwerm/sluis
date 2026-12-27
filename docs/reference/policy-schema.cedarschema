@@ -115,6 +115,15 @@ action "kv.rewrap" appliesTo {
   context: Authentication,
 };
 
+// An operator asks to list, or to end, the browser sign-ins of another person (ADR 0098). The principal is the operator
+// and the resource is the other person, named by an upstream account: `policy` is told nothing else about them. Without a
+// rule nobody may do either.
+action "session.list", "session.end" appliesTo {
+  principal: Person,
+  resource: Account,
+  context: Authentication,
+};
+
 // Whether a person holds a grant. The policy files bind accounts to grant names with this action.
 action "grant.hold" appliesTo {
   principal: Person,

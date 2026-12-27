@@ -22,7 +22,7 @@ import (
 
 // The bearer check: what an endpoint of session that takes a sluis access token as a bearer token (RFC 6750) runs
 // first, and the only place that decides whether a bearer token is good (REQ-SEC-038). A new bearer endpoint calls
-// bearer and reads nothing of the token before it has answered.
+// bearer, or checkBearer where it answers in another form, and reads nothing of the token before it has answered.
 //
 // A token is good when all of this holds, and an endpoint gets nothing else:
 //
@@ -34,6 +34,9 @@ import (
 //   - Claims. iss is this issuer, exp is in the future (no leeway), iat (and nbf, if present) is not in this clock's future by more
 //     than a minute, and aud, client_id, sub, sid and jti are present. aud is
 //     the client the token was issued to: a token for another audience (the product of a token exchange) is not served.
+//     One endpoint serves exactly such a token (the sessions service, ADR 0098): it names its audience, the token's aud
+//     must be that and nothing else, client_id is the client that asked for the exchange, and a token that carries an act
+//     claim (somebody acting for the person, RFC 8693 section 4.1) is refused.
 //   - Client. client_id is a client the installation declares.
 //   - Session. The chain that sid names is there, belongs to that client, and has not reached its absolute or idle limit.
 //     A chain that is gone (signed out, revoked, reused, expired, lost with the temp engine) makes the token not good,
@@ -83,8 +86,9 @@ const (
 const (
 	reasonBearer       = "bearer_token"  // not a valid access token of this issuer: shape, signature, claims or expiry
 	reasonBearerType   = "token_type"    // the type is not at+jwt (an ID token, for one)
-	reasonBearerClient = "token_client"  // the audience is not the client of the token, or the client is not declared, or the chain is another client's
+	reasonBearerClient = "token_client"  // the audience is not the one served (the client of the token, mostly), or the client is not declared, or the chain is another client's
 	reasonSessionEnded = "session_ended" // the session chain the token names is gone or over
+	reasonBearerActor  = "token_actor"   // the token is one that somebody uses for the person, where only the person may ask
 )
 
 // bearerError is what a refused bearer token is answered with: RFC 6750 section 3.
@@ -140,21 +144,41 @@ type bearerToken struct {
 	chain  *sessionv2alpha1.SessionChain
 }
 
+// bearerRefusal is a token that did not pass: the answer, and what the log and the audit record say about it.
+type bearerRefusal struct {
+	answer  *bearerError
+	reason  string
+	client  string // the client, when the installation declares it
+	tenant  string
+	subject *audit.Subject // the client, or "unregistered" while it is not known
+}
+
 // bearer checks the Authorization header of a request as a bearer access token that needs `scope`. It returns the
 // token when it is good. Otherwise it has recorded the refusal (action names the endpoint) and returns the answer, or an
 // error when a dependency failed: the request is then not answered with a verdict, and the caller returns the error
 // (unavailable, fail closed).
 func (s *Service) bearer(ctx context.Context, authorization string, action audit.Action, scope string) (*bearerToken, *connect.Response[typev2alpha1.HttpReply], error) {
+	t, r, err := s.checkBearer(ctx, authorization, "", scope)
+	if err != nil || r == nil {
+		return t, nil, err
+	}
+	logRefusal(action, orCode(r.answer), r.reason, r.client)
+	_ = s.record(ctx, audited{action: action, tenant: r.tenant, subject: r.subject, reason: r.reason}) // best effort: the refusal is the answer
+	return nil, r.answer.reply(), nil
+}
+
+// checkBearer is the check itself. audience is empty for a token that its own client presents (aud is client_id), and the
+// audience of an exchanged token otherwise. scope is empty for an endpoint that needs none. It returns the token, or the
+// refusal to answer and record, or an error when a dependency failed.
+func (s *Service) checkBearer(ctx context.Context, authorization, audience, scope string) (*bearerToken, *bearerRefusal, error) {
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
 		return nil, nil, unavailable("boundary", err)
 	}
 	// Until the token has told which client it is for, a refusal is of the boundary's default tenant and of no client.
 	tenant, subj := b.GetDefaultTenant(), clientSubject(b.GetDefaultTenant(), "unregistered")
-	refuse := func(e *bearerError, reason, client string) (*bearerToken, *connect.Response[typev2alpha1.HttpReply], error) {
-		logRefusal(action, orCode(e), reason, client)
-		_ = s.record(ctx, audited{action: action, tenant: tenant, subject: subj, reason: reason}) // best effort: the refusal is the answer
-		return nil, e.reply(), nil
+	refuse := func(e *bearerError, reason, client string) (*bearerToken, *bearerRefusal, error) {
+		return nil, &bearerRefusal{answer: e, reason: reason, client: client, tenant: tenant, subject: subj}, nil
 	}
 
 	raw, e := bearerValue(authorization)
@@ -196,8 +220,22 @@ func (s *Service) bearer(ctx context.Context, authorization string, action audit
 	if c.Iat == nil || time.Unix(*c.Iat, 0).After(now.Add(bearerSkew)) || c.Nbf != nil && time.Unix(*c.Nbf, 0).After(now.Add(bearerSkew)) {
 		return refuse(errInvalidToken, reasonBearer, "")
 	}
-	if c.Aud != c.ClientID {
+	want := audience
+	if want == "" {
+		want = c.ClientID
+	}
+	if c.Aud != want {
 		return refuse(errInvalidToken, reasonBearerClient, "")
+	}
+	if audience != "" {
+		// Any act claim at all, whatever it holds: only a person asks here (ADR 0098).
+		var all map[string]json.RawMessage
+		if json.Unmarshal(payload, &all) != nil {
+			return refuse(errInvalidToken, reasonBearer, "")
+		}
+		if _, acting := all["act"]; acting {
+			return refuse(errInvalidToken, reasonBearerActor, "")
+		}
 	}
 	goneKey := "\x00client\x00" + c.ClientID
 	if s.endedChains.has(goneKey, now) {

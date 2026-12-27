@@ -24,6 +24,9 @@ const (
 	ActionChainEnd  = "session.chain.end"
 	ActionUserInfo  = "session.userinfo"
 	ActionRevoke    = "session.revoke"
+	// ActionSessionList and ActionSessionEnd are an operator's calls over another person's sign-ins (ADR 0098).
+	ActionSessionList = "session.list"
+	ActionSessionEnd  = "session.end"
 	// ActionLogoutDelivery is a logout token delivered to a client, or given up (ADR 0060).
 	ActionLogoutDelivery = "session.logout_delivery"
 
@@ -55,6 +58,9 @@ var (
 	actionChainEnd  = audit.Action{Name: ActionChainEnd, ClassUID: classAuthentication, ActivityID: 2}
 	actionUserInfo  = audit.Action{Name: ActionUserInfo, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "UserInfo"}
 	actionRevoke    = audit.Action{Name: ActionRevoke, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Token Revocation"}
+
+	actionSessionList = audit.Action{Name: ActionSessionList, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Session List"}
+	actionSessionEnd  = audit.Action{Name: ActionSessionEnd, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Session End"}
 
 	actionLogoutDelivery = audit.Action{Name: ActionLogoutDelivery, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Logout Delivery"}
 
@@ -132,7 +138,7 @@ const (
 
 // reasons is the closed list of the words above: the only reasons a refusal is logged or audited with.
 var reasons = []string{
-	reasonBearer, reasonBearerType, reasonBearerClient, reasonSessionEnded,
+	reasonBearer, reasonBearerType, reasonBearerClient, reasonSessionEnded, reasonBearerActor,
 	reasonClient, reasonRedirectURI, reasonRequest, reasonPKCE, reasonACR, reasonMaxAge, reasonNoSession, reasonCookie, reasonState, reasonUpstream,
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,

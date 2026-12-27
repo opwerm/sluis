@@ -42,6 +42,8 @@ use sluis_proto::sluis::session::v2alpha1::{
     SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
     UserInfoRequest,
 };
+use sluis_proto::sluis::sessions::v2alpha1 as sessionspb;
+use sluis_proto::sluis::sessions::v2alpha1::{SessionsService, SessionsServiceExt};
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
     GetRequest, GetResponse, GetSignedConfigRequest, GetSignedConfigResponse, Item, ListRequest,
@@ -78,6 +80,7 @@ struct Calls {
     search: Vec<SearchRequest>,
     /// Every call of `kv`: the method and the request, and the `Authorization` header it came with.
     kv: Vec<(String, Option<String>)>,
+    sessions: Vec<(String, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -415,6 +418,44 @@ impl FakeKv {
             Some((code, reason)) => Err(refusal(code, reason, "secret.field.path")),
             None => Ok(()),
         }
+    }
+}
+
+struct FakeSessions(Arc<Fake>);
+
+impl FakeSessions {
+    /// Records the call, then answers the error a test asked for.
+    fn seen(&self, ctx: &RequestContext, what: String) -> Result<(), connectrpc::ConnectError> {
+        let auth = ctx
+            .header("authorization")
+            .map(|v| v.to_str().unwrap().to_owned());
+        self.0.calls.lock().unwrap().sessions.push((what, auth));
+        match *self.0.error.lock().unwrap() {
+            Some((code, reason)) => Err(refusal(code, reason, "person")),
+            None => Ok(()),
+        }
+    }
+}
+
+impl SessionsService for FakeSessions {
+    async fn list(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, sessionspb::ListRequest>,
+    ) -> ServiceResult<sessionspb::ListResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(sessionspb::ListResponse {
+            list: "handle".into(),
+            ..sessionspb::ListResponse::default()
+        })
+    }
+    async fn end(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, sessionspb::EndRequest>,
+    ) -> ServiceResult<sessionspb::EndResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(sessionspb::EndResponse::default())
     }
 }
 
@@ -1025,7 +1066,8 @@ async fn up_front(table: Table, front: Front) -> Up {
     fake_server(
         &sockets.session,
         "session",
-        Arc::new(FakeSession(fake.clone())).register(Router::new()),
+        Arc::new(FakeSessions(fake.clone()))
+            .register(Arc::new(FakeSession(fake.clone())).register(Router::new())),
         &mut stop,
     );
     fake_server(
@@ -6063,4 +6105,127 @@ async fn a_refused_kv_call_is_answered_before_its_body_is_read() {
         .unwrap();
     assert_eq!(&first, b"HTTP/1.1 429");
     assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 1);
+}
+
+// ---------------------------------------------------------------- SessionsService
+
+fn sessions_path(method: &str) -> String {
+    format!("/sluis.sessions.v2alpha1.SessionsService/{method}")
+}
+
+/// verifies: REQ-SESS-006
+///
+/// The call reaches `session` typed, with the `Authorization` header as it came. What the contract does not have is
+/// refused at the edge, and the audit front has no route to the service.
+#[tokio::test]
+async fn the_sessions_service_is_routed_as_kv_is() {
+    let up = up().await;
+    let auth = ("Authorization", "Bearer not-checked-here");
+    let list = br#"{"person":"workforce/x"}"#;
+    let r = http(&up, "POST", &sessions_path("List"), &[JSON, auth], list).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["list"], "handle");
+    let end = br#"{"person":"workforce/x","session":1,"list":"handle"}"#;
+    let r = http(&up, "POST", &sessions_path("End"), &[JSON], end).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let seen = up.fake.calls.lock().unwrap().sessions.clone();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[0].0.contains("workforce/x"), "{}", seen[0].0);
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer not-checked-here"));
+    assert_eq!(seen[1].1, None);
+    let emitted = up.fake.emitted.lock().unwrap().clone();
+    assert!(
+        emitted
+            .iter()
+            .any(|e| e["metadata"]["event_code"] == "entry.sessions_api")
+    );
+    let all = serde_json::to_string(&emitted).unwrap();
+    assert!(!all.contains("not-checked-here"), "{all}");
+    assert!(!all.contains("workforce/x"), "{all}");
+
+    let path = sessions_path("End");
+    let query = format!("{path}?x=1");
+    let export = sessions_path("Export");
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a [u8], u16);
+    let big = vec![b' '; 20_000];
+    let cases: [Case; 8] = [
+        ("GET", &path, &[], b"", 405),
+        ("POST", &path, &[FORM], b"person=a", 415),
+        ("POST", &path, &[JSON], br#"{"subject":"a"}"#, 400),
+        (
+            "POST",
+            &path,
+            &[JSON],
+            br#"{"person":"a","person":"b"}"#,
+            400,
+        ),
+        ("POST", &query, &[JSON], b"{}", 400),
+        ("POST", &export, &[JSON], b"{}", 404),
+        ("POST", &path, &[JSON], &big, 413),
+        (
+            "POST",
+            &path,
+            &[
+                JSON,
+                ("Authorization", "Bearer a"),
+                ("Authorization", "Bearer b"),
+            ],
+            b"{}",
+            400,
+        ),
+    ];
+    for (m, path, h, body, want) in cases {
+        let r = http(&up, m, path, h, body).await;
+        assert_eq!(r.status, want, "{m} {path}: {}", r.text());
+    }
+    assert_eq!(up.fake.calls.lock().unwrap().sessions.len(), 2);
+
+    *up.fake.error.lock().unwrap() = Some((ErrorCode::PermissionDenied, "rule"));
+    let r = http(&up, "POST", &sessions_path("List"), &[JSON], list).await;
+    assert_eq!(r.status, 403);
+    assert!(!r.text().contains("rule"), "{}", r.text());
+
+    let audit = audit_front().await;
+    let r = http(&audit, "POST", &sessions_path("List"), &[JSON], list).await;
+    assert_eq!(r.status, 404);
+    assert!(audit.fake.calls.lock().unwrap().sessions.is_empty());
+}
+
+/// verifies: REQ-SEC-051, REQ-SEC-045, REQ-SEC-021
+///
+/// The service has a bucket of its own for a source address, counted before the body is read.
+#[tokio::test]
+async fn a_flood_on_the_sessions_service_from_one_address_is_refused_after_its_limit() {
+    let up = up_with(|b| {
+        b.sessions_address = lim(2, 3600);
+        b.kv_address = lim(1, 3600);
+    })
+    .await;
+    let h = [JSON, (XFF, A)];
+    let mut got = Vec::new();
+    for method in ["List", "End"] {
+        got.push(http(&up, "POST", &sessions_path(method), &h, b"{}").await);
+    }
+    assert_eq!(statuses(&got), [200, 200]);
+    let mut s = tokio::net::UnixStream::connect(&up.socket).await.unwrap();
+    let head = format!(
+        "POST {} HTTP/1.1\r\nHost: sluis.dev.local.test\r\nConnection: close\r\n\
+         Content-Type: application/json\r\n{XFF}: {A}\r\nContent-Length: 100\r\n\r\n",
+        sessions_path("End")
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    let mut first = [0; 12];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut first))
+        .await
+        .expect("an answer before the body")
+        .unwrap();
+    assert_eq!(&first, b"HTTP/1.1 429");
+    assert_eq!(up.fake.calls.lock().unwrap().sessions.len(), 2);
+    let rec = last_record(&up);
+    assert_eq!(rec["status_code"], "rate_sessions_address");
+    assert_eq!(rec["api"]["operation"], "sessions_api");
+    // The bucket of `kv` is another one.
+    assert_eq!(kv_from(&up, A, "Get").await.status, 200);
 }

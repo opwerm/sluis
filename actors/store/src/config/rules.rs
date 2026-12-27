@@ -1189,6 +1189,7 @@ fn rate_bound(r: &pb::RateBound) -> F {
         ("device_entry_address", &r.device_entry_address),
         ("device_user_code", &r.device_user_code),
         ("kv_address", &r.kv_address),
+        ("sessions_address", &r.sessions_address),
     ] {
         let Some(l) = limit.as_option() else {
             continue;

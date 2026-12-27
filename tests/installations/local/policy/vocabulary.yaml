@@ -22,3 +22,6 @@ things:
       reader: { scopes: [dev] }
       writer: { implies: [reader], scopes: [dev] }
       operator: { implies: [writer], scopes: [dev] }
+  sessions:                 # the sign-ins of other people (`sluis sessions`), in the scope `dev` only
+    roles:
+      operator: { scopes: [dev] }

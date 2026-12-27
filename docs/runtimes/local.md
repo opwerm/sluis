@@ -27,7 +27,7 @@ You finish with a running installation, a sign-in through a real identity provid
 
 ## Start
 
-Sign-in goes through an upstream identity provider, never through accounts in sluis. `local-idp` starts a Keycloak container with the reviewed realm of the tests (the user `alice`, with a password and a one-time password) and writes a file of random secrets for the run. `local-up` then builds the executables and the images, makes the state of the run below `.cache/local` and starts the project. It returns when every service that has a health check is healthy.
+Sign-in goes through an upstream identity provider, never through accounts in sluis. `local-idp` starts a Keycloak container with the reviewed realm of the tests (the users `alice` and `bob`, each with a password and a one-time password) and writes a file of random secrets for the run. `local-up` then builds the executables and the images, makes the state of the run below `.cache/local` and starts the project. It returns when every service that has a health check is healthy.
 
 ```sh
 # Example: the subnet and its first address are yours to choose

@@ -5,6 +5,8 @@
 
 Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
+> **Amended 2026-12-27.** For policy the other person is the `Account` that the operator named. `session` looks for the person behind it only after policy has allowed the call, so a refusal does not tell whether the person exists. A rule can therefore choose the other person by account or tenant, and by nothing else about them. The calls and the two commands are built.
+
 ## Context
 
 An operator must be able to list and end the sign-ins of another person ([REQ-SESS-006](/requirements/sess/#REQ-SESS-006), [REQ-SESS-056](/requirements/sess/#REQ-SESS-056)): somebody left, or a laptop was lost. [0059](/decisions/0059-a-browser-sign-in-is-a-stored-browser-session-named-in-one-sealed-cookie/#ending-a-session-is-a-store-delete) says that operators do this through a command-line interface and an API of `signin`. It does not say on whose authority.

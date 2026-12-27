@@ -5,12 +5,13 @@
 #   tests/installations/local/idp/start.sh SECRETS_FILE
 #
 # Every secret is random and made here, once: the client secret of `sluis-local`, the bootstrap administrator, and the
-# password and the one-time-password key of the test user alice. They go into SECRETS_FILE (mode 0600) and into the realm
-# that the container imports, and nowhere else; nothing is printed. The file is the one that SLUIS_KEYCLOAK_SECRETS names for
+# password and the one-time-password key of the test users alice and bob. They go into SECRETS_FILE (mode 0600) and into the
+# realm that the container imports, and nowhere else; nothing is printed. The file is the one that SLUIS_KEYCLOAK_SECRETS names for
 # `just local-up`, `local-smoke` and `local-person-smoke` (docs/runtimes/local.md, "Sign-in"):
 #   SLUIS_LOCAL_CLIENT_SECRET  the secret of the client `sluis-local`
 #   KC_BOOTSTRAP_ADMIN_USERNAME, KC_BOOTSTRAP_ADMIN_PASSWORD   the realm's administrator, read by upstream-subjects
 #   ALICE_PASSWORD, ALICE_TOTP_RAW (the key as Keycloak keeps it), ALICE_TOTP_BASE32 (the same, as an authenticator takes it)
+#   BOB_PASSWORD, BOB_TOTP_RAW, BOB_TOTP_BASE32   the same of bob
 #
 # Environment:
 #   SLUIS_IDP_NAME   the container's name (default sluis-idp); an old container of that name is removed first
@@ -33,19 +34,24 @@ alice=$(rand 16)
 # Keycloak keeps the key of a one-time password as the string it made, and shows an authenticator that string in base32.
 raw=$(rand 10) # twenty characters
 b32=$(printf '%s' "$raw" | base32 | tr -d '=')
+bob=$(rand 16)
+bobraw=$(rand 10)
+bobb32=$(printf '%s' "$bobraw" | base32 | tr -d '=')
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
-	for v in "$client" "$admin" "$alice" "$raw" "$b32"; do echo "::add-mask::$v"; done
+	for v in "$client" "$admin" "$alice" "$raw" "$b32" "$bob" "$bobraw" "$bobb32"; do echo "::add-mask::$v"; done
 fi
 {
 	printf 'SLUIS_LOCAL_CLIENT_SECRET=%s\n' "$client"
 	printf 'KC_BOOTSTRAP_ADMIN_USERNAME=admin\nKC_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$admin"
 	printf 'ALICE_PASSWORD=%s\nALICE_TOTP_RAW=%s\nALICE_TOTP_BASE32=%s\n' "$alice" "$raw" "$b32"
+	printf 'BOB_PASSWORD=%s\nBOB_TOTP_RAW=%s\nBOB_TOTP_BASE32=%s\n' "$bob" "$bobraw" "$bobb32"
 } >"$secrets"
 
 realm=$(mktemp -d)
 trap 'rm -rf "$realm"' EXIT
 chmod 0755 "$realm"
 sed -e "s/__SLUIS_LOCAL_CLIENT_SECRET__/$client/" -e "s/__ALICE_PASSWORD__/$alice/" -e "s/__ALICE_TOTP_RAW__/$raw/" \
+	-e "s/__BOB_PASSWORD__/$bob/" -e "s/__BOB_TOTP_RAW__/$bobraw/" \
 	"$here/realm.json" >"$realm/realm.json"
 chmod 0644 "$realm/realm.json"
 

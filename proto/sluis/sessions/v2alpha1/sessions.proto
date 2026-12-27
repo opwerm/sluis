@@ -1,0 +1,65 @@
+// The operator's service over the browser sign-ins of another person (0098): list them, and end one or all. Unary calls only, like
+// every public sluis API. `sluis sessions` is the only client outside the node: entry routes the service, `session` serves it, and
+// the caller's access token for the audience `sessions` travels in the Authorization header and never in a message. `policy`
+// decides each call (session.list, session.end); a token that an agent uses for a person is refused.
+//
+// A person is named by an upstream account, `<upstream>/<subject claim value>`, as in the policy files. An account that is not
+// known and one the caller may not ask about get the same answer, `permission_denied`, unless policy allows the caller the
+// action on the account: only then does an unknown account say `not_found`. Each call leaves an audit record under the caller's
+// name that names the person it is about, and the record of a list is made before the answer: when it cannot be made, the call
+// fails with `unavailable`.
+//
+// No message holds the id of a session. A list carries a sealed handle that says which sign-ins it showed, in order; End takes
+// the handle and the number of one of them, so a number never names a sign-in other than the one that was shown under it.
+syntax = "proto3";
+
+package sluis.sessions.v2alpha1;
+
+import "google/protobuf/timestamp.proto";
+
+// SessionsService has one call for each command of `sluis sessions`.
+service SessionsService {
+  rpc List(ListRequest) returns (ListResponse);  // the browser sign-ins of a person (session.list)
+  rpc End(EndRequest) returns (EndResponse);     // ends one of them, or all (session.end)
+}
+
+// Application is an application that was signed in under a browser sign-in and still renews its tokens.
+message Application {
+  string client = 1;                              // the client id
+  google.protobuf.Timestamp refreshed_at = 2;     // its last renewal
+}
+
+// SignIn is one browser sign-in of the person: what the person's own page of sign-ins shows.
+message SignIn {
+  google.protobuf.Timestamp started_at = 1;  // when it began
+  google.protobuf.Timestamp ends_at = 2;     // when it ends by itself
+  google.protobuf.Timestamp proved_at = 3;   // when the person last proved who they are
+  bool passkey = 4;                          // that proof was a passkey, and not the identity provider
+  repeated Application applications = 5;     // sorted by client id
+}
+
+message ListRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+}
+
+message ListResponse {
+  repeated SignIn sign_ins = 1;   // the newest first; the number of an entry is its place, counted from 1
+  string list = 2;                // the sealed handle of this list, for End; it works for a short time, and only for its caller
+  bool more = 3;                  // the person has more sign-ins than are listed; ending all ends them too
+  bool more_applications = 4;     // not every application is listed
+  bool unreadable = 5;            // some records of sign-ins cannot be read and are not listed; they admit no browser
+}
+
+message EndRequest {
+  string person = 1;   // "<upstream>/<subject claim value>"
+  bool all = 2;        // end every sign-in; then list and session are empty
+  uint32 session = 3;  // the number of one entry of list, counted from 1; 0 with all
+  string list = 4;     // the handle of the list that the number is of
+}
+
+message EndResponse {
+  uint32 sign_ins_ended = 1;      // browser sign-ins that this call ended
+  uint32 applications_ended = 2;  // sessions of applications and devices that this call ended
+  bool already_ended = 3;         // the one sign-in that was named had ended before
+  bool incomplete = 4;            // a bound was reached with sign-ins left: the same call again goes on
+}

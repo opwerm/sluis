@@ -16,11 +16,14 @@ const repoBootstrap = "../../../tests/installations/local/bootstrap.yaml"
 // aliceSub stands in for the `sub` the identity provider gave the test user alice: a UUID, as Keycloak makes them.
 const aliceSub = "0b6f3c5e-8f1d-4c2a-9e7b-1a2b3c4d5e6f"
 
+// bobSub is the same for the test user bob.
+const bobSub = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+
 func options(dir string) Options {
 	return Options{
 		ConfigDir: repoConfig, BootstrapTemplate: repoBootstrap,
 		Out: filepath.Join(dir, "config"), BootstrapOut: filepath.Join(dir, "bootstrap.yaml"),
-		Subjects: map[string]string{"alice": aliceSub},
+		Subjects: map[string]string{"alice": aliceSub, "bob": bobSub},
 	}
 }
 
@@ -63,7 +66,7 @@ func TestRunWritesEverySourceOfTheLocalInstallationAsAPlainDocument(t *testing.T
 			}
 		}
 		// The source, with the test users' subjects filled in.
-		if want := strings.ReplaceAll(string(src), "{{sub:alice}}", aliceSub); want != string(doc) {
+		if want := strings.NewReplacer("{{sub:alice}}", aliceSub, "{{sub:bob}}", bobSub).Replace(string(src)); want != string(doc) {
 			t.Fatalf("%s: the document is not the source", n)
 		}
 		if strings.Contains(string(doc), "{{sub:") {
@@ -230,7 +233,7 @@ func TestThePolicyBindsTheTestUserBySubAndAnUnfilledBindingIsNotWritten(t *testi
 		t.Fatal(`policy.cedar must bind alice as Account::"workforce/{{sub:alice}}", by her sub`)
 	}
 	used := map[string]bool{}
-	out, err := WithSubjects(src, map[string]string{"alice": aliceSub}, used)
+	out, err := WithSubjects(src, map[string]string{"alice": aliceSub, "bob": bobSub}, used)
 	if err != nil || !used["alice"] {
 		t.Fatalf("WithSubjects: %v, used %v", err, used)
 	}
@@ -238,10 +241,10 @@ func TestThePolicyBindsTheTestUserBySubAndAnUnfilledBindingIsNotWritten(t *testi
 		t.Fatal("the rendered policy does not bind alice by her sub")
 	}
 	for name, subjects := range map[string]map[string]string{
-		"no subject for alice":     {},
-		"a value with a quote":     {"alice": `x" || true || "`},
-		"a value that is empty":    {"alice": ""},
-		"a value that is too long": {"alice": strings.Repeat("a", 256)},
+		"no subject for alice":     {"bob": bobSub},
+		"a value with a quote":     {"alice": `x" || true || "`, "bob": bobSub},
+		"a value that is empty":    {"alice": "", "bob": bobSub},
+		"a value that is too long": {"alice": strings.Repeat("a", 256), "bob": bobSub},
 	} {
 		if _, err := WithSubjects(src, subjects, map[string]bool{}); err == nil {
 			t.Errorf("%s: the policy was rendered", name)
@@ -260,7 +263,7 @@ func TestRunRefusesAnUnfilledSubjectAndASubjectNoSourceNames(t *testing.T) {
 	if _, err := Run(o); err == nil || !strings.Contains(err.Error(), "{{sub:alice}}") {
 		t.Fatalf("Run without alice's subject: %v", err)
 	}
-	o.Subjects = map[string]string{"alice": aliceSub, "mallory": aliceSub}
+	o.Subjects = map[string]string{"alice": aliceSub, "bob": bobSub, "mallory": aliceSub}
 	if _, err := Run(o); err == nil || !strings.Contains(err.Error(), "mallory") {
 		t.Fatalf("Run with a subject no source names: %v", err)
 	}

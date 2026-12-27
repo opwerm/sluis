@@ -38,6 +38,9 @@ type question struct {
 	// is the one a token exchange asks. requires replaces the client's requires when it is set.
 	requester *configv2alpha1.InstallationClient
 	requires  []string
+	// account is set for an operator's question about another person (session.list, session.end), who is the resource,
+	// named by this account: action is the one asked, the facts are the operator's, and there is no client.
+	action, account string
 }
 
 // verdict is the answer.
@@ -92,6 +95,10 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 		},
 		GrantStoreVerbs: q.verbs,
 		GrantKeyOps:     q.ops,
+	}
+	if q.account != "" {
+		req.Action, req.Client = q.action, nil
+		req.Resource = &policyv2alpha1.EntityRef{Type: "Account", Id: q.account}
 	}
 	if r := q.requester; r != nil {
 		req.Requester = &policyv2alpha1.ClientFacts{Id: r.GetId(), Requires: r.GetRequires(), Kind: r.GetKind()}

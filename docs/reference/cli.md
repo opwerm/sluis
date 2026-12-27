@@ -18,7 +18,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 - **Long flags only,** written `--flag value` or `--flag=value`. Positional arguments are used only where this page shows one.
 - **Results go to standard output, everything a person reads goes to standard error:** prompts, progress, warnings. A script reads standard output and the exit code.
 - **A PIN, a passphrase or a secret is never a flag or an environment variable.** It is typed at the terminal, or read from a file descriptor the caller names (`--secret-fd N`). A command that needs one and has no terminal and no descriptor exits 2.
-- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
+- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv`, `sluis sessions` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
 - **Colour** is off when standard output is not a terminal, with `--no-color`, or when `NO_COLOR` is set.
 - **Errors name a path, never a value** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)): `clients.example-app.redirects[0]: not an https URL`, not the URL.
 
@@ -312,6 +312,24 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **The changes are sent again too,** as `put` is, because each names the state it asks for: a repeat finds it there and succeeds. When the attempts run out, the same command can be run again. `destroy --secret` differs: after an attempt that was cut off, `not found` (exit 1) says that no secret is at the path, not that this command removed it.
 - **A refusal says no more than sluis does.** A path that is not there and a path that a rule closes give the same answer, unless policy allows the caller the path. No message holds a value or a token.
 
+## The sign-ins of another person
+
+`sluis sessions` lists and ends the browser sign-ins of another person, for an operator ([0098](/decisions/0098-an-operator-ends-a-persons-sign-ins-as-a-signed-in-person-whom-policy-allows/)). It exchanges the sign-in for an access token for the audience `sessions`, as [`sluis token`](#sluis-login-sluis-token-and-sluis-logout) does, and calls `sluis.sessions.v2alpha1.SessionsService` at the issuer's address, through `entry`. [Policy](/reference/policy/) decides with the actions `session.list` and `session.end`; without a rule both are refused. A token that an agent uses for a person is refused. `session` records every call under the caller's name, with the person it is about as a pseudonym.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis sessions list --person UPSTREAM/VALUE [--issuer URL]` | Prints the person's browser sign-ins, the newest first, each with its number, its times and the applications signed in under it | 0, 1, 2, 3 |
+| `sluis sessions end --person UPSTREAM/VALUE --session N [--issuer URL]` | Ends the sign-in with the number `N` of the last list | 0, 1, 2, 3 |
+| `sluis sessions end --person UPSTREAM/VALUE --all [--issuer URL]` | Ends every sign-in of the person | 0, 1, 2, 3 |
+
+- **A person is named by an upstream account,** `<upstream>/<subject claim value>`, as the [policy files](/reference/policy/) name one.
+- **`--person` alone does not say who exists.** An account that nobody has, and one of another tenant, is refused like any other that policy does not give the caller. Only a caller who may act on the account is told that no person has it (exit 1).
+- **The number is of the list you saw.** `list` stores a sealed handle of its answer, and `end --session N` sends it: a sign-in that began or ended since cannot move another one under the number. A handle works for ten minutes and only for its caller. Without a list, or with one that is too old, `end --session` is refused (exit 3): list again. The stored file is in `$XDG_CONFIG_HOME/sluis/sessions` and holds no token and no session id.
+- **Ending does what "sign out everywhere" does** to each sign-in it ends: its refresh tokens are refused, and the applications that asked for it are told by back-channel logout. An access token that was already issued stays valid until it expires.
+- **One of `--session` and `--all` is required,** and not both.
+- **Not everything may end in one call.** When a bound is reached, the command says `not everything ended, run it again` and exits 1.
+- Text output names no session id. A step-up rule in policy may ask for a fresh `sluis login` (exit 3).
+
 ## `store restore prepare`
 
 It runs on the operator's machine, before [`plan`](#store-restore-plan). It reads no bootstrap file and dials nothing. It opens a [backup archive](/reference/backup-archive/) with a key that the archive lists, such as the backup recovery key, wraps the data keys again for a new node, and writes one document.
@@ -472,6 +490,7 @@ And these where they apply:
 | `kubeconfig` | `kubeconfig` | The kubeconfig, as one string of YAML. Text output prints it alone. |
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `kv` | every `kv` command | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`); `versions`, a list of `{ "version", "state", "created_at", "deleted_at" }` with the state `live`, `deleted` or `destroyed` (`delete`, `undelete`, `destroy --versions`); `secret_destroyed` (`destroy --secret`); `rewrap`, `{ "versions_seen", "versions_rewrapped", "generation" }`, also when the command fails after the first page (`rewrap`). Text output of `get` is the value alone. |
+| `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `already_ended` and `incomplete`, the last also when the command fails. A member that is empty, zero or false is left out. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |

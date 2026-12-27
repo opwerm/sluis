@@ -100,6 +100,8 @@ pub struct Limits {
     pub device_user_code: Rate,
     /// The key-value service, every method, per source address.
     pub kv_address: Rate,
+    /// The service over another person's sign-ins, every method, per source address.
+    pub sessions_address: Rate,
 }
 
 impl Default for Limits {
@@ -111,7 +113,7 @@ impl Default for Limits {
     /// (a mistyped code, the decision), and one code may be entered five times in ten minutes.
     /// An address may call the key-value service 600 times a minute: ten a second for as long as it likes, in a burst of
     /// 600, so a cluster that reads a few hundred secrets at once stays inside. Each call costs one write of the bucket and
-    /// its audit record.
+    /// its audit record. The calls over another person's sign-ins are an operator's, typed by hand: sixty a minute.
     fn default() -> Self {
         Self {
             token_client: Rate::per_minute(1200),
@@ -126,6 +128,7 @@ impl Default for Limits {
                 window: Duration::from_secs(600),
             },
             kv_address: Rate::per_minute(600),
+            sessions_address: Rate::per_minute(60),
         }
     }
 }
@@ -151,6 +154,7 @@ impl Limits {
             device_entry_address: pick(&b.device_entry_address, d.device_entry_address),
             device_user_code: pick(&b.device_user_code, d.device_user_code),
             kv_address: pick(&b.kv_address, d.kv_address),
+            sessions_address: pick(&b.sessions_address, d.sessions_address),
         }
     }
 }
@@ -171,7 +175,7 @@ pub struct Refused {
 ///
 /// [`Refused`], naming the first field that is out of bounds.
 pub fn check(b: &RateBound) -> Result<(), Refused> {
-    let fields: [(&Field, [&'static str; 2]); 9] = [
+    let fields: [(&Field, [&'static str; 2]); 10] = [
         (
             &b.token_client,
             ["token_client.limit", "token_client.window"],
@@ -205,6 +209,10 @@ pub fn check(b: &RateBound) -> Result<(), Refused> {
             ["device_user_code.limit", "device_user_code.window"],
         ),
         (&b.kv_address, ["kv_address.limit", "kv_address.window"]),
+        (
+            &b.sessions_address,
+            ["sessions_address.limit", "sessions_address.window"],
+        ),
     ];
     for (m, [limit, window]) in fields {
         let Some(m) = m.as_option() else { continue };
@@ -273,6 +281,7 @@ mod tests {
             d.recovery_address,
             d.device_address,
             d.kv_address,
+            d.sessions_address,
         ] {
             assert!(r.in_bounds(), "{r:?}");
         }

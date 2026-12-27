@@ -13,10 +13,10 @@ import (
 
 const repoConfig = "../../../tests/installations/local/config"
 
-func TestTheLocalConfigNamesAliceAndItsRealm(t *testing.T) {
+func TestTheLocalConfigNamesItsUsersAndItsRealm(t *testing.T) {
 	users, err := Users(repoConfig)
-	if err != nil || strings.Join(users, " ") != "alice" {
-		t.Fatalf("Users = %v, %v; want [alice]", users, err)
+	if err != nil || strings.Join(users, " ") != "alice bob" {
+		t.Fatalf("Users = %v, %v; want [alice bob]", users, err)
 	}
 	base, realm, err := Realm(repoConfig)
 	if err != nil || base != "http://127.0.0.1:8180" || realm != "sluis-test" {

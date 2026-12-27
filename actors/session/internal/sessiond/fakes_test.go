@@ -457,12 +457,16 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	f.n++
 	n := f.n
 	f.mu.Unlock()
+	// An operator's question is about another person, named by an account, and about no client.
+	operator := r.GetAction() == "session.list" || r.GetAction() == "session.end"
 	switch {
-	case r.GetAction() != "token.issue" && (r.GetAction() != "token.exchange" || r.GetRequester().GetId() == ""):
+	case operator && (r.GetResource().GetType() != "Account" || r.GetResource().GetId() == "" || r.GetClient() != nil):
+		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "resource")
+	case !operator && r.GetAction() != "token.issue" && (r.GetAction() != "token.exchange" || r.GetRequester().GetId() == ""):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "action")
 	case r.GetPerson().GetOrg() == "":
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "person.org")
-	case r.GetClient().GetKind() == "":
+	case !operator && r.GetClient().GetKind() == "":
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "client.kind")
 	case r.GetPerson().GetSubject() == "" || r.GetPerson().GetSubject() != r.GetPrincipal().GetId():
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "person.subject")
@@ -470,7 +474,10 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "tenant")
 	}
 	if f.decide != nil {
-		return wrapDecide(f.decide(r))
+		// An answer of nil with no error leaves the question to the default below.
+		if res, err := f.decide(r); res != nil || err != nil {
+			return wrapDecide(res, err)
+		}
 	}
 	id := fmt.Sprintf("d-%d", n)
 	verbs, ops := grantCaps(r)
