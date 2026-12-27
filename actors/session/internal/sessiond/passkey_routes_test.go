@@ -906,7 +906,7 @@ func TestTheRoutesThatAddAFactorTakeNoCredential(t *testing.T) {
 		}
 	}
 	slices.Sort(withCreds)
-	if want := []string{"Authorize", "Callback", "DeviceAuthorization", "Revoke", "Token", "UserInfo"}; !slices.Equal(withCreds, want) {
+	if want := []string{"Authorize", "Callback", "DeviceAuthorization", "EndSession", "Revoke", "Token", "UserInfo"}; !slices.Equal(withCreds, want) {
 		t.Errorf("methods that take a credential: %v, want %v: look at whether the new one can add a factor", withCreds, want)
 	}
 	for _, kind := range factorKinds {

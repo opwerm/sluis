@@ -138,7 +138,8 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | UserInfo | `GET\|POST /userinfo` | A bearer of a live sign-in |
 | Revocation | `POST /revoke` (RFC 7009) | The client the token was issued to |
 | Sign-out of the browser | `GET /signout`, `POST /signout` ([Sign-out of the browser](#sign-out-of-the-browser)) | A browser with a sign-in session |
-| Sign-out started by a client (not built yet) | `GET\|POST /end_session`, `GET /signed-out`; back-channel logout to relying parties | A browser; the relying party |
+| Sign-out started by a client | `GET\|POST /end_session` (OpenID Connect RP-Initiated Logout 1.0; `end_session_endpoint` in discovery) ([Sign-out started by a client](#sign-out-started-by-a-client)) | A browser |
+| Back-channel logout (not built yet) | A signed logout token that sluis sends to relying parties | The relying party |
 | Recovery | `POST /login/recovery`, a passkey assertion | An operator, when no upstream can vouch: see [Break-glass recovery](/security/break-glass/) |
 | Agent consent | `POST /login/agent-consent` | A signed-in person authorising an agent session ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)) |
 
@@ -195,7 +196,17 @@ A person signs a browser out at `/signout` ([0018](/decisions/0018-sign-in-sessi
 - **The post** is believed only with the sealed form cookie, the token of the form, the browser session the page was shown to, and Fetch Metadata that says the post came from the page itself. The session that ends is the one the cookie names, so a request can end nobody else's.
 - **Nothing outlives it.** A chain that names a browser session lives only while that item exists: a code redeemed after the sign-out, an approved device that had not polled yet, and a chain that the listing missed are all refused.
 - **Policy decides the deletes,** as for every end of a chain. Where it gives no grant, as for a held person, the browser forgets the session, the page says that the sessions were not ended, and the refresh tokens are refused by the same policy.
-- **Not built:** a client cannot start a sign-out (RP-initiated logout, [#779](https://github.com/truvity/sluis/issues/779)), and clients are not told of one (back-channel logout, [#780](https://github.com/truvity/sluis/issues/780)).
+- **Not built:** clients are not told of a sign-out (back-channel logout, [#780](https://github.com/truvity/sluis/issues/780)).
+
+##### Sign-out started by a client
+
+A web application sends the browser to `/end_session`, with GET or POST, to sign the person out and get them back (OpenID Connect RP-Initiated Logout 1.0; [#779](https://github.com/truvity/sluis/issues/779)). The parameters are `id_token_hint`, `client_id`, `post_logout_redirect_uri` and `state`; every other name is ignored, `logout_hint` and `ui_locales` among them, and a repeated one is refused.
+
+- **The person always confirms,** on sluis's page, whatever the hint says, so another site cannot end a session by itself. The page has a button that signs out and one that keeps the person signed in. Its post is the post of `/signout`, with the same checks, and what ends is what ends there.
+- **The hint** is an ID token of this issuer, signed by a key that is in the published key set, a key that no longer signs included, and its `aud` is the client. Its expiry is not checked ([REQ-SESS-008](/requirements/sess/#REQ-SESS-008)). A hint that fails any of this, and a hint of another client than `client_id` names, leaves a page that still signs out and sends the person nowhere. The hint is in no log and no audit record.
+- **The way back** needs a known client, from the hint or from `client_id`, and a `post_logout_redirect_uri` that is one of the `post_logout_redirects` of that client's `InstallationClient`, matched as a redirect URI is: exactly, except for the port of a loopback address of a `native` client. Then `state` goes back unchanged; one of more than 256 characters, or not of printable ASCII, means no way back. In every other case the person ends on the signed-out page.
+- **A post from another site** arrives without the session cookie, which is `SameSite=Lax`. sluis answers with a page of its own, whose button posts the same values again. The values are fields of that form, and sluis puts none of them in a URL.
+- **A browser with no session** is told that it is not signed in, with a link back to the application when the way back is good.
 
 #### Second factor
 

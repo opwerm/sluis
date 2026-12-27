@@ -23,9 +23,10 @@ import (
 //     the chains that began meanwhile, and takes the tenant's entry out of the cookie.
 //
 // The session that ends is the one the sealed cookie names, and the chains are those of its subject that name it, so a
-// request can end nobody else's. A chain that names a BrowserSession also lives only while the item exists (sessionAlive,
-// asked when a code is redeemed and at every refresh), so a chain that the listing missed gets no more tokens. Agent
-// sessions are not ended (0018), and the page says so. The session at the identity provider is not touched.
+// request can end nobody else's. A client can start this page too (endsession.go, /end_session). A chain that names a
+// BrowserSession also lives only while the item exists (sessionAlive, asked when a code is redeemed and at every
+// refresh), so a chain that the listing missed gets no more tokens. Agent sessions are not ended (0018), and the page
+// says so. The session at the identity provider is not touched.
 
 const (
 	// labelChainSubject makes the by_subject index of a SessionChain: a keyed hash of the subject.
@@ -202,17 +203,7 @@ func (s *Service) SignOutPage(ctx context.Context, req *connect.Request[sessionv
 	if bs == nil {
 		return notSignedInPage(ctx), nil
 	}
-	csrf, cookie, err := s.bindForm(ctx, &sessionv2alpha1.FormBinding{Page: formSignout, SessionId: bs.id}, now)
-	if err != nil {
-		return nil, err
-	}
-	return htmlPage(ctx, http.StatusOK, "signout", "Sign out", `<p>This ends the sign-in of this browser, and the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires.</p>
-<p><strong>Agent sessions that act for you stay.</strong> Your sign-ins in other browsers stay, and so does your sign-in at your identity provider.</p>
-<form method="post" action="/signout" data-sluis-action="signout">
-`+csrfField(csrf)+`
-<button type="submit">Sign out</button>
-</form>
-`, cookie), nil
+	return s.signOutForm(ctx, bs, logoutTarget{}, false, now)
 }
 
 // SignOut serves POST /signout.
@@ -230,6 +221,11 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 		}
 		return signOutRestartPage(ctx, clearFormCookie()), nil
 	}
+	switch r.GetDecision() {
+	case "", decisionSignOut, decisionStay:
+	default:
+		return refuse(reasonRequest)
+	}
 	// The form is checked before anything of the session is read.
 	form, err := s.openForm(ctx, formSignout, r.GetFormCookie(), r.GetCsrf(), now)
 	switch {
@@ -246,13 +242,24 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 	if e == nil || !equal(e.GetSessionId(), form.GetSessionId()) {
 		return refuse(reasonNoSession)
 	}
+	if r.GetDecision() == decisionStay {
+		// The person declined: nothing ends, and they are sent nowhere.
+		a := audited{action: actionSignout, tenant: tenant, reason: reasonDeclined}
+		if bs != nil {
+			a.subject = personSubject(tenant, bs.rec.GetSubject())
+		}
+		if err := s.record(ctx, a); err != nil {
+			return nil, err
+		}
+		return staySignedInPage(ctx, clearFormCookie()), nil
+	}
 	cookie, err := s.cookieWithout(ctx, entries, tenant)
 	if err != nil {
 		return nil, err
 	}
 	if bs == nil {
 		// Ended elsewhere, or past its limit, after the page was shown: the browser forgets it.
-		return signedOutPage(ctx, cookie, clearFormCookie()), nil
+		return s.signedOut(ctx, b.GetEnvironment(), form, cookie, clearFormCookie()), nil
 	}
 	subject := bs.rec.GetSubject()
 	person := personSubject(tenant, subject)
@@ -308,7 +315,7 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 		action: actionSignout, tenant: tenant, subject: person, policy: v.ref(),
 		sluis: map[string]any{"chains_ended": int64(n + m)},
 	})
-	return signedOutPage(ctx, cookie, clearFormCookie()), nil
+	return s.signedOut(ctx, b.GetEnvironment(), form, cookie, clearFormCookie()), nil
 }
 
 func notSignedInPage(ctx context.Context) *connect.Response[typev2alpha1.HttpReply] {

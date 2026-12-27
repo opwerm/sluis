@@ -113,6 +113,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("InstallationClient", "id", Show),
     ("InstallationClient", "kind", Show),
     ("InstallationClient", "redirects[]", Url),
+    ("InstallationClient", "post_logout_redirects[]", Url),
     ("InstallationClient", "requires[]", Show),
     ("InstallationClient", "ttl_cap", Duration),
     ("InstallationClient", "profile", Show),

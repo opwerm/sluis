@@ -179,7 +179,7 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	}
 
 	// --- 2g. The person signs the browser out: the device's refresh token ends with it.
-	fmt.Println("\n== 2g. sign-out of the browser (/signout)")
+	fmt.Println("\n== 2g. sign-out of the browser, started by an application (/end_session)")
 	if err := s.signOut(ctx); err != nil {
 		return fmt.Errorf("sign-out: %w", err)
 	}

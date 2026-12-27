@@ -716,6 +716,8 @@ type fakeSigner struct {
 	hideKey bool
 	keySets int           // how many times KeySet was asked
 	delay   time.Duration // how long KeySet takes
+	// more are further keys of the set: an earlier key that no longer signs, or an RS256 one.
+	more []jose.JSONWebKey
 }
 
 const fakeKID = "kid-1"
@@ -784,6 +786,7 @@ func (f *fakeSigner) KeySet(ctx context.Context, _ *connect.Request[signerv2alph
 		other, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 		set.Keys = append(set.Keys, jose.JSONWebKey{Key: &other.PublicKey, KeyID: "kid-other", Algorithm: string(jose.ES384), Use: "sig"})
 	}
+	set.Keys = append(set.Keys, f.more...)
 	b, err := json.Marshal(set)
 	if err != nil {
 		panic(err)

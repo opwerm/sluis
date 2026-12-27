@@ -126,7 +126,7 @@ A refusal tells a caller what to do, never why someone else may do more:
 | `token_client` | `/token` | the client | 1200 requests a minute |
 | `token_address` | `/token` | the source address | 300 requests a minute |
 | `authorize_client` | `/authorize` | the client | 1200 requests a minute |
-| `authorize_address` | `/authorize` and `/passkeys/signin`, which are one limit | the source address | 300 requests a minute |
+| `authorize_address` | `/authorize`, `/passkeys/signin` and `/end_session`, which are one limit | the source address | 300 requests a minute |
 | `recovery_address` | `/passkeys/add` and `/passkeys/register`, which are one limit | the source address | 30 requests a minute |
 | `device_address` | `/device_authorization`; the polls that follow count at `/token` | the source address | 10 requests a minute |
 | `device_entry_address` | the posts of the approval page, `/device` and `/device/decision`, which are one limit | the source address | 10 requests a minute |
@@ -140,7 +140,7 @@ A refusal tells a caller what to do, never why someone else may do more:
 - **A source address is never stored.** The id of its bucket is the first 128 bits of `Mac` at key@ over the `mac` key of the boundary, label `sluis-rate-address-v1`, of the address ([REQ-SEC-027](/requirements/sec/#REQ-SEC-027)). An IPv6 address counts as its /64.
 - **The address is the last of `X-Forwarded-For`,** the one the forwarder wrote; `entry` serves no other peer, and what a client wrote in front of it is not read. A request that carries no usable address is not counted against an address, because one bucket for all of them would let anyone lock everyone out ([REQ-SEC-017](/requirements/sec/#REQ-SEC-017)); the forwarder of an installation must send the header.
 - **The address is counted first, before the body is read; the client is counted when the request is well formed.** A source past its bound is refused before it can spend the bucket of a client.
-- **A refusal is 429** with the fixed body and `Retry-After: 5`, the same for every limit and every subject. The word of the limit is in the audit record only, as the reason of a failed `entry.token`, `entry.authorize`, `entry.passkeys_signin`, `entry.passkeys_add`, `entry.passkeys_register`, `entry.device_authorization`, `entry.device`, `entry.device_decision` or `entry.kv`: `rate_token_client`, `rate_token_address`, `rate_authorize_client`, `rate_authorize_address`, `rate_recovery_address`, `rate_device_address`, `rate_device_entry_address`, `rate_device_user_code` or `rate_kv_address`. The records are the count of refusals.
+- **A refusal is 429** with the fixed body and `Retry-After: 5`, the same for every limit and every subject. The word of the limit is in the audit record only, as the reason of a failed `entry.token`, `entry.authorize`, `entry.passkeys_signin`, `entry.passkeys_add`, `entry.passkeys_register`, `entry.device_authorization`, `entry.device`, `entry.device_decision`, `entry.end_session` or `entry.kv`: `rate_token_client`, `rate_token_address`, `rate_authorize_client`, `rate_authorize_address`, `rate_recovery_address`, `rate_device_address`, `rate_device_entry_address`, `rate_device_user_code` or `rate_kv_address`. The records are the count of refusals.
 - **A limiter that cannot read or write its bucket, or ask key@, fails closed:** 503 with the fixed body, and the reason `rate_store` or `rate_key` in the audit record.
 
 ### OAuth and OpenID Connect endpoints

@@ -1799,6 +1799,7 @@ type SignOutRequest struct {
 	Csrf          string                 `protobuf:"bytes,1,opt,name=csrf,proto3" json:"csrf,omitempty"`                                        // the token field of the form
 	FormCookie    string                 `protobuf:"bytes,2,opt,name=form_cookie,json=formCookie,proto3" json:"form_cookie,omitempty"`          // the value of __Host-sluis_form
 	SessionCookie string                 `protobuf:"bytes,3,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"` // the value of __Host-sluis_session
+	Decision      string                 `protobuf:"bytes,4,opt,name=decision,proto3" json:"decision,omitempty"`                                // the button: empty or "sign_out" signs out, "stay" declines and ends nothing
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1854,22 +1855,118 @@ func (x *SignOutRequest) GetSessionCookie() string {
 	return ""
 }
 
+func (x *SignOutRequest) GetDecision() string {
+	if x != nil {
+		return x.Decision
+	}
+	return ""
+}
+
+// EndSessionRequest is a sign-out that a client starts (OpenID Connect RP-Initiated Logout 1.0 section 2). logout_hint and
+// ui_locales are accepted by entry and not passed on.
+type EndSessionRequest struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	IdTokenHint           string                 `protobuf:"bytes,1,opt,name=id_token_hint,json=idTokenHint,proto3" json:"id_token_hint,omitempty"`                                 // an ID token this issuer made for the client; it may have expired
+	ClientId              string                 `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                            // the client that asks
+	PostLogoutRedirectUri string                 `protobuf:"bytes,3,opt,name=post_logout_redirect_uri,json=postLogoutRedirectUri,proto3" json:"post_logout_redirect_uri,omitempty"` // where to send the person back
+	State                 string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`                                                                  // the client's opaque state, returned with the redirect
+	SessionCookie         string                 `protobuf:"bytes,5,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"`                             // the value of __Host-sluis_session, empty when the browser sent none
+	CrossSite             bool                   `protobuf:"varint,6,opt,name=cross_site,json=crossSite,proto3" json:"cross_site,omitempty"`                                        // a post that did not come from a page of sluis and carries no session cookie: the page asks the person to go on
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *EndSessionRequest) Reset() {
+	*x = EndSessionRequest{}
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EndSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EndSessionRequest) ProtoMessage() {}
+
+func (x *EndSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EndSessionRequest.ProtoReflect.Descriptor instead.
+func (*EndSessionRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *EndSessionRequest) GetIdTokenHint() string {
+	if x != nil {
+		return x.IdTokenHint
+	}
+	return ""
+}
+
+func (x *EndSessionRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *EndSessionRequest) GetPostLogoutRedirectUri() string {
+	if x != nil {
+		return x.PostLogoutRedirectUri
+	}
+	return ""
+}
+
+func (x *EndSessionRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *EndSessionRequest) GetSessionCookie() string {
+	if x != nil {
+		return x.SessionCookie
+	}
+	return ""
+}
+
+func (x *EndSessionRequest) GetCrossSite() bool {
+	if x != nil {
+		return x.CrossSite
+	}
+	return false
+}
+
 // FormBinding is what the form cookie of a page of sluis holds: what ties the next post to the page that was shown. It never
 // leaves session unsealed (sealed at key@ under the boundary's cookie key).
 type FormBinding struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Page          string                 `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`                            // which page set it: a value of one form is not accepted by another
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"` // the BrowserSession the page was shown to; empty when the page needs none
-	Csrf          string                 `protobuf:"bytes,3,opt,name=csrf,proto3" json:"csrf,omitempty"`                            // the token the form carries too
-	UserCode      string                 `protobuf:"bytes,4,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`    // the normalised user code the page showed; empty before a code is typed
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"` // when the form stops working
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Page                  string                 `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`                                                                    // which page set it: a value of one form is not accepted by another
+	SessionId             string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`                                         // the BrowserSession the page was shown to; empty when the page needs none
+	Csrf                  string                 `protobuf:"bytes,3,opt,name=csrf,proto3" json:"csrf,omitempty"`                                                                    // the token the form carries too
+	UserCode              string                 `protobuf:"bytes,4,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`                                            // the normalised user code the page showed; empty before a code is typed
+	ExpiresAt             *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                                         // when the form stops working
+	ClientId              string                 `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                            // the client that started a sign-out, when the person may be sent back to it
+	PostLogoutRedirectUri string                 `protobuf:"bytes,7,opt,name=post_logout_redirect_uri,json=postLogoutRedirectUri,proto3" json:"post_logout_redirect_uri,omitempty"` // where the person is sent after the sign-out; empty for nowhere
+	State                 string                 `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`                                                                  // the client's state, sent with that redirect
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *FormBinding) Reset() {
 	*x = FormBinding{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[21]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1881,7 +1978,7 @@ func (x *FormBinding) String() string {
 func (*FormBinding) ProtoMessage() {}
 
 func (x *FormBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[21]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1894,7 +1991,7 @@ func (x *FormBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FormBinding.ProtoReflect.Descriptor instead.
 func (*FormBinding) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{21}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *FormBinding) GetPage() string {
@@ -1932,6 +2029,27 @@ func (x *FormBinding) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *FormBinding) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *FormBinding) GetPostLogoutRedirectUri() string {
+	if x != nil {
+		return x.PostLogoutRedirectUri
+	}
+	return ""
+}
+
+func (x *FormBinding) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes
 // (REQ-AUTHN-117). An address and a user-agent are personal, so a DeviceCode holds them sealed.
 type DeviceRequest struct {
@@ -1944,7 +2062,7 @@ type DeviceRequest struct {
 
 func (x *DeviceRequest) Reset() {
 	*x = DeviceRequest{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[22]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1956,7 +2074,7 @@ func (x *DeviceRequest) String() string {
 func (*DeviceRequest) ProtoMessage() {}
 
 func (x *DeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[22]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1969,7 +2087,7 @@ func (x *DeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceRequest.ProtoReflect.Descriptor instead.
 func (*DeviceRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{22}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DeviceRequest) GetAddress() string {
@@ -2012,7 +2130,7 @@ type SessionChain struct {
 
 func (x *SessionChain) Reset() {
 	*x = SessionChain{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[23]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2142,7 @@ func (x *SessionChain) String() string {
 func (*SessionChain) ProtoMessage() {}
 
 func (x *SessionChain) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[23]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2155,7 @@ func (x *SessionChain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionChain.ProtoReflect.Descriptor instead.
 func (*SessionChain) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{23}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SessionChain) GetSubject() string {
@@ -2168,7 +2286,7 @@ type BrowserSession struct {
 
 func (x *BrowserSession) Reset() {
 	*x = BrowserSession{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[24]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2180,7 +2298,7 @@ func (x *BrowserSession) String() string {
 func (*BrowserSession) ProtoMessage() {}
 
 func (x *BrowserSession) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[24]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2193,7 +2311,7 @@ func (x *BrowserSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserSession.ProtoReflect.Descriptor instead.
 func (*BrowserSession) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{24}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *BrowserSession) GetSubject() string {
@@ -2284,7 +2402,7 @@ type SessionCookie struct {
 
 func (x *SessionCookie) Reset() {
 	*x = SessionCookie{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[25]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2296,7 +2414,7 @@ func (x *SessionCookie) String() string {
 func (*SessionCookie) ProtoMessage() {}
 
 func (x *SessionCookie) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[25]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2309,7 +2427,7 @@ func (x *SessionCookie) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCookie.ProtoReflect.Descriptor instead.
 func (*SessionCookie) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{25}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SessionCookie) GetEntries() []*SessionCookieEntry {
@@ -2331,7 +2449,7 @@ type SessionCookieEntry struct {
 
 func (x *SessionCookieEntry) Reset() {
 	*x = SessionCookieEntry{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[26]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2343,7 +2461,7 @@ func (x *SessionCookieEntry) String() string {
 func (*SessionCookieEntry) ProtoMessage() {}
 
 func (x *SessionCookieEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[26]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2356,7 +2474,7 @@ func (x *SessionCookieEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCookieEntry.ProtoReflect.Descriptor instead.
 func (*SessionCookieEntry) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{26}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SessionCookieEntry) GetTenant() string {
@@ -2410,7 +2528,7 @@ type StaffPasskey struct {
 
 func (x *StaffPasskey) Reset() {
 	*x = StaffPasskey{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[27]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2422,7 +2540,7 @@ func (x *StaffPasskey) String() string {
 func (*StaffPasskey) ProtoMessage() {}
 
 func (x *StaffPasskey) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[27]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2435,7 +2553,7 @@ func (x *StaffPasskey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StaffPasskey.ProtoReflect.Descriptor instead.
 func (*StaffPasskey) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{27}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StaffPasskey) GetSubject() string {
@@ -2576,7 +2694,7 @@ type WebAuthnChallenge struct {
 
 func (x *WebAuthnChallenge) Reset() {
 	*x = WebAuthnChallenge{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[28]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2588,7 +2706,7 @@ func (x *WebAuthnChallenge) String() string {
 func (*WebAuthnChallenge) ProtoMessage() {}
 
 func (x *WebAuthnChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[28]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2601,7 +2719,7 @@ func (x *WebAuthnChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebAuthnChallenge.ProtoReflect.Descriptor instead.
 func (*WebAuthnChallenge) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{28}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WebAuthnChallenge) GetCeremony() string {
@@ -2634,7 +2752,7 @@ type PasskeyCeremony struct {
 
 func (x *PasskeyCeremony) Reset() {
 	*x = PasskeyCeremony{}
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[29]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2646,7 +2764,7 @@ func (x *PasskeyCeremony) String() string {
 func (*PasskeyCeremony) ProtoMessage() {}
 
 func (x *PasskeyCeremony) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[29]
+	mi := &file_sluis_session_v2alpha1_session_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2659,7 +2777,7 @@ func (x *PasskeyCeremony) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PasskeyCeremony.ProtoReflect.Descriptor instead.
 func (*PasskeyCeremony) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{29}
+	return file_sluis_session_v2alpha1_session_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PasskeyCeremony) GetCeremony() string {
@@ -2933,12 +3051,21 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x0fbrowser_session\x18\x12 \x01(\tR\x0ebrowserSessionB\x06\n" +
 	"\x04_acr\";\n" +
 	"\x12SignOutPageRequest\x12%\n" +
-	"\x0esession_cookie\x18\x01 \x01(\tR\rsessionCookie\"l\n" +
+	"\x0esession_cookie\x18\x01 \x01(\tR\rsessionCookie\"\x88\x01\n" +
 	"\x0eSignOutRequest\x12\x12\n" +
 	"\x04csrf\x18\x01 \x01(\tR\x04csrf\x12\x1f\n" +
 	"\vform_cookie\x18\x02 \x01(\tR\n" +
 	"formCookie\x12%\n" +
-	"\x0esession_cookie\x18\x03 \x01(\tR\rsessionCookie\"\xac\x01\n" +
+	"\x0esession_cookie\x18\x03 \x01(\tR\rsessionCookie\x12\x1a\n" +
+	"\bdecision\x18\x04 \x01(\tR\bdecision\"\xe9\x01\n" +
+	"\x11EndSessionRequest\x12\"\n" +
+	"\rid_token_hint\x18\x01 \x01(\tR\vidTokenHint\x12\x1b\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\x127\n" +
+	"\x18post_logout_redirect_uri\x18\x03 \x01(\tR\x15postLogoutRedirectUri\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12%\n" +
+	"\x0esession_cookie\x18\x05 \x01(\tR\rsessionCookie\x12\x1d\n" +
+	"\n" +
+	"cross_site\x18\x06 \x01(\bR\tcrossSite\"\x98\x02\n" +
 	"\vFormBinding\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\tR\x04page\x12\x1d\n" +
 	"\n" +
@@ -2946,7 +3073,10 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x04csrf\x18\x03 \x01(\tR\x04csrf\x12\x1b\n" +
 	"\tuser_code\x18\x04 \x01(\tR\buserCode\x129\n" +
 	"\n" +
-	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"H\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1b\n" +
+	"\tclient_id\x18\x06 \x01(\tR\bclientId\x127\n" +
+	"\x18post_logout_redirect_uri\x18\a \x01(\tR\x15postLogoutRedirectUri\x12\x14\n" +
+	"\x05state\x18\b \x01(\tR\x05state\"H\n" +
 	"\rDeviceRequest\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1d\n" +
 	"\n" +
@@ -3044,7 +3174,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\tauth_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\bauthTime\x12\x1d\n" +
 	"\n" +
 	"pending_id\x18\r \x01(\tR\tpendingIdB\x06\n" +
-	"\x04_acr2\xfc\t\n" +
+	"\x04_acr2\xd5\n" +
+	"\n" +
 	"\x0eSessionService\x12U\n" +
 	"\tAuthorize\x12(.sluis.session.v2alpha1.AuthorizeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12S\n" +
 	"\bCallback\x12'.sluis.session.v2alpha1.CallbackRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12M\n" +
@@ -3061,7 +3192,9 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\fDeviceLookup\x12+.sluis.session.v2alpha1.DeviceLookupRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12_\n" +
 	"\x0eDeviceDecision\x12-.sluis.session.v2alpha1.DeviceDecisionRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12Y\n" +
 	"\vSignOutPage\x12*.sluis.session.v2alpha1.SignOutPageRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12Q\n" +
-	"\aSignOut\x12&.sluis.session.v2alpha1.SignOutRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xdc\x01\n" +
+	"\aSignOut\x12&.sluis.session.v2alpha1.SignOutRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12W\n" +
+	"\n" +
+	"EndSession\x12).sluis.session.v2alpha1.EndSessionRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xdc\x01\n" +
 	"\x1acom.sluis.session.v2alpha1B\fSessionProtoP\x01Z6sluis.id/gen/go/sluis/session/v2alpha1;sessionv2alpha1\xa2\x02\x03SSX\xaa\x02\x16Sluis.Session.V2alpha1\xca\x02\x16Sluis\\Session\\V2alpha1\xe2\x02\"Sluis\\Session\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Session::V2alpha1b\x06proto3"
 
 var (
@@ -3076,7 +3209,7 @@ func file_sluis_session_v2alpha1_session_proto_rawDescGZIP() []byte {
 	return file_sluis_session_v2alpha1_session_proto_rawDescData
 }
 
-var file_sluis_session_v2alpha1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_sluis_session_v2alpha1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_sluis_session_v2alpha1_session_proto_goTypes = []any{
 	(*AuthorizeRequest)(nil),           // 0: sluis.session.v2alpha1.AuthorizeRequest
 	(*CallbackRequest)(nil),            // 1: sluis.session.v2alpha1.CallbackRequest
@@ -3099,44 +3232,45 @@ var file_sluis_session_v2alpha1_session_proto_goTypes = []any{
 	(*DeviceCode)(nil),                 // 18: sluis.session.v2alpha1.DeviceCode
 	(*SignOutPageRequest)(nil),         // 19: sluis.session.v2alpha1.SignOutPageRequest
 	(*SignOutRequest)(nil),             // 20: sluis.session.v2alpha1.SignOutRequest
-	(*FormBinding)(nil),                // 21: sluis.session.v2alpha1.FormBinding
-	(*DeviceRequest)(nil),              // 22: sluis.session.v2alpha1.DeviceRequest
-	(*SessionChain)(nil),               // 23: sluis.session.v2alpha1.SessionChain
-	(*BrowserSession)(nil),             // 24: sluis.session.v2alpha1.BrowserSession
-	(*SessionCookie)(nil),              // 25: sluis.session.v2alpha1.SessionCookie
-	(*SessionCookieEntry)(nil),         // 26: sluis.session.v2alpha1.SessionCookieEntry
-	(*StaffPasskey)(nil),               // 27: sluis.session.v2alpha1.StaffPasskey
-	(*WebAuthnChallenge)(nil),          // 28: sluis.session.v2alpha1.WebAuthnChallenge
-	(*PasskeyCeremony)(nil),            // 29: sluis.session.v2alpha1.PasskeyCeremony
-	(*timestamppb.Timestamp)(nil),      // 30: google.protobuf.Timestamp
-	(*v2alpha1.HttpReply)(nil),         // 31: sluis.type.v2alpha1.HttpReply
+	(*EndSessionRequest)(nil),          // 21: sluis.session.v2alpha1.EndSessionRequest
+	(*FormBinding)(nil),                // 22: sluis.session.v2alpha1.FormBinding
+	(*DeviceRequest)(nil),              // 23: sluis.session.v2alpha1.DeviceRequest
+	(*SessionChain)(nil),               // 24: sluis.session.v2alpha1.SessionChain
+	(*BrowserSession)(nil),             // 25: sluis.session.v2alpha1.BrowserSession
+	(*SessionCookie)(nil),              // 26: sluis.session.v2alpha1.SessionCookie
+	(*SessionCookieEntry)(nil),         // 27: sluis.session.v2alpha1.SessionCookieEntry
+	(*StaffPasskey)(nil),               // 28: sluis.session.v2alpha1.StaffPasskey
+	(*WebAuthnChallenge)(nil),          // 29: sluis.session.v2alpha1.WebAuthnChallenge
+	(*PasskeyCeremony)(nil),            // 30: sluis.session.v2alpha1.PasskeyCeremony
+	(*timestamppb.Timestamp)(nil),      // 31: google.protobuf.Timestamp
+	(*v2alpha1.HttpReply)(nil),         // 32: sluis.type.v2alpha1.HttpReply
 }
 var file_sluis_session_v2alpha1_session_proto_depIdxs = []int32{
-	30, // 0: sluis.session.v2alpha1.PendingSignIn.created_at:type_name -> google.protobuf.Timestamp
-	30, // 1: sluis.session.v2alpha1.PendingSignIn.expires_at:type_name -> google.protobuf.Timestamp
-	30, // 2: sluis.session.v2alpha1.Person.created_at:type_name -> google.protobuf.Timestamp
-	30, // 3: sluis.session.v2alpha1.AuthCode.authenticated_at:type_name -> google.protobuf.Timestamp
-	30, // 4: sluis.session.v2alpha1.AuthCode.auth_time:type_name -> google.protobuf.Timestamp
-	30, // 5: sluis.session.v2alpha1.DeviceCode.created_at:type_name -> google.protobuf.Timestamp
-	30, // 6: sluis.session.v2alpha1.DeviceCode.last_poll_at:type_name -> google.protobuf.Timestamp
-	30, // 7: sluis.session.v2alpha1.DeviceCode.authenticated_at:type_name -> google.protobuf.Timestamp
-	30, // 8: sluis.session.v2alpha1.DeviceCode.auth_time:type_name -> google.protobuf.Timestamp
-	30, // 9: sluis.session.v2alpha1.FormBinding.expires_at:type_name -> google.protobuf.Timestamp
-	30, // 10: sluis.session.v2alpha1.SessionChain.started_at:type_name -> google.protobuf.Timestamp
-	30, // 11: sluis.session.v2alpha1.SessionChain.ends_at:type_name -> google.protobuf.Timestamp
-	30, // 12: sluis.session.v2alpha1.SessionChain.refreshed_at:type_name -> google.protobuf.Timestamp
-	30, // 13: sluis.session.v2alpha1.SessionChain.auth_time:type_name -> google.protobuf.Timestamp
-	30, // 14: sluis.session.v2alpha1.BrowserSession.started_at:type_name -> google.protobuf.Timestamp
-	30, // 15: sluis.session.v2alpha1.BrowserSession.ends_at:type_name -> google.protobuf.Timestamp
-	30, // 16: sluis.session.v2alpha1.BrowserSession.authenticated_at:type_name -> google.protobuf.Timestamp
-	30, // 17: sluis.session.v2alpha1.BrowserSession.auth_time:type_name -> google.protobuf.Timestamp
-	30, // 18: sluis.session.v2alpha1.BrowserSession.upstream_checked_at:type_name -> google.protobuf.Timestamp
-	26, // 19: sluis.session.v2alpha1.SessionCookie.entries:type_name -> sluis.session.v2alpha1.SessionCookieEntry
-	30, // 20: sluis.session.v2alpha1.StaffPasskey.created_at:type_name -> google.protobuf.Timestamp
-	30, // 21: sluis.session.v2alpha1.StaffPasskey.last_used_at:type_name -> google.protobuf.Timestamp
-	30, // 22: sluis.session.v2alpha1.StaffPasskey.upstream_checked_at:type_name -> google.protobuf.Timestamp
-	30, // 23: sluis.session.v2alpha1.PasskeyCeremony.expires_at:type_name -> google.protobuf.Timestamp
-	30, // 24: sluis.session.v2alpha1.PasskeyCeremony.auth_time:type_name -> google.protobuf.Timestamp
+	31, // 0: sluis.session.v2alpha1.PendingSignIn.created_at:type_name -> google.protobuf.Timestamp
+	31, // 1: sluis.session.v2alpha1.PendingSignIn.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 2: sluis.session.v2alpha1.Person.created_at:type_name -> google.protobuf.Timestamp
+	31, // 3: sluis.session.v2alpha1.AuthCode.authenticated_at:type_name -> google.protobuf.Timestamp
+	31, // 4: sluis.session.v2alpha1.AuthCode.auth_time:type_name -> google.protobuf.Timestamp
+	31, // 5: sluis.session.v2alpha1.DeviceCode.created_at:type_name -> google.protobuf.Timestamp
+	31, // 6: sluis.session.v2alpha1.DeviceCode.last_poll_at:type_name -> google.protobuf.Timestamp
+	31, // 7: sluis.session.v2alpha1.DeviceCode.authenticated_at:type_name -> google.protobuf.Timestamp
+	31, // 8: sluis.session.v2alpha1.DeviceCode.auth_time:type_name -> google.protobuf.Timestamp
+	31, // 9: sluis.session.v2alpha1.FormBinding.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 10: sluis.session.v2alpha1.SessionChain.started_at:type_name -> google.protobuf.Timestamp
+	31, // 11: sluis.session.v2alpha1.SessionChain.ends_at:type_name -> google.protobuf.Timestamp
+	31, // 12: sluis.session.v2alpha1.SessionChain.refreshed_at:type_name -> google.protobuf.Timestamp
+	31, // 13: sluis.session.v2alpha1.SessionChain.auth_time:type_name -> google.protobuf.Timestamp
+	31, // 14: sluis.session.v2alpha1.BrowserSession.started_at:type_name -> google.protobuf.Timestamp
+	31, // 15: sluis.session.v2alpha1.BrowserSession.ends_at:type_name -> google.protobuf.Timestamp
+	31, // 16: sluis.session.v2alpha1.BrowserSession.authenticated_at:type_name -> google.protobuf.Timestamp
+	31, // 17: sluis.session.v2alpha1.BrowserSession.auth_time:type_name -> google.protobuf.Timestamp
+	31, // 18: sluis.session.v2alpha1.BrowserSession.upstream_checked_at:type_name -> google.protobuf.Timestamp
+	27, // 19: sluis.session.v2alpha1.SessionCookie.entries:type_name -> sluis.session.v2alpha1.SessionCookieEntry
+	31, // 20: sluis.session.v2alpha1.StaffPasskey.created_at:type_name -> google.protobuf.Timestamp
+	31, // 21: sluis.session.v2alpha1.StaffPasskey.last_used_at:type_name -> google.protobuf.Timestamp
+	31, // 22: sluis.session.v2alpha1.StaffPasskey.upstream_checked_at:type_name -> google.protobuf.Timestamp
+	31, // 23: sluis.session.v2alpha1.PasskeyCeremony.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 24: sluis.session.v2alpha1.PasskeyCeremony.auth_time:type_name -> google.protobuf.Timestamp
 	0,  // 25: sluis.session.v2alpha1.SessionService.Authorize:input_type -> sluis.session.v2alpha1.AuthorizeRequest
 	1,  // 26: sluis.session.v2alpha1.SessionService.Callback:input_type -> sluis.session.v2alpha1.CallbackRequest
 	2,  // 27: sluis.session.v2alpha1.SessionService.Token:input_type -> sluis.session.v2alpha1.TokenRequest
@@ -3151,22 +3285,24 @@ var file_sluis_session_v2alpha1_session_proto_depIdxs = []int32{
 	6,  // 36: sluis.session.v2alpha1.SessionService.DeviceDecision:input_type -> sluis.session.v2alpha1.DeviceDecisionRequest
 	19, // 37: sluis.session.v2alpha1.SessionService.SignOutPage:input_type -> sluis.session.v2alpha1.SignOutPageRequest
 	20, // 38: sluis.session.v2alpha1.SessionService.SignOut:input_type -> sluis.session.v2alpha1.SignOutRequest
-	31, // 39: sluis.session.v2alpha1.SessionService.Authorize:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 40: sluis.session.v2alpha1.SessionService.Callback:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 41: sluis.session.v2alpha1.SessionService.Token:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 42: sluis.session.v2alpha1.SessionService.UserInfo:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 43: sluis.session.v2alpha1.SessionService.Revoke:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 44: sluis.session.v2alpha1.SessionService.PasskeyAdd:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 45: sluis.session.v2alpha1.SessionService.PasskeyRegister:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 46: sluis.session.v2alpha1.SessionService.PasskeySignIn:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 47: sluis.session.v2alpha1.SessionService.DeviceAuthorization:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 48: sluis.session.v2alpha1.SessionService.DevicePage:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 49: sluis.session.v2alpha1.SessionService.DeviceLookup:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 50: sluis.session.v2alpha1.SessionService.DeviceDecision:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 51: sluis.session.v2alpha1.SessionService.SignOutPage:output_type -> sluis.type.v2alpha1.HttpReply
-	31, // 52: sluis.session.v2alpha1.SessionService.SignOut:output_type -> sluis.type.v2alpha1.HttpReply
-	39, // [39:53] is the sub-list for method output_type
-	25, // [25:39] is the sub-list for method input_type
+	21, // 39: sluis.session.v2alpha1.SessionService.EndSession:input_type -> sluis.session.v2alpha1.EndSessionRequest
+	32, // 40: sluis.session.v2alpha1.SessionService.Authorize:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 41: sluis.session.v2alpha1.SessionService.Callback:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 42: sluis.session.v2alpha1.SessionService.Token:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 43: sluis.session.v2alpha1.SessionService.UserInfo:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 44: sluis.session.v2alpha1.SessionService.Revoke:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 45: sluis.session.v2alpha1.SessionService.PasskeyAdd:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 46: sluis.session.v2alpha1.SessionService.PasskeyRegister:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 47: sluis.session.v2alpha1.SessionService.PasskeySignIn:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 48: sluis.session.v2alpha1.SessionService.DeviceAuthorization:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 49: sluis.session.v2alpha1.SessionService.DevicePage:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 50: sluis.session.v2alpha1.SessionService.DeviceLookup:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 51: sluis.session.v2alpha1.SessionService.DeviceDecision:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 52: sluis.session.v2alpha1.SessionService.SignOutPage:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 53: sluis.session.v2alpha1.SessionService.SignOut:output_type -> sluis.type.v2alpha1.HttpReply
+	32, // 54: sluis.session.v2alpha1.SessionService.EndSession:output_type -> sluis.type.v2alpha1.HttpReply
+	40, // [40:55] is the sub-list for method output_type
+	25, // [25:40] is the sub-list for method input_type
 	25, // [25:25] is the sub-list for extension type_name
 	25, // [25:25] is the sub-list for extension extendee
 	0,  // [0:25] is the sub-list for field type_name
@@ -3180,16 +3316,16 @@ func file_sluis_session_v2alpha1_session_proto_init() {
 	file_sluis_session_v2alpha1_session_proto_msgTypes[12].OneofWrappers = []any{}
 	file_sluis_session_v2alpha1_session_proto_msgTypes[17].OneofWrappers = []any{}
 	file_sluis_session_v2alpha1_session_proto_msgTypes[18].OneofWrappers = []any{}
-	file_sluis_session_v2alpha1_session_proto_msgTypes[23].OneofWrappers = []any{}
 	file_sluis_session_v2alpha1_session_proto_msgTypes[24].OneofWrappers = []any{}
-	file_sluis_session_v2alpha1_session_proto_msgTypes[29].OneofWrappers = []any{}
+	file_sluis_session_v2alpha1_session_proto_msgTypes[25].OneofWrappers = []any{}
+	file_sluis_session_v2alpha1_session_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_session_v2alpha1_session_proto_rawDesc), len(file_sluis_session_v2alpha1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

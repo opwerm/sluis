@@ -1175,6 +1175,7 @@ actions:
   - {<<: *entry, name: entry.device, example: {caller: harness-forwarder, operation: device, activity: {id: 2}, sluis: {route: device, http_status: 200}}}
   - {<<: *entry, name: entry.device_decision, example: {caller: harness-forwarder, operation: device_decision, activity: {id: 1}, sluis: {route: device_decision, http_status: 200}}}
   - {<<: *entry, name: entry.signout, example: {caller: harness-forwarder, operation: signout, activity: {id: 1}, sluis: {route: signout, http_status: 200}}}
+  - {<<: *entry, name: entry.end_session, example: {caller: harness-forwarder, operation: end_session, activity: {id: 2}, sluis: {route: end_session, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_add, example: {caller: harness-forwarder, operation: passkeys_add, activity: {id: 2}, sluis: {route: passkeys_add, http_status: 302}}}
   - {<<: *entry, name: entry.passkeys_register, example: {caller: harness-forwarder, operation: passkeys_register, activity: {id: 1}, sluis: {route: passkeys_register, http_status: 200}}}
   - {<<: *entry, name: entry.passkeys_signin, example: {caller: harness-forwarder, operation: passkeys_signin, activity: {id: 1}, sluis: {route: passkeys_signin, http_status: 200}}}

@@ -118,8 +118,25 @@ pub(crate) const DEVICE_DECISION: &[&str] = &["decision", "csrf"];
 /// `SignOutPageRequest` without `session_cookie`, which is a header: the page takes nothing from its link.
 pub(crate) const SIGNOUT_PAGE: &[&str] = &[];
 
-/// `SignOutRequest` without the two cookies: the token of the page's form. Whose session ends is what the cookies say.
-pub(crate) const SIGNOUT: &[&str] = &["csrf"];
+/// `SignOutRequest` without the two cookies: the token of the page's form and the button pressed on a page that a client
+/// started. Whose session ends is what the cookies say.
+pub(crate) const SIGNOUT: &[&str] = &["csrf", "decision"];
+
+/// `EndSessionRequest` without `session_cookie`, which is a header, and `cross_site`, which the edge reads from the request:
+/// the parameters of OpenID Connect RP-Initiated Logout 1.0 section 2. Every other name is ignored, as at `/authorize`: a
+/// browser brings the request, and a person who is sent here to sign out should not end at an error for a name that sluis
+/// does not know. `logout_hint` and `ui_locales` are among them: sluis signs out the session of the browser, whoever the
+/// hint names, and its pages are in one language.
+pub(crate) const END_SESSION: &[&str] = &[
+    "id_token_hint",
+    "client_id",
+    "post_logout_redirect_uri",
+    "state",
+];
+
+/// The field of the form of sluis's own page that sends a post from another site on from sluis's origin. It says that the
+/// request has been sent on once, so a browser that does not send `Sec-Fetch-Site` does not get that page again.
+pub(crate) const END_SESSION_CONTINUED: &str = "continue";
 
 /// `TokenExchangeRequest`: RFC 8693 section 2.1, and `client_secret` of RFC 6749 section 2.3.1.
 /// `authorization` is a header.
@@ -278,6 +295,10 @@ mod tests {
         assert_eq!(
             fields(SESSION, "SignOutRequest"),
             set(SIGNOUT, &["form_cookie", "session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "EndSessionRequest"),
+            set(END_SESSION, &["session_cookie", "cross_site"])
         );
         assert_eq!(
             fields(EXCHANGE, "TokenExchangeRequest"),

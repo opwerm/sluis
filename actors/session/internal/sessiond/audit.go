@@ -114,6 +114,7 @@ const (
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
 	reasonPasskeyClone    = "passkey_clone"    // the counter of a device-bound passkey did not rise
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
+	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
 )
 
 // reasons is the closed list of the words above: the only reasons a refusal is logged or audited with.
@@ -123,7 +124,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
-	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut,
+	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

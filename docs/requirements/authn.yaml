@@ -1661,12 +1661,13 @@ requirements:
     rationale: "A post-logout address that is plain http is as open to the network as a redirect address, and v1 closed both in one advisory (ADR 0021)."
     level: MUST
     source: security-review
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "2.1", depth: Full}
     features: ["parity"]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "policy-load negative test for a registered post-logout URI with a non-loopback http address, with the post-logout field of ADR 0021"}
 
