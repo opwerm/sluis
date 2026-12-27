@@ -190,6 +190,11 @@ func (v *Verifier) verifyOwn(ctx context.Context, tok *jose.JSONWebSignature) (*
 		}
 		return nil, unavailable("store", err)
 	}
+	// The token of an agent client is no subject, however native and public the client is: it was issued while the client
+	// was a person's, or by nothing this build does.
+	if !humanSessions(c) {
+		return nil, invalidRequest(reasonSessionClass)
+	}
 	if !mayBeExchanged(c) {
 		return nil, invalidRequest(reasonClientKind)
 	}

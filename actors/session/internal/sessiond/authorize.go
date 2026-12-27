@@ -109,6 +109,11 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		}
 		return out, nil
 	}
+	// An agent client gets nothing yet, and never a person's session: before anything else of the request is read, and
+	// before the browser's own session could answer it (ADR 0018, "The classes").
+	if !humanSessions(cl) {
+		return fail("unauthorized_client", "the client may not sign a person in", reasonSessionClass)
+	}
 	// Parameters of OpenID Connect Core that session does not serve are answered with the error of section 3.1.2.6 for each,
 	// to the client's redirect_uri, and are never ignored: ignoring a request object would drop what the client signed or
 	// asked for. Discovery says so (request_uri_parameter_supported false; request_parameter_supported is absent, so false).

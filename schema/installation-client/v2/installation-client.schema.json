@@ -106,7 +106,18 @@
         },
         "agents": {
           "type": "boolean",
-          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Declared, checked and explained now; sluis issues no agent token yet"
+          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: every sign-in of an agent client is refused"
+        },
+        "scopes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/ResourceScope"
+          },
+          "description": "what a person can allow an agent to do at the resource (ADR 0097). Only for a resource with `agents`; one without a scope gets no agent token"
         }
       },
       "required": [
@@ -247,10 +258,63 @@
           },
           "description": "the resources behind this client that a sign-in may name with the `resource` parameter (RFC 8707): the access token of such a sign-in has this client as its `aud`. Only for an exchange client, which is a resource client (ADR 0051)"
         },
+        "session_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(human|agent)?$",
+          "description": "whose sessions the client has (ADR 0018, \"The classes\"): empty or \"human\" is a person's own sign-in, \"agent\" is a program that works for a person. Never for an exchange client, the device authorization grant or the client the device page is decided on. sluis issues nothing to an agent client yet: every sign-in of one is refused"
+        },
+        "display_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128,
+          "description": "the name a person is shown for the client: at most 128 bytes, no control or invisible character. Required for an agent client, which a person is to consent to by name"
+        },
         "secret": false
       },
       "required": [
         "kind"
+      ],
+      "unevaluatedProperties": false
+    },
+    "ResourceScope": {
+      "type": "object",
+      "description": "ResourceScope is one thing a person can allow an agent to do at a resource (ADR 0097, \"What the person allowed\"). A name means the same at every resource of the boundary that declares it.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9._:-]{1,64}$",
+          "description": "the scope token (RFC 6749 section 3.3) in a narrow form; no name of OpenID Connect, and not `groups`"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "what the consent page says: at most 256 bytes, no control or bidirectional character"
+        },
+        "changes": {
+          "type": "boolean",
+          "description": "whether it changes anything"
+        },
+        "requires": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"
+          },
+          "description": "what a person must hold to allow it, on top of what the resource asks: grant names, as the client's requires"
+        }
+      },
+      "required": [
+        "name",
+        "text"
       ],
       "unevaluatedProperties": false
     }

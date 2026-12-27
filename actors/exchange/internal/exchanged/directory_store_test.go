@@ -146,7 +146,15 @@ func (e *dirEnv) put(kind, id string, m proto.Message) {
 func (e *dirEnv) session(ends time.Time) {
 	e.put("person", dirSubject, nil)
 	e.put("session-chain", dirSID, &sessionv2alpha1.SessionChain{
-		Subject: dirSubject, ClientId: "sluis-cli", EndsAt: timestamppb.New(ends), SealedFacts: []byte("envelope"),
+		Subject: dirSubject, ClientId: "sluis-cli", Class: "human", EndsAt: timestamppb.New(ends), SealedFacts: []byte("envelope"),
+	})
+}
+
+// chainOfClass is a live chain that is good in every way but its class.
+func (e *dirEnv) chainOfClass(class string) {
+	e.put("person", dirSubject, nil)
+	e.put("session-chain", dirSID, &sessionv2alpha1.SessionChain{
+		Subject: dirSubject, ClientId: "sluis-cli", Class: class, EndsAt: timestamppb.New(t0.Add(time.Hour)), SealedFacts: []byte("envelope"),
 	})
 }
 
@@ -208,9 +216,13 @@ func TestStoreDirectoryRefusals(t *testing.T) {
 		{"a chain with no sealed facts", func(e *dirEnv) {
 			e.session(t0.Add(time.Hour))
 			e.put("session-chain", dirSID, &sessionv2alpha1.SessionChain{
-				Subject: dirSubject, ClientId: "sluis-cli", EndsAt: timestamppb.New(t0.Add(time.Hour)),
+				Subject: dirSubject, ClientId: "sluis-cli", Class: "human", EndsAt: timestamppb.New(t0.Add(time.Hour)),
 			})
 		}, nil, exchanged.ErrSessionEnded},
+		// ADR 0018, "The classes": only a person's own session backs an exchange, and a chain that says no class does not.
+		{"a chain of an agent", func(e *dirEnv) { e.chainOfClass("agent") }, nil, exchanged.ErrSessionClass},
+		{"a chain of a class that is not known", func(e *dirEnv) { e.chainOfClass("robot") }, nil, exchanged.ErrSessionClass},
+		{"a chain that says no class", func(e *dirEnv) { e.chainOfClass("") }, nil, exchanged.ErrSessionClass},
 		// REQ-KEYS-082: facts sealed under another tenant's chain key do not open at this tenant's address.
 		{"a chain whose facts were sealed for another tenant", func(e *dirEnv) { e.session(t0.Add(time.Hour)); e.key.forTenant = "globex" }, nil, exchanged.ErrSessionEnded},
 		{"facts that do not open", func(e *dirEnv) { e.session(t0.Add(time.Hour)); e.key.good = []byte("other") }, nil, exchanged.ErrSessionEnded},

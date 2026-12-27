@@ -152,6 +152,11 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 	if err != nil {
 		return nil, err
 	}
+	// An agent client asks for no exchange yet (ADR 0018, "The classes"). A request without credentials is the public
+	// client's own exchange, whose client is held to the same when its token is verified.
+	if requester != nil && !humanSessions(requester) {
+		return nil, &refused{code: codeUnauthorizedClient, reason: reasonSessionClass}
+	}
 	if err := checkRequest(r); err != nil {
 		return nil, err
 	}
@@ -209,6 +214,8 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 		return nil, invalidRequest(reasonPerson)
 	case errors.Is(err, ErrSessionEnded):
 		return nil, invalidRequest(reasonSessionEnded)
+	case errors.Is(err, ErrSessionClass):
+		return nil, invalidRequest(reasonSessionClass)
 	case err != nil:
 		return nil, unavailable("directory", err)
 	}

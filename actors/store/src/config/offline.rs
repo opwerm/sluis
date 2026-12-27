@@ -32,6 +32,11 @@ pub const RECOVERY_KEYS: &str = "recovery-keys";
 /// The check that reports which way each confidential client authenticates.
 pub const CLIENT_AUTHENTICATION: &str = "client-authentication";
 
+/// The check that reports whose sessions each client that signs people in has.
+pub const CLIENT_CLASS: &str = "client-class";
+/// The check that reports the scopes of each resource that takes agents.
+pub const RESOURCE_SCOPES: &str = "resource-scopes";
+
 /// The result of one check: cli.md "JSON output", the `checks` list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
@@ -176,6 +181,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         Ok(_) => {
             // Before the set, which stays the last line.
             out.extend(client_authentication(&docs));
+            out.extend(client_agents(&docs));
             out.extend(recovery_warning(&docs));
             out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
@@ -249,6 +255,41 @@ fn client_authentication(docs: &[Document]) -> Vec<Check> {
             c
         })
         .collect()
+}
+
+/// The class of each client that signs people in, a line each, then a line for each resource that takes agents with its
+/// scopes; a scope that changes something says so.
+fn client_agents(docs: &[Document]) -> Vec<Check> {
+    let Some(d) = docs.iter().find(|d| d.kind.name == "InstallationClient") else {
+        return Vec::new();
+    };
+    let classes = super::explain::client_classes(&d.payload)
+        .into_iter()
+        .map(|c| {
+            let mut out = Check::ok(CLIENT_CLASS, &format!("InstallationClient.{}", c.id));
+            c.class.clone_into(&mut out.rule);
+            out
+        });
+    let resources = super::explain::agent_resources(&d.payload)
+        .into_iter()
+        .map(|r| {
+            let path = format!("InstallationClient.{}.resources[{}]", r.id, r.index);
+            let mut out = Check::ok(RESOURCE_SCOPES, &path);
+            let names: Vec<_> = r
+                .scopes
+                .into_iter()
+                .map(|(name, changes)| match changes {
+                    true => format!("{name} (changes)"),
+                    false => name,
+                })
+                .collect();
+            out.rule = match names.is_empty() {
+                true => super::explain::NO_SCOPE.to_owned(),
+                false => names.join(", "),
+            };
+            out
+        });
+    classes.chain(resources).collect()
 }
 
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same

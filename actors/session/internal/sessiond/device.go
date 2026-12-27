@@ -331,6 +331,12 @@ var errUserCode = errors.New("sessiond: no device authorization waits under this
 // it is asked at the redemption, as for an authorization code.
 func (s *Service) approveDevice(ctx context.Context, typed string, a deviceApproval) error {
 	return s.decideDevice(ctx, typed, actionDeviceApprove, a.tenant, a.subject, func(id string, dc *sessionv2alpha1.DeviceCode) error {
+		// An approval is never written for a client whose sessions are not a person's own, whenever that changed.
+		if ok, err := s.mayApprove(ctx, dc.GetClientId()); err != nil {
+			return err
+		} else if !ok {
+			return errUserCode
+		}
 		facts, err := s.keys.sealFlow(ctx, deviceCodeKind, id, &sessionv2alpha1.SignInFacts{Accounts: a.accounts})
 		if err != nil {
 			return unavailable("key", err)

@@ -139,8 +139,8 @@ fn config_kinds() -> Vec<&'static str> {
 
 /// verifies: REQ-DATA-090
 /// The local set passes: the bootstrap file, the installation check that was not asked for, one line for each config kind
-/// of the registry in its order, how each confidential client authenticates, the lock mode of the audit log and the set,
-/// last. The same in text.
+/// of the registry in its order, how each confidential client authenticates, the class of each client that signs a person
+/// in, the scopes of each resource with agents, the lock mode of the audit log and the set, last. The same in text.
 #[test]
 fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
     let e = env();
@@ -171,7 +171,11 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
         .iter()
         .filter(|n| **n == offline::CLIENT_AUTHENTICATION);
     assert_eq!(clients.count(), 3, "{all}");
-    assert_eq!(checks.len(), kinds.len() + 4 + 3, "{all}");
+    // One line with the class of each client that signs a person in, and one for each resource with agents.
+    let count = |want: &str| names.iter().filter(|n| **n == want).count();
+    assert_eq!(count(offline::CLIENT_CLASS), 7, "{all}");
+    assert_eq!(count(offline::RESOURCE_SCOPES), 1, "{all}");
+    assert_eq!(checks.len(), kinds.len() + 4 + 3 + 7 + 1, "{all}");
 
     let (code, text) = run_text(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{text}");
@@ -670,12 +674,14 @@ fn check_and_explain_cover_the_resources_of_a_client() {
     ] {
         assert_eq!(field(&fields, &format!("{path}.{name}"))["value"], want);
     }
-    e.edit("installation-client", |v| {
-        v["example-db"]["resources"][0]["agents"] = true.into();
-    });
-    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
-    assert_eq!(code, Some(0), "{all}");
     assert_eq!(field(&fields, &format!("{path}.agents"))["value"], "true");
+    for (name, want) in [
+        ("scopes[0].name", "example.read"),
+        ("scopes[1].name", "example.write"),
+        ("scopes[1].changes", "true"),
+    ] {
+        assert_eq!(field(&fields, &format!("{path}.{name}"))["value"], want);
+    }
 
     e.edit("installation-client", |v| {
         v["example-db"]["resources"][0]["uri"] = "http://db.example.test/".into();
@@ -687,6 +693,75 @@ fn check_and_explain_cover_the_resources_of_a_client() {
             .iter()
             .any(|f| f.contains("example-db: resources[0].uri")),
         "{all}"
+    );
+}
+
+/// `check` and `explain` say the class of each client that signs a person in and the scopes of each resource with agents.
+#[test]
+fn check_and_explain_say_the_class_of_a_client_and_the_scopes_of_a_resource() {
+    let lines = |checks: &[Value], name: &str| -> Vec<String> {
+        checks
+            .iter()
+            .filter(|c| c["name"] == name)
+            .map(|c| {
+                format!(
+                    "{}: {}",
+                    c["path"].as_str().unwrap(),
+                    c["rule"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    let e = env();
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    let classes = lines(&checks, offline::CLIENT_CLASS);
+    for want in [
+        "InstallationClient.example-agent: agent",
+        "InstallationClient.example-app: human",
+        "InstallationClient.sluis-cli: human",
+    ] {
+        assert!(classes.iter().any(|l| l == want), "{classes:?}");
+    }
+    assert!(
+        !classes.iter().any(|l| l.contains("example-db")),
+        "{classes:?}"
+    );
+    assert_eq!(
+        lines(&checks, offline::RESOURCE_SCOPES),
+        ["InstallationClient.example-db.resources[0]: example.read, example.write (changes)"]
+    );
+
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    for (path, want) in [
+        ("InstallationClient.example-agent.session_class", "agent"),
+        (
+            "InstallationClient.example-agent.display_name",
+            "Example agent",
+        ),
+        ("InstallationClient.example-app.session_class", "human"),
+    ] {
+        assert_eq!(field(&fields, path)["value"], want, "{path}");
+    }
+
+    // A resource with agents and no scope loads, and both say that no agent gets a token for it.
+    e.edit("installation-client", |v| {
+        v["example-db"]["resources"][1]["agents"] = true.into();
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert!(
+        lines(&checks, offline::RESOURCE_SCOPES)
+            .iter()
+            .any(|l| l.ends_with("resources[1]: none: no agent can get a token for the resource")),
+        "{all}"
+    );
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        field(&fields, "InstallationClient.example-db.resources[1].scopes")["value"],
+        "none: no agent can get a token for the resource"
     );
 }
 

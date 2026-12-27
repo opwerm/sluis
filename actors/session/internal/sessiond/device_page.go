@@ -68,7 +68,7 @@ func (s *Service) deviceClient(ctx context.Context, b *configv2alpha1.Boundary) 
 	case err != nil:
 		return nil, "", false, unavailable("client", err)
 	}
-	if k := cl.GetKind(); k != kindPublic && k != kindConfidential {
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !humanSessions(cl) {
 		return nil, b.GetDefaultTenant(), false, nil
 	}
 	if tenant, err = tenantOf(b, cl); err != nil {
@@ -317,6 +317,17 @@ func (s *Service) DeviceLookup(ctx context.Context, req *connect.Request[session
 		return deviceNoCodePage(ctx, clearFormCookie()), nil
 	case err != nil:
 		return nil, unavailable("key", err)
+	}
+	// The client may have become an agent since the device asked: then there is nothing to approve.
+	ok, err := s.mayApprove(ctx, dc.GetClientId())
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		if aerr := s.recordDevice(ctx, actionDeviceShow, ap.tenant, ap, dc.GetClientId(), reasonSessionClass); aerr != nil {
+			return nil, aerr
+		}
+		return deviceNoCodePage(ctx, clearFormCookie()), nil
 	}
 	// A person approves what they can see: a device that asks for a resource shows its declared name and URI, and one
 	// whose resource is not declared any more cannot be approved.

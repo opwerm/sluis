@@ -12,6 +12,19 @@
       "acme:example-app:user"
     ]
   },
+  "example-agent": {
+    "id": "example-agent",
+    "kind": "public",
+    "session_class": "agent",
+    "display_name": "Example agent",
+    "redirects": [
+      "http://127.0.0.1/callback"
+    ],
+    "profile": "native",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
   "k8s:local": {
     "id": "k8s:local",
     "kind": "exchange",
@@ -36,7 +49,19 @@
       {
         "uri": "https://db.example.test/",
         "display_name": "Example database",
-        "ttl_cap": "600s"
+        "ttl_cap": "600s",
+        "agents": true,
+        "scopes": [
+          {
+            "name": "example.read",
+            "text": "Read the data of the example database"
+          },
+          {
+            "name": "example.write",
+            "text": "Change the data of the example database",
+            "changes": true
+          }
+        ]
       },
       {
         "uri": "https://db.example.test/admin",

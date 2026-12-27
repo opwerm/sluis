@@ -72,6 +72,10 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 	case err != nil:
 		return nil, "", unavailable("client", err)
 	}
+	// A client may have become an agent since the sign-in began.
+	if !humanSessions(cl) {
+		return nil, reasonSessionClass, nil
+	}
 	// The sign-in of the device page answers no client, so it has no redirect_uri and no PKCE of a client: it is held to the
 	// operator's pin, which may have changed since.
 	if pending.GetDevicePage() {
@@ -122,6 +126,10 @@ func (s *Service) deny(ctx context.Context, a *admission, code, desc, reason str
 // written, so nothing is created for a refused sign-in (0019 "Assigning a subject").
 func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[typev2alpha1.HttpReply], error) {
 	pending, assure, now, tenant := a.pending, a.assure, a.now, a.pending.GetTenant()
+	// Every way in has refused an agent client already. This is the one place that writes a code, so it asks again.
+	if !humanSessions(a.client) {
+		return s.deny(ctx, a, "unauthorized_client", "the client may not sign a person in", reasonSessionClass, nil)
+	}
 	// acr_values (RFC 9470, REQ-AUTHN-009): the authentication must be one of the classes the client asked for, or the
 	// client is told that nothing met them. It is never answered with a lower class passed off as met, and nothing is
 	// written for it: it is decided before policy and before a person is linked.

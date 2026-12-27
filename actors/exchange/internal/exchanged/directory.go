@@ -24,8 +24,8 @@ type Person struct {
 // of a build that has none.
 type Directory interface {
 	// Person returns the person of the claims. ErrUnknownPerson says no person has this subject, and
-	// ErrSessionEnded says the session chain that produced the token has ended (REQ-EXCH-005). Any other error
-	// is an outage.
+	// ErrSessionEnded says the session chain that produced the token has ended (REQ-EXCH-005). ErrSessionClass says
+	// that chain is not a person's own session. Any other error is an outage.
 	Person(ctx context.Context, tenant string, c *Subject) (Person, error)
 }
 
@@ -33,6 +33,7 @@ type Directory interface {
 var (
 	ErrUnknownPerson = errors.New("exchanged: unknown person")
 	ErrSessionEnded  = errors.New("exchanged: session ended")
+	ErrSessionClass  = errors.New("exchanged: not a person's own session")
 )
 
 // ErrUnbound is the error of the Directory that is not bound to the kinds of session yet.

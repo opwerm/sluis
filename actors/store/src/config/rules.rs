@@ -991,6 +991,7 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
             "an exchange client signs no person in",
         );
     }
+    session_class(c)?;
     // The things whose grant names the client's tokens carry in every scope and role, beyond the pairs of `requires`
     // (ADR 0020, "The claims of a token"; REQ-CLIENT-049). A thing is a name of the vocabulary, which is checked with the
     // set; a wildcard and a grant name are no thing, and a thing named twice is a slip that would read as two.
@@ -1009,11 +1010,121 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     Ok(())
 }
 
+/// Whose sessions a client has (ADR 0018, "The classes"), and the name a person is shown for it. An agent is a program
+/// that a person consents to by name, in a browser of their own: it is no resource client, it has no device
+/// authorization grant, and it has a name.
+fn session_class(c: &pb::InstallationClient) -> F {
+    if !["", "human", AGENT_CLASS].contains(&c.session_class.as_str()) {
+        return no("session_class", "is human or agent");
+    }
+    if !c.display_name.is_empty() && !shown_text(&c.display_name, RESOURCE_NAME_MAX) {
+        return no(
+            "display_name",
+            "must be a name of at most 128 bytes, with no control or invisible character",
+        );
+    }
+    if c.session_class != AGENT_CLASS {
+        return Ok(());
+    }
+    if c.kind == "exchange" {
+        return no("session_class", "an exchange client signs no person in");
+    }
+    if c.device_authorization {
+        return no(
+            "device_authorization",
+            "an agent client has no device authorization grant",
+        );
+    }
+    if c.display_name.is_empty() {
+        return no(
+            "display_name",
+            "an agent client has a name a person is shown",
+        );
+    }
+    Ok(())
+}
+
+/// The class of a client whose sessions are an agent's. Empty or `human` is a person's own.
+const AGENT_CLASS: &str = "agent";
+
+/// Whether a text of a document can be shown to a person as it is: not blank, at most `max` bytes, and no control or
+/// invisible character (the bidirectional controls are among them).
+fn shown_text(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.len() <= max && !s.chars().any(is_unsafe)
+}
+
 /// The most resources one client may declare, and the longest URI and display name of one: the URI is sealed into the
 /// sign-in cookie, which has a size of its own.
 const RESOURCES_MAX: usize = 16;
 const RESOURCE_URI_MAX: usize = 256;
 const RESOURCE_NAME_MAX: usize = 128;
+
+/// The most scopes one resource declares, and the longest name and consent text of one.
+const SCOPES_MAX: usize = 16;
+const SCOPE_NAME_MAX: usize = 64;
+const SCOPE_TEXT_MAX: usize = 256;
+
+/// The scope names that are not a resource's: those of OpenID Connect, and `groups`, which other providers use for a
+/// claim.
+const RESERVED_SCOPES: [&str; 7] = [
+    "openid",
+    "profile",
+    "email",
+    "address",
+    "phone",
+    "offline_access",
+    "groups",
+];
+
+/// The scopes of a resource (ADR 0097, "What the person allowed"). Only a resource with `agents` has any. That a name
+/// means the same at every resource, and that a `requires` name is declared, are rules of the set.
+fn resource_scopes(i: usize, r: &pb::ClientResource) -> F {
+    let at = format!("resources[{i}].scopes");
+    if r.scopes.is_empty() {
+        return Ok(());
+    }
+    if !r.agents {
+        return no(at, "only a resource with agents has scopes");
+    }
+    if r.scopes.len() > SCOPES_MAX {
+        return no(at, "at most 16 scopes");
+    }
+    for (j, s) in r.scopes.iter().enumerate() {
+        let at = |f: &str| format!("resources[{i}].scopes[{j}].{f}");
+        let narrow = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-_:".contains(&b);
+        if s.name.is_empty() || s.name.len() > SCOPE_NAME_MAX || !s.name.bytes().all(narrow) {
+            return no(
+                at("name"),
+                "must be at most 64 bytes of a-z, 0-9, \".\", \"-\", \"_\" and \":\"",
+            );
+        }
+        if RESERVED_SCOPES.contains(&s.name.as_str()) {
+            return no(at("name"), "is a name that sluis or OpenID Connect uses");
+        }
+        if r.scopes[..j].iter().any(|o| o.name == s.name) {
+            return no(at("name"), "names a scope twice");
+        }
+        if !shown_text(&s.text, SCOPE_TEXT_MAX) {
+            return no(
+                at("text"),
+                "must be a text of at most 256 bytes, with no control or invisible character",
+            );
+        }
+        for (k, name) in s.requires.iter().enumerate() {
+            let at = at(&format!("requires[{k}]"));
+            if name.contains('*') {
+                return no(at, "a wildcard is not allowed in requires");
+            }
+            if !grant_name(name) {
+                return no(
+                    at,
+                    "is not a grant name, <scope>:<thing>:<role> or <scope>:<vendor>:<project>:<customer>:<role>",
+                );
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The resources of a resource client (ADR 0021, "Resources"; RFC 8707 section 2). That no URI is declared twice is a rule
 /// of the set.
@@ -1035,10 +1146,8 @@ fn client_resources(c: &pb::InstallationClient) -> F {
     for (i, r) in c.resources.iter().enumerate() {
         let at = |f: &str| format!("resources[{i}].{f}");
         check_resource_uri(&r.uri).or_else(|rule| no(at("uri"), rule))?;
-        if r.display_name.trim().is_empty()
-            || r.display_name.len() > RESOURCE_NAME_MAX
-            || r.display_name.chars().any(is_unsafe)
-        {
+        resource_scopes(i, r)?;
+        if !shown_text(&r.display_name, RESOURCE_NAME_MAX) {
             return no(
                 at("display_name"),
                 "must be a name of at most 128 bytes, with no control or invisible character",
@@ -1581,9 +1690,29 @@ fn clients(v: &dyn View) -> Result<(), String> {
     });
     // A resource's URI names one audience: it is declared once over all clients, so that a request can never be two.
     let mut resources = BTreeSet::new();
+    // A scope name means the same at every resource that declares it (ADR 0097): whether it changes anything.
+    let mut scopes = BTreeMap::new();
     for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
         let refuse = |path: &str, rule: &str| Err(at("InstallationClient", id, path, rule));
         for (i, r) in c.resources.iter().enumerate() {
+            for (j, s) in r.scopes.iter().enumerate() {
+                if *scopes.entry(s.name.clone()).or_insert(s.changes) != s.changes {
+                    return refuse(
+                        &format!("resources[{i}].scopes[{j}].changes"),
+                        "differs from the same scope name at another resource",
+                    );
+                }
+                if let Some(k) = s
+                    .requires
+                    .iter()
+                    .position(|n| vocabulary.parse_name(n).is_none())
+                {
+                    return refuse(
+                        &format!("resources[{i}].scopes[{j}].requires[{k}]"),
+                        "not a grant name the vocabulary declares",
+                    );
+                }
+            }
             if !resources.insert(r.uri.clone()) {
                 return refuse(&format!("resources[{i}].uri"), "is declared more than once");
             }
@@ -1642,7 +1771,9 @@ fn device_verification_client(b: &pb::Boundary, v: &dyn View) -> Result<(), Stri
     let signs_in = messages::<pb::InstallationClient>(v, "InstallationClient")?
         .iter()
         .any(|(id, c)| {
-            *id == b.device_verification_client && (c.kind == "public" || c.kind == "confidential")
+            *id == b.device_verification_client
+                && (c.kind == "public" || c.kind == "confidential")
+                && c.session_class != AGENT_CLASS
         });
     if signs_in {
         return Ok(());
@@ -1675,7 +1806,9 @@ fn acr_values(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
         // answers a registration for any other with the fixed page, so passkeys would look on and add nothing. The refusal
         // does not say which of the two it is.
         let signs_in = clients.iter().any(|(cid, c)| {
-            *cid == m.registration_client && (c.kind == "public" || c.kind == "confidential")
+            *cid == m.registration_client
+                && (c.kind == "public" || c.kind == "confidential")
+                && c.session_class != AGENT_CLASS
         });
         if !signs_in {
             return Err(at(
@@ -2853,6 +2986,193 @@ mod tests {
             &s,
             "InstallationClient example-db: resources[0].uri: ",
             "declared more than once",
+        );
+    }
+
+    // ---- Agent clients and scopes ------------------------------------------------------------------------------------
+
+    fn agent(c: &mut pb::InstallationClient) {
+        c.session_class = "agent".into();
+        c.display_name = "Example agent".into();
+    }
+
+    /// A public client that no document of the local installation names, so that it can be made an agent.
+    fn other_client(f: impl FnOnce(&mut pb::InstallationClient)) -> Set {
+        with("InstallationClient", "oidf-suite", f)
+    }
+
+    #[test]
+    fn a_session_class_is_human_or_agent_and_only_a_client_that_signs_people_in_can_be_an_agent() {
+        for class in ["", "human"] {
+            passes(&client(|c| c.session_class = class.into()));
+            passes(&exchange(|c| c.session_class = class.into()));
+        }
+        passes(&other_client(agent));
+        for class in ["Agent", "robot", " "] {
+            refused(
+                &client(|c| c.session_class = class.into()),
+                "InstallationClient example-app: session_class: ",
+                "is human or agent",
+            );
+        }
+        refused(
+            &exchange(agent),
+            "InstallationClient ci: session_class: ",
+            "an exchange client signs no person in",
+        );
+        refused(
+            &client(|c| {
+                agent(c);
+                c.device_authorization = true;
+            }),
+            "InstallationClient example-app: device_authorization: ",
+            "an agent client has no device authorization grant",
+        );
+    }
+
+    #[test]
+    fn an_agent_client_has_a_name_that_a_person_is_shown() {
+        refused(
+            &client(|c| c.session_class = "agent".into()),
+            "InstallationClient example-app: display_name: ",
+            "an agent client has a name",
+        );
+        for name in ["  ", "two\nlines", "a\u{202e}b", &"n".repeat(129)] {
+            refused(
+                &client(|c| c.display_name = name.into()),
+                "InstallationClient example-app: display_name: ",
+                "a name",
+            );
+        }
+    }
+
+    #[test]
+    fn an_agent_client_is_neither_the_device_verification_client_nor_the_registration_client() {
+        let mut s = other_client(agent);
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.device_verification_client = "oidf-suite".into();
+        });
+        refused(
+            &s,
+            "Boundary default: device_verification_client: ",
+            "is not a client of the installation that signs people in",
+        );
+        let mut s = other_client(agent);
+        edit(
+            &mut s,
+            "SignInMethods",
+            SINGLETON_ID,
+            |m: &mut pb::SignInMethods| m.registration_client = "oidf-suite".into(),
+        );
+        refused(
+            &s,
+            "SignInMethods default: registration_client: ",
+            "is not a client of the installation that signs people in",
+        );
+    }
+
+    fn scope(name: &str, changes: bool) -> pb::ResourceScope {
+        pb::ResourceScope {
+            name: name.into(),
+            text: "Read the example database".into(),
+            changes,
+            ..pb::ResourceScope::default()
+        }
+    }
+
+    fn with_scopes(uri: &str, scopes: Vec<pb::ResourceScope>) -> pb::ClientResource {
+        let mut r = resource(uri);
+        r.agents = true;
+        r.scopes = scopes;
+        r
+    }
+
+    fn scoped(scopes: Vec<pb::ResourceScope>) -> Set {
+        exchange(|c| c.resources = vec![with_scopes("https://other.example.test/", scopes)])
+    }
+
+    #[test]
+    fn a_resource_with_agents_declares_scopes_and_each_is_within_bounds() {
+        let mut needs = scope("example:write_all-1.x", true);
+        needs.requires = strings(&["dev:example-app:admin"]);
+        passes(&scoped(vec![scope("example.read", false), needs]));
+        passes(&scoped(vec![]));
+        refused(
+            &exchange(|c| {
+                let mut r = with_scopes("https://other.example.test/", vec![scope("a", false)]);
+                r.agents = false;
+                c.resources = vec![r];
+            }),
+            "InstallationClient ci: resources[0].scopes: ",
+            "only a resource with agents",
+        );
+        refused(
+            &scoped((0..17).map(|i| scope(&format!("s{i}"), false)).collect()),
+            "InstallationClient ci: resources[0].scopes: ",
+            "at most 16",
+        );
+        let long = "a".repeat(65);
+        for name in ["", "Read", "a b", "a/b", "a\"b", "\u{e9}", long.as_str()] {
+            refused(
+                &scoped(vec![scope(name, false)]),
+                "InstallationClient ci: resources[0].scopes[0].name: ",
+                "",
+            );
+        }
+        for name in RESERVED_SCOPES {
+            refused(
+                &scoped(vec![scope(name, false)]),
+                "InstallationClient ci: resources[0].scopes[0].name: ",
+                "a name that sluis or OpenID Connect uses",
+            );
+        }
+        refused(
+            &scoped(vec![scope("a", false), scope("a", false)]),
+            "InstallationClient ci: resources[0].scopes[1].name: ",
+            "names a scope twice",
+        );
+        for text in ["", "  ", "two\nlines", "a\u{202e}b", &"t".repeat(257)] {
+            let mut s = scope("a", false);
+            s.text = text.into();
+            refused(
+                &scoped(vec![s]),
+                "InstallationClient ci: resources[0].scopes[0].text: ",
+                "",
+            );
+        }
+        for (name, rule) in [
+            ("dev:example-app:*", "a wildcard"),
+            ("admin", "is not a grant name"),
+            (
+                "dev:no-such-thing:admin",
+                "not a grant name the vocabulary declares",
+            ),
+        ] {
+            let mut s = scope("a", false);
+            s.requires = strings(&[name]);
+            refused(
+                &scoped(vec![s]),
+                "InstallationClient ci: resources[0].scopes[0].requires[0]: ",
+                rule,
+            );
+        }
+    }
+
+    #[test]
+    fn a_scope_name_means_the_same_at_every_resource() {
+        let two = |second: bool| {
+            exchange(|c| {
+                c.resources = vec![
+                    with_scopes("https://other.example.test/", vec![scope("a", false)]),
+                    with_scopes("https://other.example.test/b", vec![scope("a", second)]),
+                ];
+            })
+        };
+        passes(&two(false));
+        refused(
+            &two(true),
+            "InstallationClient ci: resources[1].scopes[0].changes: ",
+            "differs from the same scope name",
         );
     }
 
