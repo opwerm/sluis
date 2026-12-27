@@ -187,7 +187,7 @@ func TestABearerEndpointRefusesWhatIsNotALiveAccessToken(t *testing.T) {
 		{"a token signed by a key the issuer does not publish", signAs(other, fakeKID, "at+jwt", claims), "bearer_token"},
 		{"a token with a kid the issuer does not publish", signAs(e.signer.signingKey(), "kid-unknown", "at+jwt", claims), "bearer_token"},
 		{"a token with no kid", signAs(e.signer.signingKey(), "", "at+jwt", claims), "bearer_token"},
-		{"a token with a damaged signature", at[:len(at)-4] + "AAAA", "bearer_token"},
+		{"a token with a damaged signature", altered(at), "bearer_token"},
 		{"an unsigned token (alg none)", "eyJhbGciOiJub25lIiwidHlwIjoiYXQrand0In0." + strings.Split(at, ".")[1] + ".", "bearer_token"},
 		{"not a token at all", "not-a-token", "bearer_token"},
 	}

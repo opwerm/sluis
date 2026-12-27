@@ -334,7 +334,7 @@ func TestTheSessionsFormIsBoundToItsPage(t *testing.T) {
 		},
 		"an old form":     func(x tabs) string { x.e.clk.advance(5 * time.Minute); return "1" },
 		"no list":         func(x tabs) string { x.mine.list = ""; return "1" },
-		"an altered list": func(x tabs) string { x.mine.list = x.mine.list[:len(x.mine.list)-2] + "AA"; return "1" },
+		"an altered list": func(x tabs) string { x.mine.list = altered(x.mine.list); return "1" },
 		"no form cookie":  func(x tabs) string { x.mine.form = ""; return "everywhere" },
 		"another token":   func(x tabs) string { x.mine.csrf += "x"; return "everywhere" },
 		"no button":       func(tabs) string { return "" },
