@@ -35,7 +35,7 @@ import (
 // What stands in for ritueel here, and what does not.
 //
 // ritueel holds the roots of the real installations and certifies a request after a ceremony. Its software-root mode is
-// the certifier that CI is meant to run, and it does not exist yet: the repository truvity/ritueel holds the contract and
+// the certifier that CI is meant to run, and it does not exist yet: the repository opwerm/ritueel holds the contract and
 // its test vectors and no program (checked 2026-11-07, commit 1a3b006). Until it does, a local installation is certified
 // by this file: a throwaway root made at setup, and a certifier that does what the contract's floor asks of one
 // ("PKCS#10 in, X.509 out") and runs the contract's checks 1 to 5 on the request with the kit's own code.

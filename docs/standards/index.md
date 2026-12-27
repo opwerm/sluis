@@ -92,7 +92,7 @@ Signing a token, publishing the key set and rotating keys are the mechanics of a
 | [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881) | ML-DSA in X.509 | Post-quantum certificate signatures. | Later ([#1029](https://github.com/truvity/sluis/issues/1029)) | |
 | [RFC 9935](https://www.rfc-editor.org/rfc/rfc9935) | ML-KEM in X.509 | Post-quantum key establishment keys in certificates. | Later ([#1029](https://github.com/truvity/sluis/issues/1029)) | |
 | [RFC 8555](https://www.rfc-editor.org/rfc/rfc8555) | Automatic Certificate Management Environment (ACME) | Letting a machine ask the `ca` actor for a certificate. | Later, after the first release ([#978](https://github.com/truvity/sluis/issues/978)) | Until then hosts send a CSR to `ca` ([ADR 0023](/decisions/0023-certificate-authorities/)). |
-| [RFC 7929](https://www.rfc-editor.org/rfc/rfc7929) | DANE Bindings for OpenPGP (OPENPGPKEY) | Publishing the release key in DNS. | Later | One of the publication channels that ritueel researches ([truvity/ritueel#28](https://github.com/truvity/ritueel/issues/28)); needs DNSSEC on the zone. |
+| [RFC 7929](https://www.rfc-editor.org/rfc/rfc7929) | DANE Bindings for OpenPGP (OPENPGPKEY) | Publishing the release key in DNS. | Later | One of the publication channels that ritueel researches ([opwerm/ritueel#28](https://github.com/opwerm/ritueel/issues/28)); needs DNSSEC on the zone. |
 
 ## Workload identity
 

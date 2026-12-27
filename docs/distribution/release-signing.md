@@ -58,11 +58,11 @@ The exact command that compares the commit in the attestation with the tag's com
 
 A dedicated sluis release identity, not anyone's personal key. None exists yet.
 
-- **The primaries are ritueel's:** two, one on each root card, used only at its yearly ceremony, for redundancy and not two-person control ([how they are kept](https://github.com/truvity/ritueel/blob/main/docs/learn/openpgp-release-keys.md)).
+- **The primaries are ritueel's:** two, one on each root card, used only at its yearly ceremony, for redundancy and not two-person control ([how they are kept](https://github.com/opwerm/ritueel/blob/main/docs/learn/openpgp-release-keys.md)).
 - **A release subkey does the work,** held in a cloud key service and reached by CI through the signing API ([0024](/decisions/0024-root-custody-and-the-signing-api/#signed-releases)). It lasts about 13 months and is extended each year ([key status](/concepts/keys/)).
 - **Users verify with the keyring package,** which carries both primaries and every current subkey binding. A verifier that holds only one primary cannot check a subkey that the other bound.
 - **A subkey is revoked by the primary of the year.** It is dropped from the next keyring package, and its revocation signature is still published.
-- **Finding the key.** The primaries' fingerprints are to be published on the project site and in `SECURITY.md`; compare both before you trust a keyring. Further channels are ritueel's research ([truvity/ritueel#28](https://github.com/truvity/ritueel/issues/28)).
+- **Finding the key.** The primaries' fingerprints are to be published on the project site and in `SECURITY.md`; compare both before you trust a keyring. Further channels are ritueel's research ([opwerm/ritueel#28](https://github.com/opwerm/ritueel/issues/28)).
 
 The signature does not show that the code is free of bugs. The subkey signs with no person present, so a compromised signing API could sign a bad file until the subkey is revoked. Build provenance and the immutable release are checks that do not depend on the subkey.
 
