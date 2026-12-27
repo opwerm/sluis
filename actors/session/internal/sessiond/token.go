@@ -85,6 +85,12 @@ func (s *Service) refuse(ctx context.Context, tc *tokenCtx, subj *audit.Subject,
 // no secret provisioned and one with the wrong secret alike, so that the answer and the work do not tell them apart
 // (REQ-CLIENT-043; the kit counts it: kits/go/clientauth).
 func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequest, action audit.Action) (*tokenCtx, *connect.Response[typev2alpha1.HttpReply], error) {
+	return s.tokenContextFor(ctx, r, action, false)
+}
+
+// tokenContextFor is tokenContext for the one grant that an agent client may use as well, the authorization_code grant
+// (0100): agents says that this is it.
+func (s *Service) tokenContextFor(ctx context.Context, r *sessionv2alpha1.TokenRequest, action audit.Action, agents bool) (*tokenCtx, *connect.Response[typev2alpha1.HttpReply], error) {
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
 		return nil, nil, unavailable("boundary", err)
@@ -168,10 +174,11 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	default:
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClient, errInvalidClient()), nil
 	}
-	// An agent client gets nothing from any grant, and nothing that began while it was a person's client goes on: a code, a
-	// device code or a refresh token it holds is not looked at (ADR 0018, "The classes"). Revocation is the one step it keeps,
-	// because it only ends a chain. A grant that is added here later is refused without a word of its own.
-	if action.Name != ActionRevoke && !humanSessions(cl) {
+	// An agent client redeems the code of a consent and gets nothing from any other grant, and nothing that began while it was
+	// a person's client goes on: a device code or a refresh token it holds is not looked at (ADR 0018, "The classes").
+	// Revocation is the one other step it keeps, because it only ends a chain. A grant that is added here later is refused
+	// without a word of its own.
+	if action.Name != ActionRevoke && !humanSessions(cl) && (!agents || !isAgent(cl)) {
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonSessionClass, errUnauthorizedClient()), nil
 	}
 	if tc.tenant, err = tenantOf(b, cl); err != nil {
@@ -205,7 +212,7 @@ func (tc *tokenCtx) facts(m map[string]any) map[string]any {
 // codeGrant redeems an authorization code: the PKCE verifier and the client are checked, and the tokens are issued from the
 // sign-in that the code holds (issue).
 func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest) (*connect.Response[typev2alpha1.HttpReply], error) {
-	tc, done, err := s.tokenContext(ctx, r, actionToken)
+	tc, done, err := s.tokenContextFor(ctx, r, actionToken, true)
 	if done != nil || err != nil {
 		return done, err
 	}
@@ -215,7 +222,12 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 		return s.refuse(ctx, tc, clientSubj, nil, reasonRequest, errInvalidRequest()), nil
 	}
 
+	// The code of a consent is stored under a hash of its own domain, so that neither kind of client finds the other's code.
+	agent := isAgent(tc.client)
 	id := secretID(code)
+	if agent {
+		id = agentCodeID(code)
+	}
 	it, err := s.codes.Get(ctx, tc.tenant, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -232,6 +244,14 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	if !equal(ac.GetClientId(), tc.client.GetId()) || !equal(ac.GetRedirectUri(), uri) {
 		return s.refuse(ctx, tc, clientSubj, nil, reasonCode, errInvalidGrant()), nil
 	}
+	// A code of a consent lives for a minute, although its item is kept longer. An agent redeems only such a code, which is
+	// always held by PKCE, and a person's client only one that is not.
+	if x := ac.GetExpiresAt(); x != nil && !tc.now.Before(x.AsTime()) {
+		return s.refuse(ctx, tc, clientSubj, nil, reasonCode, errInvalidGrant()), nil
+	}
+	if agent != (ac.GetConsent() != nil) || (agent && (ac.GetExpiresAt() == nil || ac.GetCodeChallenge() == "")) {
+		return s.refuse(ctx, tc, clientSubj, nil, reasonCode, errInvalidGrant()), nil
+	}
 	pkce, why, bad := heldBy(tc.client, ac, verifier)
 	if bad != nil {
 		return s.refuse(ctx, tc, clientSubj, nil, why, bad), nil
@@ -240,6 +260,9 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	// one spends nothing: the code is still good for the request that fits it.
 	if !sameResource(r.GetResource(), ac.GetResource()) {
 		return s.refuse(ctx, tc, clientSubj, nil, reasonResource, errInvalidTarget()), nil
+	}
+	if agent {
+		return s.issueAgent(ctx, tc, id, it.Version, ac, pkce)
 	}
 	return s.issue(ctx, tc, redemption{
 		address: &typev2alpha1.Address{Kind: authCodeKind, Tenant: tc.tenant, Id: id}, version: it.Version,
@@ -527,11 +550,11 @@ func unreserved(r rune) bool {
 	return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_' || r == '~'
 }
 
-// The class of a chain. Only the human class is built: an agent session starts from a consent, which has no consumer
-// yet (0018 "Agent sessions").
+// The class of a chain. A human chain begins with a sign-in, and no refresh of any other class is built yet.
 const chainClassHuman = "human"
 
-// chainClassAgent is the class of the chain of a program that the person allowed to act for them. No code makes one yet.
+// chainClassAgent is the class of the chain of a program that the person allowed to act for them: it begins when the code
+// of a consent is redeemed (agent_token.go).
 const chainClassAgent = "agent"
 
 // chainKind is the address segment of the kind SessionChain.

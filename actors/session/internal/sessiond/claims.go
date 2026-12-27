@@ -18,6 +18,9 @@ type claims struct {
 	groups                         []string
 	nonce                          string // ID token only
 	jti, clientID                  string // access token only
+	// actor and scope are the act.sub and the scope of the access token of an agent session (0097); actor is empty on every
+	// other token, which then has neither claim.
+	actor, scope string
 }
 
 // idToken is the claim set of an ID token: iss, sub, aud, exp, iat, the nonce when the client sent one,
@@ -48,6 +51,10 @@ func (c claims) accessToken() ([]byte, error) {
 	m := c.common()
 	m["jti"] = c.jti
 	m["client_id"] = c.clientID
+	if c.actor != "" {
+		m["act"] = map[string]any{"sub": c.actor}
+		m["scope"] = c.scope
+	}
 	return json.Marshal(m)
 }
 

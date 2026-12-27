@@ -20,8 +20,8 @@ import (
 	sessionsv2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
 )
 
-// No code makes an agent session yet, so these tests seed them: a chain of a sign-in is given the class, the client, the
-// resource and the consent of one.
+// These tests seed their agent sessions, with what a test needs of each: a chain of a sign-in is given the class, the
+// client, the resource and the consent of one. A really issued one is in agent_token_test.go.
 
 const (
 	agentApp   = "agent-app"

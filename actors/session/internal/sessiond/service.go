@@ -73,6 +73,8 @@ type Service struct {
 	codes   *store.Client[*sessionv2alpha1.AuthCode]
 	chains  *store.Client[*sessionv2alpha1.SessionChain]
 	devices *store.Client[*sessionv2alpha1.DeviceCode]
+	// gates holds the cap of the agent sessions of a person and a client in the write that makes one (agent_token.go).
+	gates *store.Client[*sessionv2alpha1.AgentSessionGate]
 
 	// deliveries and out are the logout tokens that are owed, and the sending of them (logout.go).
 	deliveries *store.Client[*sessionv2alpha1.LogoutDelivery]
@@ -104,6 +106,9 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	if s.devices, err = store.New(o.Store, "DeviceCode", func() *sessionv2alpha1.DeviceCode { return &sessionv2alpha1.DeviceCode{} }); err != nil {
+		return nil, err
+	}
+	if s.gates, err = store.New(o.Store, "AgentSessionGate", func() *sessionv2alpha1.AgentSessionGate { return &sessionv2alpha1.AgentSessionGate{} }); err != nil {
 		return nil, err
 	}
 	if s.deliveries, err = store.New(o.Store, "LogoutDelivery", func() *sessionv2alpha1.LogoutDelivery { return &sessionv2alpha1.LogoutDelivery{} }); err != nil {

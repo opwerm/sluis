@@ -118,7 +118,7 @@ clients:
 | `display_name` | Required, at most 128 bytes. The device approval page shows it with the URI |
 | `requires` | Optional. Grant names, as in the client's `requires`; a person has to satisfy both |
 | `ttl_cap` | Optional, at most one hour. It only shortens |
-| `agents` | Optional, `false` by default. The server reads the `act` and `scope` claims of an agent's token ([Scopes and agent clients](#scopes-and-agent-clients)). **Nothing issues a token to an agent yet** |
+| `agents` | Optional, `false` by default. The server reads the `act` and `scope` claims of an agent's token ([Scopes and agent clients](#scopes-and-agent-clients)) |
 | `scopes` | Optional, only with `agents: true`, at most 16 ([Scopes and agent clients](#scopes-and-agent-clients)) |
 
 A client declares at most 16 resources.
@@ -141,7 +141,7 @@ A confidential client that asks for a resource is a requester of another client,
 
 An **agent** is a program that works for a person for a long time. A person will allow it, at each resource, only some things. A resource says what those are in `scopes`, and an application that is an agent says so with `session_class`.
 
-**No agent gets a token yet.** sluis checks both declarations, and shows a person the consent page of an agent's sign-in, but an allowed consent is answered with `temporarily_unavailable`. There is no agent session and no token with an `act` or `scope` claim. The rules of such a token are already in `signer` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
+**The refresh of an agent session is not built yet, so an agent works until its first access token ends:** at most 30 minutes, or 300 seconds when a scope changes something. After that it asks the person again. A person allows it on a page of sluis, and the token carries `act` and `scope` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
 
 ```yaml
 # InstallationClient (example)
@@ -194,11 +194,13 @@ An agent client asks at the authorization endpoint, with PKCE, and names:
 
 **The upstream must say how sluis learns that a person has left.** An agent works without the person, so its upstream declares `leavers`, and the one value there is today is `operator-hold`: your operators [hold](/reference/cli/#holding-a-person) a person who leaves. It is the upstream of the person's account, whether they came through it, with a passkey or with a browser session. Without the declaration, or when the upstream cannot be read, the client gets `access_denied` and no page is shown; the answer of the page is checked the same way. The audit record's reason is `leavers`.
 
-**A person has 5 agent sessions of one client** at most, or `Boundary.agent_sessions_per_client`, up to 20. Sessions that have ended and sessions unused for longer than `agent_refresh_idle` do not count. A person who has that many gets a page, status 403, that links to `/sessions`: nothing is sent to the client, and they end one and start again in the program. The audit record's reason is `session_cap`. This is checked before the consent page.
+**A person has 5 agent sessions of one client** at most, or `Boundary.agent_sessions_per_client`, up to 20. Sessions that have ended and sessions unused for longer than `agent_refresh_idle` do not count. A person who has that many gets a page, status 403, that links to `/sessions`: nothing is sent to the client, and they end one and start again in the program. The audit record's reason is `session_cap`. This is checked before the consent page, and again when the code is redeemed, in the write that makes the session.
 
-The page shows the client's `display_name`, where the answer goes, the resource and one checkbox for each scope that was asked for and that the person holds. A scope with `changes: true` is marked and not checked beforehand. It says how long the access lasts (`agent_session_absolute`, and `agent_refresh_idle` unused) and that signing out does not end it. The answer is checked again against the sign-in, the hold, the declarations and `policy`: **Deny**, or **Allow** with nothing checked, answers `access_denied`, and **Allow** answers `temporarily_unavailable` until agent tokens are built.
+The page shows the client's `display_name`, where the answer goes, the resource and one checkbox for each scope that was asked for and that the person holds. A scope with `changes: true` is marked and not checked beforehand. It says how long the access lasts (`agent_session_absolute`, and `agent_refresh_idle` unused) and that signing out does not end it. The answer is checked again against the sign-in, the hold, the declarations and `policy`: **Deny**, or **Allow** with nothing checked, answers `access_denied`. **Allow** answers with an authorization code, in the client's response mode, with `state` and `iss`. One page gives one code: a second **Allow** of it gets a page that says to start again.
 
-An agent client is refused with `unauthorized_client` at device authorization and at the token endpoint. It cannot ask for a token exchange, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
+The client redeems the code at the token endpoint within 60 seconds, with `grant_type=authorization_code`, the `redirect_uri` and its `code_verifier`. Everything is read again: the hold, the client and its class, the resource, `policy`, `leavers`, the cap and each scope. A scope that is gone, that the person holds no longer, or that changes something now and did not when it was allowed, refuses the redemption with `invalid_grant`; a resource that takes no agents any more is `invalid_target`. A code refused this way is spent, except when `policy` does not admit the person to the client any more. The answer has `access_token`, `token_type`, `expires_in`, `scope` and `refresh_token`, and no ID token, also when `openid` was asked. A code that is presented again ends the session it made. Signing out between the page and the redemption does not stop it.
+
+An agent client has the `authorization_code` grant alone. The refresh grant (until the refresh is built), device authorization and token exchange refuse it with `unauthorized_client`, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
 
 The lifetimes of an agent session are three settings of `TokenLifetime`:
 

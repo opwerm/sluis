@@ -10,8 +10,9 @@ import (
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
-// No agent session is built (ADR 0018, "The classes"): an agent client is refused at every step that would make or use a
-// code or a session chain. A class that this build does not know is refused as an agent's is.
+// The classes (ADR 0018, "The classes"): an agent client is refused at every step that would make or use a person's code or
+// session chain, and gets its own only from the consent page (agent_token_test.go). A class that this build does not know is
+// refused everywhere.
 
 var notHuman = []string{"agent", "robot"}
 
@@ -101,10 +102,14 @@ func TestACodeOfAClientThatBecameAnAgentGivesNoToken(t *testing.T) {
 			code, p := e.signIn()
 			e.becomes(class)
 			r := e.token(codeRequest(code, p))
-			if body(t, r)["error"] != "unauthorized_client" {
+			// An agent client may use the authorization_code grant, and finds no code: a person's is not the code of a consent.
+			want := map[string][2]string{"agent": {"invalid_grant", "code"}, "robot": {"unauthorized_client", "session_class"}}[class]
+			if body(t, r)["error"] != want[0] {
 				t.Errorf("%s", r.GetBody())
 			}
-			refusedClient(t, e, "code", r.GetStatus(), r.GetBody(), "session.token")
+			if rec := e.lastRecord("session.token"); rec["status_code"] != want[1] || r.GetStatus() != http.StatusBadRequest {
+				t.Errorf("%d, the record says %v", r.GetStatus(), rec["status_code"])
+			}
 			if e.made("session-chain") != 0 {
 				t.Error("a chain began")
 			}

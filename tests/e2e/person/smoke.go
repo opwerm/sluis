@@ -29,7 +29,7 @@ var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
 	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
 	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.sessions", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
-	"entry.agent_consent", "session.consent_show", "session.consent_deny",
+	"entry.agent_consent", "session.consent_show", "session.consent_deny", "session.consent_approve",
 	"entry.sessions_api", "session.list", "session.end",
 	"entry.persons_api", "person.hold", "person.release", "person.holds",
 }
@@ -185,11 +185,12 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("resource: %w", err)
 	}
 
-	// --- 2d'''. An agent client gets the consent page; denied, it gets nothing. No agent session is built.
+	// --- 2d'''. An agent client gets the consent page; denied, it gets nothing; allowed, it gets the first token of an agent
+	// session, which the person ends.
 	fmt.Println("\n== 2d'''. the sign-in of an agent client")
 	if remote {
 		skipped("2d'''. the sign-in of an agent client", "the client is declared in the local installation's configuration")
-	} else if err := s.agent(ctx); err != nil {
+	} else if err := s.agent(ctx, &jwks); err != nil {
 		return fmt.Errorf("agent client: %w", err)
 	}
 

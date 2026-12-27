@@ -219,6 +219,7 @@ message PendingConsent {
   string browser_session = 12;               // the BrowserSession the page was shown to
   google.protobuf.Timestamp expires_at = 13; // when the answer is too late
   string csrf = 14;                          // the token of the form that was shown with it
+  string code = 15;                          // the authorization code, made with the page and given to the client only by Allow: it creates the AuthCode under a hash of it, so one page is answered once
 }
 
 // AgentConsentDecisionRequest is the person's answer to the consent page.
@@ -291,6 +292,16 @@ message AuthCode {
   string session_id = 14;                        // the chain the redemption made; a replay ends it
   string browser_session = 15;                   // the id of the BrowserSession the code was made under; the chain names it
   string resource = 16;                          // the declared resource the sign-in asked for, empty for none
+  AgentConsent consent = 17;                     // what the person allowed an agent (0100); only the code of a consent has it, which then has no nonce and no browser_session
+  google.protobuf.Timestamp expires_at = 18;     // when the code of a consent stops being redeemed: the item is kept longer, so that its page is answered once. Unset on a person's code, which expires with its item
+  string resource_client = 19;                   // the resource client that declared the resource when the person allowed the agent; only on the code of a consent
+}
+
+// AgentSessionGate is the kind AgentSessionGate (0100 "The consent"): one for each person and agent client, its id a keyed
+// hash of the two. It is written in the same batch as each agent chain of the two, on the condition that it did not move since
+// the chains were counted, so that two redemptions at once cannot both pass the cap.
+message AgentSessionGate {
+  string sid = 1;  // the chain the last write let through
 }
 
 // DeviceCode is the kind DeviceCode (0018): one device authorization (RFC 8628), from its request to its redemption. The id
@@ -416,7 +427,7 @@ message AgentConsent {
 message SessionChain {
   string subject = 1;                              // the person's subject
   string client_id = 2;                            // the client the chain belongs to
-  string class = 3;                                // "human" or "agent" (no code makes an agent chain yet); fixed when the chain is made, never changed (0018 "The classes")
+  string class = 3;                                // "human" or "agent"; fixed when the chain is made, never changed (0018 "The classes")
   string scope = 4;                                // the scopes granted, which a refresh may narrow and never widen
   bytes refresh_hash = 5;                          // SHA-384 of the current refresh token's secret
   reserved 6;                                      // spent_hashes: a list of the secrets already rotated away, capped at 16. A token of any older generation is recognised by its tag now, and the chain does not grow with its rotations (0018 "Session chains")

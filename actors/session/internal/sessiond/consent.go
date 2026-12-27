@@ -32,7 +32,8 @@ import (
 //     sealed in it (PendingConsent), the form cookie holds its token, and the session, the client, the resource and policy
 //     are read again. The answer can only make the request smaller.
 //
-// No agent session is built yet, so an allowed consent is answered with temporarily_unavailable (consentGiven).
+// Allow makes the authorization code of the consent, and the agent redeems it for its first token (agent_token.go). The
+// code is decided when the page is made, so that one page is answered once. Deny writes nothing.
 
 const (
 	// agentAuthMaxAge is how old the authentication may be that allows an agent, as for a device (0100).
@@ -80,7 +81,7 @@ func (s *Service) leaversDeclared(ctx context.Context, account string) (bool, er
 // not read cannot be counted.
 //
 // This is the check before the page. Two answers at once can pass it together: the cap is held again in the write that
-// makes a session (0100), which is not built yet.
+// makes a session (0100, agent_token.go).
 func (s *Service) agentSessionsFull(ctx context.Context, tenant, subject, clientID string, most int, idle time.Duration, now time.Time) (bool, error) {
 	chains, more, err := s.allChainsOf(ctx, tenant, subject)
 	if err != nil {
@@ -299,7 +300,13 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	if err != nil {
 		return nil, err
 	}
+	// The code that Allow will give. It is made with the page, so that the page is answered once.
+	code, err := randomToken()
+	if err != nil {
+		return nil, internal("random", err)
+	}
 	pending := &sessionv2alpha1.PendingConsent{
+		Code:   code,
 		Tenant: p.GetTenant(), ClientId: a.client.GetId(), RedirectUri: p.GetRedirectUri(), State: p.GetState(),
 		CodeChallenge: p.GetCodeChallenge(), ResponseMode: p.GetResponseMode(),
 		Resource: c.resource.uri(), ResourceClient: c.resource.clientID(), Offered: scopeNames(offered),
@@ -471,7 +478,7 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 		return nil, unavailable("key", err)
 	}
 	if !equal(p.GetCsrf(), r.GetCsrf()) || !equal(p.GetBrowserSession(), form.GetSessionId()) || p.GetTenant() == "" ||
-		p.GetExpiresAt() == nil || !now.Before(p.GetExpiresAt().AsTime()) ||
+		p.GetExpiresAt() == nil || !now.Before(p.GetExpiresAt().AsTime()) || p.GetCode() == "" ||
 		(r.GetDecision() != decisionAllow && r.GetDecision() != decisionDeny) {
 		return restart(reasonRequest)
 	}
@@ -600,16 +607,58 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 		return deny("access_denied", reasonScope, v.ref())
 	}
 	facts = consentFacts(cl.GetId(), res.clientID(), scopeNames(allowed))
-	if err := s.consentGiven(ctx, audited{action: action, tenant: tenant, subject: who, policy: v.ref(), sluis: facts}); err != nil {
+	err = s.createConsentCode(ctx, p, cl, res, allowed, bs, assure, v.grant, now)
+	switch {
+	case errors.Is(err, store.ErrExists):
+		// The page was answered before. The first code stays as it is, and this answer gets none.
+		return restart(reasonReuse)
+	case err != nil:
 		return nil, err
 	}
-	return answer("temporarily_unavailable", "agents cannot be given a token yet")
+	// The code leaves only when the approval is recorded.
+	if err := s.record(ctx, audited{action: action, tenant: tenant, subject: who, policy: v.ref(), sluis: facts}); err != nil {
+		return nil, err
+	}
+	out, err := clientRedirect(p.GetResponseMode(), p.GetRedirectUri(), p.GetState(), b.GetIssuer(), url.Values{"code": {p.GetCode()}}, clearFormCookie())
+	if err != nil {
+		return nil, internal("redirect", err)
+	}
+	return afterPost(out), nil
 }
 
-// consentGiven is what an allowed consent does. It records the approval, and writes no code and no chain: the first token
-// of an agent session is not built. The authorization code of the consent is made here when it is, from what
-// AgentConsentDecision has just read: its write must be a create, under an id that the PendingConsent decides, so that one
-// page is answered once.
-func (s *Service) consentGiven(ctx context.Context, approval audited) error {
-	return s.record(ctx, approval)
+// createConsentCode writes the authorization code of an allowed consent, from what AgentConsentDecision has just read. It
+// is a create under the hash of the code of the page, so store.ErrExists says that the page was answered before. The code
+// is redeemed within agentCodeLife; its item is kept longer than the page can be answered. It holds no nonce, as no ID
+// token is made of it, and no browser session, as signing out does not end the agent.
+func (s *Service) createConsentCode(ctx context.Context, p *sessionv2alpha1.PendingConsent, cl *configv2alpha1.InstallationClient, res *declaredResource, allowed []*configv2alpha1.ResourceScope, bs *browserSession, assure assurance, grant []byte, now time.Time) error {
+	tenant, id := p.GetTenant(), agentCodeID(p.GetCode())
+	facts, err := s.keys.sealFlow(ctx, authCodeKind, id, &sessionv2alpha1.SignInFacts{Accounts: []string{bs.rec.GetAccount()}})
+	if err != nil {
+		return unavailable("key", err)
+	}
+	var changing []string
+	for _, sc := range allowed {
+		if sc.GetChanges() {
+			changing = append(changing, sc.GetName())
+		}
+	}
+	item := &sessionv2alpha1.AuthCode{
+		ClientId: cl.GetId(), RedirectUri: p.GetRedirectUri(), Scope: strings.Join(scopeNames(allowed), " "),
+		CodeChallenge: p.GetCodeChallenge(), Subject: p.GetSubject(), AuthenticatedAt: bs.rec.GetStartedAt(),
+		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts,
+		Resource: res.uri(), ResourceClient: res.clientID(),
+		Consent:   &sessionv2alpha1.AgentConsent{ConsentedAt: timestamppb.New(now), ChangingScopes: changing},
+		ExpiresAt: timestamppb.New(now.Add(agentCodeLife)),
+	}
+	if assure.hasAuthTime {
+		item.AuthTime = timestamppb.New(assure.authTime)
+	}
+	_, err = s.codes.Create(ctx, tenant, id, item, store.WithGrant(grant), store.WithTTL(agentCodeKept))
+	switch {
+	case errors.Is(err, store.ErrExists):
+		return err
+	case err != nil:
+		return unavailable("store", err)
+	}
+	return nil
 }

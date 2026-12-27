@@ -28,6 +28,7 @@ const (
 	labelUpstreamLink = "sluis-upstream-link-v2" // v2: the input is (issuer, value), without the claim name
 	labelUpstreamPin  = "sluis-upstream-pin-v1"
 	labelUserCode     = "sluis-user-code-v1"
+	labelAgentGate    = "sluis-agent-session-gate-v1"
 )
 
 // mac is a keyed hash with HMAC-SHA384 at key@ over the boundary's mac key (purpose "mac", tenant ""). session has no
@@ -60,6 +61,16 @@ func (k keys) linkID(ctx context.Context, issuer, value string) (string, error) 
 // (0019 "The records").
 func (k keys) pinID(ctx context.Context, issuer string) (string, error) {
 	m, err := k.mac(ctx, labelUpstreamPin, lengthPrefixed(issuer))
+	if err != nil {
+		return "", err
+	}
+	return lowerBase32(m[:32]), nil
+}
+
+// agentGateID is the id of an AgentSessionGate: a keyed hash of the person's subject and the agent client, over the
+// boundary's mac key, under a label of its own, so that the item names neither.
+func (k keys) agentGateID(ctx context.Context, subject, clientID string) (string, error) {
+	m, err := k.mac(ctx, labelAgentGate, lengthPrefixed(subject, clientID))
 	if err != nil {
 		return "", err
 	}

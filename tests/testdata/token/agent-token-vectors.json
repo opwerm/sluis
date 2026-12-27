@@ -1,0 +1,25 @@
+{
+  "comment": "The first access token of an agent session, as session asks signer to sign it. session's tests compare a really issued token with these claims; signer's tests accept them at each lifetime; exchange's and kv's tests refuse them. A lifetime is in seconds, 0 is a limit that is not set. signer_cap is the longest lifetime signer accepts under the same settings.",
+  "issuer": "https://sluis.dev.local.test",
+  "agent_client": "sluis-cli",
+  "resource_client": "example-db",
+  "per_token": ["sub", "sid", "jti", "iat", "exp", "auth_time"],
+  "claims": {
+    "iss": "https://sluis.dev.local.test",
+    "aud": "example-db",
+    "client_id": "sluis-cli",
+    "act": { "sub": "sluis-cli" },
+    "amr": ["pwd", "mfa"],
+    "groups": ["dev:other-app:user"]
+  },
+  "cases": [
+    { "name": "reads", "scope": "example.read", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 600, "signer_cap": 600 },
+    { "name": "changes something", "scope": "example.read example.write", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 300, "signer_cap": 300 },
+    { "name": "the longest an agent's token lives by default", "scope": "example.read", "access_token": 3600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 1800, "signer_cap": 1800 },
+    { "name": "the setting for agents", "scope": "example.read", "access_token": 3600, "agent_access_token": 2400, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 2400, "signer_cap": 2400 },
+    { "name": "a short access token", "scope": "example.write", "access_token": 120, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 120, "signer_cap": 120 },
+    { "name": "the cap of the agent client", "scope": "example.read", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 90, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 90, "signer_cap": 600 },
+    { "name": "the cap of the resource client", "scope": "example.read", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 200, "resource_ttl_cap": 0, "lifetime": 200, "signer_cap": 200 },
+    { "name": "the cap of the resource", "scope": "example.write", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 100, "lifetime": 100, "signer_cap": 300 }
+  ]
+}

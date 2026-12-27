@@ -322,6 +322,33 @@ mod tests {
         assert_eq!(verify(&good, &ks, "", NOW), Err("signature"));
     }
 
+    /// The claims that session really puts into the token of an agent session (the shared vectors, which session's tests hold
+    /// to a token of a redeemed code) are refused, also when the audience is KV's.
+    #[test]
+    fn the_token_session_issues_for_an_agent_is_refused() {
+        let p = pair();
+        let ks = keys(&ring(vec![ring_key("k1", "active", "ES384", &p)]));
+        let v: Value = serde_json::from_str(include_str!(
+            "../../../tests/testdata/token/agent-token-vectors.json"
+        ))
+        .unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            for audience in [v["claims"]["aud"].clone(), json!(AUDIENCE)] {
+                let mut c = payload();
+                for (name, value) in v["claims"].as_object().unwrap() {
+                    c[name] = value.clone();
+                }
+                c["iss"] = json!(ISSUER);
+                c["aud"] = audience;
+                c["scope"] = case["scope"].clone();
+                assert_eq!(
+                    verify(&token(&p, &header(), &c), &ks, ISSUER, NOW),
+                    Err("claims")
+                );
+            }
+        }
+    }
+
     #[test]
     fn only_a_published_es384_key_signs_a_token() {
         let p = pair();

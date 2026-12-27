@@ -405,13 +405,14 @@ requirements:
     rationale: "Consent for an agent is the user's only control."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-25, section: "auth", depth: Partial}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794]
+    tests: [actors/session/internal/sessiond/agent_token_test.go]
     verification:
       - {kind: integration-test, ref: "consent matrix"}
   - id: REQ-SESS-023
@@ -421,13 +422,15 @@ requirements:
     rationale: "Consent for an agent is the user's only control."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-25, section: "auth", depth: Partial}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794]
+    tests: [actors/session/internal/sessiond/agent_token_test.go]
     verification:
       - {kind: integration-test, ref: "consent-binding test"}
   - id: REQ-SESS-024
@@ -457,6 +460,7 @@ requirements:
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [959]
+    tests: [actors/session/internal/sessiond/agent_token_test.go]
     verification:
       - {kind: integration-test, ref: "session class test: the class never changes on refresh"}
   - id: REQ-SESS-026
@@ -553,14 +557,13 @@ requirements:
     rationale: "A client that starts a session on every run must not pile up live grants (ADR 0018)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
-    tests: [actors/session/internal/sessiond/consent_settings_test.go]
+    tests: [actors/session/internal/sessiond/agent_token_test.go, actors/session/internal/sessiond/consent_settings_test.go]
     verification:
       - {kind: integration-test, ref: "agent session cap test"}
   - id: REQ-SESS-033
@@ -669,13 +672,12 @@ requirements:
     rationale: "sluis can promise to end an agent session only where it can be told."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: backlog
     runtimes: all
     standards: []
     issues: [916]
-    tests: [actors/session/internal/sessiond/consent_settings_test.go]
+    tests: [actors/session/internal/sessiond/agent_token_test.go, actors/session/internal/sessiond/consent_settings_test.go]
     verification:
       - {kind: integration-test, ref: "agent consent through a connection without a source is refused"}
   - id: REQ-SESS-041

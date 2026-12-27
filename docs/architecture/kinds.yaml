@@ -1301,7 +1301,21 @@ kinds:
     exportable: no
     backed_up: no
     ttl: {default: 60s, max: 10m}
-    notes: "With its PKCE challenge; spent by a conditional update, so it works once."
+    notes: "With its PKCE challenge; spent by a conditional update, so it works once. The code of an agent's consent is created when the person allows it, is redeemed within 60 seconds of that, and is kept for six minutes, so that the page that made it is answered once."
+
+  - name: AgentSessionGate
+    serves: work
+    scope: boundary+tenant
+    class: temp
+    treatment: hashed
+    personal: true
+    profile: "-"
+    writer: signin
+    readers: [signin]
+    exportable: no
+    backed_up: no
+    ttl: {default: 90d, max: 90d}
+    notes: "One for each person and agent client, written in the same batch that spends a code and creates an agent chain, on the condition that it is still at the version read before the chains were counted, so that two redemptions at once cannot both pass the cap. The id is a keyed hash of the subject and the client, and the value is the sid of the last chain it let through: nothing of the person is in clear text. It lives as long as the longest agent chain can."
 
   - name: DeviceCode
     serves: work
