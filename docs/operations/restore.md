@@ -92,12 +92,21 @@ The document then revokes the keys again and leaves the deleted secrets out. The
 
 The recovery key stays on your own machine. It is never copied to a node.
 
-1. **On the new node**, with store@ stopped, start key@ once. It makes its wrapping key and stops before it writes to the store. `key check` then prints the wrapping public key and its id.
+The recovery key opens the data keys only if the KeyPlan listed it before the node was lost ([The backup recovery key](/runtimes/bare-metal/#the-backup-recovery-key)).
+
+Keep these off the node while it works, beside the archive and the copy of the log:
+
+- the log's `verifier_key`;
+- the `kid`s of the issuer's published key set (`jwks_uri`): step 6 needs those of the node's token keys.
+
+1. **On the new node**, with store@ stopped, start key@ once. It makes its keys, then fails because it cannot reach the store, and has written nothing to it. `key check` then prints `wrapping public key:` and `wrapping key id:`, and after them fails for the same reason (`check: refused`, exit 3). Both failures are expected here.
 2. **List that thumbprint** as a recipient in the target's KeyPlan.
 3. **On the node, make a P-384 key pair for this restore alone.** Its public half goes to your machine; its private half, in PKCS#8 DER, stays on the node.
 4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the recovery key, the two public keys, the thumbprint typed from the node's console and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
 5. **Copy the document to the node.** In the steps below, `--identity` is then the private key of step 3, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
-6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign. Then delete the private key of step 3.
+6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete the private key of step 3.
+
+The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
 
 ## When the node was stolen
 
@@ -138,3 +147,5 @@ The plan shows how many wraps are left out, and `restore.started` records the la
 ## Try it on the local installation
 
 `just local-restore-smoke` does the [steps](#steps) on the [local installation](/contributing/local-harness/), with the node's key kept: it **deletes the data of the local run's stores**, restores them from an archive it made and compares every item. The same steps by hand are `deploy/local/local.sh restore-window`, `restore plan`, `restore apply` and `restore-end`.
+
+`just local-lost-node-smoke` does [the path of a lost node](#when-the-nodes-key-is-lost): it **deletes every volume of the local run**, brings up a node with a new key, restores onto it and checks the values, the revoked keys, a sign-in and the audit log. `just local-lost-node-smoke stolen` also [leaves the old node's wraps out](#when-the-node-was-stolen).

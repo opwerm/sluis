@@ -186,6 +186,28 @@ func TestRunWritesTheRecipientsIntoTheKeyPlan(t *testing.T) {
 	}
 }
 
+func TestRunWritesTheRecoveryKeysIntoTheKeyPlan(t *testing.T) {
+	dir := t.TempDir()
+	o := options(dir)
+	o.Recipients, o.RecoveryKeys = []string{idB}, []string{"MHYwEA_-"}
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := os.ReadFile(filepath.Join(o.Out, "key-plan.jws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(doc), "\"recovery_keys\": [\n      \"MHYwEA_-\"\n    ]") {
+		t.Fatalf("the KeyPlan does not list the recovery key:\n%s", doc)
+	}
+	for name, keys := range map[string][]string{"padded": {"MHY="}, "standard base64": {"MH+/"}, "a repeat": {"MHY", "MHY"}} {
+		o.RecoveryKeys = keys
+		if _, err := Run(o); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
 func TestReadRecipients(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "r")
 	if err := os.WriteFile(f, []byte("# the nodes\n"+idA+" # node-1\n\n  "+idB+"\n"), 0o600); err != nil {

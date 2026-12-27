@@ -184,8 +184,8 @@ func backupSmoke() error {
 	return auditTrail(cfg, logCopy, from, []string{"backup.completed"}, "the backup smoke passed")
 }
 
-// writePlan writes the run's own BackupPlan with two new keys, and the private key of the restore role into dir. A
-// non-empty copyEvery asks for the copy of the audit log at that interval.
+// writePlan writes the run's own BackupPlan with two new keys, and their private keys into dir. It returns the file of the
+// key of the restore role. A non-empty copyEvery asks for the copy of the audit log at that interval.
 func writePlan(cfg *config, dir, copyEvery string) (keyFile string, err error) {
 	var list []map[string]string
 	for _, role := range []string{"restore", "recovery"} {
@@ -197,15 +197,17 @@ func writePlan(cfg *config, dir, copyEvery string) (keyFile string, err error) {
 		if err != nil {
 			return "", err
 		}
+		// Both private halves are written: <role>.pkcs8.der. The key of the restore role is the one returned.
+		der, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			return "", err
+		}
+		file := filepath.Join(dir, role+".pkcs8.der")
+		if err := os.WriteFile(file, der, 0o600); err != nil {
+			return "", err
+		}
 		if role == "restore" {
-			der, err := x509.MarshalPKCS8PrivateKey(k)
-			if err != nil {
-				return "", err
-			}
-			keyFile = filepath.Join(dir, "restore.pkcs8.der")
-			if err := os.WriteFile(keyFile, der, 0o600); err != nil {
-				return "", err
-			}
+			keyFile = file
 		}
 		list = append(list, map[string]string{"role": role, "public_key": base64.StdEncoding.EncodeToString(pub)})
 	}

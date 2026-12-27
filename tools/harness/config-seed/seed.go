@@ -25,6 +25,10 @@ type Options struct {
 	// wrap"). The source key-plan.json holds the empty list `recipients` in its item `default`; with recipients, that
 	// list is filled, and a source without it is an error.
 	Recipients []string
+	// RecoveryKeys are the public keys of the backup recovery recipients, each a SubjectPublicKeyInfo in base64url
+	// without padding, put into the KeyPlan's list `recovery_keys` (ADR 0006, "The backup recovery key"). The
+	// thumbprint of each is one of Recipients; store@ and key@ check that.
+	RecoveryKeys []string
 	// Subjects are the values of the upstream's subject claim of the test users, by user name. A source names a test
 	// user's account by the placeholder {{sub:<user>}}, because the identity provider makes the value when it imports
 	// its realm (REQ-SUBJ-044: the binding is by `sub`, never by the user name). Each placeholder is replaced with the
@@ -147,6 +151,12 @@ func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([
 		}
 		changed = true
 	}
+	if segment == "key-plan" && len(o.RecoveryKeys) > 0 {
+		if err := withRecoveryKeys(doc, o.RecoveryKeys); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
 	if segment == "key-plan" && len(o.SlotMap) > 0 {
 		if err := withSlotMap(doc, o.SlotMap); err != nil {
 			return nil, err
@@ -225,6 +235,37 @@ func withRecipients(doc jsondoc.Value, ids []string) error {
 		return err
 	}
 	item.Set("recipients", list)
+	return nil
+}
+
+// base64urlPattern is unpadded base64url, the form of a byte field of the KeyPlan.
+var base64urlPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// withRecoveryKeys sets the list `recovery_keys` of the KeyPlan, which the source does not have or has empty. It is an
+// error when a key is not unpadded base64url, when one is listed twice, or when the source lists one already.
+func withRecoveryKeys(doc jsondoc.Value, keys []string) error {
+	item, err := defaultItem(doc)
+	if err != nil {
+		return err
+	}
+	if v, ok := item.Get("recovery_keys"); ok {
+		if l, isList := v.(jsondoc.Array); !isList || len(l) != 0 {
+			return errors.New("the source's list \"recovery_keys\" is not empty")
+		}
+	}
+	seen := map[string]bool{}
+	list := jsondoc.Array{}
+	for _, k := range keys {
+		if !base64urlPattern.MatchString(k) {
+			return errors.New("a recovery key is not base64url without padding")
+		}
+		if seen[k] {
+			return errors.New("a recovery key is listed twice")
+		}
+		seen[k] = true
+		list = append(list, k)
+	}
+	item.Set("recovery_keys", list)
 	return nil
 }
 
