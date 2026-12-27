@@ -1,14 +1,17 @@
 # The quick set, which every pull request runs: the website (lint, strict build, links), the v1 build under /v1/, the
 # Worker build, the workflows themselves, the repository rules and, for the jobs that the change can affect
 # (tools/ci/changed-jobs.sh), the code gate. A pull request that changes dependencies runs the advisory check too
-# (advisories.yaml). One name to require: the job `light`, the required check of a pull request.
+# (advisories.yaml), and one that can affect keys, storage or backup runs the backup, restore and lost-node smokes on
+# the local installation (the job `restore-smokes`), about 20 minutes. One name to require: the job `light`, the
+# required check of a pull request.
 # The OpenID conformance suite (conformance.yaml, the job `conformance`) runs in every run, whatever changed, and `light`
 # needs it: every merge waits for it, about 15 minutes.
 # The full set is `Checks` (checks.yaml), which runs on every push to main and to a release/** branch: it adds what needs
-# Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, the smokes and the release and
+# Docker or GitHub's runners (the boards' builds, the OS containers, the deny matrix, all the smokes and the release and
 # candidate rehearsals), and runs the advisory check always. The jobs here are those of checks.yaml, but for its job
-# `code-go`, which is three jobs here. This workflow also runs on every push to main, and every night all of its jobs run,
-# whatever changed (the advisory check is for pull requests here).
+# `code-go`, which is three jobs here, and `restore-smokes`, which is a part of its job `smokes`. This workflow also runs
+# on every push to main, and every night all of its jobs run, whatever changed (the advisory check and `restore-smokes`
+# are for pull requests here: on main Checks runs them).
 # The repository variables CI_RUNNER and CI_RUNNER_LARGE name our runners; without them (a fork) the jobs run on
 # GitHub's. Each job installs a small part of devbox.json (.github/devbox/, `just check-devbox-envs`).
 name: Light
@@ -196,7 +199,8 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: devbox run -c .github/devbox/rules -- just check-messages
 
-  # Which of the code jobs the change can affect, and whether it changes dependencies (tools/ci/changed-jobs.sh, which says why). A job and not a `paths` filter
+  # Which of the code jobs the change can affect, whether it changes dependencies and whether it can affect keys, storage
+  # or backup (tools/ci/changed-jobs.sh, which says why). A job and not a `paths` filter
   # on the workflow: the job `light` must report on every pull request. When in doubt, the answer is yes: by hand and at
   # night everything runs. On a push to main the change is that since the newest commit whose run passed, so the job reads
   # the runs of this workflow.
@@ -212,6 +216,7 @@ jobs:
       tools: ${{ steps.diff.outputs.tools }}
       rust: ${{ steps.diff.outputs.rust }}
       deps: ${{ steps.diff.outputs.deps }}
+      restore: ${{ steps.diff.outputs.restore }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -467,6 +472,57 @@ jobs:
     permissions:
       contents: read
 
+  # The smokes of a backup, a restore and a lost node (ADR 0089, ADR 0091; docs/contributing/local-harness.md), for a pull
+  # request that can affect keys, storage or backup, so that a broken restore is found before the merge. The steps are
+  # those of the job `smokes` of checks.yaml, which runs them with the other smokes on main and on release/** branches.
+  # The order matters: each delete more than the one before, and the lost node leaves another node behind. It restores the
+  # cache of `smokes` and never saves it. GitHub's runner, because it needs Docker.
+  restore-smokes:
+    name: 'restore-smokes (backup, restore and lost node on the local installation)'
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.restore == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SLUIS_LOCAL_SUBNET: 10.99.204.0/24
+      SLUIS_UPSTREAM_TARGET: 10.99.204.1:8180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code` of checks.yaml).
+      - run: devbox run -- just rust-toolchain
+      # The module cache is emptied before the restore (see the job `os-containers` of checks.yaml).
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
+      # The cache of the job `smokes` of checks.yaml, which alone saves it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/zig
+            target/
+            .cache/rqlite
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            smokes-${{ runner.os }}-
+      - name: The upstream, Keycloak 26.8 with the realm of the test users
+        run: |
+          echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
+          tests/installations/local/idp/start.sh "$RUNNER_TEMP/upstream.env"
+      - run: devbox run -- just rqlite-fetch local-up
+      - run: devbox run -- just local-backup-smoke
+      - run: devbox run -- just local-restore-smoke
+      - run: devbox run -- just local-lost-node-smoke stolen
+      - name: What the project did (on a failure only)
+        if: ${{ failure() }}
+        run: |
+          devbox run -- just local-status || true
+          devbox run -- just local-logs || true
+
   # The OpenID Foundation conformance suite (conformance.yaml), in every run of this workflow. No condition and no `needs`:
   # it does not depend on what changed, and nothing may skip it.
   conformance:
@@ -476,12 +532,12 @@ jobs:
       contents: read
 
   # One name to require. A job that was skipped or cancelled is not a pass, except a code job that `changes` said does
-  # not have to run, and the advisory check where it does not run: a pull request that changes no dependency, and every
-  # other event.
+  # not have to run, and the advisory check and `restore-smokes` where they do not run: a pull request that changes no
+  # dependency (or nothing that can affect keys, storage or backup), and every other event.
   # `always()`, not `!cancelled()`: in a run that somebody cancels the job would be skipped, and GitHub takes a skipped
   # required check for a passed one.
   light:
-    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, advisories, conformance]
+    needs: [site, v1, workers, workflows, rules, changes, code-go-checks, code-go-tests, code-tools, code-rust, restore-smokes, advisories, conformance]
     if: ${{ always() }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -495,9 +551,10 @@ jobs:
           GO_TESTS: ${{ needs.changes.outputs.go }} ${{ needs.code-go-tests.result }}
           TOOLS: ${{ needs.changes.outputs.tools }} ${{ needs.code-tools.result }}
           RUST: ${{ needs.changes.outputs.rust }} ${{ needs.code-rust.result }}
-          # The advisory check runs on a pull request alone, so what is accepted depends on the event.
+          # The advisory check and the restore smokes run on a pull request alone, so what is accepted depends on the event.
           EVENT: ${{ github.event_name }}
           ADVISORIES: ${{ needs.changes.outputs.deps }} ${{ needs.advisories.result }}
+          RESTORE: ${{ needs.changes.outputs.restore }} ${{ needs.restore-smokes.result }}
         run: |
           echo "site v1 workers workflows rules changes conformance: $RESULTS"
           echo "has to run, result: code-go-checks $GO_CHECKS; code-go-tests $GO_TESTS; code-tools $TOOLS; code-rust $RUST"
@@ -507,6 +564,13 @@ jobs:
             'pull_request '*) echo "::error::the advisory check did not succeed"; exit 1 ;;
             *' true skipped'|*' false skipped') ;;
             *) echo "::error::the advisory check ran or did not report outside a pull request"; exit 1 ;;
+          esac
+          echo "on $EVENT, keys, storage or backup can be affected, result: restore-smokes $RESTORE"
+          case "$EVENT $RESTORE" in
+            'pull_request true success'|'pull_request false skipped') ;;
+            'pull_request '*) echo "::error::the restore smokes did not succeed"; exit 1 ;;
+            *' true skipped'|*' false skipped') ;;
+            *) echo "::error::the restore smokes ran or did not report outside a pull request"; exit 1 ;;
           esac
           for r in "$GO_CHECKS" "$GO_TESTS" "$TOOLS" "$RUST"; do
             case "$r" in

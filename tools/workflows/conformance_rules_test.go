@@ -48,7 +48,7 @@ func gateResults(t *testing.T, env map[string]string, script, conformance string
 		results = strings.ReplaceAll(results, "${{ needs."+job+".result }}", end)
 	}
 	ran := []string{"true success", "true success", "true success", "true success"}
-	return gatePasses(t, script, results, "pull_request", "false skipped", ran...)
+	return gatePasses(t, script, results, "pull_request", "false skipped", "false skipped", ran...)
 }
 
 // conformanceProblems are the rules: light.yaml is `light`, conformance.yaml is `called`.

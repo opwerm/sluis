@@ -124,12 +124,75 @@ func TestTheAdvisoryCheckRunsOnAPullRequestThatChangesDependencies(t *testing.T)
 	}
 }
 
+// The restore smokes: a pull request that can affect keys, storage or backup runs them, in the order in which each leaves
+// an installation that the next can use, and nothing but a success of theirs passes then.
+func TestTheRestoreSmokesRunOnAPullRequestThatCanAffectThem(t *testing.T) {
+	jobs := light(t)
+	job := jobs["restore-smokes"]
+	const want = "${{ github.event_name == 'pull_request' && needs.changes.outputs.restore == 'true' }}"
+	if job.If != want || job.Needs != "changes" || job.Continue {
+		t.Errorf("restore-smokes: needs %v, continue-on-error %v, if %q, want changes and %q", job.Needs, job.Continue, job.If, want)
+	}
+	var smokes []string
+	for _, s := range job.Steps {
+		if _, recipe, ok := strings.Cut(strings.TrimSpace(s.Run), "devbox run -- just local-"); ok && strings.Contains(recipe, "-smoke") {
+			smokes = append(smokes, recipe)
+		}
+		if strings.HasPrefix(s.Uses, "actions/cache@") || strings.HasPrefix(s.Uses, "actions/cache/save@") {
+			t.Errorf("restore-smokes saves a cache (%s): the job `smokes` of checks.yaml alone saves it", s.Uses)
+		}
+	}
+	if order := []string{"backup-smoke", "restore-smoke", "lost-node-smoke stolen"}; !slices.Equal(smokes, order) {
+		t.Errorf("restore-smokes runs %q, want %q", smokes, order)
+	}
+	if got := jobs["changes"].Outputs["restore"]; got != "${{ steps.diff.outputs.restore }}" {
+		t.Errorf("changes gives restore as %q", got)
+	}
+	gate := jobs["light"]
+	needs, _ := gate.Needs.([]any)
+	if !slices.Contains(needs, any("restore-smokes")) {
+		t.Error("the job light does not need restore-smokes")
+	}
+	if got := gate.Steps[0].Env["RESTORE"]; got != "${{ needs.changes.outputs.restore }} ${{ needs.restore-smokes.result }}" {
+		t.Errorf("the job light reads restore-smokes as %q", got)
+	}
+}
+
+// What the job light accepts of a job that runs on a pull request alone: on a pull request it ran and passed where it had
+// to, and was skipped where it did not. On every other event it is skipped, whatever changed.
+func TestTheRestoreSmokesCountByTheEvent(t *testing.T) {
+	script := light(t)["light"].Steps[0].Run
+	const ok, ran, skipped = "success success success success success success", "true success", "false skipped"
+	for event, passing := range pullRequestOnly {
+		for _, restore := range pullRequestOnlyAll {
+			want := slices.Contains(passing, restore)
+			if got := gatePasses(t, script, ok, event, skipped, restore, ran, ran, ran, ran); got != want {
+				t.Errorf("on %s, restore-smokes as %q: passes = %v, want %v", event, restore, got, want)
+			}
+		}
+	}
+}
+
+// What a job that runs on a pull request alone may be, by the event, and everything that could be said of it.
+var (
+	pullRequestOnly = map[string][]string{
+		"pull_request":      {"true success", "false skipped"},
+		"push":              {"true skipped", "false skipped"},
+		"schedule":          {"true skipped", "false skipped"},
+		"workflow_dispatch": {"true skipped", "false skipped"},
+	}
+	pullRequestOnlyAll = []string{
+		"true success", "false skipped", "true skipped", "true failure", "true cancelled", "false success", "false failure",
+		"false cancelled", " skipped", " success", "",
+	}
+)
+
 // gatePasses runs the script of the job light: `results` of the other jobs, the event, what was said of the advisory check
-// and how it ended, and the same of the code jobs, in the order of codeJobs.
-func gatePasses(t *testing.T, script, results, event, advisories string, of ...string) bool {
+// and of the restore smokes and how each ended, and the same of the code jobs, in the order of codeJobs.
+func gatePasses(t *testing.T, script, results, event, advisories, restore string, of ...string) bool {
 	t.Helper()
 	c := exec.Command("bash", "-e", "-c", script) //nolint:gosec // the script of this repository's own workflow
-	c.Env = append(os.Environ(), "RESULTS="+results, "EVENT="+event, "ADVISORIES="+advisories)
+	c.Env = append(os.Environ(), "RESULTS="+results, "EVENT="+event, "ADVISORIES="+advisories, "RESTORE="+restore)
 	for i, j := range codeJobs {
 		c.Env = append(c.Env, j.env+"="+of[i])
 	}
@@ -139,22 +202,10 @@ func gatePasses(t *testing.T, script, results, event, advisories string, of ...s
 func TestTheAdvisoryCheckCountsByTheEvent(t *testing.T) {
 	script := light(t)["light"].Steps[0].Run
 	const ok, ran = "success success success success success success", "true success"
-	// On a pull request it ran and passed where dependencies changed, and was skipped where they did not. On every other
-	// event it is skipped, whatever changed.
-	good := map[string][]string{
-		"pull_request":      {"true success", "false skipped"},
-		"push":              {"true skipped", "false skipped"},
-		"schedule":          {"true skipped", "false skipped"},
-		"workflow_dispatch": {"true skipped", "false skipped"},
-	}
-	all := []string{
-		"true success", "false skipped", "true skipped", "true failure", "true cancelled", "false success", "false failure",
-		"false cancelled", " skipped", " success", "",
-	}
-	for event, passing := range good {
-		for _, adv := range all {
+	for event, passing := range pullRequestOnly {
+		for _, adv := range pullRequestOnlyAll {
 			want := slices.Contains(passing, adv)
-			if got := gatePasses(t, script, ok, event, adv, ran, ran, ran, ran); got != want {
+			if got := gatePasses(t, script, ok, event, adv, "false skipped", ran, ran, ran, ran); got != want {
 				t.Errorf("on %s, advisories as %q: passes = %v, want %v", event, adv, got, want)
 			}
 		}
@@ -167,10 +218,11 @@ func TestTheRequiredCheckIsStrict(t *testing.T) {
 	if gate.If != "${{ always() }}" {
 		t.Errorf("the job light runs if %q", gate.If)
 	}
-	// passes runs the check of a pull request that changes no dependency, where the code jobs ended as `of` says.
+	// passes runs the check of a pull request that changes no dependency and nothing of keys, storage or backup, where the
+	// code jobs ended as `of` says.
 	passes := func(results string, of ...string) bool {
 		t.Helper()
-		return gatePasses(t, gate.Steps[0].Run, results, "pull_request", "false skipped", of...)
+		return gatePasses(t, gate.Steps[0].Run, results, "pull_request", "false skipped", "false skipped", of...)
 	}
 	const ok, ran, skipped = "success success success success success success", "true success", "false skipped"
 	if !passes(ok, ran, ran, ran, ran) || !passes(ok, skipped, skipped, skipped, skipped) || !passes(ok, ran, ran, skipped, ran) {
