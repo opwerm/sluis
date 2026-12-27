@@ -81,13 +81,13 @@ impl Identity for Key {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        let secret = agreement::agree(
-            &self.0,
-            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
-            Error::Unwrap,
-            |s| Ok(s.to_vec()),
-        )?;
-        Ok(open_p384(labels, stanza, boundary, &secret).ok())
+        if !self.recipient().is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        let ephemeral = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
+        agreement::agree(&self.0, ephemeral, Error::Unwrap, |secret| {
+            open_p384(labels, stanza, boundary, secret).map(Some)
+        })
     }
 }
 

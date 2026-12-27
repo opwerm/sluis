@@ -11,7 +11,10 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
 use sluis_backup::datakey::{DataKey, WrapContext, open_data_key, wrap_data_key};
 use sluis_backup::sluis::LABELS;
-use sluis_backup::{Identity as _, Index, Item, P384Recipient};
+use sluis_backup::{
+    ArchiveKey, Error, Identity as _, Index, Item, P384_METHOD, P384Recipient, Recipient as _,
+    Stanza, verify,
+};
 use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_store::revocation::thumbprint_label;
@@ -313,6 +316,66 @@ async fn a_node_that_already_has_a_wrap_gets_none() {
         .unwrap();
     assert_eq!(input.add.len(), 1);
     assert!(input.add[0].address.contains("secret/dev"));
+}
+
+/// The key of `--identity`, as `prepare`, `plan` and `apply` hold it.
+fn held(key: &Key) -> KeyFile {
+    let dir = tempfile::tempdir().unwrap();
+    KeyFile::read(&key_file(dir.path(), key)).unwrap()
+}
+
+/// The archive of the vectors has a stanza of an unknown method first, with no `enc`, and the restore key's after it.
+///
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_key_file_passes_over_a_recipient_of_an_unknown_method() {
+    let (dir, v) = super::vectors();
+    let archive = &super::vector_archives(&dir, &v)["unknown-method"];
+    let open = |name: &str| {
+        let key = held(&super::vector_key(&v, name));
+        verify(archive.as_slice(), &LABELS, &key)
+    };
+    open("restore").unwrap();
+    let why = open("stranger").unwrap_err();
+    assert!(matches!(why, Error::NoKey(_)), "{why}");
+    assert!(why.to_string().contains("(ANOTHER-METHOD)"), "{why}");
+}
+
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_key_file_is_used_for_its_own_stanza_alone_and_says_when_that_does_not_open() {
+    let (mine, other) = (Key::new(), Key::new());
+    let key = ArchiveKey::generate().unwrap();
+    let wrap = |k: &Key| k.recipient().wrap(&LABELS, &key, BOUNDARY).unwrap();
+    let file = held(&mine);
+    let own = wrap(&mine);
+    let opened = file.open(&LABELS, &own, BOUNDARY).unwrap().unwrap();
+    assert_eq!(opened.as_bytes(), key.as_bytes());
+
+    let me = mine.recipient().thumbprint().to_owned();
+    let of = |method: &str, to: &str, enc: &[u8], wrapped: &[u8]| {
+        let s = Stanza::new(method, to, enc.to_vec(), wrapped.to_vec()).unwrap();
+        file.open(&LABELS, &s, BOUNDARY)
+    };
+    // With an `enc` that is no point a key agreement would fail, so none is done.
+    let not_mine = other.recipient().thumbprint().to_owned();
+    assert!(of(P384_METHOD, &not_mine, b"", &[1]).unwrap().is_none());
+    assert!(of("LATER-METHOD", &me, b"", &[1]).unwrap().is_none());
+    let theirs = wrap(&other);
+    assert!(file.open(&LABELS, &theirs, BOUNDARY).unwrap().is_none());
+
+    // Its own stanza, damaged: no key that is missing, but a wrap that does not open.
+    let mut wrapped = own.wrapped().to_vec();
+    wrapped[0] ^= 1;
+    for r in [
+        of(P384_METHOD, &me, own.enc(), &wrapped),
+        of(P384_METHOD, &me, own.enc(), &wrapped[1..]),
+        of(P384_METHOD, &me, &own.enc()[1..], own.wrapped()),
+        of(P384_METHOD, &me, theirs.enc(), own.wrapped()),
+        file.open(&LABELS, &own, "stage"),
+    ] {
+        assert!(matches!(r, Err(Error::Unwrap)), "{r:?}");
+    }
 }
 
 /// verifies: REQ-BACKUP-047

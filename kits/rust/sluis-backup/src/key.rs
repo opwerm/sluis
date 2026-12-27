@@ -110,7 +110,8 @@ pub trait Recipient {
 /// The holder of a recipient's private key: a card, a cloud key, or a key in software.
 pub trait Identity {
     /// Unwraps the archive key of `stanza`, of an archive of `boundary` with the labels `labels`; None when the stanza is not for
-    /// this key, or is of a method that this holder does not know.
+    /// this key, or is of a method that this holder does not know. It says so before it uses the key: what such a stanza holds is
+    /// not for it ([`P384Recipient::is_recipient_of`]).
     ///
     /// # Errors
     ///
@@ -166,6 +167,12 @@ impl P384Recipient {
     #[must_use]
     pub fn thumbprint(&self) -> &str {
         &self.thumbprint
+    }
+
+    /// Whether `stanza` is a wrap of [`P384_METHOD`] for this key. An [`Identity`] asks it first, and does the ECDH for no other.
+    #[must_use]
+    pub fn is_recipient_of(&self, stanza: &Stanza) -> bool {
+        stanza.method() == P384_METHOD && stanza.recipient() == self.thumbprint
     }
 }
 
@@ -283,6 +290,13 @@ fn thumbprint(point: &[u8]) -> String {
         base64url(y)
     );
     base64url(digest::digest(&digest::SHA256, jwk.as_bytes()).as_ref())
+}
+
+/// Whether `s` has the form of a recipient's fingerprint under any method: 1 to 128 characters of base64url. A thumbprint is one.
+pub(crate) fn is_recipient(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
 /// Whether `s` has the form of a thumbprint: SHA-256 in unpadded base64url, in its one spelling.

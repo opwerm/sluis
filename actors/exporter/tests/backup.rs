@@ -29,7 +29,9 @@ use exporter::backup::{Config, CopyOutcome, Job, Outcome, Timing};
 use exporter::logcopy::Sockets;
 use log::{Drivers, Log as AuditLogFiles};
 use sluis_backup::sluis::LABELS;
-use sluis_backup::{ArchiveKey, Error, Identity, Item as ArchiveItem, Labels, Reader, Stanza};
+use sluis_backup::{
+    ArchiveKey, Error, Identity, Item as ArchiveItem, Labels, P384Recipient, Reader, Stanza,
+};
 use sluis_kit::{Allow, Identities, ServerConfig, refusal};
 use sluis_proto::atoom::blob::v1alpha1::{
     BlobGetRequest, BlobGetResponse, BlobListRequest, BlobListResponse, BlobService,
@@ -507,13 +509,14 @@ impl Identity for Key384 {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        let secret = agreement::agree(
-            &self.key,
-            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
-            Error::Unwrap,
-            |s| Ok(s.to_vec()),
-        )?;
-        Ok(sluis_backup::open_p384(labels, stanza, boundary, &secret).ok())
+        let me = P384Recipient::from_spki(&self.spki()).unwrap();
+        if !me.is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        let ephemeral = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
+        agreement::agree(&self.key, ephemeral, Error::Unwrap, |secret| {
+            sluis_backup::open_p384(labels, stanza, boundary, secret).map(Some)
+        })
     }
 }
 

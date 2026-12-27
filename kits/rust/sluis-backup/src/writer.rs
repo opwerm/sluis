@@ -239,9 +239,27 @@ impl<S: Read + Write + Seek> Builder<S> {
     ///
     /// # Errors
     ///
-    /// A kind is missing, a field is outside the bounds of the format, `read_until` is earlier than `created_at`, the spool is not
-    /// what was written to it, or `out` failed. What `out` holds then is no archive.
+    /// A kind is missing, a wrap is of a method that this release does not know, a field is outside the bounds of the format,
+    /// `read_until` is earlier than `created_at`, the spool is not what was written to it, or `out` failed. What `out` holds then
+    /// is no archive.
     pub fn seal<W: Write>(
+        self,
+        about: About,
+        key: ArchiveKey,
+        recipients: Vec<Stanza>,
+        out: W,
+    ) -> Result<Sealed> {
+        // A reader passes over such a stanza, so nobody would see that its recipient cannot open the archive.
+        if !recipients.iter().all(Stanza::is_known) {
+            return Err(Error::Header(
+                "a recipient's method is not one that this release writes",
+            ));
+        }
+        self.write(about, key, recipients, out)
+    }
+
+    /// [`Builder::seal`] with stanzas of any method: the tests make with it what a later release may write.
+    pub(crate) fn write<W: Write>(
         mut self,
         about: About,
         key: ArchiveKey,

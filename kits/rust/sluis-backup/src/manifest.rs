@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::header::RECIPIENTS_MAX;
 use crate::item::{instant, valid_part, valid_time};
 use crate::json;
-use crate::key::is_thumbprint;
+use crate::key::is_recipient;
 use crate::tar::FILE_MAX;
 
 /// The largest manifest.
@@ -28,7 +28,7 @@ pub struct Manifest {
     pub format_version: u32,
     /// When the last item was read, in the form of `created_at` and not before it.
     pub read_until: String,
-    /// The thumbprints of the recipients, in the order of the header.
+    /// The fingerprints of the recipients, in the order of the header.
     pub recipients: Vec<String>,
     /// The release that wrote the archive.
     pub release: String,
@@ -91,10 +91,11 @@ impl Manifest {
         if !name(&self.release) || !name(&self.schema_version) {
             return no("the release or the schema version is not a name");
         }
+        // The manifest has no methods. They are the header's recipients, which the header holds to the rules of their methods.
         if !(1..=RECIPIENTS_MAX).contains(&self.recipients.len())
-            || !self.recipients.iter().all(|r| is_thumbprint(r))
+            || !self.recipients.iter().all(|r| is_recipient(r))
         {
-            return no("the recipients are not 1 to 16 thumbprints");
+            return no("the recipients are not 1 to 16 fingerprints");
         }
         for (i, f) in self.files.iter().enumerate() {
             if !valid_part(&f.kind) || f.kind.len() > 64 {

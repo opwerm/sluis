@@ -35,9 +35,11 @@ chunk 0 | chunk 1 | … | the last chunk            nonce (12) | ciphertext (1 t
 | `recipients[].wrapped` | The wrapped key | 1 to 1024 bytes |
 | `salt` | The salt of the key derivation, random for each archive | 32 bytes |
 
-- **The header is at most 64 KiB.**
+The bounds of `recipient`, `enc` and `wrapped` are those of the one method there is, [for a P-384 key](#the-wrap-for-a-p-384-key).
+
+- **The header is at most 64 KiB,** whatever its recipients are.
 - **It is in clear.** Whoever holds an archive sees the name of the boundary and which public keys can open it, and nothing else.
-- **A reader passes over a recipient whose method it does not know,** so a later kind of key is a new method and not a new version of the format.
+- **A reader passes over a recipient whose method it does not know,** so a later kind of key is a new method and not a new version of the format ([REQ-BACKUP-090](/requirements/backup/#REQ-BACKUP-090)). It does no key agreement with such a recipient and only holds it to wider bounds: a `recipient` of 1 to 128 letters, digits, `-` and `_`, an `enc` of at most 4096 bytes, and a `wrapped` of 1 to 4096 bytes. The writer writes no method that it does not know.
 - **The third line authenticates the first two,** newlines included, with HMAC-SHA384 under a key made from the archive key. A recipient that is added, removed or changed by someone without the archive key is refused. It also binds the archive to one key: an archive whose wraps hold two different keys opens with one of them at most.
 
 ### The keys
@@ -91,7 +93,7 @@ A reader builds each header from the manifest and compares it. A file is at most
 | `release` | The release that wrote it |
 | `config_digest` | The SHA-384 of the config in force. The job hashes the two documents it reads, `Boundary` and `BackupPlan`: each as its kind, its length in 8 bytes, and its bytes |
 | `schema_version` | The version of the schemas of the kinds, which says how a value is read |
-| `recipients` | The thumbprints of the header's recipients, in its order |
+| `recipients` | The `recipient` of each of the header's recipients, in its order |
 | `files` | For each kind, sorted by kind: `kind`, the number of `items`, the `bytes` of its file, and its `sha384` |
 
 **The store has no read at one point in time,** so a writer reads item by item between `created_at` and `read_until`, in this order:
