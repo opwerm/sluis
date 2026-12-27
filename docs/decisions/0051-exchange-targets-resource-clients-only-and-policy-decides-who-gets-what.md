@@ -5,6 +5,8 @@
 
 Proposal: [issue #1023](https://github.com/truvity/sluis/issues/1023).
 
+> **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "Two kinds of client", a token for a resource client is obtained by exchange, or by a sign-in that names a `resource`.
+
 ## Context
 
 [0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/) let `exchange` take a token of the group's identity provider only for "a call down to infrastructure", and it left open how an audience is marked as an infrastructure audience. It left four more points open: what the limit check and policy read as the customer, the organisation and the product; whether a customer still signs in through `signin`; what tenant clients and customer boundaries are for; and, with [0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/), whether KV is built before parity. <!-- terms-allow: limit-check -->

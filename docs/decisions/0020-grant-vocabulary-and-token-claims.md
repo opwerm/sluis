@@ -5,6 +5,8 @@
 
 Proposal: [issue #999](https://github.com/truvity/sluis/issues/999).
 
+> **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "The claims of a token", the claims `act` and `scope` join the set: a token of an agent session carries both, and no other token has an `act`.
+
 ## Context
 
 [0017](/decisions/0017-identity-and-sign-in/) says a token carries only the grant names of its own boundary, that grant names are declared per audience, and that lifetimes are set per issuer. It leaves open how the names are declared, which claims a token has, what a token carries for each audience, what happens to a name nobody declared, and what the lifetimes are.

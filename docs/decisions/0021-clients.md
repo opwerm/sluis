@@ -7,6 +7,8 @@ Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
 > **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0051. 0071 replaces, under "The client declaration", an installation client "delivered read-only as a signed document": it is delivered read-only as a plain document, and configuration is no longer signed.
 
+> **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "The resource-proxy sidecar", where a program behind the server is configured, the sidecar exchanges the caller's token and forwards the call with the new one in its place. The outbound forwarder is then not used.
+
 ## Context
 
 A client is authority: it decides which redirects receive codes, which grants a token carries and how long a session lasts. So the question is who writes a client.

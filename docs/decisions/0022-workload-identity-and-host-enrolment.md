@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "Proofs and the exchange", "it carries no `act` claim" holds for a token without an agent, and a token with an `act` may be the subject of an exchange under the conditions of 0097.
+
 ## Context
 
 sluis gives credentials to machines as well as to people: its own actors, hosts that people log in to or that need a TLS certificate and the internal trust anchors, CI jobs holding their platform's token, and pods holding a ServiceAccount token. A node may be replaced, a cloud instance may start with nothing but user data, and a lab host may have nothing but a person at its console.
