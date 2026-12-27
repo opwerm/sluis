@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	// maintainer is the Maintainer of every package (and the rpm Packager). The owner chose to keep this address (decision 15 of
-	// 2026-11-08); this is the one place it is written.
-	maintainer = "Truvity B.V. <noreply@truvity.com>"
+	// vendor is the Vendor of every package, and maintainer its Maintainer (and the rpm Packager). Mail to the address is read:
+	// a person who has a question about a package can write to it. This is the one place both are written.
+	vendor     = "Oleg Tsarev"
+	maintainer = vendor + " <hello@sluis.id>"
 	homepage   = "https://sluis.id"
 	licenceID  = "MIT"
 )
@@ -213,7 +214,7 @@ func (b *Builder) pack(s Spec, f Format, arch, pv string, src []stagedFile, mtim
 	// splits the semantic version itself and a dependency written here could differ from the version it writes.
 	info := &nfpm.Info{
 		Name: s.Name, Arch: arch, Platform: "linux", Version: pv, VersionSchema: "none",
-		Section: "admin", Priority: "optional", Maintainer: maintainer, Description: s.Description, Vendor: "Truvity B.V.",
+		Section: "admin", Priority: "optional", Maintainer: maintainer, Description: s.Description, Vendor: vendor,
 		Homepage: homepage, License: licenceID, MTime: mtime,
 		Overridables: nfpm.Overridables{
 			Umask: 0o022, Depends: depends, Recommends: recommends, Suggests: suggests, Contents: contents, Scripts: scripts,
