@@ -1,6 +1,6 @@
 # 0100 — A person allows an agent on a page of its own, once for each session, and an operator's hold ends it when the person leaves
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-27
 
