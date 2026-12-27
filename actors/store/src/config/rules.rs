@@ -1126,6 +1126,11 @@ fn resource_scopes(i: usize, r: &pb::ClientResource) -> F {
     Ok(())
 }
 
+/// The clients whose tokens a part of sluis takes itself: KV and the sessions service. Neither reads `act` and `scope` for
+/// an agent's rights and both refuse a token that has them, so their resources are never declared for agents (ADR 0097,
+/// "Who receives such a token").
+const OWN_AUDIENCES: [&str; 2] = ["kv", "sessions"];
+
 /// The resources of a resource client (ADR 0021, "Resources"; RFC 8707 section 2). That no URI is declared twice is a rule
 /// of the set.
 fn client_resources(c: &pb::InstallationClient) -> F {
@@ -1695,6 +1700,12 @@ fn clients(v: &dyn View) -> Result<(), String> {
     for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
         let refuse = |path: &str, rule: &str| Err(at("InstallationClient", id, path, rule));
         for (i, r) in c.resources.iter().enumerate() {
+            if r.agents && OWN_AUDIENCES.contains(&id) {
+                return refuse(
+                    &format!("resources[{i}].agents"),
+                    "sluis takes the tokens of this client itself, and never one of an agent",
+                );
+            }
             for (j, s) in r.scopes.iter().enumerate() {
                 if *scopes.entry(s.name.clone()).or_insert(s.changes) != s.changes {
                     return refuse(
@@ -3174,6 +3185,33 @@ mod tests {
             "InstallationClient ci: resources[1].scopes[0].changes: ",
             "differs from the same scope name",
         );
+    }
+
+    #[test]
+    fn a_client_whose_tokens_sluis_takes_itself_is_declared_for_no_agent() {
+        for id in OWN_AUDIENCES {
+            let named = |agents: bool| {
+                copied(
+                    "InstallationClient",
+                    "kv",
+                    id,
+                    |c: &mut pb::InstallationClient, id| {
+                        c.id = id.into();
+                        c.kind = "exchange".into();
+                        c.requires = strings(&["dev:example-app:user"]);
+                        let mut r = resource("https://other.example.test/");
+                        r.agents = agents;
+                        c.resources = vec![r];
+                    },
+                )
+            };
+            passes(&named(false));
+            refused(
+                &named(true),
+                &format!("InstallationClient {id}: resources[0].agents: "),
+                "never one of an agent",
+            );
+        }
     }
 
     /// verifies: REQ-AUTHN-120

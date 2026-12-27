@@ -3,6 +3,7 @@
 package exchanged_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"sluis.id/actors/exchange/internal/exchanged"
@@ -72,5 +73,43 @@ func TestAClientThatSaysItIsHumanExchanges(t *testing.T) {
 	r.Audience = "machine-app"
 	if got := e.exchange(r); got.GetStatus() != 200 {
 		t.Fatalf("refused: %s", got.GetBody())
+	}
+}
+
+// A subject token of an agent session is refused whatever its claims hold and whatever its audience (ADR 0097): nothing
+// exchanges one yet. Without the two claims the same token is exchanged.
+func TestATokenOfAnAgentSessionIsNoSubject(t *testing.T) {
+	act := map[string]any{"sub": "sluis-cli"}
+	for name, over := range map[string]map[string]any{
+		"act and scope":          {"act": act, "scope": "example.read"},
+		"act alone":              {"act": act},
+		"a nested act":           {"act": map[string]any{"sub": "a", "act": act}},
+		"scope alone":            {"scope": "example.read"},
+		"an empty scope":         {"scope": ""},
+		"an act for a resource":  {"act": act, "scope": "example.read", "aud": "machine-app"},
+		"an act of a null":       {"act": json.RawMessage("null")},
+		"a scope that is a null": {"scope": json.RawMessage("null")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			r := request(e.mint(subjectClaims(over)))
+			r.Audience = "machine-app"
+			failure(t, e.exchange(r), "invalid_request")
+			if n := len(e.policy.requests()); n != 0 {
+				t.Errorf("policy was asked %d times", n)
+			}
+			if n := len(e.signer.requests()); n != 0 {
+				t.Errorf("a refused exchange reached the signer %d times", n)
+			}
+			if rec := e.lastRecord(); get(rec, "status_code") != "session_class" {
+				t.Errorf("the record says %v", get(rec, "status_code"))
+			}
+		})
+	}
+	e := newEnv(t, envOptions{})
+	r := request(e.mint(subjectClaims(nil)))
+	r.Audience = "machine-app"
+	if got := e.exchange(r); got.GetStatus() != 200 {
+		t.Fatalf("the same token without the two claims: %s", got.GetBody())
 	}
 }

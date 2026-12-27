@@ -406,6 +406,8 @@ func TestTheSessionsServiceTakesOnlyAPersonsTokenForItsAudience(t *testing.T) {
 		"expired":        {changed(func(c map[string]any) { c["exp"] = o.clk.now().Unix() }), "bearer_token"},
 		"an agent's":     {changed(func(c map[string]any) { c["act"] = map[string]any{"sub": "agent"} }), "token_actor"},
 		"an empty act":   {changed(func(c map[string]any) { c["act"] = nil }), "token_actor"},
+		"a scope":        {changed(func(c map[string]any) { c["scope"] = "example.read" }), "token_actor"},
+		"an empty scope": {changed(func(c map[string]any) { c["scope"] = nil }), "token_actor"},
 		"another's sub":  {changed(func(c map[string]any) { c["sub"] = "somebody" }), "bearer_token"},
 		"another client": {changed(func(c map[string]any) { c["client_id"] = "nobody" }), "token_client"},
 	} {

@@ -238,12 +238,18 @@ impl Signer {
             .ok_or(Bad("claims.aud"))?;
         // A group is a grant name, written with the delimiter of the audience's client when it declares one.
         c.check_groups(&audience.groups_delimiter)?;
-        if let Some(id) = &c.client_id {
-            self.config
-                .client(id)
-                .await?
-                .ok_or(Bad("claims.client_id"))?;
-        }
+        let requester = match &c.client_id {
+            Some(id) => Some(
+                self.config
+                    .client(id)
+                    .await?
+                    .ok_or(Bad("claims.client_id"))?,
+            ),
+            None => None,
+        };
+        // An access token says by `client_id` whose it is; an ID token is for its audience.
+        let class = requester.as_ref().map_or(audience.class, |r| r.class);
+        let agent_cap = claims::check_class(&c, class, audience.agent_scopes.as_ref())?;
         // A logout token has a cap of its own, which a client's `ttl_cap` does not shorten: it is about how long the client's
         // sessions live, and a shorter value would only stop the client from being told that one ended.
         let cap = match typ {
@@ -252,6 +258,7 @@ impl Signer {
                 claims::cap_secs(issuer.lifetime_secs(typ), audience.ttl_cap_secs)
             }
         };
+        let cap = agent_cap.map_or(cap, |a| cap.min(a));
         claims::check_time(&c, self.now_secs(), cap)?;
 
         // The audience picks the algorithm, and the caller has no say: an ID token and a logout token for an audience whose

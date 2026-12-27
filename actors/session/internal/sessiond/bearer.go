@@ -35,8 +35,10 @@ import (
 //     than a minute, and aud, client_id, sub, sid and jti are present. aud is
 //     the client the token was issued to: a token for another audience (the product of a token exchange) is not served.
 //     One endpoint serves exactly such a token (the sessions service, ADR 0098): it names its audience, the token's aud
-//     must be that and nothing else, client_id is the client that asked for the exchange, and a token that carries an act
-//     claim (somebody acting for the person, RFC 8693 section 4.1) is refused.
+//     must be that and nothing else, and client_id is the client that asked for the exchange.
+//   - Person. A token that carries an act claim (somebody acting for the person, RFC 8693 section 4.1) or a scope claim is
+//     one of an agent session and is refused, whatever its audience: a token of such a session is for a declared resource
+//     only (ADR 0097, "Who receives such a token"), and no endpoint of session is one.
 //   - Client. client_id is a client the installation declares.
 //   - Session. The chain that sid names is there, belongs to that client, and has not reached its absolute or idle limit.
 //     A chain that is gone (signed out, revoked, reused, expired, lost with the temp engine) makes the token not good,
@@ -88,7 +90,7 @@ const (
 	reasonBearerType   = "token_type"    // the type is not at+jwt (an ID token, for one)
 	reasonBearerClient = "token_client"  // the audience is not the one served (the client of the token, mostly), or the client is not declared, or the chain is another client's
 	reasonSessionEnded = "session_ended" // the session chain the token names is gone or over
-	reasonBearerActor  = "token_actor"   // the token is one that somebody uses for the person, where only the person may ask
+	reasonBearerActor  = "token_actor"   // the token is one of an agent session (act or scope), where only the person may ask
 )
 
 // bearerError is what a refused bearer token is answered with: RFC 6750 section 3.
@@ -227,15 +229,14 @@ func (s *Service) checkBearer(ctx context.Context, authorization, audience, scop
 	if c.Aud != want {
 		return refuse(errInvalidToken, reasonBearerClient, "")
 	}
-	if audience != "" {
-		// Any act claim at all, whatever it holds: only a person asks here (ADR 0098).
-		var all map[string]json.RawMessage
-		if json.Unmarshal(payload, &all) != nil {
-			return refuse(errInvalidToken, reasonBearer, "")
-		}
-		if _, acting := all["act"]; acting {
-			return refuse(errInvalidToken, reasonBearerActor, "")
-		}
+	// Any act or scope claim at all, whatever it holds: only a person asks here (ADR 0097, ADR 0098).
+	var all map[string]json.RawMessage
+	if json.Unmarshal(payload, &all) != nil {
+		return refuse(errInvalidToken, reasonBearer, "")
+	}
+	_, acting := all["act"]
+	if _, scoped := all["scope"]; acting || scoped {
+		return refuse(errInvalidToken, reasonBearerActor, "")
 	}
 	goneKey := "\x00client\x00" + c.ClientID
 	if s.endedChains.has(goneKey, now) {

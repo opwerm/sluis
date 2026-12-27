@@ -42,7 +42,8 @@ use sluis_proto::atoom::transport::v1alpha1::{
     TransportService, TransportServiceExt,
 };
 use sluis_proto::sluis::config::v2alpha1::{
-    Boundary, InstallationClient, KeyPlan, KeyPurposePlan, TokenLifetime,
+    Boundary, ClientResource, InstallationClient, KeyPlan, KeyPurposePlan, ResourceScope,
+    TokenLifetime,
 };
 use sluis_proto::sluis::exporter::v2alpha1::ExportReport;
 use sluis_proto::sluis::key::v2alpha1::{
@@ -3897,5 +3898,263 @@ async fn a_client_that_names_rs256_as_field_8_gets_rs256_and_one_that_says_es384
         let es = sign(&c, "JWT", w.claims("JWT", aud, 600)).await.unwrap();
         assert_eq!(header_of(&es.token)["alg"], "ES384", "{aud}");
         assert!(verify(&w, &jwks, &es.token, aud, "JWT").is_ok());
+    }
+}
+
+// ---------------------------------------------------------------- tokens of an agent session (ADR 0097)
+
+const AGENT: &str = "example-agent";
+const RESOURCE_CLIENT: &str = "example-server";
+
+impl World {
+    /// An agent client, a client of a class nobody knows, a resource client with resources for agents and one without.
+    fn agents(&self) {
+        let client = |id: &str, kind: &str, class: &str, resources: Vec<ClientResource>| {
+            self.store.put(
+                "installation-client",
+                id,
+                InstallationClient {
+                    id: id.into(),
+                    kind: kind.into(),
+                    session_class: class.into(),
+                    resources,
+                    ..InstallationClient::default()
+                }
+                .encode_to_vec(),
+            );
+        };
+        let scope = |name: &str, changes: bool| ResourceScope {
+            name: name.into(),
+            text: "Example".into(),
+            changes,
+            ..ResourceScope::default()
+        };
+        let resource = |uri: &str, agents: bool, scopes: Vec<ResourceScope>| ClientResource {
+            uri: uri.into(),
+            agents,
+            scopes,
+            ..ClientResource::default()
+        };
+        client(AGENT, "public", "agent", vec![]);
+        client("odd-class", "public", "robot", vec![]);
+        client(
+            RESOURCE_CLIENT,
+            "exchange",
+            "",
+            vec![
+                resource(
+                    "https://one.example.test/",
+                    true,
+                    vec![scope("example.read", false)],
+                ),
+                resource(
+                    "https://two.example.test/",
+                    true,
+                    vec![scope("example.write", true)],
+                ),
+            ],
+        );
+        client(
+            "plain-server",
+            "exchange",
+            "",
+            vec![resource("https://three.example.test/", false, vec![])],
+        );
+    }
+
+    /// The claims of a good access token of an agent session, with `edit` applied.
+    fn agent_claims(&self, scope: &str, lifetime: i64, edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+        let iat = self.clock.secs();
+        let mut c = json!({
+            "iss": ISSUER, "sub": "p-0001", "aud": RESOURCE_CLIENT, "iat": iat, "exp": iat + lifetime,
+            "jti": "j-0001", "client_id": AGENT, "act": { "sub": AGENT }, "scope": scope,
+        });
+        edit(&mut c);
+        serde_json::to_vec(&c).unwrap()
+    }
+}
+
+/// verifies: REQ-TOKEN-001
+#[tokio::test]
+async fn a_token_of_an_agent_session_is_signed_only_as_its_rules_say() {
+    let w = World::new().await;
+    w.agents();
+    // The issuer allows an hour, so that the caps of an agent's token are the ones that hold.
+    w.store.put(
+        "token-lifetime",
+        "default",
+        TokenLifetime {
+            id_token: minutes(10).into(),
+            access_token: minutes(60).into(),
+            ..TokenLifetime::default()
+        }
+        .encode_to_vec(),
+    );
+    let c = w.signer_as("signer", "session", 0).await;
+    let jwks = key_set(&c).await;
+
+    // Well formed: 30 minutes to read, five when a scope changes something.
+    for (scope, lifetime) in [
+        ("example.read", 1800),
+        ("example.write", 300),
+        ("example.read example.write", 300),
+    ] {
+        let claims = w.agent_claims(scope, lifetime, |_| {});
+        let got = sign(&c, "at+jwt", claims).await.unwrap();
+        verify(&w, &jwks, &got.token, RESOURCE_CLIENT, "at+jwt").unwrap();
+        let payload: Value =
+            serde_json::from_slice(&b64(got.token.split('.').nth(1).unwrap())).unwrap();
+        assert_eq!(payload["act"], json!({ "sub": AGENT }));
+        assert_eq!(payload["scope"], scope);
+        let longer = w.agent_claims(scope, lifetime + 1, |_| {});
+        assert_eq!(
+            reason(&sign(&c, "at+jwt", longer).await.unwrap_err()),
+            "claims"
+        );
+        assert_eq!(refused_path(&w), "claims.exp", "{scope}");
+    }
+    let signed = w.key.signed.lock().unwrap().len();
+
+    let at = |edit: fn(&mut Value)| w.agent_claims("example.read", 300, edit);
+    let remove = |v: &mut Value, name: &str| {
+        v.as_object_mut().unwrap().remove(name);
+    };
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        (
+            "no act",
+            at(|c| {
+                c.as_object_mut().unwrap().remove("act");
+            }),
+            "claims.act",
+        ),
+        (
+            "no scope",
+            at(|c| {
+                c.as_object_mut().unwrap().remove("scope");
+            }),
+            "claims.scope",
+        ),
+        (
+            "an agent's token that looks like a person's",
+            {
+                let mut v: Value = serde_json::from_slice(&at(|_| {})).unwrap();
+                remove(&mut v, "act");
+                remove(&mut v, "scope");
+                serde_json::to_vec(&v).unwrap()
+            },
+            "claims.act",
+        ),
+        (
+            "a nested act",
+            at(|c| c["act"]["act"] = json!({ "sub": AGENT })),
+            "claims.act",
+        ),
+        (
+            "another agent in act",
+            at(|c| c["act"]["sub"] = json!("sluis-cli")),
+            "claims.act",
+        ),
+        (
+            "act for a person's client",
+            at(|c| {
+                c["client_id"] = json!("sluis-cli");
+                c["act"]["sub"] = json!("sluis-cli");
+            }),
+            "claims.act",
+        ),
+        (
+            "a client of an unknown class",
+            at(|c| {
+                c["client_id"] = json!("odd-class");
+                c["act"]["sub"] = json!("odd-class");
+            }),
+            "claims.client_id",
+        ),
+        (
+            "an audience that is no resource client",
+            at(|c| c["aud"] = json!("example-app")),
+            "claims.aud",
+        ),
+        (
+            "an audience with no resource for agents",
+            at(|c| c["aud"] = json!("plain-server")),
+            "claims.aud",
+        ),
+        (
+            "the agent as the audience",
+            at(|c| c["aud"] = json!(AGENT)),
+            "claims.aud",
+        ),
+        (
+            "a scope that is not declared",
+            at(|c| c["scope"] = json!("example.read example.admin")),
+            "claims.scope",
+        ),
+        (
+            "a scope named twice",
+            at(|c| c["scope"] = json!("example.read example.read")),
+            "claims.scope",
+        ),
+        (
+            "an empty scope",
+            at(|c| c["scope"] = json!("")),
+            "claims.scope",
+        ),
+    ];
+    for (what, claims, path) in cases {
+        let e = sign(&c, "at+jwt", claims).await.unwrap_err();
+        assert_eq!(reason(&e), "claims", "{what}");
+        assert_eq!(refused_path(&w), path, "{what}");
+    }
+
+    // No ID token carries the two, none is made for an agent client, and no logout token carries them.
+    for (what, typ, edit, path) in [
+        (
+            "an ID token with act",
+            "JWT",
+            Some(("act", json!({ "sub": AGENT }))),
+            "claims.act",
+        ),
+        (
+            "an ID token with scope",
+            "JWT",
+            Some(("scope", json!("example.read"))),
+            "claims.scope",
+        ),
+        ("an ID token of an agent client", "JWT", None, "claims.aud"),
+        (
+            "a logout token with act",
+            "logout+jwt",
+            Some(("act", json!({ "sub": AGENT }))),
+            "claims",
+        ),
+    ] {
+        let mut v: Value = serde_json::from_slice(&w.claims("JWT", AGENT, 120)).unwrap();
+        if typ == "logout+jwt" {
+            v = json!({
+                "iss": ISSUER, "aud": AGENT, "iat": w.clock.secs(), "exp": w.clock.secs() + 60,
+                "jti": "j-1", "sid": "s-1",
+                "events": { "http://schemas.openid.net/event/backchannel-logout": {} },
+            });
+        }
+        if let Some((name, value)) = edit {
+            v[name] = value;
+        }
+        let e = sign(&c, typ, serde_json::to_vec(&v).unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&e), "claims", "{what}");
+        assert_eq!(refused_path(&w), path, "{what}");
+    }
+
+    assert_eq!(
+        w.key.signed.lock().unwrap().len(),
+        signed,
+        "a refusal reaches key@"
+    );
+    // The refusals name a field and never what was in it.
+    let refusals = serde_json::to_string(&w.spool.records("signer.refused")).unwrap();
+    for value in ["example.admin", "example.read", "p-0001", "odd-class"] {
+        assert!(!refusals.contains(value), "{value}");
     }
 }

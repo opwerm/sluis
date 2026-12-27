@@ -5,7 +5,9 @@
 //!   "Lifetimes").
 //! - `InstallationClient`: the registered clients. An audience is exactly one registered client id
 //!   (ADR 0017 "Audiences"), a client may lower its tokens' lifetime with `ttl_cap`, and it names the algorithm of its ID
-//!   tokens with `signing_alg` (empty is ES384; ADR 0006 "Named exceptions": the audience, not the caller, decides).
+//!   tokens with `signing_alg` (empty is ES384; ADR 0006 "Named exceptions": the audience, not the caller, decides). Its
+//!   `session_class` says whether it is an agent, and the `resources` of a resource client which scopes a token of an agent
+//!   session may carry (ADR 0097).
 //!
 //! The tenant kinds (`TenantClient`, `TokenLifetimeTenant`) are not read: the first working version
 //! has no `Tenant` items (D-4), so every client is one of the installation.
@@ -13,6 +15,7 @@
 //! `Boundary` and `TokenLifetime` are kept for ten seconds. A client is read for each token, because
 //! a registration must not be believed after it ended.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +25,7 @@ use sluis_proto::sluis::config::v2alpha1::{Boundary, InstallationClient, TokenLi
 use sluis_store::{Error as StoreError, Kind, Store};
 use tokio::sync::Mutex;
 
-use crate::claims::Typ;
+use crate::claims::{Class, Typ};
 use crate::keys::Alg;
 use crate::service::Clock;
 
@@ -99,6 +102,39 @@ pub struct Registered {
     /// What replaces each `:` of a grant name in the client's `groups`: empty keeps `:`. The groups of a token for this
     /// audience are checked as grant names written with it.
     pub groups_delimiter: String,
+    /// Whose sessions the client has.
+    pub class: Class,
+    /// The scopes of the client's resources that have `agents`, each with whether it changes something; `None` when the
+    /// client is not a resource client or has no such resource, so that no token of an agent session is for it.
+    pub agent_scopes: Option<BTreeMap<String, bool>>,
+}
+
+/// The class a client's `session_class` names.
+fn class(s: &str) -> Class {
+    match s {
+        "" | "human" => Class::Person,
+        "agent" => Class::Agent,
+        _ => Class::Unknown,
+    }
+}
+
+/// The scopes a token of an agent session may carry for this audience (ADR 0097). A token does not say which resource it
+/// is for, so these are the scopes of every resource with `agents` of the client, and a scope that changes something at one
+/// of them changes something.
+fn agent_scopes(c: &InstallationClient) -> Option<BTreeMap<String, bool>> {
+    if c.kind != "exchange" || !c.resources.iter().any(|r| r.agents) {
+        return None;
+    }
+    let mut out = BTreeMap::new();
+    for s in c
+        .resources
+        .iter()
+        .filter(|r| r.agents)
+        .flat_map(|r| &r.scopes)
+    {
+        *out.entry(s.name.clone()).or_insert(false) |= s.changes;
+    }
+    Some(out)
 }
 
 /// The algorithm a client's `signing_alg` names: empty is the default, ES384.
@@ -192,6 +228,8 @@ impl Config {
                 ttl_cap_secs: secs(item.value.ttl_cap.as_option()),
                 signing_alg: signing_alg(&item.value.signing_alg),
                 groups_delimiter: item.value.groups_delimiter.clone(),
+                class: class(&item.value.session_class),
+                agent_scopes: agent_scopes(&item.value),
             })),
             Ok(Err(StoreError::NotFound | StoreError::Address(_))) => Ok(None),
             _ => Err(Unreadable::Store),

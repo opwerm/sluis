@@ -141,7 +141,7 @@ A confidential client that asks for a resource is a requester of another client,
 
 An **agent** is a program that works for a person for a long time. A person will allow it, at each resource, only some things. A resource says what those are in `scopes`, and an application that is an agent says so with `session_class`.
 
-**No agent gets a token yet.** sluis checks both declarations and shows them, and refuses every sign-in of an agent client. There is no agent session, no consent page and no `act` or `scope` claim.
+**No agent gets a token yet.** sluis checks both declarations and shows them, and refuses every sign-in of an agent client. There is no agent session, no consent page and no token with an `act` or `scope` claim. The rules of such a token are already in `signer` ([Tokens of an agent session](/reference/contracts/#tokens-of-an-agent-session)).
 
 ```yaml
 # InstallationClient (example)
@@ -176,7 +176,7 @@ clients:
 | `changes` | `false` by default. `true` if the scope changes anything |
 | `requires` | Optional. Grant names, as in the client's `requires` |
 
-A resource with `agents: true` and no scope loads, and no agent can get a token for it: `sluis config check` and `explain` say so.
+The resource clients `kv` and `sessions`, whose tokens sluis takes itself, cannot set `agents: true`. A resource with `agents: true` and no scope loads, and no agent can get a token for it: `sluis config check` and `explain` say so.
 
 | Client field | Rule |
 |---|---|

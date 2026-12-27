@@ -122,6 +122,27 @@ With a resource:
 - The session chain records the resource. Every refresh checks the declaration, the entitlement and policy again. A resource that is not declared any more, or that another client declares now, refuses the refresh with `invalid_target`; the chain does not end.
 - The token is not the client's own, so UserInfo refuses it, and the token exchange does not take it as a subject token.
 
+### Tokens of an agent session
+
+**Nothing issues such a token yet.** `signer` can sign one, and every part of sluis that takes a sluis access token refuses it ([0097](/decisions/0097-a-token-names-the-agent-beside-the-person/)).
+
+An access token of an agent session has two claims more than another one:
+
+| Claim | Value |
+|---|---|
+| `act` | `{"sub": "<agent client id>"}`, with no other member and never nested |
+| `scope` | Scope names with one space between two, at least one, none twice, at most 16 |
+
+`signer` signs a token with them only when all of this holds, and refuses every other with the reason `claims` and the path of the claim:
+
+- It is an access token. An ID token and a logout token never have `act` or `scope`.
+- Both are there.
+- `act.sub` is the `client_id`, and that client has `session_class: agent`. An agent client gets no access token without the two claims and no ID token.
+- The audience is a resource client with a resource that has `agents`, and its resources with `agents` declare every scope.
+- It lives 30 minutes at most, and 300 seconds at most when a scope changes something. The other caps of a lifetime hold too.
+
+UserInfo and the sessions service of `session`, `exchange` for a subject token, and KV refuse a token that has `act` or `scope`, whatever its audience and whatever the claim holds. A resource client with the id `kv` or `sessions` cannot declare a resource with `agents`.
+
 ## Errors
 
 ### Connect codes
