@@ -15,6 +15,8 @@ use crate::header::Stanza;
 use crate::key::{ArchiveKey, KEY, Recipient, archive, binding};
 use crate::sluis::LABELS;
 
+/// The length of the joined public pair: the ML-KEM-1024 encapsulation key, then the uncompressed P-384 point.
+pub const PAIR_PUBLIC_LEN: usize = atoom_key_pair::PUBLIC_SIZE;
 /// The method of a wrap for a pair: the name of atoom's form, which is bound into every wrap of it.
 pub const PAIR_METHOD: &str = atoom_key_pair::FORM;
 /// What the sender adds: the ML-KEM ciphertext, then an ephemeral P-384 point.
@@ -190,7 +192,8 @@ fn refusal(e: atoom_key_pair::Error) -> Error {
 
 /// Whether `s` has the form of a pair's label: SHA-256 in unpadded lower-case base32, in its one spelling. The last of the 52
 /// characters holds one bit of the digest, so it is `a` or `q`.
-pub(crate) fn is_label(s: &str) -> bool {
+#[must_use]
+pub fn is_label(s: &str) -> bool {
     s.len() == 52
         && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'2'..=b'7'))
         && s.ends_with(['a', 'q'])

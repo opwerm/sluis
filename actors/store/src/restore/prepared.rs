@@ -72,6 +72,7 @@ fn wrap_ok(id: &str, item: &Item) -> bool {
     wrap.purpose == purpose
         && generation == wrap.generation.to_string()
         && wrap.recipient == label
+        && wrap.form.is_empty()
         && wrap.ephemeral_public.len() == POINT
         && wrap.wrapped_key.len() == WRAPPED
         && indexes_are(item, &[("by_purpose", purpose), ("by_recipient", label)])

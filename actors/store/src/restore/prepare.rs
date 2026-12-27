@@ -255,6 +255,12 @@ impl<'a> DataKeys<'a> {
             ))
         })?;
         let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| not_a_wrap())?;
+        // Only the older form is opened here: the form of a pair, and one this build does not know, are refused.
+        if !held.form.is_empty() {
+            return Err(refused(format!(
+                "a data key wrap of the purpose {purpose} is of a form that this restore does not open"
+            )));
+        }
         let context = WrapContext {
             boundary: self.boundary,
             tenant: store.unwrap_or(tenant),

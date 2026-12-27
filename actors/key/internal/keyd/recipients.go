@@ -18,6 +18,7 @@ import (
 
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/store"
 )
 
@@ -26,6 +27,14 @@ import (
 // in the store are not signed. They only supply the public key of a node that the list already names, and a
 // certificate is used only when the thumbprint of its key equals a listed id (REQ-KEYS-075). The public key of a
 // recovery recipient comes from the KeyPlan itself (recovery_keys), never from the store.
+
+// A KeyPlan may name pairs instead (ADR 0101; pinrelease.CheckPairPlan has its rules). This build reads and checks such
+// a plan, releases a PIN by it, and makes no data key and no wrap: it has no pair of its own.
+
+// noPairWraps says what this build does not do with a KeyPlan that names pairs.
+const noPairWraps = "the KeyPlan names pairs, and this build does not make wraps for a pair: it makes no data key and no wrap"
+
+var errPairPlan = errors.New("keyd: " + noPairWraps)
 
 // reasonRecipient is the reason of an audit fact about the recipients: a certificate that is not used, or a listed
 // recipient that has no key.
@@ -49,25 +58,43 @@ type recipientSet struct {
 	events []Event
 }
 
-// plannedRecipients reads the list of the KeyPlan: each a thumbprint, none twice. The result is sorted; an error
-// names the index in the document, as store@ does.
+// plannedRecipients applies the rules of the recipients to the KeyPlan, of either form, and returns the list: each a
+// thumbprint or the label of a pair, none twice. The result is sorted; an error names the index in the document, as
+// store@ does.
 func plannedRecipients(plan *configv2alpha1.KeyPlan) ([]string, error) {
-	seen := map[string]bool{}
-	for i, id := range plan.GetRecipients() {
-		if !validRecipientID(id) {
-			return nil, fmt.Errorf("keyplan/default: recipients[%d] is not an RFC 7638 thumbprint", i)
-		}
-		if seen[id] {
-			return nil, fmt.Errorf("keyplan/default: recipients[%d] is listed twice", i)
-		}
-		seen[id] = true
+	if err := spin.CheckRecipients(plan.GetRecipients()); err != nil {
+		return nil, fmt.Errorf("keyplan/default: %w", err)
 	}
-	if _, err := recoveryRecipients(plan); err != nil {
+	pairs, err := planPairs(plan)
+	if err != nil {
 		return nil, err
+	}
+	if pairs == nil {
+		if _, err := recoveryRecipients(plan); err != nil {
+			return nil, err
+		}
 	}
 	out := slices.Clone(plan.GetRecipients())
 	slices.Sort(out)
 	return out, nil
+}
+
+// planPairs are the pairs of a KeyPlan that names pairs, after its rules; nil for a plan of the older form.
+func planPairs(plan *configv2alpha1.KeyPlan) (*spin.PlanPairs, error) {
+	if !spin.NamesPairs(plan.GetRecipients(), plan.GetRecoveryKeys(), plan.GetNodeKeys()) {
+		return nil, nil
+	}
+	pairs, err := spin.CheckPairPlan(plan.GetRecipients(), plan.GetRecoveryKeys(), plan.GetNodeKeys(), plan.GetSlotMap())
+	if err != nil {
+		return nil, fmt.Errorf("keyplan/default: %w", err)
+	}
+	return &pairs, nil
+}
+
+// listsOwnKey says whether node_keys of a plan that names pairs has this node's wrapping key as a P-384 half.
+func listsOwnKey(pairs *spin.PlanPairs, spki []byte) bool {
+	_, ok := pairs.NodeOf(spki)
+	return ok
 }
 
 // p384SPKILen is the length of the SubjectPublicKeyInfo of a P-384 key with its point uncompressed, the one encoding
@@ -154,6 +181,12 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	listed, err := plannedRecipients(plan)
 	if err != nil {
 		return recipientSet{}, err
+	}
+	// Before anything is made: no wrap is made for only a part of the recipients.
+	if pairs, err := planPairs(plan); err != nil {
+		return recipientSet{}, err
+	} else if pairs != nil {
+		return recipientSet{}, errPairPlan
 	}
 	recovery, err := recoveryRecipients(plan)
 	if err != nil {
@@ -290,13 +323,26 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	if err != nil {
 		return err
 	}
+	pairs, err := planPairs(plan)
+	if err != nil {
+		return err
+	}
 	if id == "" {
 		_, _ = fmt.Fprintln(out, "wrapping key id: none yet")
 	} else {
 		_, _ = fmt.Fprintf(out, "wrapping key id: %s\n", id)
 		// The public key too, always: `store restore prepare --for-node` reads it, from a node whose store is not up.
 		_, _ = fmt.Fprintf(out, "wrapping public key: %s\n", base64.RawURLEncoding.EncodeToString(spki))
-		_, _ = fmt.Fprintf(out, "wrapping key listed: %t\n", slices.Contains(listed, id))
+		listedOwn := slices.Contains(listed, id)
+		if pairs != nil {
+			listedOwn = listsOwnKey(pairs, spki)
+		}
+		_, _ = fmt.Fprintf(out, "wrapping key listed: %t\n", listedOwn)
+	}
+	if pairs != nil {
+		_, _ = fmt.Fprintf(out, "recipients listed: %d\n", len(listed))
+		_, _ = fmt.Fprintf(out, "recovery recipients: %d\n", len(pairs.Recovery))
+		return errPairPlan
 	}
 	recovery, err := recoveryRecipients(plan)
 	if err != nil {

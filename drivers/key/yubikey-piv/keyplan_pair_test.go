@@ -1,0 +1,103 @@
+//go:build sluis_test
+
+package main
+
+import (
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"sluis.id/kits/go/pinrelease"
+)
+
+// A KeyPlan that names pairs (ADR 0101): a board is listed when the P-384 half of an entry of node_keys, whose label is in
+// recipients, is its wrapping key. The rules of such a plan are held in kits/go/pinrelease, and their cases are in
+// tests/testdata/signed-config/plan-pair-cases.json.
+
+// pairOfBoard is the public pair of a board and its label: the ML-KEM-1024 half of a public test vector, then the board's
+// wrapping key.
+func pairOfBoard(t *testing.T, n node) (string, string) {
+	t.Helper()
+	raw, err := os.ReadFile("../../../tests/testdata/key/pair-wrap-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Keys []struct {
+			Public string `json:"public"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil || len(f.Keys) == 0 {
+		t.Fatalf("the vectors: %v", err)
+	}
+	vector, err := hex.DecodeString(f.Keys[0].Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&n.wrap.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := slices.Concat(vector[:pinrelease.PairSize-97], der[len(der)-97:])
+	p, err := pinrelease.PairOf(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(public), p.Label
+}
+
+// pairPlan is a KeyPlan that names pairs: the recipients and node_keys of the listed boards, and a slot map of slots.
+func pairPlan(t *testing.T, recipients, nodeKeys []node, slots ...node) []byte {
+	t.Helper()
+	labels, keys := []string{}, []string{}
+	for _, n := range recipients {
+		_, label := pairOfBoard(t, n)
+		labels = append(labels, label)
+	}
+	for _, n := range nodeKeys {
+		public, _ := pairOfBoard(t, n)
+		keys = append(keys, public)
+	}
+	return []byte(string(planOf(t, labels, slots...)) + "  node_keys: [" + strings.Join(keys, ", ") + "]\n")
+}
+
+// verifies: REQ-KEYS-115
+func TestThePlanKeysAnswerForABoardOfAPlanThatNamesPairs(t *testing.T) {
+	a, b := board(t, "node-a"), board(t, "node-b")
+	all := []node{a, b}
+	k := reader(t, configDir(t, pairPlan(t, all, all, a, b)))
+	wantKey(t, k, a)
+	wantKey(t, k, b)
+	wantUnlisted(t, "a node that the plan does not list", k, "node-c")
+
+	// A board that leaves the slot map, recipients and node_keys is not a board any more.
+	gone := reader(t, configDir(t, pairPlan(t, []node{b}, []node{b}, b)))
+	wantUnlisted(t, "a board taken out", gone, a.name)
+	wantKey(t, gone, b)
+
+	// Out of one of the three places alone, the plan breaks a rule and the whole document is refused: nobody is answered.
+	wantRefusedSource(t, "taken out of recipients", reader(t, configDir(t, pairPlan(t, []node{b}, all, a, b))), b)
+	wantRefusedSource(t, "taken out of node_keys", reader(t, configDir(t, pairPlan(t, all, []node{b}, a, b))), b)
+	wantRefusedSource(t, "taken out of both, still in the slot map", reader(t, configDir(t, pairPlan(t, []node{b}, []node{b}, a, b))), b)
+
+	// node_keys names the board by another P-384 half than the slot map's wrapping key.
+	other := node{name: a.name, key: a.key, wrap: p384(t)}
+	wantRefusedSource(t, "another P-384 half", reader(t, configDir(t, pairPlan(t, []node{other, b}, []node{other, b}, a, b))), b)
+
+	// One plan has one form: a thumbprint beside the pairs refuses the document.
+	mixed := strings.Replace(string(pairPlan(t, all, all, a, b)), "recipients: [", "recipients: ["+kid(t, a.wrap)+", ", 1)
+	wantRefusedSource(t, "a mixture", reader(t, configDir(t, []byte(mixed))), b)
+
+	// A revoked pin-release key gets no answer under this form too.
+	dir := configDir(t, pairPlan(t, all, all, a, b))
+	revoked := reader(t, dir)
+	wantKey(t, revoked, a)
+	put(t, dir, pinrelease.DeclarationFile, []byte("boundary: "+testBoundary+"\nkids: ["+kid(t, a.key)+"]\nreason: lost-board\n"))
+	wantUnlisted(t, "a revoked key", revoked, a.name)
+	wantKey(t, revoked, b)
+}

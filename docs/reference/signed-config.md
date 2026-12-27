@@ -63,8 +63,33 @@ store@ loads the documents of its boundary as one set and swaps it atomically; t
    - every `acr` value the set asks for is one the `Boundary` lists in `acr_values_supported`: the `passkey_acr` of `SignInMethods` and the `acr_values` of each `@step_up` annotation of the `Policy` ([Step-up](/reference/policy/#step-up), [REQ-AUTHN-009](/requirements/authn/#REQ-AUTHN-009)). `signin` ignores an unlisted value, so a set that asks for one would look right and not work. store@ reads the annotations with a small lexer, not a Cedar parser; `policy` is the parser;
    - every KV store and group that a rule of the `Policy` names, also as the store of a path, is one a `KvStore` document declares, because a rule for another one never matches ([KV stores and paths](/reference/policy/#kv-stores-and-paths), [REQ-KV-040](/requirements/kv/#REQ-KV-040)). The refusal names the rule's `@id` and the name. store@ reads them with the same lexer;
    - the `registration_client` of `SignInMethods` names an `InstallationClient` that signs people in (public or confidential), because a passkey registration is admitted for it ([0017](/decisions/0017-identity-and-sign-in/#passkeys)). The refusal is the same whether the client is missing or is an exchange client. The client's `requires` grants decide who may register a passkey, so an operator pins a dedicated registration client.
-   - a `BackupPlan` always wraps for a recovery key, names each public key once (P-384, as SubjectPublicKeyInfo in DER) and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key. There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
+   - a `KeyPlan` and a `BackupPlan` each have one [form](#the-two-forms-of-a-keyplan-and-a-backupplan);
+   - a `BackupPlan` always wraps for a recovery key, names each public key once (a P-384 key as SubjectPublicKeyInfo in DER, or a pair) and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key. There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
 3. **An installation-wide document has the same content in every boundary's source,** and store@ reads its own boundary's only ([0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
+
+### The two forms of a KeyPlan and a BackupPlan
+
+A `KeyPlan` and a `BackupPlan` can name their keys in one of two ways ([0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)). One plan has one way: a mixture is refused.
+
+| | P-384 keys | Pairs |
+|---|---|---|
+| `KeyPlan.recipients` | RFC 7638 thumbprints, 43 characters | labels of pairs, 52 characters |
+| `KeyPlan.recovery_keys` | SubjectPublicKeyInfo, 120 bytes | joined public pairs, 1,665 bytes |
+| `KeyPlan.node_keys` | empty | the joined public pair of each node |
+| `BackupPlan.recipients[].public_key` | SubjectPublicKeyInfo | joined public pair |
+
+A joined public pair is the ML-KEM-1024 encapsulation key and then the uncompressed P-384 point; its label is the one of [the wrap for a pair](/reference/backup-archive/#the-wrap-for-a-pair).
+
+With pairs, the rules of a `KeyPlan` are:
+
+- the labels of `recovery_keys` and `node_keys` together are exactly `recipients`, none twice;
+- no P-384 half appears twice;
+- the P-384 half of a recovery key is no key of the slot map;
+- each wrapping key of the slot map is the P-384 half of one entry of `node_keys`, and of one node only.
+
+key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of a plan of pairs leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` of pairs names each pair and each P-384 half once.
+
+**This release makes no wrap for a pair.** With a `KeyPlan` of pairs, key@ makes no data key and no wrap, and deletes none; it still opens the wraps that exist, and it releases a card PIN to a listed board. With a `BackupPlan` of pairs, exporter@ makes no archive, and `backup.failed` says `plan_invalid`. So do not write a plan of pairs yet.
 
 Each start and each reload is an audit fact, `store.start` and `store.reload`, that names, for each document of the set in force, its kind and the SHA-384 of its payload ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)). A monitor compares them with the head of the reviewed branch. A refused reload is `store.reload.refused`, with the document and the rule, and a reload that stays refused for the same reason is reported once, until a set loads.
 

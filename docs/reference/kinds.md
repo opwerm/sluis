@@ -101,7 +101,7 @@ Issuer and key custody of a regulated party's boundary; written with the party.
 
 ### `KeyPlan`
 
-Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, and reads this kind itself from its read-only config directory, ADR 0006, ADR 0071), the public keys of the backup recovery recipients (recovery_keys), key@ cache TTL (under the built-in maximum).
+Enabled key purposes per algorithm, KMS key aliases, slot plan per board, the list of wrap recipients as node key ids (the backup recovery key's included; key@ wraps to these and to no one else, and reads this kind itself from its read-only config directory, ADR 0006, ADR 0071), the public keys of the backup recovery recipients (recovery_keys), and in the form that names pairs the public pair of each node (node_keys, ADR 0101), key@ cache TTL (under the built-in maximum).
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the keys family.
 - **Writer:** `IaC`.

@@ -1469,14 +1469,22 @@ func (x *PublicKeyResponse) GetX5CWithdrawn() bool {
 // DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <purpose>/<generation>/<recipient>,
 // and secret/<store>/<generation>/<recipient> for the key of a KV store; durable, plain (already ciphertext).
 type DataKeyWrap struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Purpose         string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`                                        // the purpose the data key belongs to
-	Generation      uint32                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`                                 // the data key's generation
-	Recipient       string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`                                    // the key@ that may unwrap it
-	EphemeralPublic []byte                 `protobuf:"bytes,4,opt,name=ephemeral_public,json=ephemeralPublic,proto3" json:"ephemeral_public,omitempty"` // SEC1 uncompressed P-384 point of the ECDH-ES sender key
-	WrappedKey      []byte                 `protobuf:"bytes,5,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`                // AES-KW (RFC 3394) of the 32-byte data key under HKDF-SHA384(shared secret)
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Purpose    string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`        // the purpose the data key belongs to
+	Generation uint32                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"` // the data key's generation
+	Recipient  string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`    // the key@ that may unwrap it
+	// In the older form, `form` empty: the SEC1 uncompressed P-384 point of the ECDH-ES sender key, 97 octets. In the form
+	// `atoom-key-pair-v1`: what the sender adds for a pair, the ML-KEM-1024 ciphertext and a P-384 point, 1,665 octets.
+	EphemeralPublic []byte `protobuf:"bytes,4,opt,name=ephemeral_public,json=ephemeralPublic,proto3" json:"ephemeral_public,omitempty"`
+	// In the older form: AES-KW (RFC 3394) of the 32-byte data key under HKDF-SHA384(shared secret), 40 octets. In the form
+	// `atoom-key-pair-v1`: the sealed data key, 48 octets.
+	WrappedKey []byte `protobuf:"bytes,5,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
+	// The form of fields 4 and 5 (ADR 0101). Empty is the older form, for one P-384 key. `atoom-key-pair-v1` is for a pair of
+	// an ML-KEM-1024 key and a P-384 key. A reader refuses any other value by name and never reads it as a form it knows.
+	// No program makes a wrap of the pair form yet, and key@ opens none.
+	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DataKeyWrap) Reset() {
@@ -1542,6 +1550,13 @@ func (x *DataKeyWrap) GetWrappedKey() []byte {
 		return x.WrappedKey
 	}
 	return nil
+}
+
+func (x *DataKeyWrap) GetForm() string {
+	if x != nil {
+		return x.Form
+	}
+	return ""
 }
 
 // KeyCertificate is the kind KeyCertificate (0006 "Keys sign in place"): the public key of a key purpose and the
@@ -1918,7 +1933,7 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x06key_id\x18\x02 \x01(\tR\x05keyId\x12\x1c\n" +
 	"\talgorithm\x18\x03 \x01(\tR\talgorithm\x12\x10\n" +
 	"\x03x5c\x18\x04 \x03(\fR\x03x5c\x12#\n" +
-	"\rx5c_withdrawn\x18\x05 \x01(\bR\fx5cWithdrawn\"\xb1\x01\n" +
+	"\rx5c_withdrawn\x18\x05 \x01(\bR\fx5cWithdrawn\"\xc5\x01\n" +
 	"\vDataKeyWrap\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1e\n" +
 	"\n" +
@@ -1927,7 +1942,8 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\trecipient\x18\x03 \x01(\tR\trecipient\x12)\n" +
 	"\x10ephemeral_public\x18\x04 \x01(\fR\x0fephemeralPublic\x12\x1f\n" +
 	"\vwrapped_key\x18\x05 \x01(\fR\n" +
-	"wrappedKey\"\xd7\x01\n" +
+	"wrappedKey\x12\x12\n" +
+	"\x04form\x18\x06 \x01(\tR\x04form\"\xd7\x01\n" +
 	"\x0eKeyCertificate\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x19\n" +

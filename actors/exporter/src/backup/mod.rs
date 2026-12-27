@@ -31,6 +31,7 @@ use aws_lc_rs::digest::SHA384;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
+use sluis_backup::pair::PAIR_PUBLIC_LEN;
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{About, ArchiveKey, Builder, P384Recipient, Recipient, wrap_for};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, BACKUP_MESSAGE_MAX, Transport, dial};
@@ -46,6 +47,8 @@ use crate::logcopy::{self, Copied, Copier};
 use read::{Fail, Reader};
 use state::{ARCHIVE, Dir, Last, Record, State};
 
+/// What a run says of a plan that names pairs (ADR 0101): this build seals an archive for P-384 keys only.
+pub const NO_PAIR_WRAPS: &str = "the BackupPlan names pairs, and this build does not make wraps for a pair: it makes no archive";
 /// The destination as the audit facts name it: the blob store behind the `blob` port.
 pub const DESTINATION: &str = "blob";
 /// The end of the name of an archive.
@@ -626,6 +629,16 @@ impl Job {
         id: &str,
         started: u64,
     ) -> Result<(Record, Vec<u8>), &'static str> {
+        // A plan that names a pair gets no archive at all, never one for only a part of its recipients.
+        if plan
+            .message
+            .recipients
+            .iter()
+            .any(|r| r.public_key.len() == PAIR_PUBLIC_LEN)
+        {
+            tracing::error!("{NO_PAIR_WRAPS}");
+            return Err(reason::PLAN);
+        }
         let recipients = plan
             .message
             .recipients

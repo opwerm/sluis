@@ -53,21 +53,28 @@ message Boundary {
 message KeyPlan {
   repeated KeyPurposePlan purposes = 1;      // one entry per purpose
   google.protobuf.Duration cache_ttl = 2 [(buf.validate.field).required = true];    // how long key@ may cache an unwrapped data key
-  // The signed list of wrap recipients (0006 "Who may receive a wrap"): the RFC 7638 thumbprint of each node's
-  // wrapping public key, base64url without padding, the recovery recipient's included. key@ wraps a data key to
-  // these and to no one else.
-  // 43 characters of base64url: the loader checks the canonical form of the last one.
-  repeated string recipients = 3 [(buf.validate.field).repeated = {unique: true, items: {string: {pattern: "^[A-Za-z0-9_-]{43}$"}}}];
+  // The signed list of wrap recipients (0006 "Who may receive a wrap"), the recovery recipient's included. key@ wraps a
+  // data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638
+  // thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label
+  // of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. No program
+  // makes a wrap for a pair yet: with such a plan no data key is made.
+  repeated string recipients = 3 [(buf.validate.field).repeated = {unique: true, items: {string: {pattern: "^[A-Za-z0-9_-]{43}$|^[a-z2-7]{52}$"}}}];
   // The slot map (0006 "The slot plan", decided 2026-11-04 as D20b): which card slot of each node holds which key, under
   // the publisher's signature with the rest of the KeyPlan. A peer's key@ verifies a PinReleaseRequest and a PinRelease
   // with the public key of the pin-release slot of the node that signed it, and only after its own card driver has
   // verified that slot's attestation (0006 "Touch and PIN").
   repeated NodeSlotMap slot_map = 4;
-  // The public keys of the backup recovery recipients (0006 "The backup recovery key"): each the SubjectPublicKeyInfo in
-  // DER of an ECDH P-384 key, whose private key is held outside the installation. The thumbprint of each is in `recipients`
-  // too, which stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and
-  // never from the store. None is listed twice, and none is the key of a node in the slot map.
+  // The public keys of the backup recovery recipients (0006 "The backup recovery key"), whose private keys are held outside
+  // the installation. In the older form each is the SubjectPublicKeyInfo in DER of an ECDH P-384 key, and its thumbprint is
+  // in `recipients` too. In the form that names pairs each is a joined public pair of 1,665 octets (the ML-KEM-1024 half,
+  // then the P-384 point), and its label is in `recipients`. `recipients` stays the one answer to who may receive a wrap.
+  // key@ takes the public key of such a recipient from here and never from the store. None is listed twice, and none has
+  // the P-384 key of a node in the slot map.
   repeated bytes recovery_keys = 5;
+  // Only in a plan that names pairs: the joined public pair of each node. The labels of `recovery_keys` and `node_keys`
+  // together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384
+  // half of one of these.
+  repeated bytes node_keys = 6;
 }
 
 // NodeSlotMap is the slots of one node's card.
@@ -436,11 +443,14 @@ message BackupPlan {
   google.protobuf.Duration audit_log_copy_interval = 4;
 }
 
-// BackupRecipient is one key that opens an archive: an ECDH P-384 public key whose private key stays in its key store.
+// BackupRecipient is one recipient that opens an archive: an ECDH P-384 key, or a pair of an ML-KEM-1024 key and a P-384
+// key (0101). The private keys stay with their holders.
 message BackupRecipient {
   // what the key is for: "restore", the key of the restore role (a cloud key, or the card of a board), or "recovery", the backup
   // recovery key, which is held apart from the installation (0006)
   string role = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["restore", "recovery"]}];
-  // the public key, SubjectPublicKeyInfo in DER; the loader refuses one that is not a P-384 key, and one that is listed twice
+  // the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has
+  // one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed
+  // twice. No program writes an archive for a pair yet: with such a plan no archive is made
   bytes public_key = 2 [(buf.validate.field).required = true];
 }

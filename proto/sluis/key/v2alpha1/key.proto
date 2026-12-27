@@ -230,8 +230,16 @@ message DataKeyWrap {
   string purpose = 1;            // the purpose the data key belongs to
   uint32 generation = 2;         // the data key's generation
   string recipient = 3;          // the key@ that may unwrap it
-  bytes ephemeral_public = 4;    // SEC1 uncompressed P-384 point of the ECDH-ES sender key
-  bytes wrapped_key = 5;         // AES-KW (RFC 3394) of the 32-byte data key under HKDF-SHA384(shared secret)
+  // In the older form, `form` empty: the SEC1 uncompressed P-384 point of the ECDH-ES sender key, 97 octets. In the form
+  // `atoom-key-pair-v1`: what the sender adds for a pair, the ML-KEM-1024 ciphertext and a P-384 point, 1,665 octets.
+  bytes ephemeral_public = 4;
+  // In the older form: AES-KW (RFC 3394) of the 32-byte data key under HKDF-SHA384(shared secret), 40 octets. In the form
+  // `atoom-key-pair-v1`: the sealed data key, 48 octets.
+  bytes wrapped_key = 5;
+  // The form of fields 4 and 5 (ADR 0101). Empty is the older form, for one P-384 key. `atoom-key-pair-v1` is for a pair of
+  // an ML-KEM-1024 key and a P-384 key. A reader refuses any other value by name and never reads it as a form it knows.
+  // No program makes a wrap of the pair form yet, and key@ opens none.
+  string form = 6;
 }
 
 // KeyCertificate is the kind KeyCertificate (0006 "Keys sign in place"): the public key of a key purpose and the

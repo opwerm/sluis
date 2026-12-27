@@ -406,6 +406,32 @@ async fn prepare_refuses_a_wrong_key_digest_boundary_or_archive() {
     refused(&lost.w.recovery, "stage", &digest);
 }
 
+/// A wrap of the form of a pair, or of one this build does not know, is not opened as the older form, though its other
+/// fields would open.
+#[tokio::test]
+async fn prepare_refuses_a_wrap_of_another_form() {
+    for form in ["atoom-key-pair-v1", "atoom-key-pair-v9"] {
+        let mut lost = Lost::new();
+        for item in lost.content.items.get_mut("data-key-wrap").unwrap() {
+            let mut wrap = DataKeyWrap::decode_from_slice(&item.value).unwrap();
+            wrap.form = form.to_owned();
+            item.value = wrap.encode_to_vec();
+        }
+        let archive = lost.archive();
+        let why = words(lost.prepare(
+            &lost.w.recovery,
+            BOUNDARY,
+            &sha384(&archive),
+            Some(lost.rewrap()),
+        ));
+        assert!(
+            why.contains("a form that this restore does not open"),
+            "{why}"
+        );
+        assert_no_key(&why);
+    }
+}
+
 /// A key that opens the archive and not one of its data keys: nothing is made for a part of the keys.
 #[tokio::test]
 async fn prepare_refuses_an_identity_that_cannot_open_every_data_key() {

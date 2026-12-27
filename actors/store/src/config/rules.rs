@@ -25,6 +25,7 @@ use atoom_blocks_state::secret::secret_name;
 use buffa::Message;
 use buffa_types::google::protobuf::Duration as PbDuration;
 use sluis_backup::P384Recipient;
+use sluis_backup::pair::{self, PAIR_PUBLIC_LEN, PairRecipient};
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_registry::Class;
 use sluis_store::ratebound;
@@ -655,8 +656,12 @@ fn key_plan(p: &pb::KeyPlan) -> F {
         return no("cache_ttl", "above the built-in maximum of one hour");
     }
     for (i, r) in p.recipients.iter().enumerate() {
-        if !is_thumbprint(r) {
-            return no(format!("recipients[{i}]"), "not an RFC 7638 thumbprint");
+        let at = format!("recipients[{i}]");
+        if !is_thumbprint(r) && !pair::is_label(r) {
+            return no(at, "is not an RFC 7638 thumbprint or the label of a pair");
+        }
+        if p.recipients[..i].contains(r) {
+            return no(at, "is listed twice");
         }
     }
     // The slot map (D20b), read for its shape as key@ reads it (plan.go `decodeSlotMap`): a node is an address part listed
@@ -692,7 +697,146 @@ fn key_plan(p: &pb::KeyPlan) -> F {
             purposes.push(&k.purpose);
         }
     }
-    recovery_keys(p)
+    if names_pairs(p) {
+        pair_plan(p)
+    } else {
+        recovery_keys(p)
+    }
+}
+
+// The KeyPlan has one of two forms (ADR 0101). In the older form every recipient is the RFC 7638 thumbprint of a P-384
+// key. In the form that names pairs every recipient is the label of a pair of an ML-KEM-1024 key and a P-384 key, and
+// `recovery_keys` and `node_keys` hold the public halves. key@ and the card driver apply the rules of the second form in
+// Go (kits/go/pinrelease/pairs.go), with the same paths and the same words as here.
+// tests/testdata/signed-config/plan-pair-cases.json holds the two together.
+
+/// The length of an uncompressed P-384 point.
+const P384_POINT_LEN: usize = 97;
+/// What stands before the point in the SubjectPublicKeyInfo of an uncompressed P-384 key.
+const P384_SPKI_HEAD: [u8; P384_SPKI_LEN - P384_POINT_LEN] = [
+    0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b,
+    0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
+];
+/// A key of the older form where a pair belongs.
+const OLDER_KEY: &str =
+    "is a key of the older form in a plan that names pairs: one plan has one form";
+/// What atoom's reader refuses.
+const NOT_A_PAIR: &str = "is not the joined public pair of an ML-KEM-1024 and a P-384 key";
+/// The purpose of a slot whose key receives wraps.
+const WRAPPING: &str = "wrapping";
+
+/// Whether a KeyPlan is of the form that names pairs: it has `node_keys`, or a recipient that is the label of a pair, or a
+/// recovery key of the length of a pair.
+fn names_pairs(p: &pb::KeyPlan) -> bool {
+    !p.node_keys.is_empty()
+        || p.recipients.iter().any(|r| pair::is_label(r))
+        || p.recovery_keys.iter().any(|k| k.len() == PAIR_PUBLIC_LEN)
+}
+
+/// A public pair as the rules need it: its label and its P-384 point.
+struct PlanPair {
+    label: String,
+    point: Vec<u8>,
+}
+
+/// Reads a joined public pair with atoom's reader, which refuses another length, an ML-KEM-1024 half that is not encoded as
+/// one and a point that is not on P-384.
+fn read_pair(public: &[u8]) -> Option<PlanPair> {
+    let recipient = PairRecipient::from_bytes(public).ok()?;
+    let point = public.get(public.len().checked_sub(P384_POINT_LEN)?..)?;
+    Some(PlanPair {
+        label: recipient.label().to_owned(),
+        point: point.to_vec(),
+    })
+}
+
+fn is_older_key(key: &[u8]) -> bool {
+    key.len() == P384_SPKI_LEN && key.starts_with(&P384_SPKI_HEAD)
+}
+
+/// Whether a key of the slot map holds the point, uncompressed or compressed: whatever its encoding, it ends with one of
+/// the two.
+fn in_slot_map(p: &pb::KeyPlan, point: &[u8]) -> bool {
+    let mut compressed = vec![2 | (point[P384_POINT_LEN - 1] & 1)];
+    compressed.extend_from_slice(&point[1..=48]);
+    p.slot_map.iter().any(|n| {
+        n.slots
+            .iter()
+            .any(|k| k.public_key.ends_with(point) || k.public_key.ends_with(&compressed))
+    })
+}
+
+/// The rules of a KeyPlan that names pairs. Every recipient is a label. The labels of `recovery_keys` and `node_keys`
+/// together are exactly the recipients. No P-384 half appears twice. A recovery key's half is no key of the slot map, and
+/// every wrapping key of the slot map is the half of one entry of `node_keys`, of one node only.
+fn pair_plan(p: &pb::KeyPlan) -> F {
+    for (i, r) in p.recipients.iter().enumerate() {
+        if !pair::is_label(r) {
+            return no(
+                format!("recipients[{i}]"),
+                "is a thumbprint in a plan that names pairs: one plan has one form",
+            );
+        }
+    }
+    let mut recovery: Vec<PlanPair> = Vec::new();
+    let mut nodes: Vec<PlanPair> = Vec::new();
+    for (list, keys) in [
+        ("recovery_keys", &p.recovery_keys),
+        ("node_keys", &p.node_keys),
+    ] {
+        for (i, key) in keys.iter().enumerate() {
+            let at = format!("{list}[{i}]");
+            if is_older_key(key) {
+                return no(at, OLDER_KEY);
+            }
+            let Some(read) = read_pair(key) else {
+                return no(at, NOT_A_PAIR);
+            };
+            if !p.recipients.contains(&read.label) {
+                return no(at, "has a label that recipients does not list");
+            }
+            if recovery.iter().chain(&nodes).any(|o| o.label == read.label) {
+                return no(at, "is listed twice");
+            }
+            if recovery.iter().chain(&nodes).any(|o| o.point == read.point) {
+                return no(at, "has a P-384 half that another entry has");
+            }
+            if list == "recovery_keys" {
+                if in_slot_map(p, &read.point) {
+                    return no(at, "has the P-384 half of a key of a node in the slot map");
+                }
+                recovery.push(read);
+            } else {
+                nodes.push(read);
+            }
+        }
+    }
+    for (i, r) in p.recipients.iter().enumerate() {
+        if !recovery.iter().chain(&nodes).any(|o| o.label == *r) {
+            return no(
+                format!("recipients[{i}]"),
+                "has no pair in recovery_keys or node_keys",
+            );
+        }
+    }
+    let mut used: Vec<&str> = Vec::new();
+    for (n, node) in p.slot_map.iter().enumerate() {
+        for (s, k) in node.slots.iter().enumerate() {
+            if k.purpose != WRAPPING {
+                continue;
+            }
+            let at = format!("slot_map[{n}].slots[{s}].public_key");
+            let point = k.public_key.strip_prefix(P384_SPKI_HEAD.as_slice());
+            let Some(of) = nodes.iter().find(|o| point == Some(o.point.as_slice())) else {
+                return no(at, "is not the P-384 half of an entry of node_keys");
+            };
+            if used.contains(&of.label.as_str()) {
+                return no(at, "is the wrapping key of another node of the slot map");
+            }
+            used.push(&of.label);
+        }
+    }
+    Ok(())
 }
 
 /// The backup recovery recipients of the KeyPlan (ADR 0006, "The backup recovery key"), as key@ reads them (recipients.go
@@ -1511,6 +1655,12 @@ fn backup_plan(p: &pb::BackupPlan) -> F {
     if p.recipients.len() > BACKUP_RECIPIENTS_MAX {
         return no("recipients", "too many items");
     }
+    // One plan has one form (ADR 0101): with one entry of the length of a pair, every entry is a pair.
+    let pairs = p
+        .recipients
+        .iter()
+        .any(|r| r.public_key.len() == PAIR_PUBLIC_LEN);
+    let mut points: Vec<Vec<u8>> = Vec::new();
     for (i, r) in p.recipients.iter().enumerate() {
         if r.role != BACKUP_RESTORE && r.role != BACKUP_RECOVERY {
             return no(
@@ -1518,18 +1668,33 @@ fn backup_plan(p: &pb::BackupPlan) -> F {
                 "must be restore or recovery",
             );
         }
-        if !is_p384_spki(&r.public_key) {
-            return no(
-                format!("recipients[{i}].public_key"),
-                "is not the SubjectPublicKeyInfo of a P-384 public key",
-            );
-        }
+        let at = format!("recipients[{i}].public_key");
+        let pair = if pairs {
+            if is_older_key(&r.public_key) {
+                return no(at, OLDER_KEY);
+            }
+            let Some(read) = read_pair(&r.public_key) else {
+                return no(at, NOT_A_PAIR);
+            };
+            Some(read)
+        } else {
+            if !is_p384_spki(&r.public_key) {
+                return no(at, "is not the SubjectPublicKeyInfo of a P-384 public key");
+            }
+            None
+        };
         // One key in both roles is one key to lose.
         if p.recipients[..i]
             .iter()
             .any(|o| o.public_key == r.public_key)
         {
-            return no(format!("recipients[{i}].public_key"), "is listed twice");
+            return no(at, "is listed twice");
+        }
+        if let Some(read) = pair {
+            if points.contains(&read.point) {
+                return no(at, "has a P-384 half that another entry has");
+            }
+            points.push(read.point);
         }
     }
     if !p.recipients.iter().any(|r| r.role == BACKUP_RECOVERY) {
@@ -2281,7 +2446,7 @@ mod tests {
                 p.recipients = vec![canonical.clone(), format!("{}B", "a".repeat(42))];
             }),
             "KeyPlan default: recipients[1]: ",
-            "not an RFC 7638 thumbprint",
+            "is not an RFC 7638 thumbprint or the label of a pair",
         );
         assert!(!e.contains("aaaa"), "{e}");
     }
@@ -3902,6 +4067,110 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Puts the public values of the pairs of plan-pair-cases.json into a payload. A pair is the ML-KEM-1024 half of a key
+    /// of the public vectors and the P-384 point of an SPKI of the case file.
+    fn expand_pair_case(mut payload: String, pairs: &serde_json::Value) -> String {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/testdata/key/pair-wrap-vectors.json"
+        ))
+        .unwrap();
+        for (name, pair) in pairs.as_object().unwrap() {
+            let hex = vectors["keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["name"] == pair["mlkem"])
+                .unwrap()["public"]
+                .as_str()
+                .unwrap();
+            let mlkem: Vec<u8> = (0..PAIR_PUBLIC_LEN - P384_POINT_LEN)
+                .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            let spki = B64.decode(pair["spki"].as_str().unwrap()).unwrap();
+            let point = &spki[P384_SPKI_HEAD.len()..];
+            let public = [mlkem.as_slice(), point].concat();
+            let label = PairRecipient::from_bytes(&public)
+                .unwrap()
+                .label()
+                .to_owned();
+            let mut compressed = vec![
+                0x30, 0x46, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+                0x05, 0x2b, 0x81, 0x04, 0x00, 0x22, 0x03, 0x32, 0x00,
+            ];
+            compressed.push(2 | (point[96] & 1));
+            compressed.extend_from_slice(&point[1..=48]);
+            let mut bad_mlkem = public.clone();
+            bad_mlkem[..2].fill(0xff);
+            let mut bad_point = public.clone();
+            bad_point[PAIR_PUBLIC_LEN - 1] ^= 1;
+            for (what, value) in [
+                ("label", label),
+                ("pair", B64.encode(&public)),
+                ("spki", pair["spki"].as_str().unwrap().to_owned()),
+                ("compressed", B64.encode(&compressed)),
+                ("short", B64.encode(&public[..PAIR_PUBLIC_LEN - 1])),
+                ("badmlkem", B64.encode(&bad_mlkem)),
+                ("badpoint", B64.encode(&bad_point)),
+            ] {
+                payload = payload.replace(&format!("{{{{{what}:{name}}}}}"), &value);
+            }
+        }
+        assert!(!payload.contains("{{"), "a placeholder is left");
+        payload
+    }
+
+    /// The cases of a plan that names pairs, which key@ reads too (actors/key/internal/keyd/pair_plan_test.go): the same
+    /// KeyPlans are accepted and the same refused, naming the field and the rule. A BackupPlan is judged here alone.
+    #[test]
+    fn the_shared_cases_of_plans_that_name_pairs() {
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/testdata/signed-config/plan-pair-cases.json"
+        ))
+        .unwrap();
+        let cases = f["cases"].as_array().unwrap();
+        assert!(cases.len() >= 30, "a sweep over nothing proves nothing");
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let kind = c["kind"].as_str().unwrap();
+            let payload = expand_pair_case(c["payload"].to_string(), &f["pairs"]);
+            let mut s = Set::new();
+            match kind {
+                "KeyPlan" => s.insert("key-plan".into(), typed::<pb::KeyPlan>(&payload)),
+                "BackupPlan" => s.insert("backup-plan".into(), typed::<pb::BackupPlan>(&payload)),
+                other => panic!("{name}: {other}"),
+            };
+            let got = check_kind(kind, &s);
+            match c["refused_path"].as_str() {
+                None => assert!(got.is_ok(), "{name}: {got:?}"),
+                Some(path) => {
+                    let e = got.expect_err(name);
+                    assert!(
+                        e.starts_with(&format!("{kind} default: {path}: "))
+                            && e.contains(c["rule"].as_str().unwrap()),
+                        "{name}: {e}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The schema of the kind refuses a recipient listed twice before a document reaches this rule, so it is asked here.
+    #[test]
+    fn a_recipient_listed_twice_is_refused() {
+        let one = format!("{}A", "a".repeat(42));
+        let e = refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.recipients = vec![one.clone(), one.clone()];
+            }),
+            "KeyPlan default: recipients[1]: ",
+            "is listed twice",
+        );
+        assert!(!e.contains("aaaa"), "{e}");
     }
 
     /// verifies: REQ-KEYS-287
