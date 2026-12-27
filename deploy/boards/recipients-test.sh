@@ -34,7 +34,7 @@ printf 'HTTP/1.0 %s\r\nContent-Type: application/json\r\n\r\n%s' "$status" "$bod
 STUB
 chmod +x "$work/bin/timeout"
 
-# The stand-in ssh. The last argument is the command (or "sudo -n bash -s" with the script on standard input). It answers like a
+# The stand-in ssh. The last argument is the command (or "sudo -n bash -s -- FLAG" with the script on standard input). It answers like a
 # board with systemd 249 (Ubuntu 22.04): in particular `systemctl is-enabled A B` stops at the first unit that does not exist
 # and prints nothing for the rest, which is why boards.sh asks for each unit on its own.
 cat >"$work/bin/ssh" <<'STUB'
@@ -118,7 +118,7 @@ case "$cmd" in
 *"date -u"*switch-pending*) mkdir -p "$STUB_LOG"; date -u +%FT%TZ >"$mark" ;;
 *"rm -f"*switch-pending*) rm -f "$mark" ;;
 *switch-pending*cat*) if [ -e "$mark" ]; then cat "$mark"; fi ;;
-"sudo -n bash -s")
+"sudo -n bash -s -- " | "sudo -n bash -s -- --wraps") # key_check, without and with the look at every wrap
 	cat >/dev/null
 	id_var="ID_$key"
 	[ -n "${!id_var:-}" ] || exit 1
