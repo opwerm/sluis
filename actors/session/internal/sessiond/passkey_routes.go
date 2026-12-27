@@ -129,7 +129,7 @@ func (s *Service) PasskeyAdd(ctx context.Context, _ *connect.Request[sessionv2al
 	case err != nil:
 		return nil, unavailable("client", err)
 	}
-	if k := cl.GetKind(); k != kindPublic && k != kindConfidential {
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !humanSessions(cl) {
 		return page(reasonClient, cl.GetId())
 	}
 	// The tenant comes from the pinned client, as a sign-in's comes from the client that asks.
@@ -236,7 +236,7 @@ func (s *Service) enrolCallback(ctx context.Context, r *sessionv2alpha1.Callback
 	case err != nil:
 		return nil, unavailable("client", err)
 	}
-	if k := cl.GetKind(); k != kindPublic && k != kindConfidential {
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !humanSessions(cl) {
 		return page(reasonClient, nil)
 	}
 	up, err := s.opts.Config.Upstream(ctx, pending.GetUpstream())
@@ -380,7 +380,7 @@ func (s *Service) PasskeyRegister(ctx context.Context, req *connect.Request[sess
 	}
 	// The client still signs people in, as enrolCallback checks: the set rule allows only such a pin, and this holds against a
 	// snapshot that changed between the callback and the finish.
-	if k := cl.GetKind(); k != kindPublic && k != kindConfidential {
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !humanSessions(cl) {
 		return fail(reasonClient, person, nil)
 	}
 	// The tenant of the ceremony is the one the client has now: a client moved to another tenant (or a boundary whose default

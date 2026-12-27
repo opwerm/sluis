@@ -118,7 +118,8 @@ clients:
 | `display_name` | Required, at most 128 bytes. The device approval page shows it with the URI |
 | `requires` | Optional. Grant names, as in the client's `requires`; a person has to satisfy both |
 | `ttl_cap` | Optional, at most one hour. It only shortens |
-| `agents` | Optional, `false` by default. It is declared, checked and shown by `sluis config explain`. **Nothing issues a token to an agent yet**, so it changes nothing |
+| `agents` | Optional, `false` by default. The server reads the `act` and `scope` claims of an agent's token ([Scopes and agent clients](#scopes-and-agent-clients)). **Nothing issues a token to an agent yet** |
+| `scopes` | Optional, only with `agents: true`, at most 16 ([Scopes and agent clients](#scopes-and-agent-clients)) |
 
 A client declares at most 16 resources.
 
@@ -136,6 +137,56 @@ A token for one resource of a client has the same `aud` as a token for another r
 
 A confidential client that asks for a resource is a requester of another client, so a rule about who may exchange for that audience applies to it.
 
+## Scopes and agent clients
+
+An **agent** is a program that works for a person for a long time. A person will allow it, at each resource, only some things. A resource says what those are in `scopes`, and an application that is an agent says so with `session_class`.
+
+**No agent gets a token yet.** sluis checks both declarations and shows them, and refuses every sign-in of an agent client. There is no agent session, no consent page and no `act` or `scope` claim.
+
+```yaml
+# InstallationClient (example)
+clients:
+  example-db:
+    kind: exchange
+    requires: [dev:example-app:user]
+    resources:
+      - uri: https://db.example.org/
+        display_name: Example database
+        agents: true
+        scopes:
+          - name: example.read
+            text: Read the data of the example database
+          - name: example.write
+            text: Change the data of the example database
+            changes: true
+            requires: [dev:example-app:admin]
+  example-agent:
+    kind: public
+    profile: native
+    session_class: agent
+    display_name: Example agent
+    redirects: [http://127.0.0.1/callback]
+    requires: [dev:example-app:user]
+```
+
+| Scope field | Rule |
+|---|---|
+| `name` | Required. At most 64 bytes of lower-case letters, digits, `.`, `-`, `_` and `:`. Not `openid`, `profile`, `email`, `address`, `phone`, `offline_access` or `groups`. Once in a resource. A name means the same at every resource of the boundary, so two resources may not declare it with a different `changes` |
+| `text` | Required, at most 256 bytes. What the consent page will say. No control or invisible character |
+| `changes` | `false` by default. `true` if the scope changes anything |
+| `requires` | Optional. Grant names, as in the client's `requires` |
+
+A resource with `agents: true` and no scope loads, and no agent can get a token for it: `sluis config check` and `explain` say so.
+
+| Client field | Rule |
+|---|---|
+| `session_class` | `human` (the default, also when empty) or `agent`. An agent client is `public` or `confidential`, has no `device_authorization`, and is neither the boundary's `device_verification_client` nor the `registration_client` of `SignInMethods` |
+| `display_name` | The name a person is shown, at most 128 bytes, with no control or invisible character. Required for an agent client |
+
+An agent client is refused with `unauthorized_client` at the authorization endpoint (by redirect), at device authorization and at the token endpoint. It cannot ask for a token exchange, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know is treated as `agent`.
+
+`sluis config check` prints `client-class` for every client that signs a person in and `resource-scopes` for every resource with `agents`.
+
 ## What policy controls
 
 - **Which groups may sign in to the client** (`requires`; an empty list is refused), and the token lifetime cap. A client is a `Client` in Cedar, named `<boundary>/<client id>`, and each name in `requires` is a `Grant` of the vocabulary: the schema, the standard rule and a worked example are on [Policy](/reference/policy/).
@@ -144,7 +195,7 @@ A confidential client that asks for a resource is a requester of another client,
 - **What a person ends themselves.** At `/sessions` a person sees their sign-ins and the applications under each, and ends one or all ([The person's own sign-ins](/architecture/#the-persons-own-sign-ins)). An application with no `backchannel_logout_uri` keeps its own session until it refreshes, and an access token works until it expires.
 - **Resources.** A [resource](#a-token-for-a-resource) is a declared URL with its own `requires` and lifetime cap, matched exactly; an undeclared or unentitled resource is refused. Clients that describe themselves with an HTTPS URL (a client identity document) are admitted only from allow-listed hosts, and only to the groups the document gate names ([0021](/decisions/0021-clients/#self-described-clients)).
 - **Device login** (RFC 8628) is off unless the client sets `device_authorization: true`, which an exchange client cannot. The person approves at `/device`, signed in with a second factor to the client that the boundary names as `device_verification_client`; with none named, the endpoint is not offered and nothing can be approved ([Device login](/architecture/#device-login)).
-- **Long-running agents** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)).
+- **Long-running agents (planned)** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)). Today an [agent client](#scopes-and-agent-clients) is refused.
 - **An agent never has more rights than the person it works for (planned).** It gets the smallest of three: what its client may do, what the person may do, and what the person allowed it on the consent page. A program that works for nobody in particular is a workload with an identity of its own, not an agent.
 - **Groups in the token** are narrowed to the groups the audience requires, and a client may name more things in `groups` (every scope and role of each) and a `groups_delimiter` that replaces each `:` of a name, for a verifier that splits a group on `:` ([0020](/decisions/0020-grant-vocabulary-and-token-claims/#the-claims-of-a-token)).
 

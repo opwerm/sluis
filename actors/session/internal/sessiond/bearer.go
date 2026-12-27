@@ -259,6 +259,10 @@ func (s *Service) checkBearer(ctx context.Context, authorization, audience, scop
 		return nil, nil, internal("tenant", err)
 	}
 	subj = clientSubject(tenant, cl.GetId())
+	// A token that was issued before its client became an agent is not served here (ADR 0018, "The classes").
+	if !humanSessions(cl) {
+		return refuse(errInvalidToken, reasonSessionClass, cl.GetId())
+	}
 	chain, live, err := s.sessionLive(ctx, tenant, c.SID, cl.GetId(), time.Unix(*c.Exp, 0))
 	if err != nil {
 		return nil, nil, err

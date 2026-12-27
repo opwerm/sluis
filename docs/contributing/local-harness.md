@@ -49,6 +49,9 @@ ok document TrustAnchors
 ok document RegulatedParty
 ok document KeyPlan
 ok client-authentication InstallationClient.example-app: client_secret
+ok client-class InstallationClient.example-agent: agent
+ok client-class InstallationClient.example-app: human
+ok resource-scopes InstallationClient.example-db.resources[0]: example.read, example.write (changes)
 ok lock-mode AuditLog.default.lock_mode: none
 ok set
 ```

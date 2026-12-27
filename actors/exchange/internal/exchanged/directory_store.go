@@ -92,6 +92,10 @@ func (d *StoreDirectory) Person(ctx context.Context, tenant string, c *Subject) 
 	if chain.GetClientId() == "" || chain.GetClientId() != c.ClientID {
 		return Person{}, ErrUnknownPerson
 	}
+	// Only a person's own session backs an exchange (ADR 0018, "The classes"): a chain of another class, or of none, does not.
+	if chain.GetClass() != classHuman {
+		return Person{}, ErrSessionClass
+	}
 	subject := chain.GetSubject()
 	if store.ValidateID(subject) != nil {
 		return Person{}, ErrUnknownPerson

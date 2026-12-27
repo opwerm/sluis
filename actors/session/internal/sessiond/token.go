@@ -168,6 +168,12 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	default:
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClient, errInvalidClient()), nil
 	}
+	// An agent client gets nothing from any grant, and nothing that began while it was a person's client goes on: a code, a
+	// device code or a refresh token it holds is not looked at (ADR 0018, "The classes"). Revocation is the one step it keeps,
+	// because it only ends a chain. A grant that is added here later is refused without a word of its own.
+	if action.Name != ActionRevoke && !humanSessions(cl) {
+		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonSessionClass, errUnauthorizedClient()), nil
+	}
 	if tc.tenant, err = tenantOf(b, cl); err != nil {
 		return nil, nil, internal("tenant", err)
 	}

@@ -135,6 +135,16 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("InstallationClient", "resources[].requires[]", Show),
     ("InstallationClient", "resources[].ttl_cap", Duration),
     ("InstallationClient", "resources[].agents", Show),
+    ("InstallationClient", "resources[].scopes[].name", Show),
+    ("InstallationClient", "resources[].scopes[].text", Show),
+    ("InstallationClient", "resources[].scopes[].changes", Show),
+    (
+        "InstallationClient",
+        "resources[].scopes[].requires[]",
+        Show,
+    ),
+    ("InstallationClient", "session_class", Show),
+    ("InstallationClient", "display_name", Show),
     ("FrontHost", "rp_id", Show),
     ("FrontHost", "rp_name", Show),
     ("FrontHost", "origins[]", Show),
@@ -447,15 +457,29 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
             }
         })
         .collect();
-    // Which way a client authenticates follows from its kind and its keys, so no field of the document says it.
+    // Which way a client authenticates follows from its kind and its keys, so no field of the document says it. Nor does a
+    // field say what a class or a list of scopes left out means.
     if kind.name == "InstallationClient" {
-        for (id, how) in client_authentication(&d.payload) {
+        let mut derived = |path: String, value: &str| {
             settings.push(Setting {
-                path: format!("{}.{id}.authentication", kind.name),
-                value: how.to_owned(),
+                path: format!("{}.{path}", kind.name),
+                value: value.to_owned(),
                 secret: false,
                 digest: false,
             });
+        };
+        for (id, how) in client_authentication(&d.payload) {
+            derived(format!("{id}.authentication"), how);
+        }
+        for c in client_classes(&d.payload) {
+            if !c.written {
+                derived(format!("{}.session_class", c.id), c.class);
+            }
+        }
+        for r in agent_resources(&d.payload) {
+            if r.scopes.is_empty() {
+                derived(format!("{}.resources[{}].scopes", r.id, r.index), NO_SCOPE);
+            }
         }
     }
     Ok(Group {
@@ -473,16 +497,97 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
     })
 }
 
+/// The class of the sessions of a client that signs people in.
+pub(crate) struct ClientClass {
+    pub id: String,
+    /// `human` or `agent`.
+    pub class: &'static str,
+    /// Whether the document says it, or it is the class of a client that says none.
+    pub written: bool,
+}
+
+/// The class of each public and confidential client of an `InstallationClient` document, by id. An exchange client signs
+/// no person in, so it has no session and no class. A word that is neither class is shown as `agent`: it is refused at
+/// load, and session refuses it too.
+#[must_use]
+pub(crate) fn client_classes(payload: &[u8]) -> Vec<ClientClass> {
+    items(payload)
+        .into_iter()
+        .filter(|(_, c)| {
+            matches!(
+                c.get("kind").and_then(Value::as_str),
+                Some("public" | "confidential")
+            )
+        })
+        .map(|(id, c)| {
+            let word = c.get("session_class").and_then(Value::as_str).unwrap_or("");
+            ClientClass {
+                id,
+                class: if matches!(word, "" | "human") {
+                    "human"
+                } else {
+                    "agent"
+                },
+                written: !word.is_empty(),
+            }
+        })
+        .collect()
+}
+
+/// What is said of a resource that takes agents and declares no scope.
+pub(crate) const NO_SCOPE: &str = "none: no agent can get a token for the resource";
+
+/// A resource with `agents`, and the scopes it declares.
+pub(crate) struct AgentResource {
+    /// The resource client.
+    pub id: String,
+    /// The resource's place in the client's list.
+    pub index: usize,
+    /// Each scope's name, and whether it changes anything.
+    pub scopes: Vec<(String, bool)>,
+}
+
+/// The resources of an `InstallationClient` document that take agents.
+#[must_use]
+pub(crate) fn agent_resources(payload: &[u8]) -> Vec<AgentResource> {
+    let mut out = Vec::new();
+    for (id, c) in items(payload) {
+        let resources = c.get("resources").and_then(Value::as_array);
+        for (index, r) in resources.into_iter().flatten().enumerate() {
+            if r.get("agents").and_then(Value::as_bool) != Some(true) {
+                continue;
+            }
+            let scopes = r.get("scopes").and_then(Value::as_array);
+            let scopes = scopes
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    let name = s.get("name").and_then(Value::as_str)?;
+                    let changes = s.get("changes").and_then(Value::as_bool) == Some(true);
+                    Some((name.to_owned(), changes))
+                })
+                .collect();
+            out.push(AgentResource {
+                id: id.clone(),
+                index,
+                scopes,
+            });
+        }
+    }
+    out
+}
+
+/// The items of a document that is a mapping, by id; none for a payload that is not one.
+fn items(payload: &[u8]) -> std::collections::BTreeMap<String, Value> {
+    serde_json::from_slice(payload).unwrap_or_default()
+}
+
 /// How each client of an `InstallationClient` document authenticates, by id: `private_key_jwt` for a confidential client
 /// that declares keys, `client_secret` for one that declares none, and `none` for a client that presents no credentials
 /// (public, or an exchange client, which is an audience and nothing else).
 #[must_use]
 pub(crate) fn client_authentication(payload: &[u8]) -> Vec<(String, &'static str)> {
-    let Ok(items) = serde_json::from_slice::<std::collections::BTreeMap<String, Value>>(payload)
-    else {
-        return Vec::new();
-    };
-    items
+    items(payload)
         .into_iter()
         .map(|(id, c)| {
             let keys = c.get("keys").and_then(Value::as_array);

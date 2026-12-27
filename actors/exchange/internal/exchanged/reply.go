@@ -20,11 +20,12 @@ const (
 // descriptions are the error_description of each code: a fixed text, never built from the request (contracts.md,
 // "OAuth and OpenID Connect endpoints"). An unknown and a refused audience have the one text.
 var descriptions = map[string]string{
-	codeInvalidRequest:   "The request or the subject token is not acceptable.",
-	codeInvalidClient:    "Client authentication failed.",
-	codeInvalidTarget:    "A token for the requested audience cannot be issued.",
-	codeInvalidScope:     "The requested scope is not supported.",
-	codeUnsupportedGrant: "The grant type is not supported.",
+	codeInvalidRequest:     "The request or the subject token is not acceptable.",
+	codeInvalidClient:      "Client authentication failed.",
+	codeInvalidTarget:      "A token for the requested audience cannot be issued.",
+	codeInvalidScope:       "The requested scope is not supported.",
+	codeUnsupportedGrant:   "The grant type is not supported.",
+	codeUnauthorizedClient: "The client may not use this grant.",
 }
 
 // reply makes the HttpReply of the token endpoint: JSON that no cache keeps (RFC 6749 section 5.1).

@@ -4,11 +4,12 @@ import "fmt"
 
 // The error codes of the token endpoint that exchange answers with (RFC 6749 section 5.2; RFC 8693 section 2.2.2).
 const (
-	codeInvalidRequest   = "invalid_request"
-	codeInvalidClient    = "invalid_client"
-	codeInvalidTarget    = "invalid_target"
-	codeInvalidScope     = "invalid_scope"
-	codeUnsupportedGrant = "unsupported_grant_type"
+	codeInvalidRequest     = "invalid_request"
+	codeInvalidClient      = "invalid_client"
+	codeInvalidTarget      = "invalid_target"
+	codeInvalidScope       = "invalid_scope"
+	codeUnsupportedGrant   = "unsupported_grant_type"
+	codeUnauthorizedClient = "unauthorized_client"
 )
 
 // The closed reasons of a refusal, as the audit record says them (REQ-EXCH-009). A reason names the check that
@@ -40,6 +41,8 @@ const (
 	reasonSessionEnded    = "session_ended"
 	reasonPolicy          = "policy"
 	reasonLifetime        = "lifetime"
+	// A client or a session chain that is not a person's own: an agent.
+	reasonSessionClass = "session_class"
 )
 
 // refused is an answer in the form of the token endpoint: a status 400 with an OAuth error code. The reason is for
