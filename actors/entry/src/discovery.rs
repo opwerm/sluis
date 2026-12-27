@@ -157,6 +157,9 @@ pub(crate) fn discovery(b: &Boundary, rs256: bool) -> Option<Vec<u8>> {
         // its id alone, a confidential one with its secret, so the methods are the token endpoint's.
         "revocation_endpoint": format!("{iss}/revoke"),
         "revocation_endpoint_auth_methods_supported": TOKEN_ENDPOINT_AUTH_METHODS,
+        // OpenID Connect RP-Initiated Logout 1.0 section 2.1: a client sends the browser here to sign the person out. The
+        // person confirms on sluis's page, always.
+        "end_session_endpoint": format!("{iss}/end_session"),
         "response_types_supported": ["code"],
         "response_modes_supported": ["query", "form_post"],
         "grant_types_supported": [
@@ -604,6 +607,7 @@ mod tests {
                 "jwks_uri",
                 "userinfo_endpoint",
                 "revocation_endpoint",
+                "end_session_endpoint",
             ] {
                 let url = v[endpoint].as_str().unwrap();
                 assert!(

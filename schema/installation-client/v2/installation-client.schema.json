@@ -103,6 +103,17 @@
           "type": "boolean",
           "description": "whether the client may use the device authorization grant (RFC 8628), for a sign-in on a machine without a browser; off unless it is set, and never for an exchange client"
         },
+        "post_logout_redirects": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^https?://."
+          },
+          "description": "where a sign-out that this client starts may send the person back (OpenID Connect RP-Initiated Logout 1.0): https, or http on a loopback address, matched like redirects; never for an exchange client"
+        },
         "secret": false
       },
       "required": [

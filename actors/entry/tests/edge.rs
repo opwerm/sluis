@@ -37,9 +37,9 @@ use sluis_proto::sluis::reader::v2alpha1::{
 };
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
-    DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt, SignOutPageRequest,
-    SignOutRequest, TokenRequest, UserInfoRequest,
+    DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
+    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt,
+    SignOutPageRequest, SignOutRequest, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -65,6 +65,7 @@ struct Calls {
     device_page: Vec<DevicePageRequest>,
     sign_out_page: Vec<SignOutPageRequest>,
     sign_out: Vec<SignOutRequest>,
+    end_session: Vec<EndSessionRequest>,
     device_lookup: Vec<DeviceLookupRequest>,
     device_decision: Vec<DeviceDecisionRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
@@ -284,6 +285,19 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .sign_out
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn end_session(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, EndSessionRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .end_session
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -2899,7 +2913,7 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
     .await;
     assert_eq!((oauth.status, &oauth.body), (200, &d.body));
 
-    // The endpoint fields are exactly the four routes, and each URL is the issuer and the path of a route that answers.
+    // The endpoint fields are exactly these routes, and each URL is the issuer and the path of a route that answers.
     let urls: Vec<(&str, &str)> = doc
         .as_object()
         .unwrap()
@@ -2915,6 +2929,7 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
         names,
         [
             "authorization_endpoint",
+            "end_session_endpoint",
             "jwks_uri",
             "revocation_endpoint",
             "token_endpoint",
@@ -2950,6 +2965,11 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
                 assert_eq!((r.status, path.as_str()), (200, "/revoke"), "{name}");
                 assert_eq!(up.fake.calls.lock().unwrap().revoke.len(), 1);
             }
+            "end_session_endpoint" => {
+                let r = http(&up, "GET", &path, &[], b"").await;
+                assert_eq!((r.status, path.as_str()), (200, "/end_session"), "{name}");
+                assert_eq!(up.fake.calls.lock().unwrap().end_session.len(), 1);
+            }
             other => panic!("{other} is listed and no case shows the route behind it"),
         }
     }
@@ -2958,7 +2978,6 @@ async fn the_served_discovery_document_lists_what_entry_serves_and_no_more() {
         ("introspection_endpoint", "/introspect"),
         ("registration_endpoint", "/register"),
         ("pushed_authorization_request_endpoint", "/par"),
-        ("end_session_endpoint", "/logout"),
     ] {
         assert!(doc.get(field).is_none(), "{field}");
         for method in ["GET", "POST"] {
@@ -5469,6 +5488,7 @@ async fn sign_out_is_a_page_and_a_post_of_its_own_form() {
     }
     let c = up.fake.calls.lock().unwrap();
     assert_eq!((c.sign_out_page.len(), c.sign_out.len()), (1, 1));
+    assert_eq!(c.sign_out[0].decision, "");
     assert_eq!(c.sign_out_page[0].session_cookie, "sess");
     let p = &c.sign_out[0];
     assert_eq!(
@@ -5479,6 +5499,103 @@ async fn sign_out_is_a_page_and_a_post_of_its_own_form() {
         ),
         ("t", "form", "sess")
     );
+}
+
+/// A client starts a sign-out by a GET or by a post of its own origin. Session gets the four parameters and the session
+/// cookie, never `logout_hint` or `ui_locales`, and is told of a post that came without the cookie from another origin.
+///
+/// verifies: REQ-SESS-020
+#[tokio::test]
+async fn end_session_takes_its_parameters_from_any_origin_and_refuses_the_rest() {
+    let up = up().await;
+    let session = ("Cookie", "__Host-sluis_session=sess; other=x");
+    let cross = ("Sec-Fetch-Site", "cross-site");
+    let navigate = ("Sec-Fetch-Mode", "navigate");
+    let form = "id_token_hint=h.i.j&client_id=app&post_logout_redirect_uri=https%3A%2F%2Fapp.example.test%2Fbye&state=s";
+
+    let target =
+        format!("/end_session?{form}&logout_hint=a&ui_locales=nl&other=1&csrf=t&decision=sign_out");
+    let r = http(&up, "GET", &target, &[session, cross, navigate], b"").await;
+    assert_eq!(r.status, 200);
+    // A post of another site has no Lax cookie; the same post with no Fetch Metadata may have come from one.
+    for headers in [&[FORM, cross, navigate][..], &[FORM][..]] {
+        let r = http(&up, "POST", "/end_session", headers, form.as_bytes()).await;
+        assert_eq!(r.status, 200);
+    }
+    // The post of sluis's own page is same-origin and says that it was sent on.
+    let sent_on = format!("{form}&continue=1");
+    let own = ("Sec-Fetch-Site", "same-origin");
+    for headers in [&[FORM, own][..], &[FORM][..]] {
+        let r = http(&up, "POST", "/end_session", headers, sent_on.as_bytes()).await;
+        assert_eq!(r.status, 200);
+    }
+    let r = http(&up, "POST", "/end_session", &[FORM, session, cross], b"").await;
+    assert_eq!(r.status, 200);
+
+    for (target, body) in [
+        ("/end_session?state=a&state=b", None),
+        ("/end_session?logout_hint=a&logout_hint=b", None),
+        ("/end_session?id_token_hint=a&id_token_hint=a", None),
+        ("/end_session?other=a&other=a", None),
+        ("/end_session", Some("client_id=a&client_id=a")),
+        ("/end_session?state=a", Some("state=a")),
+    ] {
+        let method = if body.is_some() { "POST" } else { "GET" };
+        let headers: &[(&str, &str)] = if body.is_some() { &[FORM] } else { &[] };
+        let r = http(
+            &up,
+            method,
+            target,
+            headers,
+            body.unwrap_or_default().as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 400, "{method} {target} {body:?}");
+    }
+    // Another site cannot make a browser load it as an image or a script.
+    let r = http(
+        &up,
+        "GET",
+        "/end_session",
+        &[cross, ("Sec-Fetch-Mode", "no-cors")],
+        b"",
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    assert_eq!(http(&up, "PUT", "/end_session", &[], b"").await.status, 405);
+
+    {
+        let c = up.fake.calls.lock().unwrap();
+        assert_eq!(c.end_session.len(), 6);
+        let first = &c.end_session[0];
+        assert_eq!(
+            (
+                first.id_token_hint.as_str(),
+                first.client_id.as_str(),
+                first.post_logout_redirect_uri.as_str(),
+                first.state.as_str(),
+                first.session_cookie.as_str(),
+            ),
+            ("h.i.j", "app", "https://app.example.test/bye", "s", "sess")
+        );
+        let crossed: Vec<bool> = c.end_session.iter().map(|r| r.cross_site).collect();
+        assert_eq!(crossed, [false, true, true, false, false, false]);
+        assert!(c.sign_out.is_empty());
+    }
+    // No record of a request, served or refused, holds the hint.
+    let records = format!("{:?}", up.fake.emitted.lock().unwrap());
+    assert!(!records.contains("h.i.j"), "{records}");
+    // The button of the confirmation page reaches session with the post of that page.
+    let r = http(
+        &up,
+        "POST",
+        "/signout",
+        &[FORM, own],
+        b"csrf=t&decision=stay",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(up.fake.calls.lock().unwrap().sign_out[0].decision, "stay");
 }
 
 // ---------------------------------------------------------------- KvService

@@ -302,7 +302,7 @@ func (s *Service) verified(ctx context.Context, tok *jose.JSONWebSignature, kid 
 		}
 		keys := set.Key(kid)
 		for _, k := range keys {
-			if k.Use != "" && k.Use != "sig" {
+			if k.Use != "" && k.Use != "sig" || k.Algorithm != "" && k.Algorithm != tok.Signatures[0].Header.Algorithm {
 				continue
 			}
 			if p, err := tok.Verify(k); err == nil {
@@ -352,7 +352,8 @@ func (s *Service) issuerKeys(ctx context.Context, refresh bool) (*jose.JSONWebKe
 	return set, nil
 }
 
-// parseKeySet reads a JWK Set (RFC 7517 section 5): public ES384 keys only, at most maxSetKeys.
+// parseKeySet reads a JWK Set (RFC 7517 section 5): the public ES384 keys, and the RS256 keys that only an ID token is
+// signed with (the hint of /end_session; the bearer check takes ES384 alone), at most maxSetKeys.
 func parseKeySet(b []byte) (*jose.JSONWebKeySet, error) {
 	var in jose.JSONWebKeySet
 	if err := json.Unmarshal(b, &in); err != nil {
@@ -363,7 +364,7 @@ func parseKeySet(b []byte) (*jose.JSONWebKeySet, error) {
 	}
 	out := &jose.JSONWebKeySet{}
 	for _, k := range in.Keys {
-		if k.Valid() && k.IsPublic() && (k.Algorithm == "" || k.Algorithm == string(jose.ES384)) {
+		if k.Valid() && k.IsPublic() && (k.Algorithm == "" || k.Algorithm == string(jose.ES384) || k.Algorithm == string(jose.RS256)) {
 			out.Keys = append(out.Keys, k)
 		}
 	}

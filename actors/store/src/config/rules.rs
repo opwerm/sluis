@@ -829,6 +829,11 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     for (i, r) in c.redirects.iter().enumerate() {
         check_redirect(r).or_else(|rule| no(format!("redirects[{i}]"), rule))?;
     }
+    // Where a browser may go back to after a sign-out that the client started: an address of the same kind as a redirect
+    // (REQ-AUTHN-090).
+    for (i, r) in c.post_logout_redirects.iter().enumerate() {
+        check_redirect(r).or_else(|rule| no(format!("post_logout_redirects[{i}]"), rule))?;
+    }
     // What a client asks of a person is never left out: an empty list admits nobody, and a client that nobody can sign in to
     // is a slip that should stop the load, not wait for the first request (ADR 0021, "The fields added at parity";
     // REQ-CLIENT-050).
@@ -889,6 +894,12 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     // sign-in client, which no exchange gives a token (ADR 0051; REQ-EXCH-030).
     if !c.redirects.is_empty() && c.kind == "exchange" {
         return no("redirects", "an exchange client signs no person in");
+    }
+    if !c.post_logout_redirects.is_empty() && c.kind == "exchange" {
+        return no(
+            "post_logout_redirects",
+            "an exchange client signs no person in",
+        );
     }
     // Nor on another device (RFC 8628; REQ-AUTHN-120).
     if c.device_authorization && c.kind == "exchange" {
@@ -1342,17 +1353,21 @@ fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     if !development {
         for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
             let native = c.kind == "public" && c.profile == "native";
-            if let Some(i) = c
-                .redirects
-                .iter()
-                .position(|r| !r.starts_with("https://") && !(native && loopback_http(r)))
-            {
-                return Err(at(
-                    "InstallationClient",
-                    id,
-                    &format!("redirects[{i}]"),
-                    "must be https outside development",
-                ));
+            for (field, addresses) in [
+                ("redirects", &c.redirects),
+                ("post_logout_redirects", &c.post_logout_redirects),
+            ] {
+                if let Some(i) = addresses
+                    .iter()
+                    .position(|r| !r.starts_with("https://") && !(native && loopback_http(r)))
+                {
+                    return Err(at(
+                        "InstallationClient",
+                        id,
+                        &format!("{field}[{i}]"),
+                        "must be https outside development",
+                    ));
+                }
             }
         }
     }
@@ -3344,6 +3359,82 @@ mod tests {
         refused(
             &s,
             "Boundary default: issuer: ",
+            "must be https outside development",
+        );
+    }
+
+    /// verifies: REQ-AUTHN-090
+    #[test]
+    fn a_post_logout_redirect_is_held_to_the_rules_of_a_redirect() {
+        passes(&client(|c| {
+            c.post_logout_redirects = strings(&[
+                "https://app.local.test/bye",
+                "http://127.0.0.1/bye",
+                "http://[::1]:8080/bye",
+            ]);
+        }));
+        for (bad, rule) in [
+            (
+                "http://app.local.test/bye",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "http://localhost/bye",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "https://app_x.local.test/bye",
+                "the host must be an IP literal or a name",
+            ),
+            (
+                "https://user@app.local.test/bye",
+                "must not hold user information",
+            ),
+            ("app.local.test/bye", "must be an http or https URL"),
+        ] {
+            let e = refused(
+                &client(|c| {
+                    c.post_logout_redirects = strings(&["https://app.local.test/bye", bad]);
+                }),
+                "InstallationClient example-app: post_logout_redirects[1]: ",
+                rule,
+            );
+            assert!(!e.contains("app.local.test"), "{e}");
+        }
+        refused(
+            &exchange(|c| c.post_logout_redirects = strings(&["https://ci.example.com/bye"])),
+            "InstallationClient ci: post_logout_redirects: ",
+            "an exchange client signs no person in",
+        );
+
+        // Outside development plain http is for the loopback address of a public native client alone.
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = "staging".into();
+        });
+        edit(&mut s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.issuer = "https://idp.example.com".into();
+        });
+        edit(
+            &mut s,
+            "InstallationClient",
+            "sluis-cli",
+            |c: &mut pb::InstallationClient| {
+                c.post_logout_redirects = strings(&["http://127.0.0.1/bye"]);
+            },
+        );
+        passes(&s);
+        edit(
+            &mut s,
+            "InstallationClient",
+            "example-app",
+            |c: &mut pb::InstallationClient| {
+                c.post_logout_redirects = strings(&["http://127.0.0.1/bye"]);
+            },
+        );
+        refused(
+            &s,
+            "InstallationClient example-app: post_logout_redirects[0]: ",
             "must be https outside development",
         );
     }

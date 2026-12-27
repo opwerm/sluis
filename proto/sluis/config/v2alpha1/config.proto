@@ -131,6 +131,9 @@ message InstallationClient {
   // whether the client may use the device authorization grant (RFC 8628), for a sign-in on a machine without a browser; off
   // unless it is set, and never for an exchange client
   bool device_authorization = 12;
+  // where a sign-out that this client starts may send the person back (OpenID Connect RP-Initiated Logout 1.0): https, or
+  // http on a loopback address, matched like redirects; never for an exchange client
+  repeated string post_logout_redirects = 13 [(buf.validate.field).repeated.items.string.pattern = "^https?://."];
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers

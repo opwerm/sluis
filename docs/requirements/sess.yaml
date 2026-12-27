@@ -283,13 +283,15 @@ requirements:
     rationale: "An expired hint is still proof of the session."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: external-suite-not-run
     milestone: core
     runtimes: all
     standards:
       - {id: ST-30, section: "2", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [779]
+    tests: [actors/session/internal/sessiond/endsession_test.go]
     verification:
       - {kind: conformance-suite, ref: "OIDF RP-Initiated Logout OP"}
       - {kind: integration-test, ref: "expired-hint test"}
@@ -300,13 +302,15 @@ requirements:
     rationale: "An expired hint is still proof of the session."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: external-suite-not-run
     milestone: core
     runtimes: all
     standards:
       - {id: ST-30, section: "2", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [779]
+    tests: [actors/session/internal/sessiond/endsession_test.go]
     verification:
       - {kind: conformance-suite, ref: "OIDF RP-Initiated Logout OP"}
       - {kind: integration-test, ref: "redirect-URI tests"}

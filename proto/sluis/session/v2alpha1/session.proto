@@ -27,6 +27,10 @@ service SessionService {
   // names it is ended, and the tenant's entry leaves the cookie. It is believed only with the form cookie and token of
   // the page. Agent sessions stay.
   rpc SignOut(SignOutRequest) returns (sluis.type.v2alpha1.HttpReply);
+  // EndSession serves GET and POST /end_session (OpenID Connect RP-Initiated Logout 1.0): the sign-out that a client starts.
+  // It ends nothing: it shows the page of SignOutPage, whose post SignOut takes, and keeps in the sealed form cookie where
+  // the person may be sent back.
+  rpc EndSession(EndSessionRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // AuthorizeRequest is the authorization request (RFC 6749 section 4.1.1, RFC 7636, OpenID Connect Core).
@@ -262,6 +266,18 @@ message SignOutRequest {
   string csrf = 1;            // the token field of the form
   string form_cookie = 2;     // the value of __Host-sluis_form
   string session_cookie = 3;  // the value of __Host-sluis_session
+  string decision = 4;        // the button: empty or "sign_out" signs out, "stay" declines and ends nothing
+}
+
+// EndSessionRequest is a sign-out that a client starts (OpenID Connect RP-Initiated Logout 1.0 section 2). logout_hint and
+// ui_locales are accepted by entry and not passed on.
+message EndSessionRequest {
+  string id_token_hint = 1;             // an ID token this issuer made for the client; it may have expired
+  string client_id = 2;                 // the client that asks
+  string post_logout_redirect_uri = 3;  // where to send the person back
+  string state = 4;                     // the client's opaque state, returned with the redirect
+  string session_cookie = 5;            // the value of __Host-sluis_session, empty when the browser sent none
+  bool cross_site = 6;                  // a post that did not come from a page of sluis and carries no session cookie: the page asks the person to go on
 }
 
 // FormBinding is what the form cookie of a page of sluis holds: what ties the next post to the page that was shown. It never
@@ -272,6 +288,9 @@ message FormBinding {
   string csrf = 3;                            // the token the form carries too
   string user_code = 4;                       // the normalised user code the page showed; empty before a code is typed
   google.protobuf.Timestamp expires_at = 5;   // when the form stops working
+  string client_id = 6;                       // the client that started a sign-out, when the person may be sent back to it
+  string post_logout_redirect_uri = 7;        // where the person is sent after the sign-out; empty for nowhere
+  string state = 8;                           // the client's state, sent with that redirect
 }
 
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes

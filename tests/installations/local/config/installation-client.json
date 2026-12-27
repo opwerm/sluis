@@ -47,6 +47,9 @@
     "redirects": [
       "https://app.local.test/callback"
     ],
+    "post_logout_redirects": [
+      "https://app.local.test/signed-out"
+    ],
     "requires": [
       "dev:example-app:user"
     ]

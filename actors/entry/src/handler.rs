@@ -19,9 +19,9 @@ use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
-    DeviceLookupRequest, DevicePageRequest, PasskeyAddRequest, PasskeyRegisterRequest,
-    PasskeySignInRequest, RevokeRequest, SessionServiceClient, SignOutPageRequest, SignOutRequest,
-    TokenRequest, UserInfoRequest,
+    DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
+    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionServiceClient,
+    SignOutPageRequest, SignOutRequest, TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
@@ -564,6 +564,12 @@ async fn route(
                 sign_out(state, &parts.headers, query, body).await
             }
         }
+        (Front::Identity, "/end_session") => {
+            trace.route = "end_session";
+            // OpenID Connect RP-Initiated Logout 1.0 section 2: the OP MUST support both GET and POST.
+            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            end_session(state, &parts.method, &parts.headers, query, body).await
+        }
         (Front::Identity, "/device_authorization") => {
             trace.route = "device_authorization";
             // RFC 8628 section 3.1: POST, the parameters in a form body.
@@ -1061,6 +1067,65 @@ async fn sign_out_page(
     Ok(Done::Relay(reply.into_owned()))
 }
 
+/// A sign-out that a client starts (OpenID Connect RP-Initiated Logout 1.0): the parameters in the query of a GET or in the
+/// form of a POST. It ends nothing: session answers with the page on which the person confirms, and that page posts to
+/// `/signout`. So a page of another origin may send the browser here, by a link or by a form of its own, and no origin is
+/// refused except a subresource load.
+///
+/// A POST of another site comes without the session cookie, which is SameSite=Lax. It is not answered as "not signed in":
+/// session is told so and gives a page whose form posts the same values from sluis's own origin.
+async fn end_session(
+    state: &State,
+    method: &Method,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    state
+        .limiter
+        .address(Limit::AuthorizeAddress, headers)
+        .await?;
+    let post = method == Method::POST;
+    let p = if post {
+        if !query.is_empty() {
+            return Err(Refuse::new(400, "unknown_parameter"));
+        }
+        let raw = read_form(headers, body).await?;
+        Params::parse(&raw, FORM_MAX)
+    } else {
+        no_body(&body)?;
+        if cross_site_subresource(headers) {
+            return Err(Refuse::new(403, "fetch_site"));
+        }
+        Params::parse(query, QUERY_MAX)
+    }
+    .map_err(bad)?;
+    let continued = post && p.has(routes::END_SESSION_CONTINUED);
+    // Every name was read, bounded and checked for a repeat; the ones that are not on the list are ignored.
+    let (p, _) = p.keeping(routes::END_SESSION);
+    let session_cookie = cookie_named(headers, SESSION_COOKIE).unwrap_or_default();
+    // A browser that sends no Sec-Fetch-Site says nothing about the origin, so its post without the cookie is taken as one
+    // that may have come from another site.
+    let same_origin = headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes() == b"same-origin");
+    let r = EndSessionRequest {
+        id_token_hint: p.get("id_token_hint"),
+        client_id: p.get("client_id"),
+        post_logout_redirect_uri: p.get("post_logout_redirect_uri"),
+        state: p.get("state"),
+        cross_site: post && session_cookie.is_empty() && !same_origin && !continued,
+        session_cookie,
+        ..EndSessionRequest::default()
+    };
+    let reply = state
+        .session
+        .end_session_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
 /// The post of the sign-out page.
 async fn sign_out(
     state: &State,
@@ -1081,6 +1146,7 @@ async fn sign_out(
         csrf: p.get("csrf"),
         form_cookie: cookie_named(headers, FORM_COOKIE)?,
         session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        decision: p.get("decision"),
         ..SignOutRequest::default()
     };
     let reply = state

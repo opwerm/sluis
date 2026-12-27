@@ -159,8 +159,10 @@ func (s *session) deviceLogin(ctx context.Context) error {
 	return nil
 }
 
-// signOut signs the browser out on the page, and holds the CLI's session, which the device login made in that browser
-// session, to be over: the refresh token in the CLI's cache is refused.
+// signOut signs the browser out as an application asks for it (OpenID Connect RP-Initiated Logout 1.0): the person confirms
+// on sluis's page and is sent back with the state, and an address that the application did not register is never used. It
+// holds the CLI's session, which the device login made in that browser session, to be over: the refresh token in the CLI's
+// cache is refused.
 func (s *session) signOut(ctx context.Context) error {
 	files, _ := filepath.Glob(filepath.Join(s.home, "sluis", "tokens", "*.json"))
 	if len(files) != 1 {
@@ -177,12 +179,35 @@ func (s *session) signOut(ctx context.Context) error {
 	if json.Unmarshal(b, &set) != nil || set.RefreshToken == "" {
 		return errors.New("the CLI's token cache holds no refresh token")
 	}
-	page, err := s.page(ctx, issuer+"/signout")
-	if err != nil {
-		return fmt.Errorf("the sign-out page: %w", err)
+	ask := func(back string) (string, error) {
+		q := url.Values{"client_id": {signInApp}, "post_logout_redirect_uri": {back}, "state": {"e2e-state"}, "unknown": {"1"}}
+		page, err := s.page(ctx, issuer+"/end_session?"+q.Encode())
+		if err != nil {
+			return "", fmt.Errorf("the sign-out page: %w", err)
+		}
+		return page, nil
 	}
-	if _, err := s.submit(ctx, page, issuer+"/signout", url.Values{}, "signed-out"); err != nil {
+	const back = "https://app.local.test/signed-out"
+	page, err := ask(back + "/elsewhere")
+	if err != nil {
 		return err
+	}
+	stayed, err := s.submit(ctx, page, issuer+"/signout", url.Values{"decision": {"stay"}}, "signout-declined")
+	if err != nil {
+		return err
+	}
+	if strings.Contains(page+stayed, "elsewhere") {
+		return errors.New("a page names an address that the application did not register")
+	}
+	if page, err = ask(back); err != nil {
+		return err
+	}
+	done, err := s.submit(ctx, page, issuer+"/signout", url.Values{"decision": {"sign_out"}}, "continue")
+	if err != nil {
+		return err
+	}
+	if want := back + "?state=e2e-state"; !strings.Contains(html.UnescapeString(done), `href="`+want+`"`) {
+		return errors.New("the page after the sign-out does not lead back to the application with its state")
 	}
 	st, body, err := s.post(ctx, set.TokenEndpoint, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {set.RefreshToken}, "client_id": {cliID}})
 	if err != nil {
