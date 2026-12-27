@@ -25,7 +25,7 @@ const WRAPPED: usize = KEY + 8;
 
 /// The key of one archive. It is made for that archive: [`crate::Builder::seal`] takes it and it cannot be copied, so one key does
 /// not encrypt two archives. It is wiped when it is dropped.
-pub struct ArchiveKey(Zeroizing<[u8; KEY]>);
+pub struct ArchiveKey(pub(crate) Zeroizing<[u8; KEY]>);
 
 impl std::fmt::Debug for ArchiveKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -206,7 +206,11 @@ pub fn open_p384(
 
 /// What the wrap of an archive key is bound to, as key@ binds a data key: the boundary, no tenant, the purpose, the
 /// generation (an archive key has one) and the recipient.
-fn archive<'a>(labels: &'a Labels, boundary: &'a str, recipient: &'a str) -> WrapContext<'a> {
+pub(crate) fn archive<'a>(
+    labels: &'a Labels,
+    boundary: &'a str,
+    recipient: &'a str,
+) -> WrapContext<'a> {
     WrapContext {
         boundary,
         tenant: "-",
@@ -258,8 +262,14 @@ pub(crate) fn unwrap_key(
     Ok(key)
 }
 
-/// The key-encryption key of a wrap, bound to its context.
+/// The key-encryption key of a wrap of [`P384_METHOD`], bound to its context.
 fn kek(prefix: &str, context: &WrapContext<'_>, secret: &[u8]) -> Result<AesKek> {
+    let k = expand::<KEY>(&[], secret, &binding(prefix, context)?)?;
+    Ok(AesKek::new(&AES_256, &*k)?)
+}
+
+/// What a wrap of either method is bound to: the prefix, then the parts of the context, each text behind its length.
+pub(crate) fn binding(prefix: &str, context: &WrapContext<'_>) -> Result<Vec<u8>> {
     let mut info = prefix.as_bytes().to_vec();
     let text = |info: &mut Vec<u8>, s: &str| -> Result<()> {
         let len = u16::try_from(s.len()).map_err(|_| Error::Crypto)?;
@@ -277,8 +287,7 @@ fn kek(prefix: &str, context: &WrapContext<'_>, secret: &[u8]) -> Result<AesKek>
     text(&mut info, context.purpose)?;
     info.extend(context.generation.to_be_bytes());
     text(&mut info, context.recipient)?;
-    let k = expand::<KEY>(&[], secret, &info)?;
-    Ok(AesKek::new(&AES_256, &*k)?)
+    Ok(info)
 }
 
 /// The RFC 7638 thumbprint of a SEC1 uncompressed P-384 point.

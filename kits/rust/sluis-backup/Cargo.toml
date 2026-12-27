@@ -11,6 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+# The wrap for a pair of an ML-KEM-1024 and a P-384 key (ADR 0101). It is on aws-lc-rs too, and tests/one_library.rs holds the lock file to
+# one copy of that.
+atoom-key-pair = { workspace = true }
 aws-lc-rs = "1"
 base64 = "0.23"
 serde = { version = "1", features = ["derive"] }

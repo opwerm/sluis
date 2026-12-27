@@ -6,11 +6,13 @@ use std::path::PathBuf;
 
 use aws_lc_rs::agreement::{ECDH_P384, PrivateKey, UnparsedPublicKey, agree};
 use serde::Deserialize;
+use zeroize::Zeroizing;
 
 use super::*;
 use crate::chunks::{ChunkReader, ChunkWriter, Sink, Source};
 use crate::header::Header;
 use crate::json::{B64, hex, is_sha384_hex};
+use crate::pair::{PairKey, PairRecipient, open_pair};
 use crate::sluis::LABELS;
 
 /// A private key in software, for tests: what a card or a cloud key is behind the same trait.
@@ -36,6 +38,41 @@ impl Identity for Software {
     }
 }
 
+/// What agrees with the P-384 half of a pair.
+pub(crate) type Agree =
+    Box<dyn Fn(&[u8; 97]) -> std::result::Result<Zeroizing<Vec<u8>>, crate::pair::AgreeError>>;
+
+/// A pair in software, for tests.
+struct SoftwarePair {
+    key: PairKey<Agree>,
+    recipient: PairRecipient,
+}
+
+impl SoftwarePair {
+    fn new(seed: &[u8; 64], scalar: &[u8; 48]) -> Self {
+        let half = atoom_key_pair::Software::new(scalar).unwrap();
+        let point = half.public_key();
+        let agree: Agree = Box::new(move |peer| half.agree(peer));
+        let key = PairKey::new(seed, &point, agree).unwrap();
+        let recipient = PairRecipient::from_bytes(key.public().as_bytes()).unwrap();
+        Self { key, recipient }
+    }
+}
+
+impl Identity for SoftwarePair {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
+        if !self.recipient.is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        open_pair(labels, stanza, boundary, &self.key).map(Some)
+    }
+}
+
 #[derive(Deserialize)]
 struct Vectors {
     keys: BTreeMap<String, VectorKey>,
@@ -46,6 +83,8 @@ struct Vectors {
 
 #[derive(Deserialize)]
 struct VectorKey {
+    /// With it the key is a pair.
+    mlkem1024_seed: Option<String>,
     private: String,
     public: B64,
     thumbprint: String,
@@ -133,6 +172,27 @@ impl Vectors {
         }
     }
 
+    fn pair(&self, name: &str) -> SoftwarePair {
+        let k = &self.keys[name];
+        let seed = unhex(k.mlkem1024_seed.as_ref().unwrap());
+        let pair = SoftwarePair::new(
+            &seed.try_into().unwrap(),
+            &unhex(&k.private).try_into().unwrap(),
+        );
+        assert_eq!(pair.key.public().as_bytes().as_slice(), k.public.0);
+        assert_eq!(pair.recipient.label(), k.thumbprint);
+        pair
+    }
+
+    /// The holder of the key `name`, of either kind.
+    fn identity(&self, name: &str) -> Box<dyn Identity> {
+        if self.keys[name].mlkem1024_seed.is_some() {
+            Box::new(self.pair(name))
+        } else {
+            Box::new(self.key(name))
+        }
+    }
+
     fn about(&self) -> About {
         About {
             release: self.state.release.clone(),
@@ -169,15 +229,17 @@ impl Vectors {
     /// The same, with the kinds added in the order of `files`.
     fn write_in(&self, files: Vec<(String, Vec<Item>)>) -> (Vec<u8>, Sealed) {
         let (restore, recovery) = (self.key("restore"), self.key("recovery"));
+        self.write_for(files, &[&restore.recipient, &recovery.recipient])
+    }
+
+    fn write_for(
+        &self,
+        files: Vec<(String, Vec<Item>)>,
+        recipients: &[&dyn Recipient],
+    ) -> (Vec<u8>, Sealed) {
         let b = self.collect(files);
         let key = ArchiveKey::generate().unwrap();
-        let wraps = wrap_for(
-            &LABELS,
-            &key,
-            &self.state.boundary,
-            &[&restore.recipient, &recovery.recipient],
-        )
-        .unwrap();
+        let wraps = wrap_for(&LABELS, &key, &self.state.boundary, recipients).unwrap();
         let mut out = Vec::new();
         let sealed = b.seal(self.about(), key, wraps, &mut out).unwrap();
         (out, sealed)
@@ -253,7 +315,7 @@ fn each_vector_gets_its_verdict() {
             }
             b.extend(unhex(&p.hex));
         }
-        let got = verify(b.as_slice(), &LABELS, &v.key(&c.key));
+        let got = verify(b.as_slice(), &LABELS, &*v.identity(&c.key));
         let code = got.as_ref().err().map(|e| e.code().to_owned());
         assert_eq!(code, c.want, "{}: {got:?}", c.name);
         codes.extend(code);
@@ -284,9 +346,15 @@ fn each_vector_gets_its_verdict() {
 #[test]
 fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
     let (v, data) = Vectors::load();
-    for name in ["small", "written-by-rust"] {
+    for (name, first, with) in [
+        ("small", "restore", "recovery"),
+        ("written-by-rust", "restore", "recovery"),
+        ("pair", "pair", "pair"),
+        ("written-by-rust-pair", "pair", "pair"),
+        ("written-by-rust-pair", "pair", "recovery"),
+    ] {
         let b = &data[name];
-        let mut r = Reader::new(b.as_slice(), &LABELS, &v.key("recovery")).unwrap();
+        let mut r = Reader::new(b.as_slice(), &LABELS, &*v.identity(with)).unwrap();
         let mut got = Vec::new();
         while let Some(i) = r.next_item().unwrap() {
             assert!(r.archive().is_none(), "not whole yet");
@@ -306,7 +374,7 @@ fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
         assert_eq!(m.read_until, v.state.read_until);
         assert_eq!(
             m.recipients,
-            ["restore", "recovery"].map(|k| v.keys[k].thumbprint.clone())
+            [first, "recovery"].map(|k| v.keys[k].thumbprint.clone())
         );
         let counts: Vec<_> = m.files.iter().map(|f| (f.kind.as_str(), f.items)).collect();
         assert_eq!(
@@ -397,6 +465,69 @@ fn the_header_of_a_vector_is_computed_again_byte_for_byte_and_other_labels_do_no
 fn write_the_archive_of_the_vectors() {
     let (v, _) = Vectors::load();
     std::fs::write(dir().join("written-by-rust.archive"), v.write().0).unwrap();
+}
+
+/// The same for the archive with a pair among its recipients.
+#[test]
+#[ignore = "writes a file of the vectors"]
+fn write_the_archive_for_a_pair_of_the_vectors() {
+    let (v, _) = Vectors::load();
+    let (pair, recovery) = (v.pair("pair"), v.key("recovery"));
+    let (b, _) = v.write_for(v.items(), &[&pair.recipient, &recovery.recipient]);
+    std::fs::write(dir().join("written-by-rust-pair.archive"), b).unwrap();
+}
+
+/// An archive may have 16 recipients. When all of them are pairs, the header line of this small state has 38,552 bytes with its newline,
+/// of the 65,536 that it may have.
+#[test]
+fn a_header_has_room_for_sixteen_pairs() {
+    let (v, _) = Vectors::load();
+    let scalar = [9; 48];
+    let pairs: Vec<_> = (0..17)
+        .map(|i| SoftwarePair::new(&[i; 64], &scalar))
+        .collect();
+    let seal = |n: usize| {
+        let key = ArchiveKey::generate().unwrap();
+        let to: Vec<&dyn Recipient> = pairs[..n].iter().map(|p| &p.recipient as _).collect();
+        let wraps = wrap_for(&LABELS, &key, &v.state.boundary, &to).unwrap();
+        let mut out = Vec::new();
+        let sealed = v
+            .collect(v.items())
+            .seal(v.about(), key, wraps, &mut out)
+            .map(|_| ());
+        (sealed, out)
+    };
+    let (sealed, out) = seal(RECIPIENTS_MAX);
+    sealed.unwrap();
+    let line = out.split_inclusive(|c| *c == b'\n').nth(1).unwrap();
+    assert_eq!(line.len(), 38_552);
+    for p in &pairs[..RECIPIENTS_MAX] {
+        let read = verify(out.as_slice(), &LABELS, p).unwrap();
+        assert_eq!(read.manifest.recipients.len(), RECIPIENTS_MAX);
+    }
+    let code = |e: Error| e.code();
+    let stranger = verify(out.as_slice(), &LABELS, &pairs[RECIPIENTS_MAX]);
+    assert_eq!(stranger.map_err(code).unwrap_err(), "no-key");
+    assert_eq!(seal(17).0.map_err(code).unwrap_err(), "header");
+}
+
+/// The holder of the P-384 half did not answer: the reader says so, and not that the archive was changed or is for another key.
+#[test]
+fn a_pair_whose_p384_half_does_not_answer_is_told_so() {
+    let (v, data) = Vectors::load();
+    let good = v.pair("pair");
+    let seed = unhex(v.keys["pair"].mlkem1024_seed.as_ref().unwrap());
+    let silent: Agree = Box::new(|_| Err("the card was not touched".into()));
+    let key = PairKey::new(&seed.try_into().unwrap(), good.key.public().p384(), silent).unwrap();
+    let card = SoftwarePair {
+        key,
+        recipient: good.recipient,
+    };
+    let e = verify(data["pair"].as_slice(), &LABELS, &card).unwrap_err();
+    assert_eq!(e.code(), "agree");
+    // An archive that is not for it asks the card for nothing.
+    let e = verify(data["small"].as_slice(), &LABELS, &card).unwrap_err();
+    assert_eq!(e.code(), "no-key");
 }
 
 /// verifies: REQ-BACKUP-049
@@ -1126,6 +1257,13 @@ fn a_recipient_is_a_p384_key_with_the_thumbprint_of_the_vectors() {
     let (v, _) = Vectors::load();
     for k in v.keys.values() {
         let der = &k.public.0;
+        if k.mlkem1024_seed.is_some() {
+            // A pair is no P-384 key, and its P-384 half alone is no recipient of either kind.
+            assert!(P384Recipient::from_spki(der).is_err());
+            assert!(PairRecipient::from_bytes(&der[1568..]).is_err());
+            continue;
+        }
+        assert!(PairRecipient::from_bytes(der).is_err());
         let r = P384Recipient::from_spki(der).unwrap();
         assert_eq!(r.thumbprint(), k.thumbprint);
         assert!(P384Recipient::from_spki(&der[23..]).is_err());

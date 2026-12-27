@@ -3,6 +3,9 @@
 //
 // Making a wrap needs only the recipient's public key. Opening one needs the recipient's private key, which
 // stays in the key store: the caller does the ECDH there and passes the shared secret to Unwrap.
+//
+// The package also has a second form of the wrap, for a pair of an ML-KEM-1024 key and a P-384 key (SealPair and
+// OpenPair, ADR 0101). Nothing uses it yet: key@ makes and opens wraps of the first form only.
 package wrap
 
 import (

@@ -35,9 +35,11 @@ func importsOf(t *testing.T, name string, src any) []string {
 
 // scopedImports are the modules approved for one place only (docs/reference/approved-libraries.yaml): go-webauthn for the
 // WebAuthn ceremonies of session, whose files are under actors/session/. Its metadata package is imported nowhere: it parses
-// the FIDO metadata service blob with golang-jwt, and sluis does not use that service.
+// the FIDO metadata service blob with golang-jwt, and sluis does not use that service. atoom's key pair is for key@'s package
+// wrap, which alone decides what a wrap is bound to.
 var scopedImports = []struct{ module, dir string }{
 	{"github.com/go-webauthn/webauthn", "actors/session/"},
+	{"atoom.id/key/pair", "actors/key/internal/wrap/"},
 }
 
 const neverImported = "github.com/go-webauthn/webauthn/metadata"
@@ -90,8 +92,9 @@ func TestTheRefusedImportDetectorSeesEveryForm(t *testing.T) {
 	}
 }
 
-// The scope check finds a file outside actors/session/ that imports go-webauthn, and the metadata package from anywhere.
-func TestTheScopeOfTheWebAuthnLibraryIsChecked(t *testing.T) {
+// The scope check finds a file outside actors/session/ that imports go-webauthn, the metadata package from anywhere, and a file
+// outside key@'s package wrap that imports atoom's key pair.
+func TestTheScopeOfALibraryIsChecked(t *testing.T) {
 	for _, c := range []struct {
 		file, imp string
 		bad       bool
@@ -105,6 +108,10 @@ func TestTheScopeOfTheWebAuthnLibraryIsChecked(t *testing.T) {
 		{"actors/session/x.go", "github.com/go-webauthn/webauthn/metadata/providers/cached", true},
 		{"actors/sessionx/x.go", "github.com/go-webauthn/webauthn/webauthn", true},
 		{"actors/key/x.go", "github.com/go-webauthn/webauthn-not-this/x", false},
+		{"actors/key/internal/wrap/pair.go", "atoom.id/key/pair", false},
+		{"actors/key/internal/keyd/x.go", "atoom.id/key/pair", true},
+		{"kits/conformance/backup/x_test.go", "atoom.id/key/pair", true},
+		{"actors/key/internal/keyd/x.go", "atoom.id/key/pinrelease", false},
 	} {
 		if _, bad := outOfScope(c.file, c.imp); bad != c.bad {
 			t.Errorf("%s imports %s: out of scope = %v, want %v", c.file, c.imp, bad, c.bad)

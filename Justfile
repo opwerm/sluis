@@ -370,6 +370,12 @@ go-fuzz-session time="30s":
     go test -tags sluis_test ./actors/session/internal/sessiond -run '^$' -fuzz '^FuzzAuthorizeParameters$' -fuzztime {{time}}
     go test -tags sluis_test ./actors/session/internal/sessiond -run '^$' -fuzz '^FuzzTokenParameters$' -fuzztime {{time}}
 
+# Run the Go fuzz target of the wrap for a key pair for a bounded time (default 30 s): what the opening does with any octets.
+# `just go-test` already runs its seeds on every run. The bound of the minimizer is needed: without it Go spends up to 60 s on making
+# each new input shorter, and tries no other one meanwhile.
+go-fuzz-wrap time="30s":
+    go test -tags sluis_test ./actors/key/internal/wrap -run '^$' -fuzz '^FuzzOpenPair$' -fuzztime {{time}} -fuzzminimizetime 10x
+
 # Lint the Go module, and the packages tool and the AuditLog renderer, which are modules of their own.
 go-lint:
     golangci-lint run ./...

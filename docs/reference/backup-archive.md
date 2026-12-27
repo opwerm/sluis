@@ -21,7 +21,7 @@ chunk 0 | chunk 1 | … | the last chunk            nonce (12) | ciphertext (1 t
 
 - **The JSON is canonical** ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)) everywhere: the header, the manifest and every item. A reader refuses any other spelling, an unknown field and a field twice, so that two readers never see two things in one archive.
 - **Bytes in JSON are standard base64 with padding,** a digest is SHA-384 in lower-case hex, a 64-bit number of an item is a string, and a time is RFC 3339 in UTC with a `Z` and no fraction, or one of 3, 6 or 9 digits that does not end in `000`. This is the standard Protobuf JSON mapping.
-- **The algorithms are the approved set** ([0006](/decisions/0006-keys-and-sealing/#algorithms)): AES-256-GCM, HKDF-SHA384, HMAC-SHA384, SHA-384, ECDH P-384 and AES key wrap. The construction is that of `age` (a wrapped file key, a MAC over the header, a chunked payload) with these algorithms in place of its own, which are not approved.
+- **The algorithms are the approved set** ([0006](/decisions/0006-keys-and-sealing/#algorithms)): AES-256-GCM, HKDF-SHA384, HMAC-SHA384, SHA-384, ECDH P-384 and AES key wrap. [The wrap for a pair](#the-wrap-for-a-pair) adds ML-KEM-1024, and SHA3-256 to join its two secrets. The construction is that of `age` (a wrapped file key, a MAC over the header, a chunked payload) with these algorithms in place of its own, which are not approved.
 
 ## The header
 
@@ -30,14 +30,21 @@ chunk 0 | chunk 1 | … | the last chunk            nonce (12) | ciphertext (1 t
 | `boundary` | The boundary the archive was taken from | One part of an address |
 | `recipients` | The archive key, wrapped once for each recipient | 1 to 16, none twice |
 | `recipients[].method` | How the key was wrapped | 1 to 64 letters, digits and hyphens |
-| `recipients[].recipient` | The [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint (SHA-256) of the recipient's public key | 43 characters |
-| `recipients[].enc` | What the sender adds for the recipient; empty when the method has nothing | At most 1024 bytes |
-| `recipients[].wrapped` | The wrapped key | 1 to 1024 bytes |
+| `recipients[].recipient` | The name of the recipient's public key, a SHA-256 of it | By the method |
+| `recipients[].enc` | What the sender adds for the recipient; empty when the method has nothing | By the method |
+| `recipients[].wrapped` | The wrapped key | By the method |
 | `salt` | The salt of the key derivation, random for each archive | 32 bytes |
 
-The bounds of `recipient`, `enc` and `wrapped` are those of the one method there is, [for a P-384 key](#the-wrap-for-a-p-384-key).
+There are two methods, and each has its own bounds. A reader refuses a header with a recipient outside the bounds of its method:
 
-- **The header is at most 64 KiB,** whatever its recipients are.
+| Method | `recipient` | `enc` | `wrapped` |
+|---|---|---|---|
+| `ECDH-P384-HKDF-SHA384-A256KW`, [for a P-384 key](#the-wrap-for-a-p-384-key) | The [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, 43 characters | At most 1024 bytes | 1 to 1024 bytes |
+| `atoom-key-pair-v1`, [for a pair](#the-wrap-for-a-pair) | The label of the pair, 52 characters | Exactly 1665 bytes | Exactly 48 bytes |
+
+**The backup job writes the first method only.** The second is in the library and in the vectors, and no program of sluis writes or opens it yet.
+
+- **The header is at most 64 KiB,** whatever its recipients are. A recipient that is a pair takes about 2.4 KB, so a header with 16 of them has about 39 KB.
 - **It is in clear.** Whoever holds an archive sees the name of the boundary and which public keys can open it, and nothing else.
 - **A reader passes over a recipient whose method it does not know,** so a later kind of key is a new method and not a new version of the format ([REQ-BACKUP-090](/requirements/backup/#REQ-BACKUP-090)). It does no key agreement with such a recipient and only holds it to wider bounds: a `recipient` of 1 to 128 letters, digits, `-` and `_`, an `enc` of at most 4096 bytes, and a `wrapped` of 1 to 4096 bytes. The writer writes no method that it does not know.
 - **The third line authenticates the first two,** newlines included, with HMAC-SHA384 under a key made from the archive key. A recipient that is added, removed or changed by someone without the archive key is refused. It also binds the archive to one key: an archive whose wraps hold two different keys opens with one of them at most.
@@ -60,6 +67,31 @@ The method `ECDH-P384-HKDF-SHA384-A256KW` is the scheme in which key@ wraps a da
 3. `wrapped` is the archive key under AES key wrap ([RFC 3394](https://www.rfc-editor.org/rfc/rfc3394)), 40 bytes.
 
 Only the public key is needed to wrap. To open, only step 1 needs the private key, so it stays in its card or its cloud key store. A key that is wrapped for one more recipient later stands beside the archive and not in it: an archive is never changed after it was written.
+
+### The wrap for a pair
+
+The method `atoom-key-pair-v1` wraps the archive key for a pair of keys, one of ML-KEM-1024 ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) and one of P-384. Whoever wants to open the wrap must break both ([0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)). It is HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) in mode `base` for one message, with these parts:
+
+| Part | Algorithm | Number |
+|---|---|---|
+| KEM | MLKEM1024-P384 of [draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/) | `0x0051` |
+| KDF | HKDF-SHA384 | `0x0002` |
+| AEAD | AES-256-GCM | `0x0002` |
+
+- **The public key** of a pair is 1665 bytes: the ML-KEM-1024 encapsulation key (1568), then the P-384 public key as a SEC 1 uncompressed point (97).
+- **`recipient`** is the label of the pair: the SHA-256 of those 1665 bytes in lower-case base32 ([RFC 4648](https://www.rfc-editor.org/rfc/rfc4648)) without padding, 52 characters. The last one is `a` or `q`, because it holds only one bit of the digest; a reader refuses another.
+- **`enc`** is the ML-KEM-1024 ciphertext (1568 bytes), then an ephemeral P-384 public key, made for this wrap, as a SEC 1 uncompressed point (97 bytes).
+- **`wrapped`** is the archive key under AES-256-GCM (32 bytes), then the tag (16 bytes). The additional data is empty.
+
+To open one:
+
+1. Compare `recipient` with the label of your pair, and do nothing more when it is another one.
+2. Decapsulate the ML-KEM ciphertext, and do the ECDH of the ephemeral point with the P-384 key. The first gives 32 bytes, the second 48.
+3. The shared secret of the KEM is the SHA3-256 of these, one after the other: the ML-KEM secret, the ECDH secret, the ephemeral point, the recipient's own P-384 point, and the text `MLKEM1024-P384`.
+4. The info of HPKE is the text `atoom-key-pair-v1`, one zero byte, and then the same bytes as the info of [the wrap for a P-384 key](#the-wrap-for-a-p-384-key), with the label of the pair in the place of the thumbprint. So a wrap is bound to its method, its boundary, its purpose and its recipient.
+5. Do the key schedule of RFC 9180, section 5.1, with the shared secret and this info, and open `wrapped` as the message with the number 0.
+
+An ML-KEM ciphertext that was changed gives another secret and no error, so it is found in step 5. A wrap of one method never opens as the other. Only step 2 needs the private keys, and only its ECDH needs the P-384 key, so that one can stay in a card.
 
 ## The chunks
 
@@ -173,8 +205,8 @@ To verify a copy, run [`sluis audit verify`](/reference/cli/) on the directory o
 
 ## Open an archive without sluis
 
-1. Read the three lines, and find the recipient with your key's thumbprint.
-2. Do the ECDH in the key store, derive the key-encryption key, and unwrap the archive key.
+1. Read the three lines, and find the recipient with your key's thumbprint, or with the label of your pair.
+2. Do the ECDH in the key store, derive the key-encryption key, and unwrap the archive key. For a pair, do the steps of [its wrap](#the-wrap-for-a-pair).
 3. Check the HMAC of the header.
 4. Open the chunks in order and write the pieces to a file. Stop at the first one that does not open, and check that the last one says so.
 5. Read the file with `tar`, and compare `sha384sum` of each `.jsonl` with the manifest.
@@ -183,8 +215,9 @@ To verify a copy, run [`sluis audit verify`](/reference/cli/) on the directory o
 
 ## Vectors
 
-`kits/conformance/backup/` has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has one archive of its own among them, which Go opens. Each refusal has a name, and each of these faults has a vector:
+`kits/conformance/backup/` has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has two archives of its own among them, one with a pair among its recipients, which Go opens. Each refusal has a name, and each of these faults has a vector:
 
 - cut off before, between and inside chunks; chunks missing, swapped or repeated; a chunk or all the chunks of another archive; a changed nonce, byte or tag; bytes after the end;
 - a changed salt, boundary, recipient, wrap, ephemeral key or MAC; another key; a header that is not canonical or is outside its bounds; another version;
+- for a pair: a changed half of `enc`, a changed `wrapped`, a part of another length, a label with another spelling, a wrap for another pair or another boundary, and a wrap of one method under the name of the other;
 - by a writer who holds the archive key: a manifest with a wrong count, size, digest, boundary, recipient or version, one without `read_until` or with one that is not a time, a `read_until` earlier than `created_at` (refused as `read-window`), one that is not canonical, files that are not the manifest's, a tar with another spelling, and items that are not sorted, not canonical, or of another kind or boundary.

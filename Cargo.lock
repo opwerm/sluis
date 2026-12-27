@@ -357,6 +357,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "atoom-key-pair"
+version = "0.34.0"
+source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+dependencies = [
+ "aws-lc-rs",
+ "aws-lc-sys",
+ "zeroize",
+]
+
+[[package]]
 name = "atoom-socket"
 version = "0.24.0"
 source = "git+https://atoom.id/git?tag=v0.24.0#84944ffaca20044b32dd80cb0568ae8ba2cb66c1"
@@ -3487,6 +3497,7 @@ dependencies = [
 name = "sluis-backup"
 version = "0.0.0"
 dependencies = [
+ "atoom-key-pair",
  "aws-lc-rs",
  "base64 0.23.1",
  "serde",
