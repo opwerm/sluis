@@ -27,21 +27,23 @@ const (
 
 // TokenExchangeRequest is the token exchange request (RFC 8693 section 2.1).
 type TokenExchangeRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	GrantType          string                 `protobuf:"bytes,1,opt,name=grant_type,json=grantType,proto3" json:"grant_type,omitempty"`                              // "urn:ietf:params:oauth:grant-type:token-exchange"
-	SubjectToken       string                 `protobuf:"bytes,2,opt,name=subject_token,json=subjectToken,proto3" json:"subject_token,omitempty"`                     // the token being exchanged
-	SubjectTokenType   string                 `protobuf:"bytes,3,opt,name=subject_token_type,json=subjectTokenType,proto3" json:"subject_token_type,omitempty"`       // the type of the subject token
-	Audience           string                 `protobuf:"bytes,4,opt,name=audience,proto3" json:"audience,omitempty"`                                                 // the audience wanted
-	Resource           string                 `protobuf:"bytes,5,opt,name=resource,proto3" json:"resource,omitempty"`                                                 // the resource wanted
-	Scope              string                 `protobuf:"bytes,6,opt,name=scope,proto3" json:"scope,omitempty"`                                                       // the scope wanted
-	RequestedTokenType string                 `protobuf:"bytes,7,opt,name=requested_token_type,json=requestedTokenType,proto3" json:"requested_token_type,omitempty"` // the type of token wanted
-	ClientId           string                 `protobuf:"bytes,8,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                 // the client
-	ActorToken         string                 `protobuf:"bytes,9,opt,name=actor_token,json=actorToken,proto3" json:"actor_token,omitempty"`                           // the token of the actor, if any
-	ActorTokenType     string                 `protobuf:"bytes,10,opt,name=actor_token_type,json=actorTokenType,proto3" json:"actor_token_type,omitempty"`            // the type of the actor token
-	Authorization      string                 `protobuf:"bytes,11,opt,name=authorization,proto3" json:"authorization,omitempty"`                                      // the HTTP Authorization header, for client_secret_basic (RFC 6749 section 2.3.1)
-	ClientSecret       string                 `protobuf:"bytes,12,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`                    // client_secret_post (RFC 6749 section 2.3.1)
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	GrantType           string                 `protobuf:"bytes,1,opt,name=grant_type,json=grantType,proto3" json:"grant_type,omitempty"`                                  // "urn:ietf:params:oauth:grant-type:token-exchange"
+	SubjectToken        string                 `protobuf:"bytes,2,opt,name=subject_token,json=subjectToken,proto3" json:"subject_token,omitempty"`                         // the token being exchanged
+	SubjectTokenType    string                 `protobuf:"bytes,3,opt,name=subject_token_type,json=subjectTokenType,proto3" json:"subject_token_type,omitempty"`           // the type of the subject token
+	Audience            string                 `protobuf:"bytes,4,opt,name=audience,proto3" json:"audience,omitempty"`                                                     // the audience wanted
+	Resource            string                 `protobuf:"bytes,5,opt,name=resource,proto3" json:"resource,omitempty"`                                                     // the resource wanted
+	Scope               string                 `protobuf:"bytes,6,opt,name=scope,proto3" json:"scope,omitempty"`                                                           // the scope wanted
+	RequestedTokenType  string                 `protobuf:"bytes,7,opt,name=requested_token_type,json=requestedTokenType,proto3" json:"requested_token_type,omitempty"`     // the type of token wanted
+	ClientId            string                 `protobuf:"bytes,8,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                     // the client
+	ActorToken          string                 `protobuf:"bytes,9,opt,name=actor_token,json=actorToken,proto3" json:"actor_token,omitempty"`                               // the token of the actor, if any
+	ActorTokenType      string                 `protobuf:"bytes,10,opt,name=actor_token_type,json=actorTokenType,proto3" json:"actor_token_type,omitempty"`                // the type of the actor token
+	Authorization       string                 `protobuf:"bytes,11,opt,name=authorization,proto3" json:"authorization,omitempty"`                                          // the HTTP Authorization header, for client_secret_basic (RFC 6749 section 2.3.1)
+	ClientSecret        string                 `protobuf:"bytes,12,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`                        // client_secret_post (RFC 6749 section 2.3.1)
+	ClientAssertionType string                 `protobuf:"bytes,13,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
+	ClientAssertion     string                 `protobuf:"bytes,14,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *TokenExchangeRequest) Reset() {
@@ -158,6 +160,20 @@ func (x *TokenExchangeRequest) GetClientSecret() string {
 	return ""
 }
 
+func (x *TokenExchangeRequest) GetClientAssertionType() string {
+	if x != nil {
+		return x.ClientAssertionType
+	}
+	return ""
+}
+
+func (x *TokenExchangeRequest) GetClientAssertion() string {
+	if x != nil {
+		return x.ClientAssertion
+	}
+	return ""
+}
+
 // VerifierKeyCache is the temp kind VerifierKeyCache (0022 "Proofs and the exchange"): the published keys of a proof
 // issuer, kept for as long as HTTP caching allows and 24 hours at most. The id is the lower-case hex SHA-256 of the
 // issuer URL; only exchange reads and writes it.
@@ -222,11 +238,13 @@ func (x *VerifierKeyCache) GetFetchedAt() *timestamppb.Timestamp {
 }
 
 // ReplayGuard is the self-scoped temp kind ReplayGuard (0004 "One writer per kind"): the mark of a proof that has
-// been presented. The id is "exchange/" and the lower-case hex SHA-384 of the issuer and the jti, so the store shows
-// neither; the item lives as long as the proof is valid.
+// been presented. The id starts with the actor that accepted it and holds a hash, so the store shows no value of the
+// proof: "exchange/" and the SHA-384 of the issuer and the jti for a subject token of a trusted issuer, and
+// "client-assertion/" (one name for session and exchange, so that it is accepted once over both) and the SHA-384 of the
+// client and the jti for a client assertion. The item lives as long as the proof could be accepted.
 type ReplayGuard struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SeenAt        *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"` // when exchange first accepted the proof
+	SeenAt        *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"` // when the actor first accepted the proof
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -272,7 +290,7 @@ var File_sluis_exchange_v2alpha1_exchange_proto protoreflect.FileDescriptor
 
 const file_sluis_exchange_v2alpha1_exchange_proto_rawDesc = "" +
 	"\n" +
-	"&sluis/exchange/v2alpha1/exchange.proto\x12\x17sluis.exchange.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xbb\x03\n" +
+	"&sluis/exchange/v2alpha1/exchange.proto\x12\x17sluis.exchange.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\x9a\x04\n" +
 	"\x14TokenExchangeRequest\x12\x1d\n" +
 	"\n" +
 	"grant_type\x18\x01 \x01(\tR\tgrantType\x12#\n" +
@@ -288,7 +306,9 @@ const file_sluis_exchange_v2alpha1_exchange_proto_rawDesc = "" +
 	"\x10actor_token_type\x18\n" +
 	" \x01(\tR\x0eactorTokenType\x12$\n" +
 	"\rauthorization\x18\v \x01(\tR\rauthorization\x12#\n" +
-	"\rclient_secret\x18\f \x01(\tR\fclientSecret\"\x82\x01\n" +
+	"\rclient_secret\x18\f \x01(\tR\fclientSecret\x122\n" +
+	"\x15client_assertion_type\x18\r \x01(\tR\x13clientAssertionType\x12)\n" +
+	"\x10client_assertion\x18\x0e \x01(\tR\x0fclientAssertion\"\x82\x01\n" +
 	"\x10VerifierKeyCache\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x1b\n" +
 	"\tjwks_json\x18\x02 \x01(\fR\bjwksJson\x129\n" +

@@ -1,0 +1,59 @@
+{
+  "about": "Client authentication by private_key_jwt (RFC 7523 section 2.2 and 3; OpenID Connect Core section 9; REQ-CLIENT-054, REQ-CLIENT-055, REQ-CLIENT-056, REQ-CLIENT-058): what session and exchange take as a client assertion. The client is app, the issuer https://sluis.example.test, and the client declares two keys: k1 (P-256) and k2 (P-384). The keys are made when the test runs; no key is kept here. Each case starts from the header {alg: ES256, kid: k1} and the claims {iss: app, sub: app, aud: the issuer, exp: now+60, jti: a fresh one}, signed with k1. header and claims lay members over those, and a null removes one. exp, nbf and iat that are numbers are seconds from now. signer says what signs: k1, k2, stranger (a P-256 key the client does not declare), hmac (HS256 keyed with the public key of k1 as the client declares it), rsa, or none (no signature). why is the closed reason of a refusal, and is empty for an accepted assertion. Every refusal is the same invalid_client to the client.",
+  "client": "app",
+  "issuer": "https://sluis.example.test",
+  "cases": [
+    { "name": "as made", "why": "" },
+    { "name": "ES384 with the client's P-384 key", "header": { "alg": "ES384", "kid": "k2" }, "signer": "k2", "why": "" },
+    { "name": "aud as an array of the issuer alone", "claims": { "aud": ["https://sluis.example.test"] }, "why": "" },
+    { "name": "iat and nbf of now", "claims": { "iat": 0, "nbf": 0 }, "why": "" },
+    { "name": "nbf and iat within the skew", "claims": { "iat": 30, "nbf": 30 }, "why": "" },
+    { "name": "exp at the edge: the lifetime and the skew", "claims": { "exp": 90 }, "why": "" },
+    { "name": "a jti of 128 characters", "claims": { "jti": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }, "why": "" },
+
+    { "name": "exp one second past the edge", "claims": { "exp": 91 }, "why": "lifetime" },
+    { "name": "exp of now: expired", "claims": { "exp": 0 }, "why": "expired" },
+    { "name": "exp passed", "claims": { "exp": -1 }, "why": "expired" },
+    { "name": "no exp", "claims": { "exp": null }, "why": "expired" },
+    { "name": "exp as text", "claims": { "exp": "60" }, "why": "expired" },
+    { "name": "iat that makes it live longer than 60 seconds", "claims": { "iat": -1, "exp": 60 }, "why": "lifetime" },
+    { "name": "iat in the future", "claims": { "iat": 31 }, "why": "not_before" },
+    { "name": "nbf in the future", "claims": { "nbf": 31 }, "why": "not_before" },
+    { "name": "nbf as text", "claims": { "nbf": "0" }, "why": "not_before" },
+
+    { "name": "no iss", "claims": { "iss": null }, "why": "iss_sub" },
+    { "name": "iss of another client", "claims": { "iss": "other" }, "why": "iss_sub" },
+    { "name": "no sub", "claims": { "sub": null }, "why": "iss_sub" },
+    { "name": "sub of another client", "claims": { "sub": "other" }, "why": "iss_sub" },
+    { "name": "Sub in another case is not sub", "claims": { "sub": null, "Sub": "app" }, "why": "iss_sub" },
+
+    { "name": "aud of the token endpoint", "claims": { "aud": "https://sluis.example.test/token" }, "why": "audience" },
+    { "name": "aud with a trailing slash", "claims": { "aud": "https://sluis.example.test/" }, "why": "audience" },
+    { "name": "aud of two values", "claims": { "aud": ["https://sluis.example.test", "https://other.example.test"] }, "why": "audience" },
+    { "name": "aud of the issuer twice", "claims": { "aud": ["https://sluis.example.test", "https://sluis.example.test"] }, "why": "audience" },
+    { "name": "aud of no value", "claims": { "aud": [] }, "why": "audience" },
+    { "name": "no aud", "claims": { "aud": null }, "why": "audience" },
+
+    { "name": "no jti", "claims": { "jti": null }, "why": "jti" },
+    { "name": "an empty jti", "claims": { "jti": "" }, "why": "jti" },
+    { "name": "a jti of 129 characters", "claims": { "jti": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefg" }, "why": "jti" },
+    { "name": "a jti that is a number", "claims": { "jti": 7 }, "why": "jti" },
+
+    { "name": "alg none", "header": { "alg": "none" }, "signer": "none", "why": "algorithm" },
+    { "name": "HS256 with the public key as the secret", "header": { "alg": "HS256" }, "signer": "hmac", "why": "algorithm" },
+    { "name": "RS256", "header": { "alg": "RS256" }, "signer": "rsa", "why": "algorithm" },
+    { "name": "no alg", "header": { "alg": null }, "why": "algorithm" },
+    { "name": "ES384 named for a P-256 key", "header": { "alg": "ES384" }, "signer": "k2", "why": "algorithm" },
+    { "name": "ES256 named for a P-384 key", "header": { "kid": "k2" }, "why": "algorithm" },
+    { "name": "no kid", "header": { "kid": null }, "why": "key" },
+    { "name": "a kid the client does not declare", "header": { "kid": "k3" }, "why": "key" },
+    { "name": "a signature by a key the client does not declare", "signer": "stranger", "why": "signature" },
+
+    { "name": "jwk in the header", "header": { "jwk": { "kty": "EC" } }, "why": "header" },
+    { "name": "jku in the header", "header": { "jku": "https://attacker.example.test/jwks" }, "why": "header" },
+    { "name": "x5u in the header", "header": { "x5u": "https://attacker.example.test/cert" }, "why": "header" },
+    { "name": "x5c in the header", "header": { "x5c": ["AAAA"] }, "why": "header" },
+    { "name": "crit in the header", "header": { "crit": ["exp"] }, "why": "header" },
+    { "name": "b64 in the header", "header": { "b64": true }, "why": "header" }
+  ]
+}

@@ -25,6 +25,8 @@ message TokenExchangeRequest {
   string actor_token_type = 10;     // the type of the actor token
   string authorization = 11;        // the HTTP Authorization header, for client_secret_basic (RFC 6749 section 2.3.1)
   string client_secret = 12;        // client_secret_post (RFC 6749 section 2.3.1)
+  string client_assertion_type = 13;  // private_key_jwt (RFC 7523 section 2.2)
+  string client_assertion = 14;       // private_key_jwt: the signed assertion
 }
 
 // VerifierKeyCache is the temp kind VerifierKeyCache (0022 "Proofs and the exchange"): the published keys of a proof
@@ -37,8 +39,10 @@ message VerifierKeyCache {
 }
 
 // ReplayGuard is the self-scoped temp kind ReplayGuard (0004 "One writer per kind"): the mark of a proof that has
-// been presented. The id is "exchange/" and the lower-case hex SHA-384 of the issuer and the jti, so the store shows
-// neither; the item lives as long as the proof is valid.
+// been presented. The id starts with the actor that accepted it and holds a hash, so the store shows no value of the
+// proof: "exchange/" and the SHA-384 of the issuer and the jti for a subject token of a trusted issuer, and
+// "client-assertion/" (one name for session and exchange, so that it is accepted once over both) and the SHA-384 of the
+// client and the jti for a client assertion. The item lives as long as the proof could be accepted.
 message ReplayGuard {
-  google.protobuf.Timestamp seen_at = 1;  // when exchange first accepted the proof
+  google.protobuf.Timestamp seen_at = 1;  // when the actor first accepted the proof
 }

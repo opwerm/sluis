@@ -67,9 +67,38 @@ Every major component of sluis is a ConnectRPC contract, written in Protobuf und
 |---|---|---|
 | `authorization` | The HTTP `Authorization` header, for HTTP Basic (`client_secret_basic`) | Now |
 | `client_secret` | The secret in the body (`client_secret_post`) | Now |
-| `private_key_jwt` assertion fields | A signed client assertion (RFC 7523) | Later ([#912](https://github.com/truvity/sluis/issues/912)) |
+| `client_assertion_type`, `client_assertion` | A signed client assertion, `private_key_jwt` (RFC 7523 section 2.2) | Now |
 
-A request that carries both `authorization` and `client_secret` is refused with `invalid_request`, because a client uses one method in a request (RFC 6749, section 2.3). A public client sends `client_id` and no secret, and is served only when it is a client of the `native` profile exchanging a token issued to itself: the `client_id` must be the client of the subject token, and any other request without credentials is `invalid_client`. A confidential client authenticates, and its subject token may be a public native client's. The rules, and the restriction on which tokens may be subjects (until `private_key_jwt` lands, and lifting it needs a guard against exchanging an exchanged token first), are in [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange); a failed authentication is `invalid_client` with the uniform answer of [Uniform refusals at the edge](#uniform-refusals-at-the-edge). Discovery advertises `token_endpoint_auth_methods_supported` for the endpoint as a whole, because RFC 8414 has no list per grant: `none`, `client_secret_basic` and `client_secret_post`, and `private_key_jwt` when it lands. The two secret methods are accepted by the token-exchange grant; `authorization_code` and `refresh_token` accept only `none`, because sign-in is for public clients until confidential sign-in lands.
+A request that carries two of `authorization`, `client_secret` and an assertion is refused with `invalid_request`, because a client uses one method in a request (RFC 6749, section 2.3). The same fields are on `TokenRequest`, `RevokeRequest` and `DeviceAuthorizationRequest` of `session`; [Client authentication](#client-authentication) says what is accepted. A public client sends `client_id` and no secret, and is served only when it is a client of the `native` profile exchanging a token issued to itself: the `client_id` must be the client of the subject token, and any other request without credentials is `invalid_client`. A confidential client authenticates, and its subject token may be a public native client's. The rules, and the restriction on which tokens may be subjects (lifting it needs a guard against exchanging an exchanged token first), are in [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange); a failed authentication is `invalid_client` with the uniform answer of [Uniform refusals at the edge](#uniform-refusals-at-the-edge). Discovery advertises `token_endpoint_auth_methods_supported` for the endpoint as a whole, because RFC 8414 has no list per grant: `none`, `client_secret_basic`, `client_secret_post` and `private_key_jwt`. A public client uses `none` for `authorization_code` and `refresh_token`; a confidential client uses one of the other three for every grant.
+
+### Client authentication
+
+A confidential client authenticates at `/token` (every grant it uses, the token exchange and the device grant included), at `/revoke` and at `/device_authorization`. Which way is its declaration's, never the request's:
+
+- A client that declares no `keys` authenticates with its secret, by HTTP Basic or in the body. An assertion from it is refused.
+- A client that declares `keys` authenticates with a signed assertion only. Its secret is refused, and it needs no `InstallationClientSecret`; one that the secret source holds anyway is read by nobody. There is no fallback from one way to the other.
+
+The assertion (RFC 7523 section 3; OpenID Connect Core section 9):
+
+| Part | Rule |
+|---|---|
+| `client_assertion_type` | Exactly `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` |
+| `client_assertion` | A compact JWS of at most 4096 bytes |
+| `alg` | `ES256` or `ES384`, and the one that fits the key |
+| `kid` | Required. It is looked up in the client's own declared `keys` and nowhere else |
+| `jwk`, `jku`, `x5u`, `x5c`, `crit`, `b64` | Refused in the header |
+| `iss`, `sub` | Both the client id |
+| `aud` | The issuer, as a string or as an array of exactly that one value. **The URL of the token endpoint is not accepted** |
+| `exp` | Required, not passed, and at most 60 seconds ahead plus 30 seconds of clock skew |
+| `iat`, `nbf` | Optional. Neither may be more than 30 seconds in the future, and with `iat` the assertion lives at most 60 seconds (`exp` − `iat`) |
+| `jti` | Required, 1 to 128 characters. An assertion is accepted once, whether `session` or `exchange` sees it |
+| `client_id` | Optional beside an assertion; when present it is the same client |
+
+Every refusal is the same `invalid_client` with status 401, whether the client is unknown, has no keys, or signed wrongly; the reason is in the log and the audit record (`client_assertion`, `client_assertion_replay`). A store that cannot take the mark of a `jti` is `unavailable`, not a refusal of the client. The assertion is never logged or recorded.
+
+Changing how a client authenticates does not end its sessions ([0021](/decisions/0021-clients/#the-client-declaration)): its refresh tokens then need the new way. A spent code presented with an assertion that does not authenticate ends nothing.
+
+Discovery names `ES256` and `ES384` in `token_endpoint_auth_signing_alg_values_supported` and `revocation_endpoint_auth_signing_alg_values_supported`.
 
 ## Errors
 

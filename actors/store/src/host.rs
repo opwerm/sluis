@@ -52,6 +52,20 @@ pub fn reads_document(caller: &str, kind: &sluis_registry::Kind) -> bool {
         && !sluis_registry::store_self_scoped_for(caller, kind.segment, "get")
 }
 
+/// The one id of `ReplayGuard` that is not the caller's own: the mark of a client assertion (`private_key_jwt`). session and
+/// exchange each authenticate clients, and an assertion is accepted once over both, so both create the mark under one name
+/// and the create that comes second is refused. They may do nothing else with it: no read, no listing, and no write that would
+/// take a mark away. The block's own flag for a self-scoped kind has no exception, so the declaration of `ReplayGuard` does not
+/// set it, and this file's rule is the one that binds the kind (tools/gen/registry, `ownIDsByTheHost`).
+fn marks_assertion(caller: &str, kind: &str, verb: Verb, id: &str) -> bool {
+    kind == "ReplayGuard"
+        && verb == Verb::Create
+        && matches!(caller, "session" | "exchange")
+        && id
+            .strip_prefix("client-assertion/")
+            .is_some_and(|hash| !hash.is_empty())
+}
+
 /// The verb of the registry's rule table that a call of the serving store@ asks for, or None for a call it answers to nobody
 /// (`Describe`, `Count`, `Export`, `Restore`): a new verb is refused until it is named here. The table does have `restore`,
 /// for the restore command, which hosts the block itself with rules of its own while store@ is stopped. Naming it here
@@ -180,6 +194,7 @@ impl<G: GrantOpener> SluisRules<G> {
             (true, Some(id)) if id.strip_prefix(caller).is_some_and(|r| r.starts_with('/')) => {
                 Allow::Any
             }
+            (true, Some(id)) if marks_assertion(caller, kind.name, call.verb, id) => Allow::Any,
             (true, Some(_)) => return Err(Refusal::denied("writer")),
             (true, None) if call.verb == Verb::Get => return Err(Refusal::denied("rule")),
             (true, None) => Allow::OwnIds,

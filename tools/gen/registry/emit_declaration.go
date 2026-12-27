@@ -76,6 +76,12 @@ type declaration struct {
 	Kinds []declaredKind `json:"kinds"`
 }
 
+// ownIDsByTheHost names the self-scoped kinds whose own-id rule store@'s rules hook holds alone, without the block's
+// selfScoped flag. The block's flag has no exception, and ReplayGuard needs one: session and exchange create the mark of
+// a client assertion under one name (actors/store/src/host.rs, marks_assertion). Every other verb and id of the kind
+// stays bound to the caller's own name by the hook, from the generated rule table.
+var ownIDsByTheHost = map[string]bool{"ReplayGuard": true}
+
 var (
 	classEnum     = map[string]string{"config": "CLASS_CONFIG", "secret": "CLASS_SECRET", "durable": "CLASS_DURABLE", "temp": "CLASS_TEMP"}
 	treatmentEnum = map[string]string{"plain": "TREATMENT_PLAIN", "hashed": "TREATMENT_HASHED", "sealed": "TREATMENT_SEALED"}
@@ -100,7 +106,7 @@ func declare(k kind, messages map[string]bool, l lists) (declaredKind, error) {
 	d := declaredKind{
 		Name: k.Name, Segment: k.Segment,
 		Class: classEnum[k.Class], Treatment: treatmentEnum[k.Treatment],
-		Indexes: slices.Clone(k.Indexes), Watchable: k.Watched, SelfScoped: k.SelfScoped,
+		Indexes: slices.Clone(k.Indexes), Watchable: k.Watched, SelfScoped: k.SelfScoped && !ownIDsByTheHost[k.Name],
 	}
 	switch {
 	case k.Scope == "boundary":

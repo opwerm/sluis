@@ -1,8 +1,9 @@
-// Package clientauth authenticates a client of the token endpoint by its secret (RFC 6749 section 2.3): the
-// credentials of a request, read from the Authorization header (client_secret_basic) or from the request body
-// (client_secret_post), and the check of a secret against the one the installation holds.
+// Package clientauth authenticates a client of the token endpoint (RFC 6749 section 2.3): the credentials of a
+// request, read from the Authorization header (client_secret_basic) or from the request body (client_secret_post, or
+// the assertion of private_key_jwt), the check of a secret against the one the installation holds, and the check of
+// an assertion against the keys the client declares (assertion.go).
 //
-// The check has one path. A client that is unknown, a client that has no secret and a client whose secret is wrong
+// The check of a secret has one path. A client that is unknown, a client that has no secret and a client whose secret is wrong
 // all fetch a secret, hash both sides to a fixed length and compare them with subtle.ConstantTimeCompare, so the
 // answer and the work the kit does are the same (REQ-EXCH-019). That is a structural claim, tested by counting the
 // fetches and the comparisons; a measurement of the timing, REQ-CLIENT-015's test, does not exist yet. What the
@@ -28,18 +29,21 @@ import (
 // Method says how a client authenticated.
 type Method string
 
-// The methods of RFC 6749 section 2.3.1 that the token endpoint accepts. private_key_jwt is later (#912).
+// The methods of RFC 6749 section 2.3.1.
 const (
 	Basic Method = "client_secret_basic"
 	Post  Method = "client_secret_post"
 )
 
-// Credentials are what a request presents. The type has no String method that prints the secret, and it is not
-// meant to be formatted.
+// Credentials are what a request presents: a secret, or the assertion of private_key_jwt (assertion.go). The type has
+// no String method that prints either, and it is not meant to be formatted.
 type Credentials struct {
 	ClientID string
 	Secret   string
 	Method   Method
+	// Assertion is the client assertion, for PrivateKeyJWT. Its ClientID is the unverified sub until
+	// Assertions.Authenticate has accepted it.
+	Assertion string
 }
 
 var (
@@ -51,17 +55,27 @@ var (
 	ErrMalformed = errors.New("clientauth: malformed client credentials")
 )
 
-// Parse reads the credentials of a token request from the Authorization header, the `client_id` parameter and the
-// `client_secret` parameter. present is false when the request uses no method at all.
+// Parse reads the credentials of a token request from the Authorization header, the `client_id` parameter, the
+// `client_secret` parameter and the `client_assertion_type` and `client_assertion` parameters. present is false when
+// the request uses no method at all. A request that uses two of the header, the secret and the assertion is
+// ErrBothMethods. The client of an assertion is its sub, which nothing has verified yet; a `client_id` beside it must
+// name the same client.
 //
 // For HTTP Basic the id and the secret are each decoded as application/x-www-form-urlencoded after the base64 is
 // decoded (RFC 6749 section 2.3.1, "The client identifier is encoded using the application/x-www-form-urlencoded
 // encoding algorithm ... the encoded value is used as the username"), so a secret with reserved characters works
 // (REQ-CLIENT-002). A `client_id` parameter beside Basic must name the same client.
-func Parse(authorization, clientID, clientSecret string) (c Credentials, present bool, err error) {
+func Parse(authorization, clientID, clientSecret, assertionType, assertion string) (c Credentials, present bool, err error) {
+	asserted := assertionType != "" || assertion != ""
 	switch {
-	case authorization != "" && clientSecret != "":
+	case (authorization != "" && clientSecret != "") || (asserted && (authorization != "" || clientSecret != "")):
 		return Credentials{}, true, ErrBothMethods
+	case asserted:
+		sub, ok := subjectOf(assertion)
+		if assertionType != AssertionType || len(assertion) > MaxAssertion || !ok || (clientID != "" && clientID != sub) {
+			return Credentials{}, true, ErrMalformed
+		}
+		return Credentials{ClientID: sub, Assertion: assertion, Method: PrivateKeyJWT}, true, nil
 	case authorization != "":
 		id, secret, err := parseBasic(authorization)
 		if err != nil || (clientID != "" && clientID != id) {

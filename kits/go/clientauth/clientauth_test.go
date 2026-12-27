@@ -39,13 +39,13 @@ func TestParse(t *testing.T) {
 	}{
 		{name: "nothing"},
 		{name: "a public client names itself only", id: "sluis-cli"},
-		{name: "basic", authorization: basic("app", "s3cret"), want: Credentials{"app", "s3cret", Basic}, present: true},
-		{name: "basic, scheme in any case", authorization: "bAsIc " + strings.TrimPrefix(basic("app", "s3cret"), "Basic "), want: Credentials{"app", "s3cret", Basic}, present: true},
+		{name: "basic", authorization: basic("app", "s3cret"), want: Credentials{ClientID: "app", Secret: "s3cret", Method: Basic}, present: true},
+		{name: "basic, scheme in any case", authorization: "bAsIc " + strings.TrimPrefix(basic("app", "s3cret"), "Basic "), want: Credentials{ClientID: "app", Secret: "s3cret", Method: Basic}, present: true},
 		// REQ-CLIENT-002: reserved characters are form-URL-encoded before the base64 (RFC 6749 section 2.3.1).
-		{name: "basic with reserved characters", authorization: basic("app", "a:b c+d%e/f=g&h"), want: Credentials{"app", "a:b c+d%e/f=g&h", Basic}, present: true},
-		{name: "basic with the same id in the body", authorization: basic("app", "s"), id: "app", want: Credentials{"app", "s", Basic}, present: true},
-		{name: "post", id: "app", sec: "s3cret", want: Credentials{"app", "s3cret", Post}, present: true},
-		{name: "post keeps the characters as sent", id: "app", sec: "a+b%20c", want: Credentials{"app", "a+b%20c", Post}, present: true},
+		{name: "basic with reserved characters", authorization: basic("app", "a:b c+d%e/f=g&h"), want: Credentials{ClientID: "app", Secret: "a:b c+d%e/f=g&h", Method: Basic}, present: true}, //nolint:gosec // G101: a made-up value of a test
+		{name: "basic with the same id in the body", authorization: basic("app", "s"), id: "app", want: Credentials{ClientID: "app", Secret: "s", Method: Basic}, present: true},
+		{name: "post", id: "app", sec: "s3cret", want: Credentials{ClientID: "app", Secret: "s3cret", Method: Post}, present: true},
+		{name: "post keeps the characters as sent", id: "app", sec: "a+b%20c", want: Credentials{ClientID: "app", Secret: "a+b%20c", Method: Post}, present: true},
 		{name: "both methods", authorization: basic("app", "zq-secret-1"), id: "app", sec: "zq-secret-1", present: true, err: ErrBothMethods},
 		{name: "basic names another client than the body", authorization: basic("app", "s"), id: "other", present: true, err: ErrMalformed},
 		{name: "a secret with no id", sec: "zq-secret-1", present: true, err: ErrMalformed},
@@ -58,7 +58,7 @@ func TestParse(t *testing.T) {
 		{name: "bad percent-encoding", authorization: "Basic " + base64.StdEncoding.EncodeToString([]byte("app:%zz")), present: true, err: ErrMalformed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, present, err := Parse(c.authorization, c.id, c.sec)
+			got, present, err := Parse(c.authorization, c.id, c.sec, "", "")
 			if !errors.Is(err, c.err) || present != c.present || got != c.want {
 				t.Errorf("Parse = (%+v, %v, %v), want (%+v, %v, %v)", redact(got), present, err, redact(c.want), c.present, c.err)
 			}
@@ -67,6 +67,10 @@ func TestParse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func secretOf(id, secret string, m Method) Credentials {
+	return Credentials{ClientID: id, Secret: secret, Method: m}
 }
 
 // redact keeps a failure message from printing a secret.
@@ -88,13 +92,13 @@ func TestAuthenticate(t *testing.T) {
 		cred Credentials
 		want bool
 	}{
-		{"the right secret", Credentials{"app", "right horse", Basic}, true},
-		{"the right secret by post", Credentials{"app", "right horse", Post}, true},
-		{"a wrong secret", Credentials{"app", "wrong horse", Basic}, false},
-		{"a prefix of the secret", Credentials{"app", "right", Basic}, false},
-		{"the secret and more", Credentials{"app", "right horse!", Basic}, false},
-		{"an unknown client", Credentials{"nobody", "right horse", Basic}, false},
-		{"a client with an empty secret", Credentials{"blank", "x", Basic}, false},
+		{"the right secret", secretOf("app", "right horse", Basic), true},
+		{"the right secret by post", secretOf("app", "right horse", Post), true},
+		{"a wrong secret", secretOf("app", "wrong horse", Basic), false},
+		{"a prefix of the secret", secretOf("app", "right", Basic), false},
+		{"the secret and more", secretOf("app", "right horse!", Basic), false},
+		{"an unknown client", secretOf("nobody", "right horse", Basic), false},
+		{"a client with an empty secret", secretOf("blank", "x", Basic), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := a.Authenticate(context.Background(), c.cred)
@@ -121,7 +125,7 @@ func TestREQ_EXCH_019_AnUnknownClientAndAWrongSecretShareOnePath(t *testing.T) {
 	for _, id := range []string{"app", "nobody", "also-nobody"} {
 		src.asked.Store(0)
 		compared.Store(0)
-		ok, err := a.Authenticate(context.Background(), Credentials{id, "wrong horse", Basic})
+		ok, err := a.Authenticate(context.Background(), secretOf(id, "wrong horse", Basic))
 		if err != nil || ok {
 			t.Fatalf("%s: %v, %v", id, ok, err)
 		}
@@ -134,7 +138,7 @@ func TestREQ_EXCH_019_AnUnknownClientAndAWrongSecretShareOnePath(t *testing.T) {
 func TestASourceThatFailsIsAnOutageNotARefusal(t *testing.T) {
 	boom := errors.New("down")
 	a, _ := New(&fakeSource{err: boom})
-	ok, err := a.Authenticate(context.Background(), Credentials{"app", "s", Basic})
+	ok, err := a.Authenticate(context.Background(), secretOf("app", "s", Basic))
 	if ok || !errors.Is(err, boom) {
 		t.Errorf("Authenticate = %v, %v", ok, err)
 	}

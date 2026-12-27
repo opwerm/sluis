@@ -1067,7 +1067,7 @@ Published keys of a proof issuer (a cluster's service-account keys, a CI provide
 
 ### `ReplayGuard`
 
-Seen jti of presented assertions and DPoP proofs, per verifying actor (id &lt;actor>/&lt;hash>).
+Seen jti of presented assertions and DPoP proofs, per verifying actor (id &lt;actor>/&lt;hash>). One exception: a client assertion is accepted once over session and exchange, so both create its mark under client-assertion/&lt;hash>, and may do nothing else with it.
 
 - **Class:** temp; scope boundary; hashed; profile none; product layer core; serves the work family.
 - **Writer:** every actor, under ids that start with its own name (self-scoped).

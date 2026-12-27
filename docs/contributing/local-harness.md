@@ -48,6 +48,7 @@ ok document Boundary
 ok document TrustAnchors
 ok document RegulatedParty
 ok document KeyPlan
+ok client-authentication InstallationClient.example-app: client_secret
 ok lock-mode AuditLog.default.lock_mode: none
 ok set
 ```

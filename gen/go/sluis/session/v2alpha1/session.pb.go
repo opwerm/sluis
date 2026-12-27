@@ -301,19 +301,21 @@ func (x *CallbackRequest) GetSessionCookie() string {
 
 // TokenRequest is the token request (RFC 6749 section 4.1.3 and 6, RFC 8628 section 3.4).
 type TokenRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	GrantType     string                 `protobuf:"bytes,1,opt,name=grant_type,json=grantType,proto3" json:"grant_type,omitempty"`          // "authorization_code", "refresh_token" or "urn:ietf:params:oauth:grant-type:device_code"
-	Code          string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`                                     // the authorization code
-	RedirectUri   string                 `protobuf:"bytes,3,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`    // the redirect_uri of the authorization request
-	CodeVerifier  string                 `protobuf:"bytes,4,opt,name=code_verifier,json=codeVerifier,proto3" json:"code_verifier,omitempty"` // RFC 7636
-	ClientId      string                 `protobuf:"bytes,5,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`             // the client
-	RefreshToken  string                 `protobuf:"bytes,6,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"` // the refresh token
-	Scope         string                 `protobuf:"bytes,7,opt,name=scope,proto3" json:"scope,omitempty"`                                   // the requested scope, if narrowing
-	ClientSecret  string                 `protobuf:"bytes,8,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"` // client_secret_post
-	Authorization string                 `protobuf:"bytes,9,opt,name=authorization,proto3" json:"authorization,omitempty"`                   // the HTTP Authorization header, for client_secret_basic
-	DeviceCode    string                 `protobuf:"bytes,10,opt,name=device_code,json=deviceCode,proto3" json:"device_code,omitempty"`      // the device code
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	GrantType           string                 `protobuf:"bytes,1,opt,name=grant_type,json=grantType,proto3" json:"grant_type,omitempty"`                                  // "authorization_code", "refresh_token" or "urn:ietf:params:oauth:grant-type:device_code"
+	Code                string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`                                                             // the authorization code
+	RedirectUri         string                 `protobuf:"bytes,3,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`                            // the redirect_uri of the authorization request
+	CodeVerifier        string                 `protobuf:"bytes,4,opt,name=code_verifier,json=codeVerifier,proto3" json:"code_verifier,omitempty"`                         // RFC 7636
+	ClientId            string                 `protobuf:"bytes,5,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                     // the client
+	RefreshToken        string                 `protobuf:"bytes,6,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`                         // the refresh token
+	Scope               string                 `protobuf:"bytes,7,opt,name=scope,proto3" json:"scope,omitempty"`                                                           // the requested scope, if narrowing
+	ClientSecret        string                 `protobuf:"bytes,8,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`                         // client_secret_post
+	Authorization       string                 `protobuf:"bytes,9,opt,name=authorization,proto3" json:"authorization,omitempty"`                                           // the HTTP Authorization header, for client_secret_basic
+	DeviceCode          string                 `protobuf:"bytes,10,opt,name=device_code,json=deviceCode,proto3" json:"device_code,omitempty"`                              // the device code
+	ClientAssertionType string                 `protobuf:"bytes,11,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
+	ClientAssertion     string                 `protobuf:"bytes,12,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *TokenRequest) Reset() {
@@ -416,19 +418,35 @@ func (x *TokenRequest) GetDeviceCode() string {
 	return ""
 }
 
+func (x *TokenRequest) GetClientAssertionType() string {
+	if x != nil {
+		return x.ClientAssertionType
+	}
+	return ""
+}
+
+func (x *TokenRequest) GetClientAssertion() string {
+	if x != nil {
+		return x.ClientAssertion
+	}
+	return ""
+}
+
 // DeviceAuthorizationRequest is the device authorization request (RFC 8628 section 3.1). The client authenticates as at the
 // token endpoint. The address and the user-agent are not parameters of the request: entry takes them from the connection and
 // the header, and session keeps them, sealed, for the page on which a person approves (REQ-AUTHN-117).
 type DeviceAuthorizationRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClientId      string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`             // the client
-	Scope         string                 `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`                                   // space-separated scopes
-	ClientSecret  string                 `protobuf:"bytes,3,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"` // client_secret_post
-	Authorization string                 `protobuf:"bytes,4,opt,name=authorization,proto3" json:"authorization,omitempty"`                   // the HTTP Authorization header, for client_secret_basic
-	Address       string                 `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`                               // the source address of the request, as text; empty when it is not known
-	UserAgent     string                 `protobuf:"bytes,6,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`          // the HTTP User-Agent header, if sent
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	ClientId            string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                    // the client
+	Scope               string                 `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`                                                          // space-separated scopes
+	ClientSecret        string                 `protobuf:"bytes,3,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`                        // client_secret_post
+	Authorization       string                 `protobuf:"bytes,4,opt,name=authorization,proto3" json:"authorization,omitempty"`                                          // the HTTP Authorization header, for client_secret_basic
+	Address             string                 `protobuf:"bytes,5,opt,name=address,proto3" json:"address,omitempty"`                                                      // the source address of the request, as text; empty when it is not known
+	UserAgent           string                 `protobuf:"bytes,6,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`                                 // the HTTP User-Agent header, if sent
+	ClientAssertionType string                 `protobuf:"bytes,7,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
+	ClientAssertion     string                 `protobuf:"bytes,8,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DeviceAuthorizationRequest) Reset() {
@@ -499,6 +517,20 @@ func (x *DeviceAuthorizationRequest) GetAddress() string {
 func (x *DeviceAuthorizationRequest) GetUserAgent() string {
 	if x != nil {
 		return x.UserAgent
+	}
+	return ""
+}
+
+func (x *DeviceAuthorizationRequest) GetClientAssertionType() string {
+	if x != nil {
+		return x.ClientAssertionType
+	}
+	return ""
+}
+
+func (x *DeviceAuthorizationRequest) GetClientAssertion() string {
+	if x != nil {
+		return x.ClientAssertion
 	}
 	return ""
 }
@@ -898,14 +930,16 @@ func (x *PasskeySignInRequest) GetSessionCookie() string {
 
 // RevokeRequest is the token revocation request (RFC 7009 section 2.1). The client authenticates as at the token endpoint.
 type RevokeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`                                        // the token to revoke
-	TokenTypeHint string                 `protobuf:"bytes,2,opt,name=token_type_hint,json=tokenTypeHint,proto3" json:"token_type_hint,omitempty"` // "access_token" or "refresh_token", if sent; session reads the token's own shape and ignores it
-	ClientId      string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                  // the client
-	ClientSecret  string                 `protobuf:"bytes,4,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`      // client_secret_post
-	Authorization string                 `protobuf:"bytes,5,opt,name=authorization,proto3" json:"authorization,omitempty"`                        // the HTTP Authorization header, for client_secret_basic
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Token               string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`                                                          // the token to revoke
+	TokenTypeHint       string                 `protobuf:"bytes,2,opt,name=token_type_hint,json=tokenTypeHint,proto3" json:"token_type_hint,omitempty"`                   // "access_token" or "refresh_token", if sent; session reads the token's own shape and ignores it
+	ClientId            string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`                                    // the client
+	ClientSecret        string                 `protobuf:"bytes,4,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`                        // client_secret_post
+	Authorization       string                 `protobuf:"bytes,5,opt,name=authorization,proto3" json:"authorization,omitempty"`                                          // the HTTP Authorization header, for client_secret_basic
+	ClientAssertionType string                 `protobuf:"bytes,6,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
+	ClientAssertion     string                 `protobuf:"bytes,7,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RevokeRequest) Reset() {
@@ -969,6 +1003,20 @@ func (x *RevokeRequest) GetClientSecret() string {
 func (x *RevokeRequest) GetAuthorization() string {
 	if x != nil {
 		return x.Authorization
+	}
+	return ""
+}
+
+func (x *RevokeRequest) GetClientAssertionType() string {
+	if x != nil {
+		return x.ClientAssertionType
+	}
+	return ""
+}
+
+func (x *RevokeRequest) GetClientAssertion() string {
+	if x != nil {
+		return x.ClientAssertion
 	}
 	return ""
 }
@@ -3201,7 +3249,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x11error_description\x18\x04 \x01(\tR\x10errorDescription\x12\x10\n" +
 	"\x03iss\x18\x05 \x01(\tR\x03iss\x12\x16\n" +
 	"\x06cookie\x18\x06 \x01(\tR\x06cookie\x12%\n" +
-	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\"\xcd\x02\n" +
+	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\"\xac\x03\n" +
 	"\fTokenRequest\x12\x1d\n" +
 	"\n" +
 	"grant_type\x18\x01 \x01(\tR\tgrantType\x12\x12\n" +
@@ -3215,7 +3263,9 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rauthorization\x18\t \x01(\tR\rauthorization\x12\x1f\n" +
 	"\vdevice_code\x18\n" +
 	" \x01(\tR\n" +
-	"deviceCode\"\xd3\x01\n" +
+	"deviceCode\x122\n" +
+	"\x15client_assertion_type\x18\v \x01(\tR\x13clientAssertionType\x12)\n" +
+	"\x10client_assertion\x18\f \x01(\tR\x0fclientAssertion\"\xb2\x02\n" +
 	"\x1aDeviceAuthorizationRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12#\n" +
@@ -3223,7 +3273,9 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rauthorization\x18\x04 \x01(\tR\rauthorization\x12\x18\n" +
 	"\aaddress\x18\x05 \x01(\tR\aaddress\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x06 \x01(\tR\tuserAgent\":\n" +
+	"user_agent\x18\x06 \x01(\tR\tuserAgent\x122\n" +
+	"\x15client_assertion_type\x18\a \x01(\tR\x13clientAssertionType\x12)\n" +
+	"\x10client_assertion\x18\b \x01(\tR\x0fclientAssertion\":\n" +
 	"\x11DevicePageRequest\x12%\n" +
 	"\x0esession_cookie\x18\x01 \x01(\tR\rsessionCookie\"\x8e\x01\n" +
 	"\x13DeviceLookupRequest\x12\x1b\n" +
@@ -3248,13 +3300,15 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\bresponse\x18\x01 \x01(\tR\bresponse\x12\x16\n" +
 	"\x06cookie\x18\x02 \x01(\tR\x06cookie\x12#\n" +
 	"\rsignin_cookie\x18\x03 \x01(\tR\fsigninCookie\x12%\n" +
-	"\x0esession_cookie\x18\x04 \x01(\tR\rsessionCookie\"\xb5\x01\n" +
+	"\x0esession_cookie\x18\x04 \x01(\tR\rsessionCookie\"\x94\x02\n" +
 	"\rRevokeRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12&\n" +
 	"\x0ftoken_type_hint\x18\x02 \x01(\tR\rtokenTypeHint\x12\x1b\n" +
 	"\tclient_id\x18\x03 \x01(\tR\bclientId\x12#\n" +
 	"\rclient_secret\x18\x04 \x01(\tR\fclientSecret\x12$\n" +
-	"\rauthorization\x18\x05 \x01(\tR\rauthorization\"\xbd\x05\n" +
+	"\rauthorization\x18\x05 \x01(\tR\rauthorization\x122\n" +
+	"\x15client_assertion_type\x18\x06 \x01(\tR\x13clientAssertionType\x12)\n" +
+	"\x10client_assertion\x18\a \x01(\tR\x0fclientAssertion\"\xbd\x05\n" +
 	"\rPendingSignIn\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12!\n" +
 	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12\x14\n" +

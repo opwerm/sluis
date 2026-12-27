@@ -12,6 +12,66 @@
     "$ref": "#/$defs/InstallationClient"
   },
   "$defs": {
+    "ClientKey": {
+      "type": "object",
+      "description": "ClientKey is one public key of a client, a JWK (RFC 7517) written member by member. It has no private member: a declaration that holds one is refused. store@ also checks that the point is on its curve.",
+      "properties": {
+        "kid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "the key id that the header of an assertion names; unique among the keys of the client"
+        },
+        "kty": {
+          "type": "string",
+          "const": "EC"
+        },
+        "crv": {
+          "type": "string",
+          "enum": [
+            "P-256",
+            "P-384"
+          ]
+        },
+        "x": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "y": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "alg": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "ES256",
+            "ES384"
+          ]
+        },
+        "use": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "sig"
+          ]
+        }
+      },
+      "required": [
+        "kid",
+        "kty",
+        "crv",
+        "x",
+        "y"
+      ],
+      "unevaluatedProperties": false
+    },
     "InstallationClient": {
       "type": "object",
       "description": "InstallationClient is the kind InstallationClient; id is the client id.",
@@ -121,6 +181,17 @@
           ],
           "pattern": "^(https?://.+)?$",
           "description": "where sluis tells this client that a sign-in session of it has ended (OpenID Connect Back-Channel Logout 1.0): https, or http on a loopback address in a development boundary; no user information and no fragment; never for an exchange client. The logout token always carries the sid, so there is no \"session required\" setting"
+        },
+        "keys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/ClientKey"
+          },
+          "description": "the public keys a confidential client authenticates with: a signed assertion in place of its secret (private_key_jwt, RFC 7523 section 2.2). A client that declares keys has no secret, and only the assertion is accepted from it. Up to four, so that a client changes its key without a gap. Only for a confidential client"
         },
         "secret": false
       },

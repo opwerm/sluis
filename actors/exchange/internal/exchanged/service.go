@@ -52,7 +52,9 @@ type Service struct {
 	opts     Options
 	verifier *Verifier
 	auth     *clientauth.Authenticator
-	now      func() time.Time
+	// assertions checks the signed assertion of a client that declares keys.
+	assertions *clientauth.Assertions
+	now        func() time.Time
 }
 
 // New returns the service.
@@ -68,7 +70,11 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{opts: o, verifier: NewVerifier(o.Config, o.Signer, now), auth: auth, now: now}, nil
+	assertions, err := clientauth.NewAssertions(o.Config.store, now)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{opts: o, verifier: NewVerifier(o.Config, o.Signer, now), auth: auth, assertions: assertions, now: now}, nil
 }
 
 // ServerConfig is the configuration of the server on socket: the actor's registry name, and the call-graph check
@@ -286,10 +292,12 @@ func publicSelfExchange(r *exchangev2alpha1.TokenExchangeRequest, subject *Subje
 // authenticate checks the client credentials of a request (RFC 6749 section 2.3). It returns the confidential client
 // that authenticated, or nil for a request that presents none. A failure is invalid_client with the one answer for
 // a wrong secret, an unknown client, a public client that sends a secret (REQ-CLIENT-001) and a malformed header
-// (REQ-EXCH-019), and the secret is fetched and compared on the same path for all of them. A request that uses both
-// methods is an invalid request (RFC 6749 section 2.3).
+// (REQ-EXCH-019), and the secret is fetched and compared on the same path for all of them. A request that uses two
+// methods is an invalid request (RFC 6749 section 2.3). A client that declares keys authenticates with a signed
+// assertion only (assertedClient).
 func (s *Service) authenticate(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequest, a *attempt) (*configv2alpha1.InstallationClient, error) {
-	creds, present, err := clientauth.Parse(r.GetAuthorization(), r.GetClientId(), r.GetClientSecret())
+	creds, present, err := clientauth.Parse(r.GetAuthorization(), r.GetClientId(), r.GetClientSecret(),
+		r.GetClientAssertionType(), r.GetClientAssertion())
 	switch {
 	case !present:
 		return nil, nil
@@ -299,6 +307,9 @@ func (s *Service) authenticate(ctx context.Context, r *exchangev2alpha1.TokenExc
 		return nil, invalidClient()
 	}
 	a.client, a.method = audienceForRecord(creds.ClientID), string(creds.Method)
+	if creds.Method == clientauth.PrivateKeyJWT {
+		return s.assertedClient(ctx, creds, a)
+	}
 
 	// One path for every client: the secret is asked for and compared, and the declaration is read, whether the
 	// client exists, has a secret, or is public.
@@ -312,8 +323,40 @@ func (s *Service) authenticate(ctx context.Context, r *exchangev2alpha1.TokenExc
 		return nil, unavailable("store", err)
 	}
 	// A client that exchanges is confidential (REQ-EXCH-007); a public client never authenticates by a secret.
-	if !ok || !known || client.GetKind() != "confidential" {
+	if !ok || !known || client.GetKind() != "confidential" || len(client.GetKeys()) > 0 {
 		return nil, invalidClient()
+	}
+	a.authenticated = true
+	return client, nil
+}
+
+// assertedClient authenticates a client by its assertion (private_key_jwt). The declaration and the boundary's issuer
+// are read for every client, declared or not, with keys or without, and every refusal is the one invalid_client: the
+// reason is for the log and the audit record. The assertion is marked used before anything is done for the client, over
+// session and exchange (kits/go/clientauth).
+func (s *Service) assertedClient(ctx context.Context, creds clientauth.Credentials, a *attempt) (*configv2alpha1.InstallationClient, error) {
+	b, err := s.opts.Config.Boundary(ctx)
+	if err != nil {
+		return nil, unavailable("store", err)
+	}
+	client, err := s.opts.Config.Client(ctx, creds.ClientID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, unavailable("store", err)
+	}
+	var keys []*configv2alpha1.ClientKey
+	if client.GetKind() == "confidential" {
+		keys = client.GetKeys()
+	}
+	why, err := s.assertions.Authenticate(ctx, creds, b.GetIssuer(), keys)
+	switch {
+	case err != nil:
+		return nil, unavailable("store", err)
+	case why == clientauth.WhyReplay:
+		slog.Info("client assertion refused", "action", "token.exchange", "why", string(why))
+		return nil, &refused{code: codeInvalidClient, reason: reasonAssertionReplay}
+	case why != "":
+		slog.Info("client assertion refused", "action", "token.exchange", "why", string(why))
+		return nil, &refused{code: codeInvalidClient, reason: reasonAssertion}
 	}
 	a.authenticated = true
 	return client, nil

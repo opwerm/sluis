@@ -85,6 +85,8 @@ pub(crate) const TOKEN_CODE: &[&str] = &[
     "code_verifier",
     "client_id",
     "client_secret",
+    "client_assertion_type",
+    "client_assertion",
 ];
 
 /// `TokenRequest` for `refresh_token`: RFC 6749 section 6.
@@ -94,16 +96,30 @@ pub(crate) const TOKEN_REFRESH: &[&str] = &[
     "scope",
     "client_id",
     "client_secret",
+    "client_assertion_type",
+    "client_assertion",
 ];
 
 /// `TokenRequest` for the `device_code` grant: RFC 8628 section 3.4 and `client_secret` of RFC 6749 section 2.3.1.
-pub(crate) const TOKEN_DEVICE: &[&str] =
-    &["grant_type", "device_code", "client_id", "client_secret"];
+pub(crate) const TOKEN_DEVICE: &[&str] = &[
+    "grant_type",
+    "device_code",
+    "client_id",
+    "client_secret",
+    "client_assertion_type",
+    "client_assertion",
+];
 
 /// `DeviceAuthorizationRequest`: RFC 8628 section 3.1 and `client_secret` of RFC 6749 section 2.3.1. `authorization` and
 /// `user_agent` are headers, and `address` is the one that the forwarder wrote ([`crate::limit::forwarded_ip`]): a parameter
 /// of one of these names is refused as unknown, so a device cannot say where it is.
-pub(crate) const DEVICE_AUTHORIZATION: &[&str] = &["client_id", "scope", "client_secret"];
+pub(crate) const DEVICE_AUTHORIZATION: &[&str] = &[
+    "client_id",
+    "scope",
+    "client_secret",
+    "client_assertion_type",
+    "client_assertion",
+];
 
 /// `DevicePageRequest` without `session_cookie`, which is a header: the approval page takes nothing from its link, so a user
 /// code never travels in one.
@@ -160,6 +176,8 @@ pub(crate) const TOKEN_EXCHANGE: &[&str] = &[
     "actor_token",
     "actor_token_type",
     "client_secret",
+    "client_assertion_type",
+    "client_assertion",
 ];
 
 /// `UserInfoRequest`: the UserInfo endpoint takes no parameter. The access token is the bearer token of the `Authorization`
@@ -168,7 +186,14 @@ pub(crate) const TOKEN_EXCHANGE: &[&str] = &[
 pub(crate) const USERINFO: &[&str] = &[];
 
 /// `RevokeRequest`: RFC 7009 section 2.1 and `client_secret` of RFC 6749 section 2.3.1. `authorization` is a header.
-pub(crate) const REVOKE: &[&str] = &["token", "token_type_hint", "client_id", "client_secret"];
+pub(crate) const REVOKE: &[&str] = &[
+    "token",
+    "token_type_hint",
+    "client_id",
+    "client_secret",
+    "client_assertion_type",
+    "client_assertion",
+];
 
 /// `PasskeyAddRequest` has no field: the client whose admission a registration is decided on is the one `SignInMethods` names
 /// (owner decision 10 of 2026-11-08), so the route takes nothing from the request, and `client_id`, like any name, is refused as

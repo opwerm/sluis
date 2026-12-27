@@ -268,6 +268,8 @@ config_source() {
 	cp tests/installations/local/config/* "$state/config/"
 	# A BackupPlan of the run, in place of the committed one: the backup smoke lists keys it made itself (`reseed`).
 	[ ! -s "$state/backup-plan.json" ] || cp "$state/backup-plan.json" "$state/config/backup-plan.json"
+	# The same for the clients: the person smoke adds one with a public key of its own.
+	[ ! -s "$state/installation-client.json" ] || cp "$state/installation-client.json" "$state/config/installation-client.json"
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi

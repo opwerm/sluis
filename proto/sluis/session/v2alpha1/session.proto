@@ -84,6 +84,8 @@ message TokenRequest {
   string client_secret = 8;    // client_secret_post
   string authorization = 9;    // the HTTP Authorization header, for client_secret_basic
   string device_code = 10;     // the device code
+  string client_assertion_type = 11;  // private_key_jwt (RFC 7523 section 2.2)
+  string client_assertion = 12;       // private_key_jwt: the signed assertion
 }
 
 // DeviceAuthorizationRequest is the device authorization request (RFC 8628 section 3.1). The client authenticates as at the
@@ -96,6 +98,8 @@ message DeviceAuthorizationRequest {
   string authorization = 4;  // the HTTP Authorization header, for client_secret_basic
   string address = 5;        // the source address of the request, as text; empty when it is not known
   string user_agent = 6;     // the HTTP User-Agent header, if sent
+  string client_assertion_type = 7;  // private_key_jwt (RFC 7523 section 2.2)
+  string client_assertion = 8;       // private_key_jwt: the signed assertion
 }
 
 // DevicePageRequest opens the page on which a person approves a device (RFC 8628 section 3.3, REQ-AUTHN-116). It has no
@@ -157,6 +161,8 @@ message RevokeRequest {
   string client_id = 3;         // the client
   string client_secret = 4;     // client_secret_post
   string authorization = 5;     // the HTTP Authorization header, for client_secret_basic
+  string client_assertion_type = 6;  // private_key_jwt (RFC 7523 section 2.2)
+  string client_assertion = 7;       // private_key_jwt: the signed assertion
 }
 
 // PendingSignIn is the kind PendingSignIn (0025 "The upstream contract"): what session keeps between the authorize
