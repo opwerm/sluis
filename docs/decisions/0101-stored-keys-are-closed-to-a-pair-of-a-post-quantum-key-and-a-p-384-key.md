@@ -1,6 +1,6 @@
 # 0101 — Every key that sluis stores is closed to a pair of a post-quantum key and a P-384 key
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-27
 

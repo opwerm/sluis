@@ -17,6 +17,8 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Amended 2026-12-26.** Under "Who may receive a wrap": the `KeyPlan` also holds the public key of each backup recovery recipient, in `recovery_keys`, its thumbprint being in `recipients` as before; a `KeyCertificate` does not supply the key of such a recipient.
 
+> **Amended 2026-12-27 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** Under "Algorithms": ML-KEM-1024, SHA3-256 and SHAKE256 join the approved set that sluis uses. Under "DataKeyWrap" and "The backup recovery key": a wrap is made for a pair of an ML-KEM-1024 key and a P-384 key, and the recovery key is such a pair. On a board the P-384 half stays in slot `9d`, and the ML-KEM half is a file of `key@` that never leaves the board. Under "Who may receive a wrap": a recipient is named by a hash over both public keys, not by the RFC 7638 thumbprint of one. None of this is built yet.
+
 ## Context
 
 Every token, certificate and signed log head that sluis makes is signed, and every secret it keeps is sealed. Three groups of readers constrain the algorithms: verifiers that do not belong to sluis (many OIDC libraries were written for RS256), standards that fix a set (the FAPI 2.0 Security Profile, section 5.4.1, names PS256, ES256 and EdDSA), and key stores (a cloud key service, a hardware key and a software key support different algorithms at very different speeds). The volume is low: a production installation of v1 saw about 25,000 tokens in 7 days, a peak of 0.8 a second, 95 % of them token exchange. Installations differ: AWS with a key service, small boards with a YubiKey in each board, a workstation with software keys for development.
