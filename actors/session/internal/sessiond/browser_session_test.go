@@ -408,7 +408,7 @@ func TestACookieThatDoesNotOpenIsNoSession(t *testing.T) {
 	for name, cookie := range map[string]string{
 		"garbage":               "not-a-cookie",
 		"no envelope":           strings.SplitN(good, ".", 2)[0] + ".",
-		"altered":               good[:len(good)-2] + "AA",
+		"altered":               altered(good),
 		"another id":            "bbcdefghijklmnopqrstuvwxyz." + strings.SplitN(good, ".", 2)[1],
 		"the sign-in cookie":    pending,
 		"an entry with no id":   invalid,
@@ -1031,4 +1031,15 @@ func TestASessionThatCannotBeKeptGivesNoCode(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeUnavailable || e.codes() != codes {
 		t.Errorf("err %v, %d codes", err, e.codes()-codes)
 	}
+}
+
+// altered is a sealed or signed value with one character near its end changed. It is never the value itself: a fixed end
+// written over a random one is, now and then, what stood there. The last characters stay, because base64 ignores bits of them.
+func altered(s string) string {
+	i := len(s) - 8
+	c := "A"
+	if s[i] == 'A' {
+		c = "B"
+	}
+	return s[:i] + c + s[i+1:]
 }

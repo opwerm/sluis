@@ -423,7 +423,7 @@ func TestEndSessionWithNoSession(t *testing.T) {
 func TestEndSessionKeepsTheHintOutOfTheLogsAndTheAudit(t *testing.T) {
 	e := logoutEnv(t)
 	p, hint, _ := e.signedInWithHint("alice")
-	bad := hint[:len(hint)-8] + "AAAAAAAA"
+	bad := altered(hint)
 	_, raw := logLines(t, func() {
 		p.endSession(&sessionv2alpha1.EndSessionRequest{IdTokenHint: bad, PostLogoutRedirectUri: testBye})
 		p.endSession(&sessionv2alpha1.EndSessionRequest{IdTokenHint: hint, ClientId: otherApp})
