@@ -10,8 +10,8 @@ import (
 
 // humanSessions says whether the client's sessions are a person's own (ADR 0018, "The classes"): a client that declares no
 // class, or `human`. It is the one gate of every way a person's code or session chain comes to be. An `agent` client is
-// refused everywhere but at the consent page and the redemption of its code (agent_token.go), and any word this build does
-// not know is refused everywhere.
+// refused everywhere but at the consent page, the redemption of its code (agent_token.go) and the refresh of the session that
+// this began (refresh_class.go), and any word this build does not know is refused everywhere.
 func humanSessions(cl *configv2alpha1.InstallationClient) bool {
 	c := cl.GetSessionClass()
 	return c == "" || c == chainClassHuman

@@ -88,8 +88,9 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	return s.tokenContextFor(ctx, r, action, false)
 }
 
-// tokenContextFor is tokenContext for the one grant that an agent client may use as well, the authorization_code grant
-// (0100): agents says that this is it.
+// tokenContextFor is tokenContext for the two grants that an agent client may use as well, the authorization_code grant and
+// the refresh_token grant (0100): agents says that this is one of them. Each of the two then holds the class of the client
+// to that of the code or the chain.
 func (s *Service) tokenContextFor(ctx context.Context, r *sessionv2alpha1.TokenRequest, action audit.Action, agents bool) (*tokenCtx, *connect.Response[typev2alpha1.HttpReply], error) {
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
@@ -174,8 +175,9 @@ func (s *Service) tokenContextFor(ctx context.Context, r *sessionv2alpha1.TokenR
 	default:
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClient, errInvalidClient()), nil
 	}
-	// An agent client redeems the code of a consent and gets nothing from any other grant, and nothing that began while it was
-	// a person's client goes on: a device code or a refresh token it holds is not looked at (ADR 0018, "The classes").
+	// An agent client redeems the code of a consent and refreshes the session that this began, and gets nothing from any other
+	// grant. Nothing that began while it was a person's client goes on (ADR 0018, "The classes"): a device code it holds is
+	// not looked at, and a refresh token of a person's chain is not one of an agent's (refresh_class.go).
 	// Revocation is the one other step it keeps, because it only ends a chain. A grant that is added here later is refused
 	// without a word of its own.
 	if action.Name != ActionRevoke && !humanSessions(cl) && (!agents || !isAgent(cl)) {
@@ -550,7 +552,7 @@ func unreserved(r rune) bool {
 	return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_' || r == '~'
 }
 
-// The class of a chain. A human chain begins with a sign-in, and no refresh of any other class is built yet.
+// The class of a chain. A human chain begins with a sign-in.
 const chainClassHuman = "human"
 
 // chainClassAgent is the class of the chain of a program that the person allowed to act for them: it begins when the code

@@ -422,15 +422,14 @@ requirements:
     rationale: "Consent for an agent is the user's only control."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: partly-built
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-25, section: "auth", depth: Partial}
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794]
-    tests: [actors/session/internal/sessiond/agent_token_test.go]
+    tests: [actors/session/internal/sessiond/agent_refresh_test.go, actors/session/internal/sessiond/agent_token_test.go]
     verification:
       - {kind: integration-test, ref: "consent-binding test"}
   - id: REQ-SESS-024
@@ -543,12 +542,13 @@ requirements:
     rationale: "An agent's lifetime is bounded by its consent (ADR 0018)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/agent_refresh_test.go]
     verification:
       - {kind: integration-test, ref: "agent session past the consent lifetime; refresh refused"}
   - id: REQ-SESS-032
@@ -966,10 +966,11 @@ requirements:
     rationale: "An agent acts for a person, so it gets the smallest of three: what the client may do, what the person may do and what the person allowed it (ADR 0018, ADR 0021)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/agent_refresh_test.go]
     verification:
       - {kind: integration-test, ref: "an agent session whose consent names a scope that the person does not hold gets a token without it; a scope that the person loses is gone at the next refresh"}

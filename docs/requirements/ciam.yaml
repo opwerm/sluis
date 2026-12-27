@@ -114,13 +114,14 @@ requirements:
     rationale: "Fast revocation is the control."
     level: MUST
     source: stakeholder-ciam
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-01, section: "6", depth: Full}
       - {id: ST-11, section: "2", depth: Full}
     issues: [794]
+    tests: [actors/session/internal/sessiond/agent_refresh_test.go]
     verification:
       - {kind: integration-test, ref: "consent re-check test"}
   - id: REQ-CIAM-013
@@ -130,13 +131,14 @@ requirements:
     rationale: "Fast revocation is the control."
     level: MUST
     source: stakeholder-ciam
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-01, section: "6", depth: Full}
       - {id: ST-11, section: "2", depth: Full}
     issues: [794]
+    tests: [actors/session/internal/sessiond/agent_refresh_test.go]
     verification:
       - {kind: integration-test, ref: "consent revocation test"}
   - id: REQ-CIAM-006

@@ -1,5 +1,5 @@
 {
-  "comment": "The first access token of an agent session, as session asks signer to sign it. session's tests compare a really issued token with these claims; signer's tests accept them at each lifetime; exchange's and kv's tests refuse them. A lifetime is in seconds, 0 is a limit that is not set. signer_cap is the longest lifetime signer accepts under the same settings.",
+  "comment": "An access token of an agent session, as session asks signer to sign it. session's tests compare the first token of a really issued session, and the one of its refresh, with these claims; signer's tests accept them at each lifetime; exchange's and kv's tests refuse them. A lifetime is in seconds, 0 is a limit that is not set. signer_cap is the longest lifetime signer accepts under the same settings.",
   "issuer": "https://sluis.dev.local.test",
   "agent_client": "sluis-cli",
   "resource_client": "example-db",

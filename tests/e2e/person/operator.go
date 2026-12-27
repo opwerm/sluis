@@ -62,7 +62,7 @@ func operatorSessions(ctx context.Context, cfg *config) error {
 	if n, err := op.signInsListed(ctx, bob); err != nil || n != 2 {
 		return fmt.Errorf("sluis sessions list shows %d sign-ins, want 2 (%w)", n, err)
 	}
-	// No code makes an agent session, so the list of them is empty.
+	// Nobody allowed an agent for this person, so the list of agent sessions is empty.
 	if out, err := op.sessions(ctx, "list", "--person", bob); err != nil || !strings.Contains(out, "no agent sessions") {
 		return fmt.Errorf("sluis sessions list does not say that there is no agent session (%w)", err)
 	}

@@ -25,7 +25,7 @@ A session is state that may be lost: a lost chain costs a sign-in and never data
 
 ### The classes
 
-- **Every session has a class, fixed when it is created and never changed:** `human` or `agent`. Policy chooses the class from the client's declaration; a client never declares its own class, and a fetched client document cannot ([0021](/decisions/0021-clients/)). A policy change can shorten a session, never lengthen it or change its class. The `human` class is built; of the `agent` class, the consent and the first token are, and the refresh is not.
+- **Every session has a class, fixed when it is created and never changed:** `human` or `agent`. Policy chooses the class from the client's declaration; a client never declares its own class, and a fetched client document cannot ([0021](/decisions/0021-clients/)). A policy change can shorten a session, never lengthen it or change its class. Both classes are built.
 - **A machine or workload client has no session.** A workload exchange gets short-lived tokens and no refresh token, no session chain and no `sid`. A caller that needs a fresh token presents its proof again.
 
 ### Session chains
