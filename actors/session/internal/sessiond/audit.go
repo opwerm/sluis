@@ -51,6 +51,11 @@ const (
 	ActionDeviceExpire  = "session.device_expire"
 	// ActionDeviceShow is the approval page showing a person the request behind a code, or refusing to.
 	ActionDeviceShow = "session.device_show"
+
+	// The consent page of an agent client (ADR 0100): shown, and the person's answer to it.
+	ActionConsentShow    = "session.consent_show"
+	ActionConsentApprove = "session.consent_approve"
+	ActionConsentDeny    = "session.consent_deny"
 )
 
 var (
@@ -82,6 +87,10 @@ var (
 	actionDeviceDeny    = audit.Action{Name: ActionDeviceDeny, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Deny"}
 	actionDeviceExpire  = audit.Action{Name: ActionDeviceExpire, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Expire"}
 	actionDeviceShow    = audit.Action{Name: ActionDeviceShow, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Device Show"}
+
+	actionConsentShow    = audit.Action{Name: ActionConsentShow, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Consent Show"}
+	actionConsentApprove = audit.Action{Name: ActionConsentApprove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Consent Approve"}
+	actionConsentDeny    = audit.Action{Name: ActionConsentDeny, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Consent Deny"}
 )
 
 // The kinds of identity session names in a record (0029 "Pseudonyms": the kind is part of the pseudonym's input). A

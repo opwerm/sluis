@@ -38,11 +38,11 @@ use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
 use sluis_proto::sluis::session::v2alpha1::{
-    AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
-    DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
-    PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt,
-    SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
-    UserInfoRequest,
+    AgentConsentDecisionRequest, AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest,
+    DeviceDecisionRequest, DeviceLookupRequest, DevicePageRequest, EndSessionRequest,
+    PasskeyAddRequest, PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService,
+    SessionServiceExt, SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest,
+    TokenRequest, UserInfoRequest,
 };
 use sluis_proto::sluis::sessions::v2alpha1 as sessionspb;
 use sluis_proto::sluis::sessions::v2alpha1::{SessionsService, SessionsServiceExt};
@@ -75,6 +75,7 @@ struct Calls {
     end_session: Vec<EndSessionRequest>,
     device_lookup: Vec<DeviceLookupRequest>,
     device_decision: Vec<DeviceDecisionRequest>,
+    agent_consent: Vec<AgentConsentDecisionRequest>,
     passkey_add: Vec<PasskeyAddRequest>,
     passkey_register: Vec<PasskeyRegisterRequest>,
     passkey_signin: Vec<PasskeySignInRequest>,
@@ -267,6 +268,19 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .device_decision
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn agent_consent_decision(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, AgentConsentDecisionRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .agent_consent
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -4776,6 +4790,70 @@ async fn a_cross_site_post_of_the_device_page_is_refused() {
     }
     let c = up.fake.calls.lock().unwrap();
     assert!(c.device_lookup.is_empty() && c.device_decision.is_empty());
+}
+
+/// The answer of the consent page: a post of the page itself, the closed list of its parameters, each once, the checked
+/// boxes as `chosen` in the order of the page, and the two cookies. There is no GET.
+#[tokio::test]
+async fn the_answer_of_the_consent_page_is_a_post_with_a_closed_list() {
+    let up = up().await;
+    let cookies = (
+        "Cookie",
+        "__Host-sluis_session=sess; __Host-sluis_form=form; other=x",
+    );
+    let target = "/login/agent-consent";
+    let r = http(
+        &up,
+        "POST",
+        target,
+        &[FORM, cookies],
+        b"csrf=t&pending=p&s2=example.write&s0=example.read&decision=allow",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    for body in [
+        "decision=deny&csrf=t&pending=p&s16=x",
+        "decision=deny&csrf=t&pending=p&chosen=x",
+        "decision=deny&csrf=t&pending=p&session_cookie=x",
+        "decision=deny&csrf=t&pending=p&s0=a&s0=b",
+        "decision=deny&decision=allow&csrf=t&pending=p",
+    ] {
+        assert_eq!(
+            http(&up, "POST", target, &[FORM, cookies], body.as_bytes())
+                .await
+                .status,
+            400,
+            "{body}"
+        );
+    }
+    let query = "/login/agent-consent?decision=allow";
+    assert_eq!(
+        http(&up, "POST", query, &[FORM, cookies], b"csrf=t")
+            .await
+            .status,
+        400
+    );
+    for site in ["cross-site", "same-site", "none"] {
+        let headers = [FORM, cookies, ("Sec-Fetch-Site", site)];
+        let r = http(&up, "POST", target, &headers, b"decision=allow&csrf=t").await;
+        assert_eq!(r.status, 403, "{site}");
+    }
+    assert_eq!(http(&up, "GET", target, &[cookies], b"").await.status, 405);
+
+    let c = up.fake.calls.lock().unwrap();
+    assert_eq!(c.agent_consent.len(), 1);
+    let d = &c.agent_consent[0];
+    assert_eq!(
+        (
+            d.decision.as_str(),
+            d.csrf.as_str(),
+            d.pending.as_str(),
+            d.form_cookie.as_str(),
+            d.session_cookie.as_str()
+        ),
+        ("allow", "t", "p", "form", "sess")
+    );
+    assert_eq!(d.chosen, ["example.read", "example.write"]);
 }
 
 /// The entries of one user code are bounded whoever makes them, and the posts of one address are too. The refusal says

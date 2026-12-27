@@ -144,7 +144,7 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Holding a person | `POST /sluis.persons.v2alpha1.PersonsService/Hold`, `/Release` and `/ListHolds`, Connect ([Commands](/reference/cli/#holding-a-person)) | The same |
 | Back-channel logout | A signed `logout+jwt` that sluis posts to the `backchannel_logout_uri` of a client (OpenID Connect Back-Channel Logout 1.0; `backchannel_logout_supported` in discovery) ([Telling applications of a sign-out](#telling-applications-of-a-sign-out)) | The relying party |
 | Recovery | `POST /login/recovery`, a passkey assertion | An operator, when no upstream can vouch: see [Break-glass recovery](/security/break-glass/) |
-| Agent consent | `POST /login/agent-consent` | A signed-in person authorising an agent session ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)) |
+| Agent consent | `POST /login/agent-consent`, the answer of the consent page; no `GET` shows the page ([Scopes and agent clients](/integrations/applications/#scopes-and-agent-clients)) | A person signed in with MFA at most 15 minutes ago ([0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/)) |
 
 #### Token exchange and mint
 

@@ -136,6 +136,18 @@ pub(crate) const DEVICE_LOOKUP: &[&str] = &["user_code", "csrf"];
 /// `DeviceDecisionRequest` without the two cookies. The user code is not a parameter: session takes the one the page showed.
 pub(crate) const DEVICE_DECISION: &[&str] = &["decision", "csrf"];
 
+/// `AgentConsentDecisionRequest` without the two cookies: the answer of the consent page. `s0` to `s15` are its
+/// checkboxes, each the name of one scope, and together they are the field `chosen`.
+pub(crate) const AGENT_CONSENT: &[&str] = &[
+    "decision", "csrf", "pending", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9",
+    "s10", "s11", "s12", "s13", "s14", "s15",
+];
+
+/// The names of the checkboxes of [`AGENT_CONSENT`].
+pub(crate) fn agent_consent_boxes() -> &'static [&'static str] {
+    &AGENT_CONSENT[3..]
+}
+
 /// `SignOutPageRequest` without `session_cookie`, which is a header: the page takes nothing from its link.
 pub(crate) const SIGNOUT_PAGE: &[&str] = &[];
 
@@ -341,6 +353,16 @@ mod tests {
             fields(SESSION, "DeviceDecisionRequest"),
             set(DEVICE_DECISION, &["form_cookie", "session_cookie"])
         );
+        // The checkboxes are one repeated field; the other three names are fields of their own.
+        assert_eq!(
+            fields(SESSION, "AgentConsentDecisionRequest"),
+            set(
+                &AGENT_CONSENT[..3],
+                &["chosen", "form_cookie", "session_cookie"]
+            )
+        );
+        let boxes: Vec<String> = (0..16).map(|i| format!("s{i}")).collect();
+        assert_eq!(agent_consent_boxes(), boxes);
         assert_eq!(
             fields(SESSION, "SignOutPageRequest"),
             set(SIGNOUT_PAGE, &["session_cookie"])

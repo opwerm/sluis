@@ -20,6 +20,10 @@ service SessionService {
   rpc DevicePage(DevicePageRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc DeviceLookup(DeviceLookupRequest) returns (sluis.type.v2alpha1.HttpReply);
   rpc DeviceDecision(DeviceDecisionRequest) returns (sluis.type.v2alpha1.HttpReply);
+  // AgentConsentDecision serves POST /login/agent-consent (0100): the person's answer to the consent page that a sign-in of
+  // an agent client ends on. There is no GET. It is believed only with the form cookie, the token and the sealed
+  // PendingConsent of the page, from the browser session the page was shown to.
+  rpc AgentConsentDecision(AgentConsentDecisionRequest) returns (sluis.type.v2alpha1.HttpReply);
   // SignOutPage serves GET /signout: what signing out of this browser ends, and the button that does it. A browser with
   // no live session gets a page that says so, and no form.
   rpc SignOutPage(SignOutPageRequest) returns (sluis.type.v2alpha1.HttpReply);
@@ -194,6 +198,37 @@ message PendingSignIn {
   bool enrol = 19;                               // the sign-in is the first step of a passkey registration (PasskeyAdd): the callback answers with the registration page, not with a code, and the redirect_uri, state and nonce are empty
   bool device_page = 20;                         // the sign-in was begun by the device approval page (DevicePage): the callback keeps the browser session and sends the browser back to that page, with no code and no redirect to a client
   string resource = 21;                          // the declared resource the client asked for (RFC 8707), empty for none; sealed with the rest, so the upstream and the browser do not read it
+  bool agent = 22;                               // the client is an agent (0100): the sign-in ends on the consent page and not with a code. Such a pending sign-in is sealed to an address kind of its own, so that a build that does not know agents cannot complete it
+}
+
+// PendingConsent is what the hidden field of the consent page holds (0100 "The consent"): the request of the agent client,
+// and what the page offered. It is sealed at key@ under the boundary's cookie key, to an address kind of its own, and works
+// only for the person, the browser session and the form it was made for, for a short time.
+message PendingConsent {
+  string tenant = 1;                         // the tenant of the client
+  string client_id = 2;                      // the agent client
+  string redirect_uri = 3;                   // where the answer goes, checked again at the post
+  string state = 4;                          // the client's state
+  string code_challenge = 5;                 // the client's PKCE challenge (S256)
+  string response_mode = 6;                  // "form_post", or empty for the query
+  string resource = 7;                       // the declared resource
+  string resource_client = 8;                // the resource client that declared it when the page was shown
+  repeated string offered = 9;               // the names of the scopes the page offered
+  repeated string changing = 10;             // the offered names that the page marked as changing something
+  string subject = 11;                       // the person's subject
+  string browser_session = 12;               // the BrowserSession the page was shown to
+  google.protobuf.Timestamp expires_at = 13; // when the answer is too late
+  string csrf = 14;                          // the token of the form that was shown with it
+}
+
+// AgentConsentDecisionRequest is the person's answer to the consent page.
+message AgentConsentDecisionRequest {
+  string decision = 1;         // "deny" or "allow"
+  string csrf = 2;             // the token of the page's form
+  string form_cookie = 3;      // the value of the sluis form cookie (FormBinding)
+  string session_cookie = 4;   // the value of the sluis session cookie, if sent (SessionCookie)
+  string pending = 5;          // the sealed PendingConsent of the page, "<id>.<base64url envelope>"
+  repeated string chosen = 6;  // the values of the checkboxes s0 to s15 that were chosen: scope names
 }
 
 // Person is the kind Person (0019 "The records"): the id is the subject.

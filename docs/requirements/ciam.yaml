@@ -82,13 +82,14 @@ requirements:
     rationale: "Consent is local to the entity."
     level: MUST
     source: stakeholder-ciam
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-28, section: "3.1.2.4", depth: Partial}
       - {id: ST-25, section: "auth", depth: Partial}
     issues: [794]
+    tests: [actors/session/internal/sessiond/consent_test.go]
     verification:
       - {kind: integration-test, ref: "consent flow tests"}
   - id: REQ-CIAM-012

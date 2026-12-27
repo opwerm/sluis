@@ -35,7 +35,10 @@ func refusedClient(t *testing.T, e *env, what string, status int32, raw []byte, 
 	}
 }
 
+// An agent's request that names no resource ends before a page (consent_test.go has what a full one does); a class that
+// this build does not know may not sign a person in at all.
 func TestAnAgentClientGetsNoCode(t *testing.T) {
+	refusal := map[string][2]string{"agent": {"invalid_target", "resource"}, "robot": {"unauthorized_client", "session_class"}}
 	for _, class := range notHuman {
 		t.Run(class, func(t *testing.T) {
 			e := newEnv(t, nil)
@@ -46,7 +49,7 @@ func TestAnAgentClientGetsNoCode(t *testing.T) {
 				p.req.Prompt = prompt
 				r := b.authorize(p.req)
 				at := location(t, r)
-				if at.Query().Get("error") != "unauthorized_client" || at.Query().Get("code") != "" || at.Host == "idp.example.test" {
+				if at.Query().Get("error") != refusal[class][0] || at.Query().Get("code") != "" || at.Host == "idp.example.test" {
 					t.Errorf("prompt %q: %s", prompt, at)
 				}
 				if len(headerOf(r, "Set-Cookie")) != 0 {
@@ -56,7 +59,7 @@ func TestAnAgentClientGetsNoCode(t *testing.T) {
 			if e.made("auth-code") != 0 || e.made("session-chain") != 0 {
 				t.Errorf("%d codes, %d chains", e.made("auth-code"), e.made("session-chain"))
 			}
-			if rec := e.lastRecord("session.authorize"); rec["status_code"] != "session_class" {
+			if rec := e.lastRecord("session.authorize"); rec["status_code"] != refusal[class][1] {
 				t.Errorf("the record says %v", rec["status_code"])
 			}
 		})
@@ -71,7 +74,7 @@ func TestTheSessionOfABrowserDoesNotAnswerAnAgentClient(t *testing.T) {
 	codes := e.made("auth-code")
 	e.becomes("agent")
 	at := location(t, b.authorize(newAuthorize().req))
-	if at.Query().Get("error") != "unauthorized_client" || e.made("auth-code") != codes {
+	if at.Query().Get("error") != "invalid_target" || e.made("auth-code") != codes {
 		t.Errorf("%s, %d codes", at, e.made("auth-code"))
 	}
 }

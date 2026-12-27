@@ -68,6 +68,9 @@ const (
 	// SessionServiceDeviceDecisionProcedure is the fully-qualified name of the SessionService's
 	// DeviceDecision RPC.
 	SessionServiceDeviceDecisionProcedure = "/sluis.session.v2alpha1.SessionService/DeviceDecision"
+	// SessionServiceAgentConsentDecisionProcedure is the fully-qualified name of the SessionService's
+	// AgentConsentDecision RPC.
+	SessionServiceAgentConsentDecisionProcedure = "/sluis.session.v2alpha1.SessionService/AgentConsentDecision"
 	// SessionServiceSignOutPageProcedure is the fully-qualified name of the SessionService's
 	// SignOutPage RPC.
 	SessionServiceSignOutPageProcedure = "/sluis.session.v2alpha1.SessionService/SignOutPage"
@@ -98,6 +101,10 @@ type SessionServiceClient interface {
 	DevicePage(context.Context, *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceLookup(context.Context, *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// AgentConsentDecision serves POST /login/agent-consent (0100): the person's answer to the consent page that a sign-in of
+	// an agent client ends on. There is no GET. It is believed only with the form cookie, the token and the sealed
+	// PendingConsent of the page, from the browser session the page was shown to.
+	AgentConsentDecision(context.Context, *connect.Request[v2alpha1.AgentConsentDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	// SignOutPage serves GET /signout: what signing out of this browser ends, and the button that does it. A browser with
 	// no live session gets a page that says so, and no form.
 	SignOutPage(context.Context, *connect.Request[v2alpha1.SignOutPageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -200,6 +207,12 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("DeviceDecision")),
 			connect.WithClientOptions(opts...),
 		),
+		agentConsentDecision: connect.NewClient[v2alpha1.AgentConsentDecisionRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceAgentConsentDecisionProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("AgentConsentDecision")),
+			connect.WithClientOptions(opts...),
+		),
 		signOutPage: connect.NewClient[v2alpha1.SignOutPageRequest, v2alpha11.HttpReply](
 			httpClient,
 			baseURL+SessionServiceSignOutPageProcedure,
@@ -235,23 +248,24 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // sessionServiceClient implements SessionServiceClient.
 type sessionServiceClient struct {
-	authorize           *connect.Client[v2alpha1.AuthorizeRequest, v2alpha11.HttpReply]
-	callback            *connect.Client[v2alpha1.CallbackRequest, v2alpha11.HttpReply]
-	token               *connect.Client[v2alpha1.TokenRequest, v2alpha11.HttpReply]
-	userInfo            *connect.Client[v2alpha1.UserInfoRequest, v2alpha11.HttpReply]
-	revoke              *connect.Client[v2alpha1.RevokeRequest, v2alpha11.HttpReply]
-	passkeyAdd          *connect.Client[v2alpha1.PasskeyAddRequest, v2alpha11.HttpReply]
-	passkeyRegister     *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
-	passkeySignIn       *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
-	deviceAuthorization *connect.Client[v2alpha1.DeviceAuthorizationRequest, v2alpha11.HttpReply]
-	devicePage          *connect.Client[v2alpha1.DevicePageRequest, v2alpha11.HttpReply]
-	deviceLookup        *connect.Client[v2alpha1.DeviceLookupRequest, v2alpha11.HttpReply]
-	deviceDecision      *connect.Client[v2alpha1.DeviceDecisionRequest, v2alpha11.HttpReply]
-	signOutPage         *connect.Client[v2alpha1.SignOutPageRequest, v2alpha11.HttpReply]
-	signOut             *connect.Client[v2alpha1.SignOutRequest, v2alpha11.HttpReply]
-	endSession          *connect.Client[v2alpha1.EndSessionRequest, v2alpha11.HttpReply]
-	sessionsPage        *connect.Client[v2alpha1.SessionsPageRequest, v2alpha11.HttpReply]
-	sessionsEnd         *connect.Client[v2alpha1.SessionsEndRequest, v2alpha11.HttpReply]
+	authorize            *connect.Client[v2alpha1.AuthorizeRequest, v2alpha11.HttpReply]
+	callback             *connect.Client[v2alpha1.CallbackRequest, v2alpha11.HttpReply]
+	token                *connect.Client[v2alpha1.TokenRequest, v2alpha11.HttpReply]
+	userInfo             *connect.Client[v2alpha1.UserInfoRequest, v2alpha11.HttpReply]
+	revoke               *connect.Client[v2alpha1.RevokeRequest, v2alpha11.HttpReply]
+	passkeyAdd           *connect.Client[v2alpha1.PasskeyAddRequest, v2alpha11.HttpReply]
+	passkeyRegister      *connect.Client[v2alpha1.PasskeyRegisterRequest, v2alpha11.HttpReply]
+	passkeySignIn        *connect.Client[v2alpha1.PasskeySignInRequest, v2alpha11.HttpReply]
+	deviceAuthorization  *connect.Client[v2alpha1.DeviceAuthorizationRequest, v2alpha11.HttpReply]
+	devicePage           *connect.Client[v2alpha1.DevicePageRequest, v2alpha11.HttpReply]
+	deviceLookup         *connect.Client[v2alpha1.DeviceLookupRequest, v2alpha11.HttpReply]
+	deviceDecision       *connect.Client[v2alpha1.DeviceDecisionRequest, v2alpha11.HttpReply]
+	agentConsentDecision *connect.Client[v2alpha1.AgentConsentDecisionRequest, v2alpha11.HttpReply]
+	signOutPage          *connect.Client[v2alpha1.SignOutPageRequest, v2alpha11.HttpReply]
+	signOut              *connect.Client[v2alpha1.SignOutRequest, v2alpha11.HttpReply]
+	endSession           *connect.Client[v2alpha1.EndSessionRequest, v2alpha11.HttpReply]
+	sessionsPage         *connect.Client[v2alpha1.SessionsPageRequest, v2alpha11.HttpReply]
+	sessionsEnd          *connect.Client[v2alpha1.SessionsEndRequest, v2alpha11.HttpReply]
 }
 
 // Authorize calls sluis.session.v2alpha1.SessionService.Authorize.
@@ -314,6 +328,11 @@ func (c *sessionServiceClient) DeviceDecision(ctx context.Context, req *connect.
 	return c.deviceDecision.CallUnary(ctx, req)
 }
 
+// AgentConsentDecision calls sluis.session.v2alpha1.SessionService.AgentConsentDecision.
+func (c *sessionServiceClient) AgentConsentDecision(ctx context.Context, req *connect.Request[v2alpha1.AgentConsentDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.agentConsentDecision.CallUnary(ctx, req)
+}
+
 // SignOutPage calls sluis.session.v2alpha1.SessionService.SignOutPage.
 func (c *sessionServiceClient) SignOutPage(ctx context.Context, req *connect.Request[v2alpha1.SignOutPageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return c.signOutPage.CallUnary(ctx, req)
@@ -353,6 +372,10 @@ type SessionServiceHandler interface {
 	DevicePage(context.Context, *connect.Request[v2alpha1.DevicePageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceLookup(context.Context, *connect.Request[v2alpha1.DeviceLookupRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// AgentConsentDecision serves POST /login/agent-consent (0100): the person's answer to the consent page that a sign-in of
+	// an agent client ends on. There is no GET. It is believed only with the form cookie, the token and the sealed
+	// PendingConsent of the page, from the browser session the page was shown to.
+	AgentConsentDecision(context.Context, *connect.Request[v2alpha1.AgentConsentDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 	// SignOutPage serves GET /signout: what signing out of this browser ends, and the button that does it. A browser with
 	// no live session gets a page that says so, and no form.
 	SignOutPage(context.Context, *connect.Request[v2alpha1.SignOutPageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -451,6 +474,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("DeviceDecision")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceAgentConsentDecisionHandler := connect.NewUnaryHandler(
+		SessionServiceAgentConsentDecisionProcedure,
+		svc.AgentConsentDecision,
+		connect.WithSchema(sessionServiceMethods.ByName("AgentConsentDecision")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceSignOutPageHandler := connect.NewUnaryHandler(
 		SessionServiceSignOutPageProcedure,
 		svc.SignOutPage,
@@ -507,6 +536,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceDeviceLookupHandler.ServeHTTP(w, r)
 		case SessionServiceDeviceDecisionProcedure:
 			sessionServiceDeviceDecisionHandler.ServeHTTP(w, r)
+		case SessionServiceAgentConsentDecisionProcedure:
+			sessionServiceAgentConsentDecisionHandler.ServeHTTP(w, r)
 		case SessionServiceSignOutPageProcedure:
 			sessionServiceSignOutPageHandler.ServeHTTP(w, r)
 		case SessionServiceSignOutProcedure:
@@ -572,6 +603,10 @@ func (UnimplementedSessionServiceHandler) DeviceLookup(context.Context, *connect
 
 func (UnimplementedSessionServiceHandler) DeviceDecision(context.Context, *connect.Request[v2alpha1.DeviceDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.DeviceDecision is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) AgentConsentDecision(context.Context, *connect.Request[v2alpha1.AgentConsentDecisionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.AgentConsentDecision is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) SignOutPage(context.Context, *connect.Request[v2alpha1.SignOutPageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
