@@ -21,7 +21,8 @@ use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
     DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
     PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionServiceClient,
-    SignOutPageRequest, SignOutRequest, TokenRequest, UserInfoRequest,
+    SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
+    UserInfoRequest,
 };
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
@@ -564,6 +565,15 @@ async fn route(
                 sign_out(state, &parts.headers, query, body).await
             }
         }
+        (Front::Identity, "/sessions") => {
+            trace.route = "sessions";
+            method_ok(&parts.method, &[Method::GET, Method::POST], "GET, POST")?;
+            if parts.method == Method::GET {
+                sessions_page(state, &parts.headers, query, &body).await
+            } else {
+                sessions_end(state, &parts.headers, query, body).await
+            }
+        }
         (Front::Identity, "/end_session") => {
             trace.route = "end_session";
             // OpenID Connect RP-Initiated Logout 1.0 section 2: the OP MUST support both GET and POST.
@@ -1062,6 +1072,69 @@ async fn sign_out_page(
     let reply = state
         .session
         .sign_out_page_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The page of a person's sign-ins: no parameter. A page of another site cannot make a browser load it as an image or a
+/// script.
+async fn sessions_page(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: &Incoming,
+) -> Result<Done, Refuse> {
+    state
+        .limiter
+        .address(Limit::AuthorizeAddress, headers)
+        .await?;
+    no_body(body)?;
+    if cross_site_subresource(headers) {
+        return Err(Refuse::new(403, "fetch_site"));
+    }
+    Params::parse(query, QUERY_MAX)
+        .and_then(|p| p.only(routes::SESSIONS_PAGE))
+        .map_err(bad)?;
+    let r = SessionsPageRequest {
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        ..SessionsPageRequest::default()
+    };
+    let reply = state
+        .session
+        .sessions_page_with_options(r, opts())
+        .await
+        .map_err(|e| rpc(&e))?;
+    Ok(Done::Relay(reply.into_owned()))
+}
+
+/// The post of that page.
+async fn sessions_end(
+    state: &State,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    let p = page_post(
+        state,
+        Limit::AuthorizeAddress,
+        headers,
+        query,
+        body,
+        routes::SESSIONS_END,
+    )
+    .await?;
+    let r = SessionsEndRequest {
+        csrf: p.get("csrf"),
+        form_cookie: cookie_named(headers, FORM_COOKIE)?,
+        session_cookie: cookie_named(headers, SESSION_COOKIE).unwrap_or_default(),
+        entries: p.get("entries"),
+        end: p.get("end"),
+        ..SessionsEndRequest::default()
+    };
+    let reply = state
+        .session
+        .sessions_end_with_options(r, opts())
         .await
         .map_err(|e| rpc(&e))?;
     Ok(Done::Relay(reply.into_owned()))

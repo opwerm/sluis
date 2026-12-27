@@ -105,7 +105,7 @@ flowchart LR
 
 | Party | What they do with sluis |
 | ----- | ----------------------- |
-| **People** | From a browser or a CLI, sign in through an upstream identity provider, refresh, and sign out. Listing and revoking their own sign-in sessions is planned. On a machine with no browser they sign in with device login, for a client whose configuration turns it on ([Device login](#device-login)) |
+| **People** | From a browser or a CLI, sign in through an upstream identity provider, refresh, and sign out. They see their own sign-ins and end them ([The person's own sign-ins](#the-persons-own-sign-ins)). On a machine with no browser they sign in with device login, for a client whose configuration turns it on ([Device login](#device-login)) |
 | **Robots** | CI jobs, workloads and services present a platform token (a GitHub Actions token, a Kubernetes ServiceAccount token, an AWS web-identity token) and exchange it for an access token, a downstream credential, or a certificate |
 | **Relying parties** | Apps and cloud APIs read discovery and the key set, then verify tokens offline with any standard JOSE library. sluis needs no client library |
 | **Operators** | Through the console and the CLI, connect integrations, manage clients and secrets, and, once the optional token certificate is on (off in the core), request and install the certificates of the intermediates (`sluis key request`, `install`, `status`). The backup is a job of exporter@, and an operator restores with `store restore`, first [`plan`](/reference/cli/#store-restore-plan), then [`apply`](/reference/cli/#store-restore-apply) ([0089](/decisions/0089-a-restore-is-a-one-shot-command-of-the-store-binary-run-with-store-stopped-into-an-empty-target/)) |
@@ -139,6 +139,7 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Revocation | `POST /revoke` (RFC 7009) | The client the token was issued to |
 | Sign-out of the browser | `GET /signout`, `POST /signout` ([Sign-out of the browser](#sign-out-of-the-browser)) | A browser with a sign-in session |
 | Sign-out started by a client | `GET\|POST /end_session` (OpenID Connect RP-Initiated Logout 1.0; `end_session_endpoint` in discovery) ([Sign-out started by a client](#sign-out-started-by-a-client)) | A browser |
+| The person's own sign-ins | `GET /sessions`, `POST /sessions` ([The person's own sign-ins](#the-persons-own-sign-ins)) | A browser with a sign-in session |
 | Back-channel logout | A signed `logout+jwt` that sluis posts to the `backchannel_logout_uri` of a client (OpenID Connect Back-Channel Logout 1.0; `backchannel_logout_supported` in discovery) ([Telling applications of a sign-out](#telling-applications-of-a-sign-out)) | The relying party |
 | Recovery | `POST /login/recovery`, a passkey assertion | An operator, when no upstream can vouch: see [Break-glass recovery](/security/break-glass/) |
 | Agent consent | `POST /login/agent-consent` | A signed-in person authorising an agent session ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)) |
@@ -185,7 +186,7 @@ A person who has signed in stays signed in, in that browser, for at most the hum
 - **`/authorize` reads it once for each request.** A live session that meets the request (`max_age`, `acr_values`, `login_hint`) answers it with a code, with no page and no request to the upstream. `policy` decides and a hold is checked as at a sign-in, and the tokens carry the time, `acr` and `amr` of the session's latest authentication.
 - **`prompt=none` is answered from it alone:** a code, or `login_required`. The upstream is not asked. `prompt=login` never uses it.
 - **When it is not enough,** the request goes to a sign-in as from a browser that has none. A session that a passkey made is not enough once the last sign-in at the upstream is older than `upstream_recheck`, or when passkeys are turned off.
-- **A session whose item is gone is over,** whatever the browser holds. The listing of sessions is not built yet ([#793](https://github.com/truvity/sluis/issues/793)).
+- **A session whose item is gone is over,** whatever the browser holds.
 
 ##### Sign-out of the browser
 
@@ -208,11 +209,27 @@ A web application sends the browser to `/end_session`, with GET or POST, to sign
 - **A post from another site** arrives without the session cookie, which is `SameSite=Lax`. sluis answers with a page of its own, whose button posts the same values again. The values are fields of that form, and sluis puts none of them in a URL.
 - **A browser with no session** is told that it is not signed in, with a link back to the application when the way back is good.
 
+##### The person's own sign-ins
+
+A person sees at `/sessions` where they are signed in and ends what they do not want ([#793](https://github.com/truvity/sluis/issues/793)). The page of `/signout` links to it. The page needs a live browser session. Without one it says that nobody is signed in in this browser and nothing else, so it tells nobody whether there are sign-ins elsewhere.
+
+- **What it shows:** the live browser sessions of the person in this tenant, this browser first. For each: when it began, when it ends, when the person last proved who they are and whether with the identity provider or a passkey, and the applications signed in under it, by client id, each with the time of its last refresh. It shows no address of a machine and no name of a browser, because none is stored. Times are UTC. No session id and no `sid` is in the page or in a URL.
+- **What it does not show:** agent sessions, sign-ins in another tenant, and sessions that an application keeps itself.
+- **The buttons** end one sign-in, or every one, this browser included. Ending this browser's own is the sign-out of `/signout`. A button names its entry by a list that is sealed for this person, this browser session and this page, and that lives five minutes. Each entry is also checked against the person when it is opened. The post has the checks of the post of `/signout`.
+- **What ends** is what a sign-out of that browser ends: the session, its human chains, and so its refresh tokens and the devices approved in it that have not polled yet. Applications with a logout address are told. An access token works until it expires, and an application that keeps a session of its own without a logout address keeps it.
+- **Sign out everywhere** reads the person's sign-ins again until it finds none, at most 20 times and within the time of the request. What a finished one guarantees: every sign-in that was there when it last looked is over. A sign-in that begins after that stays.
+- **A failure half-way** leaves this browser signed in where it can, and the page says that not all ended. The same button ends the rest.
+- **A long list** shows 50 sign-ins and says that there are more. "Sign out everywhere" ends those too.
+- **A sign-in that cannot be read,** as after damage in the store, is not listed, and the page says that there is one. Nothing in it says whose it is, so it is not deleted; it admits nobody, and it expires. "Sign out everywhere" ends the chains that name it.
+- **Audit:** `entry.sessions` for the request, and `session.signout` with the number of chains that ended, and for "everywhere" the number of sessions (`sessions_ended`). Looking at the page records no step of `session`.
+
+The functions behind the page find all sign-ins of a subject of a tenant, end one and end all. The operator's command for the same is not built.
+
 ##### Telling applications of a sign-out
 
 A web application that keeps a session of its own sets `backchannel_logout_uri` in its `InstallationClient`, and sluis posts a logout token there when a sign-in session of the application ends (OpenID Connect Back-Channel Logout 1.0; [ADR 0060](/decisions/0060-back-channel-logout-is-sent-from-an-outbox-that-signin-keeps/); [#780](https://github.com/truvity/sluis/issues/780)). The address is `https`; a development boundary also takes `http` on `127.0.0.1` or `[::1]`. It holds no user information and no fragment, and an exchange client has none.
 
-- **What sends one:** the person's sign-out, for each session that it ends, and the reuse of a code or of a refresh token. Nothing else: the client that revokes its own token knows, a session that runs out ends at the client by the same limit, and a client learns at its refresh that a session is dead. Global sign-out is not built.
+- **What sends one:** the person's sign-out, for each session that it ends, whether at `/signout`, `/end_session` or `/sessions`, and the reuse of a code or of a refresh token. Nothing else: the client that revokes its own token knows, a session that runs out ends at the client by the same limit, and a client learns at its refresh that a session is dead. A global sign-out by an operator or by the identity provider is not built.
 - **The token** has `typ` `logout+jwt`, the algorithm of the client's ID tokens, and the claims `iss`, `aud`, `iat`, `exp` (two minutes), `jti`, `sid` and `events`, and no other. It has no `sub`: the application ends the session with that `sid`, which its ID tokens carried.
 - **The request** is a `POST` with the form field `logout_token`. A 2xx answer ends the delivery. A 400 says that the application refused the token, and it is not tried again. Every other answer, a redirect included, and no answer within 10 seconds are retried with a new token.
 - **A sign-out never waits** for an application and never fails because of one. It writes what is owed in the same step as the end of the session, and `session` sends it from a loop. The waits start at 10 seconds, double to at most an hour, and stop after 20 attempts, about 11 hours.

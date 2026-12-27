@@ -175,6 +175,9 @@
       },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "sessions_ended": {
+       "$ref": "defs.schema.json#/$defs/uint"
       }
      },
      "type": "object"

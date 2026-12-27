@@ -28,7 +28,7 @@ var services = []string{"policy", "signer", "key", "store", "writer", "entry", "
 var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
 	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
-	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
+	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.sessions", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -182,6 +182,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 	fmt.Println("\n== 2g. sign-out of the browser, started by an application (/end_session)")
 	if err := s.signOut(ctx); err != nil {
 		return fmt.Errorf("sign-out: %w", err)
+	}
+
+	// --- 2h. The person's own sign-ins: two browsers, one ends the other, then everywhere.
+	fmt.Println("\n== 2h. the person's sign-ins (/sessions)")
+	if remote {
+		skipped("2h. the person's sign-ins", "it signs the account out everywhere")
+	} else if err := ownSessions(ctx, cfg); err != nil {
+		return fmt.Errorf("own sessions: %w", err)
 	}
 
 	if remote {

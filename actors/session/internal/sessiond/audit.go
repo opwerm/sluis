@@ -119,6 +119,7 @@ const (
 	reasonPasskeyClone    = "passkey_clone"    // the counter of a device-bound passkey did not rise
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
+	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again
 
 	// Why a logout token was given up (logout.go).
 	reasonLogoutRefused   = "refused"   // the client answered 400
@@ -132,7 +133,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
-	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonLogoutRefused, reasonLogoutExhausted,
+	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

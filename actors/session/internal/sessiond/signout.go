@@ -18,6 +18,9 @@ import (
 
 // Sign-out of the browser (0018 "Human sessions", 0059).
 //
+// The page of a person's sign-ins (sessions.go) ends this browser the same way, and other sign-ins with the functions of
+// signins.go, which this file uses too.
+//
 //  1. GET /signout (SignOutPage) shows what signing out ends, with a form bound to the browser session.
 //  2. POST /signout (SignOut) ends the human session chains that name the browser session, deletes the BrowserSession, ends
 //     the chains that began meanwhile, and takes the tenant's entry out of the cookie.
@@ -145,16 +148,19 @@ func (s *Service) endChains(ctx context.Context, tenant string, chains []session
 	return n, nil
 }
 
-// deleteBrowserSession deletes the item. One that is gone already is no error.
-func (s *Service) deleteBrowserSession(ctx context.Context, tenant, id string, grant []byte) error {
+// deleteBrowserSession deletes the item. One that is gone already is no error, and is not said to be deleted.
+func (s *Service) deleteBrowserSession(ctx context.Context, tenant, id string, grant []byte) (bool, error) {
 	_, err := s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
 		Operations: []*storev2alpha1.Operation{{Verb: storev2alpha1.Verb_DELETE, Address: browserSessionAddress(tenant, id)}},
 		Grant:      grant,
 	}))
-	if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-		return unavailable("store", err)
+	switch {
+	case err == nil:
+		return true, nil
+	case connect.CodeOf(err) == connect.CodeNotFound:
+		return false, nil
 	}
-	return nil
+	return false, unavailable("store", err)
 }
 
 // liveSession is the browser session that the cookie names in the tenant, nil when there is none; entries is what the
@@ -254,6 +260,13 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 		}
 		return staySignedInPage(ctx, clearFormCookie()), nil
 	}
+	return s.signOutBrowser(ctx, b, form, bs, entries, now)
+}
+
+// signOutBrowser ends the browser session of the cookie (bs, nil when it is gone already) for a person who asked for it on
+// a page of sluis: the post of /signout, and the button of /sessions for this browser.
+func (s *Service) signOutBrowser(ctx context.Context, b *configv2alpha1.Boundary, form *sessionv2alpha1.FormBinding, bs *browserSession, entries []*sessionv2alpha1.SessionCookieEntry, now time.Time) (*connect.Response[typev2alpha1.HttpReply], error) {
+	tenant := b.GetDefaultTenant()
 	cookie, err := s.cookieWithout(ctx, entries, tenant)
 	if err != nil {
 		return nil, err
@@ -293,20 +306,7 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 		}
 		return signOutFailedPage(ctx, cookie, clearFormCookie()), nil
 	}
-	// The chains first: if one cannot be ended, the session is still there and the person can try again.
-	n, err := s.endChains(ctx, tenant, chains, v.grant, now)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.deleteBrowserSession(ctx, tenant, bs.id, v.grant); err != nil {
-		return nil, err
-	}
-	// And once more, for a chain that began between the first listing and the delete.
-	late, err := s.chainsUnder(ctx, tenant, subject, bs.id)
-	if err != nil {
-		return nil, err
-	}
-	m, err := s.endChains(ctx, tenant, late, v.grant, now)
+	n, _, err := s.endSignIn(ctx, tenant, subject, bs.id, chains, func(context.Context) (*verdict, error) { return v, nil }, now)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +314,7 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[sessionv2alp
 	// revoked chain is.
 	s.emit(ctx, audited{
 		action: actionSignout, tenant: tenant, subject: person, policy: v.ref(),
-		sluis: map[string]any{"chains_ended": int64(n + m)},
+		sluis: map[string]any{"chains_ended": int64(n.chains)},
 	})
 	return s.signedOut(ctx, b.GetEnvironment(), form, cookie, clearFormCookie()), nil
 }

@@ -31,8 +31,9 @@ const (
 	// formLife is how long a page's form works.
 	formLife = 5 * time.Minute
 
-	formDevice  = "device"
-	formSignout = "signout"
+	formDevice   = "device"
+	formSignout  = "signout"
+	formSessions = "sessions"
 )
 
 // errForm says the post is not the answer to the page this browser was shown.
@@ -88,7 +89,7 @@ func (s *Service) openForm(ctx context.Context, page, cookie, csrf string, now t
 func htmlPage(ctx context.Context, status int, marker, title, body string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
 	var b strings.Builder
 	b.WriteString(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(title) + `</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>` + html.EscapeString(title) + `</title></head>
 <body data-sluis-page="` + marker + `"><h1>` + html.EscapeString(title) + `</h1>
 ` + body + requestRef(ctx) + `</body></html>
 `)
