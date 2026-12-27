@@ -1,9 +1,11 @@
 # 0017 — Each boundary has its own issuer, a token has one audience, staff sign in with passkeys and step-up, and break-glass recovery uses passkeys held in config
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0092
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
+
+> **Amended 2026-12-26 by [0092](/decisions/0092-a-person-may-approve-a-sign-in-from-chat-and-that-session-is-weak/).** Under "Who signs in at sluis", an installation may also let a person approve a sign-in from chat. That session is weak and meets neither tier.
 
 ## Context
 
