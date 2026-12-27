@@ -5,7 +5,9 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +56,67 @@ func TestCheckInfo(t *testing.T) {
 	}
 	if err := CheckInfo(parsed.RawTBSCertificate, spki); err == nil {
 		t.Error("a TBSCertificate was taken for an info")
+	}
+}
+
+// verifies: REQ-PKI-046
+// key@ signs permitted IP ranges beside a name and with nothing excluded, and no other form of them.
+func TestCheckInfoWithPermittedIPRanges(t *testing.T) {
+	key := newKey(t)
+	spki := spkiOf(t, &key.PublicKey)
+	spec := testSpec()
+	spec.Constraints.IPRanges = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")}
+	good, err := CertificationRequestInfo(spki, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckInfo(good, spki); err != nil {
+		t.Fatalf("the info this package builds with ranges: %v", err)
+	}
+	if err := CheckRequestProfileOf(t, makeRequest(t, key, spec)); err != nil {
+		t.Errorf("the contract's profile refuses it: %v", err)
+	}
+	base := func(tag int, b []byte) asn1.RawValue {
+		return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, Bytes: b}
+	}
+	ip := func(h string) asn1.RawValue {
+		b, err := hex.DecodeString(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base(7, b)
+	}
+	name := base(2, []byte("dev.example.org"))
+	v4 := ip("c0000200ffffff00")
+	all := []asn1.RawValue{base(7, make([]byte, 8)), base(7, make([]byte, 32))}
+	for label, tc := range map[string]struct{ permitted, excluded []asn1.RawValue }{
+		"ranges and no name":        {[]asn1.RawValue{v4}, nil},
+		"host bits":                 {[]asn1.RawValue{name, ip("c0000207ffffff00")}, nil},
+		"a mask with a gap":         {[]asn1.RawValue{name, ip("c0000200ff00ff00")}, nil},
+		"IPv4 written as IPv6":      {[]asn1.RawValue{name, ip("00000000000000000000ffffc0000200ffffffffffffffffffffffffffffff00")}, nil},
+		"both exclusions beside":    {[]asn1.RawValue{name, v4}, all},
+		"one exclusion beside":      {[]asn1.RawValue{name, v4}, all[1:]},
+		"a third excluded range":    {[]asn1.RawValue{name}, append(slices.Clone(all), v4)},
+		"the same exclusion thrice": {[]asn1.RawValue{name}, []asn1.RawValue{all[0], all[1], all[1]}},
+	} {
+		t.Run(label, func(t *testing.T) {
+			nc, err := encodeNameConstraints(tc.permitted, tc.excluded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exts, err := requestedExtensions(testSpec().Constraints)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exts[2].Value = nc
+			info, err := marshalInfo(spki, testSpec().Subject, exts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if CheckInfo(info, spki) == nil {
+				t.Fatal("signed")
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"slices"
 	"testing"
 )
@@ -43,6 +44,14 @@ func TestNameConstraintsAreTheContractsAndNothingElse(t *testing.T) {
 		}
 		return tlv(0x30, parts...)
 	}
+	// permit adds an iPAddress subtree, its address and mask given in hexadecimal, to the permitted subtrees.
+	permit := func(names []byte, addressAndMask string) []byte {
+		b, err := hex.DecodeString(addressAndMask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(bytes.Clone(names), general(0x87, b)...)
+	}
 	withMin := tlv(0x30, tlv(0x87, zero8), tlv(0x80, []byte{0}))
 	withMax := tlv(0x30, tlv(0x87, zero8), tlv(0x81, []byte{5}))
 	for name, tc := range map[string]struct {
@@ -62,7 +71,17 @@ func TestNameConstraintsAreTheContractsAndNothingElse(t *testing.T) {
 		"a trailing byte":                     {append(nc(dns), 0), false},
 		"no permitted subtree":                {nc(nil, v4, v6), false},
 		"an empty permitted list":             {nc([]byte{}), false},
-		"a permitted IP range":                {nc(append(bytes.Clone(dns), general(0x87, []byte{10, 0, 0, 0, 255, 0, 0, 0})...)), false},
+		"a permitted IPv4 range":              {nc(permit(dns, "c0000200ffffff00")), true},
+		"a permitted IPv6 range beside a URI": {nc(permit(uri, "20010db8000000000000000000000000ffffffff000000000000000000000000")), true},
+		"one permitted address":               {nc(permit(dns, "c0000207ffffffff")), true},
+		"IP ranges and no name":               {nc(permit(nil, "c0000200ffffff00")), false},
+		"a range with host bits":              {nc(permit(dns, "c0000207ffffff00")), false},
+		"a mask with a gap":                   {nc(permit(dns, "c0000200ff00ff00")), false},
+		"an IPv4 range written as IPv6":       {nc(permit(dns, "00000000000000000000ffffc0000200ffffffffffffffffffffffffffffff00")), false},
+		"a range of 16 octets":                {nc(permit(dns, "c0000200000000000000000000000000")), false},
+		"a range beside both exclusions":      {nc(permit(dns, "c0000200ffffff00"), v4, v6), false},
+		"a range beside one exclusion":        {nc(permit(dns, "c0000200ffffff00"), v6), false},
+		"a range beside a DNS exclusion":      {nc(permit(dns, "c0000200ffffff00"), general(0x82, []byte("bad.example.org"))), false},
 		"an e-mail name":                      {nc(general(0x81, []byte("example.org"))), false},
 		"a directory name":                    {nc(tlv(0x30, tlv(0xa4, tlv(0x30)))), false},
 		"a DNS name in upper case":            {nc(general(0x82, []byte("Dev.example.org"))), false},

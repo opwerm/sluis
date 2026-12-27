@@ -73,7 +73,7 @@ func (a *app) requestCommand() command {
 			fs.StringVar(&caBundle, "ca-bundle", "", "the CA bundle this host holds, when it holds one: a request whose common name or key is that of a root in it is refused, as a certifier refuses it")
 			fs.Var(&trustDomains, "trust-domain", "a permitted URI host of the intermediate: the boundary's SPIFFE trust domain; repeat for each")
 			fs.Var(&zones, "dns-zone", "a permitted DNS name of the intermediate: a public host or a zone of the boundary; repeat for each")
-			fs.Var(&ranges, "ip-range", "UNUSABLE with ritueel contract v1, which refuses a permitted IP range: a request that carries one is certified by no ritueel certifier. Kept for a certifier that accepts one. With none, every address is excluded")
+			fs.Var(&ranges, "ip-range", "a permitted IP range of the intermediate, IPv4 or IPv6, with no bit set beyond its length, such as 192.0.2.0/24; repeat for each. The certifier accepts a range only when its list holds exactly that entry. With a range, no address outside the ranges is permitted in either family; with none, every address is excluded")
 			fs.BoolVar(&replace, "replace", false, "replace a request of the same stem; an answer to the old request is then refused")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
@@ -115,7 +115,7 @@ func (a *app) requestCommand() command {
 				cons.IPRanges = append(cons.IPRanges, p)
 			}
 			if err := cons.Validate(); err != nil {
-				return cli.Usage(fmt.Errorf("name the boundary's names with --trust-domain and --dns-zone: %w", err))
+				return cli.Usage(fmt.Errorf("name the boundary's names with --trust-domain and --dns-zone, and its ranges with --ip-range: %w", err))
 			}
 			return a.makeRequest(ctx, stem, socket, out, replace, handoff.RequestSpec{Subject: pkix.Name{CommonName: cn}, Constraints: cons, Roots: roots}, res)
 		},

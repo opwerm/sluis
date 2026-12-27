@@ -39,7 +39,7 @@
         "openpgp-card",
         "aws-kms"
       ],
-      "min_firmware": "5.7.0",
+      "min_firmware": "5.7.4",
       "pin_policy": [
         "once",
         "always"
@@ -51,6 +51,10 @@
       ],
       "permitted_dns_names": [
         "example.org"
+      ],
+      "permitted_ip_ranges": [
+        "192.0.2.0/24",
+        "2001:db8::/32"
       ],
       "validity_months": 13,
       "kms_read_roles": {
@@ -64,7 +68,7 @@
         "aws-kms",
         "software"
       ],
-      "min_firmware": "5.7.0",
+      "min_firmware": "5.7.4",
       "pin_policy": [
         "once",
         "always"
@@ -76,6 +80,10 @@
       ],
       "permitted_dns_names": [
         "example.org"
+      ],
+      "permitted_ip_ranges": [
+        "192.0.2.0/24",
+        "2001:db8::/32"
       ],
       "validity_months": 13,
       "kms_read_roles": {
@@ -89,7 +97,7 @@
         "aws-kms",
         "software"
       ],
-      "min_firmware": "5.7.0",
+      "min_firmware": "5.7.4",
       "pin_policy": [
         "once",
         "always"
@@ -118,6 +126,10 @@
         "a-.example.org",
         "a..example.org",
         "a_b.example.org"
+      ],
+      "permitted_ip_ranges": [
+        "192.0.2.0/24",
+        "2001:db8::/32"
       ],
       "validity_months": 13,
       "kms_read_roles": {
@@ -363,6 +375,125 @@
       "files": [
         "requests/x509-dns-excluded.csr.pem",
         "requests/x509-dns-excluded.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted.csr.pem",
+        "requests/x509-ip-permitted.proof.json"
+      ],
+      "expect": "accept"
+    },
+    {
+      "id": "x509-ip-permitted-v4-only",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-v4-only.csr.pem",
+        "requests/x509-ip-permitted-v4-only.proof.json"
+      ],
+      "expect": "accept"
+    },
+    {
+      "id": "x509-ip-permitted-narrower",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-narrower.csr.pem",
+        "requests/x509-ip-permitted-narrower.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-wider",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-wider.csr.pem",
+        "requests/x509-ip-permitted-wider.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-one-unlisted",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-one-unlisted.csr.pem",
+        "requests/x509-ip-permitted-one-unlisted.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-and-all-excluded",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-and-all-excluded.csr.pem",
+        "requests/x509-ip-permitted-and-all-excluded.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-and-v6-excluded",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-and-v6-excluded.csr.pem",
+        "requests/x509-ip-permitted-and-v6-excluded.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-no-name",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-no-name.csr.pem",
+        "requests/x509-ip-permitted-no-name.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-host-bits",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-host-bits.csr.pem",
+        "requests/x509-ip-permitted-host-bits.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-mapped",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-mapped.csr.pem",
+        "requests/x509-ip-permitted-mapped.proof.json"
+      ],
+      "expect": "refuse",
+      "reason": "policy"
+    },
+    {
+      "id": "x509-ip-permitted-mask-gap",
+      "type": "x509-intermediate",
+      "config": "development",
+      "files": [
+        "requests/x509-ip-permitted-mask-gap.csr.pem",
+        "requests/x509-ip-permitted-mask-gap.proof.json"
       ],
       "expect": "refuse",
       "reason": "policy"

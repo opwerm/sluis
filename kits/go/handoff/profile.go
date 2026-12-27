@@ -169,8 +169,7 @@ func checkValue(a atv) error {
 // CheckRequestProfile checks what a request asks for against the contract's profile of an intermediate (the page's "The
 // request"): the subject (CheckSubject) and the extensions. The extensions are exactly these four, each once: basic constraints
 // (critical; cA true, path length 0), key usage (critical; keyCertSign, and cRLSign and digitalSignature may be added), name
-// constraints (critical; at least one permitted subtree, each a DNS name or a URI constraint in the contract's form, a subtree of its
-// base alone; excluded subtrees none, or exactly 0.0.0.0/0 and ::/0) and extended key usage (not critical; serverAuth, clientAuth or
+// constraints (critical; see NameConstraintsOK) and extended key usage (not critical; serverAuth, clientAuth or
 // both, each once). Another extension, a value that is not DER or not this one, a repeated extension and a missing one are
 // `policy`. The names are not compared with a list: that is the certifier's own policy.
 func CheckRequestProfile(r *Request) error {
@@ -263,9 +262,11 @@ func ekuOK(v []byte) bool {
 	return true
 }
 
-// NameConstraintsOK reads a name constraints value in DER and applies the contract's rules: at least one permitted subtree, each
-// a DNS name or a URI constraint in its strict form; each subtree its base alone (no minimum, no maximum, nothing after the base);
-// excluded subtrees none, or exactly the zero IPv4 address with the zero mask and the zero IPv6 address with the zero mask.
+// NameConstraintsOK reads a name constraints value in DER and applies the contract's rules: at least one permitted DNS name
+// or URI constraint in its strict form; permitted IP ranges may be added, each with a contiguous mask, no host bits and no
+// IPv4 address written as IPv6; each subtree its base alone (no minimum, no maximum, nothing after the base); with a
+// permitted range no excluded subtree; with none, no excluded subtree or exactly the zero IPv4 address with the zero mask
+// and the zero IPv6 address with the zero mask.
 func NameConstraintsOK(v []byte) bool {
 	e, err := readOne(v)
 	if err != nil || !e.universal(asn1.TagSequence, true) {
@@ -276,25 +277,39 @@ func NameConstraintsOK(v []byte) bool {
 		return false
 	}
 	permitted, ok := subtreeBases(trees[0], 0)
-	if !ok || len(permitted) == 0 {
+	if !ok {
 		return false
 	}
+	names, ranges := 0, 0
 	for _, b := range permitted {
 		switch {
 		case b.is(asn1.ClassContextSpecific, 2, false):
 			if !ValidDNSName(string(b.content)) {
 				return false
 			}
+			names++
 		case b.is(asn1.ClassContextSpecific, 6, false):
 			if !ValidURIHost(string(b.content)) {
 				return false
 			}
-		default: // an e-mail name, an IP range, an other name, a directory name, ...
+			names++
+		case b.is(asn1.ClassContextSpecific, 7, false):
+			if _, ok := ipRangeOf(b.content); !ok {
+				return false
+			}
+			ranges++
+		default: // an e-mail name, an other name, a directory name, ...
 			return false
 		}
 	}
+	if names == 0 {
+		return false
+	}
 	if len(trees) == 1 {
 		return true
+	}
+	if ranges > 0 {
+		return false
 	}
 	excluded, ok := subtreeBases(trees[1], 1)
 	if !ok || len(excluded) != 2 {

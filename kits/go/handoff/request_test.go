@@ -102,12 +102,21 @@ func TestRequestExcludesEveryIPRangeWhenNoneIsDeclared(t *testing.T) {
 
 func TestConstraintsRefuseWhatCannotBeARequest(t *testing.T) {
 	for name, c := range map[string]Constraints{
-		"no subtree":      {},
-		"upper case":      {DNS: []string{"Dev.Example.org"}},
-		"underscore":      {DNS: []string{"a_b.example.org"}},
-		"empty host":      {URIHosts: []string{""}},
-		"unmasked range":  {IPRanges: []netip.Prefix{netip.MustParsePrefix("198.51.100.7/8")}},
-		"a URL as a host": {URIHosts: []string{"spiffe://dev.example.org"}},
+		"no subtree":         {},
+		"upper case":         {DNS: []string{"Dev.Example.org"}},
+		"underscore":         {DNS: []string{"a_b.example.org"}},
+		"empty host":         {URIHosts: []string{""}},
+		"a URL as a host":    {URIHosts: []string{"spiffe://dev.example.org"}},
+		"ranges and no name": {IPRanges: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}},
+		"unmasked range":     {DNS: []string{"example.org"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("198.51.100.7/8")}},
+		"IPv4 written as IPv6": {
+			DNS: []string{"example.org"}, IPRanges: []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")},
+		},
+		"a range twice": {
+			DNS:      []string{"example.org"},
+			IPRanges: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2001:DB8::/32")},
+		},
+		"no prefix": {DNS: []string{"example.org"}, IPRanges: []netip.Prefix{{}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := CertificationRequestInfo(spkiOf(t, &newKey(t).PublicKey), RequestSpec{Constraints: c}); err == nil {

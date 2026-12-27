@@ -965,8 +965,8 @@ requirements:
       - {kind: test-vectors, ref: "T-23: a root list signed by a key outside the held list; refused and the anchors on disk are unchanged"}
   - id: REQ-ISO-065
     area: ISO
-    statement: "sluis trust sync MUST refuse a root list whose trust sequence is lower than the one it holds."
-    rationale: "Refusing a lower sequence stops a rollback to a list that still names a revoked root."
+    statement: "sluis trust sync MUST refuse a root list whose trust sequence is lower than the one it holds, unless the list removes a held root key and names every root key it removes in its removals."
+    rationale: "Refusing a lower sequence stops a rollback to a list that still names a revoked root, and the exception lets the holder take a stolen root key off a host that took a list the thief signed with a high sequence (ADR 0024)."
     level: MUST
     source: design-decision
     status: planned
@@ -976,7 +976,7 @@ requirements:
       - {id: ST-108, depth: Partial}
     issues: [968]
     verification:
-      - {kind: test-vectors, ref: "T-23: a validly signed root list with a lower sequence; refused and the anchors on disk are unchanged"}
+      - {kind: test-vectors, ref: "T-23: a validly signed root list with a lower sequence that names no removed key; refused and the anchors on disk are unchanged"}
   - id: REQ-ISO-066
     area: ISO
     statement: "key@ MUST refuse to open a grant that was sealed under the grant data key of another boundary."
@@ -1118,8 +1118,8 @@ requirements:
       - {kind: integration-test, ref: "the Boundary documents of two boundaries with one block are refused, naming the field path of each"}
   - id: REQ-ISO-074
     area: ISO
-    statement: "sluis trust sync MUST refuse a root list that has the sequence of the list it holds but different content."
-    rationale: "One sequence names one set of roots, so two lists with the same sequence mean a signing mistake or an attack."
+    statement: "sluis trust sync MUST refuse a root list that has the sequence of the list it holds but different content, unless the list removes a held root key and names every root key it removes in its removals."
+    rationale: "One sequence names one set of roots, so two lists with the same sequence mean a signing mistake or an attack, and the exception is the holder's answer to such an attack (ADR 0024)."
     level: MUST
     source: design-decision
     status: planned
@@ -1128,7 +1128,7 @@ requirements:
     standards: []
     issues: [968]
     verification:
-      - {kind: test-vectors, ref: "T-23: two validly signed root lists with one sequence and different content; the second is refused and the anchors on disk are unchanged"}
+      - {kind: test-vectors, ref: "T-23: two validly signed root lists with one sequence and different content, the second naming no removed key; the second is refused and the anchors on disk are unchanged"}
   - id: REQ-ISO-075
     area: ISO
     statement: "A customer boundary MUST have keys of its own, shared with no other boundary."

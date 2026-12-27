@@ -1,16 +1,16 @@
 {
   "handoff": 1,
   "type": "openpgp-subkey",
-  "request_sha256": "aa7b82749a32f375ea5b7b20df6a0b5dceb57a4fa3d25c1a64b5ce91224adf13",
+  "request_sha256": "34aeb30f331d1589ef06a831570e5df17ed9e7ddf8bd3e0914e9745a805a46ff",
   "outcome": "issued",
   "artifacts": [
     {
       "name": "pgp-kms-valid.bound.pgp",
-      "sha256": "250aef0c5e0700396f7ff977d66aed80a300b9b6c930ba0263e7ce2e97ad0ee2"
+      "sha256": "e558fa2141b39281b054ec9ac00b5c545a2c9f5d98196b968676d95f4a8f4e42"
     }
   ],
   "valid_from": "2026-11-15T12:00:00Z",
   "valid_until": "2027-12-15T12:00:00Z",
-  "issuer": "d3780197fa25eb09d7027128ab3de854e11fe959",
+  "issuer": "108a7509cda1ccee4e7f4cadccc81a9150b6c374",
   "trust_sequence": 7
 }
