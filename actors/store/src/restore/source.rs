@@ -4,8 +4,10 @@
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use anyhow::anyhow;
 use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
-use sluis_backup::{ArchiveKey, Error, Identity, Labels, Stanza, open_p384};
+use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
+use sluis_backup::{ArchiveKey, Error, Identity, Labels, P384Recipient, Stanza, open_p384};
 use sluis_kit::cli::{Refused, Usage};
 use zeroize::Zeroizing;
 
@@ -91,7 +93,11 @@ fn is_name(name: &str) -> bool {
 }
 
 /// The private key of a recipient, held in a file: a test key, or the backup recovery key on the operator's machine.
-pub struct KeyFile(PrivateKey);
+pub struct KeyFile {
+    key: PrivateKey,
+    /// Its public half, by which it knows its own stanza of an archive.
+    recipient: P384Recipient,
+}
 
 /// The largest key file that is read: a P-384 key, locked or not, is far smaller.
 const KEY_FILE_MAX: u64 = 64 * 1024;
@@ -133,15 +139,28 @@ impl KeyFile {
         }
         let sealed = locked::Locked::read(&file)?;
         let der = sealed.open(&ask()?)?;
-        PrivateKey::from_private_key_der(&ECDH_P384, &der)
-            .map(Self)
-            .map_err(|_| Locked::not_opened().into())
+        Self::of(
+            PrivateKey::from_private_key_der(&ECDH_P384, &der).map_err(|_| Locked::not_opened())?,
+        )
     }
 
     fn unlocked(der: &[u8]) -> anyhow::Result<Self> {
-        PrivateKey::from_private_key_der(&ECDH_P384, der)
-            .map(Self)
-            .map_err(|_| Usage("--identity: not a P-384 private key in PKCS#8 DER".into()).into())
+        Self::of(
+            PrivateKey::from_private_key_der(&ECDH_P384, der)
+                .map_err(|_| Usage("--identity: not a P-384 private key in PKCS#8 DER".into()))?,
+        )
+    }
+
+    fn of(key: PrivateKey) -> anyhow::Result<Self> {
+        let public = key
+            .compute_public_key()
+            .map_err(|_| anyhow!("the public key of --identity cannot be made"))?;
+        let der: PublicKeyX509Der<'_> = public
+            .as_der()
+            .map_err(|_| anyhow!("the public key of --identity cannot be written"))?;
+        let recipient = P384Recipient::from_spki(der.as_ref())
+            .map_err(|_| anyhow!("the public key of --identity cannot be read"))?;
+        Ok(Self { key, recipient })
     }
 }
 
@@ -167,7 +186,12 @@ fn contents(path: &Path) -> anyhow::Result<Zeroizing<Vec<u8>>> {
 impl KeyFile {
     /// The key, for the wraps of data keys (`restore prepare`).
     pub(super) fn private(&self) -> &PrivateKey {
-        &self.0
+        &self.key
+    }
+
+    /// The public half of the key, as a recipient.
+    pub(super) fn recipient(&self) -> &P384Recipient {
+        &self.recipient
     }
 }
 
@@ -178,13 +202,13 @@ impl Identity for KeyFile {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        let secret = agreement::agree(
-            &self.0,
-            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
-            Error::Unwrap,
-            |s| Ok(zeroize::Zeroizing::new(s.to_vec())),
-        )?;
-        // A stanza of another recipient does not open: the reader asks the next.
-        Ok(open_p384(labels, stanza, boundary, &secret).ok())
+        // Of another recipient or another method: the reader asks the next, and the key is not used.
+        if !self.recipient.is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        let ephemeral = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
+        agreement::agree(&self.key, ephemeral, Error::Unwrap, |secret| {
+            open_p384(labels, stanza, boundary, secret).map(Some)
+        })
     }
 }

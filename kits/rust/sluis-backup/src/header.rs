@@ -9,15 +9,17 @@ use crate::chunks::Source;
 use crate::error::{Error, Result};
 use crate::item::valid_part;
 use crate::json::{self, B64};
-use crate::key::{ArchiveKey, Identity, is_thumbprint};
+use crate::key::{ArchiveKey, Identity, P384_METHOD, is_recipient, is_thumbprint};
 use crate::{FORMAT_VERSION, Labels};
 
 /// The most recipients of an archive.
 pub const RECIPIENTS_MAX: usize = 16;
 /// The longest header line, with its newline.
 const HEADER_MAX: usize = 64 * 1024;
-/// The longest `enc` and `wrapped` of a recipient.
+/// The longest `enc` and `wrapped` of a recipient of [`P384_METHOD`].
 const FIELD_MAX: usize = 1024;
+/// The same for a method that this release does not know.
+const UNKNOWN_FIELD_MAX: usize = 4096;
 /// The salt of the key derivation.
 pub(crate) const SALT: usize = 32;
 /// HMAC-SHA384 in standard base64.
@@ -31,14 +33,15 @@ pub struct Stanza {
     enc: B64,
     /// How the key was wrapped. A reader passes over a stanza whose method it does not know.
     method: String,
-    /// The recipient's fingerprint: the RFC 7638 thumbprint of its public key.
+    /// The recipient's fingerprint: for [`crate::P384_METHOD`] the RFC 7638 thumbprint of its public key.
     recipient: String,
     /// The wrapped key.
     wrapped: B64,
 }
 
 impl Stanza {
-    /// A stanza of the method `method` for the recipient with the thumbprint `recipient`.
+    /// A stanza of the method `method` for the recipient with the fingerprint `recipient`. A stanza of a method other than
+    /// [`crate::P384_METHOD`] can be made, and [`crate::Builder::seal`] does not write it.
     ///
     /// # Errors
     ///
@@ -74,6 +77,12 @@ impl Stanza {
         &self.wrapped.0
     }
 
+    /// Whether this release knows the method, and so may write it.
+    pub(crate) fn is_known(&self) -> bool {
+        self.method == P384_METHOD
+    }
+
+    /// The rules of a method that is known are its own. Those of any other method only bound what is passed over.
     fn check(&self) -> Result<()> {
         let method = (1..=64).contains(&self.method.len())
             && self
@@ -83,13 +92,18 @@ impl Stanza {
         if !method {
             return Err(Error::Header("a recipient's method is not a name"));
         }
-        if !is_thumbprint(&self.recipient) {
-            return Err(Error::Header("a recipient is not an RFC 7638 thumbprint"));
-        }
-        if self.enc.0.len() > FIELD_MAX
-            || self.wrapped.0.is_empty()
-            || self.wrapped.0.len() > FIELD_MAX
-        {
+        let max = if self.is_known() {
+            if !is_thumbprint(&self.recipient) {
+                return Err(Error::Header("a recipient is not an RFC 7638 thumbprint"));
+            }
+            FIELD_MAX
+        } else {
+            if !is_recipient(&self.recipient) {
+                return Err(Error::Header("a recipient is not a fingerprint"));
+            }
+            UNKNOWN_FIELD_MAX
+        };
+        if self.enc.0.len() > max || self.wrapped.0.is_empty() || self.wrapped.0.len() > max {
             return Err(Error::Header("a wrapped key is outside its bounds"));
         }
         Ok(())
@@ -139,6 +153,16 @@ impl Header {
             .iter()
             .map(|s| s.recipient.clone())
             .collect()
+    }
+
+    /// The recipients with their methods, for the refusal of a key that is none of them. After `check`, so each is a short name.
+    fn listed(&self) -> String {
+        let all: Vec<_> = self
+            .recipients
+            .iter()
+            .map(|s| format!("{} ({})", s.recipient, s.method))
+            .collect();
+        all.join(", ")
     }
 
     fn check(&self) -> Result<()> {
@@ -209,7 +233,7 @@ impl Header {
             .recipients
             .iter()
             .find_map(|s| identity.open(labels, s, &header.boundary).transpose())
-            .ok_or(Error::NoKey)??;
+            .ok_or_else(|| Error::NoKey(header.listed()))??;
         hmac::verify(&key.header_key(labels, header.salt())?, &signed, &mac)
             .map_err(|_| Error::HeaderMac)?;
         Ok((header, key))

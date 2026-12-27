@@ -1154,6 +1154,21 @@ requirements:
     tests: [actors/store/tests/restore_prepare/locked.rs]
     verification:
       - {kind: integration-test, ref: "a passphrase given as an argument or in the environment is refused or not read"}
+  - id: REQ-BACKUP-090
+    area: BACKUP
+    statement: "A reader of an archive MUST pass over a recipient whose method it does not know."
+    rationale: "An archive with a later kind of key then still opens for the recipients that the reader does know (ADR 0010)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [834]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go, actors/store/tests/restore_prepare/mod.rs]
+    verification:
+      - {kind: test-vectors, ref: "an archive whose first recipient has an unknown method opens with the key of the second"}
 
   # ---- the buckets and the copy of the audit log (decision 0090)
   - id: REQ-BACKUP-071

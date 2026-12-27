@@ -26,7 +26,7 @@ impl Identity for Software {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        if stanza.method() != P384_METHOD || stanza.recipient() != self.recipient.thumbprint() {
+        if !self.recipient.is_recipient_of(stanza) {
             return Ok(None);
         }
         let peer = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
@@ -169,15 +169,7 @@ impl Vectors {
     /// The same, with the kinds added in the order of `files`.
     fn write_in(&self, files: Vec<(String, Vec<Item>)>) -> (Vec<u8>, Sealed) {
         let (restore, recovery) = (self.key("restore"), self.key("recovery"));
-        let kinds = self.state.files.iter().map(|f| f.kind.clone());
-        let mut b =
-            Builder::new(LABELS, &self.state.boundary, kinds, Cursor::new(Vec::new())).unwrap();
-        for (kind, items) in files {
-            b.kind(&kind).unwrap();
-            for i in items {
-                b.item(&i).unwrap();
-            }
-        }
+        let b = self.collect(files);
         let key = ArchiveKey::generate().unwrap();
         let wraps = wrap_for(
             &LABELS,
@@ -190,6 +182,47 @@ impl Vectors {
         let sealed = b.seal(self.about(), key, wraps, &mut out).unwrap();
         (out, sealed)
     }
+
+    fn collect(&self, files: Vec<(String, Vec<Item>)>) -> Builder<Cursor<Vec<u8>>> {
+        let kinds = self.state.files.iter().map(|f| f.kind.clone());
+        let mut b =
+            Builder::new(LABELS, &self.state.boundary, kinds, Cursor::new(Vec::new())).unwrap();
+        for (kind, items) in files {
+            b.kind(&kind).unwrap();
+            for i in items {
+                b.item(&i).unwrap();
+            }
+        }
+        b
+    }
+
+    /// The state as a later release may write it: `with` gets the stanza of the restore key, and gives those of the archive.
+    fn write_later(&self, with: impl FnOnce(Stanza) -> Vec<Stanza>) -> Vec<u8> {
+        let key = ArchiveKey::generate().unwrap();
+        let restore = self.key("restore").recipient;
+        let own = restore.wrap(&LABELS, &key, &self.state.boundary).unwrap();
+        let mut out = Vec::new();
+        self.collect(self.items())
+            .write(self.about(), key, with(own), &mut out)
+            .unwrap();
+        out
+    }
+}
+
+/// A stanza of a method that this release does not know, each field as long as given.
+fn later(recipient: usize, enc: usize, wrapped: usize) -> Result<Stanza, Error> {
+    let recipient = "A_later-key.".replace('.', &"x".repeat(recipient - 11));
+    Stanza::new("LATER-METHOD", &recipient, vec![1; enc], vec![2; wrapped])
+}
+
+/// `archive` with its header changed by someone without the archive key: the MAC stays.
+fn edited(archive: &[u8], edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+    let mut lines = archive.splitn(3, |c| *c == b'\n');
+    let (magic, header, rest) = (lines.next(), lines.next(), lines.next());
+    let mut header: serde_json::Value = serde_json::from_slice(header.unwrap()).unwrap();
+    edit(&mut header);
+    let header = json::canonical(&header).unwrap();
+    [magic.unwrap(), &header, rest.unwrap()].join(&b'\n')
 }
 
 /// The tar of an archive.
@@ -410,6 +443,187 @@ fn every_changed_byte_and_every_cut_is_refused() {
         );
     }
     verify(b.as_slice(), &LABELS, &restore).unwrap();
+}
+
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_stanza_of_an_unknown_method_is_passed_over_before_and_after_the_readers_own() {
+    let (v, _) = Vectors::load();
+    let restore = v.key("restore");
+    // The longest fields, in the header and so in the manifest too.
+    let unknown = later(128, 4096, 4096).unwrap();
+    let first = v.write_later(|own| vec![unknown.clone(), own]);
+    let last = v.write_later(|own| vec![own, unknown.clone()]);
+    for b in [&first, &last] {
+        let read = verify(b.as_slice(), &LABELS, &restore).unwrap();
+        assert_eq!(read.manifest.recipients.len(), 2);
+        assert!(
+            read.manifest
+                .recipients
+                .contains(&unknown.recipient().to_owned())
+        );
+    }
+    // The shortest ones, and one stanza of a known method for another key whose `enc` is no point: no ECDH is done with it.
+    let other = v.key("stranger").recipient;
+    let not_ours = Stanza::new(P384_METHOD, other.thumbprint(), vec![], vec![1]).unwrap();
+    let short = Stanza::new("m", "a", vec![], vec![1]).unwrap();
+    let b = v.write_later(|own| vec![short, not_ours, own]);
+    verify(b.as_slice(), &LABELS, &restore).unwrap();
+}
+
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_key_that_no_stanza_is_for_is_told_the_recipients_and_their_methods() {
+    let (v, _) = Vectors::load();
+    let unknown = later(20, 0, 40).unwrap();
+    let refused = |b: &[u8]| match verify(b, &LABELS, &v.key("recovery")) {
+        Err(e @ Error::NoKey(_)) => e.to_string(),
+        other => panic!("{other:?}"),
+    };
+    let only = refused(&v.write_later(|_| vec![unknown.clone()]));
+    let listed = "A_later-keyxxxxxxxxx (LATER-METHOD)";
+    assert!(only.ends_with(&format!("which lists: {listed}")), "{only}");
+    let both = refused(&v.write_later(|own| vec![unknown.clone(), own]));
+    let known = format!("{} ({P384_METHOD})", v.keys["restore"].thumbprint);
+    assert!(
+        both.ends_with(&format!("which lists: {listed}, {known}")),
+        "{both}"
+    );
+}
+
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_changed_stanza_of_an_unknown_method_is_refused() {
+    let (v, _) = Vectors::load();
+    let restore = v.key("restore");
+    let whole = v.write_later(|own| vec![later(20, 40, 40).unwrap(), own]);
+    verify(whole.as_slice(), &LABELS, &restore).unwrap();
+    let code = |b: &[u8]| verify(b, &LABELS, &restore).unwrap_err().code();
+    type Edit = fn(&mut serde_json::Value);
+    let edits: [Edit; 5] = [
+        |h| h["recipients"][0]["enc"] = "AAAA".into(),
+        |h| h["recipients"][0]["method"] = "ANOTHER-METHOD".into(),
+        |h| h["recipients"][0]["recipient"] = "another".into(),
+        |h| h["recipients"][0]["wrapped"] = "AAAA".into(),
+        |h| drop(h["recipients"].as_array_mut().unwrap().remove(0)),
+    ];
+    for (i, edit) in edits.into_iter().enumerate() {
+        assert_eq!(code(&edited(&whole, edit)), "header-mac", "edit {i}");
+    }
+    assert_eq!(edited(&whole, |_| ()), whole);
+    // No byte of the header can change, whatever it then says.
+    let start = whole.iter().position(|c| *c == b'\n').unwrap() + 1;
+    let len = whole[start..].iter().position(|c| *c == b'\n').unwrap();
+    let mut b = whole.clone();
+    for i in start..start + len {
+        b[i] ^= 1;
+        verify(b.as_slice(), &LABELS, &restore).unwrap_err();
+        b[i] ^= 1;
+    }
+}
+
+/// verifies: REQ-BACKUP-090
+#[test]
+fn a_stanza_is_held_to_the_bounds_of_its_method() {
+    let (v, _) = Vectors::load();
+    let restore = v.key("restore");
+    let whole = v.write_later(|own| vec![later(20, 40, 40).unwrap(), own]);
+    let code = |at: usize, field: &str, to: String| {
+        let b = edited(&whole, |h| h["recipients"][at][field] = to.into());
+        verify(b.as_slice(), &LABELS, &restore).unwrap_err().code()
+    };
+    let bytes = |n: usize| json::base64(&vec![0; n]);
+
+    // A method that the reader does not know. What is within the bounds comes as far as the MAC, which was not made for it.
+    for (field, to) in [
+        ("enc", bytes(0)),
+        ("enc", bytes(4096)),
+        ("wrapped", bytes(1)),
+        ("wrapped", bytes(4096)),
+        ("recipient", "_".into()),
+        ("recipient", "-".repeat(128)),
+    ] {
+        let len = to.len();
+        assert_eq!(code(0, field, to), "header-mac", "{field}, {len} long");
+    }
+    for (field, to) in [
+        ("enc", bytes(4097)),
+        ("wrapped", bytes(0)),
+        ("wrapped", bytes(4097)),
+        ("recipient", String::new()),
+        ("recipient", "a".repeat(129)),
+        ("recipient", "a.b".into()),
+        ("recipient", "a b".into()),
+        ("recipient", "é".into()),
+        ("method", String::new()),
+        ("method", "m".repeat(65)),
+        ("method", "a_method".into()),
+    ] {
+        let len = to.len();
+        assert_eq!(code(0, field, to), "header", "{field}, {len} long");
+    }
+
+    // The P-384 method is as strict as it was: nothing of the wider bounds is for it.
+    let me = restore.recipient.thumbprint();
+    for (field, to) in [
+        ("enc", bytes(1025)),
+        ("wrapped", bytes(0)),
+        ("wrapped", bytes(1025)),
+        ("recipient", me[1..].to_owned()),
+        ("recipient", format!("{me}A")),
+        ("recipient", "a".into()),
+    ] {
+        let len = to.len();
+        assert_eq!(code(1, field, to), "header", "{field}, {len} long");
+    }
+    // Within the bounds and of a wrong length, it is the reader's own stanza that does not open, and no missing recipient.
+    for (field, to) in [
+        ("enc", bytes(0)),
+        ("enc", bytes(96)),
+        ("enc", bytes(98)),
+        ("wrapped", bytes(39)),
+        ("wrapped", bytes(41)),
+    ] {
+        let len = to.len();
+        assert_eq!(code(1, field, to), "unwrap", "{field}, {len} long");
+    }
+
+    // The bound of the whole header stays: stanzas that are each within theirs do not widen it.
+    let many = |n: usize| {
+        v.write_later(|own| {
+            let unknown = (0..n).map(|i| later(20 + i, 4096, 4096).unwrap());
+            unknown.chain([own]).collect()
+        })
+    };
+    verify(many(5).as_slice(), &LABELS, &restore).unwrap();
+    let e = verify(many(6).as_slice(), &LABELS, &restore).unwrap_err();
+    assert!(e.to_string().contains("cut off or too long"), "{e}");
+}
+
+/// A stanza of another method can be made, and no archive is written with it.
+///
+/// verifies: REQ-BACKUP-090
+#[test]
+fn the_writer_writes_no_method_that_it_does_not_know() {
+    let (v, _) = Vectors::load();
+    let restore = v.key("restore").recipient;
+    let key = ArchiveKey::generate().unwrap();
+    let own = restore.wrap(&LABELS, &key, "dev").unwrap();
+    let mut out = Vec::new();
+    let e = v
+        .collect(v.items())
+        .seal(
+            v.about(),
+            key,
+            vec![own, later(20, 0, 40).unwrap()],
+            &mut out,
+        )
+        .unwrap_err();
+    assert!(
+        e.to_string().contains("not one that this release writes"),
+        "{e}"
+    );
+    assert!(out.is_empty());
 }
 
 /// The shared secret is the key itself: the fuzz tests below open many archives, and the wrap is not their subject.
@@ -900,11 +1114,11 @@ fn a_header_needs_recipients_and_a_manifest_its_fields() {
     let mut a = v.about();
     a.read_until = "later".into();
     assert!(seal(a, 1).unwrap_err().contains("read_until is not a time"));
-    assert!(Stanza::new("m", "not a thumbprint", vec![], vec![1]).is_err());
+    assert!(Stanza::new(P384_METHOD, "not-a-thumbprint", vec![], vec![1]).is_err());
     let me = restore.recipient.thumbprint();
     assert!(Stanza::new("", me, vec![], vec![1]).is_err());
-    assert!(Stanza::new("m", me, vec![], vec![]).is_err());
-    assert!(Stanza::new("m", me, vec![0; 1025], vec![1]).is_err());
+    assert!(Stanza::new(P384_METHOD, me, vec![], vec![]).is_err());
+    assert!(Stanza::new(P384_METHOD, me, vec![0; 1025], vec![1]).is_err());
 }
 
 #[test]

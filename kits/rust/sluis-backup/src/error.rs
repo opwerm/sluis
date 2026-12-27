@@ -13,8 +13,9 @@ pub enum Error {
     Version(String),
     #[error("the header of the archive: {0}")]
     Header(&'static str),
-    #[error("no key that was given is a recipient of the archive")]
-    NoKey,
+    /// With the recipients that the header lists, each with its method. The header is not authenticated without a key.
+    #[error("no key that was given is a recipient of the archive, which lists: {0}")]
+    NoKey(String),
     #[error(
         "the key cannot be unwrapped: the wrap was changed, or it was made for another boundary or key"
     )]
@@ -62,7 +63,7 @@ impl Error {
             Self::NotAnArchive => "not-an-archive",
             Self::Version(_) => "version",
             Self::Header(_) => "header",
-            Self::NoKey => "no-key",
+            Self::NoKey(_) => "no-key",
             Self::Unwrap => "unwrap",
             Self::HeaderMac => "header-mac",
             Self::Chunk(_) => "chunk",

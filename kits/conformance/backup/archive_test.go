@@ -41,7 +41,9 @@ const (
 	method   = "ECDH-P384-HKDF-SHA384-A256KW"
 	chunk    = 64 * 1024
 	overhead = 12 + 16
-	vectors  = "archive-vectors.json"
+	// The longest header line, with its newline.
+	headerMax = 64 * 1024
+	vectors   = "archive-vectors.json"
 	// What the Rust library wrote of the state of the archive `small`; `cargo test -p sluis-backup -- --ignored` writes it again.
 	rustArchive = "written-by-rust.archive"
 )
@@ -379,7 +381,7 @@ func open(b []byte, with *ecdh.PrivateKey) (*opened, error) {
 	}
 	line, rest, ok := bytes.Cut(rest, []byte("\n"))
 	var h header
-	if !ok || parse(line, &h) != nil || !goodHeader(h) {
+	if !ok || len(line) >= headerMax || parse(line, &h) != nil || !goodHeader(h) {
 		return nil, refused("header")
 	}
 	signed := b[:len(magic)+len(line)+1]
@@ -417,12 +419,28 @@ func open(b []byte, with *ecdh.PrivateKey) (*opened, error) {
 func goodHeader(h header) bool {
 	seen := map[string]bool{}
 	for _, s := range h.Recipients {
-		if seen[s.Recipient] || len(s.Wrapped) == 0 {
+		if seen[s.Recipient] || !goodStanza(s) {
 			return false
 		}
 		seen[s.Recipient] = true
 	}
 	return len(seen) >= 1 && len(seen) <= 16 && len(h.Salt) == 32 && h.Boundary != ""
+}
+
+var (
+	methodForm      = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	fingerprintForm = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+)
+
+// goodStanza holds a stanza of the method that this reader knows to the bounds of that method, and one of any other method to the
+// wider bounds of what is passed over.
+func goodStanza(s stanza) bool {
+	recipient, most := fingerprintForm.MatchString(s.Recipient), 4096
+	if s.Method == method {
+		_, err := base64.RawURLEncoding.Strict().DecodeString(s.Recipient)
+		recipient, most = err == nil && len(s.Recipient) == 43, 1024
+	}
+	return methodForm.MatchString(s.Method) && recipient && len(s.Enc) <= most && len(s.Wrapped) >= 1 && len(s.Wrapped) <= most
 }
 
 func unwrap(h header, with *ecdh.PrivateKey) ([]byte, error) {

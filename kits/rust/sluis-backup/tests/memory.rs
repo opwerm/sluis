@@ -6,7 +6,9 @@
 use std::io::{Seek, SeekFrom};
 
 use sluis_backup::sluis::{LABELS, backed_up_kinds};
-use sluis_backup::{About, ArchiveKey, Builder, Error, Identity, Item, Labels, Stanza, verify};
+use sluis_backup::{
+    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384_METHOD, Stanza, verify,
+};
 
 /// The most the process may take, in KiB: the archive is four times as large.
 const BOUND: u64 = 16 * 1024;
@@ -52,7 +54,8 @@ fn an_archive_four_times_the_bound_is_written_and_read_within_it() {
         }
     }
     let raw = [9; 32];
-    let stanza = Stanza::new("TEST", &"A".repeat(43), Vec::new(), raw.to_vec()).unwrap();
+    // The writer writes no other method.
+    let stanza = Stanza::new(P384_METHOD, &"A".repeat(43), Vec::new(), raw.to_vec()).unwrap();
     let about = About {
         release: "test".into(),
         created_at: "2026-12-24T17:00:00Z".into(),
