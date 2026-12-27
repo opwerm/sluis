@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -35,11 +36,15 @@ func importsOf(t *testing.T, name string, src any) []string {
 
 // scopedImports are the modules approved for one place only (docs/reference/approved-libraries.yaml): go-webauthn for the
 // WebAuthn ceremonies of session, whose files are under actors/session/. Its metadata package is imported nowhere: it parses
-// the FIDO metadata service blob with golang-jwt, and sluis does not use that service. atoom's key pair is for key@'s package
-// wrap, which alone decides what a wrap is bound to.
-var scopedImports = []struct{ module, dir string }{
-	{"github.com/go-webauthn/webauthn", "actors/session/"},
-	{"atoom.id/key/pair", "actors/key/internal/wrap/"},
+// the FIDO metadata service blob with golang-jwt, and sluis does not use that service. atoom's key pair is for two places:
+// key@'s package wrap, which alone decides what a wrap is bound to, and kits/go/pinrelease, where the loaders of the
+// KeyPlan (key@ and the card driver) read a public pair and its label with atoom's reader, so there is no second one.
+var scopedImports = []struct {
+	module string
+	dirs   []string
+}{
+	{"github.com/go-webauthn/webauthn", []string{"actors/session/"}},
+	{"atoom.id/key/pair", []string{"actors/key/internal/wrap/", "kits/go/pinrelease/"}},
 }
 
 const neverImported = "github.com/go-webauthn/webauthn/metadata"
@@ -50,8 +55,9 @@ func outOfScope(file, imp string) (string, bool) {
 		return imp + " is imported nowhere", true
 	}
 	for _, sc := range scopedImports {
-		if (imp == sc.module || strings.HasPrefix(imp, sc.module+"/")) && !strings.HasPrefix(file, sc.dir) {
-			return imp + " is for " + sc.dir + " alone", true
+		inside := slices.ContainsFunc(sc.dirs, func(dir string) bool { return strings.HasPrefix(file, dir) })
+		if (imp == sc.module || strings.HasPrefix(imp, sc.module+"/")) && !inside {
+			return imp + " is for " + strings.Join(sc.dirs, " and ") + " alone", true
 		}
 	}
 	return "", false
@@ -93,7 +99,7 @@ func TestTheRefusedImportDetectorSeesEveryForm(t *testing.T) {
 }
 
 // The scope check finds a file outside actors/session/ that imports go-webauthn, the metadata package from anywhere, and a file
-// outside key@'s package wrap that imports atoom's key pair.
+// outside key@'s package wrap and kits/go/pinrelease that imports atoom's key pair.
 func TestTheScopeOfALibraryIsChecked(t *testing.T) {
 	for _, c := range []struct {
 		file, imp string
@@ -110,6 +116,9 @@ func TestTheScopeOfALibraryIsChecked(t *testing.T) {
 		{"actors/key/x.go", "github.com/go-webauthn/webauthn-not-this/x", false},
 		{"actors/key/internal/wrap/pair.go", "atoom.id/key/pair", false},
 		{"actors/key/internal/keyd/x.go", "atoom.id/key/pair", true},
+		{"kits/go/pinrelease/pairs.go", "atoom.id/key/pair", false},
+		{"kits/go/other/x.go", "atoom.id/key/pair", true},
+		{"drivers/key/yubikey-piv/x.go", "atoom.id/key/pair", true},
 		{"kits/conformance/backup/x_test.go", "atoom.id/key/pair", true},
 		{"actors/key/internal/keyd/x.go", "atoom.id/key/pinrelease", false},
 	} {

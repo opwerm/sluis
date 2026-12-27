@@ -161,6 +161,13 @@ func (s *Server) rewrapKnown(ctx context.Context) error {
 
 func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
 	set, err := s.recipients(ctx)
+	if errors.Is(err, errPairPlan) {
+		// No recipient, so no wrap is written. The pass still runs, so that a key whose wraps were erased leaves the
+		// cache (dropErased), and it ends with the reason as its error.
+		p := &pass{paced: paced}
+		p.fail(err)
+		return p, nil
+	}
 	if err != nil {
 		return nil, err
 	}

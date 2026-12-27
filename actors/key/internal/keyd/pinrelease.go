@@ -182,7 +182,22 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 		return nil, refused("slot-map")
 	}
 	listed, err := plannedRecipients(plan)
-	if err != nil || !slices.Contains(listed, recipientID) {
+	if err != nil {
+		return nil, refused("unlisted")
+	}
+	pairs, err := planPairs(plan)
+	if err != nil {
+		return nil, refused("unlisted")
+	}
+	// In a plan that names pairs, the node is listed by the entry of node_keys whose P-384 half is its wrapping key.
+	pairLabel := ""
+	if pairs != nil {
+		p, ok := pairs.NodeOf(wrap.GetPublicKey())
+		if !ok {
+			return nil, refused("unlisted")
+		}
+		pairLabel = p.Label
+	} else if !slices.Contains(listed, recipientID) {
 		return nil, refused("unlisted")
 	}
 	pub, err := parseP384(rel.GetPublicKey())
@@ -193,7 +208,7 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 	if err != nil {
 		return nil, refused("slot-map")
 	}
-	if why, err := s.peerRevoked(ctx, rc, kid, recipientID); err != nil {
+	if why, err := s.peerRevoked(ctx, rc, kid, recipientID, pairLabel); err != nil {
 		return nil, err
 	} else if why != "" {
 		return nil, refused("revoked")
@@ -219,13 +234,22 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 
 // peerRevoked says which KeyRevocation stops a peer's PIN release: its pin-release key or its wrapping key by kid, or its
 // recipient (ADR 0041, "Boards"). An unreadable store@ is an error: "not revoked" is verified, never assumed.
-func (s *Server) peerRevoked(ctx context.Context, rc *revCache, kid, recipientID string) (string, error) {
-	// One listing for the three ids: a Get of an id that is not revoked is a refusal that store@ audits.
+//
+// recipientID is the thumbprint of the wrapping key, the P-384 key in the card. pairLabel is the label of the node's pair
+// in a plan that names pairs, and empty otherwise. A revocation names a node's recipient by either: recipient/<the label
+// made from the thumbprint>, which stands for the card key in both forms, or recipient/<pair label>, which stands for
+// that pair and stops nothing once the plan lists the node with another one.
+func (s *Server) peerRevoked(ctx context.Context, rc *revCache, kid, recipientID, pairLabel string) (string, error) {
+	// One listing for all the ids: a Get of an id that is not revoked is a refusal that store@ audits.
 	ids, err := s.revocationSet(ctx, rc)
 	if err != nil {
 		return "", unavailable(reasonStore)
 	}
-	for _, id := range []string{revocationID(targetKid, kid), revocationID(targetKid, recipientID), targetRecipient + "/" + recipientLabel(recipientID)} {
+	stops := []string{revocationID(targetKid, kid), revocationID(targetKid, recipientID), targetRecipient + "/" + recipientLabel(recipientID)}
+	if pairLabel != "" {
+		stops = append(stops, targetRecipient+"/"+pairLabel)
+	}
+	for _, id := range stops {
 		if _, ok := ids[id]; ok {
 			return id, nil
 		}
@@ -234,7 +258,7 @@ func (s *Server) peerRevoked(ctx context.Context, rc *revCache, kid, recipientID
 }
 
 // selfRevoked says why this node releases no PIN: "self-revoked" when KeyRevocation lists its own pin-release key or
-// wrapping key by kid, or its recipient, the three that stop a peer (peerRevoked), and "self-keys" when it holds no
+// wrapping key by kid, or its recipient by either name, those that stop a peer (peerRevoked), and "self-keys" when it holds no
 // pin-release or wrapping key to check. An unreadable store@ is an error, as for a peer.
 func (s *Server) selfRevoked(ctx context.Context, rc *revCache) (string, error) {
 	rel, okRel := s.keys[pinReleasePurpose]
@@ -242,7 +266,22 @@ func (s *Server) selfRevoked(ctx context.Context, rc *revCache) (string, error) 
 	if !okRel || !okWrap {
 		return "self-keys", nil
 	}
-	why, err := s.peerRevoked(ctx, rc, rel.keyID, wrap.keyID)
+	// This node's pair label, when the plan lists it as a pair.
+	plan, err := readKind(ctx, s, s.plan)
+	if err != nil {
+		return "", err
+	}
+	pairs, err := planPairs(plan)
+	if err != nil {
+		return "", err
+	}
+	pairLabel := ""
+	if pairs != nil {
+		if p, ok := pairs.NodeOf(wrap.spki); ok {
+			pairLabel = p.Label
+		}
+	}
+	why, err := s.peerRevoked(ctx, rc, rel.keyID, wrap.keyID, pairLabel)
 	if err != nil {
 		return "", err
 	}

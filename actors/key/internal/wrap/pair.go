@@ -16,6 +16,8 @@ import (
 // Nothing makes or opens such a wrap yet.
 
 const (
+	// PairForm is the name of the form, as a DataKeyWrap says it in its field form.
+	PairForm = pair.Form
 	// PairEncLen is the length of what the sender adds: the ML-KEM ciphertext and an ephemeral P-384 point.
 	PairEncLen = pair.EncapsulatedSize
 	// PairWrappedLen is the length of a data key that is sealed for a pair.

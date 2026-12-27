@@ -827,7 +827,7 @@ requirements:
       - {kind: integration-test, ref: "a recovery key listed after key@ restarted gets the wraps of tenants that nothing has used since"}
   - id: REQ-KEYS-285
     area: KEYS
-    statement: "The KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
+    statement: "In a KeyPlan whose recipients are thumbprints, the KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
     rationale: "The list of recipients stays the one answer to who may receive a wrap, and a node's own key is not a recovery key (ADR 0006)."
     level: MUST
     source: design-decision

@@ -70,6 +70,13 @@ func planPayload(t *testing.T, plan *configv2alpha1.KeyPlan) []byte {
 		}
 		item["recovery_keys"] = keys
 	}
+	if len(plan.GetNodeKeys()) > 0 {
+		var keys []string
+		for _, k := range plan.GetNodeKeys() {
+			keys = append(keys, base64.RawURLEncoding.EncodeToString(k))
+		}
+		item["node_keys"] = keys
+	}
 	var purposes []map[string]string
 	for _, p := range plan.GetPurposes() {
 		m := map[string]string{"purpose": p.GetPurpose(), "algorithm": p.GetAlgorithm()}

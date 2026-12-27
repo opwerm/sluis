@@ -263,9 +263,17 @@ func (s *Server) Init(ctx context.Context) error {
 		"keyplan_sha384": s.plan.last.sha384, "boundary_sha384": s.boundary.last.sha384,
 	}})
 	listed, _ := plannedRecipients(plan)
+	pairs, _ := planPairs(plan)
+	own := slices.Contains(listed, s.wrappingID)
+	if pairs != nil {
+		own = listsOwnKey(pairs, s.keys[wrappingPurpose].spki)
+	}
 	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "purposes", len(s.keys),
-		"cache_ttl", s.cache.ttl.String(), "wrapping_key_id", s.wrappingID, "listed", slices.Contains(listed, s.wrappingID))
-	if !slices.Contains(listed, s.wrappingID) {
+		"cache_ttl", s.cache.ttl.String(), "wrapping_key_id", s.wrappingID, "listed", own)
+	switch {
+	case pairs != nil:
+		slog.Warn(noPairWraps)
+	case !own:
 		slog.Warn("this node's wrapping key is not in the KeyPlan recipients: it makes no data key and gets no wrap until it is listed",
 			"wrapping_key_id", s.wrappingID)
 	}
@@ -436,14 +444,5 @@ func spkiThumbprint(spki []byte) (string, error) {
 	return thumbprint(pub)
 }
 
-// thumbprintLen is the length of an unpadded base64url SHA-256 (RFC 7638 uses SHA-256).
-const thumbprintLen = 43
-
 // validRecipientID reports whether id has the form of a thumbprint: the unpadded base64url of 32 bytes.
-func validRecipientID(id string) bool {
-	if len(id) != thumbprintLen {
-		return false
-	}
-	b, err := base64.RawURLEncoding.Strict().DecodeString(id)
-	return err == nil && len(b) == sha256.Size
-}
+func validRecipientID(id string) bool { return pinrelease.IsThumbprint(id) }

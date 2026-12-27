@@ -1,0 +1,235 @@
+{
+  "description": "Cases of a KeyPlan and a BackupPlan that name pairs (ADR 0101), beside the older form. Public test data, made for these tests. Both judges of a KeyPlan read this file: key@ (actors/key/internal/keyd/pair_plan_test.go) and store@ (actors/store/src/config/rules.rs); a BackupPlan is judged by store@ alone. A case is accepted, or refused with the field that refused_path names and words that hold rule. A pair is the ML-KEM-1024 half of the key `mlkem` of tests/testdata/key/pair-wrap-vectors.json followed by the P-384 point of `spki`. In a payload, {{pair:x}} is the joined public pair, {{label:x}} its label, {{spki:x}} the P-384 half alone, {{compressed:x}} that half with its point compressed, {{short:x}} the pair without its last byte, {{badmlkem:x}} the pair with an ML-KEM-1024 half that is not encoded as one, {{badpoint:x}} the pair with a point that is not on the curve.",
+  "pairs": {
+    "n1": {
+      "mlkem": "own",
+      "spki": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEgffB5qzPhbpO8OWEC-JnYD9cDbLkauN7FQDUtEBdsegNmKufUllxFHaqJHAq2i5vASBQBfDqZ2qJMOh5ohyLFU8poyI1BvWWiavDZc_dKHjuNhDcrqxurVYondI6H4Vs"
+    },
+    "n1-other-mlkem": {
+      "mlkem": "own, with another ML-KEM-1024 half",
+      "spki": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEgffB5qzPhbpO8OWEC-JnYD9cDbLkauN7FQDUtEBdsegNmKufUllxFHaqJHAq2i5vASBQBfDqZ2qJMOh5ohyLFU8poyI1BvWWiavDZc_dKHjuNhDcrqxurVYondI6H4Vs"
+    },
+    "n2": {
+      "mlkem": "own, with another ML-KEM-1024 half",
+      "spki": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEaA6rjSGqpCOeZNU4S7BqzCziVjyERWQu_E66V1kpXSa1rrZmYMBbzfrEVuiTnoWBndMY0s05vTKggQpaOUyO26LCD8RCIRrhhGdrwlnPho1NbQXqxK7_-Ui17nONT7Pw"
+    },
+    "r1": {
+      "mlkem": "own",
+      "spki": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE-BnTcykx8D1JPbJXMYkaKROApLjV_8blx481WwdiVRMaWLzzPEzd-nNZTPE2Q1FUMHp6BmWiR55WXPZ_1XPxXgDIPntLQs0zRxsvE3ad69zFyXYQOkUqeGPebNA41Qpu"
+    }
+  },
+  "cases": [
+    {
+      "name": "the older form, as before",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["wVqUmfauOQfnHSIS6Qehhafsse2TLRHEkLnXyrtYADw", "Qen-O4xLXYOl6e5Ecdl9fz7Ezih6G9PEnUDhNdra3MU"], "recovery_keys": ["{{spki:r1}}"]}}
+    },
+    {
+      "name": "no recipients, as before",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": []}}
+    },
+    {
+      "name": "pairs: a node and a recovery key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "{{label:r1}}"], "recovery_keys": ["{{pair:r1}}"], "node_keys": ["{{pair:n1}}"], "slot_map": [{"node": "node-1", "slots": [{"slot": "9d", "purpose": "wrapping", "public_key": "{{spki:n1}}"}]}]}}
+    },
+    {
+      "name": "pairs: two nodes and no slot map",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "{{label:n2}}"], "node_keys": ["{{pair:n1}}", "{{pair:n2}}"]}}
+    },
+    {
+      "name": "a recipient of 43 characters that is not the canonical spelling",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaB"]}},
+      "refused_path": "recipients[0]",
+      "rule": "is not an RFC 7638 thumbprint or the label of a pair"
+    },
+    {
+      "name": "a label whose last character is not a or q",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "recipients[1]",
+      "rule": "is not an RFC 7638 thumbprint or the label of a pair"
+    },
+    {
+      "name": "a thumbprint beside a label",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "wVqUmfauOQfnHSIS6Qehhafsse2TLRHEkLnXyrtYADw"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "recipients[1]",
+      "rule": "one plan has one form"
+    },
+    {
+      "name": "a pair as a recovery key and thumbprints as recipients",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["Qen-O4xLXYOl6e5Ecdl9fz7Ezih6G9PEnUDhNdra3MU"], "recovery_keys": ["{{pair:r1}}"]}},
+      "refused_path": "recipients[0]",
+      "rule": "one plan has one form"
+    },
+    {
+      "name": "node_keys and thumbprints as recipients",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["wVqUmfauOQfnHSIS6Qehhafsse2TLRHEkLnXyrtYADw"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "recipients[0]",
+      "rule": "one plan has one form"
+    },
+    {
+      "name": "a recovery key of the older form in a plan of pairs",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "recovery_keys": ["{{spki:r1}}"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "recovery_keys[0]",
+      "rule": "is a key of the older form in a plan that names pairs"
+    },
+    {
+      "name": "a node key of the older form",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{spki:n1}}"]}},
+      "refused_path": "node_keys[0]",
+      "rule": "is a key of the older form in a plan that names pairs"
+    },
+    {
+      "name": "a pair of the wrong length",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:r1}}"], "recovery_keys": ["{{short:r1}}"]}},
+      "refused_path": "recovery_keys[0]",
+      "rule": "is not the joined public pair"
+    },
+    {
+      "name": "a pair whose ML-KEM half is not encoded as one",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{badmlkem:n1}}"]}},
+      "refused_path": "node_keys[0]",
+      "rule": "is not the joined public pair"
+    },
+    {
+      "name": "a pair whose point is not on the curve",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{badpoint:n1}}"]}},
+      "refused_path": "node_keys[0]",
+      "rule": "is not the joined public pair"
+    },
+    {
+      "name": "a node key that recipients does not list",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{pair:n1}}", "{{pair:n2}}"]}},
+      "refused_path": "node_keys[1]",
+      "rule": "has a label that recipients does not list"
+    },
+    {
+      "name": "a node key listed twice",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{pair:n1}}", "{{pair:n1}}"]}},
+      "refused_path": "node_keys[1]",
+      "rule": "is listed twice"
+    },
+    {
+      "name": "one pair as a recovery key and as a node key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "recovery_keys": ["{{pair:n1}}"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "node_keys[0]",
+      "rule": "is listed twice"
+    },
+    {
+      "name": "a P-384 half twice, with another ML-KEM half",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "{{label:n1-other-mlkem}}"], "node_keys": ["{{pair:n1}}", "{{pair:n1-other-mlkem}}"]}},
+      "refused_path": "node_keys[1]",
+      "rule": "has a P-384 half that another entry has"
+    },
+    {
+      "name": "a recipient with no pair",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "{{label:r1}}"], "node_keys": ["{{pair:n1}}"]}},
+      "refused_path": "recipients[1]",
+      "rule": "has no pair in recovery_keys or node_keys"
+    },
+    {
+      "name": "labels and no public halves at all",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"]}},
+      "refused_path": "recipients[0]",
+      "rule": "has no pair in recovery_keys or node_keys"
+    },
+    {
+      "name": "the P-384 half of a recovery key is a key of the slot map",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:r1}}"], "recovery_keys": ["{{pair:r1}}"], "slot_map": [{"node": "node-1", "slots": [{"slot": "87", "purpose": "pin-release", "public_key": "{{spki:r1}}"}]}]}},
+      "refused_path": "recovery_keys[0]",
+      "rule": "has the P-384 half of a key of a node in the slot map"
+    },
+    {
+      "name": "the P-384 half of a recovery key is a compressed key of the slot map",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:r1}}"], "recovery_keys": ["{{pair:r1}}"], "slot_map": [{"node": "node-1", "slots": [{"slot": "87", "purpose": "pin-release", "public_key": "{{compressed:r1}}"}]}]}},
+      "refused_path": "recovery_keys[0]",
+      "rule": "has the P-384 half of a key of a node in the slot map"
+    },
+    {
+      "name": "a wrapping key of the slot map that is the half of no node key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{pair:n1}}"], "slot_map": [{"node": "node-1", "slots": [{"slot": "9d", "purpose": "wrapping", "public_key": "{{spki:n2}}"}]}]}},
+      "refused_path": "slot_map[0].slots[0].public_key",
+      "rule": "is not the P-384 half of an entry of node_keys"
+    },
+    {
+      "name": "two nodes of the slot map with one wrapping key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{pair:n1}}"], "slot_map": [{"node": "node-1", "slots": [{"slot": "9d", "purpose": "wrapping", "public_key": "{{spki:n1}}"}]}, {"node": "node-2", "slots": [{"slot": "9d", "purpose": "wrapping", "public_key": "{{spki:n1}}"}]}]}},
+      "refused_path": "slot_map[1].slots[0].public_key",
+      "rule": "is the wrapping key of another node of the slot map"
+    },
+    {
+      "name": "a backup plan of the older form, as before",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{spki:n1}}"}, {"role": "recovery", "public_key": "{{spki:r1}}"}]}}
+    },
+    {
+      "name": "a backup plan of pairs",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:n1}}"}, {"role": "recovery", "public_key": "{{pair:r1}}"}]}}
+    },
+    {
+      "name": "a backup plan with a pair and a key of the older form",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:n1}}"}, {"role": "recovery", "public_key": "{{spki:r1}}"}]}},
+      "refused_path": "recipients[1].public_key",
+      "rule": "is a key of the older form in a plan that names pairs"
+    },
+    {
+      "name": "a backup plan with something that is no pair beside a pair",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:n1}}"}, {"role": "recovery", "public_key": "{{short:r1}}"}]}},
+      "refused_path": "recipients[1].public_key",
+      "rule": "is not the joined public pair"
+    },
+    {
+      "name": "a backup plan with a pair that atoom's reader refuses",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "recovery", "public_key": "{{badpoint:r1}}"}]}},
+      "refused_path": "recipients[0].public_key",
+      "rule": "is not the joined public pair"
+    },
+    {
+      "name": "a backup plan with one pair twice",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:r1}}"}, {"role": "recovery", "public_key": "{{pair:r1}}"}]}},
+      "refused_path": "recipients[1].public_key",
+      "rule": "is listed twice"
+    },
+    {
+      "name": "a backup plan with one P-384 half twice",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:n1}}"}, {"role": "recovery", "public_key": "{{pair:n1-other-mlkem}}"}]}},
+      "refused_path": "recipients[1].public_key",
+      "rule": "has a P-384 half that another entry has"
+    },
+    {
+      "name": "a backup plan of pairs with no recovery key",
+      "kind": "BackupPlan",
+      "payload": {"default": {"recipients": [{"role": "restore", "public_key": "{{pair:n1}}"}]}},
+      "refused_path": "recipients",
+      "rule": "must have a recovery key"
+    }
+  ]
+}

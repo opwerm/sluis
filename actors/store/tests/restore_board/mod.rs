@@ -320,6 +320,19 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
     })
     .await;
     refused("a wrap with no index", &|i| i.add[0].indexes.clear()).await;
+    refused("a wrap of another form", &|i| {
+        use base64::Engine as _;
+        use buffa::Message as _;
+
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut wrap = sluis_proto::sluis::key::v2alpha1::DataKeyWrap::decode_from_slice(
+            &b64.decode(&i.add[0].value).unwrap(),
+        )
+        .unwrap();
+        wrap.form = "atoom-key-pair-v1".to_owned();
+        i.add[0].value = b64.encode(wrap.encode_to_vec());
+    })
+    .await;
     refused("a node that the KeyPlan does not list", &|i| {
         i.node_thumbprint = Some(Key::new().recipient().thumbprint().to_owned());
     })

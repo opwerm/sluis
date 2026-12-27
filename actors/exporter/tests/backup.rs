@@ -980,6 +980,80 @@ async fn a_run_that_dies_between_the_fact_and_the_state_says_the_fact_again() {
     assert!(w.blob.sent().is_empty(), "nothing is sent again");
 }
 
+/// The joined public pair of the first key of the public vectors of a wrap for a pair.
+fn a_public_pair() -> Vec<u8> {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/testdata/key/pair-wrap-vectors.json"
+    ))
+    .unwrap();
+    let hex = vectors["keys"][0]["public"].as_str().unwrap();
+    (0..hex.len() / 2)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+/// A plan of one recovery recipient that is a pair, with a restore recipient as given.
+fn pair_plan(restore: Vec<u8>) -> Vec<u8> {
+    let recipient = |role: &str, public_key| BackupRecipient {
+        role: role.into(),
+        public_key,
+        ..BackupRecipient::default()
+    };
+    BackupPlan {
+        interval: Wire {
+            seconds: 3600,
+            ..Wire::default()
+        }
+        .into(),
+        recipients: vec![
+            recipient("restore", restore),
+            recipient("recovery", a_public_pair()),
+        ],
+        ..BackupPlan::default()
+    }
+    .encode_to_vec()
+}
+
+/// A plan that names a pair gets no archive, never one for a part of its recipients, and the job says why. What an
+/// earlier plan stored stays, and the store is not written to.
+#[tokio::test]
+async fn a_plan_that_names_a_pair_makes_no_archive() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _said = tracing::subscriber::set_default(subscriber);
+
+    for mixed in [false, true] {
+        let w = World::new().await;
+        let restore = if mixed {
+            w.restore.spki()
+        } else {
+            a_public_pair()
+        };
+        w.store
+            .put("backup-plan", "", "default", &pair_plan(restore));
+        let before = w.store.vault.lock().unwrap().items.clone();
+        let mut job = w.job();
+        assert_eq!(job.tick(false).await, Outcome::Failed("plan_invalid"));
+        assert_eq!(job.tick(true).await, Outcome::Failed("plan_invalid"));
+        assert!(w.blob.sent().is_empty(), "mixed: {mixed}");
+        assert!(w.work_is_empty(), "mixed: {mixed}");
+        assert!(w.state().pending.is_none(), "mixed: {mixed}");
+        assert!(w.spool.of("backup.completed").is_empty(), "mixed: {mixed}");
+        assert_eq!(w.spool.of("backup.failed").len(), 2, "mixed: {mixed}");
+        assert_eq!(
+            w.store.vault.lock().unwrap().items,
+            before,
+            "mixed: {mixed}"
+        );
+    }
+    let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(said.contains(exporter::backup::NO_PAIR_WRAPS), "{said}");
+}
+
 #[tokio::test]
 async fn an_old_pending_archive_is_sent_and_a_fresh_one_follows() {
     let w = World::new().await;

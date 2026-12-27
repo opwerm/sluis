@@ -298,6 +298,14 @@ func (s *Server) unwrap(ctx context.Context, ref keyRef, w *keyv2alpha1.DataKeyW
 	if ref.store != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.recipient {
 		return nil, errors.New("keyd: the wrap does not match its address")
 	}
+	// The form says what the other fields hold, so one that is not the older form is never read as the older form.
+	switch form := w.GetForm(); form {
+	case "":
+	case wrap.PairForm:
+		return nil, fmt.Errorf("keyd: the wrap is of the form %s, for a pair, and this build does not open it", wrap.PairForm)
+	default:
+		return nil, fmt.Errorf("keyd: the wrap has the form %.64q, which this build does not know", form)
+	}
 	if _, err := wrap.ParsePublic(w.GetEphemeralPublic()); err != nil {
 		return nil, errors.New("keyd: the wrap has a bad ephemeral key")
 	}
@@ -335,6 +343,10 @@ func (s *Server) wrapFor(ref keyRef, r recipient, dataKey []byte) (wrapItem, err
 // theirs is read and opened. It returns the audit facts of the new key for the caller to emit.
 func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, error) {
 	set, err := s.recipients(ctx)
+	if errors.Is(err, errPairPlan) {
+		slog.Warn(noPairWraps, "purpose", ref.purpose)
+		return nil, nil, unavailable(reasonWrap)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

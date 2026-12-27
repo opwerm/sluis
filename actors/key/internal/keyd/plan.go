@@ -1,7 +1,6 @@
 package keyd
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -206,17 +205,15 @@ func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
 			plan.Recipients = append(plan.Recipients, r.Value)
 		}
 	}
+	// base64url without padding, as the byte fields of the slot map are (the schema holds the alphabet).
 	if n := o.take("recovery_keys"); !isNull(n) {
-		if n.Kind != yaml.SequenceNode {
-			return nil, fmt.Errorf("%s: must be a list", o.at("recovery_keys"))
+		if plan.RecoveryKeys, err = pinrelease.DecodeKeyList(n, o.at("recovery_keys")); err != nil {
+			return nil, err
 		}
-		for i, k := range n.Content {
-			// base64url without padding, as the byte fields of the slot map are (the schema holds the alphabet).
-			der, err := base64.RawURLEncoding.Strict().DecodeString(k.Value)
-			if !configpayload.IsString(k) || k.Value == "" || err != nil {
-				return nil, fmt.Errorf("%s[%d]: must be base64url without padding", o.at("recovery_keys"), i)
-			}
-			plan.RecoveryKeys = append(plan.RecoveryKeys, der)
+	}
+	if n := o.take("node_keys"); !isNull(n) {
+		if plan.NodeKeys, err = pinrelease.DecodeKeyList(n, o.at("node_keys")); err != nil {
+			return nil, err
 		}
 	}
 	if n := o.take("slot_map"); !isNull(n) {
