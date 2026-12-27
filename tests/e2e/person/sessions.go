@@ -102,6 +102,10 @@ func ownSessions(ctx context.Context, cfg *config) error {
 	if n := strings.Count(shown, `data-sluis-session="`); n != 2 || !strings.Contains(shown, `data-sluis-session="this"`) {
 		return fmt.Errorf("the page lists %d sign-ins, want this browser and the other one", n)
 	}
+	// No code makes an agent session, so the page says that there is none.
+	if !strings.Contains(shown, `data-sluis-agents="none"`) {
+		return errors.New("the page of sign-ins does not say that no agent acts for the person")
+	}
 	// This browser is entry 0, so the other one is entry 1.
 	after, err := a.sessionsAction(ctx, shown, "1", "sessions")
 	if err != nil {

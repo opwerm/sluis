@@ -509,12 +509,13 @@ requirements:
     rationale: "A background agent must not break silently when its person closes a browser (ADR 0018)."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/agents_test.go]
     verification:
       - {kind: integration-test, ref: "sign-out leaves agent sessions live"}
   - id: REQ-SESS-030
@@ -523,12 +524,13 @@ requirements:
     rationale: "An agent acts only while its person allows it (ADR 0018)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/agents_test.go]
     verification:
       - {kind: integration-test, ref: "consent revocation ends agent sessions"}
   - id: REQ-SESS-031
@@ -579,12 +581,13 @@ requirements:
     rationale: "A person must see what acts on their behalf (ADR 0018)."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/agents_test.go]
     verification:
       - {kind: integration-test, ref: "agent session listing and revocation by the person"}
   - id: REQ-SESS-035

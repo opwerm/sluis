@@ -25,9 +25,9 @@ import (
 //
 //  1. GET /sessions (SessionsPage) lists the browser sessions of the tenant and subject of the cookie's session, with a form
 //     that is bound to that session. It names each entry by its number in a list that is sealed into the form: no id of a
-//     session and no sid stands in the page or in a URL.
-//  2. POST /sessions (SessionsEnd) ends one of them, or all of them (signins.go). Ending this browser's own is what /signout
-//     does.
+//     session and no sid stands in the page or in a URL. It lists the person's agent sessions too (agents.go).
+//  2. POST /sessions (SessionsEnd) ends one of them, or all sign-ins (signins.go). Ending this browser's own is what /signout
+//     does. An agent session ends only by its own button.
 //
 // Whose sign-ins these are is what the cookie says and nothing else, and every item is opened and held to that subject.
 // Looking at one's own list is a read of the caller's own data (0027 "Reads", R0) and is not audited.
@@ -134,15 +134,30 @@ func (s *Service) SessionsEnd(ctx context.Context, req *connect.Request[sessionv
 	if r.GetEnd() == endAll {
 		return s.signOutEverywhere(ctx, b, bs, entries, now)
 	}
-	i, err := strconv.Atoi(r.GetEnd())
-	if err != nil || i < 0 || i >= len(list.GetTargets()) || strconv.Itoa(i) != r.GetEnd() {
+	if n, ok := strings.CutPrefix(r.GetEnd(), buttonAgent); ok {
+		id, ok := target(list.GetAgentTargets(), n)
+		if !ok {
+			return refuse(reasonRequest)
+		}
+		return s.endAgent(ctx, tenant, bs, id, now)
+	}
+	id, ok := target(list.GetTargets(), r.GetEnd())
+	if !ok {
 		return refuse(reasonRequest)
 	}
-	id := list.GetTargets()[i]
 	if id == bs.id {
 		return s.signOutBrowser(ctx, b, &sessionv2alpha1.FormBinding{}, bs, entries, now)
 	}
 	return s.endOther(ctx, tenant, bs, id, now)
+}
+
+// target is the id under the number of a button, which is written as the page writes it.
+func target(targets []string, n string) (string, bool) {
+	i, err := strconv.Atoi(n)
+	if err != nil || i < 0 || i >= len(targets) || strconv.Itoa(i) != n {
+		return "", false
+	}
+	return targets[i], true
 }
 
 // endOther ends another sign-in of the person of bs.
@@ -321,15 +336,26 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	if len(shown) > sessionsShown {
 		shown, more = shown[:sessionsShown], true
 	}
-	chains, moreChains, err := s.chainsOf(ctx, tenant, subject)
+	chains, moreChains, err := s.allChainsOf(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
-	apps := appsBySession(chains, now, life)
+	apps := appsBySession(ofClass(chains, chainClassHuman), now, life)
+	agents, moreAgents := liveAgents(chains, now), moreChains
+	if len(agents) > agentsShown {
+		agents, moreAgents = agents[:agentsShown], true
+	}
+	views, err := s.agentViews(ctx, agents)
+	if err != nil {
+		return nil, err
+	}
 
 	list := &sessionv2alpha1.SessionList{SessionId: bs.id, Tenant: tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
 	for _, o := range shown {
 		list.Targets = append(list.Targets, o.id)
+	}
+	for _, a := range agents {
+		list.AgentTargets = append(list.AgentTargets, a.id)
 	}
 	csrf, cookie, err := s.bindForm(ctx, &sessionv2alpha1.FormBinding{Page: formSessions, SessionId: bs.id}, now)
 	if err != nil {
@@ -346,7 +372,7 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 		b.WriteString(`<p role="alert" data-sluis-note="` + note.marker + `">` + note.text + "</p>\n")
 	}
 	b.WriteString(`<p>These are the sign-ins of your account in browsers. Ending one also ends the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires, and an application may keep its own session.</p>
-<p><strong>Agent sessions that act for you stay</strong>, and so does your sign-in at your identity provider. Times are in UTC.</p>
+<p><strong>Signing out does not end agent sessions that act for you</strong>: they are under "Agents" below. Your sign-in at your identity provider stays too. Times are in UTC.</p>
 `)
 	if more {
 		b.WriteString(`<p data-sluis-more="true">You have more sign-ins than this page lists. "Sign out everywhere" ends all of them.</p>
@@ -368,9 +394,10 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	for i, o := range shown {
 		writeSignIn(&b, i, o, i == 0, apps[o.id], life)
 	}
-	b.WriteString(`</ul>
-<h2>Everywhere</h2>
-<p id="everywhere-what">Ends every sign-in of your account, this browser included, and what applications and devices started from them.</p>
+	b.WriteString("</ul>\n")
+	writeAgents(&b, views, moreAgents)
+	b.WriteString(`<h2>Everywhere</h2>
+<p id="everywhere-what">Ends every sign-in of your account, this browser included, and what applications and devices started from them. It does not end agents.</p>
 <button type="submit" name="end" value="` + endAll + `" aria-describedby="everywhere-what">Sign out everywhere</button>
 </form>
 `)
@@ -509,6 +536,6 @@ func sessionsRestartPage(ctx context.Context, h ...*typev2alpha1.Header) *connec
 
 func signedOutEverywherePage(ctx context.Context, n int, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
 	return htmlPage(ctx, http.StatusOK, "signed-out-everywhere", "Signed out everywhere", `<p data-sluis-ended="`+strconv.Itoa(n)+`">You are signed out in every browser. Sign-ins ended: `+strconv.Itoa(n)+`.</p>
-<p>A token that was already handed out works until it expires, and an application may keep its own session. Agent sessions that act for you stay, and so does your sign-in at your identity provider.</p>
+<p>A token that was already handed out works until it expires, and an application may keep its own session. Signing out does not end agent sessions that act for you: sign in again and end each of them on the page of your sign-ins. Your sign-in at your identity provider stays too.</p>
 `, h...)
 }

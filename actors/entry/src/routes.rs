@@ -259,7 +259,7 @@ pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
 
 /// The requests of `SessionsService` (ADR 0098), by the proto names; `Authorization` is a header.
 pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
-pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list"];
+pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list", "agent"];
 
 /// The requests of `PersonsService` (ADR 0099), by the proto names; `Authorization` is a header.
 pub(crate) const PERSONS_API_HOLD: &[&str] = &["person", "reason"];

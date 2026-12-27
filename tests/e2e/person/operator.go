@@ -62,6 +62,10 @@ func operatorSessions(ctx context.Context, cfg *config) error {
 	if n, err := op.signInsListed(ctx, bob); err != nil || n != 2 {
 		return fmt.Errorf("sluis sessions list shows %d sign-ins, want 2 (%w)", n, err)
 	}
+	// No code makes an agent session, so the list of them is empty.
+	if out, err := op.sessions(ctx, "list", "--person", bob); err != nil || !strings.Contains(out, "no agent sessions") {
+		return fmt.Errorf("sluis sessions list does not say that there is no agent session (%w)", err)
+	}
 	// The newest is listed first, so entry 1 is the second browser.
 	if _, err := op.sessions(ctx, "end", "--person", bob, "--session", "1"); err != nil {
 		return err

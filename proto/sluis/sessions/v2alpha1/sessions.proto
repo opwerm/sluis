@@ -1,4 +1,5 @@
-// The operator's service over the browser sign-ins of another person (0098): list them, and end one or all. Unary calls only, like
+// The operator's service over the sessions of another person (0098): list their browser sign-ins and agent sessions, and end one
+// of them or all. Unary calls only, like
 // every public sluis API. `sluis sessions` is the only client outside the node: entry routes the service, `session` serves it, and
 // the caller's access token for the audience `sessions` travels in the Authorization header and never in a message. `policy`
 // decides each call (session.list, session.end); a token that an agent uses for a person is refused.
@@ -9,8 +10,9 @@
 // name that names the person it is about, and the record of a list is made before the answer: when it cannot be made, the call
 // fails with `unavailable`.
 //
-// No message holds the id of a session. A list carries a sealed handle that says which sign-ins it showed, in order; End takes
-// the handle and the number of one of them, so a number never names a sign-in other than the one that was shown under it.
+// No message holds the id of a session. A list carries a sealed handle that says which sign-ins and agent sessions it showed, in
+// order; End takes the handle and the number of one of them, so a number never names a session other than the one that was shown
+// under it. The two kinds are numbered apart.
 syntax = "proto3";
 
 package sluis.sessions.v2alpha1;
@@ -19,7 +21,7 @@ import "google/protobuf/timestamp.proto";
 
 // SessionsService has one call for each command of `sluis sessions`.
 service SessionsService {
-  rpc List(ListRequest) returns (ListResponse);  // the browser sign-ins of a person (session.list)
+  rpc List(ListRequest) returns (ListResponse);  // the browser sign-ins and agent sessions of a person (session.list)
   rpc End(EndRequest) returns (EndResponse);     // ends one of them, or all (session.end)
 }
 
@@ -38,6 +40,17 @@ message SignIn {
   repeated Application applications = 5;     // sorted by client id
 }
 
+// AgentSession is a program that the person allowed to act for them (0100). Signing out does not end it.
+message AgentSession {
+  string client = 1;                            // the client id of the agent
+  string resource_client = 2;                   // the client id of the service it may use
+  repeated string scopes = 3;                   // the scope names the person allowed
+  google.protobuf.Timestamp started_at = 4;     // when the person allowed it
+  google.protobuf.Timestamp ends_at = 5;        // when it ends by itself
+  google.protobuf.Timestamp refreshed_at = 6;   // its last renewal
+  repeated string changing_scopes = 7;          // the scopes of `scopes` that changed something when the person allowed them
+}
+
 message ListRequest {
   string person = 1;  // "<upstream>/<subject claim value>"
 }
@@ -48,18 +61,22 @@ message ListResponse {
   bool more = 3;                  // the person has more sign-ins than are listed; ending all ends them too
   bool more_applications = 4;     // not every application is listed
   bool unreadable = 5;            // some records of sign-ins cannot be read and are not listed; they admit no browser
+  repeated AgentSession agents = 6;  // the newest first; the number of an entry is its place, counted from 1
+  bool more_agents = 7;              // not every agent session is listed; ending all ends those too
 }
 
 message EndRequest {
   string person = 1;   // "<upstream>/<subject claim value>"
-  bool all = 2;        // end every sign-in; then list and session are empty
-  uint32 session = 3;  // the number of one entry of list, counted from 1; 0 with all
+  bool all = 2;        // end every sign-in and every agent session; then list, session and agent are empty
+  uint32 session = 3;  // the number of one sign-in of list, counted from 1; 0 with all or agent
   string list = 4;     // the handle of the list that the number is of
+  uint32 agent = 5;    // the number of one agent session of list, counted from 1; 0 with all or session
 }
 
 message EndResponse {
   uint32 sign_ins_ended = 1;      // browser sign-ins that this call ended
   uint32 applications_ended = 2;  // sessions of applications and devices that this call ended
-  bool already_ended = 3;         // the one sign-in that was named had ended before
-  bool incomplete = 4;            // a bound was reached with sign-ins left: the same call again goes on
+  bool already_ended = 3;         // the one sign-in or agent session that was named had ended before
+  bool incomplete = 4;            // a bound was reached with sessions left: the same call again goes on
+  uint32 agent_sessions_ended = 5;  // agent sessions that this call ended
 }

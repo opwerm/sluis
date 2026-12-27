@@ -170,6 +170,12 @@
     "sluis": {
      "additionalProperties": false,
      "properties": {
+      "agent_client": {
+       "$ref": "defs.schema.json#/$defs/text"
+      },
+      "agent_sessions_ended": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
       "chains_ended": {
        "$ref": "defs.schema.json#/$defs/uint"
       },

@@ -176,7 +176,24 @@ func (s *Service) signInsOf(ctx context.Context, tenant, subject string) (signIn
 }
 
 // chainsOf lists the person's human chains in the tenant, up to chainPages pages; more says that there are further ones.
-func (s *Service) chainsOf(ctx context.Context, tenant, subject string) (out []heldChain, more bool, err error) {
+func (s *Service) chainsOf(ctx context.Context, tenant, subject string) ([]heldChain, bool, error) {
+	all, more, err := s.allChainsOf(ctx, tenant, subject)
+	return ofClass(all, chainClassHuman), more, err
+}
+
+// ofClass are the chains of one class.
+func ofClass(chains []heldChain, class string) []heldChain {
+	var out []heldChain
+	for _, c := range chains {
+		if c.rec.GetClass() == class {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// allChainsOf is chainsOf for the chains of every class, from one listing.
+func (s *Service) allChainsOf(ctx context.Context, tenant, subject string) (out []heldChain, more bool, err error) {
 	ix, err := s.chainIndex(ctx, subject)
 	if err != nil {
 		return nil, false, unavailable("key", err)
@@ -189,7 +206,7 @@ func (s *Service) chainsOf(ctx context.Context, tenant, subject string) (out []h
 		}
 		for _, it := range items {
 			c := it.Value
-			if c.GetClass() == chainClassHuman && equal(c.GetSubject(), subject) {
+			if equal(c.GetSubject(), subject) {
 				out = append(out, heldChain{
 					sessionChain: sessionChain{id: it.ID, clientID: c.GetClientId(), version: it.Version}, session: c.GetBrowserSession(), rec: c,
 				})
@@ -245,7 +262,16 @@ func (s *Service) endSignIn(ctx context.Context, tenant, subject, id string, cha
 	return n, v, err
 }
 
-// endEverywhere ends every browser sign-in of the person in the tenant and every human chain of theirs. last, when not
+// roomLeft says errNotAll when too little of the request's time is left to end another session.
+func roomLeft(ctx context.Context) error {
+	if d, ok := ctx.Deadline(); ok && time.Until(d) < requestMargin {
+		return errNotAll
+	}
+	return nil
+}
+
+// endEverywhere ends every browser sign-in of the person in the tenant and every human chain of theirs; agent sessions stay
+// (endAgents ends those). last, when not
 // empty, is ended after the others (the session of the browser that asks, so that it can ask again when something fails).
 //
 // The index is read again until a whole reading finds no sign-in and no chain, at most endPasses times: what a finished call
@@ -257,15 +283,9 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 		return n, v, false, err
 	}
 	done = last == ""
-	room := func() error {
-		if d, ok := ctx.Deadline(); ok && time.Until(d) < requestMargin {
-			return errNotAll
-		}
-		return nil
-	}
 	// use takes the grant for the next delete, and keeps the verdict for the record.
 	use := func() ([]byte, error) {
-		if err := room(); err != nil {
+		if err := roomLeft(ctx); err != nil {
 			return nil, err
 		}
 		got, err := grant(ctx)
@@ -285,7 +305,7 @@ func (s *Service) endEverywhere(ctx context.Context, tenant, subject, last strin
 		under := bySession(chains)
 		others, token := 0, ""
 		for {
-			if err := room(); err != nil {
+			if err := roomLeft(ctx); err != nil {
 				return n, v, done, err
 			}
 			found, _, next, err := s.signInPage(ctx, tenant, subject, index, token)

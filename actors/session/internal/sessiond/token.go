@@ -531,6 +531,9 @@ func unreserved(r rune) bool {
 // yet (0018 "Agent sessions").
 const chainClassHuman = "human"
 
+// chainClassAgent is the class of the chain of a program that the person allowed to act for them. No code makes one yet.
+const chainClassAgent = "agent"
+
 // chainKind is the address segment of the kind SessionChain.
 const chainKind = "session-chain"
 

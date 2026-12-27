@@ -100,8 +100,9 @@ commands:
   kv undelete STORE PATH   bring hidden versions back (--versions N,N)
   kv destroy STORE PATH    remove versions for good (--versions N,N), or the whole secret (--secret --if-match ETAG)
   kv rewrap STORE          seal every value of a store under the newest generation of its key (--generation N)
-  sessions list            print the browser sign-ins of another person (--person UPSTREAM/VALUE)
-  sessions end             end one of them or all (--person UPSTREAM/VALUE, and --session N of the last list or --all)
+  sessions list            print the sign-ins and agents of another person (--person UPSTREAM/VALUE)
+  sessions end             end one of them or all (--person UPSTREAM/VALUE, and --session N or --agent N
+                           of the last list, or --all)
   persons hold             hold a person: no sign-in, refresh or exchange (--person UPSTREAM/VALUE, --reason TEXT;
                            --end-sign-ins ends their sign-ins too)
   persons release          take the hold of a person away (--person UPSTREAM/VALUE)

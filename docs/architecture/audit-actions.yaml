@@ -826,7 +826,8 @@ actions:
       sluis: {client_id: client-1, sid: s1, attempts: 1}
 
   # The person ends the sign-in of a browser (ADR 0018); each chain it ends is a session.chain.end of its own. Signing out
-  # everywhere is one record, with the number of sign-ins it ended in sessions_ended.
+  # everywhere is one record, with the number of sign-ins it ended in sessions_ended. The person ending one agent session
+  # (0100) is this action too, with agent_sessions_ended and the client id of the agent in agent_client.
   - name: session.signout
     roll_forward: none
     actor: session
@@ -839,12 +840,14 @@ actions:
     fields:
       chains_ended: {type: uint}
       sessions_ended: {type: uint}
+      agent_client: {type: text}
+      agent_sessions_ended: {type: uint}
     example:
       tenant: acme
       subject: true
       sluis: {chains_ended: 2}
 
-  # An operator lists, or ends, the browser sign-ins of another person (ADR 0098). `user` is the operator: the record stands
+  # An operator lists, or ends, the browser sign-ins and agent sessions of another person (ADR 0098, 0100). `user` is the operator: the record stands
   # under their name, a refusal too, once the token has said who they are. The other person is named twice, each time by a
   # pseudonym made as `user.uid` is and never by a value: `person_account` of the account the operator gave, which every
   # record of a call that named one carries, and `person` of the person it belongs to, once policy allowed the call and the
@@ -864,6 +867,7 @@ actions:
       person_account: {type: ident}
       person: {type: ident}
       listed: {type: uint}
+      agents_listed: {type: uint}
     example:
       tenant: acme
       subject: true
@@ -887,6 +891,8 @@ actions:
       all: {type: bool}
       chains_ended: {type: uint}
       sessions_ended: {type: uint}
+      agent_client: {type: text}
+      agent_sessions_ended: {type: uint}
     example:
       tenant: acme
       subject: true

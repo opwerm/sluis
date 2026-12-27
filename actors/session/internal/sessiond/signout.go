@@ -133,11 +133,17 @@ func (s *Service) signOutGrant(ctx context.Context, tenant string, bs *browserSe
 
 // endChains ends the listed chains under the grant and records each end. It returns how many this request ended.
 func (s *Service) endChains(ctx context.Context, tenant string, chains []sessionChain, grant []byte, now time.Time) (int, error) {
+	// The person signed out.
+	return s.endChainsFor(ctx, tenant, chains, grant, now, reasonSignedOut)
+}
+
+// endChainsFor is endChains with the reason that each record names.
+func (s *Service) endChainsFor(ctx context.Context, tenant string, chains []sessionChain, grant []byte, now time.Time, reason string) (int, error) {
 	n := 0
 	for _, c := range chains {
 		tc := &tokenCtx{tenant: tenant, client: &configv2alpha1.InstallationClient{Id: c.clientID}, now: now, action: actionSignout}
-		// The person signed out: the client of each chain that ends here is told (ADR 0060).
-		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reasonSignedOut, true)
+		// The client of each chain that ends here is told (ADR 0060).
+		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reason, true)
 		if err != nil {
 			return n, err
 		}
@@ -325,7 +331,7 @@ func notSignedInPage(ctx context.Context) *connect.Response[typev2alpha1.HttpRep
 }
 
 func signedOutPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	return htmlPage(ctx, http.StatusOK, "signed-out", "Signed out", `<p>This browser is signed out. Agent sessions that act for you stay, and so does your sign-in at your identity provider.</p>
+	return htmlPage(ctx, http.StatusOK, "signed-out", "Signed out", `<p>This browser is signed out. Signing out does not end agent sessions that act for you; you end each of them on the page of your sign-ins. Your sign-in at your identity provider stays too.</p>
 `, h...)
 }
 
