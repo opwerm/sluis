@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -607,18 +608,34 @@ func releasePins(t *testing.T, names []string) (string, bool) {
 }
 
 // TestAReleaseRunWithADigestListPinsEveryImageOrFails: with SLUIS_RELEASE_IMAGES the project runs every image by digest. A list
-// that misses one is refused with its name, because the unset variable would fall back to a tag without a word.
+// that misses one is refused with its name, because the unset variable would fall back to a tag without a word. An image of the
+// release that the project does not run may be missing.
 func TestAReleaseRunWithADigestListPinsEveryImageOrFails(t *testing.T) {
-	var all []string
-	for n := range releaseImages(t) {
-		all = append(all, n)
+	override, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "local", "compose.release.yaml"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	all := slices.Sorted(maps.Keys(releaseImages(t)))
 	if out, ok := releasePins(t, all); !ok {
 		t.Fatalf("a list of every image was refused: %s", out)
 	}
-	out, ok := releasePins(t, all[1:])
-	if ok || !strings.Contains(out, "does not pin SLUIS_IMAGE_") {
-		t.Fatalf("a list that misses an image was accepted: %v %s", ok, out)
+	runs := 0
+	for i, n := range all {
+		variable := "SLUIS_IMAGE_" + strings.ReplaceAll(n, "-", "_")
+		used := regexp.MustCompile(variable + `\b`).Match(override)
+		out, ok := releasePins(t, slices.Concat(all[:i], all[i+1:]))
+		switch {
+		case !used && !ok:
+			t.Errorf("a list without %s, which the project does not run, was refused: %s", n, out)
+		case used && (ok || !strings.Contains(out, "does not pin "+variable+";")):
+			t.Errorf("a list that misses %s was accepted, or refused without its name: %v %s", n, ok, out)
+		}
+		if used {
+			runs++
+		}
+	}
+	if runs < 10 {
+		t.Fatalf("the project runs %d images of the release: the sweep looks empty", runs)
 	}
 	if out, ok := releasePins(t, nil); ok {
 		t.Fatalf("an empty list was accepted: %s", out)
