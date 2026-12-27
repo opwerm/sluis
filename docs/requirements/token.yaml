@@ -150,19 +150,20 @@ requirements:
       - {id: ST-08, section: "2", depth: Full}
     issues: [776, 791]
     verification:
-      - {kind: integration-test, ref: "negative test: the ID token audience is the client alone, and a resource indicator on the sign-in or on the code and refresh grants is refused before signin sees it"}
+      - {kind: integration-test, ref: "negative test: the ID token audience is the client alone, also when the sign-in, the code or the refresh names a declared resource"}
   - id: REQ-TOKEN-005
     area: TOKEN
     statement: "sluis MUST issue an access token for a specific resource only when the request names it with the resource parameter."
     rationale: "Audience restriction depends on the client naming the target."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-08, section: "2", depth: Full}
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go]
     verification:
       - {kind: integration-test, ref: "resource matrix across code and refresh grants, with the audience of the ID token checked in each cell (REQ-TOKEN-004)"}
   - id: REQ-TOKEN-021
@@ -172,12 +173,13 @@ requirements:
     rationale: "Audience restriction depends on the client naming the target."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-08, section: "2", depth: Full}
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go, tests/e2e/person/resource.go]
     verification:
       - {kind: integration-test, ref: "invalid_target negative test"}
   - id: REQ-TOKEN-006
@@ -809,14 +811,15 @@ requirements:
     rationale: "The client and the resource each said not longer than this, and honouring the longer would answer neither (v1: the shorter of the client's and the resource's caps wins)."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-08, section: "2", depth: Full}
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go, kits/go/lifetime/lifetime_test.go]
     verification:
-      - {kind: test-vectors, ref: "kits/conformance/token/lifetime-vectors.json, expiry: the resource_ttl_cap vectors, once a client declares a resource"}
+      - {kind: test-vectors, ref: "kits/conformance/token/lifetime-vectors.json, expiry: the resource_ttl_cap vectors; session applies the caps to the access token of a resource"}
   - id: REQ-TOKEN-052
     area: TOKEN
     statement: "An access token for an audience of profile fapi2 MUST be sender-constrained by DPoP."

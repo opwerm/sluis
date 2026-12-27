@@ -72,6 +72,49 @@
       ],
       "unevaluatedProperties": false
     },
+    "ClientResource": {
+      "type": "object",
+      "description": "ClientResource is one resource of a resource client (ADR 0021, \"Resources\"). The URI is matched literally and is never copied into a claim.",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "the resource's URI: absolute https with a host, no fragment and no user information; unique over all clients"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "the name a person is shown for it"
+        },
+        "requires": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"
+          },
+          "description": "what a person must hold, on top of what both clients require: grant names, as the client's requires; none adds nothing"
+        },
+        "ttl_cap": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "A duration: one whole number and one unit of s, m, h or d, such as 900s, 15m, 12h or 30d."
+        },
+        "agents": {
+          "type": "boolean",
+          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Declared, checked and explained now; sluis issues no agent token yet"
+        }
+      },
+      "required": [
+        "uri",
+        "display_name"
+      ],
+      "unevaluatedProperties": false
+    },
     "InstallationClient": {
       "type": "object",
       "description": "InstallationClient is the kind InstallationClient; id is the client id.",
@@ -192,6 +235,17 @@
             "$ref": "#/$defs/ClientKey"
           },
           "description": "the public keys a confidential client authenticates with: a signed assertion in place of its secret (private_key_jwt, RFC 7523 section 2.2). A client that declares keys has no secret, and only the assertion is accepted from it. Up to four, so that a client changes its key without a gap. Only for a confidential client"
+        },
+        "resources": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/ClientResource"
+          },
+          "description": "the resources behind this client that a sign-in may name with the `resource` parameter (RFC 8707): the access token of such a sign-in has this client as its `aud`. Only for an exchange client, which is a resource client (ADR 0051)"
         },
         "secret": false
       },

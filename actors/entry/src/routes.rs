@@ -40,6 +40,8 @@ pub(crate) const AUTHORIZE: &[&str] = &[
     "registration",
     // A hint about who the person is (OpenID Connect Core 3.1.2.1): `session` holds the sign-in to its subject.
     "id_token_hint",
+    // The one parameter that may repeat (RFC 8707 section 2): `session` answers several with `invalid_target`.
+    "resource",
 ];
 
 /// The names that `/authorize` refuses. Every other name that is not on [`AUTHORIZE`] is ignored and counted, as RFC 6749
@@ -49,17 +51,17 @@ pub(crate) const AUTHORIZE: &[&str] = &[
 /// than what it asked for and it might not notice. The names of the IANA OAuth Parameters registry (read 2026-11-07)
 /// that are used in an authorization request and are of this kind:
 ///
-/// - `resource` (RFC 8707) and `audience` (what Keycloak and Auth0 call it) set the audience of a token (REQ-ISO-029);
+/// - `audience` (what Keycloak and Auth0 call it) sets the audience of a token (REQ-ISO-029). `resource` (RFC 8707) does
+///   too and is on [`AUTHORIZE`]: `session` serves it for a declared resource and refuses every other;
 /// - `authorization_details` (RFC 9396) asks for fine-grained permissions in the token;
 /// - `dpop_jkt` (RFC 9449 section 10) binds the code, and so the token, to a key: ignoring it gives a bearer token.
 ///
 /// The rest of the registry is a hint (`display`, `login_hint`, ...), a request for something `session` answers itself
 /// (`request`, `request_uri`, `registration`, `acr_values`, `max_age`), a claim of a request object, or belongs to a
 /// protocol sluis does not speak (OpenID for Verifiable Presentations, OpenID Federation); the OpenID Foundation's
-/// OIDCC modules send none of the four names above. `vtr` (RFC 8485) is a request for an assurance level like
+/// OIDCC modules send none of the three names above, nor `resource`. `vtr` (RFC 8485) is a request for an assurance level like
 /// `acr_values`, and the ID token shows whether it was met. POST and GET share this list.
-pub(crate) const AUTHORIZE_REFUSED: &[&str] =
-    &["resource", "audience", "authorization_details", "dpop_jkt"];
+pub(crate) const AUTHORIZE_REFUSED: &[&str] = &["audience", "authorization_details", "dpop_jkt"];
 
 /// The names `/callback` recognises: the fields of `CallbackRequest` without `cookie` and `session_cookie`,
 /// which are headers, and `error_uri` (RFC 6749 section 4.1.2.1), which no contract field carries. They keep
@@ -87,6 +89,7 @@ pub(crate) const TOKEN_CODE: &[&str] = &[
     "client_secret",
     "client_assertion_type",
     "client_assertion",
+    "resource",
 ];
 
 /// `TokenRequest` for `refresh_token`: RFC 6749 section 6.
@@ -98,6 +101,7 @@ pub(crate) const TOKEN_REFRESH: &[&str] = &[
     "client_secret",
     "client_assertion_type",
     "client_assertion",
+    "resource",
 ];
 
 /// `TokenRequest` for the `device_code` grant: RFC 8628 section 3.4 and `client_secret` of RFC 6749 section 2.3.1.
@@ -119,6 +123,7 @@ pub(crate) const DEVICE_AUTHORIZATION: &[&str] = &[
     "client_secret",
     "client_assertion_type",
     "client_assertion",
+    "resource",
 ];
 
 /// `DevicePageRequest` without `session_cookie`, which is a header: the approval page takes nothing from its link, so a user

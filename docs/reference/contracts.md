@@ -100,6 +100,28 @@ Changing how a client authenticates does not end its sessions ([0021](/decisions
 
 Discovery names `ES256` and `ES384` in `token_endpoint_auth_signing_alg_values_supported` and `revocation_endpoint_auth_signing_alg_values_supported`.
 
+### Resources
+
+A sign-in can name one [declared resource](/integrations/applications/#a-token-for-a-resource) with `resource` (RFC 8707; [0021](/decisions/0021-clients/#resources)). The access token is then for the resource client.
+
+| Where | `resource` |
+|---|---|
+| Authorization request (`GET` or `POST`) | None, or one declared URI, matched byte for byte. Anything else (several, empty, relative, with a fragment, not declared) goes back to the client's `redirect_uri` with `error=invalid_target` |
+| Device authorization | The same, answered with status 400 `invalid_target` |
+| `/token`, `authorization_code` and `refresh_token` | Left out, or the one that the sign-in named; anything else is `invalid_target`, and it spends neither the code nor the refresh token |
+| `/token`, `device_code` | Not a parameter: the device authorization said it |
+| `/token`, token exchange | Refused with `invalid_target`: an exchange names its `audience` |
+
+`audience` stays refused at the authorization request. The repeated field `resource` of `AuthorizeRequest`, `TokenRequest` and `DeviceAuthorizationRequest` carries every value that was sent, so that `session` decides; `entry` picks none.
+
+With a resource:
+
+- The access token's `aud` is the id of the resource client, `client_id` is the client that asked, and `groups` is narrowed to the resource client as at an exchange. The ID token is the same as without a resource. No claim holds the URI.
+- The access token lives for the shortest of the issuer's lifetime, the asking client's `ttl_cap`, the resource client's `ttl_cap` and the resource's `ttl_cap`, and never past the session chain.
+- The person has to satisfy the asking client's `requires`, the resource client's `requires` and the resource's `requires`. `policy` is asked `token.issue` for the asking client, then `token.exchange` about the resource client with the asking client as the requester, so a rule on that pair applies, a step-up included. A refusal tells the client no reason; the record and the log say `resource_denied`.
+- The session chain records the resource. Every refresh checks the declaration, the entitlement and policy again. A resource that is not declared any more, or that another client declares now, refuses the refresh with `invalid_target`; the chain does not end.
+- The token is not the client's own, so UserInfo refuses it, and the token exchange does not take it as a subject token.
+
 ## Errors
 
 ### Connect codes

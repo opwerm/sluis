@@ -46,6 +46,7 @@ type AuthorizeRequest struct {
 	IdTokenHint         string                 `protobuf:"bytes,16,opt,name=id_token_hint,json=idTokenHint,proto3" json:"id_token_hint,omitempty"`                        // the OpenID Connect id_token_hint, if sent: an ID token this issuer made, whose subject the sign-in must be of
 	PasskeyMarker       string                 `protobuf:"bytes,17,opt,name=passkey_marker,json=passkeyMarker,proto3" json:"passkey_marker,omitempty"`                    // the value of the sluis passkey marker cookie, if sent: a constant that says a passkey was registered or used in this browser, and nothing of a person
 	SessionCookie       string                 `protobuf:"bytes,18,opt,name=session_cookie,json=sessionCookie,proto3" json:"session_cookie,omitempty"`                    // the value of the sluis session cookie, if sent: the browser's sessions, sealed (SessionCookie)
+	Resource            []string               `protobuf:"bytes,19,rep,name=resource,proto3" json:"resource,omitempty"`                                                   // every value of the resource parameter (RFC 8707); session takes one and answers invalid_target to more
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -206,6 +207,13 @@ func (x *AuthorizeRequest) GetSessionCookie() string {
 	return ""
 }
 
+func (x *AuthorizeRequest) GetResource() []string {
+	if x != nil {
+		return x.Resource
+	}
+	return nil
+}
+
 // CallbackRequest is the answer of the upstream to the sign-in redirect.
 type CallbackRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -314,6 +322,7 @@ type TokenRequest struct {
 	DeviceCode          string                 `protobuf:"bytes,10,opt,name=device_code,json=deviceCode,proto3" json:"device_code,omitempty"`                              // the device code
 	ClientAssertionType string                 `protobuf:"bytes,11,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
 	ClientAssertion     string                 `protobuf:"bytes,12,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	Resource            []string               `protobuf:"bytes,13,rep,name=resource,proto3" json:"resource,omitempty"`                                                    // every value of the resource parameter, for authorization_code and refresh_token (RFC 8707)
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -432,6 +441,13 @@ func (x *TokenRequest) GetClientAssertion() string {
 	return ""
 }
 
+func (x *TokenRequest) GetResource() []string {
+	if x != nil {
+		return x.Resource
+	}
+	return nil
+}
+
 // DeviceAuthorizationRequest is the device authorization request (RFC 8628 section 3.1). The client authenticates as at the
 // token endpoint. The address and the user-agent are not parameters of the request: entry takes them from the connection and
 // the header, and session keeps them, sealed, for the page on which a person approves (REQ-AUTHN-117).
@@ -445,6 +461,7 @@ type DeviceAuthorizationRequest struct {
 	UserAgent           string                 `protobuf:"bytes,6,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`                                 // the HTTP User-Agent header, if sent
 	ClientAssertionType string                 `protobuf:"bytes,7,opt,name=client_assertion_type,json=clientAssertionType,proto3" json:"client_assertion_type,omitempty"` // private_key_jwt (RFC 7523 section 2.2)
 	ClientAssertion     string                 `protobuf:"bytes,8,opt,name=client_assertion,json=clientAssertion,proto3" json:"client_assertion,omitempty"`               // private_key_jwt: the signed assertion
+	Resource            []string               `protobuf:"bytes,9,rep,name=resource,proto3" json:"resource,omitempty"`                                                    // every value of the resource parameter (RFC 8707)
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -533,6 +550,13 @@ func (x *DeviceAuthorizationRequest) GetClientAssertion() string {
 		return x.ClientAssertion
 	}
 	return ""
+}
+
+func (x *DeviceAuthorizationRequest) GetResource() []string {
+	if x != nil {
+		return x.Resource
+	}
+	return nil
 }
 
 // DevicePageRequest opens the page on which a person approves a device (RFC 8628 section 3.3, REQ-AUTHN-116). It has no
@@ -1047,6 +1071,7 @@ type PendingSignIn struct {
 	AcrValues        string                 `protobuf:"bytes,18,opt,name=acr_values,json=acrValues,proto3" json:"acr_values,omitempty"`                      // the client's acr_values, validated and kept as sent (space-separated); the callback refuses an authentication whose acr is none of them with unmet_authentication_requirements
 	Enrol            bool                   `protobuf:"varint,19,opt,name=enrol,proto3" json:"enrol,omitempty"`                                              // the sign-in is the first step of a passkey registration (PasskeyAdd): the callback answers with the registration page, not with a code, and the redirect_uri, state and nonce are empty
 	DevicePage       bool                   `protobuf:"varint,20,opt,name=device_page,json=devicePage,proto3" json:"device_page,omitempty"`                  // the sign-in was begun by the device approval page (DevicePage): the callback keeps the browser session and sends the browser back to that page, with no code and no redirect to a client
+	Resource         string                 `protobuf:"bytes,21,opt,name=resource,proto3" json:"resource,omitempty"`                                         // the declared resource the client asked for (RFC 8707), empty for none; sealed with the rest, so the upstream and the browser do not read it
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1219,6 +1244,13 @@ func (x *PendingSignIn) GetDevicePage() bool {
 		return x.DevicePage
 	}
 	return false
+}
+
+func (x *PendingSignIn) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
 }
 
 // Person is the kind Person (0019 "The records"): the id is the subject.
@@ -1473,6 +1505,7 @@ type AuthCode struct {
 	Spent           bool                   `protobuf:"varint,13,opt,name=spent,proto3" json:"spent,omitempty"`                                          // true once the code was redeemed
 	SessionId       string                 `protobuf:"bytes,14,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`                  // the chain the redemption made; a replay ends it
 	BrowserSession  string                 `protobuf:"bytes,15,opt,name=browser_session,json=browserSession,proto3" json:"browser_session,omitempty"`   // the id of the BrowserSession the code was made under; the chain names it
+	Resource        string                 `protobuf:"bytes,16,opt,name=resource,proto3" json:"resource,omitempty"`                                     // the declared resource the sign-in asked for, empty for none
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1612,6 +1645,13 @@ func (x *AuthCode) GetBrowserSession() string {
 	return ""
 }
 
+func (x *AuthCode) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
 // DeviceCode is the kind DeviceCode (0018): one device authorization (RFC 8628), from its request to its redemption. The id
 // is a keyed hash of the user code, which is how the person's page finds it, and the device code names the item by its id and
 // proves itself by a secret, so neither code can be read back from the item. Fields 10 to 17 are what an AuthCode holds of a
@@ -1636,6 +1676,7 @@ type DeviceCode struct {
 	SealedFacts     []byte                 `protobuf:"bytes,16,opt,name=sealed_facts,json=sealedFacts,proto3" json:"sealed_facts,omitempty"`             // SignInFacts, sealed with the cookie key
 	SessionId       string                 `protobuf:"bytes,17,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`                   // the chain the redemption made; a replay ends it
 	BrowserSession  string                 `protobuf:"bytes,18,opt,name=browser_session,json=browserSession,proto3" json:"browser_session,omitempty"`    // the id of the BrowserSession the approval was made in; the chain names it, so that the end of that session ends the chain
+	Resource        string                 `protobuf:"bytes,19,opt,name=resource,proto3" json:"resource,omitempty"`                                      // the declared resource the device asked for, empty for none
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1792,6 +1833,13 @@ func (x *DeviceCode) GetSessionId() string {
 func (x *DeviceCode) GetBrowserSession() string {
 	if x != nil {
 		return x.BrowserSession
+	}
+	return ""
+}
+
+func (x *DeviceCode) GetResource() string {
+	if x != nil {
+		return x.Resource
 	}
 	return ""
 }
@@ -2381,6 +2429,8 @@ type SessionChain struct {
 	SealedFacts    []byte                 `protobuf:"bytes,14,opt,name=sealed_facts,json=sealedFacts,proto3" json:"sealed_facts,omitempty"`          // SignInFacts, sealed with the tenant's chain key: session opens it at a refresh, exchange opens it for a token exchange
 	Generation     uint64                 `protobuf:"varint,16,opt,name=generation,proto3" json:"generation,omitempty"`                              // how many times the chain has rotated: the generation of the current refresh token, which is the first at 0. A token of a lower generation, with a valid tag, is a reuse
 	BrowserSession string                 `protobuf:"bytes,17,opt,name=browser_session,json=browserSession,proto3" json:"browser_session,omitempty"` // the id of the BrowserSession the chain was started from (0059), so that the end of that session finds it; each chain has a sid of its own
+	Resource       string                 `protobuf:"bytes,18,opt,name=resource,proto3" json:"resource,omitempty"`                                   // the declared resource the sign-in asked for, empty for none; every refresh checks it again
+	ResourceClient string                 `protobuf:"bytes,19,opt,name=resource_client,json=resourceClient,proto3" json:"resource_client,omitempty"` // the resource client that declared it at the sign-in; a refresh refuses a resource that has moved to another
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2516,6 +2566,20 @@ func (x *SessionChain) GetGeneration() uint64 {
 func (x *SessionChain) GetBrowserSession() string {
 	if x != nil {
 		return x.BrowserSession
+	}
+	return ""
+}
+
+func (x *SessionChain) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
+func (x *SessionChain) GetResourceClient() string {
+	if x != nil {
+		return x.ResourceClient
 	}
 	return ""
 }
@@ -3219,7 +3283,7 @@ var File_sluis_session_v2alpha1_session_proto protoreflect.FileDescriptor
 
 const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\n" +
-	"$sluis/session/v2alpha1/session.proto\x12\x16sluis.session.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xda\x04\n" +
+	"$sluis/session/v2alpha1/session.proto\x12\x16sluis.session.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xf6\x04\n" +
 	"\x10AuthorizeRequest\x12#\n" +
 	"\rresponse_type\x18\x01 \x01(\tR\fresponseType\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12!\n" +
@@ -3241,7 +3305,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\fregistration\x18\x0f \x01(\tR\fregistration\x12\"\n" +
 	"\rid_token_hint\x18\x10 \x01(\tR\vidTokenHint\x12%\n" +
 	"\x0epasskey_marker\x18\x11 \x01(\tR\rpasskeyMarker\x12%\n" +
-	"\x0esession_cookie\x18\x12 \x01(\tR\rsessionCookie\"\xcf\x01\n" +
+	"\x0esession_cookie\x18\x12 \x01(\tR\rsessionCookie\x12\x1a\n" +
+	"\bresource\x18\x13 \x03(\tR\bresource\"\xcf\x01\n" +
 	"\x0fCallbackRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
@@ -3249,7 +3314,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x11error_description\x18\x04 \x01(\tR\x10errorDescription\x12\x10\n" +
 	"\x03iss\x18\x05 \x01(\tR\x03iss\x12\x16\n" +
 	"\x06cookie\x18\x06 \x01(\tR\x06cookie\x12%\n" +
-	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\"\xac\x03\n" +
+	"\x0esession_cookie\x18\a \x01(\tR\rsessionCookie\"\xc8\x03\n" +
 	"\fTokenRequest\x12\x1d\n" +
 	"\n" +
 	"grant_type\x18\x01 \x01(\tR\tgrantType\x12\x12\n" +
@@ -3265,7 +3330,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"deviceCode\x122\n" +
 	"\x15client_assertion_type\x18\v \x01(\tR\x13clientAssertionType\x12)\n" +
-	"\x10client_assertion\x18\f \x01(\tR\x0fclientAssertion\"\xb2\x02\n" +
+	"\x10client_assertion\x18\f \x01(\tR\x0fclientAssertion\x12\x1a\n" +
+	"\bresource\x18\r \x03(\tR\bresource\"\xce\x02\n" +
 	"\x1aDeviceAuthorizationRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12#\n" +
@@ -3275,7 +3341,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\n" +
 	"user_agent\x18\x06 \x01(\tR\tuserAgent\x122\n" +
 	"\x15client_assertion_type\x18\a \x01(\tR\x13clientAssertionType\x12)\n" +
-	"\x10client_assertion\x18\b \x01(\tR\x0fclientAssertion\":\n" +
+	"\x10client_assertion\x18\b \x01(\tR\x0fclientAssertion\x12\x1a\n" +
+	"\bresource\x18\t \x03(\tR\bresource\":\n" +
 	"\x11DevicePageRequest\x12%\n" +
 	"\x0esession_cookie\x18\x01 \x01(\tR\rsessionCookie\"\x8e\x01\n" +
 	"\x13DeviceLookupRequest\x12\x1b\n" +
@@ -3308,7 +3375,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rclient_secret\x18\x04 \x01(\tR\fclientSecret\x12$\n" +
 	"\rauthorization\x18\x05 \x01(\tR\rauthorization\x122\n" +
 	"\x15client_assertion_type\x18\x06 \x01(\tR\x13clientAssertionType\x12)\n" +
-	"\x10client_assertion\x18\a \x01(\tR\x0fclientAssertion\"\xbd\x05\n" +
+	"\x10client_assertion\x18\a \x01(\tR\x0fclientAssertion\"\xd9\x05\n" +
 	"\rPendingSignIn\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12!\n" +
 	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12\x14\n" +
@@ -3334,7 +3401,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"acr_values\x18\x12 \x01(\tR\tacrValues\x12\x14\n" +
 	"\x05enrol\x18\x13 \x01(\bR\x05enrol\x12\x1f\n" +
 	"\vdevice_page\x18\x14 \x01(\bR\n" +
-	"devicePageB\n" +
+	"devicePage\x12\x1a\n" +
+	"\bresource\x18\x15 \x01(\tR\bresourceB\n" +
 	"\n" +
 	"\b_max_age\"~\n" +
 	"\x06Person\x12\x18\n" +
@@ -3352,7 +3420,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rsubject_claim\x18\x02 \x01(\tR\fsubjectClaim\"L\n" +
 	"\vSignInFacts\x12\x1a\n" +
 	"\baccounts\x18\x01 \x03(\tR\baccounts\x12!\n" +
-	"\frefresh_salt\x18\x02 \x01(\fR\vrefreshSalt\"\x8a\x04\n" +
+	"\frefresh_salt\x18\x02 \x01(\fR\vrefreshSalt\"\xa6\x04\n" +
 	"\bAuthCode\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12!\n" +
 	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12\x14\n" +
@@ -3371,8 +3439,9 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\x05spent\x18\r \x01(\bR\x05spent\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x0e \x01(\tR\tsessionId\x12'\n" +
-	"\x0fbrowser_session\x18\x0f \x01(\tR\x0ebrowserSessionB\x06\n" +
-	"\x04_acr\"\xb0\x05\n" +
+	"\x0fbrowser_session\x18\x0f \x01(\tR\x0ebrowserSession\x12\x1a\n" +
+	"\bresource\x18\x10 \x01(\tR\bresourceB\x06\n" +
+	"\x04_acr\"\xcc\x05\n" +
 	"\n" +
 	"DeviceCode\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x14\n" +
@@ -3398,7 +3467,8 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\fsealed_facts\x18\x10 \x01(\fR\vsealedFacts\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x11 \x01(\tR\tsessionId\x12'\n" +
-	"\x0fbrowser_session\x18\x12 \x01(\tR\x0ebrowserSessionB\x06\n" +
+	"\x0fbrowser_session\x18\x12 \x01(\tR\x0ebrowserSession\x12\x1a\n" +
+	"\bresource\x18\x13 \x01(\tR\bresourceB\x06\n" +
 	"\x04_acr\";\n" +
 	"\x12SignOutPageRequest\x12%\n" +
 	"\x0esession_cookie\x18\x01 \x01(\tR\rsessionCookie\"\x88\x01\n" +
@@ -3448,7 +3518,7 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rDeviceRequest\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\xe8\x04\n" +
+	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\xad\x05\n" +
 	"\fSessionChain\x12\x18\n" +
 	"\asubject\x18\x01 \x01(\tR\asubject\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12\x14\n" +
@@ -3469,7 +3539,9 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x10 \x01(\x04R\n" +
 	"generation\x12'\n" +
-	"\x0fbrowser_session\x18\x11 \x01(\tR\x0ebrowserSessionB\x06\n" +
+	"\x0fbrowser_session\x18\x11 \x01(\tR\x0ebrowserSession\x12\x1a\n" +
+	"\bresource\x18\x12 \x01(\tR\bresource\x12'\n" +
+	"\x0fresource_client\x18\x13 \x01(\tR\x0eresourceClientB\x06\n" +
 	"\x04_acrJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\fspent_hashesR\x12sealed_chain_facts\"\xeb\x01\n" +
 	"\x0eLogoutDelivery\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x10\n" +

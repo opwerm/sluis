@@ -151,15 +151,29 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 		return s.deny(ctx, a, "access_denied", "a second factor is needed", reasonStepUp, nil)
 	}
 
+	// A resource the sign-in asked for must still be declared (it was at /authorize).
+	var res *declaredResource
+	if uri := pending.GetResource(); uri != "" {
+		var err error
+		res, err = s.resourceOf(ctx, uri)
+		switch {
+		case errors.Is(err, errResourceUndeclared):
+			return s.deny(ctx, a, "invalid_target", "the resource is not one declared resource", reasonResource, nil)
+		case err != nil:
+			return nil, err
+		}
+	}
+
 	// The decision is the sign-in's admission: may a person with this account have a token for this client, with how
 	// they just authenticated. Its grant (about a minute) lets session open the link and write what follows. The
 	// subject is the person's own when they are known, and at the callback a candidate, the one a new person will get:
 	// policy decides on the account and the client, so the answer is the same for either, but the record of this
 	// decision names the candidate; the token endpoint decides again with the person's own subject.
-	v, err := s.decide(ctx, question{
+	q := question{
 		tenant: tenant, subject: a.subject, accounts: []string{a.account}, state: stateLive,
 		client: a.client, assure: assure, now: now, verbs: a.verbs, ops: []string{"seal", "open"},
-	})
+	}
+	v, err := s.decide(ctx, q)
 	if err != nil {
 		return nil, unavailable("policy", err)
 	}
@@ -168,6 +182,20 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	}
 	if !v.allow {
 		return s.deny(ctx, a, "access_denied", "the person may not sign in to this client", reasonDenied, &v)
+	}
+	// The resource is a second gate, with the policy of the client behind it. A refusal says the same as for the client;
+	// only the record and the log name the resource.
+	if res != nil {
+		rv, err := s.decideResource(ctx, q, res)
+		if err != nil {
+			return nil, unavailable("policy", err)
+		}
+		if !rv.allow && a.returning && len(rv.stepUp) > 0 {
+			return nil, errStepUpNeeded
+		}
+		if !rv.allow {
+			return s.deny(ctx, a, "access_denied", "the person may not sign in to this client", reasonResourceDenied, &rv)
+		}
 	}
 
 	// The client's id_token_hint names a person: the sign-in must be that person's, and nothing is written for another. The
@@ -233,6 +261,7 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 		ClientId: a.client.GetId(), RedirectUri: pending.GetRedirectUri(), Scope: pending.GetScope(), Nonce: pending.GetNonce(),
 		CodeChallenge: pending.GetCodeChallenge(), Subject: subject, AuthenticatedAt: timestamppb.New(started),
 		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts, BrowserSession: session,
+		Resource: pending.GetResource(),
 	}
 	if assure.hasAuthTime {
 		item.AuthTime = timestamppb.New(assure.authTime)

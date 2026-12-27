@@ -654,6 +654,42 @@ fn explain_prints_the_pkce_setting_of_the_client_that_sets_it() {
     );
 }
 
+/// `explain` prints what a resource client declares, and a resource outside the rules fails its document.
+///
+/// verifies: REQ-TOKEN-021
+#[test]
+fn check_and_explain_cover_the_resources_of_a_client() {
+    let e = env();
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    let path = "InstallationClient.example-db.resources[0]";
+    for (name, want) in [
+        ("uri", "https://db.example.test/"),
+        ("display_name", "Example database"),
+        ("ttl_cap", "10m"),
+    ] {
+        assert_eq!(field(&fields, &format!("{path}.{name}"))["value"], want);
+    }
+    e.edit("installation-client", |v| {
+        v["example-db"]["resources"][0]["agents"] = true.into();
+    });
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(field(&fields, &format!("{path}.agents"))["value"], "true");
+
+    e.edit("installation-client", |v| {
+        v["example-db"]["resources"][0]["uri"] = "http://db.example.test/".into();
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(3), "{all}");
+    assert!(
+        failures(&checks)
+            .iter()
+            .any(|f| f.contains("example-db: resources[0].uri")),
+        "{all}"
+    );
+}
+
 /// `check` and `explain` say which way each client authenticates, and show a public key's coordinates as digests.
 ///
 /// verifies: REQ-CLIENT-058

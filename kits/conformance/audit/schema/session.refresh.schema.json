@@ -197,6 +197,15 @@
       },
       "sid": {
        "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "token": {
+       "additionalProperties": false,
+       "properties": {
+        "audience": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        }
+       },
+       "type": "object"
       }
      },
      "type": "object"

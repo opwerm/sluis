@@ -22,8 +22,8 @@ const (
 )
 
 // question is what session asks policy: may this person have a token for this client, with how they authenticated.
-// The action is always token.issue (policy.md "Actions"): the sign-in, the code exchange and a refresh all ask it,
-// each with the facts it has.
+// The action is token.issue (policy.md "Actions"): the sign-in, the code exchange and a refresh all ask it, each with the
+// facts it has. The gate of a resource asks token.exchange about the resource client (decideResource).
 type question struct {
 	tenant   string
 	subject  string
@@ -34,6 +34,10 @@ type question struct {
 	now      time.Time
 	// verbs and ops are what the asker needs the grant to allow; policy narrows, never widens.
 	verbs, ops []string
+	// requester is set for the gate of a resource (decideResource): client is then the resource client, and the question
+	// is the one a token exchange asks. requires replaces the client's requires when it is set.
+	requester *configv2alpha1.InstallationClient
+	requires  []string
 }
 
 // verdict is the answer.
@@ -67,8 +71,15 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 	if age, ok := q.assure.authAge(q.now); ok {
 		ctxFacts.AuthAge = &age
 	}
+	action, requires := "token.issue", q.client.GetRequires()
+	if q.requester != nil {
+		action = "token.exchange"
+	}
+	if q.requires != nil {
+		requires = q.requires
+	}
 	req := &policyv2alpha1.DecideRequest{
-		Action:    "token.issue",
+		Action:    action,
 		Principal: &policyv2alpha1.EntityRef{Type: "Person", Id: q.subject},
 		Resource:  &policyv2alpha1.EntityRef{Type: "Client", Id: q.client.GetId()},
 		Tenant:    q.tenant,
@@ -77,10 +88,13 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 			Subject: q.subject, Accounts: q.accounts, State: q.state, Org: q.tenant,
 		},
 		Client: &policyv2alpha1.ClientFacts{
-			Id: q.client.GetId(), Requires: q.client.GetRequires(), Kind: q.client.GetKind(),
+			Id: q.client.GetId(), Requires: requires, Kind: q.client.GetKind(),
 		},
 		GrantStoreVerbs: q.verbs,
 		GrantKeyOps:     q.ops,
+	}
+	if r := q.requester; r != nil {
+		req.Requester = &policyv2alpha1.ClientFacts{Id: r.GetId(), Requires: r.GetRequires(), Kind: r.GetKind()}
 	}
 	res, err := s.opts.Policy.Decide(ctx, connect.NewRequest(req))
 	if err != nil {
@@ -93,7 +107,8 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 	}
 	switch m.GetDecision() {
 	case policyv2alpha1.Decision_ALLOW:
-		if len(m.GetSealedGrant()) == 0 {
+		// The gate of a resource asks for no grant and uses none.
+		if len(m.GetSealedGrant()) == 0 && q.requester == nil {
 			// An allow with no grant cannot be carried out: fail closed.
 			return verdict{}, fmt.Errorf("policy decide: allow without a grant")
 		}

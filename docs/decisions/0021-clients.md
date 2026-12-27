@@ -9,6 +9,8 @@ Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
 > **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "The resource-proxy sidecar", where a program behind the server is configured, the sidecar exchanges the caller's token and forwards the call with the new one in its place. The outbound forwarder is then not used.
 
+> **Amended 2026-12-27.** Under "Resources": a resource is declared on the resource client that it belongs to, in its field `resources`, and not in a map of its own. So the client is the `aud` and no entry names one. The entry has one more field, `agents`, for [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/). A resource at a person's sign-in is built.
+
 ## Context
 
 A client is authority: it decides which redirects receive codes, which grants a token carries and how long a session lasts. So the question is who writes a client.

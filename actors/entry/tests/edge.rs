@@ -1731,55 +1731,75 @@ async fn there_is_no_certificate_status_responder() {
     }
 }
 
-/// A resource indicator (RFC 8707) is a parameter of the token exchange only. On the sign-in it is refused although the
-/// route ignores other names, because ignoring it would issue a token for another audience than the one asked; on the
-/// code and refresh grants it is an unknown parameter. The request is refused before session sees it, so it cannot reach
-/// the audience of an ID token.
+/// A resource indicator (RFC 8707) reaches session from the sign-in, the code and refresh grants and the device
+/// authorization with every value as it was sent: session decides whether it is one declared resource and answers
+/// `invalid_target`, so entry picks no value and drops none. It is no parameter of the poll of a device, the exchange takes
+/// one, and `audience` stays refused.
 ///
-/// verifies: REQ-TOKEN-004
+/// verifies: REQ-CLIENT-024
 #[tokio::test]
-async fn a_resource_indicator_is_refused_where_an_id_token_is_made() {
+async fn a_resource_indicator_is_passed_to_session_whole() {
     let up = up().await;
-    let authorize = http(
+    let one = "https://rs.example.test/";
+    let sent = "resource=https%3A%2F%2Frs.example.test%2F";
+    let two = format!("{sent}&resource=");
+    let r = http(
         &up,
         "GET",
-        &format!("/authorize?{AUTHORIZE_Q}&resource=https%3A%2F%2Frs.example.com"),
+        &format!("/authorize?{AUTHORIZE_Q}&{two}"),
         &[],
         b"",
     )
     .await;
-    assert_eq!(authorize.status, 400, "{}", authorize.text());
+    assert_eq!(r.status, 200, "{}", r.text());
     for grant in [
         "grant_type=authorization_code&code=c&redirect_uri=u&code_verifier=v&client_id=sluis-cli",
         "grant_type=refresh_token&refresh_token=r",
     ] {
-        let r = post_token(
-            &up,
-            &format!("{grant}&resource=https%3A%2F%2Frs.example.com"),
-        )
-        .await;
-        assert_eq!(r.status, 400, "{grant}: {}", r.text());
-        assert!(!r.text().contains("rs.example.com"));
+        let r = post_token(&up, &format!("{grant}&{two}")).await;
+        assert_eq!(r.status, 200, "{grant}: {}", r.text());
     }
-    let recs = up.fake.emitted.lock().unwrap().clone();
-    assert_eq!(recs.len(), 3, "{recs:?}");
-    let reasons: Vec<&str> = recs
-        .iter()
-        .map(|r| r["status_code"].as_str().unwrap())
-        .collect();
+    let r = http(
+        &up,
+        "POST",
+        "/device_authorization",
+        &[FORM],
+        format!("client_id=app&{two}").as_bytes(),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    {
+        let c = up.fake.calls.lock().unwrap();
+        assert_eq!(c.authorize[0].resource, [one, ""]);
+        assert_eq!(c.token[0].resource, [one, ""]);
+        assert_eq!(c.token[1].resource, [one, ""]);
+        assert_eq!(c.device[0].resource, [one, ""]);
+    }
+
+    let device = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=d";
+    let exchange =
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=jwt";
+    for (body, reason) in [
+        (format!("{device}&{sent}"), "unknown_parameter"),
+        (format!("{exchange}&{two}"), "duplicate_parameter"),
+    ] {
+        let r = post_token(&up, &body).await;
+        assert_eq!(r.status, 400, "{body}: {}", r.text());
+        assert!(!r.text().contains("rs.example.test"));
+        assert_eq!(last_record(&up)["status_code"], reason, "{body}");
+    }
+    for target in [
+        format!("/authorize?{AUTHORIZE_Q}&audience=rs-example"),
+        format!("/authorize?{AUTHORIZE_Q}&{sent}&audience=rs-example"),
+    ] {
+        let r = http(&up, "GET", &target, &[], b"").await;
+        assert_eq!(r.status, 400, "{target}");
+        assert_eq!(last_record(&up)["status_code"], "refused_parameter");
+    }
+    let c = up.fake.calls.lock().unwrap();
     assert_eq!(
-        reasons,
-        [
-            "refused_parameter",
-            "unknown_parameter",
-            "unknown_parameter"
-        ]
-    );
-    // A refused request has no count: it is not read further.
-    assert!(
-        recs[0]["unmapped"]["sluis"]
-            .get("ignored_parameters")
-            .is_none()
+        (c.authorize.len(), c.token.len(), c.exchange.len()),
+        (1, 2, 0)
     );
 }
 
@@ -2097,10 +2117,10 @@ async fn device_authorization_takes_a_form_post_and_hands_the_facts_of_the_reque
             "unknown_parameter",
         ),
         (
-            "a resource",
+            "an audience",
             PATH,
             FORM,
-            "client_id=the-client&resource=x",
+            "client_id=the-client&audience=x",
             400,
             "unknown_parameter",
         ),
@@ -2323,10 +2343,10 @@ async fn authorize_takes_a_form_post_as_it_takes_a_query() {
             415,
         ),
         (
-            "a resource indicator",
+            "an audience",
             "/authorize",
             &[FORM],
-            format!("{AUTHORIZE_Q}&resource=https%3A%2F%2Frs.example.test").into(),
+            format!("{AUTHORIZE_Q}&audience=rs-example").into(),
             400,
         ),
         (
@@ -2399,8 +2419,8 @@ async fn authorize_takes_a_form_post_as_it_takes_a_query() {
 /// `display`, `ui_locales`, `claims_locales`, `login_hint` and `claims` are parameters of OpenID Connect Core section
 /// 3.1.2.1 and 5.5 that an OP may ignore (discovery says `claims_parameter_supported` is false). `/authorize` ignores
 /// them, in a query and in a form, and session gets the request without them; a repeat is refused as for any parameter.
-/// The parameters that narrow or bind what is issued are refused (`resource`, `audience`, `authorization_details`,
-/// `dpop_jkt`), in a query and in a form. (`request`,
+/// The parameters that narrow or bind what is issued and that sluis does not serve are refused (`audience`,
+/// `authorization_details`, `dpop_jkt`), in a query and in a form. (`request`,
 /// `request_uri` and `registration` are answered by `session` with the errors of section 3.1.2.6.)
 ///
 /// verifies: REQ-AUTHN-036
@@ -2451,7 +2471,6 @@ async fn authorize_ignores_the_hints_and_refuses_what_it_cannot_ignore() {
     }
     // The parameters that narrow or bind what is issued are refused, in a query and in a form, each of them.
     let refused = [
-        "resource=https%3A%2F%2Fapi.example.test",
         "audience=api-example-test",
         "authorization_details=%5B%7B%22type%22%3A%22payment-example%22%7D%5D",
         "dpop_jkt=0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",

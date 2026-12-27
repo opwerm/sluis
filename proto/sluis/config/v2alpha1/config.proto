@@ -142,6 +142,24 @@ message InstallationClient {
   // RFC 7523 section 2.2). A client that declares keys has no secret, and only the assertion is accepted from it. Up to
   // four, so that a client changes its key without a gap. Only for a confidential client
   repeated ClientKey keys = 15 [(buf.validate.field).repeated.max_items = 4];
+  // the resources behind this client that a sign-in may name with the `resource` parameter (RFC 8707): the access token of
+  // such a sign-in has this client as its `aud`. Only for an exchange client, which is a resource client (ADR 0051)
+  repeated ClientResource resources = 16 [(buf.validate.field).repeated.max_items = 16];
+}
+
+// ClientResource is one resource of a resource client (ADR 0021, "Resources"). The URI is matched literally and is never
+// copied into a claim.
+message ClientResource {
+  // the resource's URI: absolute https with a host, no fragment and no user information; unique over all clients
+  string uri = 1 [(buf.validate.field).required = true, (buf.validate.field).string.max_len = 256];
+  // the name a person is shown for it
+  string display_name = 2 [(buf.validate.field).required = true, (buf.validate.field).string.max_len = 128];
+  // what a person must hold, on top of what both clients require: grant names, as the client's requires; none adds nothing
+  repeated string requires = 3 [(buf.validate.field).repeated.items.string.pattern = "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"];
+  google.protobuf.Duration ttl_cap = 4;       // the longest lifetime of a token for this resource
+  // the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Declared, checked and
+  // explained now; sluis issues no agent token yet
+  bool agents = 5;
 }
 
 // ClientKey is one public key of a client, a JWK (RFC 7517) written member by member. It has no private member: a

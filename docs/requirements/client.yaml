@@ -380,11 +380,12 @@ requirements:
     rationale: "A token has one audience and one resource (ADR 0021)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "a request naming two resources"}
   - id: REQ-CLIENT-025
@@ -393,11 +394,12 @@ requirements:
     rationale: "A group the person has left must not keep a token alive (ADR 0021)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go]
     verification:
       - {kind: integration-test, ref: "a refresh after the entitlement was withdrawn"}
   - id: REQ-CLIENT-026
