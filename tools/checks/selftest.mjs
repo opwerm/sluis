@@ -346,6 +346,13 @@ expect('the public addresses of this repository and its images', 'public-content
 for (const other of [owner, `${owner}/other`, `${owner}/atoom-x`, `${owner}/atoom.x`, `${owner}/atoomx`, `${owner}/sluis-x`, `${owner}/sluis.x`, `${owner}/sluis-mimic`, `x-${owner}/atoom`, `${owner.toUpperCase()}/atoom`, `${owner}/atoom and ${owner}`]) {
   expect(`a deny-listed term that is not such an address: ${other}`, 'public-content', pub(`See ${other} here.`), 'fail', { env: org, has: ['matches a deny-listed term'], lacks: ['See '] });
 }
+const link = '<a href="https://hive.tsarev.id">The hive</a>';
+const place = link.slice(-8, -4); // the name alone may not stand in this file
+const placeList = { PUBLIC_CONTENT_DENYLIST: place };
+expect('the one public link', 'public-content', pub(`Text. ${link}: more text.`), 'pass', { env: placeList });
+for (const other of [place, `The ${place}`, `https://${place}.tsarev.id`, link.replace('.id"', '.id/x"'), link.replace('The', 'Our'), link.replace('https', 'http'), `${link} and ${place}`]) {
+  expect(`a deny-listed term that is not that link: ${other.length} characters`, 'public-content', pub(`See ${other} here.`), 'fail', { env: placeList, has: ['matches a deny-listed term'], lacks: ['See '] });
+}
 expect('that address in a path', 'public-content', { 'README.md': 'x\n', [`docs/${owner}/atoom/notes.md`]: 'x\n' }, 'fail', { env: org, has: ['a tracked path matches'] });
 expect('a required deny-list that is empty', 'public-content', pub('Text.'), 'fail', { env: { REQUIRE_DENYLIST: 'true' }, has: ['required here'] });
 expect('a required deny-list that is set', 'public-content', pub('Text.'), 'pass', { env: { REQUIRE_DENYLIST: 'true', PUBLIC_CONTENT_DENYLIST: 'examplecorp' }, lacks: ['examplecorp'] });

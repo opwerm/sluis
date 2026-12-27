@@ -27,6 +27,8 @@ Internal reasoning that needs real names stays internal; only the final, generic
 
 CI scans every tracked text file for content that must not be public, such as account-id-shaped numbers, private key blocks and token prefixes (`just check-public`). Maintainers run additional checks before merging. One of them is a private list of names; it lets two public addresses through although a name of the list is in them: atoom's repository and this one. A pass is not permission: the rule above is.
 
+The private list also lets one link of the home page through, only as a whole.
+
 Never write a cloud or service account identifier in the repository, a commit message, an issue or a pull request.
 
 ## Secrets
