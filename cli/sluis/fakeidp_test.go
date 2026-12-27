@@ -64,6 +64,8 @@ type fakeIDP struct {
 	kv http.HandlerFunc
 	// sessions serves the paths of SessionsService, when a test set it (serveSessions).
 	sessions http.HandlerFunc
+	// persons serves the paths of PersonsService, when a test set it (servePersons).
+	persons http.HandlerFunc
 }
 
 const fakeKeyID = "k1"
@@ -128,6 +130,16 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	mux.HandleFunc("/sluis.sessions.v2alpha1.SessionsService/", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		h := f.sessions
+		f.mu.Unlock()
+		if h == nil {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r)
+	})
+	mux.HandleFunc("/sluis.persons.v2alpha1.PersonsService/", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		h := f.persons
 		f.mu.Unlock()
 		if h == nil {
 			http.NotFound(w, r)

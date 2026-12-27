@@ -283,6 +283,7 @@ func TestRefreshPolicyDecidesEveryTime(t *testing.T) {
 	}
 }
 
+// verifies: REQ-SUBJ-043
 func TestRefreshOfAHeldPersonIsRefused(t *testing.T) {
 	e := newEnv(t, nil)
 	first, _ := e.redeemed()

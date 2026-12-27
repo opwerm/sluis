@@ -893,6 +893,71 @@ actions:
       policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
       sluis: {client: sluis-cli, jti: j-1, person_account: p1.202610.AAAAAAAAAAAAAAAAAAAAAA, person: p1.202610.BBBBBBBBBBBBBBBBBBBBBB, all: true, chains_ended: 2, sessions_ended: 1}
 
+  # An operator holds or releases another person, or reads who is held (ADR 0099), named as in session.list. The reason of a
+  # hold is in no record: it is free text. A release and a reading are recorded before they are carried out or answered. A
+  # hold is carried out first, and `already` says that the person was held before it.
+  - name: person.hold
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Person Hold}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      person_account: {type: ident}
+      person: {type: ident}
+      already: {type: bool}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, person_account: p1.202610.AAAAAAAAAAAAAAAAAAAAAA, person: p1.202610.BBBBBBBBBBBBBBBBBBBBBB, already: false}
+
+  - name: person.release
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Person Release}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      person_account: {type: ident}
+      person: {type: ident}
+      not_held: {type: bool}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, person_account: p1.202610.AAAAAAAAAAAAAAAAAAAAAA, person: p1.202610.BBBBBBBBBBBBBBBBBBBBBB, not_held: false}
+
+  - name: person.holds
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Person Holds}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      listed: {type: uint}
+      unreadable: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, listed: 1, unreadable: 0}
+
   - name: session.revoke
     roll_forward: none
     actor: session
@@ -1263,6 +1328,7 @@ actions:
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}
   - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
   - {<<: *entry, name: entry.sessions_api, example: {caller: harness-forwarder, operation: sessions_api, activity: {id: 1}, sluis: {route: sessions_api, http_status: 200}}}
+  - {<<: *entry, name: entry.persons_api, example: {caller: harness-forwarder, operation: persons_api, activity: {id: 1}, sluis: {route: persons_api, http_status: 200}}}
   - {<<: *entry, name: entry.search, example: {caller: harness-forwarder, operation: search, activity: {id: 1}, sluis: {route: search, http_status: 200}}}
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.

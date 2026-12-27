@@ -1974,8 +1974,9 @@ type RateBound struct {
 	// The key-value service (`/sluis.kv.v2alpha1.KvService/<Method>`) per source address, every method in one bucket. `entry`
 	// reads nothing of the token, so there is no limit by client.
 	KvAddress *RateLimit `protobuf:"bytes,9,opt,name=kv_address,json=kvAddress,proto3" json:"kv_address,omitempty"`
-	// The service over another person's sign-ins (`/sluis.sessions.v2alpha1.SessionsService/<Method>`) per source address,
-	// every method in one bucket. `entry` reads nothing of the token, so there is no limit by client.
+	// The operator's services over another person (`/sluis.sessions.v2alpha1.SessionsService/<Method>` and
+	// `/sluis.persons.v2alpha1.PersonsService/<Method>`) per source address, every method of both in one bucket. `entry` reads
+	// nothing of the token, so there is no limit by client.
 	SessionsAddress *RateLimit `protobuf:"bytes,10,opt,name=sessions_address,json=sessionsAddress,proto3" json:"sessions_address,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache

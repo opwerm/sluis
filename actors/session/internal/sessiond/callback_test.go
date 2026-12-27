@@ -679,6 +679,7 @@ func TestCallbackRaceOnFirstSignInMakesOnePerson(t *testing.T) {
 	}
 }
 
+// verifies: REQ-SUBJ-043
 func TestCallbackAHeldPersonIsRefused(t *testing.T) {
 	e := newEnv(t, nil)
 	cb, _ := e.started()

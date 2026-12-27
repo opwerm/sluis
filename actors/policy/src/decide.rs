@@ -30,8 +30,9 @@ struct Spec {
     token: bool,
     /// What a KV action is asked about; `None` for every other action. The person's grant names are found first here too.
     kv: Option<Place>,
-    /// Whether the question is a person's about another person, who is the resource, named by an account (ADR 0098). The
-    /// asker's grant names are found first here too.
+    /// Whether the question is a person's about other people (ADR 0098, ADR 0099): the resource is one of them, named by
+    /// an account, or the boundary for [`HOLDS`], which is about everybody. The asker's grant names are found first here
+    /// too.
     account: bool,
     /// The most a grant of this action may allow, whatever the asker asks and the registry gives
     /// the asker: an action cannot widen its own grant (ADR 0007 "Sealed grants"). The store verbs
@@ -63,11 +64,21 @@ const fn kv_action(name: &'static str, place: Place, ops: &'static [&'static str
     }
 }
 
-/// An operator's action on the sign-ins of another person (ADR 0098): a person's, asked by `session`.
+/// The action that lists who is held: its resource is the boundary.
+const HOLDS: &str = "person.holds";
+
+/// The action that holds a person, the one whose allow only tightens.
+const HOLD: &str = "person.hold";
+
+/// An operator's action on another person (ADR 0098, ADR 0099): a person's, asked by `session`.
 ///
-/// Its grant names the operator's tenant, which is the person's. `open` is for the link from the account to the person, and
-/// what is ended is deleted; nothing is written, sealed or applied.
-const fn sessions_action(name: &'static str, verbs: &'static [&'static str]) -> Spec {
+/// Its grant names the operator's tenant, which is the person's. `open` is for the link from the account to the person
+/// and for a hold that is read; only a hold seals, and nothing is applied.
+const fn operator_action(
+    name: &'static str,
+    verbs: &'static [&'static str],
+    ops: &'static [&'static str],
+) -> Spec {
     Spec {
         name,
         principals: &["Person"],
@@ -77,15 +88,20 @@ const fn sessions_action(name: &'static str, verbs: &'static [&'static str]) -> 
         kv: None,
         account: true,
         verbs,
-        ops: &["open"],
+        ops,
     }
 }
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 16] = [
-    sessions_action("session.list", &["get"]),
-    sessions_action("session.end", &["delete"]),
+const ACTIONS: [Spec; 19] = [
+    operator_action("session.list", &["get"], &["open"]),
+    operator_action("session.end", &["delete"], &["open"]),
+    // A hold is created under the tenant's data key. A second one writes the same value again, so that a release that is
+    // under way does not take it away, and a release does the same before it deletes (`session`).
+    operator_action(HOLD, &["create", "update"], &["seal", "open"]),
+    operator_action("person.release", &["update", "delete"], &["open"]),
+    operator_action(HOLDS, &["list"], &["open"]),
     Spec {
         name: "token.issue",
         principals: &["Person"],
@@ -169,6 +185,13 @@ pub fn caps(action: &str) -> Option<(&'static [&'static str], &'static [&'static
         .iter()
         .find(|s| s.name == action)
         .map(|s| (s.verbs, s.ops))
+}
+
+/// Whether an allow of the action only tightens, and is handed out even when its record cannot be written
+/// (ADR 0099: shutting somebody out does not wait for the audit log).
+#[must_use]
+pub fn tightening(action: &str) -> bool {
+    action == HOLD
 }
 
 /// A question that was not decided because it is not one: the Connect code, the closed reason of
@@ -431,7 +454,7 @@ impl Engine {
             }
             // The other person, by the account the operator named (ADR 0098). `policy` is not told whether there is such a
             // person, nor anything about them: an account that nobody has is decided as one that somebody has.
-            "Account" if spec.account => {
+            "Account" if spec.account && spec.name != HOLDS => {
                 let up = account_upstream(&r.id).ok_or(invalid("resource.id"))?;
                 // The operator's own account gets its entity with the operator's, below.
                 if person
@@ -442,7 +465,9 @@ impl Engine {
                 }
                 ("Account", r.id.clone())
             }
-            "Boundary" if spec.account => return Err(invalid("resource.type")),
+            "Boundary" if spec.account && spec.name != HOLDS => {
+                return Err(invalid("resource.type"));
+            }
             "Boundary" if r.id == self.boundary => ("Boundary", self.boundary.clone()),
             "Boundary" => return Err(invalid("resource.id")),
             "Client" if spec.token => {

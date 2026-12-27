@@ -21,6 +21,7 @@ import (
 	"atoom.id/common/refusal"
 	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/persons/v2alpha1/personsv2alpha1connect"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	"sluis.id/gen/go/sluis/session/v2alpha1/sessionv2alpha1connect"
@@ -138,6 +139,13 @@ func (s *Service) SessionsHandler(cfg rpc.ServerConfig) rpc.Handler {
 	return rpc.Handler{Path: path, H: h}
 }
 
+// PersonsHandler returns the handler of the persons service, an operator's hold and release of another person
+// (persons.go), under cfg's interceptor. It is served on the same socket.
+func (s *Service) PersonsHandler(cfg rpc.ServerConfig) rpc.Handler {
+	path, h := personsv2alpha1connect.NewPersonsServiceHandler(s, rpc.HandlerOptions(cfg)...)
+	return rpc.Handler{Path: path, H: h}
+}
+
 // Serve serves the contract on socket until ctx ends. Beside it run the loop that delivers logout tokens and the counters,
 // on the socket named after this one with .metrics before .sock.
 func (s *Service) Serve(ctx context.Context, socket string) error {
@@ -152,7 +160,7 @@ func (s *Service) Serve(ctx context.Context, socket string) error {
 		}
 	})
 	cfg := s.ServerConfig(socket)
-	return rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg))
+	return rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg), s.PersonsHandler(cfg))
 }
 
 // Check verifies the configuration session needs and its reach: the Boundary with a tenant, the token lifetimes and

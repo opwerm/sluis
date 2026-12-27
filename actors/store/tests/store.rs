@@ -385,6 +385,36 @@ async fn a_chain_ends_and_its_logout_delivery_is_written_in_one_batch() {
     );
 }
 
+/// A release of a person removes the version of the hold that it wrote itself (ADR 0099), so a write of the very same bytes
+/// must still give a new version: nothing compares the value.
+#[tokio::test]
+async fn an_update_that_writes_the_same_bytes_still_moves_the_version() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &["create", "update", "delete"], 60);
+    let hold = |verb| op(verb, "person-hold", "acme", "p1", &sealed());
+    f.write(vec![hold(Verb::CREATE)], &grant).await.unwrap();
+    let wrote = f
+        .write(vec![with_version(hold(Verb::UPDATE), 1)], &grant)
+        .await
+        .unwrap();
+    assert_eq!(wrote.items[0].version, 2);
+    refused(
+        f.write(vec![with_version(hold(Verb::DELETE), 1)], &grant)
+            .await,
+        ErrorCode::Aborted,
+        "version",
+    );
+    assert_eq!(
+        f.get("person-hold", "acme", "p1")
+            .await
+            .unwrap()
+            .item
+            .version,
+        2
+    );
+}
+
 /// verifies: REQ-DATA-027
 #[tokio::test]
 async fn a_boundary_scoped_write_needs_no_grant() {

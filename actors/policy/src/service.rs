@@ -252,7 +252,16 @@ impl Service {
 
         // Audit first: a grant is a power, so its fact is durable before the grant exists. When the
         // fact cannot be made the caller is told so, and there is no grant to withdraw.
-        if let Err(e) = self.audit.emit_blocking(event).await {
+        // An allow that only tightens is the exception (ADR 0099): its fact is emitted first all the same and a lost one is
+        // counted, but the grant is handed out, so that a full or absent log does not keep a stolen account in.
+        if crate::decide::tightening(verdict.action) {
+            if let Err(e) = self.audit.emit_blocking_best_effort(event).await {
+                tracing::error!(
+                    code = e.code.as_str(),
+                    "the allow of a tightening could not be audited"
+                );
+            }
+        } else if let Err(e) = self.audit.emit_blocking(event).await {
             tracing::error!(code = e.code.as_str(), "the allow could not be audited");
             return Err(refusal(ErrorCode::Unavailable, "audit", ""));
         }

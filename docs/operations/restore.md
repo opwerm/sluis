@@ -20,6 +20,7 @@ You can restore only when you have all of these:
 
 - **Everyone signs in again.** Sessions, refresh tokens, grants and replay guards are not in an archive.
 - **Everything since the archive is gone**: values written, and accounts and clients added.
+- **The [holds of people](/reference/cli/#holding-a-person) are those of the archive.** A hold made after it is gone, and a person released after it is held again ([compare them with the audit log](#after-a-restore-compare-the-holds-with-the-audit-log)).
 - **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it. With [the audit log](#what-was-withdrawn-after-the-archive), `prepare` lists these secrets.
 - **Without the audit log, what was withdrawn since the archive comes back:** revoked keys and deleted secrets.
 
@@ -143,6 +144,18 @@ The plan shows how many wraps are left out, and `restore.started` records the la
 8. **Give each KV store a new data key** with `sluis key rotate`.
 9. **Wait one hour** before users are let in, so that no spent grant or replayed request is accepted again.
 10. **Write again** the secrets that `prepare` listed. If no log was read, **revoke and delete again** what was revoked or deleted after the archive.
+11. **[Compare the holds with the audit log](#after-a-restore-compare-the-holds-with-the-audit-log).**
+
+## After a restore: compare the holds with the audit log
+
+A restore brings back the holds as they were in the archive, and `prepare` does not look at them. Do this before users are let in.
+
+1. Run [`sluis persons holds`](/reference/cli/#holding-a-person). It lists at most 1000 holds and says when there are more.
+2. In the audit log, read the records `person.hold` and `person.release` that are newer than the archive. They name the operator, and the other person by a pseudonym.
+3. **A hold that the log has and the list has not:** hold the person again. The log does not say who they are by name, so ask the operator that it names.
+4. **A person the log says was released, and the list still has:** release them again. The pseudonym of the release is that of the earlier `person.hold` record, whose operator and time are those of the entry in the list.
+
+The log is not a full list of the holds. A hold is made even when its record cannot be written, and a crash between the two leaves a hold with no record; `holds` shows it. A `person.release` record that is followed by a failed one for the same call is a release that did not happen.
 
 ## Try it on the local installation
 

@@ -1,0 +1,62 @@
+// The operator's service that holds a person, releases one and lists who is held (0099). A held person is refused at every
+// sign-in, refresh, exchange and step-up (0019 "States"). Unary calls only, like every public sluis API. `sluis persons` is
+// the only client outside the node: entry routes the service, `session` serves it, and the caller's access token for the
+// audience `sessions` travels in the Authorization header and never in a message. `policy` decides each call (person.hold,
+// person.release, person.holds); a token that an agent uses for a person is refused.
+//
+// A person is named by an upstream account, `<upstream>/<subject claim value>`, as in the policy files. An account that is
+// not known and one the caller may not ask about get the same answer, `permission_denied`, unless policy allows the caller
+// the action on the account: only then does an unknown account say `not_found`.
+//
+// Each call leaves an audit record under the caller's name that names the person it is about by pseudonyms. The reason of a
+// hold is in no record and no log: it is stored sealed, and only ListHolds shows it. A hold is made even when its record
+// cannot be written, and its answer says so. A release and a list are recorded before they happen or are answered: when the
+// record cannot be made, the call fails with `unavailable`.
+syntax = "proto3";
+
+package sluis.persons.v2alpha1;
+
+import "google/protobuf/timestamp.proto";
+
+// PersonsService has one call for each command of `sluis persons`.
+service PersonsService {
+  rpc Hold(HoldRequest) returns (HoldResponse);                 // holds a person (person.hold)
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);        // takes the hold away (person.release)
+  rpc ListHolds(ListHoldsRequest) returns (ListHoldsResponse);  // who is held, and why (person.holds)
+}
+
+message HoldRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+  string reason = 2;  // why: 1 to 256 bytes of UTF-8, with no control or invisible characters
+}
+
+// HoldResponse says that the person is held. Every other answer leaves it to ListHolds to say whether they are.
+message HoldResponse {
+  bool already_held = 1;    // the person was held before this call; the first reason stays
+  bool record_missing = 2;  // the person is held, and the audit record of this call is missing or does not name them
+}
+
+message ReleaseRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+}
+
+message ReleaseResponse {
+  bool not_held = 1;  // there was no hold to take away
+}
+
+message ListHoldsRequest {}
+
+// HeldPerson is one hold.
+message HeldPerson {
+  string person = 1;                      // the account by which the operator who set it named the person
+  repeated string held_by = 2;            // the accounts of that operator
+  google.protobuf.Timestamp held_at = 3;  // since when
+  string reason = 4;                      // why
+}
+
+message ListHoldsResponse {
+  repeated HeldPerson holds = 1;  // the newest first: at most 1000, and at most 1.5 MiB
+  // There are more holds than are listed. Past 1000 holds the listed ones are not sure to be the newest.
+  bool more = 2;
+  uint32 unreadable = 3;          // holds that cannot be read and are not listed; each still refuses its person
+}

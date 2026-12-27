@@ -28,6 +28,8 @@ import (
 //     not_found.
 //  4. The reading or the end, with the functions of the person's own page (signins.go).
 //
+// An operator who is not live is refused after the token, before policy is asked.
+//
 // The grant is the operator's and does not depend on the other person: nothing about them is asked of policy, so the
 // sign-ins of a person who is held, or who may use no client any more, end like any other's.
 
@@ -55,6 +57,17 @@ type operatorCall struct {
 	facts    map[string]any
 	ask      question
 	v        verdict
+	unnamed  bool // a pseudonym of a tightening could not be made: its record does not name everybody
+}
+
+// operatorAsk is what a call needs from policy.
+type operatorAsk struct {
+	action     audit.Action
+	verbs, ops []string
+	// everybody is set for a call that names no account: the resource is the boundary.
+	everybody bool
+	// tighten is set for a call that only tightens (a hold): nothing about its audit record holds it back.
+	tighten bool
 }
 
 // sealOperatorList makes the handle of a list, "<id>.<base64url envelope>" as the list of a person's page.
@@ -115,13 +128,18 @@ const subjectAccount = "account"
 
 // operatorCall checks the token and the account of a call and asks policy. The call it returns is allowed; on an error the
 // refusal is recorded already.
-func (s *Service) operatorCall(ctx context.Context, authorization, account string, action audit.Action, verbs []string) (*operatorCall, error) {
+func (s *Service) operatorCall(ctx context.Context, authorization, account string, a operatorAsk) (*operatorCall, error) {
+	action := a.action
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
 		return nil, unavailable("boundary", err)
 	}
 	c := &operatorCall{action: action, tenant: b.GetDefaultTenant(), account: account, facts: map[string]any{}}
 	upstream, claim, ok := accountOf(account)
+	named := ok
+	if a.everybody {
+		ok = true
+	}
 	t, rejected, err := s.checkBearer(ctx, authorization, sessionsAudience, "")
 	if err != nil {
 		return nil, err
@@ -133,10 +151,13 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	} else {
 		c.tenant, c.subject = rejected.tenant, rejected.subject
 	}
-	if ok {
+	if named && !a.everybody {
 		c.upstream, c.claim = upstream, claim
 		if err := s.pseudonym(ctx, c, "person_account", subjectAccount, account); err != nil && t != nil {
-			return nil, err
+			if !a.tighten {
+				return nil, err
+			}
+			c.unnamed = true
 		}
 	}
 	if rejected != nil {
@@ -161,18 +182,23 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	if err != nil {
 		return nil, unavailable("store", err)
 	}
+	// An operator who is held, or not live in any other way, does nothing here, whatever policy says: a token they took
+	// before the hold is good until it expires, and must not end sign-ins or lift holds. policy is not asked.
+	if state != stateLive {
+		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "rule", grantReason(state))
+	}
 	ch := t.chain
 	c.ask = question{
 		tenant: c.tenant, subject: c.operator, accounts: facts.GetAccounts(), state: state,
 		assure: assuranceFrom(ch.GetAuthTime(), ch.Acr, ch.GetAmr(), ch.GetAmrPresent()),
-		action: action.Name, account: account, verbs: verbs, ops: []string{"open"},
+		action: action.Name, account: account, verbs: a.verbs, ops: a.ops,
 	}
 	if err := s.askOperator(ctx, c); err != nil {
 		return nil, err
 	}
 	if !c.v.allow {
-		word, reason := "rule", grantReason(state)
-		if len(c.v.stepUp) > 0 && state != stateHeld {
+		word, reason := "rule", reasonDenied
+		if len(c.v.stepUp) > 0 {
 			word, reason = "step_up", reasonStepUp
 		}
 		return nil, s.refused(ctx, c, connect.CodePermissionDenied, word, reason)
@@ -246,14 +272,18 @@ func (s *Service) otherPerson(ctx context.Context, c *operatorCall) (string, err
 		return "", err
 	}
 	if err := s.pseudonym(ctx, c, "person", subjectPerson, subject); err != nil {
-		return "", err
+		if c.action.Name != ActionPersonHold {
+			return "", err
+		}
+		c.unnamed = true
 	}
 	return subject, nil
 }
 
 // List is the sign-ins of another person, as their own page shows them.
 func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha1.ListRequest]) (*connect.Response[sessionsv2alpha1.ListResponse], error) {
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), req.Msg.GetPerson(), actionSessionList, []string{"get"})
+	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), req.Msg.GetPerson(),
+		operatorAsk{action: actionSessionList, verbs: []string{"get"}, ops: []string{"open"}})
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +339,8 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 // End ends one sign-in of another person, which a list of the same operator showed, or all of them.
 func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1.EndRequest]) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
 	r := req.Msg
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(), actionSessionEnd, []string{"delete"})
+	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(),
+		operatorAsk{action: actionSessionEnd, verbs: []string{"delete"}, ops: []string{"open"}})
 	if err != nil {
 		return nil, err
 	}

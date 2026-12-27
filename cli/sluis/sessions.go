@@ -226,11 +226,16 @@ func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number uin
 	return nil
 }
 
-// sessionsCall is a signed-in caller of the service: the issuer of the sign-in and the token for the audience.
+// sessionsCall is a signed-in caller of an operator's service over another person, SessionsService or PersonsService
+// (persons.go): the issuer of the sign-in and the token for the audience.
 type sessionsCall struct {
 	a             *app
 	issuer, token string
 	base          string
+	// words begins an error of the call, failure says what a refusal means and limit is the most bytes of an answer.
+	words   string
+	failure func(status int, answer []byte) error
+	limit   int
 }
 
 func (a *app) sessionsSignedIn(ctx context.Context, issuer string) (*sessionsCall, error) {
@@ -242,7 +247,10 @@ func (a *app) sessionsSignedIn(ctx context.Context, issuer string) (*sessionsCal
 	if err != nil {
 		return nil, refused("cache.issuer")
 	}
-	return &sessionsCall{a: a, issuer: set.Issuer, token: e.AccessToken, base: strings.TrimSuffix(base.String(), "/")}, nil
+	return &sessionsCall{
+		a: a, issuer: set.Issuer, token: e.AccessToken, base: strings.TrimSuffix(base.String(), "/"),
+		words: "sessions", failure: sessionsFailure, limit: maxBody,
+	}, nil
 }
 
 // do makes one call. It is sent once: `end` says in its answer what was done, and a person who got none lists again.
@@ -250,11 +258,11 @@ func (c *sessionsCall) do(ctx context.Context, procedure string, req, reply prot
 	body, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(req)
 	if err != nil {
 		// The message of the encoder may quote a field.
-		return cli.Usage(errors.New("--person must be UTF-8"))
+		return cli.Usage(errors.New("the arguments must be UTF-8"))
 	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+procedure, bytes.NewReader(body))
 	if err != nil {
-		return errors.New("sessions: cannot make the request")
+		return errors.New(c.words + ": cannot make the request")
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", "application/json")
@@ -264,20 +272,20 @@ func (c *sessionsCall) do(ctx context.Context, procedure string, req, reply prot
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := hc.Do(hr)
 	if err != nil {
-		return fmt.Errorf("sessions: %w", urlErrorWithoutURL(err))
+		return fmt.Errorf("%s: %w", c.words, urlErrorWithoutURL(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, int64(c.limit)+1))
 	switch {
 	case err != nil:
-		return errors.New("sessions: the answer was cut off")
-	case len(answer) > maxBody:
-		return errors.New("sessions: the answer is too large")
+		return errors.New(c.words + ": the answer was cut off")
+	case len(answer) > c.limit:
+		return errors.New(c.words + ": the answer is too large")
 	case resp.StatusCode != http.StatusOK:
-		return sessionsFailure(resp.StatusCode, answer)
+		return c.failure(resp.StatusCode, answer)
 	}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(answer, reply); err != nil {
-		return errors.New("sessions: the answer is not what the service gives")
+		return errors.New(c.words + ": the answer is not what the service gives")
 	}
 	return nil
 }

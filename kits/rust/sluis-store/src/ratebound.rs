@@ -100,7 +100,7 @@ pub struct Limits {
     pub device_user_code: Rate,
     /// The key-value service, every method, per source address.
     pub kv_address: Rate,
-    /// The service over another person's sign-ins, every method, per source address.
+    /// The services of an operator over another person, their sign-ins and holds, every method, per source address.
     pub sessions_address: Rate,
 }
 
