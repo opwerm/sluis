@@ -787,7 +787,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [776, 786, 1817]
-    tests: [kits/go/lifetime/lifetime_test.go, actors/session/internal/sessiond/token_ttlcap_test.go, actors/signer/src/claims.rs]
+    tests: [kits/go/lifetime/lifetime_test.go, actors/session/internal/sessiond/token_ttlcap_test.go, actors/signer/src/claims.rs, actors/signer/tests/sign.rs]
     verification:
       - {kind: test-vectors, ref: "kits/conformance/token/lifetime-vectors.json, expiry: issuer, client cap, maximum, chain and proof ends; signin and exchange use kits/go/lifetime, signer holds exp minus iat to the same cap"}
       - {kind: integration-test, ref: "four clients with caps of 5 minutes, 2 minutes, 30 minutes and none: ID token, access token and expires_in follow each cap at sign-in and refresh; the chain is as long for all"}

@@ -141,6 +141,8 @@ const (
 	reasonResource        = "resource"                // not one declared resource, or not the one of the sign-in (invalid_target)
 	reasonResourceDenied  = "resource_denied"         // policy denied the person the resource client or the resource
 	reasonSessionClass    = "session_class"           // the client's sessions are not a person's own: an agent client
+	reasonLeavers         = "leavers"                 // the upstream of the sign-in declares no way sluis learns that a person left
+	reasonSessionCap      = "session_cap"             // the person has as many agent sessions of the client as the cap allows
 
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
@@ -165,7 +167,7 @@ var reasons = []string{
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
 	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
-	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked,
+	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked, reasonLeavers, reasonSessionCap,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

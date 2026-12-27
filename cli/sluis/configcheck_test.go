@@ -307,8 +307,9 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 34
 	// config kinds (the state block loads every config kind, ADR 0066), how each of the 3 confidential clients
 	// authenticates, the class of each of the 7 clients that sign a person in, the scopes of the 1 resource with agents,
+	// the limits of agent sessions, the 1 upstream that declares how sluis learns that a person has left,
 	// the lock mode of the audit log and the set.
-	if len(checks) != 49 {
+	if len(checks) != 51 {
 		t.Fatalf("checks = %v", checks)
 	}
 	if c := checks[1].(map[string]any); c["name"] != "installation" || c["result"] != "not-run" {

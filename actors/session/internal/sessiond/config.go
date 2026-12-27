@@ -8,6 +8,7 @@ import (
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	lifetimekit "sluis.id/kits/go/lifetime"
 	"sluis.id/kits/go/store"
 )
 
@@ -126,6 +127,9 @@ type Lifetimes struct {
 	IDToken, AccessToken time.Duration
 	SessionAbsolute      time.Duration // the longest a person's session lasts
 	RefreshIdle          time.Duration // how long a refresh token may sit unused
+	// The three of an agent session (0018 "Agent sessions"): its access token, how long a consent lasts and how long it
+	// may go unused.
+	AgentAccessToken, AgentSession, AgentIdle time.Duration
 }
 
 // The built-in maxima and the defaults when a document leaves a value out (0020: one hour; 0018: 24 hours and 12).
@@ -149,11 +153,25 @@ func (c *Config) Lifetimes(ctx context.Context) (Lifetimes, error) {
 		AccessToken:     capped(v.GetAccessToken().AsDuration(), maxToken, maxToken),
 		SessionAbsolute: capped(v.GetHumanSessionAbsolute().AsDuration(), maxSession, defaultSession),
 		RefreshIdle:     capped(v.GetRefreshIdle().AsDuration(), maxSession, defaultIdle),
+
+		AgentAccessToken: capped(v.GetAgentAccessToken().AsDuration(), lifetimekit.AgentAccessMaximum, lifetimekit.AgentAccess),
+		AgentSession:     capped(v.GetAgentSessionAbsolute().AsDuration(), lifetimekit.AgentSessionMaximum, lifetimekit.AgentSession),
+		AgentIdle:        capped(v.GetAgentRefreshIdle().AsDuration(), lifetimekit.AgentIdleMaximum, lifetimekit.AgentIdle),
 	}
-	if l.RefreshIdle > l.SessionAbsolute {
-		l.RefreshIdle = l.SessionAbsolute
-	}
+	l.RefreshIdle = min(l.RefreshIdle, l.SessionAbsolute)
+	l.AgentAccessToken = min(l.AgentAccessToken, l.AgentSession)
+	l.AgentIdle = min(l.AgentIdle, l.AgentSession)
 	return l, nil
+}
+
+// agentSessionsPerClient is how many agent sessions one person may have at one client (Boundary, 0018): none said is the
+// default, and a value above the maximum is cut to it.
+func agentSessionsPerClient(b *configv2alpha1.Boundary) int {
+	n := int(b.GetAgentSessionsPerClient())
+	if n == 0 {
+		return lifetimekit.AgentSessions
+	}
+	return min(n, lifetimekit.AgentSessionsMaximum)
 }
 
 func capped(v, maximum, def time.Duration) time.Duration {

@@ -36,6 +36,10 @@ pub const CLIENT_AUTHENTICATION: &str = "client-authentication";
 pub const CLIENT_CLASS: &str = "client-class";
 /// The check that reports the scopes of each resource that takes agents.
 pub const RESOURCE_SCOPES: &str = "resource-scopes";
+/// The check that reports the limits of agent sessions, in a set with an agent client.
+pub const AGENT_LIMITS: &str = "agent-limits";
+/// The check that reports which upstreams an agent client can sign a person in through, and warns when there is none.
+pub const AGENT_LEAVERS: &str = "agent-leavers";
 
 /// The result of one check: cli.md "JSON output", the `checks` list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,6 +186,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
             // Before the set, which stays the last line.
             out.extend(client_authentication(&docs));
             out.extend(client_agents(&docs));
+            out.extend(agent_settings(&docs));
             out.extend(recovery_warning(&docs));
             out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
@@ -290,6 +295,84 @@ fn client_agents(docs: &[Document]) -> Vec<Check> {
             out
         });
     classes.chain(resources).collect()
+}
+
+/// What a set with an agent client says of agent sessions: the limits in force, the defaults counted, and each upstream
+/// that declares how sluis learns that a person has left. With no such upstream an agent client signs nobody in
+/// (REQ-SESS-040), which is a warning and no refusal: the people of the installation sign in as before. A set with no
+/// agent client gets no line. The set has passed its checks, so each value reads.
+fn agent_settings(docs: &[Document]) -> Vec<Check> {
+    fn typed<M: serde::de::DeserializeOwned>(
+        docs: &[Document],
+        kind: &str,
+    ) -> std::collections::BTreeMap<String, M> {
+        docs.iter()
+            .find(|d| d.kind.name == kind)
+            .and_then(|d| serde_json::from_slice(&d.payload).ok())
+            .unwrap_or_default()
+    }
+    let agents = docs
+        .iter()
+        .find(|d| d.kind.name == "InstallationClient")
+        .is_some_and(|d| {
+            super::explain::client_classes(&d.payload)
+                .iter()
+                .any(|c| c.class == "agent")
+        });
+    if !agents {
+        return Vec::new();
+    }
+    let life = typed::<pb::TokenLifetime>(docs, "TokenLifetime")
+        .remove(super::rules::SINGLETON_ID)
+        .unwrap_or_default();
+    let cap = typed::<pb::Boundary>(docs, "Boundary")
+        .remove(super::rules::SINGLETON_ID)
+        .map_or(0, |b| b.agent_sessions_per_client);
+    let secs = |d: Option<&buffa_types::google::protobuf::Duration>,
+                default: std::time::Duration| {
+        d.and_then(|d| u64::try_from(d.seconds).ok())
+            .map_or(default, std::time::Duration::from_secs)
+    };
+    let shown = super::explain::duration;
+    let mut limits = Check::ok(AGENT_LIMITS, "TokenLifetime.default");
+    limits.rule = format!(
+        "access token {}, consent {}, unused {}, {} sessions for each person and client",
+        shown(secs(
+            life.agent_access_token.as_option(),
+            super::rules::AGENT_ACCESS
+        )),
+        shown(secs(
+            life.agent_session_absolute.as_option(),
+            super::rules::AGENT_SESSION
+        )),
+        shown(secs(
+            life.agent_refresh_idle.as_option(),
+            super::rules::AGENT_IDLE
+        )),
+        if cap == 0 {
+            super::rules::AGENT_SESSIONS
+        } else {
+            cap
+        },
+    );
+    let mut out = vec![limits];
+    let upstreams: Vec<_> = typed::<pb::Upstream>(docs, "Upstream")
+        .into_iter()
+        .filter(|(_, u)| !u.leavers.is_empty())
+        .collect();
+    if upstreams.is_empty() {
+        out.push(Check::warn(
+            AGENT_LEAVERS,
+            "Upstream",
+            "no upstream declares leavers, so no agent client can sign a person in",
+        ));
+    }
+    for (id, u) in upstreams {
+        let mut line = Check::ok(AGENT_LEAVERS, &format!("Upstream.{id}"));
+        line.rule = u.leavers;
+        out.push(line);
+    }
+    out
 }
 
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same

@@ -175,7 +175,10 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
     let count = |want: &str| names.iter().filter(|n| **n == want).count();
     assert_eq!(count(offline::CLIENT_CLASS), 7, "{all}");
     assert_eq!(count(offline::RESOURCE_SCOPES), 1, "{all}");
-    assert_eq!(checks.len(), kinds.len() + 4 + 3 + 7 + 1, "{all}");
+    // The local set has an agent client and one upstream that declares how sluis learns that a person has left.
+    assert_eq!(count(offline::AGENT_LIMITS), 1, "{all}");
+    assert_eq!(count(offline::AGENT_LEAVERS), 1, "{all}");
+    assert_eq!(checks.len(), kinds.len() + 4 + 3 + 7 + 1 + 2, "{all}");
 
     let (code, text) = run_text(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{text}");
@@ -762,6 +765,93 @@ fn check_and_explain_say_the_class_of_a_client_and_the_scopes_of_a_resource() {
     assert_eq!(
         field(&fields, "InstallationClient.example-db.resources[1].scopes")["value"],
         "none: no agent can get a token for the resource"
+    );
+}
+
+/// `check` and `explain` say the limits of agent sessions, the defaults of what is left out and what each upstream
+/// declares of people who leave; an agent client with no such upstream is a warning and no refusal.
+#[test]
+fn check_and_explain_say_the_settings_of_agent_sessions() {
+    let lines = |checks: &[Value], name: &str| -> Vec<(String, String, String)> {
+        checks
+            .iter()
+            .filter(|c| c["name"] == name)
+            .map(|c| {
+                let text = |k: &str| c[k].as_str().unwrap().to_owned();
+                (text("result"), text("path"), text("rule"))
+            })
+            .collect()
+    };
+    let line = |a: &str, b: &str, c: &str| vec![(a.to_owned(), b.to_owned(), c.to_owned())];
+    let e = env();
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        lines(&checks, offline::AGENT_LIMITS),
+        line(
+            "ok",
+            "TokenLifetime.default",
+            "access token 30m, consent 30d, unused 14d, 5 sessions for each person and client"
+        ),
+        "{all}"
+    );
+    assert_eq!(
+        lines(&checks, offline::AGENT_LEAVERS),
+        line("ok", "Upstream.workforce", "operator-hold"),
+        "{all}"
+    );
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    for (path, want) in [
+        ("TokenLifetime.default.agent_access_token", "30m"),
+        ("TokenLifetime.default.agent_session_absolute", "30d"),
+        ("TokenLifetime.default.agent_refresh_idle", "14d"),
+        ("Boundary.default.agent_sessions_per_client", "5"),
+        ("Upstream.workforce.leavers", "operator-hold"),
+    ] {
+        assert_eq!(field(&fields, path)["value"], want, "{path}");
+    }
+
+    e.edit("upstream", |v| {
+        v["workforce"].as_object_mut().unwrap().remove("leavers");
+    });
+    e.edit("token-lifetime", |v| {
+        v["default"]["agent_access_token"] = "600s".into();
+        v["default"]["agent_session_absolute"] = "604800s".into();
+        v["default"]["agent_refresh_idle"] = "86400s".into();
+    });
+    e.edit("boundary", |v| {
+        v["default"]["agent_sessions_per_client"] = 2.into();
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        lines(&checks, offline::AGENT_LIMITS),
+        line(
+            "ok",
+            "TokenLifetime.default",
+            "access token 10m, consent 7d, unused 1d, 2 sessions for each person and client"
+        ),
+        "{all}"
+    );
+    assert_eq!(
+        lines(&checks, offline::AGENT_LEAVERS),
+        line(
+            "warn",
+            "Upstream",
+            "no upstream declares leavers, so no agent client can sign a person in"
+        ),
+        "{all}"
+    );
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        field(&fields, "Upstream.workforce.leavers")["value"],
+        "none: no agent client signs a person of this upstream in"
+    );
+    assert_eq!(
+        field(&fields, "TokenLifetime.default.agent_session_absolute")["value"],
+        "7d"
     );
 }
 

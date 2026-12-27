@@ -46,16 +46,93 @@ const (
 	// sign-in as a person's.
 	pendingAgentKind  = "pending-agent-sign-in"
 	agentCookieSuffix = ".agent"
-	// agentSessionAbsolute and agentRefreshIdle are how long a consent lasts and how long it may go unused (0018 "Agent
-	// sessions"). The fields of TokenLifetime that shorten them come with the session itself.
-	agentSessionAbsolute = 30 * 24 * time.Hour
-	agentRefreshIdle     = 14 * 24 * time.Hour
 	// maxAgentScopes is the most scopes a page offers: the parameters s0 to s15. A resource declares no more.
 	maxAgentScopes = 16
 
 	decisionAllow = "allow"
 	decisionDeny  = "deny"
 )
+
+// leaversHeld is the one way there is for sluis to learn that a person has left: an operator holds them (0100).
+const leaversHeld = "operator-hold"
+
+// leaversDeclared says whether the upstream of an account, "<upstream>/<subject claim value>", declares how sluis learns
+// that a person has left. An account that names no upstream, an upstream that is not declared and a declaration this
+// build does not know are all no.
+func (s *Service) leaversDeclared(ctx context.Context, account string) (bool, error) {
+	name, _, ok := accountOf(account)
+	// Config.Upstream reads an empty name as "the only one", which is not the question here.
+	if !ok || store.ValidateID(name) != nil {
+		return false, nil
+	}
+	up, err := s.opts.Config.Upstream(ctx, name)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, unavailable("upstream", err)
+	}
+	return up.GetName() == name && up.GetLeavers() == leaversHeld, nil
+}
+
+// agentSessionsFull says whether the person has at least most agent sessions of the client that can still be used: not
+// past their end, and not unused for longer than idle. A listing that was not read to its end is full, because what was
+// not read cannot be counted.
+//
+// This is the check before the page. Two answers at once can pass it together: the cap is held again in the write that
+// makes a session (0100), which is not built yet.
+func (s *Service) agentSessionsFull(ctx context.Context, tenant, subject, clientID string, most int, idle time.Duration, now time.Time) (bool, error) {
+	chains, more, err := s.allChainsOf(ctx, tenant, subject)
+	if err != nil {
+		return false, err
+	}
+	n := 0
+	for _, c := range liveAgents(chains, now) {
+		used := c.rec.GetRefreshedAt()
+		if c.clientID == clientID && (used == nil || now.Before(used.AsTime().Add(idle))) {
+			n++
+		}
+	}
+	return more || n >= most, nil
+}
+
+// agentCapPage answers an agent's sign-in of a person who may have no further session of the client. It is a page and no
+// redirect: the client is told nothing, and the person ends a session and starts again. The browser session stays, so
+// that the page of the sign-ins opens.
+func (s *Service) agentCapPage(ctx context.Context, a *admission, c consentShown, headers []*typev2alpha1.Header) (*connect.Response[typev2alpha1.HttpReply], error) {
+	p := a.pending
+	logRefusal(actionConsentShow, "access_denied", reasonSessionCap, a.client.GetId())
+	if err := s.record(ctx, audited{
+		action: actionConsentShow, tenant: p.GetTenant(), subject: personSubject(p.GetTenant(), c.subject), policy: c.policy,
+		reason: reasonSessionCap, sluis: consentFacts(a.client.GetId(), c.resource.clientID(), nil),
+	}); err != nil {
+		return nil, err
+	}
+	sessions := html.EscapeString(strings.TrimSuffix(a.boundary.GetIssuer(), "/") + "/sessions")
+	return htmlPage(ctx, http.StatusForbidden, "agent-cap", "Too many agent sessions", `<p>You have as many agent sessions of `+
+		html.EscapeString(a.client.GetDisplayName())+` as you may have. Nothing was allowed.</p>
+<p>End one on the page of your sign-ins, then start again in the program: <a href="`+sessions+`" data-sluis-action="sessions">`+sessions+`</a></p>
+`, headers...), nil
+}
+
+// spanText writes a length of time in the largest unit that holds it whole.
+func spanText(d time.Duration) string {
+	unit, size := "second", time.Second
+	for _, u := range []struct {
+		name string
+		size time.Duration
+	}{{"day", 24 * time.Hour}, {"hour", time.Hour}, {"minute", time.Minute}} {
+		if d >= u.size && d%u.size == 0 {
+			unit, size = u.name, u.size
+			break
+		}
+	}
+	n := int64(d / size)
+	if n != 1 {
+		unit += "s"
+	}
+	return strconv.FormatInt(n, 10) + " " + unit
+}
 
 // isAgent says whether the client is an agent that a person can be asked about: its class is `agent` and it has the name
 // that the page shows.
@@ -206,6 +283,17 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	if err != nil {
 		return nil, internal("redirect", err)
 	}
+	life, err := s.opts.Config.Lifetimes(ctx)
+	if err != nil {
+		return nil, unavailable("config", err)
+	}
+	full, err := s.agentSessionsFull(ctx, p.GetTenant(), c.subject, a.client.GetId(), agentSessionsPerClient(a.boundary), life.AgentIdle, now)
+	if err != nil {
+		return nil, err
+	}
+	if full {
+		return s.agentCapPage(ctx, a, c, headers)
+	}
 	offered := c.offered[:min(len(c.offered), maxAgentScopes)]
 	csrf, cookie, err := s.bindForm(ctx, &sessionv2alpha1.FormBinding{Page: formConsent, SessionId: c.session}, now)
 	if err != nil {
@@ -240,7 +328,7 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	}
 	body := consentBody(consentView{
 		client: a.client.GetDisplayName(), where: where, resource: c.resource.resource.GetDisplayName(), uri: c.resource.uri(),
-		scopes: offered, until: now.Add(agentSessionAbsolute), csrf: csrf,
+		scopes: offered, until: now.Add(life.AgentSession), idle: life.AgentIdle, csrf: csrf,
 		pending:  id + "." + base64.RawURLEncoding.EncodeToString(env),
 		sessions: strings.TrimSuffix(b.GetIssuer(), "/") + "/sessions",
 	})
@@ -258,6 +346,7 @@ type consentView struct {
 	client, where, resource, uri string
 	scopes                       []*configv2alpha1.ResourceScope
 	until                        time.Time
+	idle                         time.Duration
 	csrf, pending, sessions      string
 }
 
@@ -292,10 +381,9 @@ func consentBody(v consentView) string {
 		b.WriteString(`<p><input type="checkbox" id="` + n + `" name="` + n + `" value="` + html.EscapeString(sc.GetName()) + `"` + checked + `> <label for="` + n + `">` +
 			html.EscapeString(sc.GetText()) + mark + "</label></p>\n")
 	}
-	days := strconv.Itoa(int(agentRefreshIdle / (24 * time.Hour)))
 	b.WriteString(`</fieldset>
 <p data-sluis-field="offline">The program can use this while you are not there, without asking you again.</p>
-<p data-sluis-field="lasts">This lasts until ` + timeElement(v.until) + `. It stops earlier if the program does not use it for ` + days + ` days.</p>
+<p data-sluis-field="lasts">This lasts until ` + timeElement(v.until) + `. It stops earlier if the program does not use it for ` + spanText(v.idle) + `.</p>
 <p data-sluis-field="signout">Signing out does not end it.</p>
 <p data-sluis-field="end">You can end it on the page of your sign-ins: <a href="` + html.EscapeString(v.sessions) + `">` + html.EscapeString(v.sessions) + `</a></p>
 <p>If you choose nothing, Allow does the same as Deny.</p>
@@ -462,6 +550,15 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 	}
 	if held {
 		return deny("access_denied", reasonHeld, nil)
+	}
+	// The upstream of the account is asked again: its declaration may have gone since the page, or the browser may have
+	// signed in another way since.
+	declared, err := s.leaversDeclared(ctx, bs.rec.GetAccount())
+	if err != nil {
+		return nil, err
+	}
+	if !declared {
+		return deny("access_denied", reasonLeavers, nil)
 	}
 	res, err := s.resourceOf(ctx, p.GetResource())
 	switch {

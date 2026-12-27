@@ -192,11 +192,25 @@ An agent client asks at the authorization endpoint, with PKCE, and names:
 
 `prompt=none` gets `consent_required`, and `prompt=consent` changes nothing: the page is always shown. The person must have signed in with more than one factor at most 15 minutes ago, or signs in again first. A sign-in of one factor ends on a page that says a passkey is needed. A person who is held, or whom `policy` does not admit to the client and the resource, gets no page.
 
-The page shows the client's `display_name`, where the answer goes, the resource and one checkbox for each scope that was asked for and that the person holds. A scope with `changes: true` is marked and not checked beforehand. It says how long the access lasts (30 days, and 14 days unused) and that signing out does not end it. The answer is checked again against the sign-in, the hold, the declarations and `policy`: **Deny**, or **Allow** with nothing checked, answers `access_denied`, and **Allow** answers `temporarily_unavailable` until agent tokens are built.
+**The upstream must say how sluis learns that a person has left.** An agent works without the person, so its upstream declares `leavers`, and the one value there is today is `operator-hold`: your operators [hold](/reference/cli/#holding-a-person) a person who leaves. It is the upstream of the person's account, whether they came through it, with a passkey or with a browser session. Without the declaration, or when the upstream cannot be read, the client gets `access_denied` and no page is shown; the answer of the page is checked the same way. The audit record's reason is `leavers`.
+
+**A person has 5 agent sessions of one client** at most, or `Boundary.agent_sessions_per_client`, up to 20. Sessions that have ended and sessions unused for longer than `agent_refresh_idle` do not count. A person who has that many gets a page, status 403, that links to `/sessions`: nothing is sent to the client, and they end one and start again in the program. The audit record's reason is `session_cap`. This is checked before the consent page.
+
+The page shows the client's `display_name`, where the answer goes, the resource and one checkbox for each scope that was asked for and that the person holds. A scope with `changes: true` is marked and not checked beforehand. It says how long the access lasts (`agent_session_absolute`, and `agent_refresh_idle` unused) and that signing out does not end it. The answer is checked again against the sign-in, the hold, the declarations and `policy`: **Deny**, or **Allow** with nothing checked, answers `access_denied`, and **Allow** answers `temporarily_unavailable` until agent tokens are built.
 
 An agent client is refused with `unauthorized_client` at device authorization and at the token endpoint. It cannot ask for a token exchange, and a token of a chain that is not a person's own cannot be exchanged. A client that becomes an agent does not refresh the sessions it had: they can only be ended. A class that sluis does not know signs nobody in.
 
-`sluis config check` prints `client-class` for every client that signs a person in and `resource-scopes` for every resource with `agents`.
+The lifetimes of an agent session are three settings of `TokenLifetime`:
+
+| Setting | Unset | At most | What it bounds |
+|---|---|---|---|
+| `agent_access_token` | 30 minutes | 1 hour | An agent's access token. `TokenLifetime.access_token`, the client's `ttl_cap` and 300 seconds for a scope that changes something hold too |
+| `agent_session_absolute` | 30 days | 90 days | How long a consent lasts |
+| `agent_refresh_idle` | 14 days | 90 days | How long an agent session may go unused |
+
+The access token and the idle limit are no longer than the session, with the unset values counted, and each is at least one second. A file that breaks this does not load.
+
+`sluis config check` prints `client-class` for every client that signs a person in and `resource-scopes` for every resource with `agents`. With an agent client it also prints `agent-limits`, and `agent-leavers` for every upstream that declares `leavers`, or a warning when none does.
 
 ## What policy controls
 

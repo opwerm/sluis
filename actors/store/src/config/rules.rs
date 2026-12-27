@@ -43,6 +43,24 @@ pub const SESSION_CAP: Duration = Duration::from_secs(24 * 3600);
 /// may shorten it and never lengthen it. key@'s reader of the payload holds the same maximum (`maxCacheTTL` in
 /// actors/key), and the shared KeyPlan vectors (`cache_ttl_max_seconds`) tie the two (REQ-KEYS-039).
 pub const KEY_CACHE_TTL_MAX: Duration = Duration::from_secs(3600);
+/// The defaults and the built-in maxima of agent sessions (ADR 0018, "Agent sessions"), and of the cap on their number.
+/// session holds the same (kits/go/lifetime), and signer those of the access token;
+/// `kits/conformance/token/agent-limits.json` fixes them.
+pub const AGENT_ACCESS: Duration = Duration::from_secs(1800);
+/// The longest an agent's access token may be declared to live.
+pub const AGENT_ACCESS_MAX: Duration = ACCESS_TOKEN_CAP;
+/// How long a consent lasts when the configuration says nothing.
+pub const AGENT_SESSION: Duration = Duration::from_secs(30 * 24 * 3600);
+/// The longest a consent may last.
+pub const AGENT_SESSION_MAX: Duration = Duration::from_secs(90 * 24 * 3600);
+/// How long an agent's refresh token may sit unused when the configuration says nothing.
+pub const AGENT_IDLE: Duration = Duration::from_secs(14 * 24 * 3600);
+/// The longest it may be declared to sit unused.
+pub const AGENT_IDLE_MAX: Duration = Duration::from_secs(90 * 24 * 3600);
+/// The agent sessions one person has at one client at most, when Boundary says nothing.
+pub const AGENT_SESSIONS: u32 = 5;
+/// The most that Boundary may say.
+pub const AGENT_SESSIONS_MAX: u32 = 20;
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
 pub const CHECKED: [&str; 15] = [
@@ -592,6 +610,12 @@ fn boundary(b: &pb::Boundary) -> F {
     if !b.device_verification_client.is_empty() && !valid_part(&b.device_verification_client) {
         return no("device_verification_client", "is not a client id");
     }
+    if b.agent_sessions_per_client > AGENT_SESSIONS_MAX {
+        return no(
+            "agent_sessions_per_client",
+            "above the built-in maximum of 20",
+        );
+    }
     Ok(())
 }
 
@@ -764,6 +788,57 @@ fn token_lifetime(t: &pb::TokenLifetime) -> F {
     if refresh_idle > absolute {
         return no("refresh_idle", "above human_session_absolute");
     }
+    agent_lifetime(t)
+}
+
+/// The three limits of an agent session (ADR 0018, "Agent sessions"). Each has a default when it is left out, and the
+/// limits are held against each other with the defaults counted: a file that sets only a short absolute limit leaves an
+/// idle limit above it, and is refused like one that says so.
+fn agent_lifetime(t: &pb::TokenLifetime) -> F {
+    let limit = |d: Option<&PbDuration>, path: &str, default: Duration, max: Duration, why| {
+        let d = match d {
+            Some(d) => duration(Some(d), path)?,
+            None => default,
+        };
+        // signer reads whole seconds, and would take a part of one for a value left out: the default, which is longer.
+        if d.as_secs() == 0 {
+            return no(path, "must be at least one second");
+        }
+        if d > max {
+            return no(path, why);
+        }
+        Ok(d)
+    };
+    let access = limit(
+        t.agent_access_token.as_option(),
+        "agent_access_token",
+        AGENT_ACCESS,
+        AGENT_ACCESS_MAX,
+        "above the built-in cap of one hour",
+    )?;
+    let absolute = limit(
+        t.agent_session_absolute.as_option(),
+        "agent_session_absolute",
+        AGENT_SESSION,
+        AGENT_SESSION_MAX,
+        "above the built-in cap of 90 days",
+    )?;
+    let idle = limit(
+        t.agent_refresh_idle.as_option(),
+        "agent_refresh_idle",
+        AGENT_IDLE,
+        AGENT_IDLE_MAX,
+        "above the built-in cap of 90 days",
+    )?;
+    if access > absolute {
+        return no("agent_access_token", "above agent_session_absolute");
+    }
+    if idle > absolute {
+        return no(
+            "agent_refresh_idle",
+            "above agent_session_absolute (unset, it is 14 days)",
+        );
+    }
     Ok(())
 }
 
@@ -874,6 +949,10 @@ const MUTABLE_CLAIMS: [&str; 4] = ["email", "preferred_username", "upn", "name"]
 fn upstream(id: &str, u: &pb::Upstream) -> F {
     named(&u.name, id, "name")?;
     check_url(&u.issuer).or_else(|r| no("issuer", r))?;
+    // The one way there is for sluis to learn that a person has left (ADR 0100). A word that is not it promises nothing.
+    if !["", "operator-hold"].contains(&u.leavers.as_str()) {
+        return no("leavers", "is operator-hold, or left out");
+    }
     // A person is the pair of the issuer and this claim's value, with no fallback (ADR 0019, "Linking an upstream
     // account"). A claim that changes for a person would make a renamed account a new person, so the claims that do
     // are refused here, in every environment (REQ-SUBJ-044).
@@ -2338,6 +2417,148 @@ mod tests {
         for (change, head, rule) in cases {
             refused(&with("TokenLifetime", SINGLETON_ID, change), head, rule);
         }
+    }
+
+    /// The limits of an agent session: unset is the default, a maximum is accepted and a second above it is not, and
+    /// neither the idle limit nor the access token is above the consent's limit, the defaults counted.
+    ///
+    /// verifies: REQ-TOKEN-050
+    #[test]
+    fn the_lifetimes_of_an_agent_session_hold_together_and_within_their_caps() {
+        type Change = fn(&mut pb::TokenLifetime);
+        let accepted: [Change; 4] = [
+            |_| {},
+            |t| {
+                t.agent_access_token = secs(3600);
+                t.agent_session_absolute = secs(90 * 86400);
+                t.agent_refresh_idle = secs(90 * 86400);
+            },
+            |t| {
+                t.agent_access_token = secs(600);
+                t.agent_session_absolute = secs(600);
+                t.agent_refresh_idle = secs(600);
+            },
+            |t| t.agent_session_absolute = secs(14 * 86400),
+        ];
+        for change in accepted {
+            passes(&with("TokenLifetime", SINGLETON_ID, change));
+        }
+        let cases: [(Change, &str, &str); 8] = [
+            (
+                |t| t.agent_access_token = secs(3601),
+                "agent_access_token",
+                "above the built-in cap of one hour",
+            ),
+            (
+                |t| t.agent_session_absolute = secs(90 * 86400 + 1),
+                "agent_session_absolute",
+                "above the built-in cap of 90 days",
+            ),
+            (
+                |t| t.agent_refresh_idle = secs(90 * 86400 + 1),
+                "agent_refresh_idle",
+                "above the built-in cap of 90 days",
+            ),
+            (
+                |t| {
+                    t.agent_session_absolute = secs(86400);
+                    t.agent_refresh_idle = secs(86401);
+                },
+                "agent_refresh_idle",
+                "above agent_session_absolute",
+            ),
+            (
+                |t| t.agent_session_absolute = secs(14 * 86400 - 1),
+                "agent_refresh_idle",
+                "above agent_session_absolute",
+            ),
+            (
+                |t| {
+                    t.agent_session_absolute = secs(1799);
+                    t.agent_refresh_idle = secs(60);
+                },
+                "agent_access_token",
+                "above agent_session_absolute",
+            ),
+            (
+                |t| t.agent_access_token = secs(0),
+                "agent_access_token",
+                "must be above zero",
+            ),
+            (
+                |t| t.agent_refresh_idle = secs(-1),
+                "agent_refresh_idle",
+                "must be above zero",
+            ),
+        ];
+        for (change, field, rule) in cases {
+            refused(
+                &with("TokenLifetime", SINGLETON_ID, change),
+                &format!("TokenLifetime default: {field}: "),
+                rule,
+            );
+        }
+    }
+
+    #[test]
+    fn a_boundary_caps_the_agent_sessions_of_a_client_at_twenty() {
+        for n in [0, 1, 20] {
+            passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.agent_sessions_per_client = n;
+            }));
+        }
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.agent_sessions_per_client = 21;
+            }),
+            "Boundary default: agent_sessions_per_client: ",
+            "above the built-in maximum of 20",
+        );
+    }
+
+    /// An upstream says one way sluis learns that a person left, or none.
+    #[test]
+    fn an_upstream_names_no_other_way_to_learn_that_a_person_left() {
+        for leavers in ["", "operator-hold"] {
+            passes(&with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.leavers = leavers.into();
+            }));
+        }
+        for leavers in ["directory", "operator-hold ", "Operator-Hold"] {
+            refused(
+                &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                    u.leavers = leavers.into();
+                }),
+                "Upstream workforce: leavers: ",
+                "",
+            );
+        }
+    }
+
+    #[test]
+    fn the_agent_limits_are_the_ones_of_the_shared_file() {
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../kits/conformance/token/agent-limits.json"
+        ))
+        .unwrap();
+        let n = |a: &str, b: &str| f[a][b].as_u64().unwrap();
+        assert_eq!(AGENT_ACCESS.as_secs(), n("access_token", "default"));
+        assert_eq!(AGENT_ACCESS_MAX.as_secs(), n("access_token", "maximum"));
+        assert_eq!(AGENT_SESSION.as_secs(), n("session_absolute", "default"));
+        assert_eq!(
+            AGENT_SESSION_MAX.as_secs(),
+            n("session_absolute", "maximum")
+        );
+        assert_eq!(AGENT_IDLE.as_secs(), n("refresh_idle", "default"));
+        assert_eq!(AGENT_IDLE_MAX.as_secs(), n("refresh_idle", "maximum"));
+        assert_eq!(
+            u64::from(AGENT_SESSIONS),
+            n("sessions_per_client", "default")
+        );
+        assert_eq!(
+            u64::from(AGENT_SESSIONS_MAX),
+            n("sessions_per_client", "maximum")
+        );
     }
 
     // ---- AuditCatalogue ----------------------------------------------------------------------------------------------

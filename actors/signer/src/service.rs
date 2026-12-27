@@ -249,7 +249,12 @@ impl Signer {
         };
         // An access token says by `client_id` whose it is; an ID token is for its audience.
         let class = requester.as_ref().map_or(audience.class, |r| r.class);
-        let agent_cap = claims::check_class(&c, class, audience.agent_scopes.as_ref())?;
+        let agent_cap = claims::check_class(
+            &c,
+            class,
+            audience.agent_scopes.as_ref(),
+            issuer.agent_access_token_secs,
+        )?;
         // A logout token has a cap of its own, which a client's `ttl_cap` does not shorten: it is about how long the client's
         // sessions live, and a shorter value would only stop the client from being told that one ended.
         let cap = match typ {

@@ -4158,3 +4158,41 @@ async fn a_token_of_an_agent_session_is_signed_only_as_its_rules_say() {
         assert!(!refusals.contains(value), "{value}");
     }
 }
+
+/// `TokenLifetime.agent_access_token` is the cap of an agent's token, cut to an hour, and a scope that changes something
+/// keeps its 300 seconds. The issuer's lifetime of an access token still holds.
+///
+/// verifies: REQ-TOKEN-049
+#[tokio::test]
+async fn the_configured_lifetime_of_an_agent_token_is_its_cap() {
+    for (setting, access, reads, changes) in [
+        (10, 60, 600, 300),
+        (45, 60, 2700, 300),
+        (120, 60, 3600, 300),
+        (2, 60, 120, 120),
+        (45, 10, 600, 300),
+    ] {
+        let w = World::new().await;
+        w.agents();
+        w.store.put(
+            "token-lifetime",
+            "default",
+            TokenLifetime {
+                id_token: minutes(10).into(),
+                access_token: minutes(access).into(),
+                agent_access_token: minutes(setting).into(),
+                ..TokenLifetime::default()
+            }
+            .encode_to_vec(),
+        );
+        let c = w.signer_as("signer", "session", 0).await;
+        for (scope, most) in [("example.read", reads), ("example.write", changes)] {
+            let claims = w.agent_claims(scope, most, |_| {});
+            sign(&c, "at+jwt", claims).await.unwrap();
+            let longer = w.agent_claims(scope, most + 1, |_| {});
+            let e = sign(&c, "at+jwt", longer).await.unwrap_err();
+            assert_eq!(reason(&e), "claims", "{setting} {scope}");
+            assert_eq!(refused_path(&w), "claims.exp", "{setting} {scope}");
+        }
+    }
+}

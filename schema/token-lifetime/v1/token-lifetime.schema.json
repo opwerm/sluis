@@ -36,6 +36,21 @@
           "type": "string",
           "pattern": "^[0-9]+(s|m|h|d)$",
           "description": "A duration: one whole number and one unit of s, m, h or d, such as 900s, 15m, 12h or 30d."
+        },
+        "agent_access_token": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "lifetime of an agent's access token: default 30 minutes, at most 1 hour, and not above agent_session_absolute. Like the two after it, it has a default when it is unset (ADR 0018 \"Agent sessions\")"
+        },
+        "agent_session_absolute": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "A duration: one whole number and one unit of s, m, h or d, such as 900s, 15m, 12h or 30d."
+        },
+        "agent_refresh_idle": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "how long an agent's refresh token may sit unused: default 14 days, at most 90 days, and not above agent_session_absolute, the default of either counted"
         }
       },
       "required": [
