@@ -31,7 +31,7 @@ use aws_lc_rs::digest::SHA384;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
-use sluis_backup::pair::PAIR_PUBLIC_LEN;
+use sluis_backup::pair::{PAIR_PUBLIC_LEN, PairRecipient};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{About, ArchiveKey, Builder, P384Recipient, Recipient, wrap_for};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, BACKUP_MESSAGE_MAX, Transport, dial};
@@ -47,8 +47,6 @@ use crate::logcopy::{self, Copied, Copier};
 use read::{Fail, Reader};
 use state::{ARCHIVE, Dir, Last, Record, State};
 
-/// What a run says of a plan that names pairs (ADR 0101): this build seals an archive for P-384 keys only.
-pub const NO_PAIR_WRAPS: &str = "the BackupPlan names pairs, and this build does not make wraps for a pair: it makes no archive";
 /// The destination as the audit facts name it: the blob store behind the `blob` port.
 pub const DESTINATION: &str = "blob";
 /// The end of the name of an archive.
@@ -219,6 +217,33 @@ struct Plan {
     message: BackupPlan,
     /// The SHA-384 of the documents of the config that the job reads: the `Boundary` and the `BackupPlan`.
     digest: String,
+}
+
+/// What the archive key is wrapped for: each recipient with the name that the header, the manifest, the job's state and
+/// the facts give it.
+type Recipients = Vec<(String, Box<dyn Recipient + Send>)>;
+
+/// The recipients of a plan, in its form (ADR 0101): with one key of the length of a pair every key is read as a pair.
+/// All of them, or `None`: an archive is never made for a part of a plan's recipients, and never for none.
+fn recipients(plan: &BackupPlan) -> Option<Recipients> {
+    let pairs = plan
+        .recipients
+        .iter()
+        .any(|r| r.public_key.len() == PAIR_PUBLIC_LEN);
+    let all = plan
+        .recipients
+        .iter()
+        .map(|r| -> Option<(String, Box<dyn Recipient + Send>)> {
+            if pairs {
+                let pair = PairRecipient::from_bytes(&r.public_key).ok()?;
+                Some((pair.label().to_owned(), Box::new(pair)))
+            } else {
+                let key = P384Recipient::from_spki(&r.public_key).ok()?;
+                Some((key.thumbprint().to_owned(), Box::new(key)))
+            }
+        })
+        .collect::<Option<Recipients>>()?;
+    (!all.is_empty()).then_some(all)
 }
 
 /// The job.
@@ -629,26 +654,7 @@ impl Job {
         id: &str,
         started: u64,
     ) -> Result<(Record, Vec<u8>), &'static str> {
-        // A plan that names a pair gets no archive at all, never one for only a part of its recipients.
-        if plan
-            .message
-            .recipients
-            .iter()
-            .any(|r| r.public_key.len() == PAIR_PUBLIC_LEN)
-        {
-            tracing::error!("{NO_PAIR_WRAPS}");
-            return Err(reason::PLAN);
-        }
-        let recipients = plan
-            .message
-            .recipients
-            .iter()
-            .map(|r| P384Recipient::from_spki(&r.public_key))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| reason::PLAN)?;
-        if recipients.is_empty() {
-            return Err(reason::PLAN);
-        }
+        let recipients = recipients(&plan.message).ok_or(reason::PLAN)?;
         self.dir.clean().map_err(|_| reason::IO)?;
         let kinds = backed_up_kinds();
         let spool = self.dir.work("items").map_err(|_| reason::IO)?;
@@ -669,10 +675,7 @@ impl Job {
         let boundary = self.boundary.clone();
         let tar = self.dir.work("tar").map_err(|_| reason::IO)?;
         let out = self.dir.work(ARCHIVE).map_err(|_| reason::IO)?;
-        let thumbprints: Vec<String> = recipients
-            .iter()
-            .map(|r| r.thumbprint().to_owned())
-            .collect();
+        let names: Vec<String> = recipients.iter().map(|(name, _)| name.clone()).collect();
         // Sealing reads and writes files and does not wait: it runs beside the renewal of the lease.
         let (sealed, data) = tokio::task::spawn_blocking(move || {
             seal(&boundary, kinds, &collected, &recipients, about, tar, out)
@@ -699,7 +702,7 @@ impl Job {
                     (name.to_owned(), f.items)
                 })
                 .collect(),
-            recipients: thumbprints,
+            recipients: names,
             stored: false,
         };
         Ok((record, data))
@@ -927,7 +930,7 @@ fn seal(
     boundary: &str,
     kinds: Vec<String>,
     collected: &read::Collected,
-    recipients: &[P384Recipient],
+    recipients: &[(String, Box<dyn Recipient + Send>)],
     about: About,
     tar: std::fs::File,
     mut out: std::fs::File,
@@ -943,7 +946,10 @@ fn seal(
         }
     }
     let key = ArchiveKey::generate().map_err(bad)?;
-    let all: Vec<&dyn Recipient> = recipients.iter().map(|r| r as &dyn Recipient).collect();
+    let all: Vec<&dyn Recipient> = recipients
+        .iter()
+        .map(|(_, r)| r.as_ref() as &dyn Recipient)
+        .collect();
     let stanzas = wrap_for(&LABELS, &key, boundary, &all).map_err(bad)?;
     let sealed = builder.seal(about, key, stanzas, &mut out).map_err(bad)?;
     out.sync_all().map_err(|_| reason::IO)?;

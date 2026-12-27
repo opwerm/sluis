@@ -38,7 +38,7 @@ pub struct Record {
     pub sha384: String,
     /// The items of each kind, by the name of the kind.
     pub kinds: Vec<(String, u64)>,
-    /// The thumbprints of the recipients.
+    /// The names of the recipients, as the archive's header has them: the thumbprints of P-384 keys, or the labels of pairs.
     pub recipients: Vec<String>,
     /// The destination said that it holds the archive: only the fact is left to say.
     #[serde(default)]

@@ -62,7 +62,7 @@
         "public_key": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]+$",
-          "description": "the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed twice. No program writes an archive for a pair yet: with such a plan no archive is made"
+          "description": "the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed twice. With pairs an archive is wrapped for every pair. A restore cannot open such an archive yet"
         }
       },
       "required": [

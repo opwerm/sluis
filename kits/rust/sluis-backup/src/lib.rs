@@ -17,8 +17,8 @@
 //! The wrap of an archive key is key@'s wrap of a data key, so this crate has both, and the envelope that such a key
 //! seals: [`datakey`] and [`envelope`], for a restore on the operator's machine.
 //!
-//! [`pair`] has a second wrap of both keys, for a pair of an ML-KEM-1024 key and a P-384 key (ADR 0101). An archive may hold it, and no
-//! program of sluis makes or opens one yet.
+//! [`pair`] has a second wrap of both keys, for a pair of an ML-KEM-1024 key and a P-384 key (ADR 0101). The backup job of exporter@
+//! makes it under a `BackupPlan` of pairs; no restore opens one yet.
 //!
 //! The mechanics know no program: the caller gives the [`Labels`] and the kinds. sluis's own are in [`sluis`].
 //!

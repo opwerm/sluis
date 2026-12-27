@@ -62,3 +62,5 @@ atoom-blob-fsreadonly.workspace = true
 sluis-kit = { path = "../../kits/rust/sluis-kit", features = ["test-identities"] }
 tempfile = "3"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
+# The shared secret of a pair in software, in a test.
+zeroize = "1"
