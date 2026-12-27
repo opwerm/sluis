@@ -134,6 +134,10 @@ message InstallationClient {
   // where a sign-out that this client starts may send the person back (OpenID Connect RP-Initiated Logout 1.0): https, or
   // http on a loopback address, matched like redirects; never for an exchange client
   repeated string post_logout_redirects = 13 [(buf.validate.field).repeated.items.string.pattern = "^https?://."];
+  // where sluis tells this client that a sign-in session of it has ended (OpenID Connect Back-Channel Logout 1.0): https, or
+  // http on a loopback address in a development boundary; no user information and no fragment; never for an exchange client.
+  // The logout token always carries the sid, so there is no "session required" setting
+  string backchannel_logout_uri = 14 [(buf.validate.field).string.pattern = "^(https?://.+)?$"];
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers

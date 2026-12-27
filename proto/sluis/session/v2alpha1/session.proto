@@ -326,6 +326,18 @@ message SessionChain {
   string browser_session = 17;                     // the id of the BrowserSession the chain was started from (0059), so that the end of that session finds it; each chain has a sid of its own
 }
 
+// LogoutDelivery is the kind LogoutDelivery (0060): one logout token that signin still owes a client for a session that ended.
+// Its id is the sid. It holds no subject, no token and no address: the address is read from the client's declaration before
+// each attempt.
+message LogoutDelivery {
+  string client_id = 1;                        // the client to tell
+  string sid = 2;                              // the session that ended
+  uint32 attempts = 3;                         // how many attempts a replica has claimed
+  google.protobuf.Timestamp next_attempt = 4;  // not before this; a claim moves it past the attempt, so two replicas do not send one
+  string state = 5;                            // "pending", or "dead" when sluis gave up (kept until it expires)
+  google.protobuf.Timestamp expires_at = 6;    // when the item ends; every write keeps this end, so a retry never extends it
+}
+
 // BrowserSession is the kind BrowserSession (0059): a person's sign-in in one browser, from the sign-in that began it to its
 // absolute limit. The id is 256 random bits and says nothing of the person or the tenant. The whole value is sealed under the
 // tenant's chain key, as the facts of a chain are, because the subject and the account are personal data. It holds no e-mail address

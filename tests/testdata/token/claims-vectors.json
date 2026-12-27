@@ -1,7 +1,7 @@
 {
   "about": "The claims and the header of the tokens sluis issues (ADR 0020 \"The claims of a token\", RFC 9068 section 2, OpenID Connect Core section 2). signer's shape check and session's tokens are both held to this file: signer must accept each accepted claim set and refuse each refused one with the named field path; session's ID tokens and access tokens must carry every required claim and no claim outside required and optional, with the header typ below.",
   "alg": "ES384",
-  "typ": { "id": "JWT", "access": "at+jwt" },
+  "typ": { "id": "JWT", "access": "at+jwt", "logout": "logout+jwt" },
   "claims": {
     "id": {
       "required": ["iss", "sub", "aud", "exp", "iat"],
@@ -10,6 +10,10 @@
     "access": {
       "required": ["iss", "sub", "aud", "exp", "iat", "jti", "client_id"],
       "optional": ["auth_time", "acr", "amr", "sid", "groups"]
+    },
+    "logout": {
+      "required": ["iss", "aud", "iat", "exp", "jti", "sid", "events"],
+      "optional": []
     }
   },
   "accepted": [
@@ -40,8 +44,23 @@
         "auth_time": 990, "acr": "urn:example:acr:2", "amr": ["pwd"], "sid": "sid-1", "groups": ["dev:example-app:user"]
       }
     }
+,
+    {
+      "name": "a logout token",
+      "token": "logout",
+      "claims": { "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1",
+        "events": { "http://schemas.openid.net/event/backchannel-logout": {} } }
+    }
   ],
   "refused": [
+    { "name": "a logout token with a nonce", "token": "logout", "path": "claims",
+      "claims": { "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1", "nonce": "n-1",
+        "events": { "http://schemas.openid.net/event/backchannel-logout": {} } } },
+    { "name": "a logout token with a subject", "token": "logout", "path": "claims",
+      "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1",
+        "events": { "http://schemas.openid.net/event/backchannel-logout": {} } } },
+    { "name": "a logout token with no events", "token": "logout", "path": "claims.events",
+      "claims": { "iss": "https://sluis.dev.local.test", "aud": "example-app", "iat": 1000, "exp": 1120, "jti": "j-1", "sid": "sid-1" } },
     { "name": "an access token with no jti", "token": "access", "path": "claims.jti",
       "claims": { "iss": "https://sluis.dev.local.test", "sub": "s-1", "aud": "example-app", "iat": 1000, "exp": 1600, "client_id": "sluis-cli" } },
     { "name": "an access token with no client_id", "token": "access", "path": "claims.client_id",

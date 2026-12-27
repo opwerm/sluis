@@ -555,8 +555,12 @@ type InstallationClient struct {
 	// where a sign-out that this client starts may send the person back (OpenID Connect RP-Initiated Logout 1.0): https, or
 	// http on a loopback address, matched like redirects; never for an exchange client
 	PostLogoutRedirects []string `protobuf:"bytes,13,rep,name=post_logout_redirects,json=postLogoutRedirects,proto3" json:"post_logout_redirects,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// where sluis tells this client that a sign-in session of it has ended (OpenID Connect Back-Channel Logout 1.0): https, or
+	// http on a loopback address in a development boundary; no user information and no fragment; never for an exchange client.
+	// The logout token always carries the sid, so there is no "session required" setting
+	BackchannelLogoutUri string `protobuf:"bytes,14,opt,name=backchannel_logout_uri,json=backchannelLogoutUri,proto3" json:"backchannel_logout_uri,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *InstallationClient) Reset() {
@@ -671,6 +675,13 @@ func (x *InstallationClient) GetPostLogoutRedirects() []string {
 		return x.PostLogoutRedirects
 	}
 	return nil
+}
+
+func (x *InstallationClient) GetBackchannelLogoutUri() string {
+	if x != nil {
+		return x.BackchannelLogoutUri
+	}
+	return ""
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers
@@ -2067,7 +2078,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\bid_token\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\aidToken\x12D\n" +
 	"\faccess_token\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vaccessToken\x12W\n" +
 	"\x16human_session_absolute\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x14humanSessionAbsolute\x12D\n" +
-	"\frefresh_idle\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vrefreshIdle\"\xfa\x06\n" +
+	"\frefresh_idle\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vrefreshIdle\"\xc9\a\n" +
 	"\x12InstallationClient\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12<\n" +
 	"\x04kind\x18\x02 \x01(\tB(\xbaH%\xc8\x01\x01r R\x06publicR\fconfidentialR\bexchangeR\x04kind\x125\n" +
@@ -2082,7 +2093,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	" \x03(\tB_\xbaH\\\x92\x01Y\"WrU2S^[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$R\x06groups\x12L\n" +
 	"\x10groups_delimiter\x18\v \x01(\tB!\xbaH\x1er\x1c2\x1a^[!#-+./;-@\\[-^`{-~]{0,8}$R\x0fgroupsDelimiter\x121\n" +
 	"\x14device_authorization\x18\f \x01(\bR\x13deviceAuthorization\x12K\n" +
-	"\x15post_logout_redirects\x18\r \x03(\tB\x17\xbaH\x14\x92\x01\x11\"\x0fr\r2\v^https?://.R\x13postLogoutRedirectsJ\x04\b\a\x10\bR\x06secret\"J\n" +
+	"\x15post_logout_redirects\x18\r \x03(\tB\x17\xbaH\x14\x92\x01\x11\"\x0fr\r2\v^https?://.R\x13postLogoutRedirects\x12M\n" +
+	"\x16backchannel_logout_uri\x18\x0e \x01(\tB\x17\xbaH\x14r\x122\x10^(https?://.+)?$R\x14backchannelLogoutUriJ\x04\b\a\x10\bR\x06secret\"J\n" +
 	"\x18InstallationClientSecret\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\fR\x06secret\"\x94\x02\n" +

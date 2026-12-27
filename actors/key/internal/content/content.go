@@ -86,19 +86,20 @@ func intMember(m map[string]json.RawMessage, name string) (int64, bool) {
 
 // JWSSigningInput checks that content is the signing input of a compact JWS (RFC 7515, section 5.1):
 // b64url(header) "." b64url(payload), with no padding. The header holds exactly the members alg, kid and typ
-// (alg "ES384", kid the key's id, typ "JWT" or "at+jwt", RFC 9068 section 2.1), and the payload is a JSON
-// object with a string iss, a string aud and integer iat and exp (RFC 7519, section 4.1) where exp > iat.
+// (alg "ES384", kid the key's id, typ "JWT", "at+jwt" (RFC 9068 section 2.1) or "logout+jwt" (OpenID Connect
+// Back-Channel Logout 1.0 section 2.4)), and the payload is a JSON object with a string iss, a string aud and integer
+// iat and exp (RFC 7519, section 4.1) where exp > iat.
 func JWSSigningInput(content []byte, keyID string) error {
-	return jwsSigningInput(content, keyID, "ES384", "JWT", "at+jwt")
+	return jwsSigningInput(content, keyID, "ES384", "JWT", "at+jwt", "logout+jwt")
 }
 
 // JWSSigningInputRS256 is JWSSigningInput for the RS256 purpose (ADR 0006, "Named exceptions"): the header holds
-// exactly alg "RS256", the key's kid and typ "JWT". It never takes "at+jwt": an RS256 key signs ID tokens only, and an
-// access token is ES384 (the bearer check of session requires both). An input of the ES384 purpose is refused here
-// for its alg, and one of this purpose is refused by JWSSigningInput for the same member, so neither key signs for
-// the other.
+// exactly alg "RS256", the key's kid and typ "JWT" or "logout+jwt". It never takes "at+jwt": an RS256 key signs ID
+// tokens and the logout tokens of the same clients only, and an access token is ES384 (the bearer check of session
+// requires both). An input of the ES384 purpose is refused here for its alg, and one of this purpose is refused by
+// JWSSigningInput for the same member, so neither key signs for the other.
 func JWSSigningInputRS256(content []byte, keyID string) error {
-	return jwsSigningInput(content, keyID, "RS256", "JWT")
+	return jwsSigningInput(content, keyID, "RS256", "JWT", "logout+jwt")
 }
 
 func jwsSigningInput(content []byte, keyID, wantAlg string, wantTyps ...string) error {

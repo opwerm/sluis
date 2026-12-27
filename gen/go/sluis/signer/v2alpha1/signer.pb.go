@@ -27,7 +27,7 @@ const (
 // SignTokenRequest asks for a signed token.
 type SignTokenRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Typ           string                 `protobuf:"bytes,1,opt,name=typ,proto3" json:"typ,omitempty"`                                 // "JWT" (ID token) or "at+jwt"
+	Typ           string                 `protobuf:"bytes,1,opt,name=typ,proto3" json:"typ,omitempty"`                                 // "JWT" (ID token), "at+jwt" or "logout+jwt" (session alone may ask for it)
 	ClaimsJson    []byte                 `protobuf:"bytes,2,opt,name=claims_json,json=claimsJson,proto3" json:"claims_json,omitempty"` // the claims as a JSON object
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

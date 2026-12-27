@@ -4,85 +4,33 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"sluis.id/kits/go/egress"
 )
 
 // maxBody bounds a key set read from an issuer.
 const maxBody = 1 << 20
 
-// errBlocked marks a refusal of the egress policy.
-var errBlocked = errors.New("egress refused")
-
-// CheckURL accepts an https URL, or, in a development boundary only, an http URL on a loopback IP literal, 127.0.0.1
-// or [::1] (decision D-11; RFC 8252 section 7.3). It is the floor in code: a development difference is configuration,
-// checked against the boundary's environment, and no flag turns it off. The trust roots are the system's.
+// CheckURL is the floor of the URLs exchange calls (kits/go/egress).
 func CheckURL(raw string, development bool) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || u.Hostname() == "" {
-		return nil, errors.New("not an absolute URL without credentials or fragment")
-	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !development {
-			return nil, errors.New("an http URL is accepted only in a development boundary")
-		}
-		// The two literals of RFC 8252 section 7.3 and ADR 0011 (REQ-SEC-037), as store@'s floor takes them: not
-		// another address of 127.0.0.0/8 and not ::ffff:127.0.0.1, which a loopback test on the address would let by.
-		if h := u.Hostname(); h != "127.0.0.1" && h != "::1" {
-			return nil, errors.New("an http URL is accepted only on a loopback IP literal")
-		}
-	default:
-		return nil, errors.New("not an https URL")
-	}
-	return u, nil
+	return egress.CheckURL(raw, development)
 }
 
-// cgnat is 100.64.0.0/10 (RFC 6598), which IsPrivate does not cover.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
-
-// benchmark is 198.18.0.0/15 (RFC 2544).
-var benchmark = netip.MustParsePrefix("198.18.0.0/15")
-
-// blockedAddress says whether a resolved address is outside what exchange may reach. Loopback is refused outside a
-// development boundary; private, link-local (the metadata address among them), unspecified, multicast and shared
-// address space are refused everywhere.
+// blockedAddress says whether a resolved address is outside what exchange may reach: the strict policy of the kit.
 func blockedAddress(ip netip.Addr, development bool) bool {
-	ip = ip.Unmap()
-	switch {
-	case ip.IsLoopback():
-		return !development
-	case ip.IsPrivate(), ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsInterfaceLocalMulticast(),
-		ip.IsMulticast(), ip.IsUnspecified():
-		return true
-	}
-	return cgnat.Contains(ip) || benchmark.Contains(ip)
+	return egress.Policy{Development: development}.Blocked(ip)
 }
 
 // newHTTPClient returns a client whose dialer checks the address after the name is resolved, on every connection
 // attempt, and that follows no redirect and reads no proxy variable.
 func newHTTPClient(development bool) *http.Client {
-	d := &net.Dialer{
-		Timeout: 10 * time.Second,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return errBlocked
-			}
-			ip, err := netip.ParseAddr(host)
-			if err != nil || blockedAddress(ip, development) {
-				return errBlocked
-			}
-			return nil
-		},
-	}
+	d := egress.Policy{Development: development}.Dialer(10 * time.Second)
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{

@@ -79,7 +79,7 @@ Sign-in, sign-in sessions, the session cookie and the freshness of each person's
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes.
 - **Ports:** `data`, `keys`, `audit-emit`, `fetch`.
 - **Calls:** `policy`, `signer`, `exchange`, `adapter-upstream-oidc`.
-- **Egress:** `client-document-hosts`.
+- **Egress:** `client-document-hosts`, `client-logout-uris`.
 - **Key purposes:** `chain` (seal, open), `cookie` (seal, open), `credential` (seal, open), `data` (seal, open), `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0017](/decisions/0017-identity-and-sign-in/), [ADR 0018](/decisions/0018-sign-in-sessions/), [ADR 0019](/decisions/0019-person-and-upstream-link/).
 - **Requirement areas:** [AUTHN](/requirements/authn/), [SESS](/requirements/sess/), [TOKEN](/requirements/token/), [FED](/requirements/fed/), [SUBJ](/requirements/subj/).

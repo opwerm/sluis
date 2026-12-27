@@ -444,12 +444,12 @@ fn b64(s: &str) -> Vec<u8> {
 
 /// The content rule of key@ for a token (actors/key/internal/content, JWSSigningInput).
 fn key_accepts(content: &[u8], kid: &str) -> bool {
-    key_accepts_as(content, kid, "ES384", &["JWT", "at+jwt"])
+    key_accepts_as(content, kid, "ES384", &["JWT", "at+jwt", "logout+jwt"])
 }
 
-/// [`key_accepts`] for the RS256 purpose: alg RS256, typ JWT alone.
+/// [`key_accepts`] for the RS256 purpose: alg RS256, typ JWT or logout+jwt.
 fn key_accepts_rs256(content: &[u8], kid: &str) -> bool {
-    key_accepts_as(content, kid, "RS256", &["JWT"])
+    key_accepts_as(content, kid, "RS256", &["JWT", "logout+jwt"])
 }
 
 fn key_accepts_as(content: &[u8], kid: &str, alg: &str, typs: &[&str]) -> bool {
@@ -1212,6 +1212,98 @@ async fn a_token_signed_through_key_verifies_with_go_jose_against_the_published_
     assert!(
         !w.spool.text().contains("p-0001"),
         "a subject is not in the record"
+    );
+}
+
+/// The claims of a logout token for `aud`, issued at the clock of the world.
+fn logout_claims(w: &World, aud: &str, lifetime: i64) -> Vec<u8> {
+    let iat = w.clock.secs();
+    serde_json::to_vec(&json!({
+        "iss": ISSUER, "aud": aud, "iat": iat, "exp": iat + lifetime, "jti": "j-0001", "sid": "s-0001",
+        "events": {"http://schemas.openid.net/event/backchannel-logout": {}},
+    }))
+    .unwrap()
+}
+
+/// A logout token is signed for `session` alone, with the algorithm of the client's ID tokens, `typ` `logout+jwt` and a
+/// lifetime of at most two minutes, whatever the client's `ttl_cap` is; a relying party verifies it with go-jose.
+///
+/// verifies: REQ-SESS-009, REQ-SESS-053
+#[tokio::test]
+async fn a_logout_token_is_signed_for_session_alone_with_the_algorithm_of_the_clients_id_tokens() {
+    let w = World::new().await;
+    let exchange = w.signer().await;
+    let session = w.signer_as("signer-session", "session", 0).await;
+    let jwks = key_set(&session).await;
+
+    let e = sign(&exchange, "logout+jwt", logout_claims(&w, "sluis-cli", 120))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code, reason(&e).as_str()),
+        (ErrorCode::PermissionDenied, "caller")
+    );
+    assert!(w.key.signed.lock().unwrap().is_empty());
+
+    // `short-app` caps its tokens at 5 minutes and `sluis-cli` sets nothing: both get two minutes and no more.
+    for aud in ["sluis-cli", "short-app"] {
+        let got = sign(&session, "logout+jwt", logout_claims(&w, aud, 120))
+            .await
+            .unwrap();
+        assert_eq!(
+            verify(&w, &jwks, &got.token, aud, "logout+jwt").unwrap(),
+            got.key_id
+        );
+        assert!(verify(&w, &jwks, &got.token, aud, "JWT").is_err());
+        let head: Value =
+            serde_json::from_slice(&b64(got.token.split('.').next().unwrap())).unwrap();
+        assert_eq!(head["typ"], "logout+jwt");
+        assert_eq!(head["alg"], "ES384");
+    }
+    for claims in [
+        logout_claims(&w, "sluis-cli", 121),
+        logout_claims(&w, "nobody-registered-this", 120),
+        w.claims("JWT", "sluis-cli", 100),
+    ] {
+        let e = sign(&session, "logout+jwt", claims).await.unwrap_err();
+        assert_eq!(
+            (e.code, reason(&e).as_str()),
+            (ErrorCode::InvalidArgument, "claims")
+        );
+    }
+
+    // A client that takes RS256 gets no logout token while there is no RS256 key, never an ES384 one.
+    assert!(
+        sign(&session, "logout+jwt", logout_claims(&w, "rs-app", 120))
+            .await
+            .is_err()
+    );
+
+    // With the key, its logout token is RS256, and the signing input is one that key@ takes for that purpose.
+    let w = World::new().await;
+    let m = rs_material();
+    w.enable_rs256(m.clone());
+    let session = w.signer_as("signer-session", "session", 0).await;
+    let jwks = key_set(&session).await;
+    let got = sign(&session, "logout+jwt", logout_claims(&w, "rs-app", 120))
+        .await
+        .unwrap();
+    assert_eq!(got.key_id, m.kid);
+    let head = header_of(&got.token);
+    assert_eq!(head["alg"], "RS256");
+    assert_eq!(head["typ"], "logout+jwt");
+    assert_eq!(
+        verify_alg(
+            &w,
+            &jwks,
+            &got.token,
+            "rs-app",
+            "logout+jwt",
+            "RS256",
+            w.clock.secs()
+        )
+        .unwrap(),
+        m.kid
     );
 }
 

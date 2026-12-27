@@ -24,6 +24,8 @@ const (
 	ActionChainEnd  = "session.chain.end"
 	ActionUserInfo  = "session.userinfo"
 	ActionRevoke    = "session.revoke"
+	// ActionLogoutDelivery is a logout token delivered to a client, or given up (ADR 0060).
+	ActionLogoutDelivery = "session.logout_delivery"
 
 	// A passkey is added in three steps (0017 "Passkeys"): the request that sends the person to the upstream again, the
 	// callback that admits them and shows the registration page, and the registration itself.
@@ -53,6 +55,8 @@ var (
 	actionChainEnd  = audit.Action{Name: ActionChainEnd, ClassUID: classAuthentication, ActivityID: 2}
 	actionUserInfo  = audit.Action{Name: ActionUserInfo, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "UserInfo"}
 	actionRevoke    = audit.Action{Name: ActionRevoke, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Token Revocation"}
+
+	actionLogoutDelivery = audit.Action{Name: ActionLogoutDelivery, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Logout Delivery"}
 
 	actionPasskeyAdd      = audit.Action{Name: ActionPasskeyAdd, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Add"}
 	actionPasskeyEnrol    = audit.Action{Name: ActionPasskeyEnrol, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Passkey Enrol"}
@@ -115,6 +119,10 @@ const (
 	reasonPasskeyClone    = "passkey_clone"    // the counter of a device-bound passkey did not rise
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
+
+	// Why a logout token was given up (logout.go).
+	reasonLogoutRefused   = "refused"   // the client answered 400
+	reasonLogoutExhausted = "exhausted" // the attempts ran out
 )
 
 // reasons is the closed list of the words above: the only reasons a refusal is logged or audited with.
@@ -124,7 +132,7 @@ var reasons = []string{
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
-	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined,
+	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonLogoutRefused, reasonLogoutExhausted,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

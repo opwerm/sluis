@@ -122,6 +122,7 @@ egress_classes:
   search-index: "The audit search index."
   upstream-idp: "The issuer, token and key-set endpoints of the upstream identity providers an Upstream names."
   client-document-hosts: "The hosts a ClientDocumentGate allows a client metadata document to come from."
+  client-logout-uris: "The back-channel logout URIs of the declared InstallationClient items (ADR 0060); never a URI of a request."
   proof-issuer-keys: "The key-set endpoints of the proof issuers an ExchangeTrust names."
   github-api: "The GitHub API: of an Integration the operator declared, and of the GitHub organisations that tenants connected."
   slack-api: "The Slack API of a SlackApp the operator declared."
@@ -164,7 +165,7 @@ actors:
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
     ports: [data, keys, audit-emit, fetch]
     calls: [policy, signer, exchange, adapter-upstream-oidc]
-    egress: [client-document-hosts]
+    egress: [client-document-hosts, client-logout-uris]
     key_purposes:
       - { purpose: chain, ops: [seal, open] }
       - { purpose: cookie, ops: [seal, open] }

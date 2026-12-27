@@ -193,12 +193,13 @@ requirements:
     rationale: "The sid links tokens to a session for revocation."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-31, section: "2.4", depth: Full}
     issues: [793]
+    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/src/claims.rs]
     verification:
       - {kind: integration-test, ref: "sid presence test in logout tokens"}
   - id: REQ-SESS-005
@@ -320,7 +321,8 @@ requirements:
     rationale: "The logout token profile is what receivers verify."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: external-suite-not-run
     milestone: core
     runtimes: all
     standards:
@@ -328,6 +330,7 @@ requirements:
       - {id: ST-52, section: "4", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [780]
+    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/tests/sign.rs]
     verification:
       - {kind: conformance-suite, ref: "OIDF BCL OP"}
   - id: REQ-SESS-010
@@ -336,12 +339,13 @@ requirements:
     rationale: "A missed logout leaves a session alive."
     level: MUST
     source: v1-parity
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-31, section: "2.5", depth: Partial}
     issues: [780]
+    tests: [actors/session/internal/sessiond/logout_test.go]
     verification:
       - {kind: integration-test, ref: "receiver-down retry test"}
   - id: REQ-SESS-021
@@ -351,12 +355,14 @@ requirements:
     rationale: "A missed logout leaves a session alive."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-31, section: "2.5", depth: Partial}
     issues: [780]
+    tests: [actors/session/internal/sessiond/logout_test.go]
     verification:
       - {kind: integration-test, ref: "dead-letter alarm test"}
   - id: REQ-SESS-011

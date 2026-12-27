@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -50,6 +52,8 @@ type Options struct {
 	// HoldPages is how many pages of 200 holds a lookup of a person's hold reads before it fails closed; 0 means 1000
 	// (200,000 holds of a tenant). A test lowers it.
 	HoldPages int
+	// LogoutTimeout bounds one delivery of a logout token; 0 means 10 s. A test lowers it.
+	LogoutTimeout time.Duration
 }
 
 // Service is the session contract.
@@ -65,6 +69,10 @@ type Service struct {
 	codes   *store.Client[*sessionv2alpha1.AuthCode]
 	chains  *store.Client[*sessionv2alpha1.SessionChain]
 	devices *store.Client[*sessionv2alpha1.DeviceCode]
+
+	// deliveries and out are the logout tokens that are owed, and the sending of them (logout.go).
+	deliveries *store.Client[*sessionv2alpha1.LogoutDelivery]
+	out        *logoutSender
 
 	// keySet and endedChains serve the bearer check (bearer.go).
 	keySet      keySet
@@ -91,6 +99,10 @@ func New(o Options) (*Service, error) {
 	if s.devices, err = store.New(o.Store, "DeviceCode", func() *sessionv2alpha1.DeviceCode { return &sessionv2alpha1.DeviceCode{} }); err != nil {
 		return nil, err
 	}
+	if s.deliveries, err = store.New(o.Store, "LogoutDelivery", func() *sessionv2alpha1.LogoutDelivery { return &sessionv2alpha1.LogoutDelivery{} }); err != nil {
+		return nil, err
+	}
+	s.out = newLogoutSender(o.LogoutTimeout)
 	return s, nil
 }
 
@@ -113,8 +125,19 @@ func (s *Service) Handler(cfg rpc.ServerConfig) rpc.Handler {
 	return rpc.Handler{Path: path, H: h}
 }
 
-// Serve serves the contract on socket until ctx ends.
+// Serve serves the contract on socket until ctx ends. Beside it run the loop that delivers logout tokens and the counters,
+// on the socket named after this one with .metrics before .sock.
 func (s *Service) Serve(ctx context.Context, socket string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	var beside sync.WaitGroup
+	defer beside.Wait()
+	defer cancel()
+	beside.Go(func() { s.RunLogouts(ctx) })
+	beside.Go(func() {
+		if err := s.ServeMetrics(ctx, strings.TrimSuffix(socket, ".sock")+".metrics.sock"); err != nil {
+			slog.Error("the counters are not served", "error", fmt.Sprintf("%T", err))
+		}
+	})
 	cfg := s.ServerConfig(socket)
 	return rpc.Serve(ctx, cfg, s.Handler(cfg))
 }

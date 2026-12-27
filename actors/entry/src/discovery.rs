@@ -160,6 +160,10 @@ pub(crate) fn discovery(b: &Boundary, rs256: bool) -> Option<Vec<u8>> {
         // OpenID Connect RP-Initiated Logout 1.0 section 2.1: a client sends the browser here to sign the person out. The
         // person confirms on sluis's page, always.
         "end_session_endpoint": format!("{iss}/end_session"),
+        // OpenID Connect Back-Channel Logout 1.0 section 2.1: a client that registered `backchannel_logout_uri` is told when a
+        // session ends, and the logout token always carries the `sid` of its ID tokens (ADR 0060).
+        "backchannel_logout_supported": true,
+        "backchannel_logout_session_supported": true,
         "response_types_supported": ["code"],
         "response_modes_supported": ["query", "form_post"],
         "grant_types_supported": [

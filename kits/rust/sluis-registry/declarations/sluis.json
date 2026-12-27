@@ -687,6 +687,15 @@
       ]
     },
     {
+      "name": "LogoutDelivery",
+      "segment": "logout-delivery",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "86400s",
+      "ttlMax": "86400s"
+    },
+    {
       "name": "BrowserSession",
       "segment": "browser-session",
       "class": "CLASS_TEMP",

@@ -90,6 +90,18 @@ func (s *Service) DenyDevice(ctx context.Context, typed, subject string) error {
 	return s.denyDevice(ctx, typed, "acme", subject)
 }
 
+// DeliverLogouts is one round of the sender loop, and waits for the attempts it started.
+func (s *Service) DeliverLogouts(ctx context.Context) {
+	s.dispatchLogouts(ctx)
+	s.out.wg.Wait()
+}
+
+// DispatchLogouts is one round of the sender loop that waits for nothing; LogoutsSent waits for what it started.
+func (s *Service) DispatchLogouts(ctx context.Context) { s.dispatchLogouts(ctx) }
+
+// LogoutsSent waits for the attempts in flight.
+func (s *Service) LogoutsSent() { s.out.wg.Wait() }
+
 // PasskeyScript and PasskeySigninScript are the one inline script of the registration page and of the sign-in page.
 const (
 	PasskeyScript       = passkeyScript

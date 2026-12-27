@@ -278,6 +278,58 @@ async fn key_unreachable_fails_closed() {
     assert!(f.durable_keys().await.is_empty());
 }
 
+/// The end of a session chain and the logout token that is owed for it are one batch of `session` (ADR 0060): the delete of
+/// a tenant's chain under the grant, and the create of a boundary-scoped `LogoutDelivery`. A batch refused for either writes
+/// neither.
+#[tokio::test]
+async fn a_chain_ends_and_its_logout_delivery_is_written_in_one_batch() {
+    let f = F::new().await;
+    f.as_("session");
+    let chain = with_ttl(
+        op(
+            Verb::CREATE,
+            "session-chain",
+            "acme",
+            "s1",
+            &sealed_for("session-chain"),
+        ),
+        3600,
+    );
+    f.write(vec![chain], &g(&f)).await.unwrap();
+    let delivery = || {
+        with_ttl(
+            op(Verb::CREATE, "logout-delivery", "", "s1", b"owed"),
+            86_400,
+        )
+    };
+    let end = |version| {
+        vec![
+            with_version(
+                op(Verb::DELETE, "session-chain", "acme", "s1", b""),
+                version,
+            ),
+            delivery(),
+        ]
+    };
+    // A version that is not the chain's refuses the whole batch.
+    refused(f.write(end(9), &g(&f)).await, ErrorCode::Aborted, "version");
+    refused(
+        f.get("logout-delivery", "", "s1").await,
+        ErrorCode::NotFound,
+        "absent",
+    );
+    f.write(end(1), &g(&f)).await.unwrap();
+    refused(
+        f.get("session-chain", "acme", "s1").await,
+        ErrorCode::NotFound,
+        "absent",
+    );
+    assert_eq!(
+        f.get("logout-delivery", "", "s1").await.unwrap().item.value,
+        b"owed"
+    );
+}
+
 /// verifies: REQ-DATA-027
 #[tokio::test]
 async fn a_boundary_scoped_write_needs_no_grant() {
