@@ -87,10 +87,10 @@ export function genericHits(line) {
 }
 
 // The public addresses that may hold a term of the private deny-list: the repository of atoom, whose documents and
-// releases this repository links, and this repository itself. Exactly these names: a longer one
+// releases this repository links, the repository of ritueel, which keeps the roots, and this repository itself. Exactly these names: a longer one
 // (`…-x`, `….x`), or one inside a longer word, stays a hit; the ending .git is the same repository. A further address needs
 // the maintainer.
-const PUBLIC_ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}_.-])(?:${['opwerm/atoom', 'opwerm/sluis'].join('|')})(?![\p{L}\p{N}_-]|\.(?!git(?![\p{L}\p{N}_-]))[\p{L}\p{N}_-])`, 'gu');
+const PUBLIC_ADDRESS = new RegExp(String.raw`(?<![\p{L}\p{N}_.-])(?:${['opwerm/atoom', 'opwerm/ritueel', 'opwerm/sluis'].join('|')})(?![\p{L}\p{N}_-]|\.(?!git(?![\p{L}\p{N}_-]))[\p{L}\p{N}_-])`, 'gu');
 
 // The private deny-list: PUBLIC_CONTENT_DENYLIST holds one term per line; empty lines and lines
 // starting with # are ignored. A term matches case-insensitively when no letter or digit touches

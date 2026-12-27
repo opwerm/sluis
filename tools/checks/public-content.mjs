@@ -17,7 +17,7 @@
 // lib.mjs), in each file's text and in each tracked path. A hit in a file prints the file and
 // line and "matches a deny-listed term"; a hit in a path prints only the file's number in
 // `git ls-files` order, since the path itself would show the term. Never the term or the line.
-// The public address of atoom's repository is let through in a file's text (PUBLIC_ADDRESS in lib.mjs).
+// The public addresses of three repositories are let through in a file's text (PUBLIC_ADDRESS in lib.mjs).
 // Without the variable this part prints one line and is skipped, unless REQUIRE_DENYLIST=true.
 //
 // Every tracked text file is scanned. Symbolic links and binary files (a NUL byte in the first
