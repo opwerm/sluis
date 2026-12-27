@@ -1,0 +1,1 @@
+{"expires_at":"2027-12-15T12:00:00Z","last_record_sha256":"60748c8b849af0bdfa86292b25b0d94df8dee326346c13c33efe8dd792b2562b","roots":[{"label":"B","openpgp_fingerprint":"49c97bca4197129d2e5e7b2e14ae8af0a4cddcca","x509_spki_sha256":"76ee749110790837d6a1ee4c1e89402dbf35f4aa0047633f5f910590d1853473"}],"sequence":2,"signed_at":"2026-11-15T12:00:00Z","version":1}

@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"strings"
 )
@@ -38,9 +39,9 @@ type Constraints struct {
 	// below it (RFC 5280, section 4.2.1.10).
 	DNS []string
 	// IPRanges are the permitted IP ranges the boundary declares. With none, the request excludes every IP address
-	// (0.0.0.0/0 and ::/0), because RFC 5280 leaves a type with no subtree unconstrained. A ritueel certifier refuses a
-	// permitted IP range in contract version 1 (the page's "What a name constraint permits", maintainer decision E2 B,
-	// 2026-11-14), so a request that carries one is certified by no one yet; the field stays for a certifier that accepts it.
+	// (0.0.0.0/0 and ::/0), because RFC 5280 leaves a type with no subtree unconstrained. With one or more, it excludes
+	// nothing, and an address in no permitted range is not permitted, in either family (the contract's "A permitted IP range
+	// bounds both families"). Ranges do not count as names: a URI host or a DNS name is needed beside them.
 	IPRanges []netip.Prefix
 }
 
@@ -82,12 +83,13 @@ func allDigits(s string) bool {
 	return s != ""
 }
 
-// Validate refuses constraints that cannot be a request: no permitted subtree at all, a name that is not a lower-case
-// host name, a range that is not in its masked form.
+// Validate refuses constraints that cannot be a request: no permitted DNS name or URI host, a name that is not a
+// lower-case host name, a range that the contract does not allow (validRange) or that is named twice.
 func (c Constraints) Validate() error {
-	if n := len(c.URIHosts) + len(c.DNS) + len(c.IPRanges); n == 0 {
-		return errors.New("handoff: a request needs at least one permitted subtree")
-	} else if n > maxSubtrees {
+	if len(c.URIHosts)+len(c.DNS) == 0 {
+		return errors.New("handoff: a request needs at least one permitted DNS name or URI host; IP ranges alone are refused")
+	}
+	if n := len(c.URIHosts) + len(c.DNS) + len(c.IPRanges); n > maxSubtrees {
 		// key@ signs at most this many (CheckInfo); say so here, with the number, and not as a refusal of the signature.
 		return fmt.Errorf("handoff: %d permitted names and ranges, at most %d are signed", n, maxSubtrees)
 	}
@@ -101,12 +103,41 @@ func (c Constraints) Validate() error {
 			return errors.New("handoff: a permitted DNS name is not a lower-case host name")
 		}
 	}
+	seen := map[netip.Prefix]bool{}
 	for _, p := range c.IPRanges {
-		if !p.IsValid() || p.Masked() != p {
-			return errors.New("handoff: a permitted IP range is not a prefix in its masked form")
+		switch {
+		case p.Addr().Is4In6():
+			return errors.New("handoff: a permitted IPv4 range is written as IPv4, not as IPv6")
+		case !validRange(p):
+			return errors.New("handoff: a permitted IP range is not a prefix in its masked form: it has bits set beyond its length")
+		case seen[p]:
+			return errors.New("handoff: a permitted IP range is named twice")
 		}
+		seen[p] = true
 	}
 	return nil
+}
+
+// validRange reports whether p is a range that a request may permit (the contract's "The names in the name constraints"):
+// no bit set beyond the prefix length, and an IPv4 address not written as IPv6.
+func validRange(p netip.Prefix) bool {
+	return p.IsValid() && p.Masked() == p && !p.Addr().Is4In6()
+}
+
+// ipRangeOf reads the octets of an iPAddress constraint, an address and its mask (8 octets for IPv4 and 32 for IPv6), as
+// a range that a request may permit. A mask that is not ones followed by zeros is not a range.
+func ipRangeOf(b []byte) (netip.Prefix, bool) {
+	if len(b) != 8 && len(b) != 32 {
+		return netip.Prefix{}, false
+	}
+	addr, ok := netip.AddrFromSlice(b[:len(b)/2])
+	// Size answers 0, 0 for a mask with a gap.
+	ones, bits := net.IPMask(b[len(b)/2:]).Size()
+	if !ok || bits == 0 {
+		return netip.Prefix{}, false
+	}
+	p := netip.PrefixFrom(addr, ones)
+	return p, validRange(p)
 }
 
 // RequestSpec is what a request asks for. The validity is not asked: the certifier decides it (contract, "The

@@ -1,16 +1,16 @@
 {
   "handoff": 1,
   "type": "openpgp-subkey",
-  "request_sha256": "ec19b90a7a4e50304dcc3cec84a760a1b970f6f50551c7fef050ae74dc4d55b0",
+  "request_sha256": "0f4a57b8c7dec66e25703b732274489a92923a5ca1687c6156dfdc874d69d8b4",
   "outcome": "issued",
   "artifacts": [
     {
       "name": "pgp-response-authenticate-bound-for-signing.bound.pgp",
-      "sha256": "a260937622279c65aee167ec91e638f0629b7b61373e9687bdd63a1d4971a366"
+      "sha256": "56469b0da8c8a6cea132c7bc569d9f4b754e0b12b8dfbca96eb9676e97d27be8"
     }
   ],
   "valid_from": "2026-11-15T12:00:00Z",
   "valid_until": "2027-12-15T12:00:00Z",
-  "issuer": "d3780197fa25eb09d7027128ab3de854e11fe959",
+  "issuer": "108a7509cda1ccee4e7f4cadccc81a9150b6c374",
   "trust_sequence": 7
 }

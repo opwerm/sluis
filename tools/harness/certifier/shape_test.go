@@ -9,6 +9,8 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,6 +295,62 @@ func TestARequestForARootsNameOrKeyIsRefused(t *testing.T) {
 
 // With a list of entries, a permitted name is inside only when it equals one: a name below an entry, or the entry with a period in front,
 // is another entry; without one, the zone and everything below it is inside.
+// A permitted IP range is certified only when the list holds exactly that entry; a request with ranges holds a name and
+// excludes nothing.
+func TestIPRangesAreComparedWithTheListedEntries(t *testing.T) {
+	base := t.TempDir()
+	r, _, err := initRoot(filepath.Join(base, "root"), time.Now(), []string{"example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := &ListedNames{DNSNames: []string{"example.org"}, IPRanges: []string{"192.0.2.0/24", "2001:db8::/32"}}
+	ip := func(s string) gname {
+		p := netip.MustParsePrefix(s)
+		return gname{7, append(p.Addr().AsSlice(), net.CIDRMask(p.Bits(), p.Addr().BitLen())...)}
+	}
+	name := dnsName("example.org")
+	for i, tc := range []struct {
+		name                string
+		listed              *ListedNames
+		permitted, excluded []gname
+		want                string
+	}{
+		{"both listed ranges", listed, []gname{name, ip("192.0.2.0/24"), ip("2001:db8::/32")}, nil, "issued"},
+		{"one listed IPv6 range", listed, []gname{name, ip("2001:db8::/32")}, nil, "issued"},
+		{"narrower than an entry", listed, []gname{name, ip("192.0.2.0/25")}, nil, "policy"},
+		{"wider than an entry", listed, []gname{name, ip("192.0.0.0/16")}, nil, "policy"},
+		{"one address of an entry", listed, []gname{name, ip("2001:db8::7/128")}, nil, "policy"},
+		{"one of two not listed", listed, []gname{name, ip("192.0.2.0/24"), ip("198.51.100.0/24")}, nil, "policy"},
+		{"ranges and every address excluded", listed, []gname{name, ip("192.0.2.0/24")}, both, "policy"},
+		{"ranges alone", listed, []gname{ip("192.0.2.0/24")}, nil, "policy"},
+		{"a list with no ranges", &ListedNames{DNSNames: []string{"example.org"}}, []gname{name, ip("192.0.2.0/24")}, nil, "policy"},
+		{"no list", nil, []gname{name, ip("192.0.2.0/24")}, nil, "policy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := refusedOrIssued(t, r, base, i, std(tc.permitted, tc.excluded), Policy{ContractShape: true, Listed: tc.listed})
+			if got != tc.want {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A listed range that is not written as the delegation writes it stops the run: it is the certifier's own fault.
+func TestAListedRangeInAnotherFormIsRefused(t *testing.T) {
+	base := t.TempDir()
+	r, _, err := initRoot(filepath.Join(base, "root"), time.Now(), []string{"example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := filepath.Join(base, "r")
+	handMade(t, reqs, "x", std([]gname{dnsName("example.org")}, nil))
+	for _, s := range []string{"192.0.2.1/24", "2001:DB8::/32", "2001:db8:0::/32", "::ffff:192.0.2.0/120", "192.0.2.0"} {
+		if _, err := r.Certify(reqs, filepath.Join(base, "a"), time.Now(), Policy{ContractShape: true, Listed: &ListedNames{IPRanges: []string{s}}}); err == nil {
+			t.Errorf("%s: the list was accepted", s)
+		}
+	}
+}
+
 func TestNamesAreComparedWithTheListedEntries(t *testing.T) {
 	base := t.TempDir()
 	r, _, err := initRoot(filepath.Join(base, "root"), time.Now(), []string{"example.org"})

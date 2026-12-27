@@ -1,11 +1,11 @@
 {
   "handoff": 1,
   "type": "openpgp-subkey",
-  "request_sha256": "0bd3b21002ce723078bc1056d14ba82d81bb95828fd64cb47fdefec754711767",
+  "request_sha256": "7e7f6fe1bc6d1a18393618bcd09c042586c09bf3c29c8cbceac1384f1856e265",
   "store": "software",
   "primaries": [
-    "d3780197fa25eb09d7027128ab3de854e11fe959",
-    "d032a8740021c11ea532193baf7914d9eb850ea6"
+    "108a7509cda1ccee4e7f4cadccc81a9150b6c374",
+    "49c97bca4197129d2e5e7b2e14ae8af0a4cddcca"
   ],
   "capabilities": [
     "sign"

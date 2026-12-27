@@ -26,10 +26,10 @@ const (
 // The pieces are version 0, a subject that is one common name (printable ASCII of 1 to 64 characters, no space at either end
 // and no two in a row, written as the contract's subject rules ask), the key, and one attribute, extensionRequest, that
 // holds four extensions in order: basic constraints (critical, cA, path length 0), key usage (critical, keyCertSign and
-// cRLSign), name constraints (critical; at least one permitted subtree; each base a DNS name or URI host in the contract's
-// lower-case host-name form, or an IP range of 8 or 32 octets; and either a permitted IP range or both address families
-// excluded, so that REQ-PKI-046 is enforced where the signature is made) and extended key usage (not critical, serverAuth
-// then clientAuth: maintainer decision E1 A, 2026-11-14). Anything else
+// cRLSign), name constraints (critical; at least one permitted DNS name or URI host in the contract's lower-case host-name
+// form; permitted IP ranges may be added, each an address and a contiguous mask with no host bits; with a range nothing is
+// excluded, and with none both address families are, so that REQ-PKI-046 is enforced where the signature is made) and
+// extended key usage (not critical, serverAuth then clientAuth: maintainer decision E1 A, 2026-11-14). Anything else
 // is refused. The key therefore signs a request for an intermediate of this profile and nothing that could be read as
 // another structure: the info begins with the INTEGER 0 and carries a context tag where a TBSCertificate carries its
 // validity (RFC 5280, section 4.1), and it is not a JWS signing input or a token.
@@ -157,14 +157,24 @@ func checkNameConstraints(der []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The excluded subtrees are none, or the two all-IP ranges and nothing beside them (IP1 A, 2026-11-13): a DNS or URI exclusion
-	// is refused beside them as well.
-	for _, e := range excluded {
-		if e.Tag != 7 {
+	// A DNS name or URI host is permitted, and each permitted range is one the contract allows.
+	names, ranges := false, false
+	for _, b := range permitted {
+		if b.Tag != 7 {
+			names = true
+			continue
+		}
+		if _, ok := ipRangeOf(b.Bytes); !ok {
 			return nil, bad
 		}
+		ranges = true
 	}
-	if !hasIP(permitted) && !excludesAllIP(excluded) {
+	if !names {
+		return nil, bad
+	}
+	// With a permitted range nothing is excluded. With none, the two all-IP ranges are excluded and nothing beside them
+	// (IP1 A, 2026-11-13): a DNS or URI exclusion is refused beside them as well.
+	if ranges && len(excluded) != 0 || !ranges && (len(excluded) != 2 || !excludesAllIP(excluded)) {
 		return nil, bad
 	}
 	return encodeNameConstraints(permitted, excluded)
@@ -190,15 +200,6 @@ func checkSubject(der []byte) error {
 		return bad
 	}
 	return nil
-}
-
-func hasIP(bases []asn1.RawValue) bool {
-	for _, b := range bases {
-		if b.Tag == 7 {
-			return true
-		}
-	}
-	return false
 }
 
 // excludesAllIP reports whether both address families are excluded: the zero address with the zero mask, 8 octets for

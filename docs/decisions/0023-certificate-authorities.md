@@ -6,6 +6,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Amended 2026-12-27.** Under "The intermediate's name constraints": contract version 1 of ritueel accepts permitted IP ranges since ritueel's commit `18c9c78`, and a certifier no longer refuses every declared range. Each range equals an entry of the certifier's list, stands beside at least one permitted DNS name or URI host, and comes with no excluded subtree. With IPv4 ranges only, no IPv6 address is permitted, and the other way round. The default stays: with no range, both families are excluded. The harness's test certifier certifies a range only when it is given that list; its command gives none, because its own root permits no address.
+
 ## Context
 
 sluis signs certificates as well as tokens. X.509 certificates serve hosts, workloads, databases and sluis's own mutual TLS. SSH certificates let people and machines log in to hosts and let clients trust a host's key.
