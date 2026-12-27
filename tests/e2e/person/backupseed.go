@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,15 +118,30 @@ func (c *config) revokeKey(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	_, err = c.revokeKids(ctx, dir, "drill", kid)
+	return err
+}
+
+// revokedKey is what key@ did with one key of a delivered declaration.
+type revokedKey struct {
+	Kid     string `json:"kid"`
+	Already bool   `json:"already"`
+}
+
+// revokeKids writes the declaration that revokes kids and delivers it to key@, and returns what key@ says of each.
+func (c *config) revokeKids(ctx context.Context, dir, reason string, kids ...string) ([]revokedKey, error) {
 	declaration := filepath.Join(dir, "revoke.yaml")
-	out, err := exec.CommandContext(ctx, c.cli, "key", "revoke", "--boundary", boundary, "--kid", kid, "--reason", "drill", //nolint:gosec // the CLI of this build
-		"--allow-unknown", "--out", declaration).CombinedOutput()
+	a := []string{"key", "revoke", "--boundary", boundary, "--reason", reason, "--allow-unknown", "--out", declaration}
+	for _, kid := range kids {
+		a = append(a, "--kid", kid)
+	}
+	out, err := exec.CommandContext(ctx, c.cli, a...).CombinedOutput() //nolint:gosec // the CLI of this build
 	if err != nil {
-		return fmt.Errorf("sluis key revoke: %s", firstLine(string(out)))
+		return nil, fmt.Errorf("sluis key revoke: %s", firstLine(string(out)))
 	}
 	// Root in the container has no capability to read another user's file.
 	if err := os.Chmod(declaration, 0o644); err != nil { //nolint:gosec // a declaration names keys and no secret
-		return err
+		return nil, err
 	}
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE", //nolint:gosec // the arguments are built here
@@ -136,15 +152,17 @@ func (c *config) revokeKey(ctx context.Context, dir string) error {
 	runErr := cmd.Run()
 	var o struct {
 		Revoke struct {
-			Keys []struct {
-				Kid string `json:"kid"`
-			} `json:"keys"`
-			Audited bool `json:"audited"`
+			Keys    []revokedKey `json:"keys"`
+			Audited bool         `json:"audited"`
 		} `json:"revoke"`
 	}
-	if json.Unmarshal(stdout.Bytes(), &o) != nil || !o.Revoke.Audited || len(o.Revoke.Keys) != 1 || o.Revoke.Keys[0].Kid != kid {
-		return errors.Join(runErr, fmt.Errorf("sluis key revoke --declaration did not take the key: %s",
+	took := json.Unmarshal(stdout.Bytes(), &o) == nil && o.Revoke.Audited && len(o.Revoke.Keys) == len(kids)
+	for _, k := range o.Revoke.Keys {
+		took = took && slices.Contains(kids, k.Kid)
+	}
+	if !took {
+		return nil, errors.Join(runErr, fmt.Errorf("sluis key revoke --declaration did not take the keys: %s",
 			strings.TrimSpace(firstLine(stderr.String()+stdout.String()))))
 	}
-	return nil
+	return o.Revoke.Keys, nil
 }

@@ -235,6 +235,8 @@ type eventOut struct {
 	// Archive and SHA384 are of a backup.completed record alone: the id of the archive and its digest.
 	Archive string `json:"archive,omitempty"`
 	SHA384  string `json:"sha384,omitempty"`
+	// Prepared is of a restore.* record alone: the digest of the prepared document that was applied.
+	Prepared string `json:"prepared_sha384,omitempty"`
 }
 
 // logSize is the size in the checkpoint of a copy of the log, 0 for a log with no checkpoint yet.
@@ -381,6 +383,11 @@ func auditEvents(ctx context.Context, blob string, from int64) (*eventsOut, erro
 		if o.Event == "backup.completed" {
 			if json.Unmarshal(rec.Unmapped.Sluis["archive"], &o.Archive) != nil || json.Unmarshal(rec.Unmapped.Sluis["sha384"], &o.SHA384) != nil {
 				return nil, errors.New("a backup.completed record names no archive or no digest")
+			}
+		}
+		if p, ok := rec.Unmapped.Sluis["prepared_sha384"]; ok && strings.HasPrefix(o.Event, "restore.") {
+			if json.Unmarshal(p, &o.Prepared) != nil {
+				return nil, errors.New("a restore record names no digest of the prepared document")
 			}
 		}
 		out.Records = append(out.Records, o)

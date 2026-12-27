@@ -3,6 +3,15 @@
 #
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
 #   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
+#   deploy/local/local.sh key-check | lose-node | new-node | list-recipient ID [LOST] | list-recovery-key ID PUB | vkey
+#
+# The third line is for a lost node (`just local-lost-node-smoke`). `key-check` prints what `key check` says in the running
+# key@. `lose-node` DELETES the containers and every volume: the keys, the stores, the archives and the audit log. What the
+# run keeps in $state stands for what is not on the node: the config and secret sources. `new-node` then starts, on empty
+# volumes, the drivers of key@ and of the audit transport, starts key@ once with store@ stopped and prints what `key check`
+# says. `list-recipient` adds ID to the recipients of the KeyPlan (and takes LOST out of them) and seeds the config again.
+# `list-recovery-key` lists a backup recovery key: its public key PUB (SubjectPublicKeyInfo, base64url without padding) in
+# `recovery_keys` and its thumbprint ID in the recipients. `vkey` gives the indexer the verifier key of the log that the new node's writer made.
 #
 # The four of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
 # but the engine, the store drivers, the config and secret sources and the audit transport, DELETES what the durable and
@@ -228,7 +237,7 @@ default_subnet() {
 # Only `up`, `tamper` and the restore commands (which create containers) give the network its subnet; down, status and
 # logs read the project.
 case "${1:-}" in
-up | tamper | restore | restore-window | restore-end)
+up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | vkey)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -275,6 +284,7 @@ config_source() {
 seed_config() {
 	local extra=()
 	[ ! -s "$state/recipients" ] || extra=(-recipients "$state/recipients")
+	[ ! -s "$state/recovery-keys" ] || extra+=(-recovery-keys "$state/recovery-keys")
 	config_source
 	go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
 		-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}"
@@ -634,6 +644,58 @@ cmd_restore_end() {
 	"${compose[@]}" up -d --wait --wait-timeout 180 || { echo "local: the project did not become healthy after the restore; see 'just local-status' and 'just local-logs'" >&2; cmd_status || true; exit 1; }
 }
 
+cmd_lose_node() {
+	own_project
+	need_env_quiet
+	"${compose[@]}" down --volumes --remove-orphans
+	rm -f "$state/restore-window.yaml"
+}
+
+cmd_new_node() {
+	restore_env
+	[ -d "$seed/config" ] || { echo "local: there is no config of a run in $state" >&2; exit 1; }
+	local project=${COMPOSE_PROJECT_NAME:-sluis-local} left
+	left=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$project"; docker volume ls --quiet --filter "label=com.docker.compose.project=$project")
+	[ -z "$left" ] || { echo "local: the project $project still has containers or volumes: lose the node first ('local.sh lose-node')" >&2; exit 1; }
+	seed_config >/dev/null
+	chmod 0644 "$seed"/config/*.jws
+	"${compose[@]}" run --rm --no-deps init >/dev/null
+	"${compose[@]}" up -d --wait --wait-timeout 120 drv-key-software drv-writer-spool
+	# key@ once, with store@ stopped: it makes its keys, cannot write its certificate and ends.
+	local status=0
+	timeout 60 "${compose[@]}" run --rm --no-deps -T key 2>&1 || status=$?
+	echo "local: key@ started once and ended with status $status"
+	local args
+	mapfile -t args < <("${compose[@]}" config --format json | jq -r '.services.key.command[1:][]')
+	status=0
+	"${compose[@]}" run --rm --no-deps -T key check "${args[@]}" 2>&1 || status=$?
+	echo "local: key check ended with status $status"
+}
+
+cmd_list_recipient() { # id [lost-id]
+	local id=${1:-} lost=${2:-} line
+	[[ "$id" =~ ^[A-Za-z0-9_-]{43}$ ]] || { echo "usage: local.sh list-recipient ID [LOST]" >&2; exit 2; }
+	own_project
+	{
+		while IFS= read -r line; do
+			[ -n "$lost" ] && [ "$line" = "$lost" ] || printf '%s\n' "$line"
+		done <"$state/recipients"
+		printf '%s\n' "$id"
+	} >"$state/recipients.new"
+	mv "$state/recipients.new" "$state/recipients"
+	seed_config >/dev/null
+	chmod 0644 "$seed"/config/*.jws
+	"${compose[@]}" run --rm --no-deps init >/dev/null
+}
+
+cmd_list_recovery_key() { # id public-key
+	local id=${1:-} public=${2:-}
+	[[ "$public" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: local.sh list-recovery-key ID PUB" >&2; exit 2; }
+	own_project
+	printf '%s\n' "$public" >>"$state/recovery-keys"
+	cmd_list_recipient "$id"
+}
+
 case "${1:-}" in
 up) cmd_up ;;
 down) cmd_down ;;
@@ -648,5 +710,11 @@ owns) own_project ;;
 restore-window) cmd_restore_window ;;
 restore) shift; cmd_restore "$@" ;;
 restore-end) cmd_restore_end ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end" >&2; exit 2 ;;
+key-check) own_project; need_env_quiet; key_check ;;
+lose-node) cmd_lose_node ;;
+new-node) cmd_new_node ;;
+list-recipient) shift; cmd_list_recipient "$@" ;;
+list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
+vkey) own_project; need_env_quiet; publish_vkey ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check | lose-node | new-node | list-recipient ID [LOST] | list-recovery-key ID PUB | vkey" >&2; exit 2 ;;
 esac

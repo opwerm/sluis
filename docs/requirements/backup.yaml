@@ -772,12 +772,14 @@ requirements:
     rationale: "With the archive, the backup recovery key opens every wrap when all cards and KMS keys are lost (ADR 0010)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: no-proving-test
     milestone: parity
     runtimes: all
     actors: [exporter]
     standards: []
     issues: [834]
+    tests: [tests/e2e/person/lostnode.go]
     verification:
       - {kind: integration-test, ref: "a restore into an empty installation with the backup recovery key opens every sealed value of the archive"}
   - id: REQ-BACKUP-048

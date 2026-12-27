@@ -557,6 +557,10 @@ jobs:
       # run by the steps above (login and token, audit verify, key request and install); tests/e2e/cli/commands.go lists them and
       # `just go-test` fails for a row without a test.
       - run: devbox run -- just local-cli-smoke
+      # A lost node (ADR 0091): every volume of the project is DELETED, a new node with a new key takes its place, and
+      # `store restore prepare`, `plan` and `apply` bring back what was off the node. The form of a stolen node, which also
+      # leaves the old node's wraps out. It runs last, because what it leaves is another node. About three minutes.
+      - run: devbox run -- just local-lost-node-smoke stolen
       - name: What the project did (on a failure only)
         if: ${{ failure() }}
         run: |

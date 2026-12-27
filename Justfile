@@ -1576,6 +1576,17 @@ local-restore-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person restore
 
+# The proof of a restore onto a NEW node against the running local installation (`just local-up` first, with the identity
+# provider of `just local-idp`; ADR 0091). IT DELETES THE WHOLE RUN: after an archive and a copy of the audit log, `local.sh
+# lose-node` removes every container and volume; a new node makes its own key, `store restore prepare` wraps the data keys
+# for it with the recovery key, `plan` and `apply` restore, and what a user and the operator see is checked. `just
+# local-lost-node-smoke stolen` also takes the lost node out of the KeyPlan and leaves its wraps out. The installation
+# that stays is the new node's, with a new audit log. It acts only on a project whose containers this checkout made. Needs
+# Docker. The job `smokes` of CI runs the form `stolen`, last.
+local-lost-node-smoke *variant:
+    CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
+    SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person lost-node {{ variant }}
+
 # The smoke of `sluis kube`, `sluis kubeconfig` and `sluis aws` against the running local installation (`just local-up` first,
 # with the identity provider of `just local-idp`): etcd and a Kubernetes API server in containers on the project's network, images
 # pinned by digest, which trust the installation's issuer; alice signs in, kubectl (from its pinned image) runs with the file

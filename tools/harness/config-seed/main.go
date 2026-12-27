@@ -39,6 +39,7 @@ func main() {
 	out := flag.String("out", "", "the directory that receives the plain documents <segment>.jws")
 	bootstrapOut := flag.String("bootstrap-out", "", "the path of the bootstrap file to write (a copy of -bootstrap); none when empty")
 	recipients := flag.String("recipients", "", "a file with the thumbprints of the wrap recipients, one per line (# starts a comment); they fill the empty list of the KeyPlan source")
+	recoveryKeys := flag.String("recovery-keys", "", "a file with the public keys of the backup recovery recipients, one per line (SubjectPublicKeyInfo, base64url without padding; # starts a comment); they become recovery_keys of the KeyPlan, and their thumbprints go in -recipients")
 	subjectsFile := flag.String("subjects", "", "a file with the subjects of the test users, a user and its sub on each line (# starts a comment); each fills the placeholder {{sub:<user>}} of a source")
 	slotMap := flag.String("slot-map", "", "a file with the slot map entries of the nodes, one JSON object per line as key@'s check prints it after \"slot map: \" (# starts a comment); they fill the empty slot map of the KeyPlan source")
 	edit := flag.Bool("edit", false, "change the copy of the sources in -config in place (-purpose, -token-certificate) and seed nothing")
@@ -89,9 +90,17 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	var recovery []string
+	if *recoveryKeys != "" {
+		var err error
+		if recovery, err = readLines(*recoveryKeys); err != nil {
+			fmt.Fprintf(os.Stderr, "config-seed: recovery keys: %v\n", err)
+			os.Exit(1)
+		}
+	}
 	docs, err := Run(Options{
 		ConfigDir: *configDir, BootstrapTemplate: *template, Out: *out, BootstrapOut: *bootstrapOut,
-		Recipients: ids, Subjects: subjects, SlotMap: entries,
+		Recipients: ids, RecoveryKeys: recovery, Subjects: subjects, SlotMap: entries,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config-seed: %v\n", err)
