@@ -1,9 +1,11 @@
 # 0019 — A person is tied to an upstream account by issuer and subject claim
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0099
 **Date:** 2026-11-21
 
 Proposal: [issue #1116](https://github.com/truvity/sluis/issues/1116).
+
+> **Amended 2026-12-27 by [0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/).** Under "States": an operator sets and lifts a hold with the command line too, and not only on the console.
 
 ## Context
 
