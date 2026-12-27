@@ -28,17 +28,20 @@ use exporter::backup::state::{Dir, Record, State};
 use exporter::backup::{Config, CopyOutcome, Job, Outcome, Timing};
 use exporter::logcopy::Sockets;
 use log::{Drivers, Log as AuditLogFiles};
-use sluis_backup::sluis::LABELS;
+use sluis_backup::pair::{AgreeError, PAIR_METHOD, PairKey, PairRecipient, open_pair};
+use sluis_backup::sluis::{LABELS, backed_up_kinds};
 use sluis_backup::{
-    ArchiveKey, Error, Identity, Item as ArchiveItem, Labels, P384Recipient, Reader, Stanza,
+    About, ArchiveKey, Builder, Error, Identity, Index, Item as ArchiveItem, Labels, P384Recipient,
+    Reader, Recipient, Stanza, wrap_for,
 };
-use sluis_kit::{Allow, Identities, ServerConfig, refusal};
+use sluis_kit::{Allow, BACKUP_ARCHIVE_MAX, Identities, ServerConfig, refusal};
 use sluis_proto::atoom::blob::v1alpha1::{
     BlobGetRequest, BlobGetResponse, BlobListRequest, BlobListResponse, BlobService,
     BlobServiceExt, CreateRequest, CreateResponse, PutRequest, PutResponse,
 };
 use sluis_proto::atoom::transport::v1alpha1::TransportServiceExt;
 use sluis_proto::sluis::config::v2alpha1::{BackupPlan, BackupRecipient, Boundary};
+use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_proto::sluis::store::v2alpha1::{
     GetRequest, GetResponse, GetSignedConfigRequest, GetSignedConfigResponse, Item, ListRequest,
     ListResponse, StoreService, StoreServiceExt, Verb, WatchRequest, WatchResponse, WriteRequest,
@@ -46,6 +49,7 @@ use sluis_proto::sluis::store::v2alpha1::{
 };
 use sluis_proto::sluis::r#type::v2alpha1::Address;
 use tokio::sync::oneshot;
+use zeroize::Zeroizing;
 
 // ---------------------------------------------------------------- store@
 
@@ -992,66 +996,357 @@ fn a_public_pair() -> Vec<u8> {
         .collect()
 }
 
-/// A plan of one recovery recipient that is a pair, with a restore recipient as given.
-fn pair_plan(restore: Vec<u8>) -> Vec<u8> {
-    let recipient = |role: &str, public_key| BackupRecipient {
-        role: role.into(),
-        public_key,
-        ..BackupRecipient::default()
-    };
+/// What agrees with the P-384 half of a pair.
+type Agree = Box<dyn Fn(&[u8; 97]) -> Result<Zeroizing<Vec<u8>>, AgreeError>>;
+
+/// A pair in software, made for one test.
+struct Pair {
+    key: PairKey<Agree>,
+    recipient: PairRecipient,
+}
+
+impl Pair {
+    fn new() -> Self {
+        let mut seed = [0; 64];
+        aws_lc_rs::rand::fill(&mut seed).unwrap();
+        let half = PrivateKey::generate(&ECDH_P384).unwrap();
+        let point = half.compute_public_key().unwrap().as_ref().to_vec();
+        let agree: Agree = Box::new(move |peer| {
+            let peer = UnparsedPublicKey::new(&ECDH_P384, peer);
+            agreement::agree(&half, peer, AgreeError::from("no agreement"), |secret| {
+                Ok(Zeroizing::new(secret.to_vec()))
+            })
+        });
+        let key = PairKey::new(&seed, &point, agree).unwrap();
+        let recipient = PairRecipient::from_bytes(key.public().as_bytes()).unwrap();
+        Self { key, recipient }
+    }
+
+    fn public(&self) -> Vec<u8> {
+        self.key.public().as_bytes().to_vec()
+    }
+}
+
+impl Identity for Pair {
+    fn open(
+        &self,
+        labels: &Labels,
+        stanza: &Stanza,
+        boundary: &str,
+    ) -> Result<Option<ArchiveKey>, Error> {
+        if !self.recipient.is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        open_pair(labels, stanza, boundary, &self.key).map(Some)
+    }
+}
+
+/// A plan of these public keys, the first for the restore role and the others for recovery.
+fn plan_of(keys: Vec<Vec<u8>>) -> Vec<u8> {
     BackupPlan {
         interval: Wire {
             seconds: 3600,
             ..Wire::default()
         }
         .into(),
-        recipients: vec![
-            recipient("restore", restore),
-            recipient("recovery", a_public_pair()),
-        ],
+        recipients: keys
+            .into_iter()
+            .enumerate()
+            .map(|(i, public_key)| BackupRecipient {
+                role: if i == 0 { "restore" } else { "recovery" }.into(),
+                public_key,
+                ..BackupRecipient::default()
+            })
+            .collect(),
         ..BackupPlan::default()
     }
     .encode_to_vec()
 }
 
-/// A plan that names a pair gets no archive, never one for a part of its recipients, and the job says why. What an
-/// earlier plan stored stays, and the store is not written to.
-#[tokio::test]
-async fn a_plan_that_names_a_pair_makes_no_archive() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _said = tracing::subscriber::set_default(subscriber);
+/// The recipients that a `backup.completed` fact names.
+fn named(fact: &serde_json::Value) -> Vec<String> {
+    serde_json::from_value(fact["unmapped"]["sluis"]["recipients"].clone()).unwrap()
+}
 
-    for mixed in [false, true] {
-        let w = World::new().await;
-        let restore = if mixed {
-            w.restore.spki()
-        } else {
-            a_public_pair()
-        };
-        w.store
-            .put("backup-plan", "", "default", &pair_plan(restore));
-        let before = w.store.vault.lock().unwrap().items.clone();
-        let mut job = w.job();
-        assert_eq!(job.tick(false).await, Outcome::Failed("plan_invalid"));
-        assert_eq!(job.tick(true).await, Outcome::Failed("plan_invalid"));
-        assert!(w.blob.sent().is_empty(), "mixed: {mixed}");
-        assert!(w.work_is_empty(), "mixed: {mixed}");
-        assert!(w.state().pending.is_none(), "mixed: {mixed}");
-        assert!(w.spool.of("backup.completed").is_empty(), "mixed: {mixed}");
-        assert_eq!(w.spool.of("backup.failed").len(), 2, "mixed: {mixed}");
+/// A plan of pairs gets an archive that every pair opens, with the same items, and that names the labels of the pairs
+/// in its header, its manifest and its fact. A P-384 key is told that it is no recipient.
+#[tokio::test]
+async fn a_plan_of_pairs_makes_an_archive_that_each_pair_opens() {
+    let w = World::new().await;
+    let pairs = [Pair::new(), Pair::new()];
+    let labels: Vec<String> = pairs
+        .iter()
+        .map(|p| p.recipient.label().to_owned())
+        .collect();
+    w.store.put(
+        "backup-plan",
+        "",
+        "default",
+        &plan_of(pairs.iter().map(Pair::public).collect()),
+    );
+    assert!(matches!(w.job().tick(false).await, Outcome::Done(_)));
+    let (_, archive) = w.only_archive();
+
+    let mut read = Vec::new();
+    for pair in &pairs {
+        let mut r = Reader::new(&archive[..], &LABELS, pair).unwrap();
+        let listed: Vec<(&str, &str)> = r
+            .header()
+            .recipients()
+            .iter()
+            .map(|s| (s.method(), s.recipient()))
+            .collect();
         assert_eq!(
-            w.store.vault.lock().unwrap().items,
-            before,
-            "mixed: {mixed}"
+            listed,
+            [
+                (PAIR_METHOD, labels[0].as_str()),
+                (PAIR_METHOD, labels[1].as_str()),
+            ]
+        );
+        assert_eq!(r.manifest().recipients, labels);
+        read.push(std::iter::from_fn(|| r.next_item().unwrap()).collect::<Vec<_>>());
+    }
+    assert_eq!(read[0], read[1]);
+    assert_eq!(read[0].len(), 12);
+    assert!(addresses(&read[0]).contains("dev/acme/data-key-wrap/key/1"));
+
+    let done = w.spool.of("backup.completed");
+    assert_eq!(done.len(), 1);
+    assert_eq!(named(&done[0]), labels);
+
+    let Err(Error::NoKey(listed)) = Reader::new(&archive[..], &LABELS, &w.restore) else {
+        panic!("a P-384 key is no recipient of an archive of pairs");
+    };
+    for label in &labels {
+        assert!(
+            listed.contains(&format!("{label} ({PAIR_METHOD})")),
+            "{listed}"
         );
     }
-    let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    assert!(said.contains(exporter::backup::NO_PAIR_WRAPS), "{said}");
+}
+
+/// An archive is for every recipient of its plan or it is not made: a plan of both forms, a key that is not one and a
+/// plan of nobody get none. The store is not written to.
+#[tokio::test]
+async fn a_plan_with_a_key_that_cannot_be_read_makes_no_archive() {
+    let cases = [
+        ("a pair, then a P-384 key", false, true),
+        ("a P-384 key, then a pair", true, false),
+        ("a pair that is not one", false, false),
+        ("a P-384 key that is not one", true, true),
+    ];
+    let w = World::new().await;
+    let good = a_public_pair();
+    let mut plans: Vec<(&str, Vec<u8>)> = cases
+        .into_iter()
+        .map(|(name, older_first, older_second)| {
+            let first = if older_first {
+                w.restore.spki()
+            } else {
+                good.clone()
+            };
+            let second = match (older_first, older_second) {
+                (false, true) => w.recovery.spki(),
+                (true, false) => good.clone(),
+                (false, false) => vec![0; good.len()],
+                (true, true) => vec![0; 120],
+            };
+            (name, plan_of(vec![first, second]))
+        })
+        .collect();
+    plans.push(("nobody", plan_of(Vec::new())));
+    for (name, bytes) in plans {
+        let w = World::new().await;
+        w.store.put("backup-plan", "", "default", &bytes);
+        let before = w.store.vault.lock().unwrap().items.clone();
+        let mut job = w.job();
+        assert_eq!(
+            job.tick(false).await,
+            Outcome::Failed("plan_invalid"),
+            "{name}"
+        );
+        assert!(w.blob.sent().is_empty(), "{name}");
+        assert!(w.work_is_empty(), "{name}");
+        assert!(w.state().pending.is_none(), "{name}");
+        assert!(w.failure().contains("plan_invalid"), "{name}");
+        assert_eq!(w.store.vault.lock().unwrap().items, before, "{name}");
+    }
+}
+
+/// An archive that was not sent when the plan changed to pairs is sent as it was sealed, and announced with the names
+/// it was sealed for. The next one is for the pairs.
+#[tokio::test]
+async fn a_pending_archive_keeps_its_recipients_when_the_plan_changes_to_pairs() {
+    let w = World::new().await;
+    w.blob.refuse(Some(ErrorCode::Unavailable));
+    assert!(matches!(w.job().tick(false).await, Outcome::Failed(_)));
+    let (path, sealed) = w.blob.sent()[0].clone();
+    let older: Vec<String> = [&w.restore, &w.recovery]
+        .iter()
+        .map(|k| {
+            P384Recipient::from_spki(&k.spki())
+                .unwrap()
+                .thumbprint()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(w.state().pending.unwrap().recipients, older);
+
+    let pairs = [Pair::new(), Pair::new()];
+    w.store.put(
+        "backup-plan",
+        "",
+        "default",
+        &plan_of(pairs.iter().map(Pair::public).collect()),
+    );
+    w.blob.refuse(None);
+    w.lease_ends();
+    let mut job = job_clocked(w.dir.path(), two_hours_on);
+    assert_eq!(job.tick(false).await, Outcome::Done(path.clone()));
+    assert_eq!(w.blob.objects()[&path], sealed);
+    assert_eq!(open(&sealed, &w.restore).len(), 12);
+    let done = w.spool.of("backup.completed");
+    assert_eq!(done.len(), 1);
+    assert_eq!(named(&done[0]), older);
+
+    let Outcome::Done(next) = job.tick(false).await else {
+        panic!("no archive for the pairs");
+    };
+    let archive = w.blob.objects()[&next].clone();
+    let r = Reader::new(&archive[..], &LABELS, &pairs[1]).unwrap();
+    let labels: Vec<String> = pairs
+        .iter()
+        .map(|p| p.recipient.label().to_owned())
+        .collect();
+    assert_eq!(r.manifest().recipients, labels);
+    let done = w.spool.of("backup.completed");
+    assert_eq!(done.len(), 2);
+    assert!(done.iter().any(|f| named(f) == labels));
+}
+
+/// The size of an archive of `tenants` tenants, each with five data keys, and for each key the wraps of `wraps`: a
+/// recipient's label and the wrap's form, sorted by label. The items are the data key wraps alone, as key@ writes them:
+/// an installation holds more beside them.
+fn size_of_an_archive(tenants: usize, wraps: &[(String, &str)], to: &[&dyn Recipient]) -> u64 {
+    let boundary = "dev";
+    let mut builder = Builder::new(
+        LABELS,
+        boundary,
+        backed_up_kinds(),
+        std::io::Cursor::new(Vec::new()),
+    )
+    .unwrap();
+    for kind in builder.kinds().to_vec() {
+        builder.kind(&kind).unwrap();
+        if kind != "data-key-wrap" {
+            continue;
+        }
+        for tenant in 0..tenants {
+            for purpose in ["chain", "data", "evidence", "mac", "pseudonym"] {
+                for (label, form) in wraps {
+                    let (enc, wrapped) = if form.is_empty() {
+                        (97, 40)
+                    } else {
+                        (1665, 48)
+                    };
+                    let value = DataKeyWrap {
+                        purpose: purpose.into(),
+                        generation: 1,
+                        recipient: label.clone(),
+                        ephemeral_public: vec![7; enc],
+                        wrapped_key: vec![9; wrapped],
+                        form: (*form).into(),
+                        ..DataKeyWrap::default()
+                    }
+                    .encode_to_vec();
+                    let index = |name: &str, value: &str| Index {
+                        name: name.into(),
+                        value: value.as_bytes().to_vec(),
+                    };
+                    builder
+                        .item(&ArchiveItem {
+                            address: format!(
+                                "{boundary}/t{tenant:05}/data-key-wrap/{purpose}/1/{label}"
+                            ),
+                            version: 1,
+                            value,
+                            expires_at: None,
+                            indexes: vec![
+                                index("by_purpose", purpose),
+                                index("by_recipient", label),
+                            ],
+                        })
+                        .unwrap();
+                }
+            }
+        }
+    }
+    let key = ArchiveKey::generate().unwrap();
+    let stanzas = wrap_for(&LABELS, &key, boundary, to).unwrap();
+    let about = About {
+        release: "0.0.0-test".into(),
+        created_at: "2026-01-01T00:00:00Z".into(),
+        read_until: "2026-01-01T00:00:00Z".into(),
+        config_digest: "0".repeat(96),
+        schema_version: "1".into(),
+    };
+    let mut out = Vec::new();
+    builder.seal(about, key, stanzas, &mut out).unwrap().bytes
+}
+
+/// Measures how many tenants an archive of 8 MiB holds: with older wraps, with pair wraps, and with both, as a store has
+/// them after the move to pairs. It asserts nothing about the number: it prints it for
+/// `docs/reference/backup-archive.md`.
+///
+/// `cargo test -p exporter --test backup -- --ignored --nocapture how_many_tenants`
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn how_many_tenants_fit_an_archive() {
+    let max = BACKUP_ARCHIVE_MAX as u64;
+    let older: Vec<P384Recipient> = (0..4)
+        .map(|_| P384Recipient::from_spki(&Key384::new().spki()).unwrap())
+        .collect();
+    let pairs: Vec<Pair> = (0..8).map(|_| Pair::new()).collect();
+    // A wrap of either form names its recipient by a label of 52 characters.
+    let labelled = |from: usize, form: &'static str| -> Vec<(String, &'static str)> {
+        pairs[from..from + 4]
+            .iter()
+            .map(|p| (p.recipient.label().to_owned(), form))
+            .collect()
+    };
+    let older_wraps = labelled(4, "");
+    let pair_wraps = labelled(0, PAIR_METHOD);
+    let both = [older_wraps.clone(), pair_wraps.clone()].concat();
+    let older: Vec<&dyn Recipient> = older.iter().map(|r| r as &dyn Recipient).collect();
+    let pairs: Vec<&dyn Recipient> = pairs[..4]
+        .iter()
+        .map(|p| &p.recipient as &dyn Recipient)
+        .collect();
+    for (name, mut wraps, to) in [
+        ("older wraps", older_wraps, &older),
+        ("pair wraps", pair_wraps, &pairs),
+        ("both wraps", both, &pairs),
+    ] {
+        wraps.sort();
+        let size = |n| size_of_an_archive(n, &wraps, to);
+        let (mut fits, mut over) = (1, 2);
+        while size(over) <= max {
+            (fits, over) = (over, over * 2);
+        }
+        while over - fits > 1 {
+            let mid = usize::midpoint(fits, over);
+            if size(mid) <= max {
+                fits = mid;
+            } else {
+                over = mid;
+            }
+        }
+        println!(
+            "{name}: {fits} tenants make {} bytes, {over} make {}; the limit is {max}",
+            size(fits),
+            size(over)
+        );
+    }
 }
 
 #[tokio::test]
@@ -1328,9 +1623,18 @@ async fn the_wait_after_failures_in_a_row_doubles_up_to_the_interval() {
 /// verifies: REQ-BACKUP-051
 #[tokio::test]
 async fn an_archive_that_is_too_large_is_refused() {
-    // 10 MiB of items cannot be read into an archive; 7 MiB are read, and their archive is too large.
-    for items in [10, 7] {
+    // 10 MiB of items cannot be read into an archive; 7 MiB are read, and their archive is too large, whatever the form
+    // of its recipients.
+    for (items, pairs) in [(10, false), (7, false), (7, true)] {
         let w = World::new().await;
+        if pairs {
+            w.store.put(
+                "backup-plan",
+                "",
+                "default",
+                &plan_of(vec![Pair::new().public(), a_public_pair()]),
+            );
+        }
         for i in 0..items {
             w.store
                 .put("person", "acme", &format!("big{i:02}"), &vec![7; 1 << 20]);

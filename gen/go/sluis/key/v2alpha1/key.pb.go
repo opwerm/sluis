@@ -1481,7 +1481,7 @@ type DataKeyWrap struct {
 	WrappedKey []byte `protobuf:"bytes,5,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
 	// The form of fields 4 and 5 (ADR 0101). Empty is the older form, for one P-384 key. `atoom-key-pair-v1` is for a pair of
 	// an ML-KEM-1024 key and a P-384 key. A reader refuses any other value by name and never reads it as a form it knows.
-	// No program makes a wrap of the pair form yet, and key@ opens none.
+	// key@ makes and opens a wrap of the pair form under a KeyPlan of pairs. A restore neither makes nor opens one yet.
 	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

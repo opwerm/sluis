@@ -2,7 +2,8 @@
 //! must break both. The form is atoom's, and its Go twin is `SealPair` and `OpenPair` of key@'s package `wrap`;
 //! `tests/testdata/key/pair-wrap-vectors.json` holds both to the same octets.
 //!
-//! No program of sluis makes or opens such a wrap yet.
+//! exporter@'s backup job wraps an archive key with this module under a `BackupPlan` of pairs. The wraps of data keys that
+//! key@ makes and opens are its Go twin's. A restore neither opens nor makes a wrap for a pair yet.
 
 pub use atoom_key_pair::{AgreeError, Private as PairKey};
 use atoom_key_pair::{ENCAPSULATED_SIZE, OVERHEAD, P384_SIZE, Public};
