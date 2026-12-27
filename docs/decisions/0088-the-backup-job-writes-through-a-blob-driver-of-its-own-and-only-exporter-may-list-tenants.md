@@ -1,10 +1,12 @@
 # 0088 — The backup job writes through a blob driver of its own, and only exporter@ may list the tenants of a backed-up kind
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0096
 **Layer:** core
 **Date:** 2026-12-25
 
 Proposal: [issue #834](https://github.com/truvity/sluis/issues/834).
+
+> **Superseded (in part) by [0096](/decisions/0096-key-lists-the-tenants-that-hold-data-key-wraps-so-that-a-new-recipient-reaches-every-one/)** (2026-12-26). That no actor but exporter@ has `list_tenants` on any kind: key@ has it on `DataKeyWrap`.
 
 ## Context
 

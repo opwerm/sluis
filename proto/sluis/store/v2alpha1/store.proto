@@ -15,6 +15,23 @@ service StoreService {
   rpc Write(WriteRequest) returns (WriteResponse);         // create, update, delete or apply, all or none
   rpc Watch(WatchRequest) returns (stream WatchResponse);  // the changes of a kind from a resume point
   rpc GetSignedConfig(GetSignedConfigRequest) returns (GetSignedConfigResponse);  // the signed document of a config kind, as the source holds it
+  rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);  // the tenants that hold items of a kind, with no item
+}
+
+// ListTenantsRequest asks for the tenants that hold items of a kind. It has a verb of its own in the rules, list_tenants, which
+// an actor that may list a kind in a tenant does not have for that (ADR 0088, ADR 0096).
+message ListTenantsRequest {
+  string kind = 1;        // the kind's segment: a tenant-scoped durable or temp kind
+  int32 page_size = 2;    // the most tenants of a page: 0 is 100, above 500 is 500
+  string page_token = 3;  // opaque; bound to the kind, the caller and the running store@, good for five minutes
+}
+
+// ListTenantsResponse is one page of tenants. A walk, from an empty page_token to an empty next_page_token, names once every
+// tenant that held a live item of the kind from its first call to its last. A tenant made during the walk may be missing, and one
+// that holds no item any more may be named.
+message ListTenantsResponse {
+  repeated string tenants = 1;  // each as ListRequest.tenant takes it, in no promised order; empty for the items with no tenant
+  string next_page_token = 2;   // empty on the last page, and only there: a page before it may be short, even empty
 }
 
 // Item is a stored item as store@ returns it.

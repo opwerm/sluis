@@ -322,14 +322,28 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	if len(missing) > 0 {
 		problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d listed recipients have no key (%s)", len(missing), strings.Join(missing, " ")))
 	}
-	// The wraps of the boundary's own keys and of the default tenant: the tenants key@ can name without having served.
 	var old []string
-	for _, t := range slices.Compact([]string{"", defaultTenant}) {
-		items, err := s.listWraps(ctx, t, "")
+	if s.cfg.CheckWraps {
+		keys, lacking, legacy, err := s.missingWraps(ctx, listed)
 		if err != nil {
-			return errors.New("store@: the wraps cannot be listed")
+			return errors.Join(append(problems, err)...)
 		}
-		old = append(old, legacyLabels(items)...)
+		_, _ = fmt.Fprintf(out, "data keys: %d\n", keys)
+		_, _ = fmt.Fprintf(out, "data keys without a wrap for a listed recipient: %d\n", lacking)
+		if lacking > 0 {
+			problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d data keys have no wrap for a listed recipient", lacking))
+		}
+		old = legacy
+	} else {
+		_, _ = fmt.Fprintln(out, "data key wraps: not looked at (check --wraps looks at every tenant)")
+		// The wraps of the boundary's own keys and of the default tenant alone, for the old label format.
+		for _, t := range slices.Compact([]string{"", defaultTenant}) {
+			items, err := s.listWraps(ctx, t, "")
+			if err != nil {
+				return errors.New("store@: the wraps cannot be listed")
+			}
+			old = append(old, legacyLabels(items)...)
+		}
 	}
 	slices.Sort(old)
 	if old = slices.Compact(old); len(old) > 0 {

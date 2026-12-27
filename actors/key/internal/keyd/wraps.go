@@ -63,10 +63,25 @@ func validTenant(t string) bool {
 	return t != "" && t != store.NoTenant && store.ValidateAddress("b", t, "k", "i") == nil
 }
 
-// wrapItem is a DataKeyWrap with its id.
+// wrapMessage is the value of a DataKeyWrap item.
+type wrapMessage = *keyv2alpha1.DataKeyWrap
+
+// wrapItem is a DataKeyWrap with its id, and the version it was read at (0 for one that is not stored yet).
 type wrapItem struct {
-	ID   string
-	Wrap *keyv2alpha1.DataKeyWrap
+	ID      string
+	Wrap    wrapMessage
+	Version uint64
+}
+
+// newWrap is the item of a wrap as the store takes it, with the entries of the declared indexes.
+func newWrap(tenant string, it wrapItem) store.NewItem[wrapMessage] {
+	return store.NewItem[wrapMessage]{
+		Tenant: tenant, ID: it.ID, Value: it.Wrap,
+		Indexes: []store.Index{
+			{Name: indexByPurpose, Value: []byte(it.Wrap.GetPurpose())},
+			{Name: indexByRecipient, Value: []byte(it.Wrap.GetRecipient())},
+		},
+	}
 }
 
 // getWrap reads one wrap of a tenant ("" for the boundary's own purposes); found is false when there is none.
@@ -97,7 +112,7 @@ func (s *Server) listWraps(ctx context.Context, tenant, purpose string) ([]wrapI
 		}
 		for _, it := range items {
 			if it.Tenant == tenant { // only items of exactly this tenant count
-				out = append(out, wrapItem{ID: it.ID, Wrap: it.Value})
+				out = append(out, wrapItem{ID: it.ID, Wrap: it.Value, Version: it.Version})
 			}
 		}
 		if next == "" {
@@ -110,15 +125,9 @@ func (s *Server) listWraps(ctx context.Context, tenant, purpose string) ([]wrapI
 // createWraps writes the wraps in one batch of CREATEs, all or none, with no grant: key@'s own writes of
 // DataKeyWrap carry none (0005, "Rules"). A taken address is errTaken.
 func (s *Server) createWraps(ctx context.Context, tenant string, items []wrapItem) error {
-	batch := make([]store.NewItem[*keyv2alpha1.DataKeyWrap], 0, len(items))
+	batch := make([]store.NewItem[wrapMessage], 0, len(items))
 	for _, it := range items {
-		batch = append(batch, store.NewItem[*keyv2alpha1.DataKeyWrap]{
-			Tenant: tenant, ID: it.ID, Value: it.Wrap,
-			Indexes: []store.Index{
-				{Name: indexByPurpose, Value: []byte(it.Wrap.GetPurpose())},
-				{Name: indexByRecipient, Value: []byte(it.Wrap.GetRecipient())},
-			},
-		})
+		batch = append(batch, newWrap(tenant, it))
 	}
 	_, err := s.wraps.CreateAll(ctx, batch)
 	switch {

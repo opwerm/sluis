@@ -28,6 +28,7 @@ store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Un
 | `List` | The items of a kind in a tenant, or those that match a declared index. There is no query language: a new question is a new declared index, reviewed with the kind ([0004](/decisions/0004-the-data-model/)) |
 | `Write` | At most 64 operations by one actor to its own kinds, all or none: `CREATE`, `UPDATE` and `DELETE` at a version, and `APPLY` for a writer that owns the whole item and replays idempotently. A flow over several items is idempotent steps with a recovery marker, never an interactive transaction |
 | `Watch` | The changes of a kind from a resume point ([Watch](#watch)) |
+| `ListTenants` | The names of the tenants that hold items of a kind, in pages, with no item. It has a verb of its own, `list_tenants`, which exporter@ has for the backup ([0088](/decisions/0088-the-backup-job-writes-through-a-blob-driver-of-its-own-and-only-exporter-may-list-tenants/)) and key@ on `DataKeyWrap` for its rewrap pass ([0096](/decisions/0096-key-lists-the-tenants-that-hold-data-key-wraps-so-that-a-new-recipient-reaches-every-one/)) |
 | `GetSignedConfig` | Nothing: every call is refused, because no configuration is signed ([below](#getsignedconfig)) |
 
 - **The caller is learned from the transport,** never from a field: a peer uid, a Lambda role, a service-account token or a SPIFFE identity. The boundary is the store@ the client is connected to, so a request names none.

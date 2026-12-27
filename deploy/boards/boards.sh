@@ -560,9 +560,11 @@ pending_has_other() { # board...
 
 # key_check runs the `check` command of key@ on a board with the flags of its unit, as local.sh does (never from the
 # journal, which can hold the id of a key that was purged). It prints what check printed and exits with its status.
-key_check() { # board
-	board_ssh "$1" "sudo -n bash -s" <<'REMOTE'
+# With `--wraps` the check also counts, over every tenant, the data keys that lack a wrap, and fails while there are any.
+key_check() { # board [--wraps]
+	board_ssh "$1" "sudo -n bash -s -- ${2:-}" <<'REMOTE'
 set -eu
+extra=${1:-}
 u=sluis-key@dev.service
 exec_start=$(systemctl show -p ExecStart --value "$u")
 argv=$(printf '%s\n' "$exec_start" | sed -n 's/.*argv\[\]=\(.*\) ; ignore_errors=.*/\1/p' | head -1)
@@ -577,7 +579,7 @@ set +f
 # `check`, which writes nothing: the same binary runs, as the same user, in a unit that has less restriction.
 exec systemd-run --pipe --wait --collect --quiet \
 	-p "User=$(systemctl show -p User --value "$u")" -p "Group=$(systemctl show -p Group --value "$u")" \
-	-p "SupplementaryGroups=$(systemctl show -p SupplementaryGroups --value "$u")" "$@"
+	-p "SupplementaryGroups=$(systemctl show -p SupplementaryGroups --value "$u")" "$@" ${extra:+"$extra"}
 REMOTE
 }
 
@@ -788,9 +790,9 @@ recipients | check)
 		rc=0
 		for b in "${boards[@]}"; do
 			echo "== board $b: key@ check"
-			if ! out=$(key_check "$b"); then
+			if ! out=$(key_check "$b" --wraps); then
 				printf '%s\n' "$out"
-				echo "board $b: key@'s check failed (a listed recipient has no key, or key@ is not running)" >&2
+				echo "board $b: key@'s check failed (a listed recipient has no key, a data key lacks a wrap, or key@ is not running)" >&2
 				rc=1
 				continue
 			fi

@@ -392,14 +392,20 @@ func (b *builder) kinds(m *model) {
 		// ids only (Switch), which would leave the backup unable to read the kind.
 		if k.BackedUp == "yes" {
 			add("exporter", seg, bit("get")|bit("list"), false)
-			// To read a tenant kind in full the job must know which tenants have items of it. No other actor gets the
-			// verb, on any kind.
+			// To read a tenant kind in full the job must know which tenants have items of it. key@ has the verb on
+			// DataKeyWrap below, and no other actor has it on any kind.
 			if k.Scope == "boundary+tenant" {
 				add("exporter", seg, bit("list_tenants"), false)
 			}
 			// What a backup holds, the restore command writes back. It gets this verb alone: a get or a list of store's
 			// would be a new right of an actor that serves.
 			add(restoreActor, seg, bit("restore"), false)
+		}
+		// A recipient added later must get a wrap of every data key, of a tenant that nothing has used since key@
+		// started too, so key@ learns which tenants have wraps (ADR 0096). key@ holds every data key already and
+		// learns only tenant ids. This kind alone.
+		if k.Name == "DataKeyWrap" {
+			add("key", seg, bit("list_tenants"), false)
 		}
 
 		m.kinds = append(m.kinds, row)

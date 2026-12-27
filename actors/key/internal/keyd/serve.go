@@ -42,7 +42,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		s.refusals.Store(s.newRefusalLimiters())
 	}
 
-	if err := s.Rewrap(ctx); err != nil {
+	if err := s.rewrapKnown(ctx); err != nil {
 		slog.Warn("rewrap pass failed", "err", err)
 	}
 
@@ -72,7 +72,11 @@ func (s *Server) Serve(ctx context.Context) error {
 			}
 		}()
 	}
-	wg.Add(2)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		s.rewrapLoop(ctx)
+	}()
 	go func() {
 		defer wg.Done()
 		if err := s.serveAdmin(ctx); err != nil {
@@ -106,20 +110,35 @@ func (s *Server) Serve(ctx context.Context) error {
 	return err
 }
 
-// background runs the rewrap pass and the cache sweep until ctx ends.
-func (s *Server) background(ctx context.Context) {
+// rewrapLoop runs a full rewrap pass every period until ctx ends. It has a goroutine of its own, because a pass is paced
+// and must not hold back the sweep of the cache or the reload of the revocations.
+func (s *Server) rewrapLoop(ctx context.Context) {
 	every := s.cfg.RewrapEvery
 	if every <= 0 {
 		every = DefaultRewrapEvery
 	}
+	rewrap := time.NewTicker(every)
+	defer rewrap.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-rewrap.C:
+			if err := s.Rewrap(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("rewrap pass failed", "err", err)
+			}
+		}
+	}
+}
+
+// background runs the cache sweep and the reload of the revocations until ctx ends.
+func (s *Server) background(ctx context.Context) {
 	reloadEvery := s.cfg.ReloadEvery
 	if reloadEvery <= 0 {
 		reloadEvery = DefaultReloadEvery
 	}
-	rewrap := time.NewTicker(every)
 	sweep := time.NewTicker(sweepEvery)
 	reload := time.NewTicker(reloadEvery)
-	defer rewrap.Stop()
 	defer sweep.Stop()
 	defer reload.Stop()
 	for {
@@ -131,10 +150,6 @@ func (s *Server) background(ctx context.Context) {
 			var rj *declReject
 			if err := s.ReloadRevocations(ctx); err != nil && !errors.As(err, &rj) {
 				slog.Warn("the key revocation declaration of the source was not applied", "err", err)
-			}
-		case <-rewrap.C:
-			if err := s.Rewrap(ctx); err != nil {
-				slog.Warn("rewrap pass failed", "err", err)
 			}
 		case <-sweep.C:
 			s.cache.sweep()

@@ -343,6 +343,32 @@ impl sv::StoreService for Bridge {
         }))
     }
 
+    async fn list_tenants(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, sv::ListTenantsRequest>,
+    ) -> ServiceResult<sv::ListTenantsResponse> {
+        let r = request.to_owned_message();
+        let req = st::ListTenantsRequest {
+            kind: r.kind,
+            page_size: r.page_size,
+            page_token: r.page_token,
+            ..st::ListTenantsRequest::default()
+        };
+        let body = wire(&req);
+        let view = view_of::<st::ListTenantsRequest>(&body)?;
+        let got = self
+            .block
+            .list_tenants(ctx, ServiceRequest::from_parts(&view, &body))
+            .await?
+            .body;
+        Response::ok(sv::ListTenantsResponse {
+            tenants: got.tenants,
+            next_page_token: got.next_page_token,
+            ..sv::ListTenantsResponse::default()
+        })
+    }
+
     async fn get_signed_config(
         &self,
         ctx: RequestContext,

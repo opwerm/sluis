@@ -2477,7 +2477,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("indexer", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
     ("indexer", "usage-emitter", 0x0000_0043), // get list watch
     ("key", "boundary", 0x0000_0043), // get list watch
-    ("key", "data-key-wrap", 0x0000_007f), // get list create update delete apply watch
+    ("key", "data-key-wrap", 0x0000_00ff), // get list create update delete apply watch list_tenants
     ("key", "key-certificate", 0x0000_003f), // get list create update delete apply
     ("key", "key-plan", 0x0000_0043), // get list watch
     ("key", "key-revocation", 0x0000_0047), // get list create watch

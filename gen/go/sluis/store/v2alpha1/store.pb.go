@@ -243,6 +243,123 @@ func (ChangeType) EnumDescriptor() ([]byte, []int) {
 	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{3}
 }
 
+// ListTenantsRequest asks for the tenants that hold items of a kind. It has a verb of its own in the rules, list_tenants, which
+// an actor that may list a kind in a tenant does not have for that (ADR 0088, ADR 0096).
+type ListTenantsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`                            // the kind's segment: a tenant-scoped durable or temp kind
+	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`   // the most tenants of a page: 0 is 100, above 500 is 500
+	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"` // opaque; bound to the kind, the caller and the running store@, good for five minutes
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTenantsRequest) Reset() {
+	*x = ListTenantsRequest{}
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTenantsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTenantsRequest) ProtoMessage() {}
+
+func (x *ListTenantsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTenantsRequest.ProtoReflect.Descriptor instead.
+func (*ListTenantsRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ListTenantsRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ListTenantsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListTenantsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListTenantsResponse is one page of tenants. A walk, from an empty page_token to an empty next_page_token, names once every
+// tenant that held a live item of the kind from its first call to its last. A tenant made during the walk may be missing, and one
+// that holds no item any more may be named.
+type ListTenantsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenants       []string               `protobuf:"bytes,1,rep,name=tenants,proto3" json:"tenants,omitempty"`                                    // each as ListRequest.tenant takes it, in no promised order; empty for the items with no tenant
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"` // empty on the last page, and only there: a page before it may be short, even empty
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTenantsResponse) Reset() {
+	*x = ListTenantsResponse{}
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTenantsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTenantsResponse) ProtoMessage() {}
+
+func (x *ListTenantsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTenantsResponse.ProtoReflect.Descriptor instead.
+func (*ListTenantsResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ListTenantsResponse) GetTenants() []string {
+	if x != nil {
+		return x.Tenants
+	}
+	return nil
+}
+
+func (x *ListTenantsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 // Item is a stored item as store@ returns it.
 type Item struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -257,7 +374,7 @@ type Item struct {
 
 func (x *Item) Reset() {
 	*x = Item{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[0]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -269,7 +386,7 @@ func (x *Item) String() string {
 func (*Item) ProtoMessage() {}
 
 func (x *Item) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[0]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -282,7 +399,7 @@ func (x *Item) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Item.ProtoReflect.Descriptor instead.
 func (*Item) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{0}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Item) GetAddress() *v2alpha1.Address {
@@ -332,7 +449,7 @@ type Provenance struct {
 
 func (x *Provenance) Reset() {
 	*x = Provenance{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[1]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -344,7 +461,7 @@ func (x *Provenance) String() string {
 func (*Provenance) ProtoMessage() {}
 
 func (x *Provenance) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[1]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -357,7 +474,7 @@ func (x *Provenance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Provenance.ProtoReflect.Descriptor instead.
 func (*Provenance) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{1}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Provenance) GetFieldPath() string {
@@ -393,7 +510,7 @@ type GetRequest struct {
 
 func (x *GetRequest) Reset() {
 	*x = GetRequest{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[2]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -405,7 +522,7 @@ func (x *GetRequest) String() string {
 func (*GetRequest) ProtoMessage() {}
 
 func (x *GetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[2]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -418,7 +535,7 @@ func (x *GetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRequest.ProtoReflect.Descriptor instead.
 func (*GetRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{2}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetRequest) GetAddress() *v2alpha1.Address {
@@ -454,7 +571,7 @@ type GetResponse struct {
 
 func (x *GetResponse) Reset() {
 	*x = GetResponse{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[3]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +583,7 @@ func (x *GetResponse) String() string {
 func (*GetResponse) ProtoMessage() {}
 
 func (x *GetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[3]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +596,7 @@ func (x *GetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetResponse.ProtoReflect.Descriptor instead.
 func (*GetResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{3}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetResponse) GetUnchanged() bool {
@@ -525,7 +642,7 @@ type ListRequest struct {
 
 func (x *ListRequest) Reset() {
 	*x = ListRequest{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[4]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +654,7 @@ func (x *ListRequest) String() string {
 func (*ListRequest) ProtoMessage() {}
 
 func (x *ListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[4]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +667,7 @@ func (x *ListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRequest.ProtoReflect.Descriptor instead.
 func (*ListRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{4}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListRequest) GetKind() string {
@@ -615,7 +732,7 @@ type ListResponse struct {
 
 func (x *ListResponse) Reset() {
 	*x = ListResponse{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[5]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +744,7 @@ func (x *ListResponse) String() string {
 func (*ListResponse) ProtoMessage() {}
 
 func (x *ListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[5]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -640,7 +757,7 @@ func (x *ListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResponse.ProtoReflect.Descriptor instead.
 func (*ListResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{5}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListResponse) GetItems() []*Item {
@@ -682,7 +799,7 @@ type WriteRequest struct {
 
 func (x *WriteRequest) Reset() {
 	*x = WriteRequest{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[6]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +811,7 @@ func (x *WriteRequest) String() string {
 func (*WriteRequest) ProtoMessage() {}
 
 func (x *WriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[6]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +824,7 @@ func (x *WriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteRequest.ProtoReflect.Descriptor instead.
 func (*WriteRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{6}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WriteRequest) GetOperations() []*Operation {
@@ -739,7 +856,7 @@ type Operation struct {
 
 func (x *Operation) Reset() {
 	*x = Operation{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[7]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -751,7 +868,7 @@ func (x *Operation) String() string {
 func (*Operation) ProtoMessage() {}
 
 func (x *Operation) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[7]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -764,7 +881,7 @@ func (x *Operation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Operation.ProtoReflect.Descriptor instead.
 func (*Operation) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{7}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Operation) GetVerb() Verb {
@@ -819,7 +936,7 @@ type WriteResponse struct {
 
 func (x *WriteResponse) Reset() {
 	*x = WriteResponse{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[8]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -831,7 +948,7 @@ func (x *WriteResponse) String() string {
 func (*WriteResponse) ProtoMessage() {}
 
 func (x *WriteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[8]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -844,7 +961,7 @@ func (x *WriteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteResponse.ProtoReflect.Descriptor instead.
 func (*WriteResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{8}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *WriteResponse) GetItems() []*Item {
@@ -867,7 +984,7 @@ type WatchRequest struct {
 
 func (x *WatchRequest) Reset() {
 	*x = WatchRequest{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[9]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +996,7 @@ func (x *WatchRequest) String() string {
 func (*WatchRequest) ProtoMessage() {}
 
 func (x *WatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[9]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +1009,7 @@ func (x *WatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
 func (*WatchRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{9}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *WatchRequest) GetKind() string {
@@ -944,7 +1061,7 @@ type WatchResponse struct {
 
 func (x *WatchResponse) Reset() {
 	*x = WatchResponse{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[10]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -956,7 +1073,7 @@ func (x *WatchResponse) String() string {
 func (*WatchResponse) ProtoMessage() {}
 
 func (x *WatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[10]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -969,7 +1086,7 @@ func (x *WatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
 func (*WatchResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{10}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WatchResponse) GetResumePoint() uint64 {
@@ -1017,7 +1134,7 @@ type GetSignedConfigRequest struct {
 
 func (x *GetSignedConfigRequest) Reset() {
 	*x = GetSignedConfigRequest{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[11]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1029,7 +1146,7 @@ func (x *GetSignedConfigRequest) String() string {
 func (*GetSignedConfigRequest) ProtoMessage() {}
 
 func (x *GetSignedConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[11]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1042,7 +1159,7 @@ func (x *GetSignedConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSignedConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetSignedConfigRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{11}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetSignedConfigRequest) GetKind() string {
@@ -1062,7 +1179,7 @@ type GetSignedConfigResponse struct {
 
 func (x *GetSignedConfigResponse) Reset() {
 	*x = GetSignedConfigResponse{}
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[12]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1074,7 +1191,7 @@ func (x *GetSignedConfigResponse) String() string {
 func (*GetSignedConfigResponse) ProtoMessage() {}
 
 func (x *GetSignedConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[12]
+	mi := &file_sluis_store_v2alpha1_store_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1087,7 +1204,7 @@ func (x *GetSignedConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSignedConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetSignedConfigResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{12}
+	return file_sluis_store_v2alpha1_store_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetSignedConfigResponse) GetDocument() []byte {
@@ -1101,7 +1218,15 @@ var File_sluis_store_v2alpha1_store_proto protoreflect.FileDescriptor
 
 const file_sluis_store_v2alpha1_store_proto_rawDesc = "" +
 	"\n" +
-	" sluis/store/v2alpha1/store.proto\x12\x14sluis.store.v2alpha1\x1a\"atoom/common/v1alpha1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"\xe6\x01\n" +
+	" sluis/store/v2alpha1/store.proto\x12\x14sluis.store.v2alpha1\x1a\"atoom/common/v1alpha1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"d\n" +
+	"\x12ListTenantsRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"W\n" +
+	"\x13ListTenantsResponse\x12\x18\n" +
+	"\atenants\x18\x01 \x03(\tR\atenants\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xe6\x01\n" +
 	"\x04Item\x126\n" +
 	"\aaddress\x18\x01 \x01(\v2\x1c.sluis.type.v2alpha1.AddressR\aaddress\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x04R\aversion\x12\x14\n" +
@@ -1197,13 +1322,14 @@ const file_sluis_store_v2alpha1_store_proto_rawDesc = "" +
 	"\x17CHANGE_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fCHANGE_TYPE_PUT\x10\x01\x12\x16\n" +
 	"\x12CHANGE_TYPE_DELETE\x10\x02\x12\x18\n" +
-	"\x14CHANGE_TYPE_BOOKMARK\x10\x032\xbf\x03\n" +
+	"\x14CHANGE_TYPE_BOOKMARK\x10\x032\xa3\x04\n" +
 	"\fStoreService\x12J\n" +
 	"\x03Get\x12 .sluis.store.v2alpha1.GetRequest\x1a!.sluis.store.v2alpha1.GetResponse\x12M\n" +
 	"\x04List\x12!.sluis.store.v2alpha1.ListRequest\x1a\".sluis.store.v2alpha1.ListResponse\x12P\n" +
 	"\x05Write\x12\".sluis.store.v2alpha1.WriteRequest\x1a#.sluis.store.v2alpha1.WriteResponse\x12R\n" +
 	"\x05Watch\x12\".sluis.store.v2alpha1.WatchRequest\x1a#.sluis.store.v2alpha1.WatchResponse0\x01\x12n\n" +
-	"\x0fGetSignedConfig\x12,.sluis.store.v2alpha1.GetSignedConfigRequest\x1a-.sluis.store.v2alpha1.GetSignedConfigResponseB\xcc\x01\n" +
+	"\x0fGetSignedConfig\x12,.sluis.store.v2alpha1.GetSignedConfigRequest\x1a-.sluis.store.v2alpha1.GetSignedConfigResponse\x12b\n" +
+	"\vListTenants\x12(.sluis.store.v2alpha1.ListTenantsRequest\x1a).sluis.store.v2alpha1.ListTenantsResponseB\xcc\x01\n" +
 	"\x18com.sluis.store.v2alpha1B\n" +
 	"StoreProtoP\x01Z2sluis.id/gen/go/sluis/store/v2alpha1;storev2alpha1\xa2\x02\x03SSX\xaa\x02\x14Sluis.Store.V2alpha1\xca\x02\x14Sluis\\Store\\V2alpha1\xe2\x02 Sluis\\Store\\V2alpha1\\GPBMetadata\xea\x02\x16Sluis::Store::V2alpha1b\x06proto3"
 
@@ -1220,61 +1346,65 @@ func file_sluis_store_v2alpha1_store_proto_rawDescGZIP() []byte {
 }
 
 var file_sluis_store_v2alpha1_store_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_sluis_store_v2alpha1_store_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_sluis_store_v2alpha1_store_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_sluis_store_v2alpha1_store_proto_goTypes = []any{
 	(Consistency)(0),                // 0: sluis.store.v2alpha1.Consistency
 	(Layer)(0),                      // 1: sluis.store.v2alpha1.Layer
 	(Verb)(0),                       // 2: sluis.store.v2alpha1.Verb
 	(ChangeType)(0),                 // 3: sluis.store.v2alpha1.ChangeType
-	(*Item)(nil),                    // 4: sluis.store.v2alpha1.Item
-	(*Provenance)(nil),              // 5: sluis.store.v2alpha1.Provenance
-	(*GetRequest)(nil),              // 6: sluis.store.v2alpha1.GetRequest
-	(*GetResponse)(nil),             // 7: sluis.store.v2alpha1.GetResponse
-	(*ListRequest)(nil),             // 8: sluis.store.v2alpha1.ListRequest
-	(*ListResponse)(nil),            // 9: sluis.store.v2alpha1.ListResponse
-	(*WriteRequest)(nil),            // 10: sluis.store.v2alpha1.WriteRequest
-	(*Operation)(nil),               // 11: sluis.store.v2alpha1.Operation
-	(*WriteResponse)(nil),           // 12: sluis.store.v2alpha1.WriteResponse
-	(*WatchRequest)(nil),            // 13: sluis.store.v2alpha1.WatchRequest
-	(*WatchResponse)(nil),           // 14: sluis.store.v2alpha1.WatchResponse
-	(*GetSignedConfigRequest)(nil),  // 15: sluis.store.v2alpha1.GetSignedConfigRequest
-	(*GetSignedConfigResponse)(nil), // 16: sluis.store.v2alpha1.GetSignedConfigResponse
-	(*v2alpha1.Address)(nil),        // 17: sluis.type.v2alpha1.Address
-	(*timestamppb.Timestamp)(nil),   // 18: google.protobuf.Timestamp
-	(*v1alpha1.IndexEntry)(nil),     // 19: atoom.common.v1alpha1.IndexEntry
-	(*durationpb.Duration)(nil),     // 20: google.protobuf.Duration
+	(*ListTenantsRequest)(nil),      // 4: sluis.store.v2alpha1.ListTenantsRequest
+	(*ListTenantsResponse)(nil),     // 5: sluis.store.v2alpha1.ListTenantsResponse
+	(*Item)(nil),                    // 6: sluis.store.v2alpha1.Item
+	(*Provenance)(nil),              // 7: sluis.store.v2alpha1.Provenance
+	(*GetRequest)(nil),              // 8: sluis.store.v2alpha1.GetRequest
+	(*GetResponse)(nil),             // 9: sluis.store.v2alpha1.GetResponse
+	(*ListRequest)(nil),             // 10: sluis.store.v2alpha1.ListRequest
+	(*ListResponse)(nil),            // 11: sluis.store.v2alpha1.ListResponse
+	(*WriteRequest)(nil),            // 12: sluis.store.v2alpha1.WriteRequest
+	(*Operation)(nil),               // 13: sluis.store.v2alpha1.Operation
+	(*WriteResponse)(nil),           // 14: sluis.store.v2alpha1.WriteResponse
+	(*WatchRequest)(nil),            // 15: sluis.store.v2alpha1.WatchRequest
+	(*WatchResponse)(nil),           // 16: sluis.store.v2alpha1.WatchResponse
+	(*GetSignedConfigRequest)(nil),  // 17: sluis.store.v2alpha1.GetSignedConfigRequest
+	(*GetSignedConfigResponse)(nil), // 18: sluis.store.v2alpha1.GetSignedConfigResponse
+	(*v2alpha1.Address)(nil),        // 19: sluis.type.v2alpha1.Address
+	(*timestamppb.Timestamp)(nil),   // 20: google.protobuf.Timestamp
+	(*v1alpha1.IndexEntry)(nil),     // 21: atoom.common.v1alpha1.IndexEntry
+	(*durationpb.Duration)(nil),     // 22: google.protobuf.Duration
 }
 var file_sluis_store_v2alpha1_store_proto_depIdxs = []int32{
-	17, // 0: sluis.store.v2alpha1.Item.address:type_name -> sluis.type.v2alpha1.Address
-	18, // 1: sluis.store.v2alpha1.Item.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 2: sluis.store.v2alpha1.Item.indexes:type_name -> atoom.common.v1alpha1.IndexEntry
+	19, // 0: sluis.store.v2alpha1.Item.address:type_name -> sluis.type.v2alpha1.Address
+	20, // 1: sluis.store.v2alpha1.Item.expires_at:type_name -> google.protobuf.Timestamp
+	21, // 2: sluis.store.v2alpha1.Item.indexes:type_name -> atoom.common.v1alpha1.IndexEntry
 	1,  // 3: sluis.store.v2alpha1.Provenance.layer:type_name -> sluis.store.v2alpha1.Layer
-	17, // 4: sluis.store.v2alpha1.GetRequest.address:type_name -> sluis.type.v2alpha1.Address
+	19, // 4: sluis.store.v2alpha1.GetRequest.address:type_name -> sluis.type.v2alpha1.Address
 	0,  // 5: sluis.store.v2alpha1.GetRequest.consistency:type_name -> sluis.store.v2alpha1.Consistency
-	4,  // 6: sluis.store.v2alpha1.GetResponse.item:type_name -> sluis.store.v2alpha1.Item
-	5,  // 7: sluis.store.v2alpha1.GetResponse.provenance:type_name -> sluis.store.v2alpha1.Provenance
+	6,  // 6: sluis.store.v2alpha1.GetResponse.item:type_name -> sluis.store.v2alpha1.Item
+	7,  // 7: sluis.store.v2alpha1.GetResponse.provenance:type_name -> sluis.store.v2alpha1.Provenance
 	0,  // 8: sluis.store.v2alpha1.ListRequest.consistency:type_name -> sluis.store.v2alpha1.Consistency
-	4,  // 9: sluis.store.v2alpha1.ListResponse.items:type_name -> sluis.store.v2alpha1.Item
-	11, // 10: sluis.store.v2alpha1.WriteRequest.operations:type_name -> sluis.store.v2alpha1.Operation
+	6,  // 9: sluis.store.v2alpha1.ListResponse.items:type_name -> sluis.store.v2alpha1.Item
+	13, // 10: sluis.store.v2alpha1.WriteRequest.operations:type_name -> sluis.store.v2alpha1.Operation
 	2,  // 11: sluis.store.v2alpha1.Operation.verb:type_name -> sluis.store.v2alpha1.Verb
-	17, // 12: sluis.store.v2alpha1.Operation.address:type_name -> sluis.type.v2alpha1.Address
-	20, // 13: sluis.store.v2alpha1.Operation.ttl:type_name -> google.protobuf.Duration
-	19, // 14: sluis.store.v2alpha1.Operation.indexes:type_name -> atoom.common.v1alpha1.IndexEntry
-	4,  // 15: sluis.store.v2alpha1.WriteResponse.items:type_name -> sluis.store.v2alpha1.Item
+	19, // 12: sluis.store.v2alpha1.Operation.address:type_name -> sluis.type.v2alpha1.Address
+	22, // 13: sluis.store.v2alpha1.Operation.ttl:type_name -> google.protobuf.Duration
+	21, // 14: sluis.store.v2alpha1.Operation.indexes:type_name -> atoom.common.v1alpha1.IndexEntry
+	6,  // 15: sluis.store.v2alpha1.WriteResponse.items:type_name -> sluis.store.v2alpha1.Item
 	3,  // 16: sluis.store.v2alpha1.WatchResponse.type:type_name -> sluis.store.v2alpha1.ChangeType
-	4,  // 17: sluis.store.v2alpha1.WatchResponse.item:type_name -> sluis.store.v2alpha1.Item
-	6,  // 18: sluis.store.v2alpha1.StoreService.Get:input_type -> sluis.store.v2alpha1.GetRequest
-	8,  // 19: sluis.store.v2alpha1.StoreService.List:input_type -> sluis.store.v2alpha1.ListRequest
-	10, // 20: sluis.store.v2alpha1.StoreService.Write:input_type -> sluis.store.v2alpha1.WriteRequest
-	13, // 21: sluis.store.v2alpha1.StoreService.Watch:input_type -> sluis.store.v2alpha1.WatchRequest
-	15, // 22: sluis.store.v2alpha1.StoreService.GetSignedConfig:input_type -> sluis.store.v2alpha1.GetSignedConfigRequest
-	7,  // 23: sluis.store.v2alpha1.StoreService.Get:output_type -> sluis.store.v2alpha1.GetResponse
-	9,  // 24: sluis.store.v2alpha1.StoreService.List:output_type -> sluis.store.v2alpha1.ListResponse
-	12, // 25: sluis.store.v2alpha1.StoreService.Write:output_type -> sluis.store.v2alpha1.WriteResponse
-	14, // 26: sluis.store.v2alpha1.StoreService.Watch:output_type -> sluis.store.v2alpha1.WatchResponse
-	16, // 27: sluis.store.v2alpha1.StoreService.GetSignedConfig:output_type -> sluis.store.v2alpha1.GetSignedConfigResponse
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
+	6,  // 17: sluis.store.v2alpha1.WatchResponse.item:type_name -> sluis.store.v2alpha1.Item
+	8,  // 18: sluis.store.v2alpha1.StoreService.Get:input_type -> sluis.store.v2alpha1.GetRequest
+	10, // 19: sluis.store.v2alpha1.StoreService.List:input_type -> sluis.store.v2alpha1.ListRequest
+	12, // 20: sluis.store.v2alpha1.StoreService.Write:input_type -> sluis.store.v2alpha1.WriteRequest
+	15, // 21: sluis.store.v2alpha1.StoreService.Watch:input_type -> sluis.store.v2alpha1.WatchRequest
+	17, // 22: sluis.store.v2alpha1.StoreService.GetSignedConfig:input_type -> sluis.store.v2alpha1.GetSignedConfigRequest
+	4,  // 23: sluis.store.v2alpha1.StoreService.ListTenants:input_type -> sluis.store.v2alpha1.ListTenantsRequest
+	9,  // 24: sluis.store.v2alpha1.StoreService.Get:output_type -> sluis.store.v2alpha1.GetResponse
+	11, // 25: sluis.store.v2alpha1.StoreService.List:output_type -> sluis.store.v2alpha1.ListResponse
+	14, // 26: sluis.store.v2alpha1.StoreService.Write:output_type -> sluis.store.v2alpha1.WriteResponse
+	16, // 27: sluis.store.v2alpha1.StoreService.Watch:output_type -> sluis.store.v2alpha1.WatchResponse
+	18, // 28: sluis.store.v2alpha1.StoreService.GetSignedConfig:output_type -> sluis.store.v2alpha1.GetSignedConfigResponse
+	5,  // 29: sluis.store.v2alpha1.StoreService.ListTenants:output_type -> sluis.store.v2alpha1.ListTenantsResponse
+	24, // [24:30] is the sub-list for method output_type
+	18, // [18:24] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -1291,7 +1421,7 @@ func file_sluis_store_v2alpha1_store_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_store_v2alpha1_store_proto_rawDesc), len(file_sluis_store_v2alpha1_store_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -178,6 +178,91 @@ async fn a_refusal_is_the_same_through_either_contract_and_one_fact_each() {
     assert_eq!(facts[2].fields[0], ("caller", "ssh-ca".to_owned()));
 }
 
+/// verifies: REQ-KEYS-290
+/// The write of key@'s rewrap pass, an update of its own wrap with creates of the missing ones, needs no grant and is all
+/// or none: once the own wrap is gone or has moved on, no wrap of that data key is made.
+#[tokio::test]
+async fn a_wrap_is_created_only_while_the_own_wrap_is_unchanged() {
+    let f = F::new().await;
+    f.as_("key");
+    let own = op(Verb::CREATE, "data-key-wrap", "acme", "data/1/node", b"");
+    f.write(vec![own], b"").await.unwrap();
+    let rewrap = |id: &str| {
+        let mut kept = op(Verb::UPDATE, "data-key-wrap", "acme", "data/1/node", b"");
+        kept.if_version = 1;
+        vec![kept, op(Verb::CREATE, "data-key-wrap", "acme", id, b"")]
+    };
+    f.write(rewrap("data/1/second"), b"").await.unwrap();
+    refused(
+        f.write(rewrap("data/1/third"), b"").await,
+        ErrorCode::Aborted,
+        "version",
+    );
+    let gone = |id: &str| {
+        let mut delete = op(Verb::DELETE, "data-key-wrap", "acme", id, b"");
+        delete.if_version = if id == "data/1/node" { 2 } else { 1 };
+        delete
+    };
+    let erase = vec![gone("data/1/node"), gone("data/1/second")];
+    f.write(erase, b"").await.unwrap();
+    refused(
+        f.write(rewrap("data/1/third"), b"").await,
+        ErrorCode::Aborted,
+        "version",
+    );
+    for id in ["data/1/node", "data/1/second", "data/1/third"] {
+        refused(
+            f.get("data-key-wrap", "acme", id).await,
+            ErrorCode::NotFound,
+            "absent",
+        );
+    }
+}
+
+/// verifies: REQ-KEYS-289
+/// `ListTenants` through sluis's contract is the block's call: key@ learns the tenants that have data key wraps, page by
+/// page, and every other caller is refused with one audit fact that names the verb.
+#[tokio::test]
+async fn key_lists_the_tenants_of_its_wraps_through_the_bridge() {
+    let f = F::new().await;
+    f.as_("key");
+    for tenant in ["acme", "globex"] {
+        let wrap = op(Verb::CREATE, "data-key-wrap", tenant, "data/1/node", &[]);
+        f.write(vec![wrap], b"").await.unwrap();
+    }
+    let mut seen = Vec::new();
+    let mut token = String::new();
+    loop {
+        let page = f.list_tenants("data-key-wrap", 1, &token).await.unwrap();
+        seen.extend(page.tenants);
+        token = page.next_page_token;
+        if token.is_empty() {
+            break;
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, ["acme", "globex"]);
+    refused(
+        f.list_tenants("person", 0, "").await,
+        ErrorCode::PermissionDenied,
+        "rule",
+    );
+    f.as_("session");
+    refused(
+        f.list_tenants("data-key-wrap", 0, "").await,
+        ErrorCode::PermissionDenied,
+        "rule",
+    );
+    let facts = f.audit();
+    assert_eq!(facts.len(), 2, "{facts:?}");
+    assert!(
+        facts
+            .iter()
+            .all(|e| e.fields.contains(&("verb", "list_tenants".to_owned()))),
+        "{facts:?}"
+    );
+}
+
 /// The next change of a watch through the bridge, skipping bookmarks.
 async fn bridged_change(w: &mut Watcher) -> (String, String, Vec<u8>) {
     let m = w.msg().await;

@@ -16,6 +16,7 @@ import (
 // flags holds the flags of key@ beyond the common ones.
 type flags struct {
 	runDir, storeSocket, driverSocket, transportSocket, node, configDir, stateDir string
+	wraps                                                                         bool
 }
 
 func (f *flags) add(fs *flag.FlagSet) {
@@ -26,6 +27,7 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.configDir, "config-dir", "", "the boundary's config directory, /etc/sluis/config/<boundary>, read-only to key@: it reads the plain KeyPlan, Boundary and key revocation declaration there, and trusts the source it reads, not store@ (no configuration is signed)")
 	fs.StringVar(&f.stateDir, "state-dir", "", "key@'s own durable state, /var/lib/sluis-state/<boundary>/key: the set of the keys it has seen revoked, kept across restarts")
 	fs.StringVar(&f.node, "node", "", "the recipient label base of this node: node-1 locally, the board's short name on a board")
+	fs.BoolVar(&f.wraps, "wraps", false, "check only: also look at the data key wraps of every tenant, and fail while a data key lacks one for a listed recipient")
 }
 
 func (f *flags) server(c cli.Flags) (*keyd.Server, error) {
@@ -48,7 +50,7 @@ func (f *flags) server(c cli.Flags) (*keyd.Server, error) {
 	s, err := keyd.New(keyd.Config{
 		Boundary: c.Boundary, RunDir: f.runDir, StoreSocket: f.storeSocket,
 		DriverSocket: f.driverSocket, TransportSocket: f.transportSocket, Node: f.node, ConfigDir: f.configDir, StateDir: f.stateDir,
-		Auditor: a,
+		Auditor: a, CheckWraps: f.wraps,
 	})
 	if err != nil {
 		return nil, cli.Usage(err)

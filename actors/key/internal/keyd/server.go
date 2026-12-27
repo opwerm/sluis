@@ -73,6 +73,14 @@ type Config struct {
 	Now func() time.Time
 	// RewrapEvery is the period of the rewrap pass; 0 means DefaultRewrapEvery.
 	RewrapEvery time.Duration
+	// RewrapOpenGap is the least time between two data keys a rewrap pass opens (rewrap.go); 0 means
+	// DefaultRewrapOpenGap and a negative value means none. RewrapOpens is the most keys one pass opens; 0 means
+	// DefaultRewrapOpens.
+	RewrapOpenGap time.Duration
+	RewrapOpens   int
+	// CheckWraps makes the check command look at the wraps of every tenant and fail while a data key lacks one
+	// (`key check --wraps`). It is off for the health check, which runs every few seconds.
+	CheckWraps bool
 	// RefusalBurst and RefusalWindow set the rate limit of the audit facts of refusals (refuse.go): per caller and
 	// reason, the first RefusalBurst refusals of a RefusalWindow are facts one by one and the rest are one summary. 0 means 10
 	// and one minute. The transport's guard uses the same two numbers.
@@ -179,8 +187,13 @@ type Server struct {
 	flightWG      sync.WaitGroup
 	flightsClosed bool
 	panics        panicLog
-	tenants       sync.Map // the tenants whose keys this node has used: the rewrap pass visits them
-	limits        *limiters
+	tenants       sync.Map // the tenants whose keys this node has used: a rewrap pass visits them with those the store lists
+	// rewrapMu lets one rewrap pass run at a time, and guards walk, what the passes remember between them, and
+	// rewrapOpened, when the last key of a pass was opened (rewrap.go).
+	rewrapMu     sync.Mutex
+	walk         walk
+	rewrapOpened time.Time
+	limits       *limiters
 	// unindexed is the listing of KeyRevocation that covers the items with no entry in the index by_target (revocation.go).
 	unindexed unindexedRevocations
 }
