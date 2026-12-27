@@ -88,7 +88,8 @@ type Authentication = {
   // Seconds since the person last authenticated for this boundary, counted by the asking actor.
   auth_age?: Long,
   // For `token.exchange`: the client that asks for the exchange. A confidential client that authenticated, or the
-  // public client that exchanges its own token (ADR 0022). Absent for `token.issue`.
+  // public client that exchanges its own token (ADR 0022); or the client that asks `signin` for a declared resource
+  // (ADR 0021). Absent for `token.issue`.
   requester?: Client,
 };
 

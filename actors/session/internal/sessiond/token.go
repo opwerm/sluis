@@ -177,10 +177,11 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	return tc, nil, nil
 }
 
-// The kinds of an InstallationClient that session serves (ADR 0021). An exchange client is exchange's.
+// The kinds of an InstallationClient (ADR 0021). An exchange client is exchange's: session serves no request of one.
 const (
 	kindPublic       = "public"
 	kindConfidential = "confidential"
+	kindExchange     = "exchange" // a resource client: a sign-in only names it as a resource
 )
 
 // facts are the members of the audit record of a step of this client: the given ones, and how the client authenticated
@@ -229,6 +230,11 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	if bad != nil {
 		return s.refuse(ctx, tc, clientSubj, nil, why, bad), nil
 	}
+	// The resource of the token request is left out or is the one the sign-in asked for (RFC 8707 section 2.2). Another
+	// one spends nothing: the code is still good for the request that fits it.
+	if !sameResource(r.GetResource(), ac.GetResource()) {
+		return s.refuse(ctx, tc, clientSubj, nil, reasonResource, errInvalidTarget()), nil
+	}
 	return s.issue(ctx, tc, redemption{
 		address: &typev2alpha1.Address{Kind: authCodeKind, Tenant: tc.tenant, Id: id}, version: it.Version,
 		item: ac, acr: ac.Acr, nonce: ac.GetNonce(), browserSession: ac.GetBrowserSession(),
@@ -248,6 +254,7 @@ type admitted interface {
 	GetAmr() []string
 	GetAmrPresent() bool
 	GetSealedFacts() []byte
+	GetResource() string
 }
 
 // redemption is a sign-in that tokens can be issued from once: the item that holds it, as it was read, and what differs
@@ -285,15 +292,20 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	if err != nil {
 		return nil, unavailable("store", err)
 	}
-	v, err := s.decide(ctx, question{
+	q := question{
 		tenant: tc.tenant, subject: subject, accounts: facts.GetAccounts(), state: state,
 		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create"}, ops: []string{"seal"},
-	})
+	}
+	v, err := s.decide(ctx, q)
 	if err != nil {
 		return nil, unavailable("policy", err)
 	}
 	if !v.allow {
 		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), deniedError(v)), nil
+	}
+	res, ref, done, err := s.gateResource(ctx, tc, q, person, a.item.GetResource(), v)
+	if done != nil || err != nil {
+		return done, err
 	}
 
 	// A sign-in in a browser that has signed out since gives no tokens.
@@ -344,6 +356,7 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		RefreshHash: secretHash(secret), StartedAt: a.item.GetAuthenticatedAt(), EndsAt: timestamppb.New(ends),
 		RefreshedAt: timestamppb.New(tc.now), AuthTime: a.item.GetAuthTime(), Acr: a.acr, Amr: a.item.GetAmr(),
 		AmrPresent: a.item.GetAmrPresent(), SealedFacts: chainFacts, BrowserSession: a.browserSession,
+		Resource: res.uri(), ResourceClient: res.clientID(),
 	}
 	if err := s.spendAndBegin(ctx, a, &typev2alpha1.Address{Kind: chainKind, Tenant: tc.tenant, Id: sid}, chain, ends.Sub(tc.now), v.grant); err != nil {
 		if errors.Is(err, store.ErrVersion) || errors.Is(err, store.ErrNotFound) {
@@ -353,7 +366,7 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	}
 	out, err := s.mint(ctx, tc, mintInput{
 		person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
-		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret,
+		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret, resource: res, held: v.grantNames,
 	})
 	switch {
 	case errors.Is(err, errSessionOver):
@@ -362,8 +375,9 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		return nil, err
 	}
 	a.record["sid"] = sid
+	res.nameIn(a.record)
 	if aerr := s.record(ctx, audited{
-		action: tc.action, tenant: tc.tenant, subject: person, policy: v.ref(), sluis: tc.facts(a.record),
+		action: tc.action, tenant: tc.tenant, subject: person, policy: ref, sluis: tc.facts(a.record),
 	}); aerr != nil {
 		return nil, aerr
 	}
@@ -432,6 +446,36 @@ func (s *Service) reused(ctx context.Context, tc *tokenCtx, subject, sid string)
 		}
 	}
 	return s.refuse(ctx, tc, personSubject(tc.tenant, subject), nil, reasonReuse, errInvalidGrant()), nil
+}
+
+// gateResource is the gate of the resource of a grant, asked after policy allowed the person the client that asks (v, the
+// answer to q). uri is the recorded resource, "" for none. It gives the declaration as it is now, and the decision that
+// the record of the token names: the resource's where there is one, which is for the audience of the token. A resource
+// that is not declared any more is invalid_target; a refusal of policy is the same answer as for the client, and only the
+// log and the record say that it was about the resource.
+func (s *Service) gateResource(ctx context.Context, tc *tokenCtx, q question, person *audit.Subject, uri string, v verdict) (*declaredResource, *audit.PolicyRef, *connect.Response[typev2alpha1.HttpReply], error) {
+	if uri == "" {
+		return nil, v.ref(), nil, nil
+	}
+	res, err := s.resourceOf(ctx, uri)
+	switch {
+	case errors.Is(err, errResourceUndeclared):
+		return nil, nil, s.refuse(ctx, tc, person, &v, reasonResource, errInvalidTarget()), nil
+	case err != nil:
+		return nil, nil, nil, err
+	}
+	rv, err := s.decideResource(ctx, q, res)
+	if err != nil {
+		return nil, nil, nil, unavailable("policy", err)
+	}
+	if !rv.allow {
+		reason := deniedReason(q.state, rv)
+		if reason == reasonDenied {
+			reason = reasonResourceDenied
+		}
+		return nil, nil, s.refuse(ctx, tc, person, &rv, reason, deniedError(rv)), nil
+	}
+	return res, rv.ref(), nil, nil
 }
 
 // stateOf is the person's state for policy (0019 "States"): held when an operator's PersonHold exists, live otherwise.
@@ -503,15 +547,26 @@ type mintInput struct {
 	groups                    []string
 	chainEnd                  time.Time
 	refresh                   string
+	// resource is the resource of the sign-in, nil for none, and held the full set of grant names the person holds, which
+	// the access token of a resource narrows to the resource client.
+	resource *declaredResource
+	held     []string
 }
 
 // mint makes the ID token and the access token, signed by signer through key@, and the response around them. sub is
 // the person's own subject (0019 "Assigning a subject"), the same at every tenant (0020 "The sub of a token"). exp is
 // the earliest of the issuer's lifetime, the client's ttl_cap and the end of the chain (0020 "Lifetimes").
+//
+// With a resource, the access token is for the resource client (RFC 8707; ADR 0021 "Resources"): aud is its id, client_id
+// stays the client that asked, groups are narrowed to it as an exchange narrows them, and its ttl_cap and the resource's
+// shorten the token as well (REQ-TOKEN-051). The ID token is the client's, unchanged, and no token holds the URI.
 func (s *Service) mint(ctx context.Context, tc *tokenCtx, in mintInput) (tokenResponse, error) {
 	ttlCap := tc.client.GetTtlCap().AsDuration()
 	idExp, idOK := expiry(tc.now, tc.life.IDToken, ttlCap, in.chainEnd)
 	atExp, atOK := expiry(tc.now, tc.life.AccessToken, ttlCap, in.chainEnd)
+	if r := in.resource; r != nil {
+		atExp, atOK = expiry(tc.now, tc.life.AccessToken, ttlCap, in.chainEnd, r.client.GetTtlCap().AsDuration(), r.resource.GetTtlCap().AsDuration())
+	}
 	if !idOK || !atOK {
 		return tokenResponse{}, errSessionOver
 	}
@@ -535,6 +590,9 @@ func (s *Service) mint(ctx context.Context, tc *tokenCtx, in mintInput) (tokenRe
 		}
 	}
 	c.expires, c.nonce, c.jti, c.clientID = atExp, "", jti, tc.client.GetId()
+	if r := in.resource; r != nil {
+		c.audience, c.groups = r.client.GetId(), groupsOf(in.held, r.client)
+	}
 	b, err := c.accessToken()
 	if err != nil {
 		return tokenResponse{}, internal("claims", err)

@@ -437,8 +437,8 @@ func TestTokenPolicyDenies(t *testing.T) {
 }
 
 // The audience of an ID token is the client alone: a single string, the client of the request, whatever else the
-// request names. A resource indicator is not a parameter of the sign-in or the code exchange (entry refuses it, see
-// the entry tests), and the audience is built from the client of the request, never from a request parameter.
+// request names. The audience is built from the client of the request, never from a request parameter; with a resource
+// see TestAResourceTokenIsForTheResourceClient.
 //
 // verifies: REQ-TOKEN-004
 func TestTheAudienceOfAnIDTokenIsTheClientAlone(t *testing.T) {

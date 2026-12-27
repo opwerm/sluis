@@ -92,13 +92,57 @@ A confidential client can authenticate with `private_key_jwt` ([the rules](/refe
 
 **Moving a client from a secret to a key.** A client that declares keys is refused its secret from the load on, with no overlap: add `keys` and change the application in one step, or declare a new client with keys and move to it.
 
+## A token for a resource
+
+A server that takes sluis access tokens from a person's application (an API, a database proxy) is a **resource client**: an `InstallationClient` of kind `exchange`. It declares the URIs that stand for it in `resources`, and an application asks for a token for one of them at sign-in with `resource` ([RFC 8707](/reference/contracts/#resources)).
+
+```yaml
+# InstallationClient (example)
+clients:
+  example-db:
+    kind: exchange
+    requires: [dev:example-app:user]
+    ttl_cap: 15m
+    resources:
+      - uri: https://db.example.org/
+        display_name: Example database
+      - uri: https://db.example.org/admin
+        display_name: Example database, administration
+        requires: [dev:example-app:admin]
+        ttl_cap: 5m
+```
+
+| Field | Rule |
+|---|---|
+| `uri` | An absolute `https` URI with a host, printable ASCII, at most 256 bytes, with no fragment and no user information. Declared once over all clients. Matched byte for byte, so a trailing slash is another URI |
+| `display_name` | Required, at most 128 bytes. The device approval page shows it with the URI |
+| `requires` | Optional. Grant names, as in the client's `requires`; a person has to satisfy both |
+| `ttl_cap` | Optional, at most one hour. It only shortens |
+| `agents` | Optional, `false` by default. It is declared, checked and shown by `sluis config explain`. **Nothing issues a token to an agent yet**, so it changes nothing |
+
+A client declares at most 16 resources.
+
+The application adds `resource=https://db.example.org/` to its authorization request (or its device authorization request). It may repeat the same value at the token endpoint, or leave it out.
+
+**What the server checks** in an access token, after it has verified the signature as under [Verifying tokens](#verifying-tokens):
+
+- `typ` is `at+jwt` and `iss` is the issuer;
+- `aud` is **its own client id** (`example-db`), a single string. It is not the URI;
+- `exp` has not passed;
+- `client_id` says which application asked, and `sub` who the person is;
+- `groups` holds the person's grants of what the resource client requires. A grant that only one resource requires is checked by sluis at issue; the server reads `groups` to decide what the person may do.
+
+A token for one resource of a client has the same `aud` as a token for another resource of it, and as an exchanged token for that client. A server that has to tell them apart declares one resource client each.
+
+A confidential client that asks for a resource is a requester of another client, so a rule about who may exchange for that audience applies to it.
+
 ## What policy controls
 
 - **Which groups may sign in to the client** (`requires`; an empty list is refused), and the token lifetime cap. A client is a `Client` in Cedar, named `<boundary>/<client id>`, and each name in `requires` is a `Grant` of the vocabulary: the schema, the standard rule and a worked example are on [Policy](/reference/policy/).
 - **Redirect URIs and sign-out pages**, per client: `redirects` and `post_logout_redirects`. A loopback address may differ in its port, for native apps. An application signs a person out by sending the browser to the `end_session_endpoint` of discovery with an `id_token_hint` or its `client_id`, and gets them back at a listed `post_logout_redirect_uri` after they confirm ([Sign-out started by a client](/architecture/#sign-out-started-by-a-client)). An exchange client has neither list.
 - **Being told of a sign-out,** per client: `backchannel_logout_uri`. sluis posts a signed logout token with the `sid` there when the person signs out, or when a code or a refresh token of the application is used twice ([Telling applications of a sign-out](/architecture/#telling-applications-of-a-sign-out)). `session` must be able to reach the address: it is one of the outbound calls of sluis. An exchange client has none.
 - **What a person ends themselves.** At `/sessions` a person sees their sign-ins and the applications under each, and ends one or all ([The person's own sign-ins](/architecture/#the-persons-own-sign-ins)). An application with no `backchannel_logout_uri` keeps its own session until it refreshes, and an access token works until it expires.
-- **Resources.** A resource is a declared URL with its own `requires` and lifetime cap, matched exactly; an undeclared or unentitled resource is refused. Clients that describe themselves with an HTTPS URL (a client identity document) are admitted only from allow-listed hosts, and only to the groups the document gate names ([0021](/decisions/0021-clients/#self-described-clients)).
+- **Resources.** A [resource](#a-token-for-a-resource) is a declared URL with its own `requires` and lifetime cap, matched exactly; an undeclared or unentitled resource is refused. Clients that describe themselves with an HTTPS URL (a client identity document) are admitted only from allow-listed hosts, and only to the groups the document gate names ([0021](/decisions/0021-clients/#self-described-clients)).
 - **Device login** (RFC 8628) is off unless the client sets `device_authorization: true`, which an exchange client cannot. The person approves at `/device`, signed in with a second factor to the client that the boundary names as `device_verification_client`; with none named, the endpoint is not offered and nothing can be approved ([Device login](/architecture/#device-login)).
 - **Long-running agents** get a session class with a longer chain, shorter tokens and a consent page that is never silent ([0018](/decisions/0018-sign-in-sessions/#agent-sessions)).
 - **An agent never has more rights than the person it works for (planned).** It gets the smallest of three: what its client may do, what the person may do, and what the person allowed it on the consent page. A program that works for nobody in particular is a workload with an identity of its own, not an agent.
@@ -123,7 +167,7 @@ Every sign-in and its client, every token exchange and its audience, every conse
 Names and keys are [illustrative](/integrations/#examples-are-illustrative).
 
 ```yaml
-# InstallationClient and its resources, config kinds (example); the client's secret is the
+# InstallationClient, a sign-in client and a resource client (example); the sign-in client's secret is the
 # InstallationClientSecret installation-client-secret--gitops-ui in the secret source
 clients:
   gitops-ui:
@@ -133,16 +177,18 @@ clients:
     signing_alg: ES384
     groups: [example-wiki]      # also every held grant name of this thing, in every scope and role
     groups_delimiter: "."       # a group is written dev.example-wiki.viewer, not dev:example-wiki:viewer
-resources:
-  https://mcp.example.org/metrics:
-    client: mcp-metrics
+  mcp-metrics:
+    kind: exchange
     requires: [observability-user]
-    ttl_cap: 5m
+    resources:
+      - uri: https://mcp.example.org/metrics
+        display_name: Metrics
+        ttl_cap: 5m
 ```
 
 On a board, the secret is an encrypted credential of the secret driver, which a drop-in has to name: [the secret of one more client](/runtimes/bare-metal/#the-secret-of-one-more-client).
 
 1. Declare the client and its groups.
 2. Copy the secret when sluis generates it: it is shown once. `sluis clients show gitops-ui` lists its versions, never a value. Give the secret to the console as a secret of its own.
-3. For an MCP server, declare the resource and serve its metadata, or put the sidecar in front of a stock server.
+3. For an MCP server, declare the resource on its resource client. Serving its metadata and the sidecar in front of a stock server are planned.
 4. Check the sign-in with an allowed and a disallowed account.

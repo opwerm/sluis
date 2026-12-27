@@ -65,6 +65,12 @@ func errUnsupportedGrant() *oauthError {
 	return &oauthError{status: http.StatusBadRequest, code: "unsupported_grant_type", desc: "the grant type is not served"}
 }
 
+// errInvalidTarget is the answer of RFC 8707 section 2 to a resource that is not one declared resource, or not the one of
+// the sign-in.
+func errInvalidTarget() *oauthError {
+	return &oauthError{status: http.StatusBadRequest, code: "invalid_target", desc: "the resource is not allowed"}
+}
+
 // errUnsupportedTokenType is RFC 7009 section 2.2.1: the endpoint does not revoke the type of token presented.
 func errUnsupportedTokenType() *oauthError {
 	return &oauthError{status: http.StatusBadRequest, code: "unsupported_token_type", desc: "the token type cannot be revoked"}

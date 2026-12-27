@@ -166,6 +166,15 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	case err != nil:
 		return fail("invalid_scope", "the openid scope is required", reasonRequest)
 	}
+	// A resource the client names (RFC 8707) is one declared URI, or the request is refused (REQ-CLIENT-024,
+	// REQ-TOKEN-021). It is kept in the sealed pending sign-in, so the upstream and the browser do not read it.
+	res, err := s.askedResource(ctx, r.GetResource())
+	switch {
+	case errors.Is(err, errResourceUndeclared):
+		return fail("invalid_target", "the resource is not one declared resource", reasonResource)
+	case err != nil:
+		return nil, err
+	}
 	// What the client asks of the person's authentication (OpenID Connect Core section 3.1.2.1). prompt=none is answered from the
 	// browser's session alone. prompt=login and max_age=0 are the upstream's to do, and never the session's: they ask it to
 	// authenticate the person again, are passed on in BeginRequest, and the callback holds the upstream to them.
@@ -215,6 +224,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		ClientId: cl.GetId(), RedirectUri: r.GetRedirectUri(), Scope: scope, State: r.GetState(), Nonce: r.GetNonce(),
 		CodeChallenge: r.GetCodeChallenge(), Tenant: tenant, CreatedAt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(pendingLife)),
 		MaxAge: maxAge, Prompt: pr, HintSubject: hintSub, ResponseMode: answerMode(r.GetResponseMode()), AcrValues: acrValues,
+		Resource: res.uri(),
 	}
 	facts := map[string]any{"pkce": pkce}
 	if ignoredACR > 0 {

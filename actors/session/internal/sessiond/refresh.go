@@ -101,10 +101,11 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	if err != nil {
 		return nil, unavailable("store", err)
 	}
-	v, err := s.decide(ctx, question{
+	q := question{
 		tenant: tc.tenant, subject: chain.GetSubject(), accounts: facts.GetAccounts(), state: state,
 		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "delete"},
-	})
+	}
+	v, err := s.decide(ctx, q)
 	if err != nil {
 		return nil, unavailable("policy", err)
 	}
@@ -167,6 +168,21 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
 	}
 
+	// A chain that was started for a resource is checked for it again at every refresh: the request's parameter, the
+	// declaration, the person's entitlement and the policy of the client behind it (REQ-CLIENT-025). A refusal ends
+	// nothing: the chain is good for a refresh that fits.
+	if !sameResource(r.GetResource(), chain.GetResource()) {
+		return s.refuse(ctx, tc, person, &v, reasonResource, errInvalidTarget()), nil
+	}
+	res, ref, done, err := s.gateResource(ctx, tc, q, person, chain.GetResource(), v)
+	if done != nil || err != nil {
+		return done, err
+	}
+	// The audience of the chain's tokens does not move: a URI that another client declares now is another resource.
+	if res.clientID() != chain.GetResourceClient() {
+		return s.refuse(ctx, tc, person, &v, reasonResource, errInvalidTarget()), nil
+	}
+
 	if !replay {
 		// The chain does not grow: the hash and the generation move on, and nothing is kept of the token that was replaced.
 		rotated := proto.Clone(chain).(*sessionv2alpha1.SessionChain)
@@ -194,7 +210,7 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 
 	out, err := s.mint(ctx, tc, mintInput{
 		person: chain.GetSubject(), sid: sid, scope: scope, assure: assure,
-		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next,
+		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + next, resource: res, held: v.grantNames,
 	})
 	switch {
 	case errors.Is(err, errSessionOver):
@@ -202,9 +218,11 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	case err != nil:
 		return nil, err
 	}
+	record := refreshFacts(sid, replay)
+	res.nameIn(record)
 	if aerr := s.record(ctx, audited{
-		action: tc.action, tenant: tc.tenant, subject: person, policy: v.ref(),
-		sluis: tc.facts(refreshFacts(sid, replay)),
+		action: tc.action, tenant: tc.tenant, subject: person, policy: ref,
+		sluis: tc.facts(record),
 	}); aerr != nil {
 		return nil, aerr
 	}

@@ -63,7 +63,7 @@ func limits(v Vector, now time.Time) lifetime.Limits {
 	return l
 }
 
-// verifies: REQ-TOKEN-036, REQ-TOKEN-037, REQ-TOKEN-049
+// verifies: REQ-TOKEN-036, REQ-TOKEN-037, REQ-TOKEN-049, REQ-TOKEN-051
 func TestExpiryMatchesTheVectors(t *testing.T) {
 	f := load(t)
 	if sec(f.Maximum) != lifetime.Maximum {

@@ -427,7 +427,7 @@ type fakeGrant struct {
 	expires    time.Time
 }
 
-// fakePolicy decides token.issue like the real one in the ways session depends on: it refuses a question with an
+// fakePolicy decides token.issue, and token.exchange with a requester (the gate of a resource), like the real one in the ways session depends on: it refuses a question with an
 // empty org or client kind, answers allow with a sealed grant whose verbs and operations are what were asked, or a
 // deny with the reasons.
 type fakePolicy struct {
@@ -458,7 +458,7 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	n := f.n
 	f.mu.Unlock()
 	switch {
-	case r.GetAction() != "token.issue":
+	case r.GetAction() != "token.issue" && (r.GetAction() != "token.exchange" || r.GetRequester().GetId() == ""):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "action")
 	case r.GetPerson().GetOrg() == "":
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "person.org")

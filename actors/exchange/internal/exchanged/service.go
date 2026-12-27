@@ -381,8 +381,9 @@ func checkRequest(r *exchangev2alpha1.TokenExchangeRequest) error {
 		// The claims of a token have no scope (ADR 0020), so a narrower scope has nothing to narrow.
 		return &refused{code: codeInvalidScope, reason: reasonScope}
 	case r.GetResource() != "":
-		// A resource indicator selects a registered client (ADR 0017), and a client declares no resource yet.
-		// planned: resource indicators, with the first client that declares one
+		// A resource indicator selects a registered client (ADR 0017). A sign-in serves the declared ones (ADR 0021
+		// "Resources"); an exchange names its audience.
+		// planned: resource indicators at the exchange
 		return invalidTarget(reasonResource)
 	case r.GetAudience() == "" || len(r.GetAudience()) > maxField:
 		return invalidTarget(reasonAudience)

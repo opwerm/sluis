@@ -81,9 +81,10 @@ func groupsOf(held []string, c *configv2alpha1.InstallationClient) []string {
 }
 
 // expiry is the exp of a token: the earliest of the issuer's lifetime for the type, the client's ttl_cap and the end
-// of the session chain that backs it (0020 "Lifetimes"). zero ttlCap means the client sets none. ok is false when the
+// of the session chain that backs it (0020 "Lifetimes"). zero ttlCap means the client sets none; more are the caps of the
+// resource client and of the resource, for an access token of a resource. ok is false when the
 // token would not live a second. The rule is the one exchange applies (kits/go/lifetime).
-func expiry(now time.Time, lifetime, ttlCap time.Duration, chainEnd time.Time) (exp time.Time, ok bool) {
-	_, e, ok := lifetimekit.Expiry(now, lifetimekit.Limits{Issuer: lifetime, Caps: []time.Duration{ttlCap}, Ends: []time.Time{chainEnd}})
+func expiry(now time.Time, lifetime, ttlCap time.Duration, chainEnd time.Time, more ...time.Duration) (exp time.Time, ok bool) {
+	_, e, ok := lifetimekit.Expiry(now, lifetimekit.Limits{Issuer: lifetime, Caps: append([]time.Duration{ttlCap}, more...), Ends: []time.Time{chainEnd}})
 	return time.Unix(e, 0), ok
 }

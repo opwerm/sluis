@@ -450,13 +450,13 @@ requirements:
     rationale: "A resource URL in aud would make the audience whatever the requester wrote."
     level: MUST
     source: design-decision
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: all
     standards:
       - {id: ST-08, section: "2", depth: Partial}
     issues: [791]
+    tests: [actors/session/internal/sessiond/resource_test.go]
     verification:
       - {kind: test-vectors, ref: "T-2: an authorization request with resource set to a URL; the issued aud is the mapped client ID, and an unmapped resource is refused with invalid_target"}
   - id: REQ-ISO-030

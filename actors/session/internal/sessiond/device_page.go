@@ -318,6 +318,21 @@ func (s *Service) DeviceLookup(ctx context.Context, req *connect.Request[session
 	case err != nil:
 		return nil, unavailable("key", err)
 	}
+	// A person approves what they can see: a device that asks for a resource shows its declared name and URI, and one
+	// whose resource is not declared any more cannot be approved.
+	var res *declaredResource
+	if uri := dc.GetResource(); uri != "" {
+		res, err = s.resourceOf(ctx, uri)
+		switch {
+		case errors.Is(err, errResourceUndeclared):
+			if aerr := s.recordDevice(ctx, actionDeviceShow, ap.tenant, ap, dc.GetClientId(), reasonResource); aerr != nil {
+				return nil, aerr
+			}
+			return deviceNoCodePage(ctx, clearFormCookie()), nil
+		case err != nil:
+			return nil, err
+		}
+	}
 	csrf, cookie, err := s.bindForm(ctx, &sessionv2alpha1.FormBinding{Page: formDevice, SessionId: ap.session.id, UserCode: code}, now)
 	if err != nil {
 		return nil, err
@@ -325,7 +340,7 @@ func (s *Service) DeviceLookup(ctx context.Context, req *connect.Request[session
 	if err := s.recordDevice(ctx, actionDeviceShow, ap.tenant, ap, dc.GetClientId(), ""); err != nil {
 		return nil, err
 	}
-	return deviceConfirmPage(ctx, code, dc, from, csrf, cookie), nil
+	return deviceConfirmPage(ctx, code, dc, res, from, csrf, cookie), nil
 }
 
 // pendingDevice reads the device authorization that waits for a decision under the typed code. errUserCode says there is none.
@@ -396,7 +411,7 @@ func (s *Service) DeviceDecision(ctx context.Context, req *connect.Request[sessi
 }
 
 // deviceConfirmPage shows what asks, with the two actions. Everything that came from the device or its client is escaped.
-func deviceConfirmPage(ctx context.Context, code string, dc *sessionv2alpha1.DeviceCode, from *sessionv2alpha1.DeviceRequest, csrf string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
+func deviceConfirmPage(ctx context.Context, code string, dc *sessionv2alpha1.DeviceCode, res *declaredResource, from *sessionv2alpha1.DeviceRequest, csrf string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
 	or := func(v string) string {
 		if v == "" {
 			return "not known"
@@ -406,11 +421,16 @@ func deviceConfirmPage(ctx context.Context, code string, dc *sessionv2alpha1.Dev
 	row := func(name, field, value string) string {
 		return `<dt>` + name + `</dt><dd data-sluis-field="` + field + `">` + html.EscapeString(value) + "</dd>\n"
 	}
+	resource := ""
+	if res != nil {
+		resource = row("Access to", "resource", res.resource.GetDisplayName()+" ("+res.uri()+")")
+	}
 	return htmlPage(ctx, http.StatusOK, "device-confirm", "Approve this device?",
 		`<p>A device asks to sign in as you. Approve only if you started this yourself, on a device you have in front of you, and it shows the code below. If someone sent you the code or asked you to enter it, choose Deny.</p>
 <dl>
 `+row("Code", "user_code", shownUserCode(code))+
 			row("Application", "client", dc.GetClientId())+
+			resource+
 			row("Permissions", "scope", dc.GetScope())+
 			row("Internet address", "address", or(from.GetAddress()))+
 			row("Asked at", "time", dc.GetCreatedAt().AsTime().UTC().Format("2006-01-02 15:04:05 UTC"))+

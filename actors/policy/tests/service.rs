@@ -338,7 +338,7 @@ async fn a_question_that_is_not_one_is_refused_with_the_code_that_says_why_and_a
     r.grant_key_ops = vec!["root".into()];
     cases.push((Bad, "schema", "grant_key_ops", r));
     let mut r = ok();
-    r.action = "token.exchange".into(); // session asks token.issue only
+    r.action = "audit.seal".into(); // session asks about a person's token only
     cases.push((Denied, "rule", "action", r));
 
     let n = cases.len();
@@ -425,6 +425,22 @@ async fn an_asker_asks_only_its_own_actions() {
         .into_owned();
     assert!(allowed(r.decision.as_known().unwrap()));
     assert_eq!(open_sealed(&r.sealed_grant).holder, "exchange");
+}
+
+#[tokio::test]
+async fn session_asks_about_a_pair_only_with_the_client_that_asks() {
+    // The access token of a declared resource (ADR 0021 "Resources"): session asks token.exchange, never without the
+    // requester, so that a rule about who may ask for an audience sees it.
+    let rig = Rig::new("session").await;
+    let ok = || token("token.exchange", &["workforce/u-1001"], "live", fresh_mfa());
+    let e = rig.client.decide(ok()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied);
+    assert_eq!(refusal_reason(&e).as_deref(), Some("rule"));
+    let mut req = ok();
+    let asking = req.client.as_option().cloned().unwrap();
+    req.requester = asking.into();
+    let r = rig.client.decide(req).await.unwrap().into_owned();
+    assert!(allowed(r.decision.as_known().unwrap()));
 }
 
 #[tokio::test]

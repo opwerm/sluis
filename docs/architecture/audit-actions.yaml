@@ -734,6 +734,10 @@ actions:
       grant_type: {type: word}
       sid: {type: ident}
       pkce: {type: word}
+      # The resource client an access token is for, when it is not the client that asked (ADR 0021 "Resources").
+      token:
+        fields:
+          audience: {type: ident}
       client:
         fields:
           method: {type: word}
@@ -757,6 +761,9 @@ actions:
       grant_type: {type: word}
       sid: {type: ident}
       replay: {type: bool}
+      token:
+        fields:
+          audience: {type: ident}
       client:
         fields:
           method: {type: word}

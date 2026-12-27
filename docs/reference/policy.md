@@ -116,7 +116,8 @@ type Authentication = {
   // Seconds since the person last authenticated for this boundary, counted by the asking actor.
   auth_age?: Long,
   // For `token.exchange`: the client that asks for the exchange. A confidential client that authenticated, or the
-  // public client that exchanges its own token (ADR 0022). Absent for `token.issue`.
+  // public client that exchanges its own token (ADR 0022); or the client that asks `signin` for a declared resource
+  // (ADR 0021). Absent for `token.issue`.
   requester?: Client,
 };
 
@@ -246,7 +247,7 @@ Each of these is added by the record or pull request that first asks about it, a
 |---|---|---|---|---|
 | `grant.hold` | `Person` | `Grant` | `policy`, for itself | Whether this person holds this grant name. The bindings of the policy documents are written on this action |
 | `token.issue` | `Person` | `Client` | `signin` | Whether this person may have a token for this client, at a code exchange or a refresh |
-| `token.exchange` | `Person` | `Client` | `exchange` | Whether this person's token may become a token for this client, as when `sluis login` exchanges the token of the front issuer at a boundary |
+| `token.exchange` | `Person` | `Client` | `exchange`, `signin` | Whether this person's token may become a token for this client, as when `sluis login` exchanges the token of the front issuer at a boundary. `signin` asks it, always with the requester, for the access token of a declared resource |
 | `artifact.sign` | `Workload` | `SigningKey` | `exchange` | Whether this workload may have this key sign this content ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)) |
 | `audit.read` | `Actor` or `Person` | `AuditLog` | `reader` | Whether this reader may have a grant to open this tenant's evidence in this log of this project. Built today; see [the audit reader](#the-audit-reader) |
 | `kv.read`, `kv.metadata.read`, `kv.write`, `kv.metadata.write`, `kv.delete`, `kv.undelete`, `kv.destroy` | `Person` | `KvNode` | `kv` | Whether this person may do this with this secret ([above](#kv-stores-and-paths)) |
@@ -269,7 +270,7 @@ The context of `token.issue`, `token.exchange` and the KV actions is the same re
 | `acr` | `String` | The authentication class reference of the person's latest authentication, as the upstream or sluis states it |
 | `amr` | `Set<String>` | The methods used, with the values of RFC 8176 (`pwd`, `mfa`, `hwk`) |
 | `auth_age` | `Long` | Seconds since the person last authenticated for this boundary, counted by the asker from the sign-in session's `auth_time` |
-| `requester` | `Client` | `token.exchange` only: the client that asks for the exchange, which is a confidential client that authenticated or the public client exchanging its own token ([ADR 0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). A policy limits what a requester may get, as in `exchange-confidential-for-itself` |
+| `requester` | `Client` | `token.exchange` only: the client that asks for the exchange, which is a confidential client that authenticated, the public client exchanging its own token, or the client that asks `signin` for a declared resource ([ADR 0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). A policy limits what a requester may get, as in `exchange-confidential-for-itself` |
 
 - **An absent name is unknown.** An upstream such as Dex sends no `acr`, `amr` or `auth_time` ([ADR 0011](/decisions/0011-runtimes-and-installations/#the-local-installation)), and sluis never fills one in ([ADR 0020](/decisions/0020-grant-vocabulary-and-token-claims/#the-claims-of-a-token)). The asker leaves the names out, and a policy tests `context has amr` before it reads `context.amr` and treats absence as "not shown": a rule that requires multi-factor authentication is then not met.
 - **`policy` has no clock.** The asker counts `auth_age`, so a request and its answer are the same on any day, which is what makes the vectors below repeatable ([principle 6](/principles/#6-generic-products-joined-by-a-contract)).

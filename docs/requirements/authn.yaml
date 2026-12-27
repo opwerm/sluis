@@ -397,8 +397,8 @@ requirements:
   - id: REQ-AUTHN-036
     area: AUTHN
     split_from: REQ-AUTHN-012
-    statement: "Each protocol endpoint MUST refuse with invalid_request a parameter of a request made to sluis that is not on its closed list, except that the authorization endpoint ignores it and refuses only resource, audience, authorization_details and dpop_jkt."
-    rationale: "Refusing instead of ignoring prevents a client from believing a requirement was honoured, and the authorization endpoint refuses the parameters that narrow or bind what is issued, resource and audience (the audience of a token, REQ-ISO-029), authorization_details (its permissions) and dpop_jkt (the key it is bound to), because ignoring one would issue something other than what was asked."
+    statement: "Each protocol endpoint MUST refuse with invalid_request a parameter of a request made to sluis that is not on its closed list, except that the authorization endpoint ignores it and refuses only audience, authorization_details and dpop_jkt."
+    rationale: "Refusing instead of ignoring prevents a client from believing a requirement was honoured, and the authorization endpoint refuses the parameters that narrow or bind what is issued, audience (a client names a resource instead, REQ-TOKEN-021), authorization_details (its permissions) and dpop_jkt (the key it is bound to), because ignoring one would issue something other than what was asked."
     level: MUST
     source: security-review
     status: partial
@@ -410,7 +410,7 @@ requirements:
       - {id: ST-01, section: "3.1", depth: Partial}
     issues: [796]
     verification:
-      - {kind: integration-test, ref: "one negative test per refused input: resource, audience, authorization_details and dpop_jkt at the authorization endpoint, and a name off the list at each other endpoint"}
+      - {kind: integration-test, ref: "one negative test per refused input: audience, authorization_details and dpop_jkt at the authorization endpoint, and a name off the list at each other endpoint"}
       - {kind: integration-test, ref: "test that no refused row is accepted silently"}
   - id: REQ-AUTHN-037
     area: AUTHN

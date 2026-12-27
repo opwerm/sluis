@@ -174,6 +174,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("private_key_jwt: %w", err)
 	}
 
+	// --- 2d''. A sign-in that names a resource (RFC 8707).
+	fmt.Println("\n== 2d''. a sign-in for a resource")
+	if remote {
+		skipped("2d''. a sign-in for a resource", "the resource is declared in the local installation's configuration")
+	} else if err := s.resource(ctx, &jwks); err != nil {
+		return fmt.Errorf("resource: %w", err)
+	}
+
 	// --- 2e. The CLI's sign-out: the last step that needs its session.
 	fmt.Println("\n== 2e. sluis logout")
 	if err := s.logout(ctx); err != nil {

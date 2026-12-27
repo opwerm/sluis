@@ -371,8 +371,9 @@ async fn route(
             } else {
                 QUERY_MAX
             };
-            // Every name is read, bounded and checked for a repeat, whether it is ignored or not.
-            let all = Params::parse(&raw, limit).map_err(bad)?;
+            // Every name is read, bounded and checked for a repeat, whether it is ignored or not. `resource` alone may
+            // repeat: session refuses several with `invalid_target`, and it can tell the client by a redirect.
+            let all = Params::parse_repeating(&raw, limit, "resource").map_err(bad)?;
             if routes::AUTHORIZE_REFUSED.iter().any(|n| all.has(n)) {
                 return Err(Refuse::new(400, "refused_parameter"));
             }
@@ -385,6 +386,7 @@ async fn route(
                 .client(Limit::AuthorizeClient, &client_of(&p.get("client_id"), ""))
                 .await?;
             let r = AuthorizeRequest {
+                resource: p.all("resource"),
                 response_type: p.get("response_type"),
                 client_id: p.get("client_id"),
                 redirect_uri: p.get("redirect_uri"),
@@ -1028,7 +1030,7 @@ async fn device_authorization(
         return Err(Refuse::new(400, "unknown_parameter"));
     }
     let raw = read_form(headers, body).await?;
-    let p = Params::parse(&raw, FORM_MAX)
+    let p = Params::parse_repeating(&raw, FORM_MAX, "resource")
         .and_then(|p| p.only(routes::DEVICE_AUTHORIZATION))
         .map_err(bad)?;
     let (client_assertion_type, client_assertion) = assertion(&p)?;
@@ -1037,6 +1039,7 @@ async fn device_authorization(
         client_assertion,
         client_id: p.get("client_id"),
         scope: p.get("scope"),
+        resource: p.all("resource"),
         client_secret: p.get("client_secret"),
         authorization: authorization(headers)?,
         address: forwarded_ip(headers).map_or_else(String::new, |a| a.to_string()),
@@ -1365,7 +1368,8 @@ async fn token(
     }
     let raw = read_form(headers, body).await?;
     let raw = raw.as_str();
-    let p = Params::parse(raw, FORM_MAX).map_err(bad)?;
+    // `resource` may repeat for the grants that pass it to session; every other name at most once.
+    let p = Params::parse_repeating(raw, FORM_MAX, "resource").map_err(bad)?;
     // The client is counted whatever the grant, once the form is well formed: its id in the form or the user of a Basic header.
     let basic = headers
         .get(AUTHORIZATION)
@@ -1389,6 +1393,7 @@ async fn token(
                 code: p.get("code"),
                 redirect_uri: p.get("redirect_uri"),
                 code_verifier: p.get("code_verifier"),
+                resource: p.all("resource"),
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
@@ -1411,6 +1416,7 @@ async fn token(
                 grant_type: p.get("grant_type"),
                 refresh_token: p.get("refresh_token"),
                 scope: p.get("scope"),
+                resource: p.all("resource"),
                 client_id: p.get("client_id"),
                 client_secret: p.get("client_secret"),
                 authorization: authorization(headers)?,
@@ -1446,6 +1452,8 @@ async fn token(
         }
         routes::GRANT_EXCHANGE => {
             trace.grant = "token_exchange";
+            // The contract of exchange holds one `resource`.
+            p.once("resource").map_err(bad)?;
             let p = p.only(routes::TOKEN_EXCHANGE).map_err(bad)?;
             // A client uses one authentication method in a request (RFC 6749 section 2.3). The
             // credentials go to exchange, which checks them; entry reads no secret and logs none.

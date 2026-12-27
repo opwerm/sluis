@@ -29,6 +29,8 @@ use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_registry::Class;
 use sluis_store::ratebound;
 
+use super::explain::is_unsafe;
+
 /// The id of the one item of a singleton kind (decision D-17).
 pub const SINGLETON_ID: &str = "default";
 /// The built-in cap of an access token (kinds.yaml, group TokenLifetime): config sits inside it.
@@ -957,6 +959,7 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
         return no("signing_alg", "an exchange client gets no ID token");
     }
     client_keys(c)?;
+    client_resources(c)?;
     // How a code is bound to the client that asked for it: PKCE with S256 unless the client says `nonce`, which only a
     // confidential client can say (RFC 9700 section 2.1.1; REQ-AUTHN-102). The same rule is run again where the code is
     // issued and redeemed, in case this one is bypassed.
@@ -1002,6 +1005,84 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
         if c.groups[..i].contains(g) {
             return no(at, "names a thing twice");
         }
+    }
+    Ok(())
+}
+
+/// The most resources one client may declare, and the longest URI and display name of one: the URI is sealed into the
+/// sign-in cookie, which has a size of its own.
+const RESOURCES_MAX: usize = 16;
+const RESOURCE_URI_MAX: usize = 256;
+const RESOURCE_NAME_MAX: usize = 128;
+
+/// The resources of a resource client (ADR 0021, "Resources"; RFC 8707 section 2). That no URI is declared twice is a rule
+/// of the set.
+fn client_resources(c: &pb::InstallationClient) -> F {
+    if c.resources.is_empty() {
+        return Ok(());
+    }
+    // A resource names an audience that a sign-in may ask for, so only a client that signs nobody in declares one
+    // (ADR 0051).
+    if c.kind != "exchange" {
+        return no(
+            "resources",
+            "only a resource client (kind exchange) declares resources",
+        );
+    }
+    if c.resources.len() > RESOURCES_MAX {
+        return no("resources", "at most 16 resources");
+    }
+    for (i, r) in c.resources.iter().enumerate() {
+        let at = |f: &str| format!("resources[{i}].{f}");
+        check_resource_uri(&r.uri).or_else(|rule| no(at("uri"), rule))?;
+        if r.display_name.trim().is_empty()
+            || r.display_name.len() > RESOURCE_NAME_MAX
+            || r.display_name.chars().any(is_unsafe)
+        {
+            return no(
+                at("display_name"),
+                "must be a name of at most 128 bytes, with no control or invisible character",
+            );
+        }
+        for (j, name) in r.requires.iter().enumerate() {
+            let at = at(&format!("requires[{j}]"));
+            if name.contains('*') {
+                return no(at, "a wildcard is not allowed in requires");
+            }
+            if !grant_name(name) {
+                return no(
+                    at,
+                    "is not a grant name, <scope>:<thing>:<role> or <scope>:<vendor>:<project>:<customer>:<role>",
+                );
+            }
+        }
+        if let Some(d) = r.ttl_cap.as_option()
+            && duration(Some(d), &at("ttl_cap"))? > ACCESS_TOKEN_CAP
+        {
+            return no(at("ttl_cap"), "above the built-in cap of one hour");
+        }
+    }
+    Ok(())
+}
+
+/// A resource's URI: an absolute `https` URI with a host, no fragment and no user information (RFC 8707 section 2). It is
+/// compared byte for byte with what a request sends, so it is printable ASCII, which is the one way to write it.
+fn check_resource_uri(s: &str) -> Result<(), &'static str> {
+    if s.len() > RESOURCE_URI_MAX {
+        return Err("must be at most 256 bytes");
+    }
+    check_url(s)?;
+    if !s.starts_with("https://") {
+        return Err("must be an absolute https URI");
+    }
+    if !s.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("must be printable ASCII (percent-encode anything else)");
+    }
+    if s.contains('#') {
+        return Err("must not hold a fragment");
+    }
+    if !authority_is_an_origin(s) {
+        return Err("must name a host, with an optional port");
     }
     Ok(())
 }
@@ -1497,8 +1578,25 @@ fn clients(v: &dyn View) -> Result<(), String> {
             .iter()
             .any(|p| p.purpose == RS256_PURPOSE && p.algorithm == "RS256")
     });
+    // A resource's URI names one audience: it is declared once over all clients, so that a request can never be two.
+    let mut resources = BTreeSet::new();
     for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
         let refuse = |path: &str, rule: &str| Err(at("InstallationClient", id, path, rule));
+        for (i, r) in c.resources.iter().enumerate() {
+            if !resources.insert(r.uri.clone()) {
+                return refuse(&format!("resources[{i}].uri"), "is declared more than once");
+            }
+            if let Some(j) = r
+                .requires
+                .iter()
+                .position(|n| vocabulary.parse_name(n).is_none())
+            {
+                return refuse(
+                    &format!("resources[{i}].requires[{j}]"),
+                    "not a grant name the vocabulary declares",
+                );
+            }
+        }
         if c.signing_alg == "RS256" && !rs256_key {
             return refuse(
                 "signing_alg",
@@ -2633,6 +2731,127 @@ mod tests {
             &exchange(|c| c.redirects = strings(&["https://ci.example.com/callback"])),
             "InstallationClient ci: redirects: ",
             "an exchange client signs no person in",
+        );
+    }
+
+    fn resource(uri: &str) -> pb::ClientResource {
+        pb::ClientResource {
+            uri: uri.into(),
+            display_name: "Example database".into(),
+            ..pb::ClientResource::default()
+        }
+    }
+
+    /// verifies: REQ-TOKEN-021
+    #[test]
+    fn a_resource_client_declares_resources_by_an_absolute_https_uri() {
+        passes(&exchange(|c| {
+            let mut r = resource("https://db.example.test/mcp?v=1");
+            r.requires = strings(&["dev:example-app:admin"]);
+            r.ttl_cap = secs(3600);
+            r.agents = true;
+            c.resources = vec![r, resource("https://db.example.test:8443")];
+        }));
+        let long = format!("https://db.example.test/{}", "a".repeat(256));
+        for (uri, rule) in [
+            ("http://db.example.test/", "https"),
+            ("http://127.0.0.1/", "https"),
+            ("db.example.test/mcp", "http or https URL"),
+            ("urn:example:db", "http or https URL"),
+            ("https:///path", "host"),
+            ("https://user@db.example.test/", "user information"),
+            ("https://db.example.test/#part", "fragment"),
+            ("https://db.example.test/a b", "http or https URL"),
+            ("https://db.example.test/\u{e9}", "printable ASCII"),
+            (long.as_str(), "at most 256 bytes"),
+        ] {
+            refused(
+                &exchange(|c| c.resources = vec![resource(uri)]),
+                "InstallationClient ci: resources[0].uri: ",
+                rule,
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_resource_client_declares_resources_and_each_is_within_bounds() {
+        refused(
+            &client(|c| c.resources = vec![resource("https://db.example.test/")]),
+            "InstallationClient example-app: resources: ",
+            "only a resource client",
+        );
+        refused(
+            &exchange(|c| {
+                c.resources = (0..17)
+                    .map(|i| resource(&format!("https://db.example.test/{i}")))
+                    .collect();
+            }),
+            "InstallationClient ci: resources: ",
+            "at most 16",
+        );
+        for name in ["", "  ", "two\nlines", &"n".repeat(129)] {
+            refused(
+                &exchange(|c| {
+                    let mut r = resource("https://db.example.test/");
+                    r.display_name = name.into();
+                    c.resources = vec![r];
+                }),
+                "InstallationClient ci: resources[0].display_name: ",
+                "a name",
+            );
+        }
+        for (name, rule) in [
+            ("dev:example-app:*", "a wildcard"),
+            ("admin", "is not a grant name"),
+            (
+                "dev:no-such-thing:admin",
+                "not a grant name the vocabulary declares",
+            ),
+        ] {
+            refused(
+                &exchange(|c| {
+                    let mut r = resource("https://db.example.test/");
+                    r.requires = strings(&[name]);
+                    c.resources = vec![r];
+                }),
+                "InstallationClient ci: resources[0].requires[0]: ",
+                rule,
+            );
+        }
+        for bad in [0, 3601] {
+            refused(
+                &exchange(|c| {
+                    let mut r = resource("https://db.example.test/");
+                    r.ttl_cap = secs(bad);
+                    c.resources = vec![r];
+                }),
+                "InstallationClient ci: resources[0].ttl_cap: ",
+                "",
+            );
+        }
+    }
+
+    #[test]
+    fn a_resource_uri_is_declared_once_over_all_clients() {
+        let uri = "https://db.example.test/";
+        refused(
+            &exchange(|c| c.resources = vec![resource(uri), resource(uri)]),
+            "InstallationClient ci: resources[1].uri: ",
+            "declared more than once",
+        );
+        let mut s = exchange(|c| c.resources = vec![resource(uri)]);
+        edit(
+            &mut s,
+            "InstallationClient",
+            "example-db",
+            |c: &mut pb::InstallationClient| {
+                c.resources = vec![resource(uri)];
+            },
+        );
+        refused(
+            &s,
+            "InstallationClient example-db: resources[0].uri: ",
+            "declared more than once",
         );
     }
 

@@ -3,7 +3,8 @@
 //!
 //! The parser refuses what it cannot read exactly: an empty pair, a bad percent escape, bytes that
 //! are not UTF-8, a control character, a parameter sent twice, a name outside the route's closed
-//! list. It never reports a name or a value, only a reason from a closed list.
+//! list. The one exception to "twice" is a name the caller says may repeat ([`Params::parse_repeating`]). It never reports
+//! a name or a value, only a reason from a closed list.
 
 /// The most a query string may hold, in bytes.
 pub(crate) const QUERY_MAX: usize = 8 * 1024;
@@ -42,14 +43,21 @@ impl Bad {
     }
 }
 
-/// The parameters of one request, each name at most once.
+/// The parameters of one request, each name at most once, but for the one that may repeat.
 #[derive(Debug, Default)]
 pub(crate) struct Params(Vec<(String, String)>);
 
 impl Params {
     /// Parses `raw`, an undecoded query string or form body. The empty string holds no parameter.
     pub(crate) fn parse(raw: &str, limit: usize) -> Result<Self, Bad> {
-        Self::read(raw, limit, None, None)
+        Self::read(raw, limit, None, None, None)
+    }
+
+    /// Like [`Params::parse`], but the one parameter `repeated` may be sent more than once and every value is kept, in order.
+    /// It is for `resource` (RFC 8707 section 2), where several values have an answer of their own, `invalid_target`, which
+    /// `session` gives: entry passes what was sent and picks none.
+    pub(crate) fn parse_repeating(raw: &str, limit: usize, repeated: &str) -> Result<Self, Bad> {
+        Self::read(raw, limit, None, None, Some(repeated))
     }
 
     /// Like [`Params::parse`], but the value of the one parameter `long` may be `long_max` bytes instead of the usual bound. It is
@@ -61,7 +69,7 @@ impl Params {
         long: &str,
         long_max: usize,
     ) -> Result<Self, Bad> {
-        Self::read(raw, limit, None, Some((long, long_max)))
+        Self::read(raw, limit, None, Some((long, long_max)), None)
     }
 
     /// Like [`Params::parse`], but a name outside `known` is dropped and not kept: a client of the
@@ -73,7 +81,7 @@ impl Params {
         limit: usize,
         known: &[&str],
     ) -> Result<Self, Bad> {
-        Self::read(raw, limit, Some(known), None)
+        Self::read(raw, limit, Some(known), None, None)
     }
 
     fn read(
@@ -81,6 +89,7 @@ impl Params {
         limit: usize,
         known: Option<&[&str]>,
         long: Option<(&str, usize)>,
+        repeated: Option<&str>,
     ) -> Result<Self, Bad> {
         if raw.len() > limit {
             return Err(Bad::Size);
@@ -109,7 +118,7 @@ impl Params {
             if known.is_some_and(|k| !k.contains(&name.as_str())) {
                 continue;
             }
-            if out.iter().any(|(k, _)| *k == name) {
+            if repeated != Some(name.as_str()) && out.iter().any(|(k, _)| *k == name) {
                 return Err(Bad::Duplicate);
             }
             out.push((name, value));
@@ -150,6 +159,25 @@ impl Params {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.clone())
             .unwrap_or_default()
+    }
+
+    /// Every value of a parameter, in the order sent; empty when it was not sent.
+    pub(crate) fn all(&self, name: &str) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
+
+    /// Refuses a name sent more than once, for a route that reads one of the values of a list parsed with
+    /// [`Params::parse_repeating`].
+    pub(crate) fn once(&self, name: &str) -> Result<(), Bad> {
+        if self.0.iter().filter(|(k, _)| k == name).count() > 1 {
+            Err(Bad::Duplicate)
+        } else {
+            Ok(())
+        }
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
@@ -223,6 +251,26 @@ mod tests {
         assert_eq!(p("a&a").unwrap_err(), Bad::Duplicate);
         // The same name written two ways is the same name.
         assert_eq!(p("a=1&%61=2").unwrap_err(), Bad::Duplicate);
+    }
+
+    #[test]
+    fn only_the_named_parameter_may_repeat_and_every_value_is_kept() {
+        let q =
+            Params::parse_repeating("resource=a&x=1&resource=&resource=a", QUERY_MAX, "resource")
+                .unwrap();
+        assert_eq!(q.all("resource"), ["a", "", "a"]);
+        assert_eq!(q.all("y"), Vec::<String>::new());
+        assert_eq!(q.once("resource").unwrap_err(), Bad::Duplicate);
+        assert!(q.once("x").is_ok() && q.once("y").is_ok());
+        assert_eq!(
+            Params::parse_repeating("x=1&x=2", QUERY_MAX, "resource").unwrap_err(),
+            Bad::Duplicate
+        );
+        // A name that only starts like it is another name.
+        assert_eq!(
+            Params::parse_repeating("resources=1&resources=2", QUERY_MAX, "resource").unwrap_err(),
+            Bad::Duplicate
+        );
     }
 
     #[test]

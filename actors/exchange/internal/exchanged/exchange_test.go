@@ -431,6 +431,7 @@ func TestASubjectTokenThatIsNotAcceptableIsInvalidRequest(t *testing.T) {
 		{"no client_id", e.mint(subjectClaims(map[string]any{"client_id": nil})), "claims"},
 		// A token for another audience than its client: a relying party's token, or an exchange for another client.
 		{"an exchanged token", e.mint(subjectClaims(map[string]any{"aud": "example-app"})), "claims"},
+		{"an access token of a resource", e.mint(subjectClaims(map[string]any{"aud": "example-db", "client_id": "sluis-cli"})), "claims"},
 		// Until private_key_jwt lands, only a native public client's token is a subject (REQ-EXCH-020).
 		{"a confidential relying party's own sign-in token", e.mint(subjectClaims(map[string]any{"aud": "example-app", "client_id": "example-app"})), "client_kind"},
 		{"a browser client's token", e.mint(subjectClaims(map[string]any{"aud": "browser-app", "client_id": "browser-app"})), "client_kind"},

@@ -606,16 +606,21 @@ func TestAuthorizeNeverSetsACookieLargerThan4KiB(t *testing.T) {
 	if len(long) != 1024 {
 		t.Fatalf("redirect_uri of %d bytes, want the bound 1024", len(long))
 	}
+	longResource := "https://rs.example.test/" + strings.Repeat("r", 256-len("https://rs.example.test/")) // the bound of a resource URI
 	e := newEnv(t, func(o *options) {
 		o.boundary.AcrValuesSupported = []string{strings.Repeat("a", 31)} // all eight values of the request are listed, so all are kept
 		o.client.Id = longClient
 		o.client.Redirects = []string{long}
 		o.boundary.DefaultTenant = strings.Repeat("t", part)
 		o.upstream.Name = strings.Repeat("u", part)
+		o.extra = []*configv2alpha1.InstallationClient{{Id: "rs", Kind: "exchange", Resources: []*configv2alpha1.ClientResource{
+			{Uri: longResource, DisplayName: "Long"},
+		}}}
 	})
 	p := newAuthorize()
 	p.req.ClientId = longClient
 	p.req.RedirectUri = long
+	p.req.Resource = []string{longResource}
 	p.req.State, p.req.Nonce = strings.Repeat("s", 256), strings.Repeat("n", 256)
 	p.req.Scope = "openid profile email"
 	p.req.MaxAge = "2147483647"

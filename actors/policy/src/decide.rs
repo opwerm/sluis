@@ -77,7 +77,9 @@ const ACTIONS: [Spec; 14] = [
     Spec {
         name: "token.exchange",
         principals: &["Person"],
-        askers: &["exchange"],
+        // `session` asks it too, for the access token of a declared resource (ADR 0021 "Resources"): the pair of the client
+        // that asks and the resource client is decided as an exchange between the two is, and always names the requester.
+        askers: &["exchange", "session"],
         every_tenant: false,
         token: true,
         kv: None,
@@ -312,6 +314,13 @@ impl Engine {
             .ok_or(invalid("action"))?;
         if !spec.askers.contains(&caller) {
             return Err(forbidden("action"));
+        }
+        // `session` has no exchange of its own: without a requester its question would pass the rules that limit one.
+        if spec.name == "token.exchange"
+            && caller == "session"
+            && req.requester.as_option().is_none()
+        {
+            return Err(forbidden("requester"));
         }
         if !tenant_ok(tenant, spec.every_tenant) {
             return Err(invalid("tenant"));

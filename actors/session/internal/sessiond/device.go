@@ -99,7 +99,15 @@ func (s *Service) DeviceAuthorization(ctx context.Context, req *connect.Request[
 		return s.refuse(ctx, tc, clientSubj, nil, reasonRequest, errInvalidScope()), nil
 	}
 
-	userCode, deviceCode, err := s.newDevice(ctx, tc, scope, deviceRequestOf(r))
+	res, err := s.askedResource(ctx, r.GetResource())
+	switch {
+	case errors.Is(err, errResourceUndeclared):
+		return s.refuse(ctx, tc, clientSubj, nil, reasonResource, errInvalidTarget()), nil
+	case err != nil:
+		return nil, err
+	}
+
+	userCode, deviceCode, err := s.newDevice(ctx, tc, scope, res.uri(), deviceRequestOf(r))
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +128,7 @@ func (s *Service) DeviceAuthorization(ctx context.Context, req *connect.Request[
 
 // newDevice makes the two codes and creates their item. The create fails when the user code is in use, by any client, and
 // another code is made then.
-func (s *Service) newDevice(ctx context.Context, tc *tokenCtx, scope string, from *sessionv2alpha1.DeviceRequest) (userCode, deviceCode string, err error) {
+func (s *Service) newDevice(ctx context.Context, tc *tokenCtx, scope, resource string, from *sessionv2alpha1.DeviceRequest) (userCode, deviceCode string, err error) {
 	secret, err := randomToken()
 	if err != nil {
 		return "", "", internal("random", err)
@@ -138,7 +146,7 @@ func (s *Service) newDevice(ctx context.Context, tc *tokenCtx, scope string, fro
 			return "", "", unavailable("key", err)
 		}
 		_, err = s.devices.Create(ctx, "", id, &sessionv2alpha1.DeviceCode{
-			ClientId: tc.client.GetId(), Scope: scope, Tenant: tc.tenant, SecretHash: secretHash(secret), State: devicePending,
+			ClientId: tc.client.GetId(), Scope: scope, Resource: resource, Tenant: tc.tenant, SecretHash: secretHash(secret), State: devicePending,
 			CreatedAt: timestamppb.New(tc.now), IntervalSeconds: uint32(devicePollInterval / time.Second), SealedRequest: sealed,
 		}, store.WithTTL(deviceItemLife))
 		switch {
@@ -203,6 +211,9 @@ func (s *Service) deviceGrant(ctx context.Context, r *sessionv2alpha1.TokenReque
 		dc := it.Value
 		if !hashEqual(h, dc.GetSecretHash()) || !equal(dc.GetClientId(), tc.client.GetId()) || !equal(dc.GetTenant(), tc.tenant) {
 			return s.refuse(ctx, tc, clientSubj, nil, reasonCode, errInvalidGrant()), nil
+		}
+		if !sameResource(r.GetResource(), dc.GetResource()) {
+			return s.refuse(ctx, tc, clientSubj, nil, reasonResource, errInvalidTarget()), nil
 		}
 		res, err := s.poll(ctx, tc, it)
 		if !errors.Is(err, store.ErrVersion) {
