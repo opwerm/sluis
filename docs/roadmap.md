@@ -17,8 +17,8 @@ The first goal is one real installation that runs on v2 instead of v1: a self-ho
 | **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Done |
 | **2. Sign-in** | A person signs in through an upstream identity provider, with a passkey as the second way; confidential clients; the OpenID test plans | Done |
 | **3. Operator access** | Device login, the CLI, token exchange, `kubectl` and AWS, signing out of the browser | Done |
-| **4. Secrets and recovery** | The key-value store, which works; backup and restore; the audit log copied off the board | **Being built** |
-| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout, listing and revoking sign-in sessions, agent sessions with consent, MCP clients | Planned |
+| **4. Secrets and recovery** | The key-value store; backup and restore; the audit log copied off the board | Done |
+| **5. Web apps and MCP** | Sign-out started by an app, back-channel logout and a page of one's own sign-ins, which work; an operator who lists and ends them; agent sessions with consent, MCP clients | **Being built** |
 | **6. Console and controllers** | The console; the Google Workspace, GitHub, Cloudflare and Slack add-ons; tokens for CI jobs; External Secrets reading KV | Planned |
 | **7. Production boards** | Keys on hardware, the network between the boards closed, and drills for a lost board and for a restore | Planned |
 | **8. Public endpoints** | The discovery document and the key set reachable from outside, sign-in with live Google accounts, live AWS roles | Planned |
