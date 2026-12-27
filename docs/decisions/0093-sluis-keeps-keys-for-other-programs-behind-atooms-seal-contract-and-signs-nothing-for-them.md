@@ -1,6 +1,6 @@
 # 0093 — sluis keeps keys for other programs behind atoom's seal contract, and signs nothing for them
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-26
 
@@ -55,7 +55,7 @@ A program may need its key when nobody can sign in, for example after a power cu
 - **A program that cannot reach the service stops or waits.** It never makes a new key in place of one it cannot open.
 - **A backup needs no service.** It is sealed to public recovery keys, and the program that writes it can open nothing.
 
-### What this supersedes when it is accepted
+### What this supersedes
 
 - **[0009](/decisions/0009-export/), in part:** under "Roads not taken", the word "transit" in the general secrets engine. Dynamic secrets and leases stay closed.
 - **[0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange), in part:** a verifier of proofs may also run in the actor of this record, and not only inside `exchange`.
@@ -86,4 +86,4 @@ A program may need its key when nobody can sign in, for example after a power cu
 - Open: whether an existing key may be brought in once, by an administrator on the board, so that a program can move without encrypting its data again ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether the programs' keys get a recovery key of their own, so that a person who recovers one program cannot open sluis. It is decided before the first real data ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open: whether a key pair may be of the post-quantum kind of the age file format, X25519 with ML-KEM-768. It would be one more named exception of [0006](/decisions/0006-keys-and-sealing/#named-exceptions), and its private half would still be wrapped with P-384 at rest ([#2117](https://github.com/truvity/sluis/issues/2117)).
-- The requirement rows, the name of the actor and its limits come with the acceptance ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- The requirement rows, the name of the actor and its limits are written before it is built ([#2117](https://github.com/truvity/sluis/issues/2117)).

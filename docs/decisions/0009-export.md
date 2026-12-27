@@ -5,6 +5,8 @@
 
 Proposal: [issue #1014](https://github.com/truvity/sluis/issues/1014).
 
+> **Amended 2026-12-27 by [0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/).** Under "Roads not taken", the general-purpose secrets engine: the word "transit" no longer holds. sluis keeps keys for other programs, which lock and open small values with them through `Seal` and `Open`. Dynamic secrets and leases stay closed.
+
 ## Context
 
 Some of what sluis holds must reach something outside it that has its own identity: a relying party that needs the key set, a host that needs a revocation list, a workload that needs a trust bundle. Secrets are a separate case. sluis keeps static secrets in KV ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)) and never publishes one.
