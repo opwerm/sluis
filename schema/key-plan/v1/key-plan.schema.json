@@ -41,7 +41,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$|^[a-z2-7]{52}$"
           },
-          "description": "The signed list of wrap recipients (0006 \"Who may receive a wrap\"), the recovery recipient's included. key@ wraps a data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638 thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. No program makes a wrap for a pair yet: with such a plan no data key is made."
+          "description": "The signed list of wrap recipients (0006 \"Who may receive a wrap\"), the recovery recipient's included. key@ wraps a data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638 thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. With such a plan key@ wraps every data key for every pair; no archive is made for pairs yet, and a restore wraps for none."
         },
         "slot_map": {
           "type": [

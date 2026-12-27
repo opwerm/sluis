@@ -12,8 +12,6 @@ import (
 // The second form of a wrap (ADR 0101): a data key sealed for a pair of an ML-KEM-1024 key and a P-384 key, so that whoever
 // wants to open it must break both. The form is atoom's, pair.Form, and its name stands in what the wrap is bound to, so a
 // wrap of one form never opens as one of the other. What sluis binds a wrap to is the same in both forms: Context.info.
-//
-// Nothing makes or opens such a wrap yet.
 
 const (
 	// PairForm is the name of the form, as a DataKeyWrap says it in its field form.
@@ -22,6 +20,31 @@ const (
 	PairEncLen = pair.EncapsulatedSize
 	// PairWrappedLen is the length of a data key that is sealed for a pair.
 	PairWrappedLen = DataKeyLen + pair.Overhead
+)
+
+// The pair itself, for the rest of key@, which reaches atoom's key pair through this package alone
+// (docs/reference/approved-libraries.md).
+type (
+	// PairPrivate is a pair that opens: the ML-KEM-1024 half in memory and the P-384 half behind PairAgree.
+	PairPrivate = pair.Private
+	// PairPublic is the two public halves of a pair.
+	PairPublic = pair.Public
+	// PairAgree is one key agreement of the P-384 half.
+	PairAgree = pair.Agree
+)
+
+// PairSeedSize is the length of the seed of the ML-KEM-1024 half.
+const PairSeedSize = pair.SeedSize
+
+var (
+	// NewPairPrivate is the pair of a seed, a P-384 public key and whoever holds its private half.
+	NewPairPrivate = pair.NewPrivate
+	// ParsePairPublic reads a joined public pair.
+	ParsePairPublic = pair.ParsePublic
+	// SoftwareAgree is the P-384 half of a key that is held in software.
+	SoftwareAgree = pair.Software
+	// ErrAgree is a key agreement that failed, told apart from a wrap that does not open.
+	ErrAgree = pair.ErrAgree
 )
 
 // ErrRecipient is a context that names another recipient than the pair that was given.

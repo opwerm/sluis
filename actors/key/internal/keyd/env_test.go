@@ -154,6 +154,9 @@ type fakeStore struct {
 	failTenants bool
 	tenantPage  int
 	beforeWrite func(tenant string) (done bool)
+	// beforeList, when set, runs at the start of each List with the kind it asks for and with no lock held, until it says
+	// it is done: what happens between a read of one item and the listing that follows it.
+	beforeList func(kind string) (done bool)
 }
 
 // ListTenants names the tenants that hold items of the kind, sorted, in pages: the token is "after:" and the last name of the
@@ -262,6 +265,14 @@ func (f *fakeStore) signedCallCount() int {
 }
 
 func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.ListRequest]) (*connect.Response[storev2alpha1.ListResponse], error) {
+	f.mu.Lock()
+	hook := f.beforeList
+	f.mu.Unlock()
+	if hook != nil && hook(req.Msg.GetKind()) {
+		f.mu.Lock()
+		f.beforeList = nil
+		f.mu.Unlock()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.itemCalls++

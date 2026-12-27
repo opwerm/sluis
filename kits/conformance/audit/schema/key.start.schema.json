@@ -148,6 +148,9 @@
       "node": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
+      "pair": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "purposes": {
        "$ref": "defs.schema.json#/$defs/uint"
       },

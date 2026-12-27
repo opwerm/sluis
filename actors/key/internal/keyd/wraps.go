@@ -98,11 +98,11 @@ func (s *Server) getWrap(ctx context.Context, tenant, id string) (*keyv2alpha1.D
 
 // listWraps returns the wraps of a tenant ("" for the boundary's own purposes), of one purpose when purpose is
 // set (by the declared index by_purpose), over every page.
-func (s *Server) listWraps(ctx context.Context, tenant, purpose string) ([]wrapItem, error) {
+func (s *Server) listWraps(ctx context.Context, tenant, purpose string, more ...store.ListOption) ([]wrapItem, error) {
 	var out []wrapItem
 	token := ""
 	for {
-		opts := []store.ListOption{store.PageSize(200), store.PageToken(token)}
+		opts := append([]store.ListOption{store.PageSize(200), store.PageToken(token)}, more...)
 		if purpose != "" {
 			opts = append(opts, store.ByIndex(indexByPurpose, []byte(purpose)))
 		}

@@ -46,10 +46,6 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
 	set, err := s.recipients(wctx)
-	if errors.Is(err, errPairPlan) {
-		slog.Warn(noPairWraps, "kv_store", name)
-		return nil, refuse(connect.CodeFailedPrecondition, reasonRecipient, "keyplan.recipients")
-	}
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}

@@ -2,7 +2,7 @@
 
 package keyd
 
-// A KeyPlan that names pairs (ADR 0101): its rules, the PIN release under it, and what key@ does not do with it. The
+// A KeyPlan that names pairs (ADR 0101): its rules and the PIN release under it (pair_move_test.go has the wraps). The
 // test keys are public and protect nothing: the pairs are made of the public vectors of the wrap for a pair and of P-384
 // keys made for these tests.
 
@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -308,80 +307,8 @@ func (e *testEnv) wraps() map[string]string {
 	return out
 }
 
-// Until key@ makes wraps for a pair it fails closed with a plan that names pairs: it makes no data key and no wrap,
-// deletes no wrap, and says why. What older wraps open, it still opens, and an erased key leaves the cache.
-func TestKeyMakesNothingUnderAPlanThatNamesPairs(t *testing.T) {
-	e := newTestEnv(t, "development")
-	n := e.startedNode(nodeOpts{})
-	g := n.grant("session", []string{"acme", "globex"}, []string{"seal", "open"}, time.Minute)
-	acme, err := seal1(n.client("session"), "data", "person", "acme", vecID, []byte("acme value"), g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cookie := e.cookieEnvelope(n, "s1")
-	kv := n.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
-	if _, err := seal1(n.client("kv"), "secret", "kv-version", "", kvOne, []byte("v"), kv); err != nil {
-		t.Fatal(err)
-	}
-	public, label := pairFor(t, vectorOwn, n.srv.keys[wrappingPurpose].spki)
-	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
-	plan.Recipients, plan.NodeKeys = []string{label}, [][]byte{public}
-	e.putPlan(plan)
-	before, writes := e.wraps(), e.store.wrapWriteCount()
-	untouched := func(t *testing.T, when string) {
-		t.Helper()
-		after := e.wraps()
-		if len(after) != len(before) || e.store.wrapWriteCount() != writes {
-			t.Fatalf("%s: %d wraps and %d writes, before %d and %d", when, len(after), e.store.wrapWriteCount(), len(before), writes)
-		}
-		for k, v := range before {
-			if !bytes.Equal([]byte(after[k]), []byte(v)) {
-				t.Fatalf("%s: the wrap %s changed or is gone", when, k)
-			}
-		}
-	}
-
-	if err := n.srv.Rewrap(context.Background()); err == nil || !strings.Contains(err.Error(), noPairWraps) {
-		t.Fatalf("Rewrap: %v, want %q", err, noPairWraps)
-	}
-	untouched(t, "after a pass")
-	// A tenant with no key yet gets none.
-	_, err = seal1(n.client("session"), "data", "person", "globex", vecID, []byte("globex value"), g)
-	wantRefusal(t, err, connect.CodeUnavailable, reasonWrap)
-	untouched(t, "after a Seal for a new tenant")
-	_, err = n.rotate("team", 0)
-	wantRefusal(t, err, connect.CodeFailedPrecondition, reasonRecipient)
-	untouched(t, "after a rotation")
-	if err := n.srv.Check(context.Background()); err == nil || !strings.Contains(err.Error(), noPairWraps) {
-		t.Errorf("Check: %v, want %q", err, noPairWraps)
-	}
-	// The older wraps still open what was sealed.
-	if _, err := open1(n.client("session"), "data", "person", "acme", vecID, acme, g); err != nil {
-		t.Errorf("Open: %v", err)
-	}
-	if _, err := open1(n.client("session"), "cookie", "cookie", "", "s1", cookie, nil); err != nil {
-		t.Errorf("Open of the boundary's key: %v", err)
-	}
-	// A node that starts anew opens them too, and writes nothing.
-	again := e.startedNode(nodeOpts{driver: n.driver, stateDir: n.srv.cfg.StateDir, unlisted: true})
-	if _, err := open1(again.client("session"), "cookie", "cookie", "", "s1", cookie, nil); err != nil {
-		t.Errorf("Open by a node that started under the plan: %v", err)
-	}
-	untouched(t, "after a start")
-
-	// Erasure still reaches the cache.
-	if e.store.eraseWraps("acme") == 0 {
-		t.Fatal("the tenant had no wraps to erase")
-	}
-	before, writes = e.wraps(), e.store.wrapWriteCount()
-	_ = n.srv.Rewrap(context.Background())
-	_, err = open1(n.client("session"), "data", "person", "acme", vecID, acme, g)
-	wantRefusal(t, err, connect.CodePermissionDenied, "open")
-	untouched(t, "after an erasure")
-}
-
-// The form of a stored wrap says what its other fields hold: the older form is opened, and the form of a pair and one
-// this build does not know are refused by name, never read as the older form.
+// The form of a stored wrap says what its other fields hold: a wrap is opened only in the form of the label it stands
+// under, and a form this build does not know is refused by name.
 func TestAWrapOfAnotherFormIsNotOpened(t *testing.T) {
 	e := newTestEnv(t, "development")
 	s := e.startedNode(nodeOpts{}).srv
@@ -396,16 +323,36 @@ func TestAWrapOfAnotherFormIsNotOpened(t *testing.T) {
 		w.Form = form
 		return w
 	}
-	got, err := s.unwrap(context.Background(), ref, of(""))
+	got, err := s.unwrap(context.Background(), ref, s.recipient, of(""))
 	if err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("the older form: %v", err)
 	}
-	for form, want := range map[string]string{
-		"atoom-key-pair-v1": "of the form atoom-key-pair-v1, for a pair, and this build does not open it",
-		"atoom-key-pair-v9": `the form "atoom-key-pair-v9", which this build does not know`,
+	paired, err := s.wrapFor(ref, recipient{id: s.pairLabel, label: s.pairLabel, pq: s.pair.Public()}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.unwrap(context.Background(), ref, s.pairLabel, paired.Wrap)
+	if err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("the form of a pair: %v", err)
+	}
+	// Each form under the label of the other, and a wrap asked for under another label than it names.
+	wrong := proto.Clone(paired.Wrap).(*keyv2alpha1.DataKeyWrap)
+	wrong.Form = ""
+	underOlder := proto.Clone(paired.Wrap).(*keyv2alpha1.DataKeyWrap)
+	underOlder.Recipient = s.recipient
+	for name, c := range map[string]struct {
+		label string
+		w     *keyv2alpha1.DataKeyWrap
+		want  string
+	}{
+		"the pair's form under the older label": {s.recipient, of("atoom-key-pair-v1"), "not the one of the label"},
+		"a pair wrap readdressed":               {s.recipient, underOlder, "not the one of the label"},
+		"the older form under the pair's label": {s.pairLabel, wrong, "not the one of the label"},
+		"another label than the wrap names":     {s.recipient, paired.Wrap, "does not match its address"},
+		"a form that is not known":              {s.recipient, of("atoom-key-pair-v9"), `the form "atoom-key-pair-v9", which this build does not know`},
 	} {
-		if _, err := s.unwrap(context.Background(), ref, of(form)); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v, want %q", form, err, want)
+		if _, err := s.unwrap(context.Background(), ref, c.label, c.w); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 }

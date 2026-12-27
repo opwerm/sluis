@@ -593,7 +593,7 @@ func TestAWrapOfAStoreKeyOpensForThatStoreOnly(t *testing.T) {
 	if ref, _, ok := parseWrapID("secret/1/r"); ok {
 		t.Errorf("the wrap id of a tenant's secret key is read as %+v", ref)
 	}
-	_, err = s.unwrap(context.Background(), keyRef{purpose: secretPurpose, generation: 1, tenant: "team", store: "team"},
+	_, err = s.unwrap(context.Background(), keyRef{purpose: secretPurpose, generation: 1, tenant: "team", store: "team"}, s.recipient,
 		&keyv2alpha1.DataKeyWrap{Purpose: secretPurpose, Generation: 1, Recipient: s.recipient, EphemeralPublic: eph, WrappedKey: wrapped})
 	if err == nil || !strings.Contains(err.Error(), "address") {
 		t.Errorf("a store's wrap at a tenant's address: %v, want a refusal for the address", err)

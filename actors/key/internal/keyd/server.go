@@ -29,6 +29,7 @@ import (
 	"atoom.id/key/gen/atoom/key/pinrelease/v1alpha1/pinreleasev1alpha1connect"
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
+	"sluis.id/actors/key/internal/wrap"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
@@ -164,9 +165,12 @@ type Server struct {
 	tokenCertificate bool
 
 	keys        map[string]purposeKey // the asymmetric purposes of the KeyPlan
-	recipient   string                // this node's label
+	recipient   string                // this node's label in a plan of thumbprints: of its wraps of the older form and of its certificate
 	wrappingPub *ecdh.PublicKey
-	wrappingID  string // the RFC 7638 thumbprint of this node's wrapping key: its id in the KeyPlan
+	wrappingID  string // the RFC 7638 thumbprint of this node's wrapping key: its id in a KeyPlan of thumbprints
+	// pair is this node's pair (pairfile.go), and pairLabel its label: its id in a KeyPlan of pairs and in its pair wraps.
+	pair      *wrap.PairPrivate
+	pairLabel string
 
 	reported sync.Map // the recipient problems already audited, so that a pass repeats none
 

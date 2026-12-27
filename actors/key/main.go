@@ -25,7 +25,7 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.driverSocket, "driver-socket", "", "the socket of the key-store driver, <run-dir>/driver/key-store.sock")
 	fs.StringVar(&f.transportSocket, "transport-socket", "", "the emit socket of the audit transport, /run/sluis/audit/<boundary>/emit.sock")
 	fs.StringVar(&f.configDir, "config-dir", "", "the boundary's config directory, /etc/sluis/config/<boundary>, read-only to key@: it reads the plain KeyPlan, Boundary and key revocation declaration there, and trusts the source it reads, not store@ (no configuration is signed)")
-	fs.StringVar(&f.stateDir, "state-dir", "", "key@'s own durable state, /var/lib/sluis-state/<boundary>/key: the set of the keys it has seen revoked, kept across restarts")
+	fs.StringVar(&f.stateDir, "state-dir", "", "key@'s own durable state, /var/lib/sluis-state/<boundary>/key: the set of the keys it has seen revoked and the file of its node's pair, kept across restarts")
 	fs.StringVar(&f.node, "node", "", "the recipient label base of this node: node-1 locally, the board's short name on a board")
 	fs.BoolVar(&f.wraps, "wraps", false, "check only: also look at the data key wraps of every tenant, and fail while a data key lacks one for a listed recipient")
 }
