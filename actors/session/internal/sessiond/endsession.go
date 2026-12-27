@@ -196,13 +196,19 @@ func (s *Service) signOutForm(ctx context.Context, bs *browserSession, t logoutT
 		buttons = `<button type="submit" name="decision" value="` + decisionSignOut + `">Sign out</button>
 <button type="submit" name="decision" value="` + decisionStay + `">Stay signed in</button>`
 	}
+	// A sign-out that a client started has no link: following it would lose the way back to the client.
+	others := ""
+	if !fromClient {
+		others = `<p><a href="/sessions" data-sluis-action="sessions-link">See your sign-ins, or sign out everywhere</a></p>
+`
+	}
 	return htmlPage(ctx, http.StatusOK, "signout", "Sign out", asks+`<p>This ends the sign-in of this browser, and the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires.</p>
 <p><strong>Agent sessions that act for you stay.</strong> Your sign-ins in other browsers stay, and so does your sign-in at your identity provider.</p>
 <form method="post" action="/signout" data-sluis-action="signout">
 `+csrfField(csrf)+`
 `+buttons+`
 </form>
-`, cookie), nil
+`+others, cookie), nil
 }
 
 // signedOut is the answer after the sessions of the browser ended. A sign-out that a client started goes back to the client,

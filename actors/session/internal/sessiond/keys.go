@@ -184,6 +184,34 @@ func (k keys) openFlows(ctx context.Context, items ...flowItem) error {
 	return nil
 }
 
+// openAll opens envelopes of one purpose that key@ checks by rule only in one call, each at the address that at gives its
+// id. At most 64 (the bound of Open). key@ opens all or none: errNotOurs does not say which is not ours.
+func (k keys) openAll(ctx context.Context, purpose string, at func(id string) *typev2alpha1.Address, items []flowItem) error {
+	req := &keyv2alpha1.OpenRequest{}
+	for _, it := range items {
+		req.Items = append(req.Items, &keyv2alpha1.OpenItem{Purpose: purpose, Address: at(it.id), Envelope: it.envelope})
+	}
+	res, err := k.c.Open(ctx, connect.NewRequest(req))
+	if err != nil {
+		return openError(err)
+	}
+	pts := res.Msg.GetPlaintexts()
+	defer func() {
+		for _, pt := range pts {
+			clear(pt)
+		}
+	}()
+	if len(pts) != len(items) {
+		return errNotOurs
+	}
+	for i, it := range items {
+		if err := proto.Unmarshal(pts[i], it.m); err != nil {
+			return errNotOurs
+		}
+	}
+	return nil
+}
+
 // open opens an envelope of a purpose that key@ checks by rule only into m.
 func (k keys) open(ctx context.Context, purpose string, a *typev2alpha1.Address, envelope []byte, m proto.Message) error {
 	res, err := k.c.Open(ctx, connect.NewRequest(&keyv2alpha1.OpenRequest{Items: []*keyv2alpha1.OpenItem{{

@@ -76,6 +76,12 @@ const (
 	// SessionServiceEndSessionProcedure is the fully-qualified name of the SessionService's EndSession
 	// RPC.
 	SessionServiceEndSessionProcedure = "/sluis.session.v2alpha1.SessionService/EndSession"
+	// SessionServiceSessionsPageProcedure is the fully-qualified name of the SessionService's
+	// SessionsPage RPC.
+	SessionServiceSessionsPageProcedure = "/sluis.session.v2alpha1.SessionService/SessionsPage"
+	// SessionServiceSessionsEndProcedure is the fully-qualified name of the SessionService's
+	// SessionsEnd RPC.
+	SessionServiceSessionsEndProcedure = "/sluis.session.v2alpha1.SessionService/SessionsEnd"
 )
 
 // SessionServiceClient is a client for the sluis.session.v2alpha1.SessionService service.
@@ -103,6 +109,12 @@ type SessionServiceClient interface {
 	// It ends nothing: it shows the page of SignOutPage, whose post SignOut takes, and keeps in the sealed form cookie where
 	// the person may be sent back.
 	EndSession(context.Context, *connect.Request[v2alpha1.EndSessionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// SessionsPage serves GET /sessions: the browser sign-ins of the person of this browser's session in its tenant, and the
+	// buttons that end them. A browser with no live session gets a page that says so, and nothing of other sign-ins.
+	SessionsPage(context.Context, *connect.Request[v2alpha1.SessionsPageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// SessionsEnd serves POST /sessions: one of the listed sign-ins ends, or every sign-in of the person in the tenant. It is
+	// believed only with the form cookie, the token and the sealed list of the page. Agent sessions stay.
+	SessionsEnd(context.Context, *connect.Request[v2alpha1.SessionsEndRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceClient constructs a client for the sluis.session.v2alpha1.SessionService
@@ -206,6 +218,18 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("EndSession")),
 			connect.WithClientOptions(opts...),
 		),
+		sessionsPage: connect.NewClient[v2alpha1.SessionsPageRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceSessionsPageProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("SessionsPage")),
+			connect.WithClientOptions(opts...),
+		),
+		sessionsEnd: connect.NewClient[v2alpha1.SessionsEndRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+SessionServiceSessionsEndProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("SessionsEnd")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -226,6 +250,8 @@ type sessionServiceClient struct {
 	signOutPage         *connect.Client[v2alpha1.SignOutPageRequest, v2alpha11.HttpReply]
 	signOut             *connect.Client[v2alpha1.SignOutRequest, v2alpha11.HttpReply]
 	endSession          *connect.Client[v2alpha1.EndSessionRequest, v2alpha11.HttpReply]
+	sessionsPage        *connect.Client[v2alpha1.SessionsPageRequest, v2alpha11.HttpReply]
+	sessionsEnd         *connect.Client[v2alpha1.SessionsEndRequest, v2alpha11.HttpReply]
 }
 
 // Authorize calls sluis.session.v2alpha1.SessionService.Authorize.
@@ -303,6 +329,16 @@ func (c *sessionServiceClient) EndSession(ctx context.Context, req *connect.Requ
 	return c.endSession.CallUnary(ctx, req)
 }
 
+// SessionsPage calls sluis.session.v2alpha1.SessionService.SessionsPage.
+func (c *sessionServiceClient) SessionsPage(ctx context.Context, req *connect.Request[v2alpha1.SessionsPageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.sessionsPage.CallUnary(ctx, req)
+}
+
+// SessionsEnd calls sluis.session.v2alpha1.SessionService.SessionsEnd.
+func (c *sessionServiceClient) SessionsEnd(ctx context.Context, req *connect.Request[v2alpha1.SessionsEndRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.sessionsEnd.CallUnary(ctx, req)
+}
+
 // SessionServiceHandler is an implementation of the sluis.session.v2alpha1.SessionService service.
 type SessionServiceHandler interface {
 	Authorize(context.Context, *connect.Request[v2alpha1.AuthorizeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
@@ -328,6 +364,12 @@ type SessionServiceHandler interface {
 	// It ends nothing: it shows the page of SignOutPage, whose post SignOut takes, and keeps in the sealed form cookie where
 	// the person may be sent back.
 	EndSession(context.Context, *connect.Request[v2alpha1.EndSessionRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// SessionsPage serves GET /sessions: the browser sign-ins of the person of this browser's session in its tenant, and the
+	// buttons that end them. A browser with no live session gets a page that says so, and nothing of other sign-ins.
+	SessionsPage(context.Context, *connect.Request[v2alpha1.SessionsPageRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// SessionsEnd serves POST /sessions: one of the listed sign-ins ends, or every sign-in of the person in the tenant. It is
+	// believed only with the form cookie, the token and the sealed list of the page. Agent sessions stay.
+	SessionsEnd(context.Context, *connect.Request[v2alpha1.SessionsEndRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewSessionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -427,6 +469,18 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("EndSession")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceSessionsPageHandler := connect.NewUnaryHandler(
+		SessionServiceSessionsPageProcedure,
+		svc.SessionsPage,
+		connect.WithSchema(sessionServiceMethods.ByName("SessionsPage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sessionServiceSessionsEndHandler := connect.NewUnaryHandler(
+		SessionServiceSessionsEndProcedure,
+		svc.SessionsEnd,
+		connect.WithSchema(sessionServiceMethods.ByName("SessionsEnd")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.session.v2alpha1.SessionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SessionServiceAuthorizeProcedure:
@@ -459,6 +513,10 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceSignOutHandler.ServeHTTP(w, r)
 		case SessionServiceEndSessionProcedure:
 			sessionServiceEndSessionHandler.ServeHTTP(w, r)
+		case SessionServiceSessionsPageProcedure:
+			sessionServiceSessionsPageHandler.ServeHTTP(w, r)
+		case SessionServiceSessionsEndProcedure:
+			sessionServiceSessionsEndHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -526,4 +584,12 @@ func (UnimplementedSessionServiceHandler) SignOut(context.Context, *connect.Requ
 
 func (UnimplementedSessionServiceHandler) EndSession(context.Context, *connect.Request[v2alpha1.EndSessionRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.EndSession is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) SessionsPage(context.Context, *connect.Request[v2alpha1.SessionsPageRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.SessionsPage is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) SessionsEnd(context.Context, *connect.Request[v2alpha1.SessionsEndRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.SessionService.SessionsEnd is not implemented"))
 }

@@ -239,12 +239,14 @@ requirements:
     rationale: "Session visibility is a basic control."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [793]
+    tests: [actors/session/internal/sessiond/sessions_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "session listing and revocation tests"}
   - id: REQ-SESS-007
@@ -371,13 +373,15 @@ requirements:
     rationale: "Broadcast keeps the hub from building a person-to-service graph."
     level: MUST
     source: stakeholder-ciam
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-31, section: "2.4", depth: Full}
       - {id: ST-26, section: "CAEP", depth: Partial}
     issues: [793]
+    tests: [actors/session/internal/sessiond/sessions_test.go]
     verification:
       - {kind: integration-test, ref: "global sign-out session test"}
   - id: REQ-SESS-022
@@ -632,12 +636,14 @@ requirements:
     rationale: "Every client with a session must learn that it ended."
     level: MUST
     source: stakeholder-ciam
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: all
     standards:
       - {id: ST-31, section: "2.6", depth: Full}
     issues: [780]
+    tests: [actors/session/internal/sessiond/sessions_test.go]
     verification:
       - {kind: integration-test, ref: "fan-out test with three clients and two customer boundaries"}
   - id: REQ-SESS-039

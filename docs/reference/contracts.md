@@ -126,7 +126,7 @@ A refusal tells a caller what to do, never why someone else may do more:
 | `token_client` | `/token` | the client | 1200 requests a minute |
 | `token_address` | `/token` | the source address | 300 requests a minute |
 | `authorize_client` | `/authorize` | the client | 1200 requests a minute |
-| `authorize_address` | `/authorize`, `/passkeys/signin` and `/end_session`, which are one limit | the source address | 300 requests a minute |
+| `authorize_address` | `/authorize`, `/passkeys/signin`, `/end_session` and `/sessions`, which are one limit | the source address | 300 requests a minute |
 | `recovery_address` | `/passkeys/add` and `/passkeys/register`, which are one limit | the source address | 30 requests a minute |
 | `device_address` | `/device_authorization`; the polls that follow count at `/token` | the source address | 10 requests a minute |
 | `device_entry_address` | the posts of the approval page, `/device` and `/device/decision`, which are one limit | the source address | 10 requests a minute |

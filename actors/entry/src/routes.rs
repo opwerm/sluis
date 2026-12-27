@@ -122,6 +122,14 @@ pub(crate) const SIGNOUT_PAGE: &[&str] = &[];
 /// started. Whose session ends is what the cookies say.
 pub(crate) const SIGNOUT: &[&str] = &["csrf", "decision"];
 
+/// `SessionsPageRequest` without `session_cookie`, which is a header: the page takes nothing from its link, so no name of a
+/// session ever travels in one.
+pub(crate) const SESSIONS_PAGE: &[&str] = &[];
+
+/// `SessionsEndRequest` without the two cookies: the token of the page's form, the sealed list of the page and the button
+/// pressed. Whose sign-ins end is what the cookies say.
+pub(crate) const SESSIONS_END: &[&str] = &["csrf", "entries", "end"];
+
 /// `EndSessionRequest` without `session_cookie`, which is a header, and `cross_site`, which the edge reads from the request:
 /// the parameters of OpenID Connect RP-Initiated Logout 1.0 section 2. Every other name is ignored, as at `/authorize`: a
 /// browser brings the request, and a person who is sent here to sign out should not end at an error for a name that sluis
@@ -295,6 +303,14 @@ mod tests {
         assert_eq!(
             fields(SESSION, "SignOutRequest"),
             set(SIGNOUT, &["form_cookie", "session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "SessionsPageRequest"),
+            set(SESSIONS_PAGE, &["session_cookie"])
+        );
+        assert_eq!(
+            fields(SESSION, "SessionsEndRequest"),
+            set(SESSIONS_END, &["form_cookie", "session_cookie"])
         );
         assert_eq!(
             fields(SESSION, "EndSessionRequest"),

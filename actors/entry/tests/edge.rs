@@ -39,7 +39,8 @@ use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
     DeviceLookupRequest, DevicePageRequest, EndSessionRequest, PasskeyAddRequest,
     PasskeyRegisterRequest, PasskeySignInRequest, RevokeRequest, SessionService, SessionServiceExt,
-    SignOutPageRequest, SignOutRequest, TokenRequest, UserInfoRequest,
+    SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
+    UserInfoRequest,
 };
 use sluis_proto::sluis::signer::v2alpha1::{SigningKey, SigningRing};
 use sluis_proto::sluis::store::v2alpha1::{
@@ -65,6 +66,8 @@ struct Calls {
     device_page: Vec<DevicePageRequest>,
     sign_out_page: Vec<SignOutPageRequest>,
     sign_out: Vec<SignOutRequest>,
+    sessions_page: Vec<SessionsPageRequest>,
+    sessions_end: Vec<SessionsEndRequest>,
     end_session: Vec<EndSessionRequest>,
     device_lookup: Vec<DeviceLookupRequest>,
     device_decision: Vec<DeviceDecisionRequest>,
@@ -285,6 +288,32 @@ impl SessionService for FakeSession {
             .lock()
             .unwrap()
             .sign_out
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn sessions_page(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, SessionsPageRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .sessions_page
+            .push(r.to_owned_message());
+        self.0.answer()
+    }
+    async fn sessions_end(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, SessionsEndRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0
+            .calls
+            .lock()
+            .unwrap()
+            .sessions_end
             .push(r.to_owned_message());
         self.0.answer()
     }
@@ -5498,6 +5527,62 @@ async fn sign_out_is_a_page_and_a_post_of_its_own_form() {
             p.session_cookie.as_str()
         ),
         ("t", "form", "sess")
+    );
+}
+
+/// The page of a person's sign-ins takes nothing from its link, its post hands session the token, the sealed list, the button
+/// and the two cookies and nothing else, and a post of another origin does not reach session.
+///
+/// verifies: REQ-SESS-006
+#[tokio::test]
+async fn the_sessions_page_is_a_page_and_a_post_of_its_own_form() {
+    let up = up().await;
+    let cookies = (
+        "Cookie",
+        "__Host-sluis_session=sess; __Host-sluis_form=form; other=x",
+    );
+    let r = http(&up, "GET", "/sessions", &[cookies], b"").await;
+    assert_eq!(r.status, 200);
+    for target in ["/sessions?end=everywhere", "/sessions?x"] {
+        assert_eq!(
+            http(&up, "GET", target, &[], b"").await.status,
+            400,
+            "{target}"
+        );
+    }
+    let body = b"csrf=t&entries=id.env&end=1";
+    let r = http(&up, "POST", "/sessions", &[FORM, cookies], body).await;
+    assert_eq!(r.status, 200);
+    for (target, body) in [
+        ("/sessions", "csrf=t&end=1&session_id=another"),
+        ("/sessions?end=1", "csrf=t"),
+        ("/sessions", "csrf=t&end=1&end=everywhere"),
+    ] {
+        let r = http(&up, "POST", target, &[FORM, cookies], body.as_bytes()).await;
+        assert_eq!(r.status, 400, "{target} {body}");
+    }
+    for site in ["cross-site", "same-site", "none"] {
+        let headers = [FORM, cookies, ("Sec-Fetch-Site", site)];
+        let r = http(&up, "POST", "/sessions", &headers, b"csrf=t").await;
+        assert_eq!(r.status, 403, "{site}");
+    }
+    let large = vec![b'a'; 33 * 1024];
+    let r = http(&up, "POST", "/sessions", &[FORM, cookies], &large).await;
+    assert!(r.status == 400 || r.status == 413, "{}", r.status);
+    assert_eq!(http(&up, "PUT", "/sessions", &[], b"").await.status, 405);
+    let c = up.fake.calls.lock().unwrap();
+    assert_eq!((c.sessions_page.len(), c.sessions_end.len()), (1, 1));
+    assert_eq!(c.sessions_page[0].session_cookie, "sess");
+    let p = &c.sessions_end[0];
+    assert_eq!(
+        (
+            p.csrf.as_str(),
+            p.entries.as_str(),
+            p.end.as_str(),
+            p.form_cookie.as_str(),
+            p.session_cookie.as_str()
+        ),
+        ("t", "id.env", "1", "form", "sess")
     );
 }
 
