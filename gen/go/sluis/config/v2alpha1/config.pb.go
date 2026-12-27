@@ -61,8 +61,11 @@ type Boundary struct {
 	// It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names
 	// neither the device authorization endpoint nor the grant.
 	DeviceVerificationClient string `protobuf:"bytes,11,opt,name=device_verification_client,json=deviceVerificationClient,proto3" json:"device_verification_client,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// how many agent sessions one person may have at one agent client at a time (ADR 0018 "Agent sessions"): 0 or absent is
+	// the default of 5, at most 20, which store@ checks at load
+	AgentSessionsPerClient uint32 `protobuf:"varint,12,opt,name=agent_sessions_per_client,json=agentSessionsPerClient,proto3" json:"agent_sessions_per_client,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Boundary) Reset() {
@@ -170,6 +173,13 @@ func (x *Boundary) GetDeviceVerificationClient() string {
 		return x.DeviceVerificationClient
 	}
 	return ""
+}
+
+func (x *Boundary) GetAgentSessionsPerClient() uint32 {
+	if x != nil {
+		return x.AgentSessionsPerClient
+	}
+	return 0
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".
@@ -462,8 +472,15 @@ type TokenLifetime struct {
 	AccessToken          *durationpb.Duration   `protobuf:"bytes,2,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`                              // lifetime of an access token
 	HumanSessionAbsolute *durationpb.Duration   `protobuf:"bytes,3,opt,name=human_session_absolute,json=humanSessionAbsolute,proto3" json:"human_session_absolute,omitempty"` // the longest a person's session lasts
 	RefreshIdle          *durationpb.Duration   `protobuf:"bytes,4,opt,name=refresh_idle,json=refreshIdle,proto3" json:"refresh_idle,omitempty"`                              // how long a refresh token may sit unused
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// lifetime of an agent's access token: default 30 minutes, at most 1 hour, and not above agent_session_absolute. Like
+	// the two after it, it has a default when it is unset (ADR 0018 "Agent sessions")
+	AgentAccessToken     *durationpb.Duration `protobuf:"bytes,5,opt,name=agent_access_token,json=agentAccessToken,proto3" json:"agent_access_token,omitempty"`
+	AgentSessionAbsolute *durationpb.Duration `protobuf:"bytes,6,opt,name=agent_session_absolute,json=agentSessionAbsolute,proto3" json:"agent_session_absolute,omitempty"` // how long a consent lasts: default 30 days, at most 90 days
+	// how long an agent's refresh token may sit unused: default 14 days, at most 90 days, and not above
+	// agent_session_absolute, the default of either counted
+	AgentRefreshIdle *durationpb.Duration `protobuf:"bytes,7,opt,name=agent_refresh_idle,json=agentRefreshIdle,proto3" json:"agent_refresh_idle,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TokenLifetime) Reset() {
@@ -520,6 +537,27 @@ func (x *TokenLifetime) GetHumanSessionAbsolute() *durationpb.Duration {
 func (x *TokenLifetime) GetRefreshIdle() *durationpb.Duration {
 	if x != nil {
 		return x.RefreshIdle
+	}
+	return nil
+}
+
+func (x *TokenLifetime) GetAgentAccessToken() *durationpb.Duration {
+	if x != nil {
+		return x.AgentAccessToken
+	}
+	return nil
+}
+
+func (x *TokenLifetime) GetAgentSessionAbsolute() *durationpb.Duration {
+	if x != nil {
+		return x.AgentSessionAbsolute
+	}
+	return nil
+}
+
+func (x *TokenLifetime) GetAgentRefreshIdle() *durationpb.Duration {
+	if x != nil {
+		return x.AgentRefreshIdle
 	}
 	return nil
 }
@@ -1051,11 +1089,15 @@ type Upstream struct {
 	// the kind of upstream: "oidc"
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// the upstream's issuer URL: http or https
-	Issuer        string   `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
-	ClientId      string   `protobuf:"bytes,4,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`             // sluis's client id at the upstream
-	SubjectClaim  string   `protobuf:"bytes,5,opt,name=subject_claim,json=subjectClaim,proto3" json:"subject_claim,omitempty"` // the claim that holds the subject
-	OrgClaim      string   `protobuf:"bytes,6,opt,name=org_claim,json=orgClaim,proto3" json:"org_claim,omitempty"`             // the claim that holds the organisation; may be empty
-	Scopes        []string `protobuf:"bytes,7,rep,name=scopes,proto3" json:"scopes,omitempty"`                                 // the scopes to ask for
+	Issuer       string   `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	ClientId     string   `protobuf:"bytes,4,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`             // sluis's client id at the upstream
+	SubjectClaim string   `protobuf:"bytes,5,opt,name=subject_claim,json=subjectClaim,proto3" json:"subject_claim,omitempty"` // the claim that holds the subject
+	OrgClaim     string   `protobuf:"bytes,6,opt,name=org_claim,json=orgClaim,proto3" json:"org_claim,omitempty"`             // the claim that holds the organisation; may be empty
+	Scopes       []string `protobuf:"bytes,7,rep,name=scopes,proto3" json:"scopes,omitempty"`                                 // the scopes to ask for
+	// how sluis learns that a person of this upstream has left (ADR 0100, "When the person leaves"): "operator-hold", the
+	// operators of this installation hold a person who leaves. Empty, which is the default, is no way at all, and no agent
+	// client signs a person of this upstream in (REQ-SESS-040). People sign in as before.
+	Leavers       string `protobuf:"bytes,9,opt,name=leavers,proto3" json:"leavers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1137,6 +1179,13 @@ func (x *Upstream) GetScopes() []string {
 		return x.Scopes
 	}
 	return nil
+}
+
+func (x *Upstream) GetLeavers() string {
+	if x != nil {
+		return x.Leavers
+	}
+	return ""
 }
 
 // UpstreamSecret is the kind UpstreamSecret; id is the upstream's name. Its value is what store@ answers to a get from
@@ -2353,7 +2402,7 @@ var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\n" +
-	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd9\x04\n" +
+	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x94\x05\n" +
 	"\bBoundary\x12\x1a\n" +
 	"\x04name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12\x1a\n" +
 	"\x04kind\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04kind\x12\x1c\n" +
@@ -2367,7 +2416,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x14acr_values_supported\x18\t \x03(\tB$\xbaH!\x92\x01\x1e\x10\x10\x18\x01\"\x18r\x162\x14^[!#-\\[\\]-~]{1,256}$R\x12acrValuesSupported\x12+\n" +
 	"\x11token_certificate\x18\n" +
 	" \x01(\bR\x10tokenCertificate\x12\\\n" +
-	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\"\xb3\x02\n" +
+	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\x129\n" +
+	"\x19agent_sessions_per_client\x18\f \x01(\rR\x16agentSessionsPerClient\"\xb3\x02\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12A\n" +
@@ -2389,12 +2439,15 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x0eKeyPurposePlan\x12 \n" +
 	"\apurpose\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\apurpose\x12$\n" +
 	"\talgorithm\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\talgorithm\x12\x12\n" +
-	"\x04slot\x18\x03 \x01(\tR\x04slot\"\xb2\x02\n" +
+	"\x04slot\x18\x03 \x01(\tR\x04slot\"\x95\x04\n" +
 	"\rTokenLifetime\x12<\n" +
 	"\bid_token\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\aidToken\x12D\n" +
 	"\faccess_token\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vaccessToken\x12W\n" +
 	"\x16human_session_absolute\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x14humanSessionAbsolute\x12D\n" +
-	"\frefresh_idle\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vrefreshIdle\"\xc3\t\n" +
+	"\frefresh_idle\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\vrefreshIdle\x12G\n" +
+	"\x12agent_access_token\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x10agentAccessToken\x12O\n" +
+	"\x16agent_session_absolute\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x14agentSessionAbsolute\x12G\n" +
+	"\x12agent_refresh_idle\x18\a \x01(\v2\x19.google.protobuf.DurationR\x10agentRefreshIdle\"\xc3\t\n" +
 	"\x12InstallationClient\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12<\n" +
 	"\x04kind\x18\x02 \x01(\tB(\xbaH%\xc8\x01\x01r R\x06publicR\fconfidentialR\bexchangeR\x04kind\x125\n" +
@@ -2438,7 +2491,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x03use\x18\a \x01(\tB\f\xbaH\tr\aR\x00R\x03sigR\x03use\"J\n" +
 	"\x18InstallationClientSecret\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12\x16\n" +
-	"\x06secret\x18\x02 \x01(\fR\x06secret\"\x94\x02\n" +
+	"\x06secret\x18\x02 \x01(\fR\x06secret\"\xc9\x02\n" +
 	"\bUpstream\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\"\n" +
 	"\x04kind\x18\x02 \x01(\tB\x0e\xbaH\v\xc8\x01\x01r\x06R\x04oidcR\x04kind\x12-\n" +
@@ -2446,7 +2499,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\tclient_id\x18\x04 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\bclientId\x12+\n" +
 	"\rsubject_claim\x18\x05 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\fsubjectClaim\x12\x1b\n" +
 	"\torg_claim\x18\x06 \x01(\tR\borgClaim\x12$\n" +
-	"\x06scopes\x18\a \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\x06scopesJ\x04\b\b\x10\tR\x06secret\"D\n" +
+	"\x06scopes\x18\a \x03(\tB\f\xbaH\t\x92\x01\x06\"\x04r\x02\x10\x01R\x06scopes\x123\n" +
+	"\aleavers\x18\t \x01(\tB\x19\xbaH\x16r\x142\x12^(operator-hold)?$R\aleaversJ\x04\b\b\x10\tR\x06secret\"D\n" +
 	"\x0eUpstreamSecret\x12\x1a\n" +
 	"\bupstream\x18\x01 \x01(\tR\bupstream\x12\x16\n" +
 	"\x06secret\x18\x02 \x01(\fR\x06secret\"-\n" +
@@ -2592,38 +2646,41 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	30, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
 	30, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
 	30, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
-	30, // 8: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
-	9,  // 9: sluis.config.v2alpha1.InstallationClient.keys:type_name -> sluis.config.v2alpha1.ClientKey
-	7,  // 10: sluis.config.v2alpha1.InstallationClient.resources:type_name -> sluis.config.v2alpha1.ClientResource
-	30, // 11: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
-	8,  // 12: sluis.config.v2alpha1.ClientResource.scopes:type_name -> sluis.config.v2alpha1.ResourceScope
-	16, // 13: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
-	18, // 14: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
-	20, // 15: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
-	22, // 16: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
-	30, // 17: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
-	30, // 18: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
-	26, // 19: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 20: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 21: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 22: sluis.config.v2alpha1.RateBound.authorize_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 23: sluis.config.v2alpha1.RateBound.recovery_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 24: sluis.config.v2alpha1.RateBound.device_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 25: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 26: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 27: sluis.config.v2alpha1.RateBound.kv_address:type_name -> sluis.config.v2alpha1.RateLimit
-	26, // 28: sluis.config.v2alpha1.RateBound.sessions_address:type_name -> sluis.config.v2alpha1.RateLimit
-	30, // 29: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	30, // 30: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
-	30, // 31: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
-	30, // 32: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
-	29, // 33: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
-	30, // 34: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	30, // 8: sluis.config.v2alpha1.TokenLifetime.agent_access_token:type_name -> google.protobuf.Duration
+	30, // 9: sluis.config.v2alpha1.TokenLifetime.agent_session_absolute:type_name -> google.protobuf.Duration
+	30, // 10: sluis.config.v2alpha1.TokenLifetime.agent_refresh_idle:type_name -> google.protobuf.Duration
+	30, // 11: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
+	9,  // 12: sluis.config.v2alpha1.InstallationClient.keys:type_name -> sluis.config.v2alpha1.ClientKey
+	7,  // 13: sluis.config.v2alpha1.InstallationClient.resources:type_name -> sluis.config.v2alpha1.ClientResource
+	30, // 14: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
+	8,  // 15: sluis.config.v2alpha1.ClientResource.scopes:type_name -> sluis.config.v2alpha1.ResourceScope
+	16, // 16: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
+	18, // 17: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
+	20, // 18: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
+	22, // 19: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
+	30, // 20: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
+	30, // 21: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
+	26, // 22: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 23: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 24: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 25: sluis.config.v2alpha1.RateBound.authorize_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 26: sluis.config.v2alpha1.RateBound.recovery_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 27: sluis.config.v2alpha1.RateBound.device_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 28: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 29: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 30: sluis.config.v2alpha1.RateBound.kv_address:type_name -> sluis.config.v2alpha1.RateLimit
+	26, // 31: sluis.config.v2alpha1.RateBound.sessions_address:type_name -> sluis.config.v2alpha1.RateLimit
+	30, // 32: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	30, // 33: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	30, // 34: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
+	30, // 35: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
+	29, // 36: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
+	30, // 37: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }

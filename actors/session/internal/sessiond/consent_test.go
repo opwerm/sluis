@@ -52,10 +52,17 @@ func noAdmin(r *policyv2alpha1.DecideRequest) (*policyv2alpha1.DecideResponse, e
 	return nil, nil //nolint:nilnil // the fake's default answers
 }
 
+// takesAgents gives the installation the resource that takes agents and an upstream that declares how sluis learns that
+// a person has left, without which no agent is allowed.
+func takesAgents(o *options, rs *configv2alpha1.InstallationClient) {
+	agentResource(rs)
+	o.upstream.Leavers = "operator-hold"
+}
+
 // agentEnv is an installation whose test client is an agent, with the resource that takes agents.
 func agentEnv(t *testing.T) *env {
 	t.Helper()
-	e := resourceEnv(t, func(_ *options, rs *configv2alpha1.InstallationClient) { agentResource(rs) })
+	e := resourceEnv(t, takesAgents)
 	e.becomes("agent")
 	e.policy.decide = noAdmin
 	e.mfa("alice", 30*time.Second)
@@ -701,7 +708,7 @@ func TestWhatChangesBetweenThePageAndTheAnswer(t *testing.T) {
 
 // A hold that is made while the page is open refuses the answer, and a held person gets no page.
 func TestAHoldBetweenThePageAndTheAnswer(t *testing.T) {
-	e := resourceEnv(t, func(_ *options, rs *configv2alpha1.InstallationClient) { agentResource(rs) })
+	e := resourceEnv(t, takesAgents)
 	o := operatorsOf(e)
 	e.becomes("agent")
 	e.mfa("alice", 0)

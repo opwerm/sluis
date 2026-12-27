@@ -89,6 +89,11 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("TokenLifetime", "access_token", Duration),
     ("TokenLifetime", "human_session_absolute", Duration),
     ("TokenLifetime", "refresh_idle", Duration),
+    ("TokenLifetime", "agent_access_token", Duration),
+    ("TokenLifetime", "agent_session_absolute", Duration),
+    ("TokenLifetime", "agent_refresh_idle", Duration),
+    ("Boundary", "agent_sessions_per_client", Show),
+    ("Upstream", "leavers", Show),
     ("AuditLog", "project", Show),
     ("AuditLog", "logs[].kind", Show),
     ("AuditLog", "logs[].id", Show),
@@ -482,6 +487,14 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
             }
         }
     }
+    for (path, value) in unset_defaults(kind.name, &d.payload) {
+        settings.push(Setting {
+            path: format!("{}.{path}", kind.name),
+            value,
+            secret: false,
+            digest: false,
+        });
+    }
     Ok(Group {
         class: match kind.class {
             sluis_registry::Class::Config => "config",
@@ -495,6 +508,41 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
         checks: vec!["document", "set"],
         settings,
     })
+}
+
+/// What is said of an upstream that declares no way sluis learns that a person has left.
+pub(crate) const NO_LEAVERS: &str = "none: no agent client signs a person of this upstream in";
+
+/// The settings of agent sessions that a document leaves out, each by `<id>.<field>` with what it means then: the three
+/// lifetimes of `TokenLifetime`, the cap of `Boundary`, and what an `Upstream` without `leavers` gives.
+#[must_use]
+pub(crate) fn unset_defaults(kind: &str, payload: &[u8]) -> Vec<(String, String)> {
+    let unset = |item: &Value, field: &str| item.get(field).is_none_or(Value::is_null);
+    let mut out = Vec::new();
+    for (id, item) in items(payload) {
+        let mut add = |field: &str, value: String| {
+            if unset(&item, field) {
+                out.push((format!("{id}.{field}"), value));
+            }
+        };
+        match kind {
+            "TokenLifetime" => {
+                add("agent_access_token", duration(super::rules::AGENT_ACCESS));
+                add(
+                    "agent_session_absolute",
+                    duration(super::rules::AGENT_SESSION),
+                );
+                add("agent_refresh_idle", duration(super::rules::AGENT_IDLE));
+            }
+            "Boundary" => add(
+                "agent_sessions_per_client",
+                super::rules::AGENT_SESSIONS.to_string(),
+            ),
+            "Upstream" => add("leavers", NO_LEAVERS.to_owned()),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The class of the sessions of a client that signs people in.
@@ -642,7 +690,7 @@ fn json_duration(raw: &str) -> Option<std::time::Duration> {
 }
 
 /// A duration in the grammar of the bootstrap file, in the largest whole unit (`90s`, `15m`, `1h`).
-fn duration(d: std::time::Duration) -> String {
+pub(crate) fn duration(d: std::time::Duration) -> String {
     let s = d.as_secs();
     for (unit, per) in [('d', 86_400), ('h', 3_600), ('m', 60)] {
         if s >= per && s.is_multiple_of(per) {

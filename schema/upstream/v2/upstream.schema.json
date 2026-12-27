@@ -57,6 +57,14 @@
             "minLength": 1
           }
         },
+        "leavers": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(operator-hold)?$",
+          "description": "how sluis learns that a person of this upstream has left (ADR 0100, \"When the person leaves\"): \"operator-hold\", the operators of this installation hold a person who leaves. Empty, which is the default, is no way at all, and no agent client signs a person of this upstream in (REQ-SESS-040). People sign in as before."
+        },
         "secret": false
       },
       "required": [

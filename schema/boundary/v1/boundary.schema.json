@@ -90,6 +90,12 @@
           ],
           "pattern": "^$|^[a-z0-9._-]{1,128}$",
           "description": "The client that the sign-in of the device approval page is decided on (`GET /device`, RFC 8628, REQ-AUTHN-116): the admission policy decides on a client, and a person who opens the page names none. The operator's pin, never a request's. It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names neither the device authorization endpoint nor the grant."
+        },
+        "agent_sessions_per_client": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "how many agent sessions one person may have at one agent client at a time (ADR 0018 \"Agent sessions\"): 0 or absent is the default of 5, at most 20, which store@ checks at load"
         }
       },
       "required": [

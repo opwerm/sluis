@@ -75,6 +75,8 @@ pub struct Issuer {
     pub id_token_secs: Option<i64>,
     /// The lifetime of an access token, in seconds, when the config sets one.
     pub access_token_secs: Option<i64>,
+    /// The lifetime of an agent's access token, in seconds, when the config sets one.
+    pub agent_access_token_secs: Option<i64>,
 }
 
 impl Issuer {
@@ -211,6 +213,9 @@ impl Config {
             url,
             id_token_secs: l.as_ref().and_then(|l| secs(l.id_token.as_option())),
             access_token_secs: l.as_ref().and_then(|l| secs(l.access_token.as_option())),
+            agent_access_token_secs: l
+                .as_ref()
+                .and_then(|l| secs(l.agent_access_token.as_option())),
         });
         *kept = Some((now, Arc::clone(&issuer)));
         Ok(issuer)

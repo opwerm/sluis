@@ -162,6 +162,18 @@ func (s *Service) admit(ctx context.Context, a *admission) (*connect.Response[ty
 	if pending.GetDevicePage() && !hasMFA(assure) {
 		return s.deny(ctx, a, "access_denied", "a second factor is needed", reasonStepUp, nil)
 	}
+	// An agent is allowed only to a person whose upstream declares how sluis learns that they have left (0100,
+	// REQ-SESS-040). It is the upstream of the account of this authentication, whichever way the person came in. It comes
+	// before the factors, because no passkey would change it.
+	if agent {
+		declared, err := s.leaversDeclared(ctx, a.account)
+		if err != nil {
+			return nil, err
+		}
+		if !declared {
+			return s.deny(ctx, a, "access_denied", "the person may not allow an agent", reasonLeavers, nil)
+		}
+	}
 	// So does allowing an agent (0100). The person is told on a page and not sent to the upstream again, which answered
 	// with one factor.
 	if agent && !hasMFA(assure) {

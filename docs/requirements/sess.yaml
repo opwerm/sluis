@@ -553,12 +553,14 @@ requirements:
     rationale: "A client that starts a session on every run must not pile up live grants (ADR 0018)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [794, 822]
+    tests: [actors/session/internal/sessiond/consent_settings_test.go]
     verification:
       - {kind: integration-test, ref: "agent session cap test"}
   - id: REQ-SESS-033
@@ -667,11 +669,13 @@ requirements:
     rationale: "sluis can promise to end an agent session only where it can be told."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: backlog
     runtimes: all
     standards: []
     issues: [916]
+    tests: [actors/session/internal/sessiond/consent_settings_test.go]
     verification:
       - {kind: integration-test, ref: "agent consent through a connection without a source is refused"}
   - id: REQ-SESS-041

@@ -1,0 +1,7 @@
+{
+  "comment": "The defaults and the built-in maxima of agent sessions (ADR 0018 \"Agent sessions\"), in seconds, and of the cap on their number. session (kits/go/lifetime), signer and store@ each hold them in their own code, and a test of each compares its values with this file.",
+  "access_token": { "default": 1800, "maximum": 3600, "changing_scope_maximum": 300 },
+  "session_absolute": { "default": 2592000, "maximum": 7776000 },
+  "refresh_idle": { "default": 1209600, "maximum": 7776000 },
+  "sessions_per_client": { "default": 5, "maximum": 20 }
+}

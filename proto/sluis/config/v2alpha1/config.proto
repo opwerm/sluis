@@ -44,6 +44,9 @@ message Boundary {
   // It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names
   // neither the device authorization endpoint nor the grant.
   string device_verification_client = 11 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$"];
+  // how many agent sessions one person may have at one agent client at a time (ADR 0018 "Agent sessions"): 0 or absent is
+  // the default of 5, at most 20, which store@ checks at load
+  uint32 agent_sessions_per_client = 12;
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".
@@ -98,6 +101,13 @@ message TokenLifetime {
   google.protobuf.Duration access_token = 2 [(buf.validate.field).required = true];              // lifetime of an access token
   google.protobuf.Duration human_session_absolute = 3 [(buf.validate.field).required = true];    // the longest a person's session lasts
   google.protobuf.Duration refresh_idle = 4 [(buf.validate.field).required = true];              // how long a refresh token may sit unused
+  // lifetime of an agent's access token: default 30 minutes, at most 1 hour, and not above agent_session_absolute. Like
+  // the two after it, it has a default when it is unset (ADR 0018 "Agent sessions")
+  google.protobuf.Duration agent_access_token = 5;
+  google.protobuf.Duration agent_session_absolute = 6;    // how long a consent lasts: default 30 days, at most 90 days
+  // how long an agent's refresh token may sit unused: default 14 days, at most 90 days, and not above
+  // agent_session_absolute, the default of either counted
+  google.protobuf.Duration agent_refresh_idle = 7;
 }
 
 // InstallationClient is the kind InstallationClient; id is the client id.
@@ -222,6 +232,10 @@ message Upstream {
   // 0066 (atoom record 0032): the secret of an upstream is `upstream-secret--<id>` in the source, and the field is gone.
   reserved 8;
   reserved "secret";
+  // how sluis learns that a person of this upstream has left (ADR 0100, "When the person leaves"): "operator-hold", the
+  // operators of this installation hold a person who leaves. Empty, which is the default, is no way at all, and no agent
+  // client signs a person of this upstream in (REQ-SESS-040). People sign in as before.
+  string leavers = 9 [(buf.validate.field).string.pattern = "^(operator-hold)?$"];
 }
 
 // UpstreamSecret is the kind UpstreamSecret; id is the upstream's name. Its value is what store@ answers to a get from

@@ -23,8 +23,11 @@ pub const IAT_SKEW_SECS: i64 = 60;
 /// The largest integer a JSON number may carry without loss (RFC 7493 section 2.2).
 const SAFE_INT: i64 = (1 << 53) - 1;
 
-/// The longest lifetime of an access token of an agent session (ADR 0097, "When a consent ends").
+/// The longest lifetime of an access token of an agent session when `TokenLifetime.agent_access_token` says none (ADR
+/// 0018, "Agent sessions").
 pub const AGENT_CAP_SECS: i64 = 1800;
+/// The longest it may say: a longer value is cut to this.
+pub const AGENT_MAX_CAP_SECS: i64 = HARD_CAP_SECS;
 /// The longest lifetime of an agent's access token whose `scope` holds a scope that changes something.
 pub const AGENT_CHANGES_CAP_SECS: i64 = 300;
 /// The most scopes a token carries, and the longest name of one: what one resource may declare.
@@ -492,7 +495,8 @@ impl Shaped {
 ///
 /// An agent client gets an access token with `act` and `scope` and nothing else that stands for a person: no access token
 /// without them and no ID token (ADR 0100). Nobody else gets `act`. The answer is the cap of an agent's token, and `None`
-/// for a token without an agent.
+/// for a token without an agent. `setting` is `TokenLifetime.agent_access_token` in seconds, `None` when the
+/// configuration says none.
 ///
 /// # Errors
 ///
@@ -503,6 +507,7 @@ pub fn check_class(
     c: &Shaped,
     class: Class,
     resource: Option<&BTreeMap<String, bool>>,
+    setting: Option<i64>,
 ) -> Result<Option<i64>, Bad> {
     match (c.typ, class) {
         (Typ::Logout, _) | (Typ::Id, Class::Person) => Ok(None),
@@ -519,10 +524,11 @@ pub fn check_class(
             for scope in &c.scopes {
                 changes |= *declared.get(scope).ok_or(Bad("claims.scope"))?;
             }
+            let cap = setting.unwrap_or(AGENT_CAP_SECS).min(AGENT_MAX_CAP_SECS);
             Ok(Some(if changes {
-                AGENT_CHANGES_CAP_SECS
+                cap.min(AGENT_CHANGES_CAP_SECS)
             } else {
-                AGENT_CAP_SECS
+                cap
             }))
         }
     }
@@ -1079,7 +1085,18 @@ mod tests {
     fn a_token_is_held_to_the_class_of_its_client() {
         let declared = BTreeMap::from([("a.read".to_owned(), false), ("b.write".to_owned(), true)]);
         let at = |v: Vec<u8>| shape(Typ::Access, &v).unwrap();
-        let check = |v: Vec<u8>, class| check_class(&at(v), class, Some(&declared));
+        let check = |v: Vec<u8>, class| check_class(&at(v), class, Some(&declared), None);
+        // The setting is the cap, cut to the maximum, and a changing scope keeps its five minutes under it.
+        for (setting, reads, changes) in [
+            (600, 600, AGENT_CHANGES_CAP_SECS),
+            (2700, 2700, AGENT_CHANGES_CAP_SECS),
+            (7200, AGENT_MAX_CAP_SECS, AGENT_CHANGES_CAP_SECS),
+            (120, 120, 120),
+        ] {
+            let of = |v| check_class(&at(v), Class::Agent, Some(&declared), Some(setting));
+            assert_eq!(of(agent(json!({"scope": "a.read"}))), Ok(Some(reads)));
+            assert_eq!(of(agent(json!({}))), Ok(Some(changes)));
+        }
         // An agent: the cap is the shorter one once a scope in the token changes something.
         assert_eq!(
             check(agent(json!({"scope": "a.read"})), Class::Agent),
@@ -1114,14 +1131,29 @@ mod tests {
             assert_eq!(check(token, class), Err(Bad(path)), "{class:?} {path}");
         }
         assert_eq!(
-            check_class(&at(agent(json!({}))), Class::Agent, None),
+            check_class(&at(agent(json!({}))), Class::Agent, None, None),
             Err(Bad("claims.aud"))
         );
         let signin = shape(Typ::Id, &id(json!({}))).unwrap();
-        assert_eq!(check_class(&signin, Class::Person, None), Ok(None));
+        assert_eq!(check_class(&signin, Class::Person, None, None), Ok(None));
         for class in [Class::Agent, Class::Unknown] {
-            assert_eq!(check_class(&signin, class, None), Err(Bad("claims.aud")));
+            assert_eq!(
+                check_class(&signin, class, None, None),
+                Err(Bad("claims.aud"))
+            );
         }
+    }
+
+    #[test]
+    fn the_agent_caps_are_the_ones_of_the_shared_file() {
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../kits/conformance/token/agent-limits.json"
+        ))
+        .unwrap();
+        let n = |k: &str| f["access_token"][k].as_i64();
+        assert_eq!(n("default"), Some(AGENT_CAP_SECS));
+        assert_eq!(n("maximum"), Some(AGENT_MAX_CAP_SECS));
+        assert_eq!(n("changing_scope_maximum"), Some(AGENT_CHANGES_CAP_SECS));
     }
 
     /// verifies: REQ-TOKEN-022
