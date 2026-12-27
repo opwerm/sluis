@@ -453,6 +453,106 @@ func TestASecondReaderGivesEachVectorItsVerdict(t *testing.T) {
 	}
 }
 
+// laterStanza is of a method that no reader knows yet, each field as long as given.
+func laterStanza(recipient string, enc, wrapped int) stanza {
+	return stanza{bytes.Repeat([]byte{1}, enc), "LATER-METHOD", recipient, bytes.Repeat([]byte{2}, wrapped)}
+}
+
+func verdict(b []byte, key string) string {
+	_, err := open(b, seeded(key))
+	var got refused
+	errors.As(err, &got)
+	return string(got)
+}
+
+// TestAStanzaOfAnUnknownMethodIsPassedOver gives the Go reader the archives that the tests of the Rust library give theirs.
+//
+// verifies: REQ-BACKUP-090
+func TestAStanzaOfAnUnknownMethodIsPassedOver(t *testing.T) {
+	made := func(f func(own stanza) []stanza) []byte {
+		return makeArchive("later", oneState(), change{stanzas: func(_ []byte, s []stanza) []stanza { return f(s[0]) }})
+	}
+	long := laterStanza(strings.Repeat("x-_9", 32), 4096, 4096)
+	for name, c := range map[string]struct {
+		archive []byte
+		want    string
+	}{
+		"unknown first":        {made(func(own stanza) []stanza { return []stanza{long, own} }), ""},
+		"unknown last":         {made(func(own stanza) []stanza { return []stanza{own, long} }), ""},
+		"the shortest fields":  {made(func(own stanza) []stanza { return []stanza{laterStanza("a", 0, 1), own} }), ""},
+		"unknown only":         {made(func(stanza) []stanza { return []stanza{long} }), "no-key"},
+		"a header over 64 KiB": {made(func(own stanza) []stanza { return append(manyLater(6), own) }), "header"},
+		"a header below it":    {made(func(own stanza) []stanza { return append(manyLater(5), own) }), ""},
+	} {
+		if got := verdict(c.archive, "restore"); got != c.want {
+			t.Errorf("%s: refused as %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func manyLater(n int) []stanza {
+	var s []stanza
+	for i := range n {
+		s = append(s, laterStanza(fmt.Sprintf("later-%d", i), 4096, 4096))
+	}
+	return s
+}
+
+// TestAStanzaIsHeldToTheBoundsOfItsMethod changes the header of a whole archive without its key: what is outside the bounds is
+// refused for its form, and what is within them by the MAC, which covers the stanzas that the reader passes over too.
+//
+// verifies: REQ-BACKUP-090
+func TestAStanzaIsHeldToTheBoundsOfItsMethod(t *testing.T) {
+	whole := makeArchive("later", oneState(), change{stanzas: func(_ []byte, s []stanza) []stanza {
+		return []stanza{laterStanza("later-key", 40, 40), s[0]}
+	}})
+	if got := verdict(whole, "restore"); got != "" {
+		t.Fatalf("the archive is refused as %q", got)
+	}
+	line, rest, _ := bytes.Cut(whole[len(magic):], []byte("\n"))
+	me := thumbprint(seeded("restore").PublicKey())
+	const unknown, own = 0, 1
+	for _, c := range []struct {
+		name string
+		at   int
+		edit func(*stanza)
+		want string
+	}{
+		{"another enc", unknown, func(s *stanza) { s.Enc[0] ^= 1 }, "header-mac"},
+		{"another wrapped", unknown, func(s *stanza) { s.Wrapped[0] ^= 1 }, "header-mac"},
+		{"another recipient", unknown, func(s *stanza) { s.Recipient = "another" }, "header-mac"},
+		{"another method", unknown, func(s *stanza) { s.Method = "ANOTHER-METHOD" }, "header-mac"},
+		{"the longest enc", unknown, func(s *stanza) { s.Enc = make([]byte, 4096) }, "header-mac"},
+		{"the longest wrapped", unknown, func(s *stanza) { s.Wrapped = make([]byte, 4096) }, "header-mac"},
+		{"the longest recipient", unknown, func(s *stanza) { s.Recipient = strings.Repeat("a", 128) }, "header-mac"},
+		{"enc too long", unknown, func(s *stanza) { s.Enc = make([]byte, 4097) }, "header"},
+		{"wrapped too long", unknown, func(s *stanza) { s.Wrapped = make([]byte, 4097) }, "header"},
+		{"wrapped empty", unknown, func(s *stanza) { s.Wrapped = []byte{} }, "header"},
+		{"recipient too long", unknown, func(s *stanza) { s.Recipient = strings.Repeat("a", 129) }, "header"},
+		{"recipient empty", unknown, func(s *stanza) { s.Recipient = "" }, "header"},
+		{"recipient with a dot", unknown, func(s *stanza) { s.Recipient = "a.b" }, "header"},
+		{"method too long", unknown, func(s *stanza) { s.Method = strings.Repeat("m", 65) }, "header"},
+		{"method with an underscore", unknown, func(s *stanza) { s.Method = "a_method" }, "header"},
+
+		{"P-384: enc too long", own, func(s *stanza) { s.Enc = make([]byte, 1025) }, "header"},
+		{"P-384: wrapped too long", own, func(s *stanza) { s.Wrapped = make([]byte, 1025) }, "header"},
+		{"P-384: wrapped empty", own, func(s *stanza) { s.Wrapped = []byte{} }, "header"},
+		{"P-384: a short thumbprint", own, func(s *stanza) { s.Recipient = me[1:] }, "header"},
+		{"P-384: a long thumbprint", own, func(s *stanza) { s.Recipient = me + "A" }, "header"},
+		{"P-384: a short enc", own, func(s *stanza) { s.Enc = s.Enc[:96] }, "unwrap"},
+		{"P-384: a short wrapped", own, func(s *stanza) { s.Wrapped = s.Wrapped[:39] }, "unwrap"},
+	} {
+		var h header
+		if err := parse(line, &h); err != nil {
+			t.Fatal(err)
+		}
+		c.edit(&h.Recipients[c.at])
+		if got := verdict(slices.Concat([]byte(magic), canonical(h), []byte("\n"), rest), "restore"); got != c.want {
+			t.Errorf("%s: refused as %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // TestTheArchiveOfTheRustLibraryHoldsTheState reads what the library wrote, and what the maker made, down to each item.
 //
 // verifies: REQ-BACKUP-006, REQ-BACKUP-050

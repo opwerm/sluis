@@ -12,12 +12,16 @@ use std::error::Error as StdError;
 use std::io::{Write, stdout};
 
 use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
+use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use sluis_backup::sluis::LABELS;
-use sluis_backup::{ArchiveKey, Error, Identity, Labels, Reader, Stanza, open_p384};
+use sluis_backup::{ArchiveKey, Error, Identity, Labels, P384Recipient, Reader, Stanza, open_p384};
 
-struct TestKey(PrivateKey);
+struct TestKey {
+    key: PrivateKey,
+    recipient: P384Recipient,
+}
 
 impl Identity for TestKey {
     fn open(
@@ -26,14 +30,14 @@ impl Identity for TestKey {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        let secret = agreement::agree(
-            &self.0,
-            UnparsedPublicKey::new(&ECDH_P384, stanza.enc()),
-            Error::Unwrap,
-            |s| Ok(s.to_vec()),
-        )?;
-        // A stanza of another recipient does not open: the reader asks the next.
-        Ok(open_p384(labels, stanza, boundary, &secret).ok())
+        // Of another recipient or another method: the reader asks the next.
+        if !self.recipient.is_recipient_of(stanza) {
+            return Ok(None);
+        }
+        let ephemeral = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
+        agreement::agree(&self.key, ephemeral, Error::Unwrap, |secret| {
+            open_p384(labels, stanza, boundary, secret).map(Some)
+        })
     }
 }
 
@@ -44,8 +48,11 @@ fn main() -> Result<(), Box<dyn StdError>> {
     };
     let key = PrivateKey::from_private_key_der(&ECDH_P384, &std::fs::read(key)?)
         .map_err(|_| "the key is not a P-384 private key in PKCS#8")?;
+    let public = key.compute_public_key()?;
+    let der: PublicKeyX509Der<'_> = public.as_der()?;
+    let recipient = P384Recipient::from_spki(der.as_ref())?;
     let archive = std::fs::File::open(archive)?;
-    let mut reader = Reader::new(archive, &LABELS, &TestKey(key))?;
+    let mut reader = Reader::new(archive, &LABELS, &TestKey { key, recipient })?;
     let mut out = stdout().lock();
     while let Some(item) = reader.next_item()? {
         let indexes: Vec<_> = item

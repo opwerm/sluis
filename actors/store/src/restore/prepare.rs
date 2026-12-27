@@ -10,7 +10,6 @@ use std::path::Path;
 
 use anyhow::anyhow;
 use aws_lc_rs::agreement::PrivateKey;
-use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
@@ -162,17 +161,6 @@ fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive
     })
 }
 
-/// The public half of a private key, as a recipient.
-fn recipient_of(private: &PrivateKey) -> anyhow::Result<P384Recipient> {
-    let public = private
-        .compute_public_key()
-        .map_err(|_| anyhow!("the public key of --identity cannot be made"))?;
-    let der: PublicKeyX509Der<'_> = public
-        .as_der()
-        .map_err(|_| anyhow!("the public key of --identity cannot be written"))?;
-    P384Recipient::from_spki(der.as_ref()).map_err(archive_error)
-}
-
 fn label(recipient: &P384Recipient) -> anyhow::Result<String> {
     thumbprint_label(recipient.thumbprint()).ok_or_else(|| anyhow!("a thumbprint is not one"))
 }
@@ -220,7 +208,7 @@ impl<'a> DataKeys<'a> {
         Ok(Self {
             boundary,
             identity: identity.private(),
-            mine: label(&recipient_of(identity.private())?)?,
+            mine: label(identity.recipient())?,
             keys,
         })
     }
@@ -364,12 +352,11 @@ fn milliseconds(at: &str) -> anyhow::Result<i64> {
 /// of the archive, or holds what this release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
 pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
     let archive = read_archive(request, &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND])?;
-    let identity = recipient_of(request.identity.private())?;
     let mut input = Input {
         format: input::FORMAT.to_owned(),
         archive_sha384: request.expect_sha384.to_owned(),
         boundary: request.boundary.to_owned(),
-        identity_thumbprint: identity.thumbprint().to_owned(),
+        identity_thumbprint: request.identity.recipient().thumbprint().to_owned(),
         node_thumbprint: None,
         without_log: request.log.is_none(),
         logs: Vec::new(),
