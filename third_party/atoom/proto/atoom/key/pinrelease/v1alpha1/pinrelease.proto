@@ -1,0 +1,89 @@
+// The PIN release: how a driver that holds the PIN of its card gives it to the driver of another board, so that the other card can be
+// unlocked. One service, with three calls, served by a card driver for one carrier: the program that takes the texts from one board to the
+// other. A client that asks for signatures never needs it, so a host mounts it apart from the key port (record 0080).
+//
+// The PIN never leaves a driver: the driver seals the PIN it holds, and opens a released one with a one-time key of its own and gives it
+// to its card. The driver checks the other board itself, with a key that its host names from the host's own source, before it seals or
+// opens: the caller only carries texts, and its word alone releases nothing. The texts, their signatures and the seal are those of the
+// package key/pinrelease: every text is signed with ES384 over SHA-384 by the pin-release key of the board that wrote it, which signs
+// nothing else.
+//
+// A driver without a PIN does not mount the service: a call is then answered "unimplemented" with no atoom.common.v1alpha1.Refusal detail.
+// Every refusal of a driver that has the service carries the detail, with one of these words, after the calls that give it:
+//
+//	unlocked      Begin, Finish: the driver holds a PIN already
+//	locked, no_pin  Seal: the driver holds no PIN that it may give
+//	pin_refused   Begin, Finish: the card refused a released PIN before: a person unlocks the board
+//	one_time_key  Finish: no request is open
+//	sealed        Finish: the sealed PIN does not open
+//	request_text  Seal: the text is not a request. Begin: the driver cannot write one (its group or node name is missing)
+//	answer_text   Finish: the text is not an answer, or not for this board or this request
+//	boundary      Seal, Finish: the text is of another group (the word is the name in the signed text)
+//	peer          Seal, Finish: the other board is this one, or the host lists no key for it
+//	peer_keys     Seal, Finish: the host's own list of keys is missing or refused
+//	signature     Seal, Finish: the signature does not verify with the other board's key
+//	refused       Seal: the host did not allow the release
+//
+// Besides these, a call can meet the refusals of the key port that come from the card or the driver itself:
+//
+//	absent        Begin, Seal: the card has no pin-release key
+//	pin, pin_blocked, pin_retries, memory  Finish: the card did not take the PIN, is blocked or has too few tries left, or the
+//	              driver cannot keep the PIN in locked memory
+//	card, store   any call: the card or the driver failed
+//	busy, canceled, interface_busy  any call, from a driver that queues calls or claims the card: the card is taken, or the caller
+//	              went while it waited
+syntax = "proto3";
+
+package atoom.key.pinrelease.v1alpha1;
+
+// PinReleaseService releases the PIN of one board's card to another board.
+service PinReleaseService {
+  // Begin makes a one-time key for one request, on a locked driver.
+  rpc Begin(BeginRequest) returns (BeginResponse);
+  // Seal seals the PIN that an unlocked driver holds to a request.
+  rpc Seal(SealRequest) returns (SealResponse);
+  // Finish opens a release on the locked driver that made the request, and tries the PIN once.
+  rpc Finish(FinishRequest) returns (FinishResponse);
+}
+
+// BeginRequest asks a locked driver for a one-time key and the text of the request that carries it. The caller gives nothing: the
+// driver makes the id of the request (record 0084), and the caller reads it from the text.
+message BeginRequest {}
+
+// BeginResponse carries the public half of the one-time key and the signed request. The driver writes the text (the group and node of its
+// own configuration, the id, the key), signs it, and keeps it with the private half until Finish opens a release with it, the card is
+// gone, or the next Begin replaces both: an answer is taken for this text only. The id is a UUIDv7 (RFC 9562) in the canonical
+// lower-case form, which carries the time of the request by the driver's own clock.
+message BeginResponse {
+  bytes ephemeral_public = 1;       // SEC1 uncompressed P-384
+  bytes request_text = 2;           // the text of the request
+  bytes request_signature_der = 3;  // ES384 over SHA-384 of request_text, ASN.1 DER
+}
+
+// SealRequest asks an unlocked driver to seal its PIN to a request. The driver verifies that the request is of its own group and of
+// another node, and its signature with the key that its host names for that node; then the host is asked whether to allow the release
+// (with the node, the request id, the time the id carries, the group and the SHA-384 of the text). A refusal seals nothing. The same
+// text can be sealed again, when the host allows it.
+message SealRequest {
+  bytes request_text = 1;           // the signed text of the request; the driver reads the one-time key from it
+  bytes request_signature_der = 2;  // ES384 over SHA-384 of request_text, ASN.1 DER
+}
+
+// SealResponse carries the signed answer, which the driver writes and signs: the group and node of its own configuration, the request's
+// node and id, the SHA-384 of the request text, its own one-time key and the sealed PIN (ECDH P-384 with the request's key, HKDF-SHA384
+// with the request text as info, AES-256-GCM with the request text as additional data).
+message SealResponse {
+  bytes answer_text = 1;           // the text of the answer
+  bytes answer_signature_der = 2;  // ES384 over SHA-384 of answer_text, ASN.1 DER
+}
+
+// FinishRequest gives a locked driver a signed answer. The driver verifies that the answer is for the request it began, and its
+// signature with the key that its host names for the releasing node, before it opens the sealed PIN; an answer that fails is never a PIN
+// attempt.
+message FinishRequest {
+  bytes answer_text = 1;           // the signed text of the answer, which carries the releaser's one-time key and the sealed PIN
+  bytes answer_signature_der = 2;  // ES384 over SHA-384 of answer_text, ASN.1 DER
+}
+
+// FinishResponse says that the card took the PIN.
+message FinishResponse {}

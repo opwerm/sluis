@@ -17,12 +17,16 @@ import (
 	"testing"
 
 	"atoom.id/key/yubikeypiv"
+
+	"sluis.id/kits/go/pinrelease"
 )
 
-// The card driver is atoom's: it asks its host, through yubikeypiv.PeerKeys, for the pin-release key that the KeyPlan lists for a node.
-// The KeyPlan is sluis's own contract, so the read is made here, and tested here: the plain document of the config directory, the
-// cross-check against the bytes key@ passes, the schema of the payload and the slot map. No configuration is signed; the tests of the
+// The card driver is atoom's: it asks its host, through yubikeypiv.PeerKeys, for the pin-release key of one node. The KeyPlan
+// is sluis's own contract, so the read is made here, and tested here: the plain documents of the config directory, the schema of
+// the payload, the slot map, the recipients and the key revocation declaration. No configuration is signed; the tests of the
 // driver's side of the PIN release are in atoom.
+
+const testBoundary = "test"
 
 func p384(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
@@ -33,35 +37,62 @@ func p384(t *testing.T) *ecdsa.PrivateKey {
 	return k
 }
 
-// node is a node of the slot map: its pin-release key, slot 87.
+// node is a board of the KeyPlan: its pin-release key, slot 87, and its wrapping key, which is in recipients.
 type node struct {
 	name string
 	key  *ecdsa.PrivateKey
+	wrap *ecdsa.PrivateKey
 }
 
-func (n node) spki(t *testing.T) []byte {
+func board(t *testing.T, name string) node {
 	t.Helper()
-	der, err := x509.MarshalPKIXPublicKey(&n.key.PublicKey)
+	return node{name, p384(t), p384(t)}
+}
+
+func spki(t *testing.T, k *ecdsa.PrivateKey) string {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return der
+	return base64.RawURLEncoding.EncodeToString(der)
 }
 
-// planWith is a plain KeyPlan whose slot map lists the nodes.
-func planWith(t *testing.T, nodes ...node) []byte {
+func kid(t *testing.T, k *ecdsa.PrivateKey) string {
+	t.Helper()
+	id, err := pinrelease.Thumbprint(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// planOf is a plain KeyPlan whose slot map lists the nodes, with the recipients given.
+func planOf(t *testing.T, recipients []string, nodes ...node) []byte {
 	t.Helper()
 	var p strings.Builder
-	p.WriteString("default:\n  cache_ttl: 15m\n  slot_map:")
+	p.WriteString("default:\n  cache_ttl: 15m\n")
+	fmt.Fprintf(&p, "  recipients: [%s]\n  slot_map:", strings.Join(recipients, ", "))
 	if len(nodes) == 0 {
 		p.WriteString(" []")
 	}
 	p.WriteString("\n")
 	for _, n := range nodes {
 		fmt.Fprintf(&p, "    - node: %s\n      slots:\n        - { slot: \"87\", purpose: pin-release, public_key: %s }\n",
-			n.name, base64.RawURLEncoding.EncodeToString(n.spki(t)))
+			n.name, spki(t, n.key))
+		fmt.Fprintf(&p, "        - { slot: \"9d\", purpose: wrapping, public_key: %s }\n", spki(t, n.wrap))
 	}
 	return []byte(p.String())
+}
+
+// planWith lists the nodes as boards: in the slot map and in recipients.
+func planWith(t *testing.T, nodes ...node) []byte {
+	t.Helper()
+	ids := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		ids = append(ids, kid(t, n.wrap))
+	}
+	return planOf(t, ids, nodes...)
 }
 
 // configDir is a config directory that holds the KeyPlan, if there is one.
@@ -69,25 +100,30 @@ func configDir(t *testing.T, doc []byte) string {
 	t.Helper()
 	d := t.TempDir()
 	if doc != nil {
-		if err := os.WriteFile(filepath.Join(d, planFile), doc, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		put(t, d, planFile, doc)
 	}
 	return d
 }
 
+func put(t *testing.T, dir, file string, doc []byte) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), doc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func reader(t *testing.T, dir string) *planKeys {
 	t.Helper()
-	k, err := newPlanKeys(dir)
+	k, err := newPlanKeys(dir, testBoundary)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
 }
 
-func wantKey(t *testing.T, k *planKeys, given []byte, n node) {
+func wantKey(t *testing.T, k *planKeys, n node) {
 	t.Helper()
-	got, err := k.PeerKey(context.Background(), given, n.name)
+	got, err := k.PeerKey(context.Background(), n.name)
 	if err != nil {
 		t.Fatalf("PeerKey(%s): %v", n.name, err)
 	}
@@ -96,56 +132,80 @@ func wantKey(t *testing.T, k *planKeys, given []byte, n node) {
 	}
 }
 
-func wantRefusedPlan(t *testing.T, what string, k *planKeys, given []byte, n node) {
+func wantUnlisted(t *testing.T, what string, k *planKeys, name string) {
 	t.Helper()
-	_, err := k.PeerKey(context.Background(), given, n.name)
-	var ep *errPlan
-	if err == nil || errors.Is(err, yubikeypiv.ErrUnlisted) || !errors.As(err, &ep) {
-		t.Fatalf("%s: err = %v, want a refused KeyPlan", what, err)
+	if pub, err := k.PeerKey(context.Background(), name); pub != nil || !errors.Is(err, yubikeypiv.ErrUnlisted) {
+		t.Fatalf("%s: err = %v, want ErrUnlisted and no key", what, err)
 	}
 }
 
-// The driver reads the KeyPlan from its own path, and what key@ passes does not decide: the same bytes, or none, are taken; other bytes
-// are refused, so a key@ that holds another plan than the source cannot make the driver answer to a key the source does not list. A node
-// the plan does not list is ErrUnlisted, not a refused plan.
+func wantRefusedSource(t *testing.T, what string, k *planKeys, n node) {
+	t.Helper()
+	pub, err := k.PeerKey(context.Background(), n.name)
+	var es *errSource
+	if pub != nil || errors.Is(err, yubikeypiv.ErrUnlisted) || !errors.As(err, &es) {
+		t.Fatalf("%s: err = %v, want a refused document and no key", what, err)
+	}
+}
+
+// The driver reads the KeyPlan from its own path and answers for one node: a board that the plan lists, and nothing else.
 //
 // verifies: REQ-KEYS-115
-func TestThePlanKeysReadTheKeyPlanOfTheSourceAndCrossCheckWhatKeyGave(t *testing.T) {
-	a, b := node{"node-a", p384(t)}, node{"node-b", p384(t)}
-	doc := planWith(t, a, b)
-	k := reader(t, configDir(t, doc))
+func TestThePlanKeysAnswerForOneBoardOfTheSource(t *testing.T) {
+	a, b, other := board(t, "node-a"), board(t, "node-b"), board(t, "node-c")
+	k := reader(t, configDir(t, planWith(t, a, b)))
+	wantKey(t, k, a)
+	wantKey(t, k, b)
+	wantUnlisted(t, "a node that the plan does not list", k, other.name)
+	wantUnlisted(t, "no node", k, "")
+	wantUnlisted(t, "an empty slot map", reader(t, configDir(t, planWith(t))), a.name)
 
-	wantKey(t, k, doc, a)
-	wantKey(t, k, nil, b)
-	wantRefusedPlan(t, "another plan than the source", k, planWith(t, a), a)
-	wantRefusedPlan(t, "bytes that are not a plan", k, []byte("{}"), a)
-
-	// A node the plan does not list is unlisted, not a refused plan.
-	only := planWith(t, b)
-	k = reader(t, configDir(t, only))
-	if _, err := k.PeerKey(context.Background(), only, a.name); !errors.Is(err, yubikeypiv.ErrUnlisted) {
-		t.Fatalf("a node that the plan does not list: %v, want ErrUnlisted", err)
-	}
-	empty := planWith(t)
-	k = reader(t, configDir(t, empty))
-	if _, err := k.PeerKey(context.Background(), empty, a.name); !errors.Is(err, yubikeypiv.ErrUnlisted) {
-		t.Fatalf("an empty slot map: %v, want ErrUnlisted", err)
-	}
+	// A board whose wrapping key is not a recipient any more, and one with no wrapping key, is not a board.
+	wantUnlisted(t, "a board that is not in recipients", reader(t, configDir(t, planOf(t, []string{kid(t, b.wrap)}, a, b))), a.name)
 }
 
 // The document is read on every call, not once: a KeyPlan that the source drops a node from stops the answer to it at the next call.
 func TestAChangeOfTheSourceIsTakenAtTheNextCall(t *testing.T) {
-	a, b := node{"node-a", p384(t)}, node{"node-b", p384(t)}
+	a, b := board(t, "node-a"), board(t, "node-b")
 	dir := configDir(t, planWith(t, a, b))
 	k := reader(t, dir)
-	wantKey(t, k, nil, a)
-	if err := os.WriteFile(filepath.Join(dir, planFile), planWith(t, b), 0o600); err != nil {
+	wantKey(t, k, a)
+	put(t, dir, planFile, planWith(t, b))
+	wantUnlisted(t, "a node dropped from the plan", k, a.name)
+	wantKey(t, k, b)
+}
+
+// A pin-release key that the key revocation declaration of the source names gets no answer, and it stays revoked when the
+// declaration is emptied or removed. A declaration that the driver refuses stops every answer.
+//
+// verifies: REQ-KEYS-115
+func TestARevokedPinReleaseKeyGetsNoAnswer(t *testing.T) {
+	a, b := board(t, "node-a"), board(t, "node-b")
+	declaration := func(boundary, list string) []byte {
+		return []byte("boundary: " + boundary + "\nkids: " + list + "\nreason: lost-board\n")
+	}
+	dir := configDir(t, planWith(t, a, b))
+	k := reader(t, dir)
+	wantKey(t, k, a)
+	put(t, dir, pinrelease.DeclarationFile, declaration(testBoundary, "["+kid(t, a.key)+"]"))
+	wantUnlisted(t, "a revoked key", k, a.name)
+	wantKey(t, k, b)
+	put(t, dir, pinrelease.DeclarationFile, declaration(testBoundary, "[]"))
+	wantUnlisted(t, "a key taken out of the declaration", k, a.name)
+	if err := os.Remove(filepath.Join(dir, pinrelease.DeclarationFile)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.PeerKey(context.Background(), nil, a.name); !errors.Is(err, yubikeypiv.ErrUnlisted) {
-		t.Fatalf("a node dropped from the plan: %v, want ErrUnlisted", err)
+	wantUnlisted(t, "a declaration that was removed", k, a.name)
+
+	for name, doc := range map[string][]byte{
+		"of another boundary": declaration("other", "[]"),
+		"not a declaration":   []byte("kids: nope\n"),
+		"signed":              []byte(`{"payload":"cGxhaW4","signatures":[{"protected":"e30","signature":"c2ln"}]}`),
+		"too big":             []byte("# " + strings.Repeat("x", 4<<20) + "\n"),
+	} {
+		put(t, dir, pinrelease.DeclarationFile, doc)
+		wantRefusedSource(t, name, k, b)
 	}
-	wantKey(t, k, nil, b)
 }
 
 // A document that is not a plain KeyPlan is refused: a signed document (a JWS), a payload the schema refuses, a missing file, an
@@ -153,7 +213,7 @@ func TestAChangeOfTheSourceIsTakenAtTheNextCall(t *testing.T) {
 //
 // verifies: REQ-KEYS-115, REQ-DATA-038
 func TestADocumentThatIsNotAPlainKeyPlanIsRefused(t *testing.T) {
-	a := node{"node-a", p384(t)}
+	a := board(t, "node-a")
 	signed := []byte(`{"payload":"cGxhaW4","signatures":[{"protected":"e30","signature":"c2ln"}]}`)
 	for name, doc := range map[string][]byte{
 		"a signed document":            signed,
@@ -162,7 +222,7 @@ func TestADocumentThatIsNotAPlainKeyPlanIsRefused(t *testing.T) {
 		"a document that is too big":   []byte("# " + strings.Repeat("x", 4<<20) + "\n"),
 		"no document":                  nil,
 	} {
-		wantRefusedPlan(t, name, reader(t, configDir(t, doc)), nil, a)
+		wantRefusedSource(t, name, reader(t, configDir(t, doc)), a)
 	}
 }
 
@@ -172,27 +232,24 @@ func TestAKeyThatIsNotP384IsNotAListedPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := node{"node-a", p256}
-	doc := planWith(t, n)
-	k := reader(t, configDir(t, doc))
-	if _, err := k.PeerKey(context.Background(), doc, n.name); !errors.Is(err, yubikeypiv.ErrUnlisted) {
-		t.Fatalf("a P-256 key: %v, want ErrUnlisted", err)
-	}
+	a := board(t, "node-a")
+	a.key = p256
+	wantUnlisted(t, "a P-256 key", reader(t, configDir(t, planWith(t, a))), a.name)
 }
 
 // The reader needs a config directory that is there.
 func TestTheReaderNeedsAConfigDirectory(t *testing.T) {
-	if _, err := newPlanKeys(""); err == nil {
+	if _, err := newPlanKeys("", testBoundary); err == nil {
 		t.Fatal("no directory was taken")
 	}
-	if _, err := newPlanKeys(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := newPlanKeys(filepath.Join(t.TempDir(), "missing"), testBoundary); err == nil {
 		t.Fatal("a directory that is missing was taken")
 	}
 	f := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newPlanKeys(f); err == nil {
+	if _, err := newPlanKeys(f, testBoundary); err == nil {
 		t.Fatal("a file was taken for a directory")
 	}
 }

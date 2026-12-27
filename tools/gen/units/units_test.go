@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 )
 
@@ -874,6 +875,15 @@ func TestCardDriver(t *testing.T) {
 		if !strings.Contains(card, want) {
 			t.Errorf("the card driver unit lacks %q", want)
 		}
+	}
+	// The PIN release is on a second socket that no flag names, beside the key-store one: the driver may write that directory,
+	// key@ is told the key-store socket, and both sides derive the other from it.
+	release := pinrelease.ReleaseSocket(socket(card))
+	if dir := path.Dir(release); dir != path.Dir(socket(card)) || !strings.Contains(card, "ReadWritePaths="+dir+"\n") {
+		t.Errorf("the card driver cannot make %s:\n%s", release, card)
+	}
+	if k := files[CardKeyUnitFile]; socket(k) != socket(card) {
+		t.Errorf("the card key@ unit is told %q, the driver serves %q", socket(k), socket(card))
 	}
 	// The admin socket is in a directory of its own and not in key@'s.
 	if strings.Contains(card, "ReadWritePaths=/run/sluis-drv") {

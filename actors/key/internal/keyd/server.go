@@ -26,6 +26,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"atoom.id/key/gen/atoom/key/pinrelease/v1alpha1/pinreleasev1alpha1connect"
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
@@ -119,8 +120,11 @@ type Server struct {
 	now      func() time.Time
 	st       storev2alpha1connect.StoreServiceClient
 	driver   keyv1alpha1connect.KeyStoreServiceClient
-	wraps    *store.Client[*keyv2alpha1.DataKeyWrap]
-	certs    *store.Client[*keyv2alpha1.KeyCertificate]
+	// release is the card driver's PIN release, on a socket of its own beside the key-store one (pinrelease.go). A software
+	// driver has neither the service nor the socket, and key@ never calls it then.
+	release pinreleasev1alpha1connect.PinReleaseServiceClient
+	wraps   *store.Client[*keyv2alpha1.DataKeyWrap]
+	certs   *store.Client[*keyv2alpha1.KeyCertificate]
 	// revocations is the create-only kind of revoked targets (revocation.go).
 	revocations *store.Client[*keyv2alpha1.KeyRevocation]
 	// ring is the token keys of every node, which a declaration may name (declaration.go).
@@ -249,7 +253,9 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	if err != nil {
 		return nil, err
 	}
-	srv := &Server{cfg: cfg, now: now, st: st, revocations: rev, ring: ring, driver: driver, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
+	rc, rurl := rpc.Dial(pinrelease.ReleaseSocket(cfg.DriverSocket)) // dials at the first call, not here
+	release := pinreleasev1alpha1connect.NewPinReleaseServiceClient(rc, rurl, rpc.ClientOptions()...)
+	srv := &Server{cfg: cfg, now: now, st: st, revocations: rev, ring: ring, driver: driver, release: release, wraps: ws, certs: certs, pinReqs: reqs, pinRels: rels,
 		adminAllow: rootOnly, allows: registry.KeyAllows,
 		plan:     &configKind[*configv2alpha1.KeyPlan]{kind: keyPlanKind, label: "KeyPlan", op: "keyplan", reason: reasonKeyPlan, file: planFile, decode: decodeKeyPlan},
 		boundary: &configKind[*configv2alpha1.Boundary]{kind: boundaryKind, label: "Boundary", op: "boundary", reason: reasonBoundary, file: boundaryFile, decode: decodeBoundary},

@@ -30,8 +30,10 @@ import (
 	"sluis.id/kits/go/rpc"
 )
 
-// This is the host of the card key driver: sluis's socket with peer credentials, the registry owner, the command line and the check of
-// the signed KeyPlan of a PIN release (keyplan.go). The driver itself, its handler and its logic, is the library
+// This is the host of the card key driver: sluis's sockets with peer credentials, the registry owner, the command line, the peers'
+// keys of a PIN release (keyplan.go) and the rule that allows one (allow.go). The PIN release is served on a socket of its own,
+// pinrelease.ReleaseSocket of --socket, with the same owner, group, mode and peer check: only key@ connects to either. The driver
+// itself, its handler and its logic, is the library
 // atoom.id/key/yubikeypiv; the executable that talks to a card is built natively with the tag atoom_card. The host declares
 // the purposes the driver serves: pinrelease.CardPurposes, the purposes of atoom's purpose.Reference() that a card of sluis serves (the
 // ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
@@ -83,6 +85,13 @@ func keyServerConfig(boundary, socket string) rpc.ServerConfig {
 		Mode:     0o600,
 		Allow:    rpc.OwnerOnly(owner()),
 	}
+}
+
+// releaseServerConfig is the socket of the PIN release service: beside the key-store socket, and with its owner, group, mode and
+// peer check.
+func releaseServerConfig(key rpc.ServerConfig) rpc.ServerConfig {
+	key.Socket = pinrelease.ReleaseSocket(key.Socket)
+	return key
 }
 
 // refused turns what the library refuses into the exit status of a refusal; a missing serial is a usage error.
@@ -231,18 +240,22 @@ func serve(ctx context.Context, f cli.Flags) error {
 	// Root alone delivers the PIN (adminAllowed): the socket is mode 0600 and the driver checks the peer's uid again before
 	// it reads the PIN.
 	admin := yubikeypiv.AdminConfig{Socket: adminSocket, Allow: adminAllowed}
-	// The KeyPlan of a PIN release is read here, from the config directory; what key@ passes is only cross-checked against it.
-	peers, err := newPlanKeys(configDir)
+	// The peers' keys of a PIN release are read here, from the config directory; nothing that key@ passes names them.
+	peers, err := newPlanKeys(configDir, cfg.Boundary)
 	if err != nil {
 		return err
 	}
+	releaseCfg := releaseServerConfig(cfg)
 	host := yubikeypiv.Host{
 		HandlerOptions: rpc.HandlerOptions(cfg),
 		Serve: func(ctx context.Context, path string, h http.Handler) error {
 			return rpc.Serve(ctx, cfg, rpc.Handler{Path: path, H: h})
 		},
+		ServeRelease: func(ctx context.Context, path string, h http.Handler) error {
+			return rpc.Serve(ctx, releaseCfg, rpc.Handler{Path: path, H: h})
+		},
 	}
-	opts := yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, Reader: value(f, "reader"), PeerKeys: peers, StateDir: stateDir, Caller: peerName}
+	opts := yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, Reader: value(f, "reader"), PeerKeys: peers, Allow: newReleaseRule(time.Now).Allow, StateDir: stateDir, Caller: peerName}
 	return refused(runDriver(ctx, opts, host, admin))
 }
 

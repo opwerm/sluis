@@ -31,6 +31,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
+	"atoom.id/key/gen/atoom/key/pinrelease/v1alpha1/pinreleasev1alpha1connect"
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 	"sluis.id/actors/key/internal/envelope"
@@ -40,6 +41,7 @@ import (
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 	"sluis.id/kits/go/rpc"
 )
@@ -431,7 +433,7 @@ type fakeDriver struct {
 	oneText  []byte // the request text Begin wrote, for the one-time key
 	node     string // the node and boundary Begin writes into the request text
 	boundary string
-	// refuseCheck makes SealPin and FinishPinRelease refuse with this reason of the card driver's own check, as a
+	// refuseCheck makes Seal and Finish refuse with this reason of the card driver's own check, as a
 	// driver whose verification disagrees with key@'s does.
 	refuseCheck string
 	finishCalls atomic.Int64
@@ -833,6 +835,11 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 	} else {
 		dpath, dh := keyv1alpha1connect.NewKeyStoreServiceHandler(o.driver)
 		serveFake(e.t, dsock, dpath, dh)
+		// A card driver serves the PIN release on a socket of its own beside it; the software driver has none.
+		if o.driver.store == "yubikey-piv" {
+			rpath, rh := pinreleasev1alpha1connect.NewPinReleaseServiceHandler(o.driver)
+			serveFake(e.t, spin.ReleaseSocket(dsock), rpath, rh)
+		}
 	}
 
 	if o.refusalBurst == 0 {

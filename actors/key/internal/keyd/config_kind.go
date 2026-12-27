@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/pinrelease"
 )
 
 // key@ does not take a config kind it acts on from store@ as a decoded item. A compromised store@ could serve a KeyPlan
@@ -42,8 +43,8 @@ type configKind[T proto.Message] struct {
 	last *held[T]
 }
 
-// held is the value key@ last read and accepted, with the SHA-384 of its document, and the document itself, which the
-// card driver reads again, from the source, for a PIN release (pinrelease.go).
+// held is the value key@ last read and accepted, with its document, so that an unchanged one is not decoded again, and
+// the SHA-384 of the document.
 type held[T proto.Message] struct {
 	value  T
 	sha384 string
@@ -57,7 +58,7 @@ const (
 	planFile     = "key-plan.jws"
 	boundaryFile = "boundary.jws"
 	// declarationFile holds the key revocation declaration that the ceremony publishes as plain config (declaration.go).
-	declarationFile = "key-revocation-declaration.jws"
+	declarationFile = pinrelease.DeclarationFile
 )
 
 // errNoSource is a document of the source that cannot be read.
@@ -95,14 +96,6 @@ func readSource(dir, file string) ([]byte, error) {
 // review decided. That is the owner's decision (no configuration is signed, the rollback floor is gone); the source's
 // write path is what stands between a thief and an older document.
 func readKind[T proto.Message](ctx context.Context, s *Server, k *configKind[T]) (T, error) {
-	v, _, err := readKindDoc(ctx, s, k)
-	return v, err
-}
-
-// readKindDoc is readKind that also returns the document of the value it returns: the one it just read, or the one it
-// holds when the source's is refused.
-func readKindDoc[T proto.Message](ctx context.Context, s *Server, k *configKind[T]) (T, []byte, error) {
-	var zero T
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	doc, err := readSource(s.cfg.ConfigDir, k.file)
@@ -112,20 +105,16 @@ func readKindDoc[T proto.Message](ctx context.Context, s *Server, k *configKind[
 	var value T
 	if err == nil {
 		if k.last != nil && bytes.Equal(k.last.doc, doc) {
-			return proto.Clone(k.last.value).(T), bytes.Clone(k.last.doc), nil // the same document again
+			return proto.Clone(k.last.value).(T), nil // the same document again
 		}
 		value, err = k.decode(doc)
 	}
 	if err != nil {
-		heldValue, err := refusedKind(ctx, s, k, doc, err)
-		if err != nil {
-			return zero, nil, err
-		}
-		return heldValue, bytes.Clone(k.last.doc), nil
+		return refusedKind(ctx, s, k, doc, err)
 	}
 	sum := sha512.Sum384(doc)
 	k.last = &held[T]{value: value, sha384: hex.EncodeToString(sum[:]), doc: bytes.Clone(doc)}
-	return proto.Clone(value).(T), bytes.Clone(doc), nil
+	return proto.Clone(value).(T), nil
 }
 
 // refusedKind reports a document that was refused: one audit fact and one log line for each distinct document and

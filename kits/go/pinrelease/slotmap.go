@@ -1,5 +1,7 @@
-// Package pinrelease reads the slot map of the signed KeyPlan, which stays in sluis (the signed configuration is its own contract). The wire
-// format of the PIN release is atoom's: atoom.id/key/pinrelease.
+// Package pinrelease reads what a PIN release needs from the plain documents of the config source, which stay in sluis
+// (the configuration is its own contract): the slot map and the recipients of the KeyPlan, and the key revocation
+// declaration. It also holds what key@ and the card driver's host must agree on. The wire format of the PIN release is
+// atoom's: atoom.id/key/pinrelease.
 package pinrelease
 
 import (
@@ -44,6 +46,24 @@ func ValidNode(node string) bool {
 // `default` and its `slot_map`, by the strict profile of the bootstrap file (configpayload.StrictYAML). It reads the
 // slot map only; the rest of the item is key@'s to read. An absent or null slot map lists no node.
 func SlotMapOf(payload []byte) ([]*configv2alpha1.NodeSlotMap, error) {
+	item, err := planItem(payload)
+	if err != nil {
+		return nil, err
+	}
+	var found *yaml.Node
+	for i := 0; i+1 < len(item.Content); i += 2 {
+		if item.Content[i].Value == "slot_map" {
+			found = item.Content[i+1]
+		}
+	}
+	if found == nil || configpayload.IsNull(found) {
+		return nil, nil
+	}
+	return DecodeSlotMap(found, "default.slot_map")
+}
+
+// planItem is the item `default` of a KeyPlan payload that the strict profile and the schema accept.
+func planItem(payload []byte) (*yaml.Node, error) {
 	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, err
@@ -60,16 +80,7 @@ func SlotMapOf(payload []byte) ([]*configv2alpha1.NodeSlotMap, error) {
 	if item.Kind != yaml.MappingNode {
 		return nil, errors.New("default: must be a mapping")
 	}
-	var found *yaml.Node
-	for i := 0; i+1 < len(item.Content); i += 2 {
-		if item.Content[i].Value == "slot_map" {
-			found = item.Content[i+1]
-		}
-	}
-	if found == nil || configpayload.IsNull(found) {
-		return nil, nil
-	}
-	return DecodeSlotMap(found, "default.slot_map")
+	return item, nil
 }
 
 // DecodeSlotMap reads the slot map (D20b): a list of nodes, each a list of slots. It checks the shape, as store@ does

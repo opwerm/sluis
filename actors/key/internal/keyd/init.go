@@ -395,24 +395,8 @@ func parseKey(spki []byte, algorithm string) (*ecdsa.PublicKey, error) {
 	return pub, nil
 }
 
-// thumbprint is the JWK thumbprint of RFC 7638, section 3.2, of an EC key: SHA-256 of the JSON object with the
-// members crv, kty, x and y in that (lexicographic) order and no white space, base64url without padding. The
-// coordinates have the full length of the curve (RFC 7518, section 6.2.1.2).
-func thumbprint(pub *ecdsa.PublicKey) (string, error) {
-	ek, err := pub.ECDH()
-	if err != nil {
-		return "", err
-	}
-	point := ek.Bytes() // 0x04 | X | Y, each coordinate the size of the curve
-	n := (len(point) - 1) / 2
-	crv := "P-384"
-	if pub.Curve == elliptic.P256() {
-		crv = "P-256"
-	}
-	enc := base64.RawURLEncoding
-	j := `{"crv":"` + crv + `","kty":"EC","x":"` + enc.EncodeToString(point[1:1+n]) + `","y":"` + enc.EncodeToString(point[1+n:]) + `"}`
-	return thumbprintOf(j), nil
-}
+// thumbprint is the JWK thumbprint of RFC 7638 of an EC key, the one the card driver computes too (kits/go/pinrelease).
+func thumbprint(pub *ecdsa.PublicKey) (string, error) { return pinrelease.Thumbprint(pub) }
 
 // parseRSA2048 reads an SPKI DER public key and requires an RSA key of 2048 bits with the public exponent 65537, the one
 // key the signer and the key set know for RS256.

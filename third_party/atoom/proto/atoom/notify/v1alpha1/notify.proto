@@ -1,0 +1,145 @@
+// The notify port: a short notice of a configured sentence goes to a configured destination (record 0073). The rules a host and a driver
+// need are in notify/docs/notify-port.md.
+//
+// Send only. No call reads anything, and a driver asks its provider for no incoming data. There is no free text: a call names a
+// template and fills its typed fields. There is no queue: a driver makes one try inside the caller's deadline. A host must go on when
+// a call fails.
+//
+// A send has one of four results: accepted (the provider took it, not that anyone received or read it), unknown (it was sent and no
+// reply came), counted (the template is marked "counts, is not delivered") or a refusal. A refusal is a Connect error with the
+// atoom.common.v1alpha1.Refusal detail; it never holds a value of the request, a recipient, a text or a word of the provider.
+//
+//   reason       code                 when                                                             try the same request again?
+//   schema       invalid_argument     a missing or extra field or recipient, a value of the wrong type   never
+//                                     or outside its range, a key or a name of the wrong form
+//   template     not_found            an unknown template, or one that is not for this caller            never
+//   destination  not_found            an unknown destination, or one that is not for this caller         never
+//   content      failed_precondition  a field does not fit its pattern or words, the text has the form   never
+//                                     of a link or a secret, or the recipient is outside the class
+//   bound        failed_precondition  the text is too long                                             never
+//   conflict     already_exists       the same idempotency key with another request                      never
+//   quota        resource_exhausted   the driver's own limit or the provider's; the Wait detail says     yes, after the wait
+//                                     how long
+//   denied       permission_denied    the provider refuses: the account, the token, the recipient        never
+//   engine       unavailable          the driver, the provider or the network failed before the          yes
+//                                     message could have been taken
+//
+// "Never" means that the same request fails until somebody changes something. An error with no Refusal detail (a cut connection, the
+// caller's own deadline) says nothing about the message: it may have been sent. Repeating it with the same idempotency key is safe
+// while the driver runs.
+//
+// The socket guard may refuse before the port does: permission_denied with the reason "caller".
+//
+// Logged by a driver, one line for each call of Send: the caller (its uid or workload), the template, the destination, the urgency,
+// the locale, the outcome or the reason, and the time it took. Never logged: a recipient, a field, a text, an idempotency key, a
+// provider's reply, a secret, or a name that is not configured.
+syntax = "proto3";
+
+package atoom.notify.v1alpha1;
+
+import "google/protobuf/timestamp.proto";
+
+// NotifyService sends notices.
+service NotifyService {
+  // Capabilities says which destinations and templates this caller may use, the longest text and the driver's build.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Send sends one notice.
+  rpc Send(SendRequest) returns (SendResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated Destination destinations = 1;  // by name
+  repeated Template templates = 2;        // by name
+  uint32 text_limit = 3;                  // the longest rendered text, in characters
+  string build = 4;                       // changes with the driver's version and its templates
+}
+
+// Kind says what a destination is.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_NAMED = 1;  // an address list or a chat of the configuration; a call names no recipient
+  KIND_CLASS = 2;  // a rule for who may receive; a call names one recipient
+}
+
+// Destination is a name of the configuration. It holds no address.
+message Destination {
+  string name = 1;
+  Kind kind = 2;
+  repeated string templates = 3;  // a class: the templates it takes. Empty for a named destination, which takes any.
+}
+
+// Urgency is the template's, and a call cannot change it.
+enum Urgency {
+  URGENCY_UNSPECIFIED = 0;
+  URGENCY_NORMAL = 1;  // sent silently where the provider can
+  URGENCY_URGENT = 2;  // sent with a sound where the provider can
+}
+
+// Template is a fixed sentence with typed fields.
+message Template {
+  string name = 1;
+  Urgency urgency = 2;
+  repeated string locales = 3;  // the locales it has a text for
+  string default_locale = 4;    // the one used when the call asks for none, or for one it has no text for
+  bool counted = 5;             // counts, is not delivered
+}
+
+message SendRequest {
+  string destination = 1;
+  // The recipient, for a class destination and only for one. Mail: one plain address. It is never logged or returned.
+  string recipient = 2;
+  string template = 3;
+  // Every field of the template and no other, at most 16.
+  map<string, Value> fields = 4;
+  // A BCP 47 tag, at most 35 bytes; empty, or one the template has no text for, means the default locale. Never a refusal.
+  string locale = 5;
+  // 1 to 128 characters of ASCII letters, digits and "-_./:". A repeat of a key answers the first answer and sends nothing, for as
+  // long as the driver keeps it (48 hours by default), in memory: not across a restart. Keys are the caller's own: two callers may
+  // use one. Put the period into the key when a repeat is wanted. Do not put a recipient into it.
+  string idempotency_key = 6;
+}
+
+// Value is the value of one field, of the type that the template declares.
+message Value {
+  oneof value {
+    sint64 number = 1;                        // a whole number in the template's range
+    google.protobuf.Timestamp time = 2;       // between 1970 and 2199; rendered in UTC, to the minute
+    string ip = 3;                            // one IPv4 or IPv6 address, without a zone
+    string word = 4;                          // one of the template's words
+    string string_value = 5;                  // one line that fits the template's pattern and length
+  }
+}
+
+message SendResponse {
+  oneof outcome {
+    Accepted accepted = 1;
+    Unknown unknown = 2;
+    Counted counted = 3;
+  }
+}
+
+// Accepted says that the provider took the message. It does not say that anyone received or read it.
+message Accepted {
+  google.protobuf.Timestamp time = 1;
+  string reference = 2;  // the provider's message reference, as the driver knows it; never the provider's reply text
+  string locale = 3;     // the locale used
+  // recipients_refused is how many recipients of the named destination the provider refused while it took the message for the
+  // others; 0 when all were taken. They are not tried again. When the provider refuses all, the call is refused instead.
+  uint32 recipients_refused = 4;
+}
+
+// Unknown says that the message was sent and no reply came: it may or may not have arrived. A repeat of the key answers unknown and
+// sends nothing; a caller that prefers two copies of an urgent notice to none sends with a new key.
+message Unknown {
+  string locale = 1;
+}
+
+// Counted says that the call was counted and nothing was sent.
+message Counted {}
+
+// Wait is an error detail beside the Refusal of quota: the same request may pass after this time.
+message Wait {
+  uint64 wait_ms = 1;
+}
