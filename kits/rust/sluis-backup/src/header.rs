@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::item::valid_part;
 use crate::json::{self, B64};
 use crate::key::{ArchiveKey, Identity, P384_METHOD, is_recipient, is_thumbprint};
+use crate::pair::{self, PAIR_METHOD};
 use crate::{FORMAT_VERSION, Labels};
 
 /// The most recipients of an archive.
@@ -29,11 +30,13 @@ const MAC_LINE: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stanza {
-    /// What the sender adds for the recipient; for [`crate::P384_METHOD`] the ephemeral public key. Empty when the method has none.
+    /// What the sender adds for the recipient: for [`crate::P384_METHOD`] the ephemeral public key, and for [`PAIR_METHOD`] the ML-KEM
+    /// ciphertext before it. Empty when the method has none.
     enc: B64,
     /// How the key was wrapped. A reader passes over a stanza whose method it does not know.
     method: String,
-    /// The recipient's fingerprint: for [`crate::P384_METHOD`] the RFC 7638 thumbprint of its public key.
+    /// The recipient's fingerprint: for [`crate::P384_METHOD`] the RFC 7638 thumbprint of its public key, and for [`PAIR_METHOD`] the label
+    /// of the pair.
     recipient: String,
     /// The wrapped key.
     wrapped: B64,
@@ -41,7 +44,7 @@ pub struct Stanza {
 
 impl Stanza {
     /// A stanza of the method `method` for the recipient with the fingerprint `recipient`. A stanza of a method other than
-    /// [`crate::P384_METHOD`] can be made, and [`crate::Builder::seal`] does not write it.
+    /// [`crate::P384_METHOD`] and [`PAIR_METHOD`] can be made, and [`crate::Builder::seal`] does not write it.
     ///
     /// # Errors
     ///
@@ -79,7 +82,7 @@ impl Stanza {
 
     /// Whether this release knows the method, and so may write it.
     pub(crate) fn is_known(&self) -> bool {
-        self.method == P384_METHOD
+        self.method == P384_METHOD || self.method == PAIR_METHOD
     }
 
     /// The rules of a method that is known are its own. Those of any other method only bound what is passed over.
@@ -92,7 +95,17 @@ impl Stanza {
         if !method {
             return Err(Error::Header("a recipient's method is not a name"));
         }
-        let max = if self.is_known() {
+        // Both parts of this one have one length each.
+        if self.method == PAIR_METHOD {
+            if !pair::is_label(&self.recipient) {
+                return Err(Error::Header("a recipient is not the label of a pair"));
+            }
+            if self.enc.0.len() != pair::ENC || self.wrapped.0.len() != pair::WRAPPED {
+                return Err(Error::Header("a key wrapped for a pair has another length"));
+            }
+            return Ok(());
+        }
+        let max = if self.method == P384_METHOD {
             if !is_thumbprint(&self.recipient) {
                 return Err(Error::Header("a recipient is not an RFC 7638 thumbprint"));
             }

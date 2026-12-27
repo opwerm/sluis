@@ -10,6 +10,7 @@ require (
 	atoom.id/common v0.34.0
 	atoom.id/destination v0.34.0
 	atoom.id/key v0.34.0
+	atoom.id/key/pair v0.34.0
 	atoom.id/key/pinrelease v0.34.0
 	atoom.id/key/slotplan v0.34.0
 	atoom.id/key/software v0.34.0

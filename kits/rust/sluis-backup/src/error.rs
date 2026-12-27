@@ -20,6 +20,13 @@ pub enum Error {
         "the key cannot be unwrapped: the wrap was changed, or it was made for another boundary or key"
     )]
     Unwrap,
+    /// A wrap for a pair is asked for, or is to be opened, with another pair than its context names.
+    #[error("the wrap is for another recipient than the key that was given")]
+    Recipient,
+    /// The holder of a pair's P-384 half gave no shared secret, in the holder's own words. So a card that did not answer is not
+    /// taken for a wrap that was changed.
+    #[error("the P-384 key of the pair made no key agreement: {0}")]
+    Agree(#[source] atoom_key_pair::AgreeError),
     #[error("the header of the archive was changed")]
     HeaderMac,
     #[error(
@@ -65,6 +72,8 @@ impl Error {
             Self::Header(_) => "header",
             Self::NoKey(_) => "no-key",
             Self::Unwrap => "unwrap",
+            Self::Recipient => "recipient",
+            Self::Agree(_) => "agree",
             Self::HeaderMac => "header-mac",
             Self::Chunk(_) => "chunk",
             Self::Tar(_) => "tar",

@@ -1,0 +1,92 @@
+package wrap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+
+	"atoom.id/key/pair"
+)
+
+// The second form of a wrap (ADR 0101): a data key sealed for a pair of an ML-KEM-1024 key and a P-384 key, so that whoever
+// wants to open it must break both. The form is atoom's, pair.Form, and its name stands in what the wrap is bound to, so a
+// wrap of one form never opens as one of the other. What sluis binds a wrap to is the same in both forms: Context.info.
+//
+// Nothing makes or opens such a wrap yet.
+
+const (
+	// PairEncLen is the length of what the sender adds: the ML-KEM ciphertext and an ephemeral P-384 point.
+	PairEncLen = pair.EncapsulatedSize
+	// PairWrappedLen is the length of a data key that is sealed for a pair.
+	PairWrappedLen = DataKeyLen + pair.Overhead
+)
+
+// ErrRecipient is a context that names another recipient than the pair that was given.
+var ErrRecipient = errors.New("wrap: the context names another recipient than this pair")
+
+// pairBinding is what a wrap for the pair p is bound to: the octets of info. It refuses a context that is not for p, and one
+// that info would not write in the one way that both languages read: a part that is longer than its length field can say, and
+// a tenant that is left out in place of "-".
+func (c Context) pairBinding(p *pair.Public) ([]byte, error) {
+	if c.Recipient != p.Label() {
+		return nil, ErrRecipient
+	}
+	if c.Tenant == "" {
+		return nil, errors.New(`wrap: the context names no tenant, not even "-"`)
+	}
+	for _, s := range []string{c.Boundary, c.Tenant, c.Purpose} {
+		if len(s) > math.MaxUint16 {
+			return nil, errors.New("wrap: a part of the context is too long")
+		}
+	}
+	return c.info(), nil
+}
+
+// SealPair wraps dataKey for both public halves of recipient, whose label c.Recipient must be. It returns what the recipient
+// needs beside its keys (PairEncLen bytes) and the wrapped key (PairWrappedLen bytes). Neither is secret.
+func SealPair(c Context, recipient *pair.Public, dataKey []byte) (enc, wrapped []byte, err error) {
+	if recipient == nil {
+		return nil, nil, errors.New("wrap: no recipient")
+	}
+	binding, err := c.pairBinding(recipient)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(dataKey) != DataKeyLen {
+		return nil, nil, errors.New("wrap: data key is not 32 bytes")
+	}
+	if enc, wrapped, err = recipient.Seal(binding, dataKey); err != nil {
+		return nil, nil, fmt.Errorf("wrap: %w", err)
+	}
+	return enc, wrapped, nil
+}
+
+// OpenPair opens a wrap that SealPair made for the pair of key, whose label c.Recipient must be. It asks the P-384 half for
+// one key agreement, and for none when the context names another recipient or a part of the wrap has another length.
+//
+// For errors.Is, a refusal is ErrRecipient; or pair.ErrOpen, a wrap that does not open, which says nothing more; or
+// pair.ErrAgree, an agreement that failed, with the error of whoever holds the P-384 half. So a card that did not answer is
+// not taken for a wrap that was changed. A call without a key or with a context that is none is another error. The caller
+// wipes the data key.
+func OpenPair(ctx context.Context, c Context, key *pair.Private, enc, wrapped []byte) ([]byte, error) {
+	if key == nil {
+		return nil, errors.New("wrap: no key to open with")
+	}
+	binding, err := c.pairBinding(key.Public())
+	if err != nil {
+		return nil, err
+	}
+	if len(enc) != PairEncLen || len(wrapped) != PairWrappedLen {
+		return nil, fmt.Errorf("wrap: a part has the wrong length: %w", pair.ErrOpen)
+	}
+	dataKey, err := key.Open(ctx, binding, enc, wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("wrap: %w", err)
+	}
+	if len(dataKey) != DataKeyLen {
+		clear(dataKey)
+		return nil, fmt.Errorf("wrap: unwrapped key has the wrong length: %w", pair.ErrOpen)
+	}
+	return dataKey, nil
+}

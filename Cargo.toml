@@ -42,6 +42,8 @@ atoom-index = { git = "https://atoom.id/git", tag = "v0.34.0" }
 atoom-index-sqlite = { git = "https://atoom.id/git", tag = "v0.34.0" }
 atoom-transport = { git = "https://atoom.id/git", tag = "v0.34.0" }
 atoom-transport-spool = { git = "https://atoom.id/git", tag = "v0.34.0" }
+# The key pair: a small key sealed for an ML-KEM-1024 and a P-384 key together. sluis-backup alone takes it, and no program uses it yet.
+atoom-key-pair = { git = "https://atoom.id/git", tag = "v0.34.0" }
 # The audit emitter, pinned by release tag: kits/rust/sluis-audit is a thin wrapper over it (the table of sluis, the Mac of key@,
 # the names of sluis). v0.30.0 is the newest audit release, and is on atoom v0.24.0: until audit releases on the atoom above, the
 # tree holds that second copy of atoom-common, atoom-socket and atoom-transport, used by the emitter alone (its correlation id is

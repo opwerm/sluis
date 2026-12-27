@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,10 +15,12 @@ import (
 	"testing"
 )
 
+// vectorKey is a P-384 key; or a pair, when it has the seed of an ML-KEM-1024 key: then public is both halves and thumbprint its label.
 type vectorKey struct {
-	Private    string `json:"private"`
-	Public     []byte `json:"public"`
-	Thumbprint string `json:"thumbprint"`
+	MLKEM1024Seed string `json:"mlkem1024_seed,omitempty"`
+	Private       string `json:"private"`
+	Public        []byte `json:"public"`
+	Thumbprint    string `json:"thumbprint"`
 }
 
 // archive is one whole archive: in the vectors, or in a file beside them.
@@ -52,9 +55,11 @@ type vectorFile struct {
 }
 
 const about = "The backup archive (docs/reference/backup-archive.md). An archive to read is the parts of a case, one after the other, " +
-	"opened with the private key of its key (a P-384 scalar, for tests only). want is null for an archive that is whole, or the name of the " +
+	"opened with the private key of its key (a P-384 scalar, for tests only; a pair has the seed of an ML-KEM-1024 key beside it, public is then " +
+	"both public halves, and thumbprint the label of the pair). want is null for an archive that is whole, or the name of the " +
 	"refusal. state is what the archive small holds, so that a writer can be held to its tar. Made by " +
-	"`go test ./kits/conformance/backup -update`; written-by-rust.archive holds the same state, written by kits/rust/sluis-backup."
+	"`go test ./kits/conformance/backup -update`; written-by-rust.archive and written-by-rust-pair.archive hold the same state, written by " +
+	"kits/rust/sluis-backup."
 
 func some(boundary, id string, version uint64, value string) item {
 	return item{Address: boundary + "/" + id, Value: []byte(value), Version: fmt.Sprint(version)}
@@ -121,7 +126,11 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		v.Keys[n] = vectorKey{hex.EncodeToString(k.Bytes()), der, thumbprint(k.PublicKey())}
+		v.Keys[n] = vectorKey{"", hex.EncodeToString(k.Bytes()), der, thumbprint(k.PublicKey())}
+	}
+	for _, n := range []string{"pair", "other-pair"} {
+		h := holderOf(n)
+		v.Keys[n] = vectorKey{hex.EncodeToString(mlkemSeed(n)), hex.EncodeToString(h.p384.Bytes()), h.public(), h.name()}
 	}
 	data := map[string][]byte{}
 	add := func(name, file string, b []byte) {
@@ -354,6 +363,64 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	i("an item has a time that is not in UTC", replace(`,"value"`, `,"expires_at":"2027-01-01T00:00:00+01:00","value"`))
 	i("the last item has no newline", func(b []byte) []byte { return b[:len(b)-1] })
 	i("an empty line", replace("\n", "\n\n"))
+
+	// ---- A recipient that is a pair of an ML-KEM-1024 key and a P-384 key
+	add("pair", "", makeArchive("pair", smallState(), change{recipients: []string{"pair", "recovery"}}))
+	if rust, err = os.ReadFile(rustPairArchive); err != nil {
+		t.Fatal(err)
+	}
+	add("written-by-rust-pair", rustPairArchive, rust)
+	for _, of := range []string{"pair", "written-by-rust-pair"} {
+		by := map[string]string{"pair": "an archive for a pair", "written-by-rust-pair": "one for a pair that the Rust library wrote"}[of]
+		one(by+": the pair opens it", "pair", "", whole(of)...)
+		one(by+": the P-384 key beside the pair opens it", "recovery", "", whole(of)...)
+		one(by+": another pair does not", "other-pair", "no-key", whole(of)...)
+		one(by+": a P-384 key that is no recipient does not", "restore", "no-key", whole(of)...)
+	}
+	b := data["pair"]
+	var ph header
+	if err := parse(b[len(magic):len(magic)+bytes.IndexByte(b[len(magic):], '\n')], &ph); err != nil {
+		t.Fatal(err)
+	}
+	own, me, them := ph.Recipients[0], holderOf("pair").name(), holderOf("other-pair").name()
+	text := base64.StdEncoding.EncodeToString
+	enc, wrapped := text(own.Enc), text(own.Wrapped)
+	// swap puts one text of the header in the place of another, by someone without the archive key.
+	swap := func(name, key, want, from, to string) {
+		at := bytes.Index(b, []byte(from))
+		if at < 0 || bytes.Count(b, []byte(from)) != 1 {
+			t.Fatalf("%s: %q does not stand once in the header", name, from)
+		}
+		one("an archive for a pair: "+name, key, want, part{Of: "pair", To: at}, part{Hex: hex.EncodeToString([]byte(to))},
+			part{Of: "pair", From: at + len(from), To: len(b)})
+	}
+	flipped := func(b []byte, at int) string {
+		b = slices.Clone(b)
+		b[at] ^= 1
+		return text(b)
+	}
+	const head = 32         // characters of a text that stand once in the header
+	tail := len(enc) - head // and those at its end: enc fills whole groups of base64
+	swap("the first octet of enc changed", "pair", "unwrap", enc[:head], flipped(own.Enc, 0)[:head])
+	swap("the last octet of enc changed", "pair", "unwrap", enc[tail:], flipped(own.Enc, len(own.Enc)-1)[tail:])
+	swap("the first octet of wrapped changed", "pair", "unwrap", wrapped, flipped(own.Wrapped, 0))
+	swap("the last octet of wrapped changed", "pair", "unwrap", wrapped, flipped(own.Wrapped, len(own.Wrapped)-1))
+	swap("the wrap for the pair changed, read by the other recipient", "recovery", "header-mac", wrapped, flipped(own.Wrapped, 0))
+	swap("another boundary", "pair", "unwrap", `"boundary":"dev"`, `"boundary":"prod"`)
+	swap("another pair in its place", "pair", "no-key", me, them)
+	swap("another pair in its place, which cannot open it either", "other-pair", "unwrap", me, them)
+	swap("a later form, which the reader does not know", "pair", "no-key", pairMethod, "atoom-key-pair-v2")
+	swap("a later form, read by the other recipient", "recovery", "header-mac", pairMethod, "atoom-key-pair-v2")
+	swap("the method of a P-384 key", "pair", "header", pairMethod, method)
+	swap("enc without its last octet", "pair", "header", enc[tail:], text(own.Enc[:len(own.Enc)-1])[tail:])
+	swap("enc with one octet more", "pair", "header", enc[tail:], text(append(slices.Clone(own.Enc), 0))[tail:])
+	swap("wrapped without its last octet", "pair", "header", wrapped, text(own.Wrapped[:len(own.Wrapped)-1]))
+	swap("wrapped with one octet more", "pair", "header", wrapped, text(append(slices.Clone(own.Wrapped), 0)))
+	swap("a label without its last character", "pair", "header", me, me[:51])
+	swap("a label with one character more", "pair", "header", me, me+"a")
+	swap("a label in capitals", "pair", "header", me, strings.ToUpper(me))
+	swap("a label in another spelling", "pair", "header", me, me[:51]+"b")
+	swap("a thumbprint in the place of the label", "pair", "header", me, thumbprint(holderOf("pair").p384.PublicKey()))
 	return v, data
 }
 
@@ -380,7 +447,7 @@ func TestTheVectorsAreTheOnesThisPackageMakes(t *testing.T) {
 	}
 	files := map[string][]byte{vectors: b.Bytes()}
 	for _, a := range v.Archives {
-		if a.File != "" && a.File != rustArchive {
+		if a.File != "" && a.File != rustArchive && a.File != rustPairArchive {
 			files[a.File] = data[a.Name]
 		}
 	}
@@ -439,7 +506,7 @@ func TestASecondReaderGivesEachVectorItsVerdict(t *testing.T) {
 				}
 				b = append(append(b, data[p.Of][p.From:p.To]...), own...)
 			}
-			_, err := open(b, seeded(c.Key))
+			_, err := open(b, holderOf(c.Key))
 			var got refused
 			errors.As(err, &got)
 			want := ""
@@ -459,7 +526,7 @@ func laterStanza(recipient string, enc, wrapped int) stanza {
 }
 
 func verdict(b []byte, key string) string {
-	_, err := open(b, seeded(key))
+	_, err := open(b, holderOf(key))
 	var got refused
 	errors.As(err, &got)
 	return string(got)
@@ -558,16 +625,19 @@ func TestAStanzaIsHeldToTheBoundsOfItsMethod(t *testing.T) {
 // verifies: REQ-BACKUP-006, REQ-BACKUP-050
 func TestTheArchiveOfTheRustLibraryHoldsTheState(t *testing.T) {
 	v, data := read(t)
-	for _, name := range []string{"small", "written-by-rust"} {
-		for _, key := range []string{"restore", "recovery"} {
-			o, err := open(data[name], seeded(key))
+	for name, keys := range map[string][]string{
+		"small": {"restore", "recovery"}, "written-by-rust": {"restore", "recovery"},
+		"pair": {"pair", "recovery"}, "written-by-rust-pair": {"pair", "recovery"},
+	} {
+		for _, key := range keys {
+			o, err := open(data[name], holderOf(key))
 			if err != nil {
 				t.Fatalf("%s, %s: %v", name, key, err)
 			}
 			m, s := o.manifest, v.State
 			if m.Boundary != s.Boundary || m.ConfigDigest != s.ConfigDigest || m.CreatedAt != s.CreatedAt || m.FormatVersion != 1 ||
 				m.ReadUntil != s.ReadUntil || m.Release != s.Release || m.SchemaVersion != s.SchemaVersion ||
-				!slices.Equal(m.Recipients, []string{v.Keys["restore"].Thumbprint, v.Keys["recovery"].Thumbprint}) {
+				!slices.Equal(m.Recipients, []string{v.Keys[keys[0]].Thumbprint, v.Keys[keys[1]].Thumbprint}) {
 				t.Errorf("%s: the manifest is %+v", name, m)
 			}
 			if !reflect.DeepEqual(o.files, s.Files) {
