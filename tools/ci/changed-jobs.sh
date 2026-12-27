@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Say which of the code jobs of light.yaml have to run: go (code-go-checks and code-go-tests), tools (code-tools), rust (code-rust),
-# and whether the change can change a dependency (deps), for which a pull request runs the advisory check too.
+# and whether the change can change a dependency (deps), for which a pull request runs the advisory check too, or can affect
+# keys, storage or backup (restore), for which a pull request runs the backup, restore and lost-node smokes too.
 #
 #   EVENT=push GH_TOKEN=... GITHUB_REPOSITORY=... changed-jobs.sh   the change since the newest commit of main whose checks passed
 #   EVENT=pull_request BASE=<commit> changed-jobs.sh                the change since <commit>
 #   changed-jobs.sh --files                                         the changed paths are on the standard input, one on each line
 #
-# The answer is four lines on the standard output, `go=`, `tools=`, `rust=` and `deps=`, each `true` or `false`; the standard
-# error says why.
+# The answer is five lines on the standard output, `go=`, `tools=`, `rust=`, `deps=` and `restore=`, each `true` or `false`;
+# the standard error says why.
 # IN EVERY CASE OF DOUBT THE JOB RUNS: a run by hand or of the night, a base that is unknown or cannot be read, a change with no
 # file, and a file that no rule below names. So the rules say only what CANNOT affect a job: a new folder runs all three code
 # jobs until it is listed. `deps` is the exception for an unnamed file: see judge_deps.
@@ -28,7 +29,7 @@ mark() {
 
 answer() {
     local job
-    for job in go tools rust deps; do
+    for job in go tools rust deps restore; do
         if [ -n "${why[$job]:-}" ]; then
             echo "changed-jobs: $job runs: ${why[$job]}" >&2
             echo "$job=true"
@@ -41,7 +42,7 @@ answer() {
 
 # Everything runs, whatever changed.
 all() {
-    mark go tools rust deps -- "$1"
+    mark go tools rust deps restore -- "$1"
     answer
     exit 0
 }
@@ -67,10 +68,58 @@ judge_deps() {
     mark deps -- "$1 changed"
 }
 
+# judge_restore <path>: mark `restore` when the file can affect keys, storage or backup, which the job restore-smokes of
+# light.yaml proves on the local installation (the backup, restore and lost-node smokes). The same rule of doubt: the
+# second list says what CANNOT affect them, and a file that neither list names runs them. The first list comes first,
+# because a path of it may match a wider pattern of the second. tools/ci/changed_test.go holds the rules to what the
+# executables under test are built of.
+judge_restore() {
+    case "$1" in
+        # The job, its recipes, its toolchain and the versions of what it is built from.
+        .github/workflows/light.yaml | tools/ci/changed-jobs.sh | tools/ci/archive.sh | Justfile) ;;
+        devbox.json | devbox.lock | rust-toolchain.toml | go.mod | go.sum | Cargo.toml | Cargo.lock) ;;
+        # The actors that hold the keys, the data and the secrets and make the backup, and their drivers.
+        actors/key/* | actors/store/* | actors/kv/* | actors/exporter/* | drivers/key/* | drivers/store/* | drivers/exporter/*) ;;
+        # The contracts and the schemas of the key plan, the backup, the boundary and the bootstrap file.
+        proto/* | gen/* | third_party/* | schema/schema.go) ;;
+        schema/key-plan/* | schema/backup-plan/* | schema/boundary/* | schema/bootstrap/* | schema/kv-store/*) ;;
+        # The installation, its identity provider, and the programs that drive the smokes.
+        deploy/local/* | tests/installations/local/* | tests/e2e/person/* | cli/sluis/* | tools/internal/jsondoc/*) ;;
+        tools/harness/ca/* | tools/harness/config-seed/* | tools/harness/kclogin/* | tools/harness/upstream-subjects/*) ;;
+
+        # What cannot affect them: pages, the website, the prose and what only GitHub or a release reads.
+        docs/* | site/* | .claude/*.md | .github/ISSUE_TEMPLATE/* | lychee.toml | renovate.json) return 0 ;;
+        AGENTS.md | CHANGELOG.md | CLAUDE.md | CONTRIBUTING.md | GOVERNANCE.md | README.md | SECURITY.md | LICENSE) return 0 ;;
+        .github/workflows/* | .github/actions/* | .github/devbox/* | .github/dependabot.yaml) return 0 ;;
+        .golangci.yaml | .goreleaser.yaml | tools/ci/*) return 0 ;;
+        # The other actors and drivers, and the parts of the kits that the programs under test are not built of.
+        actors/adapter-upstream-oidc/* | actors/ca/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
+        actors/policy/* | actors/reader/* | actors/session/* | actors/signer/* | actors/writer/*) return 0 ;;
+        actors/README.md | drivers/README.md | drivers/indexer/* | drivers/writer/* | cli/README.md) return 0 ;;
+        kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/lifetime/* | kits/go/tokencert/*) return 0 ;;
+        kits/rust/sluis-kit-echo/* | kits/conformance/*) return 0 ;;
+        schema/audit-catalogue/* | schema/audit-log/* | schema/exchange-trust/* | schema/front-host/*) return 0 ;;
+        schema/installation-client/* | schema/rate-bound/* | schema/sign-in-methods/*) return 0 ;;
+        schema/token-lifetime/* | schema/upstream/*) return 0 ;;
+        # Other tests, tools and deployments.
+        tests/auditcatalogue/* | tests/conformance/* | tests/deny/* | tests/deps/* | tests/e2e/*) return 0 ;;
+        tests/jwtbcp/* | tests/keys/* | tests/testdata/*) return 0 ;;
+        tools/advisories/* | tools/atoom/* | tools/audit/* | tools/auditlog/* | tools/checks/* | tools/configjson/*) return 0 ;;
+        tools/gen/* | tools/ocsf/* | tools/release/* | tools/verify/* | tools/workflows/*) return 0 ;;
+        tools/harness/audit-search/* | tools/harness/certifier/* | tools/harness/keyset-check/*) return 0 ;;
+        tools/harness/r2-temp-credential-spike/*) return 0 ;;
+        deploy/boards/* | deploy/release/* | deploy/vendor/* | deploy/verify/*) return 0 ;;
+
+        *) mark restore -- "$1 changed, and no rule says that it cannot affect keys, storage or backup" ;;
+    esac
+    mark restore -- "$1 changed"
+}
+
 # judge <path>: mark the jobs that the file can affect. The first rule that matches decides, so the order matters.
 judge() {
     local f=$1 said="$1 changed"
     judge_deps "$f"
+    judge_restore "$f"
     case "$f" in
         # What the jobs run with.
         .github/workflows/light.yaml | .github/actions/* | tools/ci/* | Justfile | devbox.json | devbox.lock | rust-toolchain.toml)
@@ -158,7 +207,7 @@ judge_lines() {
         n=$((n + 1))
         judge "$f"
     done
-    [ "$n" -gt 0 ] || mark go tools rust deps -- "no changed file was named"
+    [ "$n" -gt 0 ] || mark go tools rust deps restore -- "no changed file was named"
 }
 
 if [ "${1:-}" = --files ]; then

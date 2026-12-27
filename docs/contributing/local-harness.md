@@ -108,6 +108,8 @@ Run each as `devbox run -- just <recipe>`. The project needs Docker, and `SLUIS_
 
 The `smokes` job of CI runs the core: the smokes, the passkey smoke, the idle check, the CLI smoke and, last, the lost node smoke in its form `stolen`, on every push to `main` and before a release. The `smokes-certificate` job runs the preset `certificate`: `local-up` with the hand-off and the `x5c` check, the spine smoke, the hand-off check, the key set check and the CLI smoke. The `deny` job runs the matrix.
 
+A pull request that can affect keys, storage or backup runs three of these smokes before the merge, in the job `restore-smokes` of the workflow `Light`: `local-backup-smoke`, `local-restore-smoke` and `local-lost-node-smoke stolen`, on a new installation and in that order. [Which code jobs run](/contributing/tools/#which-code-jobs-run) says which changes these are.
+
 ## Images
 
 `local-up` builds every executable and image from the checkout by default, which is what a change to the code is judged by. It also runs the published images of a release and then builds nothing ([0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime)):

@@ -139,6 +139,12 @@ It also has the job `advisories` ([Advisories](#advisories)), which runs on a pu
 - **A file it does not know** does not count, unlike for the code jobs: a lock file cannot be recognised by its name. Add a new kind of lock file to `judge_deps` in the script; `go test ./tools/ci` fails when `tools/advisories` scans one that the script misses.
 - **In doubt it runs** too: a pull request whose base cannot be read, or with no changed file.
 
+The job `restore-smokes` runs the [backup, restore and lost-node smokes](/contributing/local-harness/) on the local installation, about 20 minutes, so that a broken restore is found before the merge. It too runs on a pull request alone (on `main` and on `release/**` branches Checks runs them), and only when the script answers `restore`:
+
+- **What counts.** The actors `key`, `store` and `exporter`, their drivers, the kits and contracts that these, the CLI and the smoke programs are built of, the schemas of the key plan, the backup plan, the boundary and the bootstrap file, `deploy/local/`, `tests/installations/local/` (with the identity provider), `tests/e2e/person/`, the harness programs they use, the recipes, the versions of the dependencies and toolchains, `light.yaml` and the script itself.
+- **What does not.** Pages, the website, the other actors and their drivers, other workflows, and other tests and tools. The script names each of them.
+- **In doubt it runs:** a file that neither list of `judge_restore` names, a base that cannot be read, a change with no file. `go test ./tools/ci` fails when a program under these smokes is built of a file that would not run them.
+
 And it has the job `conformance`, the [OpenID conformance suite](/standards/conformance/#what-runs-today) (`conformance.yaml`). The script has no say in it: it runs in every run, and `light` needs it to pass.
 
 The tests of the main Go module are the slowest check, so they run beside the contracts and the lint, in two parts:
@@ -150,7 +156,7 @@ The tests of the main Go module are the slowest check, so they run beside the co
 
 How `changed-jobs.sh` decides:
 
-- **In doubt a job runs.** The script lists what cannot affect a job, so a new folder runs all of them until it is listed. A run by hand, a base it cannot read and a change to what the jobs run with (the `light.yaml` workflow, the actions, `tools/ci/`, the `Justfile`, the devbox files, the Rust toolchain) run them too.
+- **In doubt a job runs.** The script lists what cannot affect a job, so a new folder runs all the code jobs and `restore-smokes` until it is listed. A run by hand, a base it cannot read and a change to what the jobs run with (the `light.yaml` workflow, the actions, `tools/ci/`, the `Justfile`, the devbox files, the Rust toolchain) run them too.
 - **What it compares with.** A pull request: its base. A push to `main`: the newest commit of `main` whose run passed, so that a job which failed runs again until it passes.
 - **Every night** everything runs on `main`, whatever changed.
 - **A new input.** When a test or a crate starts to read a file outside its own folder, `go test ./tools/ci` fails until the script runs that job for it.

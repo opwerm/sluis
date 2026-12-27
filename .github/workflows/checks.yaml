@@ -3,8 +3,9 @@
 # matrix, the smokes of the local installation, the advisories, the release rehearsal and the candidate rehearsal. It
 # runs on every push to main, on every push to a release/** branch (the branch of a release's pull request, so that the
 # full set runs before the merge that starts a candidate), in the merge queue and by hand. A pull request runs the quick
-# set instead (light.yaml, whose job `light` is its required check). It never publishes (site.yaml does). The release
-# gate reads its run on main (tools/release/gate.sh).
+# set instead (light.yaml, whose job `light` is its required check). Of the smokes, a pull request that can affect keys,
+# storage or backup runs three there too (its job `restore-smokes`, the steps of the job `smokes` here: keep them alike).
+# It never publishes (site.yaml does). The release gate reads its run on main (tools/release/gate.sh).
 name: Checks
 
 on:

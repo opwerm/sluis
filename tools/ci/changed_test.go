@@ -13,17 +13,18 @@ import (
 )
 
 // The tests of changed-jobs.sh, which says which code jobs of light.yaml run, and whether a pull request runs the advisory
-// check. A job that does not run is counted as passed, so the script's rules are held to what the sources of each job name,
-// and to the lock files that tools/advisories scans.
+// check and the restore smokes. A job that does not run is counted as passed, so the script's rules are held to what the
+// sources of each job name, to the lock files that tools/advisories scans, and to what the programs under the restore
+// smokes are built of.
 
 const root = "../.."
 
 // jobs is the answer of the script.
-type jobs struct{ Go, Tools, Rust, Deps bool }
+type jobs struct{ Go, Tools, Rust, Deps, Restore bool }
 
 var (
 	none   = jobs{}
-	all    = jobs{true, true, true, true}
+	all    = jobs{true, true, true, true, true}
 	code   = jobs{Go: true, Tools: true, Rust: true} // every code job, and no dependency changed
 	onlyGo = jobs{Go: true}
 	goRust = jobs{Go: true, Rust: true}
@@ -36,6 +37,12 @@ func deps(j jobs) jobs {
 	return j
 }
 
+// restored is the answer for a change that runs the restore smokes too.
+func restored(j jobs) jobs {
+	j.Restore = true
+	return j
+}
+
 func script(t *testing.T) string {
 	t.Helper()
 	p, err := filepath.Abs("changed-jobs.sh")
@@ -45,7 +52,7 @@ func script(t *testing.T) string {
 	return p
 }
 
-// answer reads the four lines of the script, which must be all of its standard output.
+// answer reads the five lines of the script, which must be all of its standard output.
 func answer(t *testing.T, out string) jobs {
 	t.Helper()
 	got := map[string]bool{}
@@ -57,10 +64,10 @@ func answer(t *testing.T, out string) jobs {
 		}
 		got[name] = value == "true"
 	}
-	if len(lines) != 4 || len(got) != 4 {
-		t.Fatalf("the script printed %q, want go=, tools=, rust= and deps=", out)
+	if len(lines) != 5 || len(got) != 5 {
+		t.Fatalf("the script printed %q, want go=, tools=, rust=, deps= and restore=", out)
 	}
-	return jobs{got["go"], got["tools"], got["rust"], got["deps"]}
+	return jobs{got["go"], got["tools"], got["rust"], got["deps"], got["restore"]}
 }
 
 func judge(t *testing.T, files ...string) jobs {
@@ -130,10 +137,138 @@ func TestTheJobsOfTypicalChanges(t *testing.T) {
 		"no file at all":                      {nil, all},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := judge(t, c.files...); got != c.want {
-				t.Errorf("%v: %+v, want %+v", c.files, got, c.want)
+			// The restore smokes have their own table (TestWhatRunsTheRestoreSmokes).
+			got, want := judge(t, c.files...), c.want
+			got.Restore, want.Restore = false, false
+			if got != want {
+				t.Errorf("%v: %+v, want %+v", c.files, got, want)
 			}
 		})
+	}
+}
+
+// The backup, restore and lost-node smokes run for a change that can affect keys, storage or backup, and in doubt.
+func TestWhatRunsTheRestoreSmokes(t *testing.T) {
+	for name, c := range map[string]struct {
+		files []string
+		want  bool
+	}{
+		"the key actor":                          {[]string{"actors/key/internal/keyd/server.go"}, true},
+		"the store actor":                        {[]string{"actors/store/src/restore/rollforward.rs"}, true},
+		"the exporter":                           {[]string{"actors/exporter/src/keyset.rs"}, true},
+		"a driver of keys":                       {[]string{"drivers/key/software/main.go"}, true},
+		"a driver of storage":                    {[]string{"drivers/store/rqlite/src/main.rs"}, true},
+		"a driver of the exporter":               {[]string{"drivers/exporter/fs/src/main.rs"}, true},
+		"a Rust kit":                             {[]string{"kits/rust/sluis-backup/src/lib.rs"}, true},
+		"a Go kit":                               {[]string{"kits/go/store/store.go"}, true},
+		"a contract":                             {[]string{"proto/sluis/store/v2alpha1/store.proto"}, true},
+		"the schema of the key plan":             {[]string{"schema/key-plan/v1/key-plan.schema.json"}, true},
+		"the schema of the backup plan":          {[]string{"schema/backup-plan/v1/backup-plan.schema.json"}, true},
+		"the schema of the boundary":             {[]string{"schema/boundary/v1/boundary.schema.json"}, true},
+		"the local installation":                 {[]string{"deploy/local/local.sh"}, true},
+		"the smokes themselves":                  {[]string{"tests/e2e/person/restore.go"}, true},
+		"the seed of the configuration":          {[]string{"tools/harness/config-seed/seed.go"}, true},
+		"the identity provider":                  {[]string{"tests/installations/local/idp/start.sh"}, true},
+		"the recipes":                            {[]string{"Justfile"}, true},
+		"the workflow":                           {[]string{".github/workflows/light.yaml"}, true},
+		"the rules":                              {[]string{"tools/ci/changed-jobs.sh"}, true},
+		"a dependency":                           {[]string{"Cargo.lock"}, true},
+		"a page and the store":                   {[]string{"docs/a.md", "actors/store/src/lib.rs"}, true},
+		"a new folder":                           {[]string{"newthing/x"}, true},
+		"a new actor":                            {[]string{"actors/newthing/main.go"}, true},
+		"no file at all":                         {nil, true},
+		"documents only":                         {[]string{"docs/operations/restore.md", "docs/architecture/keys.yaml", "README.md"}, false},
+		"the site":                               {[]string{"site/src/x.astro", "site/yarn.lock"}, false},
+		"another actor":                          {[]string{"actors/session/internal/sessiond/authorize.go"}, false},
+		"the actor of the secret stores":         {[]string{"actors/kv/src/main.rs"}, true},
+		"another Rust actor":                     {[]string{"actors/policy/src/schema.rs"}, false},
+		"another driver":                         {[]string{"drivers/indexer/fs/src/main.rs"}, false},
+		"another test":                           {[]string{"tests/e2e/cli/commands.go"}, false},
+		"another workflow":                       {[]string{".github/workflows/checks.yaml"}, false},
+		"the release tools":                      {[]string{"tools/release/publish.go"}, false},
+		"a kit that the programs do not contain": {[]string{"kits/go/tokencert/x.go"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := judge(t, c.files...).Restore; got != c.want {
+				t.Errorf("%v: restore=%v, want %v", c.files, got, c.want)
+			}
+		})
+	}
+}
+
+// rustPathRE is a dependency of a crate on another crate of this repository.
+var rustPathRE = regexp.MustCompile(`^[A-Za-z0-9_-]+\s*=\s*\{.*\bpath\s*=\s*"([^"]+)"`)
+
+// crates returns the folders of the crates and of every crate of this repository that they are built of. The
+// dev-dependencies are not part of what the smokes run.
+func crates(t *testing.T, dirs []string) []string {
+	t.Helper()
+	found := map[string]bool{}
+	for len(dirs) > 0 {
+		dir := dirs[0]
+		dirs = dirs[1:]
+		if found[dir] {
+			continue
+		}
+		found[dir] = true
+		b, err := os.ReadFile(filepath.Join(root, dir, "Cargo.toml")) //nolint:gosec // a manifest of this repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		section := ""
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "[") {
+				section = l
+				continue
+			}
+			if !strings.HasSuffix(section, "dependencies]") || strings.HasSuffix(section, "dev-dependencies]") {
+				continue
+			}
+			if m := rustPathRE.FindStringSubmatch(l); m != nil {
+				dirs = append(dirs, path.Join(dir, m[1]))
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(found))
+}
+
+// Every source of the programs that the restore smokes prove must run them: the Go packages by `go list`, the crates by
+// their manifests.
+func TestEverySourceOfTheProgramsUnderTheRestoreSmokesRunsThem(t *testing.T) {
+	files := tracked(t)
+	// Without the packages of their tests, which the smokes do not run.
+	pkgs := list(t, ".", "./actors/key", "./drivers/key/...", "./drivers/exporter/...", "./cli/sluis",
+		"./tests/e2e/person", "./tools/harness/ca", "./tools/harness/config-seed", "./tools/harness/upstream-subjects")
+	sources := goSources(files, pkgs, func(goPackage) bool { return false })
+
+	var roots []string
+	for _, f := range files {
+		if path.Base(f) == "Cargo.toml" && (f == "actors/store/Cargo.toml" || f == "actors/exporter/Cargo.toml" ||
+			strings.HasPrefix(f, "drivers/store/") || strings.HasPrefix(f, "drivers/exporter/")) {
+			roots = append(roots, path.Dir(f))
+		}
+	}
+	built := crates(t, roots)
+	for _, k := range []string{"kits/rust/sluis-backup", "kits/rust/sluis-proto", "drivers/store/rqlite"} {
+		if !slices.Contains(built, k) {
+			t.Errorf("the search did not find the crate %s: the sweep is wrong", k)
+		}
+	}
+	for _, f := range files {
+		if slices.ContainsFunc(built, func(d string) bool { return strings.HasPrefix(f, d+"/") }) {
+			sources = append(sources, f)
+		}
+	}
+	for _, k := range []string{"kits/go/store", "tools/harness/kclogin", "actors/key/internal/keyd"} {
+		if !slices.ContainsFunc(sources, func(f string) bool { return path.Dir(f) == k }) {
+			t.Errorf("the search did not find the package %s: the sweep is wrong", k)
+		}
+	}
+	slices.Sort(sources)
+	for _, f := range slices.Compact(sources) {
+		if !judge(t, f).Restore {
+			t.Errorf("a program under the restore smokes is built of %s, and a change to it would not run them", f)
+		}
 	}
 }
 
@@ -195,15 +330,15 @@ func TestTheBaseOfTheChange(t *testing.T) {
 		want jobs
 	}{
 		"a pull request with a page":            {[]string{"EVENT=pull_request", "BASE=" + rust}, none},
-		"a pull request with a Rust file":       {[]string{"EVENT=pull_request", "BASE=" + first}, goRust},
+		"a pull request with a Rust file":       {[]string{"EVENT=pull_request", "BASE=" + first}, restored(goRust)},
 		"a pull request without a base":         {[]string{"EVENT=pull_request", "BASE="}, all},
 		"a pull request with an unknown base":   {[]string{"EVENT=pull_request", "BASE=" + unknown}, all},
 		"a run by hand":                         {[]string{"EVENT=workflow_dispatch", "BASE=" + rust}, all},
 		"the run of the night":                  {[]string{"EVENT=schedule", "BASE=" + rust}, all},
 		"an event nobody thought of":            {[]string{"EVENT=merge_group", "BASE=" + rust}, all},
 		"a push after a run that passed":        {[]string{"EVENT=push", "PASSED=" + rust + " " + first}, none},
-		"a push after a run that did not pass":  {[]string{"EVENT=push", "PASSED=" + first}, goRust},
-		"a push, a newer pass of another line":  {[]string{"EVENT=push", "PASSED=" + elsewhere + " " + first}, goRust},
+		"a push after a run that did not pass":  {[]string{"EVENT=push", "PASSED=" + first}, restored(goRust)},
+		"a push, a newer pass of another line":  {[]string{"EVENT=push", "PASSED=" + elsewhere + " " + first}, restored(goRust)},
 		"a push, and nothing has passed":        {[]string{"EVENT=push", "PASSED="}, all},
 		"a push, and only unknown commits":      {[]string{"EVENT=push", "PASSED=" + unknown}, all},
 		"a push, and the runs cannot be read":   {[]string{"EVENT=push", "BASE=" + rust}, all},
@@ -221,7 +356,7 @@ func TestTheBaseOfTheChange(t *testing.T) {
 	}
 	git("mv", "actors/x/src/a.rs", "docs/moved.md")
 	git("commit", "-q", "-m", "moved")
-	if got := decide(t, "EVENT=pull_request", "BASE="+page); got != goRust {
+	if got := decide(t, "EVENT=pull_request", "BASE="+page); got != restored(goRust) {
 		t.Errorf("a Rust file moved into the documentation: %+v", got)
 	}
 }
@@ -281,11 +416,17 @@ type goPackage struct {
 // goList lists the packages of this repository that the patterns are built of, seen from the module in dir.
 func goList(t *testing.T, dir string, patterns ...string) []goPackage {
 	t.Helper()
+	return list(t, dir, append([]string{"-test"}, patterns...)...)
+}
+
+// list is `go list -deps` of the arguments, flags and patterns; goList adds what the tests of the patterns are built of.
+func list(t *testing.T, dir string, patterns ...string) []goPackage {
+	t.Helper()
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"list", "-deps", "-test", "-tags", "sluis_test", "-f", "{{if not .Standard}}{{.Dir}}\t{{.DepOnly}}{{end}}"}, patterns...)
+	args := append([]string{"list", "-deps", "-tags", "sluis_test", "-f", "{{if not .Standard}}{{.Dir}}\t{{.DepOnly}}{{end}}"}, patterns...)
 	c := exec.Command("go", args...) //nolint:gosec // go list, with the patterns of this test
 	c.Dir = filepath.Join(abs, dir)
 	out, err := c.Output()
