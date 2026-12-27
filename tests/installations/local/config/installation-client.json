@@ -55,6 +55,14 @@
     ],
     "ttl_cap": "900s"
   },
+  "sessions": {
+    "id": "sessions",
+    "kind": "exchange",
+    "requires": [
+      "dev:example-app:user"
+    ],
+    "ttl_cap": "900s"
+  },
   "example-app": {
     "id": "example-app",
     "kind": "confidential",

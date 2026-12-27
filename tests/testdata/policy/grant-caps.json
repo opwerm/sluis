@@ -9,6 +9,14 @@
    "verbs": ["create", "get", "list", "update"],
    "ops": ["open", "seal"]
   },
+  "session.list": {
+   "verbs": ["get"],
+   "ops": ["open"]
+  },
+  "session.end": {
+   "verbs": ["delete"],
+   "ops": ["open"]
+  },
   "audit.seal": {
    "verbs": [],
    "ops": ["seal"]

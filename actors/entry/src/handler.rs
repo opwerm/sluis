@@ -24,6 +24,7 @@ use sluis_proto::sluis::session::v2alpha1::{
     SessionsEndRequest, SessionsPageRequest, SignOutPageRequest, SignOutRequest, TokenRequest,
     UserInfoRequest,
 };
+use sluis_proto::sluis::sessions::v2alpha1::SessionsServiceClient;
 use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
 use crate::Sockets;
@@ -35,6 +36,7 @@ use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refuse::{self, Refuse};
 use crate::routes::{self, Front};
 use crate::search;
+use crate::sessions;
 
 /// The path of the liveness probe, and its route name. An answered probe writes no audit record (S-3); a refused
 /// one is audited as `entry.health`, which the audit catalogue of an installation lists.
@@ -91,6 +93,8 @@ pub(crate) struct State {
     session: SessionServiceClient<sluis_kit::Transport>,
     exchange: ExchangeServiceClient<sluis_kit::Transport>,
     kv: KvServiceClient<sluis_kit::Transport>,
+    /// The sessions service of `session`, on the same socket as its sign-in service.
+    sessions: SessionsServiceClient<sluis_kit::Transport>,
     reader: ReaderServiceClient<sluis_kit::Transport>,
     docs: Source,
     limiter: Limiter,
@@ -122,6 +126,7 @@ impl State {
         Self {
             front,
             session: SessionServiceClient::new(session.transport(), session.config()),
+            sessions: SessionsServiceClient::new(session.transport(), session.config()),
             exchange: ExchangeServiceClient::new(exchange.transport(), exchange.config()),
             kv: KvServiceClient::new(kv.transport(), kv.config()),
             reader: ReaderServiceClient::new(reader.transport(), reader.config()),
@@ -654,6 +659,20 @@ async fn route(
                 .await?;
             kv_call(state, method, &parts.headers, query, body).await
         }
+        (Front::Identity, path) if path.starts_with(sessions::PREFIX) => {
+            trace.route = "sessions_api";
+            let method = path
+                .strip_prefix(sessions::PREFIX)
+                .and_then(sessions::Method::of)
+                .ok_or(Refuse::new(404, "route"))?;
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            // Counted before a byte of the body is read, by the address alone, as for `kv` (REQ-SEC-051).
+            state
+                .limiter
+                .address(Limit::SessionsAddress, &parts.headers)
+                .await?;
+            sessions_call(state, method, &parts.headers, query, body).await
+        }
         (Front::Audit, search::PATH) => {
             trace.route = "search";
             method_ok(&parts.method, &[Method::POST], "POST")?;
@@ -753,6 +772,33 @@ async fn kv_call(
         options = options.with_header(AUTHORIZATION, token.as_str());
     }
     let reply = kv::call(&state.kv, request, options)
+        .await
+        .map_err(|e| Refuse::connect(e.code))?;
+    Ok(Done::Json {
+        body: Bytes::from(reply),
+        public: false,
+    })
+}
+
+/// A call of `SessionsService` (ADR 0098). The `Authorization` header goes to `session` as it came, as a call of `kv` does.
+async fn sessions_call(
+    state: &State,
+    method: sessions::Method,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    if !query.is_empty() {
+        return Err(Refuse::new(400, "unknown_parameter"));
+    }
+    let token = authorization(headers)?;
+    let raw = read_json(headers, body, sessions::BODY_MAX).await?;
+    let request = sessions::request(method, &raw).map_err(bad)?;
+    let mut options = opts();
+    if !token.is_empty() {
+        options = options.with_header(AUTHORIZATION, token.as_str());
+    }
+    let reply = sessions::call(&state.sessions, request, options)
         .await
         .map_err(|e| Refuse::connect(e.code))?;
     Ok(Done::Json {

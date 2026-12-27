@@ -844,6 +844,55 @@ actions:
       subject: true
       sluis: {chains_ended: 2}
 
+  # An operator lists, or ends, the browser sign-ins of another person (ADR 0098). `user` is the operator: the record stands
+  # under their name, a refusal too, once the token has said who they are. The other person is named twice, each time by a
+  # pseudonym made as `user.uid` is and never by a value: `person_account` of the account the operator gave, which every
+  # record of a call that named one carries, and `person` of the person it belongs to, once policy allowed the call and the
+  # account was found. The record of a list is made before the list is answered.
+  - name: session.list
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Session List}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      person_account: {type: ident}
+      person: {type: ident}
+      listed: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, person_account: p1.202610.AAAAAAAAAAAAAAAAAAAAAA, person: p1.202610.BBBBBBBBBBBBBBBBBBBBBB, listed: 2}
+
+  - name: session.end
+    roll_forward: none
+    actor: session
+    class: 3002
+    activity: {id: 99, name: Session End}
+    outcomes: [success, failure]
+    tenant: optional
+    subject: optional
+    policy: optional
+    fields:
+      client: {type: ident}
+      jti: {type: ident}
+      person_account: {type: ident}
+      person: {type: ident}
+      all: {type: bool}
+      chains_ended: {type: uint}
+      sessions_ended: {type: uint}
+    example:
+      tenant: acme
+      subject: true
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis: {client: sluis-cli, jti: j-1, person_account: p1.202610.AAAAAAAAAAAAAAAAAAAAAA, person: p1.202610.BBBBBBBBBBBBBBBBBBBBBB, all: true, chains_ended: 2, sessions_ended: 1}
+
   - name: session.revoke
     roll_forward: none
     actor: session
@@ -1213,6 +1262,7 @@ actions:
   - {<<: *entry, name: entry.health, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}
   - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
+  - {<<: *entry, name: entry.sessions_api, example: {caller: harness-forwarder, operation: sessions_api, activity: {id: 1}, sluis: {route: sessions_api, http_status: 200}}}
   - {<<: *entry, name: entry.search, example: {caller: harness-forwarder, operation: search, activity: {id: 1}, sluis: {route: search, http_status: 200}}}
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.

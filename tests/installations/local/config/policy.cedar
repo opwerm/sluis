@@ -44,6 +44,16 @@ permit (
 )
 when { principal in [Account::"workforce/{{sub:alice}}"] };
 
+// A second test user, who signs in and holds no other grant: the person whose sign-ins the operator ends, and who is
+// refused when they ask for another's (ADR 0098).
+@id("bind-bob-user")
+permit (
+  principal is Person,
+  action == Action::"grant.hold",
+  resource == Grant::"dev:example-app:user"
+)
+when { principal in [Account::"workforce/{{sub:bob}}"] };
+
 // A sensitive scope is named in full.
 @id("bind-prod-admins")
 permit (
@@ -157,6 +167,21 @@ when { principal has grants && principal.grants.contains(Grant::"dev:kv:operator
 @step_up("max_age=300")
 forbid (principal is Person, action, resource in KvNode::"dev/restricted")
 unless { context has auth_age && context.auth_age <= 300 };
+
+// ---- The sign-ins of another person ----------------------------------------------------
+
+// An operator lists and ends the browser sign-ins of another person, with `sluis sessions` (ADR 0098). Without these rules
+// nobody may. The resource is the other person, named by an account, and this rule covers everybody.
+@id("bind-alice-sessions")
+permit (principal in Account::"workforce/{{sub:alice}}", action == Action::"grant.hold", resource == Grant::"dev:sessions:operator");
+
+@id("session-operate")
+permit (
+  principal is Person,
+  action in [Action::"session.list", Action::"session.end"],
+  resource is Account
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:sessions:operator") };
 
 // ---- Signing a release ------------------------------------------------------------------
 

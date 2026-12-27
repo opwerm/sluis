@@ -257,6 +257,10 @@ pub(crate) const KV_PUT_METADATA: &[&str] = &[
 pub(crate) const KV_CUSTOM_METADATA: &[&str] = &["pairs"];
 pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
 
+/// The requests of `SessionsService` (ADR 0098), by the proto names; `Authorization` is a header.
+pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
+pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list"];
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -267,6 +271,7 @@ mod tests {
     const EXCHANGE: &str = include_str!("../../../proto/sluis/exchange/v2alpha1/exchange.proto");
     const READER: &str = include_str!("../../../proto/sluis/reader/v2alpha1/reader.proto");
     const KV: &str = include_str!("../../../proto/sluis/kv/v2alpha1/kv.proto");
+    const SESSIONS: &str = include_str!("../../../proto/sluis/sessions/v2alpha1/sessions.proto");
 
     /// The field names of `message <name> { ... }`: the identifier before ` = <number>;`.
     fn fields(proto: &str, name: &str) -> BTreeSet<String> {
@@ -384,6 +389,12 @@ mod tests {
             ("RewrapRequest", KV_REWRAP),
         ] {
             assert_eq!(fields(KV, name), set(list, &[]), "{name}");
+        }
+        for (name, list) in [
+            ("ListRequest", SESSIONS_API_LIST),
+            ("EndRequest", SESSIONS_API_END),
+        ] {
+            assert_eq!(fields(SESSIONS, name), set(list, &[]), "{name}");
         }
     }
 

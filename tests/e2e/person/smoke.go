@@ -29,6 +29,7 @@ var wanted = []string{
 	"entry.authorize", "session.authorize", "upstream.begin", "entry.callback", "upstream.complete", "session.signin",
 	"entry.token", "session.token", "entry.device_authorization", "entry.device", "entry.device_decision", "session.device_issue",
 	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.sessions", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
+	"entry.sessions_api", "session.list", "session.end",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -206,6 +207,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		skipped("2h. the person's sign-ins", "it signs the account out everywhere")
 	} else if err := ownSessions(ctx, cfg); err != nil {
 		return fmt.Errorf("own sessions: %w", err)
+	}
+
+	// --- 2i. The operator's surface over another person's sign-ins (sluis sessions).
+	fmt.Println("\n== 2i. sluis sessions: an operator lists and ends the sign-ins of another person")
+	if remote {
+		skipped("2i. sluis sessions", "it needs a second test user and signs that account out everywhere")
+	} else if err := operatorSessions(ctx, cfg); err != nil {
+		return fmt.Errorf("sluis sessions: %w", err)
 	}
 
 	if remote {

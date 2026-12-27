@@ -160,31 +160,9 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 		}
 		return s.sessionListOr(ctx, tenant, bs, note, now), nil
 	}
-	// The item is opened and held to the person: the list says which id was shown, and the item says whose it is now.
-	exists := false
-	it, err := s.sealed.getItem(ctx, browserSessionKind, tenant, id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
-		_ = unavailable("store", err) // Logged here; the answer is the page.
-		return fail(noteNoEnd, reasonIncomplete, endedCount{}, nil)
-	default:
-		rec := &sessionv2alpha1.BrowserSession{}
-		switch err := s.keys.open(ctx, "chain", browserSessionAddress(tenant, id), it.GetValue(), rec); {
-		case errors.Is(err, errNotOurs):
-			return fail(noteNoEnd, reasonDenied, endedCount{}, nil)
-		case err != nil:
-			_ = unavailable("key", err)
-			return fail(noteNoEnd, reasonIncomplete, endedCount{}, nil)
-		case !equal(rec.GetSubject(), subject):
-			return fail(noteNoEnd, reasonDenied, endedCount{}, nil)
-		}
-		exists = true
-	}
-	// Chains are the person's own by the subject that each names, so one that is left of a session that is gone ends too.
-	chains, err := s.chainsUnder(ctx, tenant, subject, id)
-	if err != nil {
-		return fail(noteNoEnd, reasonIncomplete, endedCount{}, nil)
+	exists, chains, reason := s.listedSignIn(ctx, tenant, subject, id)
+	if reason != "" {
+		return fail(noteNoEnd, reason, endedCount{}, nil)
 	}
 	if !exists && len(chains) == 0 {
 		return s.sessionList(ctx, tenant, bs, noteGone, now)
@@ -206,6 +184,36 @@ func (s *Service) endOther(ctx context.Context, tenant string, bs *browserSessio
 		sluis: map[string]any{"chains_ended": int64(n.chains)},
 	})
 	return s.sessionList(ctx, tenant, bs, noteEnded, now)
+}
+
+// listedSignIn is one sign-in that a list showed, as it is now: whether the browser session is still there and is the
+// person's, and the chains under it. reason is why it must not or cannot be ended, empty otherwise.
+func (s *Service) listedSignIn(ctx context.Context, tenant, subject, id string) (exists bool, chains []sessionChain, reason string) {
+	// The item is opened and held to the person: the list says which id was shown, and the item says whose it is now.
+	it, err := s.sealed.getItem(ctx, browserSessionKind, tenant, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+	case err != nil:
+		_ = unavailable("store", err) // Logged here; the answer is the caller's.
+		return false, nil, reasonIncomplete
+	default:
+		rec := &sessionv2alpha1.BrowserSession{}
+		switch err := s.keys.open(ctx, "chain", browserSessionAddress(tenant, id), it.GetValue(), rec); {
+		case errors.Is(err, errNotOurs):
+			return false, nil, reasonDenied
+		case err != nil:
+			_ = unavailable("key", err)
+			return false, nil, reasonIncomplete
+		case !equal(rec.GetSubject(), subject):
+			return false, nil, reasonDenied
+		}
+		exists = true
+	}
+	// Chains are the person's own by the subject that each names, so one that is left of a session that is gone ends too.
+	if chains, err = s.chainsUnder(ctx, tenant, subject, id); err != nil {
+		return false, nil, reasonIncomplete
+	}
+	return exists, chains, ""
 }
 
 func grantReason(state string) string {
@@ -308,16 +316,7 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	if err != nil {
 		return nil, err
 	}
-	var others []*browserSession
-	for _, o := range read.found {
-		if o.id != bs.id && liveAt(o, now, life) {
-			others = append(others, o)
-		}
-	}
-	sort.SliceStable(others, func(i, j int) bool {
-		return others[i].rec.GetStartedAt().AsTime().After(others[j].rec.GetStartedAt().AsTime())
-	})
-	shown := append([]*browserSession{bs}, others...)
+	shown := append([]*browserSession{bs}, listedSignIns(read.found, bs.id, now, life)...)
 	more := read.more
 	if len(shown) > sessionsShown {
 		shown, more = shown[:sessionsShown], true
@@ -407,20 +406,42 @@ func timeElement(t time.Time) string {
 	return `<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format("2006-01-02 15:04:05") + ` UTC</time>`
 }
 
-// writeSignIn writes one entry of the list. An InstallationClient has no display name, so an application is named by its id.
-func writeSignIn(b *strings.Builder, i int, o *browserSession, this bool, apps []appUse, life Lifetimes) {
-	n := strconv.Itoa(i)
-	started := o.rec.GetStartedAt().AsTime()
-	ends := started.Add(life.SessionAbsolute)
+// signInTimes is what a list says of one sign-in: when it began, when it ends by itself, when the person last proved who
+// they are, and whether that was with a passkey.
+func signInTimes(o *browserSession, life Lifetimes) (started, ends, proved time.Time, passkey bool) {
+	started = o.rec.GetStartedAt().AsTime()
+	ends = started.Add(life.SessionAbsolute)
 	if o.ends.Before(ends) {
 		ends = o.ends
 	}
-	proved := o.rec.GetAuthTime()
-	if proved == nil {
-		proved = o.rec.GetAuthenticatedAt()
+	at := o.rec.GetAuthTime()
+	if at == nil {
+		at = o.rec.GetAuthenticatedAt()
 	}
+	return started, ends, at.AsTime(), o.rec.GetUpstreamCheckedAt() != nil
+}
+
+// listedSignIns are the sign-ins of a list beside the one of the browser that asks (skip, empty for none): those that still
+// admit their browser, the newest first.
+func listedSignIns(found []*browserSession, skip string, now time.Time, life Lifetimes) []*browserSession {
+	var out []*browserSession
+	for _, o := range found {
+		if o.id != skip && liveAt(o, now, life) {
+			out = append(out, o)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].rec.GetStartedAt().AsTime().After(out[j].rec.GetStartedAt().AsTime())
+	})
+	return out
+}
+
+// writeSignIn writes one entry of the list. An InstallationClient has no display name, so an application is named by its id.
+func writeSignIn(b *strings.Builder, i int, o *browserSession, this bool, apps []appUse, life Lifetimes) {
+	n := strconv.Itoa(i)
+	started, ends, proved, passkey := signInTimes(o, life)
 	how := "your identity provider"
-	if o.rec.GetUpstreamCheckedAt() != nil {
+	if passkey {
 		how = "a passkey"
 	}
 	which, name := "other", "Another browser"
@@ -433,7 +454,7 @@ func writeSignIn(b *strings.Builder, i int, o *browserSession, this bool, apps [
 <dl id="facts-` + n + `">
 <dt>Signed in</dt><dd>` + timeElement(started) + `</dd>
 <dt>Ends</dt><dd>` + timeElement(ends) + `</dd>
-<dt>Last proved who you are</dt><dd>` + timeElement(proved.AsTime()) + `, with ` + how + `</dd>
+<dt>Last proved who you are</dt><dd>` + timeElement(proved) + `, with ` + how + `</dd>
 <dt>Applications</dt>
 `)
 	if len(apps) == 0 {

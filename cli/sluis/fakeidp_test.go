@@ -62,6 +62,8 @@ type fakeIDP struct {
 	deviceReqs   []url.Values
 	// kv serves the paths of KvService, when a test set it (serveKV).
 	kv http.HandlerFunc
+	// sessions serves the paths of SessionsService, when a test set it (serveSessions).
+	sessions http.HandlerFunc
 }
 
 const fakeKeyID = "k1"
@@ -116,6 +118,16 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	mux.HandleFunc("/sluis.kv.v2alpha1.KvService/", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		h := f.kv
+		f.mu.Unlock()
+		if h == nil {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r)
+	})
+	mux.HandleFunc("/sluis.sessions.v2alpha1.SessionsService/", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		h := f.sessions
 		f.mu.Unlock()
 		if h == nil {
 			http.NotFound(w, r)
@@ -222,7 +234,7 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		f.access, f.refresh = "access-2", "refresh-2"
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": f.access, "token_type": "Bearer", "expires_in": f.expiresIn, "refresh_token": f.refresh})
 	case "urn:ietf:params:oauth:grant-type:token-exchange":
-		if r.PostForm.Get("subject_token") != f.access || r.PostForm.Get("subject_token_type") != "urn:ietf:params:oauth:token-type:access_token" || !slices.Contains([]string{"globex-app", "kv"}, r.PostForm.Get("audience")) {
+		if r.PostForm.Get("subject_token") != f.access || r.PostForm.Get("subject_token_type") != "urn:ietf:params:oauth:token-type:access_token" || !slices.Contains([]string{"globex-app", "kv", "sessions"}, r.PostForm.Get("audience")) {
 			jsonError(w, http.StatusBadRequest, "invalid_target")
 			return
 		}

@@ -76,6 +76,7 @@ pub(crate) enum Limit {
     DeviceEntryAddress,
     DeviceUserCode,
     KvAddress,
+    SessionsAddress,
 }
 
 impl Limit {
@@ -91,6 +92,7 @@ impl Limit {
             Self::DeviceEntryAddress => "device-entry-address",
             Self::DeviceUserCode => "device-user-code",
             Self::KvAddress => "kv-address",
+            Self::SessionsAddress => "sessions-address",
         }
     }
 
@@ -108,6 +110,7 @@ impl Limit {
                 Self::DeviceEntryAddress => "rate_device_entry_address",
                 Self::DeviceUserCode => "rate_device_user_code",
                 Self::KvAddress => "rate_kv_address",
+                Self::SessionsAddress => "rate_sessions_address",
             },
         )
     }
@@ -123,6 +126,7 @@ impl Limit {
             Self::DeviceEntryAddress => l.device_entry_address,
             Self::DeviceUserCode => l.device_user_code,
             Self::KvAddress => l.kv_address,
+            Self::SessionsAddress => l.sessions_address,
         }
     }
 }

@@ -1,0 +1,391 @@
+package sessiond
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"strings"
+	"unicode"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"atoom.id/common/refusal"
+	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	sessionsv2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/store"
+)
+
+// The sessions service (ADR 0098): an operator lists and ends the browser sign-ins of another person. Each call takes the
+// same steps in the same order, so that an answer says nothing a caller was not allowed to learn:
+//
+//  1. The token (checkBearer): a person's own, exchanged for the audience `sessions`.
+//  2. policy, about the account the call names (session.list, session.end). It is told nothing about the person behind it,
+//     who is not looked for before policy has allowed the call. So a denial is the same for an account that nobody has, for
+//     a person of another tenant and for anybody else.
+//  3. The person of the account, by the link that a sign-in looks up, in the operator's tenant. Only now can a call say
+//     not_found.
+//  4. The reading or the end, with the functions of the person's own page (signins.go).
+//
+// The grant is the operator's and does not depend on the other person: nothing about them is asked of policy, so the
+// sign-ins of a person who is held, or who may use no client any more, end like any other's.
+
+const (
+	// sessionsAudience is the audience of the tokens the service takes.
+	sessionsAudience = "sessions"
+
+	// operatorListKind is the address kind of the sealed handle of a list, so that it cannot be taken for the list of a
+	// person's own page, nor the other way round.
+	operatorListKind = "operator-session-list"
+
+	// maxAccount bounds the account of a request.
+	maxAccount = 256
+)
+
+// operatorCall is one call of the service as far as it has got: who asks, about which account, and what its record says.
+type operatorCall struct {
+	action   audit.Action
+	tenant   string
+	operator string // the operator's subject, empty before the token has said it
+	subject  *audit.Subject
+	account  string
+	upstream string
+	claim    string
+	facts    map[string]any
+	ask      question
+	v        verdict
+}
+
+// sealOperatorList makes the handle of a list, "<id>.<base64url envelope>" as the list of a person's page.
+func (s *Service) sealOperatorList(ctx context.Context, l *sessionv2alpha1.OperatorSessionList) (string, error) {
+	id, err := randomID()
+	if err != nil {
+		return "", internal("random", err)
+	}
+	env, err := s.keys.sealFlow(ctx, operatorListKind, id, l)
+	if err != nil {
+		return "", unavailable("key", err)
+	}
+	return id + "." + base64.RawURLEncoding.EncodeToString(env), nil
+}
+
+// openOperatorList opens that handle. errNotOurs says it is missing, altered or not one that session sealed as such a list.
+func (s *Service) openOperatorList(ctx context.Context, value string) (*sessionv2alpha1.OperatorSessionList, error) {
+	l := &sessionv2alpha1.OperatorSessionList{}
+	item, err := flowOfCookie(operatorListKind, value, l)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.keys.openFlows(ctx, item); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+// accountOf splits `<upstream>/<subject claim value>`.
+func accountOf(account string) (upstream, claim string, ok bool) {
+	upstream, claim, ok = strings.Cut(account, "/")
+	ok = ok && upstream != "" && claim != "" && len(account) <= maxAccount && strings.IndexFunc(account, unicode.IsControl) < 0
+	return upstream, claim, ok
+}
+
+// refused records a call that is not carried out, under the operator's name once the token has given it, and returns the
+// error the caller gets.
+func (s *Service) refused(ctx context.Context, c *operatorCall, code connect.Code, word, reason string) error {
+	logRefusal(c.action, code.String(), reason, "")
+	// Best effort, as every refusal: record returns no error for one.
+	_ = s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), reason: reason, sluis: c.facts})
+	return refusal.New(code, word, "")
+}
+
+// pseudonym names the other person, or the account the operator gave for them, in a record. A record of a refusal is
+// written without it when it cannot be made.
+func (s *Service) pseudonym(ctx context.Context, c *operatorCall, member, kind, value string) error {
+	p, err := audit.PseudonymOf(ctx, s.opts.Audit, c.action, audit.Subject{Tenant: c.tenant, Kind: kind, Value: value})
+	if err != nil {
+		return unavailable("audit", err)
+	}
+	c.facts[member] = p
+	return nil
+}
+
+// subjectAccount is the kind of identity of an account that is named before, or without, its person (0029 "Pseudonyms").
+const subjectAccount = "account"
+
+// operatorCall checks the token and the account of a call and asks policy. The call it returns is allowed; on an error the
+// refusal is recorded already.
+func (s *Service) operatorCall(ctx context.Context, authorization, account string, action audit.Action, verbs []string) (*operatorCall, error) {
+	b, err := s.opts.Config.Boundary(ctx)
+	if err != nil {
+		return nil, unavailable("boundary", err)
+	}
+	c := &operatorCall{action: action, tenant: b.GetDefaultTenant(), account: account, facts: map[string]any{}}
+	upstream, claim, ok := accountOf(account)
+	t, rejected, err := s.checkBearer(ctx, authorization, sessionsAudience, "")
+	if err != nil {
+		return nil, err
+	}
+	if t != nil {
+		c.tenant, c.operator = t.tenant, t.chain.GetSubject()
+		c.subject = personSubject(c.tenant, c.operator)
+		c.facts["client"], c.facts["jti"] = t.client.GetId(), t.claims.JTI
+	} else {
+		c.tenant, c.subject = rejected.tenant, rejected.subject
+	}
+	if ok {
+		c.upstream, c.claim = upstream, claim
+		if err := s.pseudonym(ctx, c, "person_account", subjectAccount, account); err != nil && t != nil {
+			return nil, err
+		}
+	}
+	if rejected != nil {
+		return nil, s.refused(ctx, c, connect.CodeUnauthenticated, "token", rejected.reason)
+	}
+	// The token's subject is the chain's: a token that says otherwise is not one of this session.
+	if !equal(t.claims.Sub, c.operator) {
+		return nil, s.refused(ctx, c, connect.CodeUnauthenticated, "token", reasonBearer)
+	}
+	if !ok {
+		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "person", reasonRequest)
+	}
+	// The operator's accounts and how they signed in are those of the sign-in the token was exchanged from.
+	var facts sessionv2alpha1.SignInFacts
+	switch err := s.keys.openChain(ctx, c.tenant, t.claims.SID, t.chain.GetSealedFacts(), &facts); {
+	case errors.Is(err, errNotOurs):
+		return nil, internal("chain", err)
+	case err != nil:
+		return nil, unavailable("key", err)
+	}
+	state, err := s.stateOf(ctx, c.tenant, c.operator)
+	if err != nil {
+		return nil, unavailable("store", err)
+	}
+	ch := t.chain
+	c.ask = question{
+		tenant: c.tenant, subject: c.operator, accounts: facts.GetAccounts(), state: state,
+		assure: assuranceFrom(ch.GetAuthTime(), ch.Acr, ch.GetAmr(), ch.GetAmrPresent()),
+		action: action.Name, account: account, verbs: verbs, ops: []string{"open"},
+	}
+	if err := s.askOperator(ctx, c); err != nil {
+		return nil, err
+	}
+	if !c.v.allow {
+		word, reason := "rule", grantReason(state)
+		if len(c.v.stepUp) > 0 && state != stateHeld {
+			word, reason = "step_up", reasonStepUp
+		}
+		return nil, s.refused(ctx, c, connect.CodePermissionDenied, word, reason)
+	}
+	return c, nil
+}
+
+// askOperator asks policy the question of the call, again when its grant is old.
+func (s *Service) askOperator(ctx context.Context, c *operatorCall) error {
+	c.ask.now = s.now()
+	v, err := s.decide(ctx, c.ask)
+	if err != nil {
+		return unavailable("policy", err)
+	}
+	c.v = v
+	return nil
+}
+
+// operatorGrant is a granter over the call's own question, which keeps an answer for grantReuse as keptGrant does.
+func (s *Service) operatorGrant(c *operatorCall) granter {
+	return func(ctx context.Context) (*verdict, error) {
+		if s.now().Sub(c.ask.now) >= grantReuse {
+			if err := s.askOperator(ctx, c); err != nil {
+				return nil, err
+			}
+		}
+		v := c.v
+		if !v.allow {
+			return &v, errNoGrant
+		}
+		return &v, nil
+	}
+}
+
+// otherPerson is the subject of the person of the call's account, in the operator's tenant. Only a call that policy has
+// allowed comes here, and only here can the answer be that there is nobody.
+func (s *Service) otherPerson(ctx context.Context, c *operatorCall) (string, error) {
+	nobody := func() (string, error) {
+		return "", s.refused(ctx, c, connect.CodeNotFound, "person", reasonNoPerson)
+	}
+	if store.ValidateID(c.upstream) != nil {
+		return nobody()
+	}
+	up, err := s.opts.Config.Upstream(ctx, c.upstream)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nobody()
+	case err != nil:
+		return "", unavailable("upstream", err)
+	}
+	id, err := s.keys.linkID(ctx, up.GetIssuer(), c.claim)
+	if err != nil {
+		return "", unavailable("key", err)
+	}
+	env, err := s.sealed.get(ctx, "UpstreamLink", c.tenant, id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nobody()
+	case err != nil:
+		return "", unavailable("store", err)
+	}
+	l := &sessionv2alpha1.UpstreamLink{}
+	if err := s.keys.openData(ctx, "upstream-link", c.tenant, id, env, l, c.v.grant); err != nil {
+		return "", unavailable("key", err)
+	}
+	if l.GetIssuer() != up.GetIssuer() {
+		return nobody()
+	}
+	subject, _, err := s.checkSubject(l.GetSubject())
+	if err != nil {
+		return "", err
+	}
+	if err := s.pseudonym(ctx, c, "person", subjectPerson, subject); err != nil {
+		return "", err
+	}
+	return subject, nil
+}
+
+// List is the sign-ins of another person, as their own page shows them.
+func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha1.ListRequest]) (*connect.Response[sessionsv2alpha1.ListResponse], error) {
+	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), req.Msg.GetPerson(), actionSessionList, []string{"get"})
+	if err != nil {
+		return nil, err
+	}
+	subject, err := s.otherPerson(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	life, err := s.opts.Config.Lifetimes(ctx)
+	if err != nil {
+		return nil, unavailable("config", err)
+	}
+	read, err := s.signInsOf(ctx, c.tenant, subject)
+	if err != nil {
+		return nil, err
+	}
+	shown, more := listedSignIns(read.found, "", now, life), read.more
+	if len(shown) > sessionsShown {
+		shown, more = shown[:sessionsShown], true
+	}
+	chains, moreChains, err := s.chainsOf(ctx, c.tenant, subject)
+	if err != nil {
+		return nil, err
+	}
+	apps := appsBySession(chains, now, life)
+
+	res := &sessionsv2alpha1.ListResponse{More: more, MoreApplications: moreChains, Unreadable: read.unreadable > 0}
+	list := &sessionv2alpha1.OperatorSessionList{Operator: c.operator, Tenant: c.tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
+	for _, o := range shown {
+		started, ends, proved, passkey := signInTimes(o, life)
+		e := &sessionsv2alpha1.SignIn{
+			StartedAt: timestamppb.New(started), EndsAt: timestamppb.New(ends), ProvedAt: timestamppb.New(proved), Passkey: passkey,
+		}
+		for _, a := range apps[o.id] {
+			e.Applications = append(e.Applications, &sessionsv2alpha1.Application{Client: a.client, RefreshedAt: timestamppb.New(a.refreshed)})
+		}
+		res.SignIns = append(res.SignIns, e)
+		list.Targets = append(list.Targets, o.id)
+	}
+	if res.List, err = s.sealOperatorList(ctx, list); err != nil {
+		return nil, err
+	}
+	// The record is made before the answer: a read of another person's sign-ins that cannot be recorded is not answered.
+	c.facts["listed"] = int64(len(shown))
+	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
+		return nil, err
+	}
+	out := connect.NewResponse(res)
+	out.Header().Set("Cache-Control", "no-store")
+	return out, nil
+}
+
+// End ends one sign-in of another person, which a list of the same operator showed, or all of them.
+func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1.EndRequest]) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
+	r := req.Msg
+	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(), actionSessionEnd, []string{"delete"})
+	if err != nil {
+		return nil, err
+	}
+	c.facts["all"] = r.GetAll()
+	// Either everything, with no number and no list, or one entry, with both.
+	named, listed := r.GetSession() != 0, r.GetList() != ""
+	if r.GetAll() && (named || listed) || !r.GetAll() && (!named || !listed) {
+		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "session", reasonRequest)
+	}
+	subject, err := s.otherPerson(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		n   endedCount
+		v   *verdict
+		res = &sessionsv2alpha1.EndResponse{}
+	)
+	if r.GetAll() {
+		n, v, _, err = s.endEverywhere(ctx, c.tenant, subject, "", s.operatorGrant(c), s.now())
+	} else {
+		n, v, err = s.endListed(ctx, c, subject, r, res)
+	}
+	if v != nil {
+		c.v = *v
+	}
+	res.SignInsEnded, res.ApplicationsEnded = uint32(n.sessions), uint32(n.chains) //nolint:gosec // bounded by what one request can delete
+	c.facts["sessions_ended"], c.facts["chains_ended"] = int64(n.sessions), int64(n.chains)
+	switch {
+	case errors.Is(err, errNotAll):
+		res.Incomplete = true
+		logRefusal(c.action, "incomplete", reasonIncomplete, "")
+		_ = s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), reason: reasonIncomplete, sluis: c.facts})
+	case errors.Is(err, errNoGrant):
+		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)
+	case errors.Is(err, errStaleList):
+		return nil, s.refused(ctx, c, connect.CodeFailedPrecondition, "list", reasonRequest)
+	case err != nil:
+		// Some of it may have ended: the record says how much, and the caller tries again.
+		_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
+		return nil, err
+	default:
+		// Ending is never held back by its record, as on the person's page: the sign-ins are over.
+		s.emit(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts})
+	}
+	return connect.NewResponse(res), nil
+}
+
+// errStaleList says that the handle is not a list of this person that was shown to this operator a short time ago, or has
+// no entry of the number.
+var errStaleList = errors.New("sessiond: not a list the number can be read from")
+
+// endListed ends the sign-in that the operator's list showed under the number of the request.
+func (s *Service) endListed(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, res *sessionsv2alpha1.EndResponse) (endedCount, *verdict, error) {
+	list, err := s.openOperatorList(ctx, r.GetList())
+	switch {
+	case errors.Is(err, errNotOurs):
+		return endedCount{}, nil, errStaleList
+	case err != nil:
+		return endedCount{}, nil, unavailable("key", err)
+	}
+	i := int(r.GetSession()) - 1
+	if !equal(list.GetOperator(), c.operator) || !equal(list.GetTenant(), c.tenant) || !equal(list.GetSubject(), subject) ||
+		list.GetExpiresAt() == nil || !s.now().Before(list.GetExpiresAt().AsTime()) || i < 0 || i >= len(list.GetTargets()) {
+		return endedCount{}, nil, errStaleList
+	}
+	id := list.GetTargets()[i]
+	exists, chains, reason := s.listedSignIn(ctx, c.tenant, subject, id)
+	switch {
+	case reason == reasonDenied:
+		return endedCount{}, nil, errStaleList
+	case reason != "":
+		return endedCount{}, nil, refusal.New(connect.CodeUnavailable, "store", "")
+	case !exists && len(chains) == 0:
+		res.AlreadyEnded = true
+		return endedCount{}, nil, nil
+	}
+	return s.endSignIn(ctx, c.tenant, subject, id, chains, s.operatorGrant(c), s.now())
+}

@@ -1867,9 +1867,12 @@ type RateBound struct {
 	DeviceUserCode *RateLimit `protobuf:"bytes,8,opt,name=device_user_code,json=deviceUserCode,proto3" json:"device_user_code,omitempty"`
 	// The key-value service (`/sluis.kv.v2alpha1.KvService/<Method>`) per source address, every method in one bucket. `entry`
 	// reads nothing of the token, so there is no limit by client.
-	KvAddress     *RateLimit `protobuf:"bytes,9,opt,name=kv_address,json=kvAddress,proto3" json:"kv_address,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	KvAddress *RateLimit `protobuf:"bytes,9,opt,name=kv_address,json=kvAddress,proto3" json:"kv_address,omitempty"`
+	// The service over another person's sign-ins (`/sluis.sessions.v2alpha1.SessionsService/<Method>`) per source address,
+	// every method in one bucket. `entry` reads nothing of the token, so there is no limit by client.
+	SessionsAddress *RateLimit `protobuf:"bytes,10,opt,name=sessions_address,json=sessionsAddress,proto3" json:"sessions_address,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RateBound) Reset() {
@@ -1961,6 +1964,13 @@ func (x *RateBound) GetDeviceUserCode() *RateLimit {
 func (x *RateBound) GetKvAddress() *RateLimit {
 	if x != nil {
 		return x.KvAddress
+	}
+	return nil
+}
+
+func (x *RateBound) GetSessionsAddress() *RateLimit {
+	if x != nil {
+		return x.SessionsAddress
 	}
 	return nil
 }
@@ -2375,7 +2385,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\vpasskey_acr\x18\x01 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[!#-\\[\\]-~]{1,256}$R\n" +
 	"passkeyAcr\x12D\n" +
 	"\x10upstream_recheck\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x0fupstreamRecheck\x12O\n" +
-	"\x13registration_client\x18\x03 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\x12registrationClient\"\xaa\x05\n" +
+	"\x13registration_client\x18\x03 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\x12registrationClient\"\xf7\x05\n" +
 	"\tRateBound\x12C\n" +
 	"\ftoken_client\x18\x01 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\vtokenClient\x12E\n" +
 	"\rtoken_address\x18\x02 \x01(\v2 .sluis.config.v2alpha1.RateLimitR\ftokenAddress\x12K\n" +
@@ -2386,7 +2396,9 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x14device_entry_address\x18\a \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x12deviceEntryAddress\x12J\n" +
 	"\x10device_user_code\x18\b \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0edeviceUserCode\x12?\n" +
 	"\n" +
-	"kv_address\x18\t \x01(\v2 .sluis.config.v2alpha1.RateLimitR\tkvAddress\"d\n" +
+	"kv_address\x18\t \x01(\v2 .sluis.config.v2alpha1.RateLimitR\tkvAddress\x12K\n" +
+	"\x10sessions_address\x18\n" +
+	" \x01(\v2 .sluis.config.v2alpha1.RateLimitR\x0fsessionsAddress\"d\n" +
 	"\tRateLimit\x12\x1c\n" +
 	"\x05limit\x18\x01 \x01(\rB\x06\xbaH\x03\xc8\x01\x01R\x05limit\x129\n" +
 	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\x06window\"\xda\x01\n" +
@@ -2483,17 +2495,18 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	25, // 24: sluis.config.v2alpha1.RateBound.device_entry_address:type_name -> sluis.config.v2alpha1.RateLimit
 	25, // 25: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
 	25, // 26: sluis.config.v2alpha1.RateBound.kv_address:type_name -> sluis.config.v2alpha1.RateLimit
-	29, // 27: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	29, // 28: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
-	29, // 29: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
-	29, // 30: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
-	28, // 31: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
-	29, // 32: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	25, // 27: sluis.config.v2alpha1.RateBound.sessions_address:type_name -> sluis.config.v2alpha1.RateLimit
+	29, // 28: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	29, // 29: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	29, // 30: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
+	29, // 31: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
+	28, // 32: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
+	29, // 33: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }

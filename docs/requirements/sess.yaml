@@ -239,14 +239,13 @@ requirements:
     rationale: "Session visibility is a basic control."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-14, section: "4", depth: Partial}
     issues: [793]
-    tests: [actors/session/internal/sessiond/sessions_test.go, actors/entry/tests/edge.rs]
+    tests: [actors/session/internal/sessiond/sessions_test.go, actors/session/internal/sessiond/operator_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "session listing and revocation tests"}
   - id: REQ-SESS-007
@@ -863,12 +862,12 @@ requirements:
     rationale: "Revoking every session row left v1's browser sign-in standing, and the next authorization completed silently (ADR 0027)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [793, 832, 1625]
+    tests: [actors/session/internal/sessiond/operator_test.go]
     verification:
       - {kind: integration-test, ref: "an operator ends a person's browser sign-in; the next authorization request from that browser is answered with the sign-in page, not a code"}
   - id: REQ-SESS-058

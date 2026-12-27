@@ -337,6 +337,17 @@ message SessionList {
   string csrf = 6;                           // the token of the form that was shown with it
 }
 
+// OperatorSessionList is what the handle of a list of another person's sign-ins holds (0098): which sign-ins it showed, in
+// order. It is sealed at key@ under the boundary's cookie key, and works only for the operator and the person it was made for,
+// and only for a short time.
+message OperatorSessionList {
+  string operator = 1;                       // the subject of the operator who was shown the list
+  string tenant = 2;                         // the tenant of both
+  string subject = 3;                        // the subject of the person whose sign-ins it lists
+  repeated string targets = 4;               // the ids of the listed sessions, in the order of their numbers
+  google.protobuf.Timestamp expires_at = 5;  // when the list stops working
+}
+
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes
 // (REQ-AUTHN-117). An address and a user-agent are personal, so a DeviceCode holds them sealed.
 message DeviceRequest {

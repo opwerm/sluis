@@ -384,10 +384,10 @@ mod tests {
     }
 
     #[test]
-    fn the_local_vocabulary_declares_twelve_grant_names() {
+    fn the_local_vocabulary_declares_thirteen_grant_names() {
         let v = Vocabulary::parse(LOCAL.as_bytes()).unwrap();
         let all = v.grants();
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 13);
         assert!(
             all.iter()
                 .filter(|(_, s)| *s)
@@ -399,6 +399,9 @@ mod tests {
         // The roles of `kv` exist in the scope `dev` only.
         assert!(v.parse_name("dev:kv:reader").is_some());
         assert!(v.parse_name("acme:kv:reader").is_none());
+        // So does the one role of `sessions`.
+        assert!(v.parse_name("dev:sessions:operator").is_some());
+        assert!(v.parse_name("prod:sessions:operator").is_none());
         assert!(v.parse_name("dev:example-app").is_none());
         assert!(v.parse_name("a:b:c:d").is_none());
         assert!(v.parse_name("dev:a:example-app:b:user").is_none());

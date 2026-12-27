@@ -3,7 +3,7 @@
 
 use audit_emitter::{Activity, Row};
 
-/// The actions of sluis (87).
+/// The actions of sluis (90).
 pub(crate) static ROWS: &[Row] = &[
     Row {
         name: "key.start",
@@ -274,6 +274,22 @@ pub(crate) static ROWS: &[Row] = &[
         component: "session",
         class: 3002,
         activities: &[Activity { id: 2, name: "" }],
+        outcomes: &[1, 2],
+        meters: &[],
+    },
+    Row {
+        name: "session.list",
+        component: "session",
+        class: 3002,
+        activities: &[Activity { id: 99, name: "Session List" }],
+        outcomes: &[1, 2],
+        meters: &[],
+    },
+    Row {
+        name: "session.end",
+        component: "session",
+        class: 3002,
+        activities: &[Activity { id: 99, name: "Session End" }],
         outcomes: &[1, 2],
         meters: &[],
     },
@@ -606,6 +622,14 @@ pub(crate) static ROWS: &[Row] = &[
         meters: &[],
     },
     Row {
+        name: "entry.sessions_api",
+        component: "entry",
+        class: 6003,
+        activities: &[Activity { id: 2, name: "" }, Activity { id: 1, name: "" }, Activity { id: 99, name: "Other" }],
+        outcomes: &[1, 2],
+        meters: &[],
+    },
+    Row {
         name: "entry.search",
         component: "entry",
         class: 6003,
@@ -784,6 +808,10 @@ pub(crate) static SCHEMAS: &[(&str, &str)] = &[
     (
         "entry.sessions.schema.json",
         r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"anyOf":[{"properties":{"activity_id":{"const":2},"type_uid":{"const":600302}}},{"properties":{"activity_id":{"const":1},"type_uid":{"const":600301}}},{"properties":{"activity_id":{"const":99},"activity_name":{"const":"Other"},"type_uid":{"const":600399}},"required":["activity_name"]}]}],"properties":{"activity_id":{"enum":[2,1,99],"type":"integer"},"activity_name":{"enum":["Other"],"type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^entry@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"api":{"additionalProperties":false,"properties":{"operation":{"$ref":"defs.schema.json#/$defs/operation"}},"required":["operation"],"type":"object"},"category_uid":{"const":6,"type":"integer"},"class_uid":{"const":6003,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"entry.sessions"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"src_endpoint":{"additionalProperties":false,"properties":{"name":{"$ref":"defs.schema.json#/$defs/source"}},"required":["name"],"type":"object"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"enum":[600302,600301,600399],"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"grant_type":{"$ref":"defs.schema.json#/$defs/word"},"http_status":{"$ref":"defs.schema.json#/$defs/uint"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"route":{"$ref":"defs.schema.json#/$defs/word"}},"required":["http_status","route"],"type":"object"}},"required":["sluis"],"type":"object"}},"required":["activity_id","actor","api","category_uid","class_uid","metadata","severity_id","src_endpoint","status_id","time","type_uid","unmapped"],"title":"entry.sessions","type":"object"}"####,
+    ),
+    (
+        "entry.sessions_api.schema.json",
+        r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"anyOf":[{"properties":{"activity_id":{"const":2},"type_uid":{"const":600302}}},{"properties":{"activity_id":{"const":1},"type_uid":{"const":600301}}},{"properties":{"activity_id":{"const":99},"activity_name":{"const":"Other"},"type_uid":{"const":600399}},"required":["activity_name"]}]}],"properties":{"activity_id":{"enum":[2,1,99],"type":"integer"},"activity_name":{"enum":["Other"],"type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^entry@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"api":{"additionalProperties":false,"properties":{"operation":{"$ref":"defs.schema.json#/$defs/operation"}},"required":["operation"],"type":"object"},"category_uid":{"const":6,"type":"integer"},"class_uid":{"const":6003,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"entry.sessions_api"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"src_endpoint":{"additionalProperties":false,"properties":{"name":{"$ref":"defs.schema.json#/$defs/source"}},"required":["name"],"type":"object"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"enum":[600302,600301,600399],"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"grant_type":{"$ref":"defs.schema.json#/$defs/word"},"http_status":{"$ref":"defs.schema.json#/$defs/uint"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"route":{"$ref":"defs.schema.json#/$defs/word"}},"required":["http_status","route"],"type":"object"}},"required":["sluis"],"type":"object"}},"required":["activity_id","actor","api","category_uid","class_uid","metadata","severity_id","src_endpoint","status_id","time","type_uid","unmapped"],"title":"entry.sessions_api","type":"object"}"####,
     ),
     (
         "entry.signout.schema.json",
@@ -970,6 +998,14 @@ pub(crate) static SCHEMAS: &[(&str, &str)] = &[
         r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"activity_id":{"const":99,"type":"integer"},"activity_name":{"const":"Device Show","type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^session@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"category_uid":{"const":3,"type":"integer"},"class_uid":{"const":3002,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"session.device_show"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"tenant_uid":{"$ref":"defs.schema.json#/$defs/ident"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"service":{"additionalProperties":false,"properties":{"name":{"const":"session"}},"required":["name"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"const":300299,"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"client_id":{"$ref":"defs.schema.json#/$defs/ident"},"lost":{"$ref":"defs.schema.json#/$defs/lost"}},"type":"object"}},"required":["sluis"],"type":"object"},"user":{"$ref":"defs.schema.json#/$defs/user_either"}},"required":["activity_id","activity_name","actor","category_uid","class_uid","metadata","service","severity_id","status_id","time","type_uid","user"],"title":"session.device_show","type":"object"}"####,
     ),
     (
+        "session.end.schema.json",
+        r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"if":{"required":["policy"]},"then":{"properties":{"metadata":{"required":["profiles"]}}}}],"properties":{"action_id":{"enum":[1,2],"type":"integer"},"activity_id":{"const":99,"type":"integer"},"activity_name":{"const":"Session End","type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^session@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"authorizations":{"items":{"$ref":"defs.schema.json#/$defs/authorization"},"maxItems":128,"type":"array"},"category_uid":{"const":3,"type":"integer"},"class_uid":{"const":3002,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"session.end"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"profiles":{"items":{"const":"security_control"},"maxItems":1,"minItems":1,"type":"array"},"tenant_uid":{"$ref":"defs.schema.json#/$defs/ident"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"policy":{"$ref":"defs.schema.json#/$defs/policy"},"service":{"additionalProperties":false,"properties":{"name":{"const":"session"}},"required":["name"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"const":300299,"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"all":{"$ref":"defs.schema.json#/$defs/bool"},"chains_ended":{"$ref":"defs.schema.json#/$defs/uint"},"client":{"$ref":"defs.schema.json#/$defs/ident"},"jti":{"$ref":"defs.schema.json#/$defs/ident"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"person":{"$ref":"defs.schema.json#/$defs/ident"},"person_account":{"$ref":"defs.schema.json#/$defs/ident"},"sessions_ended":{"$ref":"defs.schema.json#/$defs/uint"}},"type":"object"}},"required":["sluis"],"type":"object"},"user":{"$ref":"defs.schema.json#/$defs/user_either"}},"required":["activity_id","activity_name","actor","category_uid","class_uid","metadata","service","severity_id","status_id","time","type_uid","user"],"title":"session.end","type":"object"}"####,
+    ),
+    (
+        "session.list.schema.json",
+        r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"allOf":[{"if":{"required":["policy"]},"then":{"properties":{"metadata":{"required":["profiles"]}}}}],"properties":{"action_id":{"enum":[1,2],"type":"integer"},"activity_id":{"const":99,"type":"integer"},"activity_name":{"const":"Session List","type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^session@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"authorizations":{"items":{"$ref":"defs.schema.json#/$defs/authorization"},"maxItems":128,"type":"array"},"category_uid":{"const":3,"type":"integer"},"class_uid":{"const":3002,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"session.list"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"profiles":{"items":{"const":"security_control"},"maxItems":1,"minItems":1,"type":"array"},"tenant_uid":{"$ref":"defs.schema.json#/$defs/ident"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"policy":{"$ref":"defs.schema.json#/$defs/policy"},"service":{"additionalProperties":false,"properties":{"name":{"const":"session"}},"required":["name"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"const":300299,"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"client":{"$ref":"defs.schema.json#/$defs/ident"},"jti":{"$ref":"defs.schema.json#/$defs/ident"},"listed":{"$ref":"defs.schema.json#/$defs/uint"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"person":{"$ref":"defs.schema.json#/$defs/ident"},"person_account":{"$ref":"defs.schema.json#/$defs/ident"}},"type":"object"}},"required":["sluis"],"type":"object"},"user":{"$ref":"defs.schema.json#/$defs/user_either"}},"required":["activity_id","activity_name","actor","category_uid","class_uid","metadata","service","severity_id","status_id","time","type_uid","user"],"title":"session.list","type":"object"}"####,
+    ),
+    (
         "session.logout_delivery.schema.json",
         r####"{"$comment":"Generated from docs/architecture/audit-actions.yaml by tools/gen/audit. Do not edit.","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"activity_id":{"const":99,"type":"integer"},"activity_name":{"const":"Logout Delivery","type":"string"},"actor":{"additionalProperties":false,"properties":{"user":{"additionalProperties":false,"properties":{"type_id":{"const":3},"uid":{"pattern":"^session@[A-Za-z0-9._-]{1,128}$","type":"string"}},"required":["type_id","uid"],"type":"object"}},"required":["user"],"type":"object"},"category_uid":{"const":3,"type":"integer"},"class_uid":{"const":3002,"type":"integer"},"metadata":{"additionalProperties":false,"properties":{"correlation_uid":{"$ref":"defs.schema.json#/$defs/correlation"},"event_code":{"const":"session.logout_delivery"},"log_name":{"$ref":"defs.schema.json#/$defs/ident"},"product":{"additionalProperties":false,"properties":{"name":{"const":"sluis"},"version":{"$ref":"defs.schema.json#/$defs/text"}},"required":["name","version"],"type":"object"},"tenant_uid":{"$ref":"defs.schema.json#/$defs/ident"},"uid":{"$ref":"defs.schema.json#/$defs/uuid7"},"version":{"const":"1.9.0"}},"required":["event_code","log_name","product","uid","version"],"type":"object"},"service":{"additionalProperties":false,"properties":{"name":{"const":"session"}},"required":["name"],"type":"object"},"severity_id":{"const":1,"type":"integer"},"status_code":{"$ref":"defs.schema.json#/$defs/reason"},"status_id":{"enum":[1,2],"type":"integer"},"time":{"$ref":"defs.schema.json#/$defs/uint"},"type_uid":{"const":300299,"type":"integer"},"unmapped":{"additionalProperties":false,"properties":{"sluis":{"additionalProperties":false,"properties":{"attempts":{"$ref":"defs.schema.json#/$defs/uint"},"client_id":{"$ref":"defs.schema.json#/$defs/text"},"lost":{"$ref":"defs.schema.json#/$defs/lost"},"sid":{"$ref":"defs.schema.json#/$defs/ident"}},"type":"object"}},"required":["sluis"],"type":"object"},"user":{"$ref":"defs.schema.json#/$defs/user_either"}},"required":["activity_id","activity_name","actor","category_uid","class_uid","metadata","service","severity_id","status_id","time","type_uid","user"],"title":"session.logout_delivery","type":"object"}"####,
     ),
@@ -1095,6 +1131,8 @@ static ROLL_FORWARD: &[(&str, &str)] = &[
     ("session.userinfo", "none"),
     ("session.logout_delivery", "none"),
     ("session.signout", "none"),
+    ("session.list", "none"),
+    ("session.end", "none"),
     ("session.revoke", "none"),
     ("session.device_issue", "none"),
     ("session.device_expire", "none"),
@@ -1136,6 +1174,7 @@ static ROLL_FORWARD: &[(&str, &str)] = &[
     ("entry.health", "none"),
     ("entry.unrouted", "none"),
     ("entry.kv", "none"),
+    ("entry.sessions_api", "none"),
     ("entry.search", "none"),
     ("reader.search", "none"),
     ("kv.read", "none"),

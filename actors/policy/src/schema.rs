@@ -123,6 +123,8 @@ mod tests {
             "audit.seal",
             "audit.index",
             "audit.read",
+            "session.list",
+            "session.end",
         ] {
             assert!(
                 actions.iter().any(|x| x == &format!("Action::\"{a}\"")),

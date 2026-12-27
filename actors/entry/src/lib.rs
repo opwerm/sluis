@@ -5,7 +5,8 @@
 //! request to `entry`'s Unix socket. `entry` parses it against the closed parameter lists of the
 //! contracts, refuses anything unknown with one fixed answer per status, and calls the actor that
 //! owns the step through its typed client: `session` for `/authorize`, `/callback` and the code and
-//! refresh grants of `/token`, `exchange` for the token-exchange grant (PLAN.md D-10), and `kv` for the calls of `KvService` (ADR 0081). It serves the
+//! refresh grants of `/token`, `exchange` for the token-exchange grant (PLAN.md D-10), `kv` for the calls of `KvService`
+//! (ADR 0081) and `session` for those of `SessionsService` (ADR 0098). It serves the
 //! discovery document and the key set from the kinds `Boundary` and `SigningRing` (D-7). The audit front
 //! (`--front audit`, ADR 0028) is the same executable with one route, the reader's `Search`.
 //!
@@ -26,6 +27,7 @@ mod refuse;
 mod routes;
 mod search;
 mod serve;
+mod sessions;
 
 pub use routes::Front;
 #[cfg(feature = "test-identities")]

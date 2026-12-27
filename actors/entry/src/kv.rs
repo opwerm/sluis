@@ -167,8 +167,8 @@ fn closed(o: &Map<String, Value>, names: &[&str]) -> Result<(), Bad> {
     Ok(())
 }
 
-/// The body as the object of one request of `method`.
-fn object(method: Method, raw: &[u8]) -> Result<Value, Bad> {
+/// The body as the object of one request whose members are `names`, each named once.
+pub(crate) fn object(raw: &[u8], names: &[&str]) -> Result<Value, Bad> {
     let Unique(v) = serde_json::from_slice(raw).map_err(|e| {
         // The one message of our own says which refusal it is; a message of the parser may quote the body and is dropped.
         if e.to_string().starts_with(REPEATED) {
@@ -180,15 +180,18 @@ fn object(method: Method, raw: &[u8]) -> Result<Value, Bad> {
     let Value::Object(o) = &v else {
         return Err(Bad::Syntax);
     };
-    closed(o, method.names())?;
-    if method == Method::PutMetadata {
-        for name in ["custom_metadata", "customMetadata"] {
-            if let Some(Value::Object(m)) = o.get(name) {
-                closed(m, routes::KV_CUSTOM_METADATA)?;
-            }
+    closed(o, names)?;
+    Ok(v)
+}
+
+/// The message inside a `PutMetadata` is closed too.
+fn custom_metadata(v: &Value) -> Result<(), Bad> {
+    for name in ["custom_metadata", "customMetadata"] {
+        if let Some(Value::Object(m)) = v.get(name) {
+            closed(m, routes::KV_CUSTOM_METADATA)?;
         }
     }
-    Ok(v)
+    Ok(())
 }
 
 /// A request of the service, typed.
@@ -205,14 +208,17 @@ pub(crate) enum Request {
     Rewrap(pb::RewrapRequest),
 }
 
-fn typed<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, Bad> {
+pub(crate) fn typed<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, Bad> {
     serde_json::from_value(v).map_err(|_| Bad::Syntax)
 }
 
 /// The request of the body. `key` is the `Idempotency-Key` header, which is copied into `request_id` of a `Put` (kv.proto) and
 /// refused when the body names another one (contracts.md "Idempotency").
 pub(crate) fn request(method: Method, raw: &[u8], key: Option<&str>) -> Result<Request, Bad> {
-    let v = object(method, raw)?;
+    let v = object(raw, method.names())?;
+    if method == Method::PutMetadata {
+        custom_metadata(&v)?;
+    }
     Ok(match method {
         Method::Get => Request::Get(typed(v)?),
         Method::Put => {
