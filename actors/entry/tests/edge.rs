@@ -2771,12 +2771,104 @@ async fn every_advertised_client_authentication_method_is_accepted_by_a_grant() 
                     );
                 }
             }
+            "private_key_jwt" => {
+                for body in [
+                    ex,
+                    "grant_type=authorization_code&code=c",
+                    "grant_type=refresh_token&refresh_token=r",
+                ] {
+                    let form = format!("{body}&{ASSERTED}");
+                    assert_eq!(post_token(&up, &form).await.status, 200, "{body}");
+                }
+                let c = up.fake.calls.lock().unwrap();
+                let x = c.exchange.last().unwrap();
+                assert_eq!(
+                    (
+                        x.client_assertion_type.as_str(),
+                        x.client_assertion.as_str()
+                    ),
+                    (ASSERTION_TYPE, "a.b.c")
+                );
+                for t in c.token.iter().rev().take(2) {
+                    assert_eq!(
+                        (
+                            t.client_assertion_type.as_str(),
+                            t.client_assertion.as_str()
+                        ),
+                        (ASSERTION_TYPE, "a.b.c")
+                    );
+                }
+            }
             other => {
                 panic!("discovery advertises {other}, and no case shows a grant that accepts it")
             }
         }
     }
-    assert_eq!(methods.len(), 3);
+    assert_eq!(methods.len(), 4);
+}
+
+const ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+/// The two parameters of private_key_jwt as a form carries them. entry reads neither; session and exchange do.
+const ASSERTED: &str = "client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer&client_assertion=a.b.c";
+
+/// The revocation and the device authorization carry an assertion to session as the token endpoint does, and what the
+/// contract cannot carry is refused before any actor is called: a parameter of the authentication that is present and
+/// empty, one sent twice, an assertion longer than one can be, and in an exchange an assertion beside a header.
+///
+/// verifies: REQ-CLIENT-058
+#[tokio::test]
+async fn a_client_assertion_is_carried_to_the_actor_or_refused_at_the_edge() {
+    let up = up().await;
+    for (path, body) in [
+        ("/revoke", "token=t"),
+        ("/device_authorization", "scope=openid"),
+        (
+            "/token",
+            "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=d",
+        ),
+    ] {
+        let form = format!("{body}&{ASSERTED}");
+        let r = http(&up, "POST", path, &[FORM], form.as_bytes()).await;
+        assert_eq!(r.status, 200, "{path}");
+    }
+    {
+        let c = up.fake.calls.lock().unwrap();
+        assert_eq!(c.revoke[0].client_assertion, "a.b.c");
+        assert_eq!(c.revoke[0].client_assertion_type, ASSERTION_TYPE);
+        assert_eq!(c.device[0].client_assertion, "a.b.c");
+        assert_eq!(c.device[0].client_assertion_type, ASSERTION_TYPE);
+        assert_eq!(c.token[0].client_assertion, "a.b.c");
+        assert_eq!(c.token[0].client_assertion_type, ASSERTION_TYPE);
+    }
+    let ex = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=t";
+    let code = "grant_type=authorization_code&code=c";
+    let long = "a".repeat(4097);
+    for form in [
+        format!("{code}&{ASSERTED}&client_secret="),
+        format!("{code}&client_assertion=&client_assertion_type="),
+        format!("{code}&client_assertion_type=x&client_assertion="),
+        format!("{code}&client_assertion={long}"),
+        format!("{code}&{ASSERTED}&client_assertion=d.e.f"),
+        format!("{ex}&{ASSERTED}&client_secret="),
+    ] {
+        assert_eq!(post_token(&up, &form).await.status, 400, "{form}");
+    }
+    for form in [
+        format!("{ex}&{ASSERTED}"),
+        format!("{ex}&{ASSERTED}&client_secret=s"),
+    ] {
+        let r = http(
+            &up,
+            "POST",
+            "/token",
+            &[FORM, ("Authorization", "Basic Zm9vOmJhcg==")],
+            form.as_bytes(),
+        )
+        .await;
+        assert_eq!(r.status, 400, "{form}");
+    }
+    let c = up.fake.calls.lock().unwrap();
+    assert_eq!((c.token.len(), c.exchange.len()), (1, 0));
 }
 
 #[tokio::test]
@@ -2882,8 +2974,23 @@ async fn discovery_and_the_key_set_are_built_from_the_store_and_cacheable() {
     assert_eq!(doc["jwks_uri"], format!("{ISSUER}/jwks"));
     assert_eq!(
         doc["token_endpoint_auth_methods_supported"],
-        serde_json::json!(["none", "client_secret_basic", "client_secret_post"])
+        serde_json::json!([
+            "none",
+            "client_secret_basic",
+            "client_secret_post",
+            "private_key_jwt"
+        ])
     );
+    for member in [
+        "token_endpoint_auth_signing_alg_values_supported",
+        "revocation_endpoint_auth_signing_alg_values_supported",
+    ] {
+        assert_eq!(
+            doc[member],
+            serde_json::json!(["ES256", "ES384"]),
+            "{member}"
+        );
+    }
     // The revocation endpoint authenticates the client as the token endpoint does (REQ-TOKEN-009).
     assert_eq!(
         doc["revocation_endpoint_auth_methods_supported"],

@@ -754,8 +754,7 @@
       "class": "CLASS_TEMP",
       "scope": "SCOPE_SCOPE",
       "treatment": "TREATMENT_HASHED",
-      "ttlMax": "3600s",
-      "selfScoped": true
+      "ttlMax": "3600s"
     },
     {
       "name": "RateWindow",

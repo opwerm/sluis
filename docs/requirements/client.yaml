@@ -820,12 +820,13 @@ requirements:
     rationale: "The assertion rules protect a key-based client from an assertion made for another party (RFC 7523 section 3)."
     level: MUST
     source: standard
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-20, section: "7523 3", depth: Partial}
     issues: [912]
+    tests: [kits/go/clientauth/assertion_test.go, actors/session/internal/sessiond/token_assertion_test.go]
     verification:
       - {kind: integration-test, ref: "an assertion with a wrong iss, sub or aud, with alg none and with HMAC is refused"}
   - id: REQ-CLIENT-055
@@ -834,12 +835,13 @@ requirements:
     rationale: "A short assertion limits replay (ADR 0038)."
     level: MUST
     source: standard
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-20, section: "7523 3", depth: Partial}
     issues: [912]
+    tests: [kits/go/clientauth/assertion_test.go]
     verification:
       - {kind: integration-test, ref: "an assertion that lives longer than 60 seconds is refused"}
   - id: REQ-CLIENT-056
@@ -848,12 +850,13 @@ requirements:
     rationale: "A replayed assertion must fail (ADR 0038)."
     level: MUST
     source: standard
-    status: planned
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-20, section: "7523 3", depth: Partial}
     issues: [912]
+    tests: [kits/go/clientauth/assertion_test.go, actors/session/internal/sessiond/token_assertion_test.go, actors/exchange/internal/exchanged/assertion_test.go]
     verification:
       - {kind: integration-test, ref: "an assertion presented twice is refused the second time"}
   - id: REQ-CLIENT-058
@@ -862,13 +865,15 @@ requirements:
     rationale: "Asymmetric client authentication removes shared secrets (ADR 0038, the amendment of 2026-11-18)."
     level: MUST
     source: standard
-    status: planned
+    status: partial
+    gap: external-suite-not-run
     milestone: core
     runtimes: all
     standards:
       - {id: ST-20, section: "7523 2.2", depth: Full}
       - {id: ST-28, section: "9", depth: Full}
     issues: [912]
+    tests: [kits/go/clientauth/assertion_test.go, actors/session/internal/sessiond/token_assertion_test.go, actors/exchange/internal/exchanged/assertion_test.go, actors/store/tests/validate.rs, actors/entry/tests/edge.rs]
     verification:
       - {kind: conformance-suite, ref: "FAPI2-SP"}
       - {kind: integration-test, ref: "a client authenticates at the token endpoint with a signed assertion and no secret"}

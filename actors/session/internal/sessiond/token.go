@@ -3,6 +3,7 @@ package sessiond
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"strings"
 	"time"
@@ -89,7 +90,8 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return nil, nil, unavailable("boundary", err)
 	}
 	tc := &tokenCtx{boundary: b, tenant: b.GetDefaultTenant(), now: s.now(), action: action}
-	creds, present, perr := clientauth.Parse(r.GetAuthorization(), r.GetClientId(), r.GetClientSecret())
+	creds, present, perr := clientauth.Parse(r.GetAuthorization(), r.GetClientId(), r.GetClientSecret(),
+		r.GetClientAssertionType(), r.GetClientAssertion())
 	switch {
 	case errors.Is(perr, clientauth.ErrBothMethods):
 		// RFC 6749 section 2.3: more than one method in a request is an invalid request. It depends on the shape of the
@@ -99,15 +101,41 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, "unregistered"), nil, reasonClientAuth, errInvalidClient()), nil
 	}
 	clientID := r.GetClientId()
-	authenticated := false
+	authenticated, asserted := false, false
+	var cl *configv2alpha1.InstallationClient
+	// err of the declaration, when an assertion made it be read first.
+	var clErr error
+	read := false
+	why := clientauth.Why("")
 	if present {
 		clientID, tc.method = creds.ClientID, string(creds.Method)
-		if authenticated, err = s.auth.Authenticate(ctx, creds); err != nil {
+		if asserted = creds.Method == clientauth.PrivateKeyJWT; asserted {
+			// The keys are the declaration's, so it is read before the assertion is checked: once, for every client, with
+			// keys or without and declared or not.
+			cl, clErr = s.opts.Config.Client(ctx, clientID)
+			read = true
+			if clErr != nil && !errors.Is(clErr, store.ErrNotFound) {
+				return nil, nil, unavailable("client", clErr)
+			}
+			var keys []*configv2alpha1.ClientKey
+			if cl.GetKind() == kindConfidential {
+				keys = cl.GetKeys()
+			}
+			if why, err = s.assertions.Authenticate(ctx, creds, b.GetIssuer(), keys); err != nil {
+				return nil, nil, unavailable("store", err)
+			}
+			authenticated = why == ""
+			if why != "" {
+				slog.Info("client assertion refused", "action", action.Name, "why", string(why))
+			}
+		} else if authenticated, err = s.auth.Authenticate(ctx, creds); err != nil {
 			return nil, nil, unavailable("store", err)
 		}
 	}
-	cl, err := s.opts.Config.Client(ctx, clientID)
-	switch {
+	if !read {
+		cl, clErr = s.opts.Config.Client(ctx, clientID)
+	}
+	switch err = clErr; {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, "unregistered"), nil, reasonClient, errInvalidClient()), nil
 	case err != nil:
@@ -117,11 +145,24 @@ func (s *Service) tokenContext(ctx context.Context, r *sessionv2alpha1.TokenRequ
 	switch cl.GetKind() {
 	case kindPublic:
 		if present {
-			return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClientSecret, errInvalidClient()), nil
+			reason := reasonClientSecret
+			if asserted {
+				reason = reasonAssertion
+			}
+			return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reason, errInvalidClient()), nil
 		}
 	case kindConfidential:
-		if !present || !authenticated {
-			return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClientAuth, errInvalidClient()), nil
+		// A client that declares keys authenticates with an assertion only, and one that declares none with its secret
+		// only: there is no falling back from one to the other.
+		if !present || !authenticated || asserted != (len(cl.GetKeys()) > 0) {
+			reason := reasonClientAuth
+			switch {
+			case why == clientauth.WhyReplay:
+				reason = reasonAssertionReplay
+			case asserted:
+				reason = reasonAssertion
+			}
+			return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reason, errInvalidClient()), nil
 		}
 		tc.authenticated = true
 	default:

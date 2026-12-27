@@ -1438,7 +1438,7 @@ kinds:
     exportable: no
     backed_up: no
     ttl: {default: "the lifetime of the token or proof", max: 1h}
-    notes: "Seen jti of presented assertions and DPoP proofs, per verifying actor (id <actor>/<hash>)."
+    notes: "Seen jti of presented assertions and DPoP proofs, per verifying actor (id <actor>/<hash>). One exception: a client assertion is accepted once over session and exchange, so both create its mark under client-assertion/<hash>, and may do nothing else with it."
 
   - name: RateWindow
     serves: work

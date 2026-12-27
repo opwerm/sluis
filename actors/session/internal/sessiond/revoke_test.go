@@ -409,11 +409,11 @@ func TestRevokeFailsClosedWhenADependencyFails(t *testing.T) {
 
 // verifies: REQ-TOKEN-009
 // The discovery document says how a client authenticates to the revocation endpoint, and session does as it says: none for a
-// public client (its id), and a secret by either confidential method for a confidential one (token_confidential_test.go).
-// A public client that sends a secret by either method is refused.
+// public client (its id), and a secret by either confidential method or an assertion for a confidential one
+// (token_confidential_test.go, token_assertion_test.go). A public client that sends a secret by either method is refused.
 func TestDiscoveryTellsHowToAuthenticateToRevoke(t *testing.T) {
 	doc := goldenDiscovery(t)
-	if got := listed(t, doc, "revocation_endpoint_auth_methods_supported"); !slices.Equal(got, []string{"none", "client_secret_basic", "client_secret_post"}) {
+	if got := listed(t, doc, "revocation_endpoint_auth_methods_supported"); !slices.Equal(got, []string{"none", "client_secret_basic", "client_secret_post", "private_key_jwt"}) {
 		t.Fatalf("revocation_endpoint_auth_methods_supported = %v", got)
 	}
 	e := newEnv(t, nil)

@@ -166,6 +166,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("revocation: %w", err)
 	}
 
+	// --- 2d'. A confidential client that signs in place of sending a secret (RFC 7523).
+	fmt.Println("\n== 2d'. private_key_jwt")
+	if remote {
+		skipped("2d'. private_key_jwt", "it declares a client, which the run can only do in an installation of its own")
+	} else if err := s.assertionClient(ctx, loginAT); err != nil {
+		return fmt.Errorf("private_key_jwt: %w", err)
+	}
+
 	// --- 2e. The CLI's sign-out: the last step that needs its session.
 	fmt.Println("\n== 2e. sluis logout")
 	if err := s.logout(ctx); err != nil {

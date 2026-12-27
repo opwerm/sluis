@@ -40,11 +40,13 @@ type Config struct {
 	secrets  *store.Client[*configv2alpha1.InstallationClientSecret]
 	keys     *store.Client[*exchangev2alpha1.VerifierKeyCache]
 	replay   *store.Client[*exchangev2alpha1.ReplayGuard]
+	// store is the client the others are made over, for the marks of client assertions (kits/go/clientauth).
+	store storev2alpha1connect.StoreServiceClient
 }
 
 // NewConfig returns the reader over the client of store@.
 func NewConfig(c storev2alpha1connect.StoreServiceClient) (*Config, error) {
-	var out Config
+	out := Config{store: c}
 	var err error
 	if out.boundary, err = store.New(c, "Boundary", func() *configv2alpha1.Boundary { return &configv2alpha1.Boundary{} }); err != nil {
 		return nil, err

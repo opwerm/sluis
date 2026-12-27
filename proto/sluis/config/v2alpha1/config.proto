@@ -138,6 +138,23 @@ message InstallationClient {
   // http on a loopback address in a development boundary; no user information and no fragment; never for an exchange client.
   // The logout token always carries the sid, so there is no "session required" setting
   string backchannel_logout_uri = 14 [(buf.validate.field).string.pattern = "^(https?://.+)?$"];
+  // the public keys a confidential client authenticates with: a signed assertion in place of its secret (private_key_jwt,
+  // RFC 7523 section 2.2). A client that declares keys has no secret, and only the assertion is accepted from it. Up to
+  // four, so that a client changes its key without a gap. Only for a confidential client
+  repeated ClientKey keys = 15 [(buf.validate.field).repeated.max_items = 4];
+}
+
+// ClientKey is one public key of a client, a JWK (RFC 7517) written member by member. It has no private member: a
+// declaration that holds one is refused. store@ also checks that the point is on its curve.
+message ClientKey {
+  // the key id that the header of an assertion names; unique among the keys of the client
+  string kid = 1 [(buf.validate.field).required = true, (buf.validate.field).string.max_len = 128];
+  string kty = 2 [(buf.validate.field).required = true, (buf.validate.field).string.const = "EC"];
+  string crv = 3 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["P-256", "P-384"]}];
+  string x = 4 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[A-Za-z0-9_-]+$"];  // base64url, no padding
+  string y = 5 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[A-Za-z0-9_-]+$"];  // base64url, no padding
+  string alg = 6 [(buf.validate.field).string = {in: ["", "ES256", "ES384"]}];                                     // if written, the curve's
+  string use = 7 [(buf.validate.field).string = {in: ["", "sig"]}];
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers

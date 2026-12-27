@@ -25,7 +25,7 @@ use sluis_store::revocation::{KeyRevocations, without_revoked};
 use sluis_store::{Kind, Store};
 use tokio::sync::Mutex;
 
-use crate::handler::TOKEN_ENDPOINT_AUTH_METHODS;
+use crate::handler::{CLIENT_ASSERTION_ALGS, TOKEN_ENDPOINT_AUTH_METHODS};
 use crate::refuse::Refuse;
 
 /// The singleton id of both kinds (PLAN.md D-17).
@@ -154,9 +154,11 @@ pub(crate) fn discovery(b: &Boundary, rs256: bool) -> Option<Vec<u8>> {
         "userinfo_endpoint": format!("{iss}/userinfo"),
         // RFC 7009: `session` ends the session chain of a refresh token for the client it was issued to, and answers 200 for
         // any token it does not revoke. The client authenticates as at the token endpoint (REQ-TOKEN-009): a public client by
-        // its id alone, a confidential one with its secret, so the methods are the token endpoint's.
+        // its id alone, a confidential one with its secret or its assertion, so the methods are the token endpoint's.
         "revocation_endpoint": format!("{iss}/revoke"),
         "revocation_endpoint_auth_methods_supported": TOKEN_ENDPOINT_AUTH_METHODS,
+        // Required beside `private_key_jwt` (RFC 8414 section 2).
+        "revocation_endpoint_auth_signing_alg_values_supported": CLIENT_ASSERTION_ALGS,
         // OpenID Connect RP-Initiated Logout 1.0 section 2.1: a client sends the browser here to sign the person out. The
         // person confirms on sluis's page, always.
         "end_session_endpoint": format!("{iss}/end_session"),
@@ -177,8 +179,9 @@ pub(crate) fn discovery(b: &Boundary, rs256: bool) -> Option<Vec<u8>> {
         "id_token_signing_alg_values_supported": if rs256 { json!(["ES384", "RS256"]) } else { json!(["ES384"]) },
         "code_challenge_methods_supported": ["S256"],
         // The union over the grants of /token (RFC 8414 has no list per grant): `none` for sign-in and
-        // refresh, the two secret methods for token exchange. The list is the handler's.
+        // refresh, the two secret methods and private_key_jwt for a confidential client. The list is the handler's.
         "token_endpoint_auth_methods_supported": TOKEN_ENDPOINT_AUTH_METHODS,
+        "token_endpoint_auth_signing_alg_values_supported": CLIENT_ASSERTION_ALGS,
         // The field defaults to true (OpenID Connect Discovery 1.0 section 3) and `/authorize` serves no `request_uri`
         // (`session` answers it with request_uri_not_supported), so the document says false. `request_parameter_supported`
         // and `claims_parameter_supported` default to false and stay out.

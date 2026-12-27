@@ -29,6 +29,8 @@ pub const LOCK_MODE: &str = "lock-mode";
 
 /// The name of the warning about a recovery key that no data key is wrapped for.
 pub const RECOVERY_KEYS: &str = "recovery-keys";
+/// The check that reports which way each confidential client authenticates.
+pub const CLIENT_AUTHENTICATION: &str = "client-authentication";
 
 /// The result of one check: cli.md "JSON output", the `checks` list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +175,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
     match block::check_dir(&b.boundary, &declarations, path, Some(&rules)) {
         Ok(_) => {
             // Before the set, which stays the last line.
+            out.extend(client_authentication(&docs));
             out.extend(recovery_warning(&docs));
             out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
@@ -229,6 +232,23 @@ fn lock_mode(docs: &[Document]) -> Option<Check> {
     let mut c = Check::ok(LOCK_MODE, "AuditLog.default.lock_mode");
     c.rule = mode.to_owned();
     Some(c)
+}
+
+/// How each confidential client of the set authenticates, a line each: `private_key_jwt` or `client_secret`. A client of
+/// another kind presents no credentials and has no line.
+fn client_authentication(docs: &[Document]) -> Vec<Check> {
+    let Some(d) = docs.iter().find(|d| d.kind.name == "InstallationClient") else {
+        return Vec::new();
+    };
+    super::explain::client_authentication(&d.payload)
+        .into_iter()
+        .filter(|(_, how)| *how != "none")
+        .map(|(id, how)| {
+            let mut c = Check::ok(CLIENT_AUTHENTICATION, &format!("InstallationClient.{id}"));
+            how.clone_into(&mut c.rule);
+            c
+        })
+        .collect()
 }
 
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same

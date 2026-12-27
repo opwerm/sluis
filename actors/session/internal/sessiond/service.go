@@ -63,8 +63,10 @@ type Service struct {
 	keys   keys
 	sealed sealedStore
 
-	// auth checks the secret of a confidential client at the token endpoint (kits/go/clientauth).
-	auth *clientauth.Authenticator
+	// auth checks the secret of a confidential client at the token endpoint, and assertions the signed assertion of a
+	// client that declares keys (kits/go/clientauth).
+	auth       *clientauth.Authenticator
+	assertions *clientauth.Assertions
 
 	codes   *store.Client[*sessionv2alpha1.AuthCode]
 	chains  *store.Client[*sessionv2alpha1.SessionChain]
@@ -88,6 +90,9 @@ func New(o Options) (*Service, error) {
 	s := &Service{opts: o, keys: keys{o.Keys}, sealed: sealedStore{c: o.Store, keys: keys{o.Keys}, holdPages: o.HoldPages}}
 	var err error
 	if s.auth, err = clientauth.New(o.Config); err != nil {
+		return nil, err
+	}
+	if s.assertions, err = clientauth.NewAssertions(o.Store, s.now); err != nil {
 		return nil, err
 	}
 	if s.codes, err = store.New(o.Store, "AuthCode", func() *sessionv2alpha1.AuthCode { return &sessionv2alpha1.AuthCode{} }); err != nil {

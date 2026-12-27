@@ -139,7 +139,8 @@ fn config_kinds() -> Vec<&'static str> {
 
 /// verifies: REQ-DATA-090
 /// The local set passes: the bootstrap file, the installation check that was not asked for, one line for each config kind
-/// of the registry in its order, the lock mode of the audit log and the set, last. The same in text.
+/// of the registry in its order, how each confidential client authenticates, the lock mode of the audit log and the set,
+/// last. The same in text.
 #[test]
 fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
     let e = env();
@@ -165,7 +166,12 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
         [offline::LOCK_MODE, "set"],
         "{all}"
     );
-    assert_eq!(checks.len(), kinds.len() + 4, "{all}");
+    // And one line for each confidential client of the local set, which says how it authenticates.
+    let clients = names
+        .iter()
+        .filter(|n| **n == offline::CLIENT_AUTHENTICATION);
+    assert_eq!(clients.count(), 3, "{all}");
+    assert_eq!(checks.len(), kinds.len() + 4 + 3, "{all}");
 
     let (code, text) = run_text(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{text}");
@@ -338,6 +344,118 @@ fn a_client_outside_its_message_fails_its_document_at_the_item() {
         assert_eq!(code, Some(0), "{field} {value}: {all}");
         assert!(failures(&checks).is_empty(), "{field} {value}: {all}");
     }
+}
+
+/// A public key made for this run, as a client declares it.
+fn jwk(kid: &str, crv: &str) -> Value {
+    use aws_lc_rs::agreement::{ECDH_P256, ECDH_P384, PrivateKey};
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let alg = if crv == "P-256" {
+        &ECDH_P256
+    } else {
+        &ECDH_P384
+    };
+    let public = PrivateKey::generate(alg)
+        .unwrap()
+        .compute_public_key()
+        .unwrap();
+    // 0x04, x, y.
+    let point = &public.as_ref()[1..];
+    let (x, y) = point.split_at(point.len() / 2);
+    serde_json::json!({
+        "kid": kid, "kty": "EC", "crv": crv,
+        "x": URL_SAFE_NO_PAD.encode(x), "y": URL_SAFE_NO_PAD.encode(y),
+    })
+}
+
+/// The keys of a client that authenticates by private_key_jwt are public EC keys on P-256 or P-384, one to four, each
+/// with its own kid; anything else fails the document at the item and prints no value.
+///
+/// verifies: REQ-CLIENT-058
+#[test]
+fn a_clients_keys_are_public_ec_keys_and_nothing_else_loads() {
+    let with = |keys: Value| {
+        let e = env();
+        e.edit("installation-client", |v| v["example-app"]["keys"] = keys);
+        run(&e.bootstrap(), e.docs.path())
+    };
+    let one = jwk("k1", "P-256");
+    let changed = |member: &str, value: Value| {
+        let mut k = one.clone();
+        k[member] = value;
+        serde_json::json!([k])
+    };
+    let without = |member: &str| {
+        let mut k = one.clone();
+        k.as_object_mut().unwrap().remove(member);
+        serde_json::json!([k])
+    };
+    for good in [
+        serde_json::json!([one]),
+        serde_json::json!([jwk("k1", "P-384")]),
+        serde_json::json!([
+            one,
+            jwk("k2", "P-384"),
+            jwk("k3", "P-256"),
+            jwk("k4", "P-256")
+        ]),
+        changed("alg", "ES256".into()),
+        changed("use", "sig".into()),
+    ] {
+        let (code, checks, all) = with(good.clone());
+        assert_eq!(code, Some(0), "{good}: {all}");
+        assert!(failures(&checks).is_empty(), "{good}: {all}");
+    }
+    let other = jwk("k9", "P-256");
+    let five: Vec<Value> = (0..5).map(|i| jwk(&format!("k{i}"), "P-256")).collect();
+    for (what, bad) in [
+        ("a private member d", changed("d", "c2VjcmV0".into())),
+        ("a symmetric member k", changed("k", "c2VjcmV0".into())),
+        ("an unknown member", changed("x5c", "AAAA".into())),
+        ("RSA", changed("kty", "RSA".into())),
+        ("an octet key", changed("kty", "oct".into())),
+        ("P-521", changed("crv", "P-521".into())),
+        ("secp256k1", changed("crv", "secp256k1".into())),
+        ("a point off the curve", changed("y", other["y"].clone())),
+        ("the curve of another size", changed("crv", "P-384".into())),
+        ("a short x", changed("x", "AAAA".into())),
+        (
+            "a padded x",
+            changed("x", format!("{}=", one["x"].as_str().unwrap()).into()),
+        ),
+        ("no x", without("x")),
+        ("no kid", without("kid")),
+        ("an empty kid", changed("kid", "".into())),
+        (
+            "a repeated kid",
+            serde_json::json!([one, jwk("k1", "P-256")]),
+        ),
+        ("another alg", changed("alg", "ES384".into())),
+        ("an HMAC alg", changed("alg", "HS256".into())),
+        ("an encryption use", changed("use", "enc".into())),
+        ("five keys", Value::Array(five)),
+    ] {
+        let (code, checks, all) = with(bad);
+        assert_eq!(code, Some(3), "{what}: {all}");
+        let f = failures(&checks);
+        assert_eq!(f.len(), 1, "{what}: {f:?}");
+        assert!(
+            f[0].starts_with("document InstallationClient: ") && f[0].contains("example-app"),
+            "{what}: {f:?}"
+        );
+        assert!(
+            !all.contains("c2VjcmV0"),
+            "{what}: a value was printed: {all}"
+        );
+    }
+    // Only a client that authenticates declares keys.
+    let e = env();
+    e.edit("installation-client", |v| {
+        v["sluis-cli"]["keys"] = serde_json::json!([jwk("k1", "P-256")]);
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(3), "{all}");
+    assert!(failures(&checks)[0].contains("sluis-cli"), "{all}");
 }
 
 fn installation_checks(checks: &[Value]) -> Vec<(String, String)> {
@@ -533,6 +651,65 @@ fn explain_prints_the_pkce_setting_of_the_client_that_sets_it() {
             .iter()
             .any(|f| f["path"] == "InstallationClient.oidf-suite.pkce"),
         "a client that leaves the setting out shows none: {all}"
+    );
+}
+
+/// `check` and `explain` say which way each client authenticates, and show a public key's coordinates as digests.
+///
+/// verifies: REQ-CLIENT-058
+#[test]
+fn check_and_explain_say_how_a_client_authenticates() {
+    let how = |checks: &[Value]| -> Vec<(String, String)> {
+        checks
+            .iter()
+            .filter(|c| c["name"] == "client-authentication")
+            .map(|c| {
+                (
+                    c["path"].as_str().unwrap().to_owned(),
+                    c["rule"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let e = env();
+    let (_, checks, all) = run(&e.bootstrap(), e.docs.path());
+    let before = how(&checks);
+    let app = "InstallationClient.example-app".to_owned();
+    assert!(
+        before.contains(&(app.clone(), "client_secret".to_owned())),
+        "{all}"
+    );
+
+    let key = jwk("k1", "P-256");
+    e.edit("installation-client", |v| {
+        v["example-app"]["keys"] = serde_json::json!([key.clone()]);
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert!(
+        how(&checks).contains(&(app, "private_key_jwt".to_owned())),
+        "{all}"
+    );
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    let path = "InstallationClient.example-app";
+    assert_eq!(
+        field(&fields, &format!("{path}.authentication"))["value"],
+        "private_key_jwt"
+    );
+    assert_eq!(
+        field(&fields, &format!("{path}.keys[0].kid"))["value"],
+        "k1"
+    );
+    assert!(
+        field(&fields, &format!("{path}.keys[0].x"))["value"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha384:")
+    );
+    assert_eq!(
+        field(&fields, "InstallationClient.sluis-cli.authentication")["value"],
+        "none"
     );
 }
 

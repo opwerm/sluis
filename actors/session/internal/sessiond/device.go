@@ -82,6 +82,7 @@ func (s *Service) DeviceAuthorization(ctx context.Context, req *connect.Request[
 	r := req.Msg
 	tc, done, err := s.tokenContext(ctx, &sessionv2alpha1.TokenRequest{
 		ClientId: r.GetClientId(), ClientSecret: r.GetClientSecret(), Authorization: r.GetAuthorization(),
+		ClientAssertionType: r.GetClientAssertionType(), ClientAssertion: r.GetClientAssertion(),
 	}, actionDeviceIssue)
 	if done != nil || err != nil {
 		return done, err

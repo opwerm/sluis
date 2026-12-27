@@ -123,6 +123,13 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("InstallationClient", "groups[]", Show),
     ("InstallationClient", "groups_delimiter", Show),
     ("InstallationClient", "device_authorization", Show),
+    ("InstallationClient", "keys[].kid", Show),
+    ("InstallationClient", "keys[].kty", Show),
+    ("InstallationClient", "keys[].crv", Show),
+    ("InstallationClient", "keys[].alg", Show),
+    ("InstallationClient", "keys[].use", Show),
+    ("InstallationClient", "keys[].x", Pin),
+    ("InstallationClient", "keys[].y", Pin),
     ("FrontHost", "rp_id", Show),
     ("FrontHost", "rp_name", Show),
     ("FrontHost", "origins[]", Show),
@@ -415,7 +422,7 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
     let kind = d.kind;
     let text = std::str::from_utf8(&d.payload)
         .map_err(|_| format!("{}: the payload is not UTF-8", kind.name))?;
-    let settings = leaves(kind, text)?
+    let mut settings: Vec<Setting> = leaves(kind, text)?
         .into_iter()
         .map(|l| {
             let path = if l.rel.is_empty() {
@@ -433,6 +440,17 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
             }
         })
         .collect();
+    // Which way a client authenticates follows from its kind and its keys, so no field of the document says it.
+    if kind.name == "InstallationClient" {
+        for (id, how) in client_authentication(&d.payload) {
+            settings.push(Setting {
+                path: format!("{}.{id}.authentication", kind.name),
+                value: how.to_owned(),
+                secret: false,
+                digest: false,
+            });
+        }
+    }
     Ok(Group {
         class: match kind.class {
             sluis_registry::Class::Config => "config",
@@ -446,6 +464,29 @@ pub fn document_group(d: &Document) -> Result<Group, String> {
         checks: vec!["document", "set"],
         settings,
     })
+}
+
+/// How each client of an `InstallationClient` document authenticates, by id: `private_key_jwt` for a confidential client
+/// that declares keys, `client_secret` for one that declares none, and `none` for a client that presents no credentials
+/// (public, or an exchange client, which is an audience and nothing else).
+#[must_use]
+pub(crate) fn client_authentication(payload: &[u8]) -> Vec<(String, &'static str)> {
+    let Ok(items) = serde_json::from_slice::<std::collections::BTreeMap<String, Value>>(payload)
+    else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .map(|(id, c)| {
+            let keys = c.get("keys").and_then(Value::as_array);
+            let how = match c.get("kind").and_then(Value::as_str) {
+                Some("confidential") if keys.is_some_and(|k| !k.is_empty()) => "private_key_jwt",
+                Some("confidential") => "client_secret",
+                _ => "none",
+            };
+            (id, how)
+        })
+        .collect()
 }
 
 /// The value as it is printed for a field of the treatment `t`, and whether it is a digest.

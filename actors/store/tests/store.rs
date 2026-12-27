@@ -116,6 +116,61 @@ async fn a_self_scoped_kind_takes_only_ids_under_the_callers_name() {
     );
 }
 
+/// session and exchange create the mark of a client assertion under one name, once over both, and may do nothing else with it.
+///
+/// verifies: REQ-DATA-005, REQ-CLIENT-056
+#[tokio::test]
+async fn a_client_assertion_is_marked_once_over_the_two_actors_that_take_one() {
+    let f = F::new().await;
+    let mark = |verb, id: &str| with_ttl(op(verb, "replay-guard", "", id, b"h"), 60);
+    for (first, second) in [("session", "exchange"), ("exchange", "session")] {
+        let id = format!("client-assertion/{first}-1");
+        f.as_(first);
+        f.write(vec![mark(Verb::CREATE, &id)], &[]).await.unwrap();
+        for caller in [first, second] {
+            f.as_(caller);
+            assert_eq!(
+                f.write(vec![mark(Verb::CREATE, &id)], &[])
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::AlreadyExists,
+                "{caller}"
+            );
+            for verb in [Verb::UPDATE, Verb::APPLY, Verb::DELETE] {
+                refused(
+                    f.write(vec![mark(verb, &id)], &[]).await,
+                    ErrorCode::PermissionDenied,
+                    "writer",
+                );
+            }
+            refused(
+                f.get("replay-guard", "", &id).await,
+                ErrorCode::PermissionDenied,
+                "writer",
+            );
+        }
+        for id in [
+            "client-assertion",
+            "client-assertion/",
+            "client-assertionx/1",
+        ] {
+            assert!(
+                f.write(vec![mark(Verb::CREATE, id)], &[]).await.is_err(),
+                "{id}"
+            );
+        }
+    }
+    // An actor that authenticates no client makes none.
+    f.as_("entry");
+    refused(
+        f.write(vec![mark(Verb::CREATE, "client-assertion/e")], &[])
+            .await,
+        ErrorCode::PermissionDenied,
+        "writer",
+    );
+}
+
 /// verifies: REQ-DATA-026, REQ-DATA-027
 #[tokio::test]
 async fn a_tenant_write_without_a_good_grant_is_refused() {

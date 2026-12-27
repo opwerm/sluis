@@ -347,9 +347,76 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
     }
 }
 
-/// Whether a client has a secret: only a confidential one does (ADR 0021, "The client declaration").
+/// The most public keys a client declares: two are enough to change a key without a gap.
+const CLIENT_KEYS: usize = 4;
+
+/// Whether a client has a secret: only a confidential one does (ADR 0021, "The client declaration"), and not one that
+/// declares keys, which authenticates by a signed assertion only (private_key_jwt). A secret that the source holds for
+/// such a client is read by nobody, like any other that the set does not declare.
 fn has_secret(c: &pb::InstallationClient) -> bool {
-    c.kind == "confidential"
+    c.kind == "confidential" && c.keys.is_empty()
+}
+
+/// The public keys of a client that authenticates by private_key_jwt (RFC 7523 section 2.2). A private member of a JWK
+/// (`d`, `k`) and every other member that the message does not have are refused by the block when it decodes the item.
+fn client_keys(c: &pb::InstallationClient) -> F {
+    use aws_lc_rs::agreement::{ECDH_P256, ECDH_P384, ParsedPublicKey, UnparsedPublicKey};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    if c.keys.is_empty() {
+        return Ok(());
+    }
+    if c.kind != "confidential" {
+        return no(
+            "keys",
+            "only a confidential client authenticates, so only one declares keys",
+        );
+    }
+    if c.keys.len() > CLIENT_KEYS {
+        return no("keys", "at most four keys");
+    }
+    let mut kids = BTreeSet::new();
+    for (i, k) in c.keys.iter().enumerate() {
+        let at = |member: &str| format!("keys[{i}].{member}");
+        if k.kid.is_empty() || k.kid.len() > 128 {
+            return no(at("kid"), "a key has a kid of 1 to 128 characters");
+        }
+        if !kids.insert(k.kid.as_str()) {
+            return no(at("kid"), "two keys of a client have the same kid");
+        }
+        if k.kty != "EC" {
+            return no(at("kty"), "only an EC key is accepted");
+        }
+        let (alg, len, curve) = match k.crv.as_str() {
+            "P-256" => ("ES256", 32, &ECDH_P256),
+            "P-384" => ("ES384", 48, &ECDH_P384),
+            _ => return no(at("crv"), "the curve is P-256 or P-384"),
+        };
+        if !k.alg.is_empty() && k.alg != alg {
+            return no(at("alg"), "is not the algorithm of the curve");
+        }
+        if !k.r#use.is_empty() && k.r#use != "sig" {
+            return no(at("use"), "the key signs: use is sig");
+        }
+        // The uncompressed form of the point (SEC 1 section 2.3.3).
+        let mut point = vec![4_u8];
+        for (member, value) in [("x", &k.x), ("y", &k.y)] {
+            match URL_SAFE_NO_PAD.decode(value) {
+                Ok(b) if b.len() == len => point.extend_from_slice(&b),
+                _ => {
+                    return no(
+                        at(member),
+                        format!("is not {len} bytes in base64url without padding"),
+                    );
+                }
+            }
+        }
+        if ParsedPublicKey::try_from(UnparsedPublicKey::new(curve, point.as_slice())).is_err() {
+            return no(at("x"), "the point is not on the curve");
+        }
+    }
+    Ok(())
 }
 
 /// The id of an upstream and of a client with a secret must name that secret: the block reads the secret as `<segment>--<id>` and refuses any id that
@@ -889,6 +956,7 @@ fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     if !c.signing_alg.is_empty() && c.kind == "exchange" {
         return no("signing_alg", "an exchange client gets no ID token");
     }
+    client_keys(c)?;
     // How a code is bound to the client that asked for it: PKCE with S256 unless the client says `nonce`, which only a
     // confidential client can say (RFC 9700 section 2.1.1; REQ-AUTHN-102). The same rule is run again where the code is
     // issued and redeemed, in case this one is bypassed.

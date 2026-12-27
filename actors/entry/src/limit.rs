@@ -518,6 +518,27 @@ pub(crate) fn client_of(param: &str, authorization: &str) -> String {
     bounded(&user)
 }
 
+/// The client id that a client assertion names, to count a request of `private_key_jwt` that sends no `client_id`: its
+/// `sub`, which nothing has verified, like the other two. An assertion that names none is empty.
+pub(crate) fn client_of_assertion(assertion: &str) -> String {
+    let Some(claims) = assertion
+        .split('.')
+        .nth(1)
+        .and_then(|p| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(p)
+                .ok()
+        })
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return String::new();
+    };
+    claims
+        .get("sub")
+        .and_then(serde_json::Value::as_str)
+        .map_or_else(String::new, bounded)
+}
+
 fn bounded(s: &str) -> String {
     if s.len() > CLIENT_ID_MAX {
         String::new()
@@ -697,5 +718,13 @@ mod tests {
         assert_eq!(client_of("", "Basic !!!"), "");
         assert_eq!(client_of("", ""), "");
         assert_eq!(client_of(&"a".repeat(129), ""), "");
+        // The sub of a client assertion, {"sub":"my-client"}, and nothing for what is no assertion.
+        assert_eq!(
+            client_of_assertion("e30.eyJzdWIiOiJteS1jbGllbnQifQ.c2ln"),
+            "my-client"
+        );
+        for none in ["", "e30", "e30.!!!.c2ln", "e30.e30.c2ln", "e30.WzFd.c2ln"] {
+            assert_eq!(client_of_assertion(none), "", "{none}");
+        }
     }
 }

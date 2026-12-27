@@ -30,7 +30,7 @@ use crate::Sockets;
 use crate::audit::{Auditor, Request};
 use crate::discovery::Source;
 use crate::kv;
-use crate::limit::{Limit, Limiter, client_of, forwarded_ip};
+use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
 use crate::refuse::{self, Refuse};
 use crate::routes::{self, Front};
@@ -900,13 +900,42 @@ fn user_agent(h: &HeaderMap) -> String {
 
 /// The client authentication methods of the token endpoint (RFC 8414 section 2). RFC 8414 has one list for the
 /// endpoint and none per grant, so the list is the union: `none` is what a public client uses for `authorization_code`
-/// and `refresh_token`, and `client_secret_basic` (from [`authorization`]) and `client_secret_post` (the `client_secret`
-/// field) are what a confidential client uses for all three grants, `session` and `exchange` each checking the secret
-/// (REQ-CLIENT-042, REQ-EXCH-018). The revocation endpoint takes the same list. Discovery advertises exactly these, so a
-/// method added to the parsing below is added here, and `private_key_jwt` joins when it is accepted (REQ-EXCH-021). A
-/// test holds each to a grant.
-pub(crate) const TOKEN_ENDPOINT_AUTH_METHODS: [&str; 3] =
-    ["none", "client_secret_basic", "client_secret_post"];
+/// and `refresh_token`, and `client_secret_basic` (from [`authorization`]), `client_secret_post` (the `client_secret`
+/// field) and `private_key_jwt` (the two `client_assertion` fields) are what a confidential client uses for all three
+/// grants, `session` and `exchange` each checking the secret or the assertion (REQ-CLIENT-042, REQ-EXCH-018,
+/// REQ-CLIENT-058). The revocation endpoint takes the same list. Discovery advertises exactly these, so a method added
+/// to the parsing below is added here. A test holds each to a grant.
+pub(crate) const TOKEN_ENDPOINT_AUTH_METHODS: [&str; 4] = [
+    "none",
+    "client_secret_basic",
+    "client_secret_post",
+    "private_key_jwt",
+];
+
+/// The algorithms of a client assertion (`private_key_jwt`), which discovery advertises for both endpoints.
+pub(crate) const CLIENT_ASSERTION_ALGS: [&str; 2] = ["ES256", "ES384"];
+
+/// The longest client assertion that is carried (`kits/go/clientauth` holds the same bound).
+const ASSERTION_MAX: usize = 4096;
+
+/// `client_assertion_type` and `client_assertion` of a request (RFC 7521 section 4.2). entry checks neither the type nor
+/// the assertion; `session` and `exchange` do, and refuse two methods in one request. What the contract cannot carry is
+/// refused here: an empty string is an absent field, so a parameter of a client's authentication that is present and
+/// empty beside an assertion would be read as not sent (RFC 6749 section 2.3: one method per request). So is an
+/// assertion longer than one can be.
+fn assertion(p: &Params) -> Result<(String, String), Refuse> {
+    const NAMES: [&str; 2] = ["client_assertion_type", "client_assertion"];
+    let empty = |name: &str| p.has(name) && p.get(name).is_empty();
+    let asserted = NAMES.iter().any(|n| p.has(n));
+    if asserted && (NAMES.iter().any(|n| empty(n)) || empty("client_secret")) {
+        return Err(Refuse::new(400, "client_authentication"));
+    }
+    let [kind, value] = NAMES.map(|n| p.get(n));
+    if value.len() > ASSERTION_MAX || kind.len() > ASSERTION_MAX {
+        return Err(Refuse::new(400, "client_authentication"));
+    }
+    Ok((kind, value))
+}
 
 /// The `Authorization` header, which RFC 6749 section 2.3.1 uses for `client_secret_basic`.
 fn authorization(h: &HeaderMap) -> Result<String, Refuse> {
@@ -968,7 +997,10 @@ async fn revoke(
     let p = Params::parse(&raw, FORM_MAX)
         .and_then(|p| p.only(routes::REVOKE))
         .map_err(bad)?;
+    let (client_assertion_type, client_assertion) = assertion(&p)?;
     let r = RevokeRequest {
+        client_assertion_type,
+        client_assertion,
         token: p.get("token"),
         token_type_hint: p.get("token_type_hint"),
         client_id: p.get("client_id"),
@@ -999,7 +1031,10 @@ async fn device_authorization(
     let p = Params::parse(&raw, FORM_MAX)
         .and_then(|p| p.only(routes::DEVICE_AUTHORIZATION))
         .map_err(bad)?;
+    let (client_assertion_type, client_assertion) = assertion(&p)?;
     let r = DeviceAuthorizationRequest {
+        client_assertion_type,
+        client_assertion,
         client_id: p.get("client_id"),
         scope: p.get("scope"),
         client_secret: p.get("client_secret"),
@@ -1336,16 +1371,20 @@ async fn token(
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    state
-        .limiter
-        .client(Limit::TokenClient, &client_of(&p.get("client_id"), basic))
-        .await?;
+    let mut counted = client_of(&p.get("client_id"), basic);
+    if counted.is_empty() {
+        counted = client_of_assertion(&p.get("client_assertion"));
+    }
+    state.limiter.client(Limit::TokenClient, &counted).await?;
     // One grant type, sent once, from the closed list; each grant has a closed list of its own.
     match p.get("grant_type").as_str() {
         "authorization_code" => {
             trace.grant = "authorization_code";
             let p = p.only(routes::TOKEN_CODE).map_err(bad)?;
+            let (client_assertion_type, client_assertion) = assertion(&p)?;
             let r = TokenRequest {
+                client_assertion_type,
+                client_assertion,
                 grant_type: p.get("grant_type"),
                 code: p.get("code"),
                 redirect_uri: p.get("redirect_uri"),
@@ -1365,7 +1404,10 @@ async fn token(
         "refresh_token" => {
             trace.grant = "refresh_token";
             let p = p.only(routes::TOKEN_REFRESH).map_err(bad)?;
+            let (client_assertion_type, client_assertion) = assertion(&p)?;
             let r = TokenRequest {
+                client_assertion_type,
+                client_assertion,
                 grant_type: p.get("grant_type"),
                 refresh_token: p.get("refresh_token"),
                 scope: p.get("scope"),
@@ -1384,7 +1426,10 @@ async fn token(
         routes::GRANT_DEVICE => {
             trace.grant = "device_code";
             let p = p.only(routes::TOKEN_DEVICE).map_err(bad)?;
+            let (client_assertion_type, client_assertion) = assertion(&p)?;
             let r = TokenRequest {
+                client_assertion_type,
+                client_assertion,
                 grant_type: p.get("grant_type"),
                 device_code: p.get("device_code"),
                 client_id: p.get("client_id"),
@@ -1405,10 +1450,14 @@ async fn token(
             // A client uses one authentication method in a request (RFC 6749 section 2.3). The
             // credentials go to exchange, which checks them; entry reads no secret and logs none.
             let authorization = authorization(headers)?;
-            if !authorization.is_empty() && p.has("client_secret") {
+            let (client_assertion_type, client_assertion) = assertion(&p)?;
+            if !authorization.is_empty() && (p.has("client_secret") || !client_assertion.is_empty())
+            {
                 return Err(Refuse::new(400, "client_authentication"));
             }
             let r = TokenExchangeRequest {
+                client_assertion_type,
+                client_assertion,
                 grant_type: p.get("grant_type"),
                 subject_token: p.get("subject_token"),
                 subject_token_type: p.get("subject_token_type"),
