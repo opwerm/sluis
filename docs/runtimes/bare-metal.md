@@ -392,7 +392,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-exchange@.service` | 96 | 28.6 |
 | `sluis-exporter@.service` | 96 | 27.4 |
 | `sluis-indexer@.service` | 64 | 13.9 |
-| `sluis-key@.service` | 128 | 33.1 |
+| `sluis-key@.service` | 128 | 33.1, before its memory was locked |
 | `sluis-kv@.service` | 96 | estimate: as the signer, until the actor is measured |
 | `sluis-policy@.service` | 128 | 32.4 |
 | `sluis-reader@.service` | 96 | 26.9 |

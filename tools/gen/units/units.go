@@ -328,6 +328,8 @@ type actorSpec struct {
 	State bool
 	// ReadOnly are paths the unit reads and never writes: ReadOnlyPaths= says so in the unit, whatever the unit's write set is.
 	ReadOnly []string
+	// LockMemory is LockMemory of driverProc, for an actor: LimitMEMLOCK=infinity in the unit, and --lock-memory on its command line.
+	LockMemory bool
 }
 
 // configDir is the boundary's config directory on a board: the plain documents of the config source, which the file driver of
@@ -344,8 +346,9 @@ var actorSpecs = map[string]actorSpec{
 	// --config-dir is the boundary's config directory, the one the file driver of store@ serves: key@ reads its KeyPlan, its
 	// Boundary and the key revocation declaration from it itself, as plain documents (REQ-KEYS-075). No configuration is
 	// signed: the path is the trust, so key@ has the directory read-only (ReadOnly below; ProtectSystem=strict makes /etc
-	// read-only for the unit anyway) and store@'s user has no write access to it.
-	"key": {NoSocket: true, State: true, ReadOnly: []string{configDir}, Args: []string{
+	// read-only for the unit anyway) and store@'s user has no write access to it. It holds the opened data keys and the ML-KEM half
+	// of its node's pair in memory (record 0101), so its memory is locked.
+	"key": {NoSocket: true, State: true, LockMemory: true, ReadOnly: []string{configDir}, Args: []string{
 		"--config-dir", configDir,
 		"--state-dir", StateRoot + "/%i/key",
 		"--run-dir", "/run/sluis/key/%i",
@@ -353,6 +356,7 @@ var actorSpecs = map[string]actorSpec{
 		"--driver-socket", "/run/sluis/key/%i/" + keyDriverSocket,
 		"--transport-socket", "/run/sluis/audit/%i/emit.sock",
 		"--node", "%H",
+		"--lock-memory",
 	}},
 	// actors/store: the bootstrap file is required; the sockets of key@ and of the audit transport have the defaults, which
 	// are those of PLAN.md "Socket layout", and the destinations are in the bootstrap file.
@@ -946,6 +950,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	if spec.State {
 		b.line("StateDirectory=%s", strings.TrimPrefix(fmt.Sprintf("%s/%%i/%s", StateRoot, a.Name), "/var/lib/"))
 		b.line("StateDirectoryMode=0700")
+	}
+	if spec.LockMemory {
+		b.line("LimitMEMLOCK=infinity")
 	}
 	b.blank()
 	// What an actor may not execute: the drivers' tree, and the places it can write that are listed here (its run

@@ -12,13 +12,14 @@ Type=simple
 User=sluis-key-%i
 Group=sluis-key-%i
 SupplementaryGroups=sluis-drv-key-yubikey-piv-%i sluis-drv-writer-spool-%i sluis-store-%i
-ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --config-dir /etc/sluis/config/%i --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i --store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock --transport-socket /run/sluis/audit/%i/emit.sock --node %H
+ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --config-dir /etc/sluis/config/%i --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i --store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock --transport-socket /run/sluis/audit/%i/emit.sock --node %H --lock-memory
 Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/key/restarts-sluis-key-%i
 Environment=GOMEMLIMIT=24MiB
 StateDirectory=sluis-state/%i/key
 StateDirectoryMode=0700
+LimitMEMLOCK=infinity
 
 # Memory (docs/runtimes/bare-metal.md, "The memory limits")
 MemoryMax=128M

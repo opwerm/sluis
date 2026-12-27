@@ -356,12 +356,14 @@ func TestDriverUnits(t *testing.T) {
 
 // The flags of key@ are those of actors/key/main.go, and the platform makes the directories key@ checks: the run
 // directory and one directory per caller of the registry, open to that caller's group alone.
+//
+// verifies: REQ-KEYS-294
 func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 	files := generate(t)
 	svc := files["sluis-key@.service"]
 	want := "ExecStart=/usr/libexec/sluis/actors/key serve --boundary %i --config-dir /etc/sluis/config/%i --state-dir /var/lib/sluis-state/%i/key --run-dir /run/sluis/key/%i " +
 		"--store-socket /run/sluis/store/%i.sock --driver-socket /run/sluis/key/%i/driver/key-store.sock " +
-		"--transport-socket /run/sluis/audit/%i/emit.sock --node %H\n"
+		"--transport-socket /run/sluis/audit/%i/emit.sock --node %H --lock-memory\n"
 	if !strings.Contains(svc, want) {
 		t.Errorf("key's ExecStart is not the flags of actors/key:\n%s", svc)
 	}
@@ -369,7 +371,8 @@ func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 		t.Error("key@ has no --socket: it serves one socket per caller")
 	}
 	// key@ keeps the set of the keys it saw revoked in a state directory of its own, 0700, so that a restart does not forget it.
-	for _, line := range []string{"StateDirectory=sluis-state/%i/key", "StateDirectoryMode=0700"} {
+	// It holds opened keys, so its memory is locked, for which the unit needs the limit (--lock-memory does not start without it).
+	for _, line := range []string{"StateDirectory=sluis-state/%i/key", "StateDirectoryMode=0700", "LimitMEMLOCK=infinity"} {
 		if !strings.Contains(svc, line+"\n") {
 			t.Errorf("key@ has no %s:\n%s", line, svc)
 		}

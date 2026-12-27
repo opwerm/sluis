@@ -100,6 +100,7 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 - **A lost file is a new pair.** When the plan lists this board's P-384 key with the lost pair, key@ starts with a new one and warns with both labels. It opens no pair wrap and makes no data key until the plan lists the new pair and another board has wrapped the data keys for it.
 - **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With a plan of pairs, `wrapping key listed:` says the same about the pair. With `--wraps` it also counts the data keys that have only an older wrap for a listed recipient.
 - **Keep the file with the state directory.** Without it, a board reads no pair wrap. No archive holds it.
+- **In memory it stays on the board.** The unit of key@ gives it `--lock-memory`: the process writes no core file, no process of its own user can read its memory, and its memory never goes to swap. key@ does not start when the host does not allow this. The unit has `LimitMEMLOCK=infinity` for it. Without the flag, as in the local installation, nothing of this is done.
 
 #### The move to pairs
 
