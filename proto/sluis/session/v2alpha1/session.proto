@@ -345,6 +345,7 @@ message SessionList {
   repeated string targets = 4;               // the ids of the listed sessions, in the order of their buttons
   google.protobuf.Timestamp expires_at = 5;  // when the list stops working
   string csrf = 6;                           // the token of the form that was shown with it
+  repeated string agent_targets = 7;         // the sids of the listed agent sessions, in the order of their buttons
 }
 
 // OperatorSessionList is what the handle of a list of another person's sign-ins holds (0098): which sign-ins it showed, in
@@ -356,6 +357,7 @@ message OperatorSessionList {
   string subject = 3;                        // the subject of the person whose sign-ins it lists
   repeated string targets = 4;               // the ids of the listed sessions, in the order of their numbers
   google.protobuf.Timestamp expires_at = 5;  // when the list stops working
+  repeated string agent_targets = 6;         // the sids of the listed agent sessions, in the order of their numbers
 }
 
 // DeviceRequest is what the page on which a person approves shows about the request that asked for the codes
@@ -365,13 +367,21 @@ message DeviceRequest {
   string user_agent = 2;  // the User-Agent header: printable ASCII, cut to 256 characters; empty when none was sent
 }
 
-// SessionChain is the kind SessionChain (0018 "Session chains"): a human session, from the sign-in that began it to
-// its last refresh. Its id is the session id (sid) that the refresh token names. It holds hashes of the refresh
+// AgentConsent is what a person said when they allowed an agent (0100 "The consent"). One consent starts one session, so it
+// is a member of that session's chain and is written nowhere else: to revoke it is to end the chain. The scopes, the
+// resource, the client and the end are members of the chain itself.
+message AgentConsent {
+  google.protobuf.Timestamp consented_at = 1;  // when the person allowed it
+  repeated string changing_scopes = 2;         // the allowed scopes that the declaration said changed something, at that time
+}
+
+// SessionChain is the kind SessionChain (0018 "Session chains"): a human or an agent session, from the sign-in or the
+// consent that began it to its last refresh. Its id is the session id (sid) that the refresh token names. It holds hashes of the refresh
 // tokens, never a token: a presented token is compared, not read back.
 message SessionChain {
   string subject = 1;                              // the person's subject
   string client_id = 2;                            // the client the chain belongs to
-  string class = 3;                                // "human"; fixed when the chain is made, never changed (0018 "The classes")
+  string class = 3;                                // "human" or "agent" (no code makes an agent chain yet); fixed when the chain is made, never changed (0018 "The classes")
   string scope = 4;                                // the scopes granted, which a refresh may narrow and never widen
   bytes refresh_hash = 5;                          // SHA-384 of the current refresh token's secret
   reserved 6;                                      // spent_hashes: a list of the secrets already rotated away, capped at 16. A token of any older generation is recognised by its tag now, and the chain does not grow with its rotations (0018 "Session chains")
@@ -391,6 +401,7 @@ message SessionChain {
   string browser_session = 17;                     // the id of the BrowserSession the chain was started from (0059), so that the end of that session finds it; each chain has a sid of its own
   string resource = 18;                            // the declared resource the sign-in asked for, empty for none; every refresh checks it again
   string resource_client = 19;                     // the resource client that declared it at the sign-in; a refresh refuses a resource that has moved to another
+  AgentConsent consent = 20;                       // what the person allowed the agent; only on a chain of the class "agent", which names no browser_session
 }
 
 // LogoutDelivery is the kind LogoutDelivery (0060): one logout token that signin still owes a client for a session that ended.

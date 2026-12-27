@@ -141,6 +141,7 @@ const (
 	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again
 	reasonSelf            = "self"             // an operator's hold or release of themselves
 	reasonChanged         = "changed"          // the hold was changed while it was being released
+	reasonConsentRevoked  = "consent_revoked"  // the person or an operator ended an agent session
 
 	// Why a logout token was given up (logout.go).
 	reasonLogoutRefused   = "refused"   // the client answered 400
@@ -155,7 +156,7 @@ var reasons = []string{
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
 	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
-	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged,
+	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

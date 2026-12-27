@@ -40,9 +40,10 @@ type personsOut struct {
 	AlreadyHeld   bool `json:"already_held,omitempty"`
 	RecordMissing bool `json:"record_missing,omitempty"`
 	// What --end-sign-ins ended.
-	SignInsEnded      uint32 `json:"sign_ins_ended,omitempty"`
-	ApplicationsEnded uint32 `json:"applications_ended,omitempty"`
-	Incomplete        bool   `json:"incomplete,omitempty"`
+	SignInsEnded       uint32 `json:"sign_ins_ended,omitempty"`
+	ApplicationsEnded  uint32 `json:"applications_ended,omitempty"`
+	Incomplete         bool   `json:"incomplete,omitempty"`
+	AgentSessionsEnded uint32 `json:"agent_sessions_ended,omitempty"`
 	// The member of `release`.
 	NotHeld bool `json:"not_held,omitempty"`
 	// The members of `holds`.
@@ -68,7 +69,7 @@ func (a *app) personsHoldCommand() command {
 			kvIssuerFlag(fs, &issuer)
 			personFlag(fs, &person)
 			fs.StringVar(&reason, "reason", "", "why the person is held: up to 256 bytes, shown by sluis persons holds")
-			fs.BoolVar(&end, "end-sign-ins", false, "then end every sign-in of the person")
+			fs.BoolVar(&end, "end-sign-ins", false, "then end every sign-in and agent session of the person")
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 || person == "" || reason == "" {
@@ -182,8 +183,7 @@ func (a *app) personsHold(ctx context.Context, issuer, person, reason string, en
 	if end {
 		endErr = a.endAll(ctx, issuer, person, out)
 		if endErr == nil {
-			said += fmt.Sprintf("\nended: %d browser sign-ins, %d sessions of applications and devices",
-				out.SignInsEnded, out.ApplicationsEnded)
+			said += "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded)
 		}
 	}
 	res.Text = said
@@ -205,19 +205,20 @@ func (a *app) personsHold(ctx context.Context, issuer, person, reason string, en
 	return nil
 }
 
-// endAll ends every sign-in of the person with the call of `sluis sessions end --all`, again while the service says that
+// endAll ends every sign-in and agent session of the person with the call of `sluis sessions end --all`, again while the service says that
 // some are left.
 func (a *app) endAll(ctx context.Context, issuer, person string, out *personsOut) error {
 	var err error
 	for range endRounds {
 		var ended result
-		err = a.sessionsEnd(ctx, issuer, person, 0, &ended)
+		err = a.sessionsEnd(ctx, issuer, person, 0, 0, &ended)
 		s := ended.Sessions
 		if s == nil {
 			return err
 		}
 		out.SignInsEnded += s.SignInsEnded
 		out.ApplicationsEnded += s.ApplicationsEnded
+		out.AgentSessionsEnded += s.AgentSessionsEnded
 		out.Incomplete = s.Incomplete
 		if !s.Incomplete {
 			return err

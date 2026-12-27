@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -17,7 +18,8 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// The sessions service (ADR 0098): an operator lists and ends the browser sign-ins of another person. Each call takes the
+// The sessions service (ADR 0098): an operator lists and ends the browser sign-ins and the agent sessions of another person.
+// Each call takes the
 // same steps in the same order, so that an answer says nothing a caller was not allowed to learn:
 //
 //  1. The token (checkBearer): a person's own, exchanged for the audience `sessions`.
@@ -26,7 +28,8 @@ import (
 //     a person of another tenant and for anybody else.
 //  3. The person of the account, by the link that a sign-in looks up, in the operator's tenant. Only now can a call say
 //     not_found.
-//  4. The reading or the end, with the functions of the person's own page (signins.go).
+//  4. The reading or the end, with the functions of the person's own page (signins.go, agents.go). Ending all ends the agent
+//     sessions too (0100), which the person's own "sign out everywhere" does not.
 //
 // An operator who is not live is refused after the token, before policy is asked.
 //
@@ -280,7 +283,7 @@ func (s *Service) otherPerson(ctx context.Context, c *operatorCall) (string, err
 	return subject, nil
 }
 
-// List is the sign-ins of another person, as their own page shows them.
+// List is the sign-ins and agent sessions of another person.
 func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha1.ListRequest]) (*connect.Response[sessionsv2alpha1.ListResponse], error) {
 	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), req.Msg.GetPerson(),
 		operatorAsk{action: actionSessionList, verbs: []string{"get"}, ops: []string{"open"}})
@@ -304,11 +307,15 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	if len(shown) > sessionsShown {
 		shown, more = shown[:sessionsShown], true
 	}
-	chains, moreChains, err := s.chainsOf(ctx, c.tenant, subject)
+	chains, moreChains, err := s.allChainsOf(ctx, c.tenant, subject)
 	if err != nil {
 		return nil, err
 	}
-	apps := appsBySession(chains, now, life)
+	apps := appsBySession(ofClass(chains, chainClassHuman), now, life)
+	agents, moreAgents := liveAgents(chains, now), moreChains
+	if len(agents) > agentsShown {
+		agents, moreAgents = agents[:agentsShown], true
+	}
 
 	res := &sessionsv2alpha1.ListResponse{More: more, MoreApplications: moreChains, Unreadable: read.unreadable > 0}
 	list := &sessionv2alpha1.OperatorSessionList{Operator: c.operator, Tenant: c.tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
@@ -323,11 +330,25 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 		res.SignIns = append(res.SignIns, e)
 		list.Targets = append(list.Targets, o.id)
 	}
+	res.MoreAgents = moreAgents
+	for _, a := range agents {
+		e := &sessionsv2alpha1.AgentSession{
+			Client: a.clientID, ResourceClient: a.rec.GetResourceClient(), Scopes: allowedScopes(a.rec.GetScope()),
+			StartedAt: timestamppb.New(consentedAt(a)), EndsAt: a.rec.GetEndsAt(), RefreshedAt: a.rec.GetRefreshedAt(),
+		}
+		for _, name := range e.Scopes {
+			if slices.Contains(a.rec.GetConsent().GetChangingScopes(), name) {
+				e.ChangingScopes = append(e.ChangingScopes, name)
+			}
+		}
+		res.Agents = append(res.Agents, e)
+		list.AgentTargets = append(list.AgentTargets, a.id)
+	}
 	if res.List, err = s.sealOperatorList(ctx, list); err != nil {
 		return nil, err
 	}
 	// The record is made before the answer: a read of another person's sign-ins that cannot be recorded is not answered.
-	c.facts["listed"] = int64(len(shown))
+	c.facts["listed"], c.facts["agents_listed"] = int64(len(shown)), int64(len(agents))
 	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
 		return nil, err
 	}
@@ -336,7 +357,7 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	return out, nil
 }
 
-// End ends one sign-in of another person, which a list of the same operator showed, or all of them.
+// End ends one sign-in or one agent session of another person, which a list of the same operator showed, or all of both.
 func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1.EndRequest]) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
 	r := req.Msg
 	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(),
@@ -345,9 +366,9 @@ func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1
 		return nil, err
 	}
 	c.facts["all"] = r.GetAll()
-	// Either everything, with no number and no list, or one entry, with both.
-	named, listed := r.GetSession() != 0, r.GetList() != ""
-	if r.GetAll() && (named || listed) || !r.GetAll() && (!named || !listed) {
+	// Either everything, with no number and no list, or one entry: the number of a sign-in or of an agent session, with the list.
+	signIn, agent, listed := r.GetSession() != 0, r.GetAgent() != 0, r.GetList() != ""
+	if r.GetAll() && (signIn || agent || listed) || !r.GetAll() && (signIn == agent || !listed) {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "session", reasonRequest)
 	}
 	subject, err := s.otherPerson(ctx, c)
@@ -355,20 +376,37 @@ func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1
 		return nil, err
 	}
 	var (
-		n   endedCount
-		v   *verdict
-		res = &sessionsv2alpha1.EndResponse{}
+		n      endedCount
+		v      *verdict
+		res    = &sessionsv2alpha1.EndResponse{}
+		agents int
 	)
-	if r.GetAll() {
+	switch {
+	case r.GetAll():
 		n, v, _, err = s.endEverywhere(ctx, c.tenant, subject, "", s.operatorGrant(c), s.now())
-	} else {
+		// The agent sessions end also when a bound left sign-ins behind: they are what lasts longest.
+		if err == nil || errors.Is(err, errNotAll) {
+			m, got, aerr := s.endAgents(ctx, c.tenant, subject, s.operatorGrant(c), s.now())
+			agents = m
+			if got != nil {
+				v = got
+			}
+			if aerr != nil {
+				err = aerr
+			}
+		}
+	case agent:
+		agents, v, err = s.endListedAgent(ctx, c, subject, r, res)
+	default:
 		n, v, err = s.endListed(ctx, c, subject, r, res)
 	}
 	if v != nil {
 		c.v = *v
 	}
 	res.SignInsEnded, res.ApplicationsEnded = uint32(n.sessions), uint32(n.chains) //nolint:gosec // bounded by what one request can delete
+	res.AgentSessionsEnded = uint32(agents)
 	c.facts["sessions_ended"], c.facts["chains_ended"] = int64(n.sessions), int64(n.chains)
+	c.facts["agent_sessions_ended"] = int64(agents)
 	switch {
 	case errors.Is(err, errNotAll):
 		res.Incomplete = true
@@ -393,21 +431,33 @@ func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1
 // no entry of the number.
 var errStaleList = errors.New("sessiond: not a list the number can be read from")
 
-// endListed ends the sign-in that the operator's list showed under the number of the request.
-func (s *Service) endListed(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, res *sessionsv2alpha1.EndResponse) (endedCount, *verdict, error) {
+// listedID is the id under the number in the operator's list of the request: a sign-in's, or with agent an agent session's.
+func (s *Service) listedID(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, agent bool) (string, error) {
 	list, err := s.openOperatorList(ctx, r.GetList())
 	switch {
 	case errors.Is(err, errNotOurs):
-		return endedCount{}, nil, errStaleList
+		return "", errStaleList
 	case err != nil:
-		return endedCount{}, nil, unavailable("key", err)
+		return "", unavailable("key", err)
 	}
-	i := int(r.GetSession()) - 1
+	number, targets := r.GetSession(), list.GetTargets()
+	if agent {
+		number, targets = r.GetAgent(), list.GetAgentTargets()
+	}
+	i := int(number) - 1
 	if !equal(list.GetOperator(), c.operator) || !equal(list.GetTenant(), c.tenant) || !equal(list.GetSubject(), subject) ||
-		list.GetExpiresAt() == nil || !s.now().Before(list.GetExpiresAt().AsTime()) || i < 0 || i >= len(list.GetTargets()) {
-		return endedCount{}, nil, errStaleList
+		list.GetExpiresAt() == nil || !s.now().Before(list.GetExpiresAt().AsTime()) || i < 0 || i >= len(targets) {
+		return "", errStaleList
 	}
-	id := list.GetTargets()[i]
+	return targets[i], nil
+}
+
+// endListed ends the sign-in that the operator's list showed under the number of the request.
+func (s *Service) endListed(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, res *sessionsv2alpha1.EndResponse) (endedCount, *verdict, error) {
+	id, err := s.listedID(ctx, c, subject, r, false)
+	if err != nil {
+		return endedCount{}, nil, err
+	}
 	exists, chains, reason := s.listedSignIn(ctx, c.tenant, subject, id)
 	switch {
 	case reason == reasonDenied:
@@ -419,4 +469,32 @@ func (s *Service) endListed(ctx context.Context, c *operatorCall, subject string
 		return endedCount{}, nil, nil
 	}
 	return s.endSignIn(ctx, c.tenant, subject, id, chains, s.operatorGrant(c), s.now())
+}
+
+// endListedAgent ends the agent session that the operator's list showed under the number of the request.
+func (s *Service) endListedAgent(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, res *sessionsv2alpha1.EndResponse) (int, *verdict, error) {
+	id, err := s.listedID(ctx, c, subject, r, true)
+	if err != nil {
+		return 0, nil, err
+	}
+	chain, reason := s.listedAgent(ctx, c.tenant, subject, id)
+	switch {
+	case reason == reasonDenied:
+		return 0, nil, errStaleList
+	case reason != "":
+		return 0, nil, refusal.New(connect.CodeUnavailable, "store", "")
+	case chain == nil:
+		res.AlreadyEnded = true
+		return 0, nil, nil
+	}
+	c.facts["agent_client"] = chain.clientID
+	v, err := s.operatorGrant(c)(ctx)
+	if err != nil {
+		return 0, v, err
+	}
+	n, err := s.endAgentChains(ctx, c.tenant, []sessionChain{chain.sessionChain}, v.grant, s.now())
+	if err == nil && n == 0 {
+		res.AlreadyEnded = true
+	}
+	return n, v, err
 }

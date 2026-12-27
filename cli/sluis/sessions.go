@@ -1,13 +1,15 @@
 package main
 
-// `sluis sessions` (docs/reference/cli.md): an operator lists and ends the browser sign-ins of another person (ADR 0098).
+// `sluis sessions` (docs/reference/cli.md): an operator lists and ends the browser sign-ins and the agent sessions of another
+// person (ADR 0098, 0100).
 // It calls SessionsService of `entry` at the issuer with the caller's access token for the audience `sessions`, in the
 // Connect protocol's JSON form. No message holds the id of a session, and no error message holds a token or anything the
 // other side wrote.
 //
-// `end --session N` means the entry N of the list that the caller saw, and not of the list as it is now. `list` therefore
-// stores the sealed handle of its answer, and `end` sends it with the number: `session` ends the sign-in that the handle
-// holds at that place, or refuses the handle. A number can never name a sign-in that moved into the place of another.
+// `end --session N` means the entry N of the list that the caller saw, and not of the list as it is now; `end --agent N` the
+// same for the list of agent sessions. `list` therefore stores the sealed handle of its answer, and `end` sends it with the
+// number: `session` ends what the handle holds at that place, or refuses the handle. A number can never name a session that
+// moved into the place of another.
 
 import (
 	"bytes"
@@ -22,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,11 +48,14 @@ type sessionsOut struct {
 	More             bool        `json:"more,omitempty"`
 	MoreApplications bool        `json:"more_applications,omitempty"`
 	Unreadable       bool        `json:"unreadable,omitempty"`
+	Agents           []agentOut  `json:"agents,omitempty"`
+	MoreAgents       bool        `json:"more_agents,omitempty"`
 	// The members of `end`.
-	SignInsEnded      uint32 `json:"sign_ins_ended,omitempty"`
-	ApplicationsEnded uint32 `json:"applications_ended,omitempty"`
-	AlreadyEnded      bool   `json:"already_ended,omitempty"`
-	Incomplete        bool   `json:"incomplete,omitempty"`
+	SignInsEnded       uint32 `json:"sign_ins_ended,omitempty"`
+	ApplicationsEnded  uint32 `json:"applications_ended,omitempty"`
+	AlreadyEnded       bool   `json:"already_ended,omitempty"`
+	Incomplete         bool   `json:"incomplete,omitempty"`
+	AgentSessionsEnded uint32 `json:"agent_sessions_ended,omitempty"`
 }
 
 // signInOut is one browser sign-in; Session is the number that `end --session` takes.
@@ -67,7 +73,19 @@ type appOfOut struct {
 	RefreshedAt string `json:"refreshed_at,omitempty"`
 }
 
-// storedList is what `list` leaves for `end --session`.
+// agentOut is one agent session; Agent is the number that `end --agent` takes.
+type agentOut struct {
+	Agent          int      `json:"agent"`
+	Client         string   `json:"client"`
+	ResourceClient string   `json:"resource_client"`
+	Scopes         []string `json:"scopes,omitempty"`
+	ChangingScopes []string `json:"changing_scopes,omitempty"`
+	StartedAt      string   `json:"started_at,omitempty"`
+	EndsAt         string   `json:"ends_at,omitempty"`
+	RefreshedAt    string   `json:"refreshed_at,omitempty"`
+}
+
+// storedList is what `list` leaves for `end --session` and `end --agent`.
 type storedList struct {
 	List string `json:"list"`
 }
@@ -91,28 +109,38 @@ func (a *app) sessionsListCommand() command {
 
 func (a *app) sessionsEndCommand() command {
 	var issuer, person string
-	var number uint32
+	var number, agent uint32
 	var all bool
+	entry := func(to *uint32) func(string) error {
+		return func(s string) error {
+			n, err := strconv.ParseUint(s, 10, 32)
+			if err != nil || n == 0 {
+				return errors.New("it is a whole number from 1")
+			}
+			*to = uint32(n)
+			return nil
+		}
+	}
 	return command{
 		name: "sessions end",
 		flags: func(fs *flag.FlagSet) {
 			kvIssuerFlag(fs, &issuer)
 			personFlag(fs, &person)
-			fs.BoolVar(&all, "all", false, "end every sign-in of the person")
-			fs.Func("session", "end the sign-in with this `number` in the last sluis sessions list", func(s string) error {
-				n, err := strconv.ParseUint(s, 10, 32)
-				if err != nil || n == 0 {
-					return errors.New("it is a whole number from 1")
-				}
-				number = uint32(n)
-				return nil
-			})
+			fs.BoolVar(&all, "all", false, "end every sign-in and agent session of the person")
+			fs.Func("session", "end the sign-in with this `number` in the last sluis sessions list", entry(&number))
+			fs.Func("agent", "end the agent session with this `number` in the last sluis sessions list", entry(&agent))
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
-			if len(positional) != 0 || person == "" || all == (number != 0) {
-				return cli.Usage(errors.New("sessions end takes --person <upstream>/<subject claim value> and one of --session N and --all"))
+			chosen := 0
+			for _, c := range []bool{all, number != 0, agent != 0} {
+				if c {
+					chosen++
+				}
 			}
-			return a.sessionsEnd(ctx, issuer, person, number, res)
+			if len(positional) != 0 || person == "" || chosen != 1 {
+				return cli.Usage(errors.New("sessions end takes --person <upstream>/<subject claim value> and one of --session N, --agent N and --all"))
+			}
+			return a.sessionsEnd(ctx, issuer, person, number, agent, res)
 		},
 	}
 }
@@ -149,12 +177,20 @@ func (a *app) sessionsList(ctx context.Context, issuer, person string, res *resu
 		}
 		out.SignIns = append(out.SignIns, o)
 	}
+	out.MoreAgents = reply.GetMoreAgents()
+	for i, s := range reply.GetAgents() {
+		out.Agents = append(out.Agents, agentOut{
+			Agent: i + 1, Client: s.GetClient(), ResourceClient: s.GetResourceClient(), Scopes: s.GetScopes(),
+			ChangingScopes: s.GetChangingScopes(), StartedAt: kvTime(s.GetStartedAt()), EndsAt: kvTime(s.GetEndsAt()),
+			RefreshedAt: kvTime(s.GetRefreshedAt()),
+		})
+	}
 	res.Sessions, res.Text = out, sessionsText(out)
 	return nil
 }
 
-// sessionsText is what a person reads. A client id is written quoted: the other side wrote it, and it must not steer the
-// terminal.
+// sessionsText is what a person reads. A client id and a scope are written quoted: the other side wrote them, and they must
+// not steer the terminal.
 func sessionsText(o *sessionsOut) string {
 	var lines []string
 	if len(o.SignIns) == 0 {
@@ -179,11 +215,31 @@ func sessionsText(o *sessionsOut) string {
 	if o.Unreadable {
 		lines = append(lines, "some records of sign-ins cannot be read and are not listed; they admit no browser")
 	}
+	switch {
+	case len(o.Agents) > 0:
+		lines = append(lines, "agent sessions (signing out does not end them):")
+	case !o.MoreAgents:
+		lines = append(lines, "no agent sessions")
+	}
+	for _, s := range o.Agents {
+		lines = append(lines, fmt.Sprintf("%d  %s at %s, allowed %s, last used %s, ends %s", s.Agent, strconv.Quote(s.Client),
+			strconv.Quote(s.ResourceClient), s.StartedAt, s.RefreshedAt, s.EndsAt))
+		for _, name := range s.Scopes {
+			mark := ""
+			if slices.Contains(s.ChangingScopes, name) {
+				mark = " (changes things)"
+			}
+			lines = append(lines, "     "+strconv.Quote(name)+mark)
+		}
+	}
+	if o.MoreAgents {
+		lines = append(lines, "not every agent session is listed; --all ends them too")
+	}
 	return strings.Join(lines, "\n")
 }
 
-// sessionsEnd ends the entry number of the stored list, or every sign-in when number is 0.
-func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number uint32, res *result) error {
+// sessionsEnd ends the sign-in number or the agent session agent of the stored list, or everything when both are 0.
+func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number, agent uint32, res *result) error {
 	call, err := a.sessionsSignedIn(ctx, issuer)
 	if err != nil {
 		return err
@@ -192,8 +248,9 @@ func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number uin
 	if err != nil {
 		return err
 	}
-	req := &sessionsv2alpha1.EndRequest{Person: person, All: number == 0}
-	if number != 0 {
+	all := number == 0 && agent == 0
+	req := &sessionsv2alpha1.EndRequest{Person: person, All: all}
+	if !all {
 		stored, err := readList(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return sessionsRefused("sessions.no_list", "there is no list to take the number from: run sluis sessions list first")
@@ -201,29 +258,37 @@ func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number uin
 		if err != nil {
 			return err
 		}
-		req.Session, req.List = number, stored.List
+		req.Session, req.Agent, req.List = number, agent, stored.List
 	}
 	var reply sessionsv2alpha1.EndResponse
 	if err := call.do(ctx, sessionsv2alpha1connect.SessionsServiceEndProcedure, req, &reply); err != nil {
 		return err
 	}
-	if number == 0 {
-		// Its numbers name sign-ins that are gone; a file that stays is refused by its age.
+	if all {
+		// Its numbers name sessions that are gone; a file that stays is refused by its age.
 		_ = os.Remove(path)
 	}
 	res.Sessions = &sessionsOut{
 		Person: person, SignInsEnded: reply.GetSignInsEnded(), ApplicationsEnded: reply.GetApplicationsEnded(),
-		AlreadyEnded: reply.GetAlreadyEnded(), Incomplete: reply.GetIncomplete(),
+		AlreadyEnded: reply.GetAlreadyEnded(), Incomplete: reply.GetIncomplete(), AgentSessionsEnded: reply.GetAgentSessionsEnded(),
 	}
-	res.Text = fmt.Sprintf("ended: %d browser sign-ins, %d sessions of applications and devices",
-		reply.GetSignInsEnded(), reply.GetApplicationsEnded())
+	res.Text = endedText(reply.GetSignInsEnded(), reply.GetApplicationsEnded(), reply.GetAgentSessionsEnded())
 	if reply.GetAlreadyEnded() {
 		res.Text = "that sign-in had already ended"
+		if agent != 0 {
+			res.Text = "that agent session had already ended"
+		}
 	}
 	if reply.GetIncomplete() {
 		return errors.New("sessions: not everything ended, run it again (" + res.Text + ")")
 	}
 	return nil
+}
+
+// endedText says what an end ended.
+func endedText(signIns, applications, agents uint32) string {
+	return fmt.Sprintf("ended: %d browser sign-ins, %d sessions of applications and devices, %d agent sessions",
+		signIns, applications, agents)
 }
 
 // sessionsCall is a signed-in caller of an operator's service over another person, SessionsService or PersonsService

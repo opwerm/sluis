@@ -203,7 +203,7 @@ func (s *Service) signOutForm(ctx context.Context, bs *browserSession, t logoutT
 `
 	}
 	return htmlPage(ctx, http.StatusOK, "signout", "Sign out", asks+`<p>This ends the sign-in of this browser, and the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires.</p>
-<p><strong>Agent sessions that act for you stay.</strong> Your sign-ins in other browsers stay, and so does your sign-in at your identity provider.</p>
+<p><strong>Signing out does not end agent sessions that act for you.</strong> You end each of them on the page of your sign-ins. Your sign-ins in other browsers stay, and so does your sign-in at your identity provider.</p>
 <form method="post" action="/signout" data-sluis-action="signout">
 `+csrfField(csrf)+`
 `+buttons+`

@@ -78,7 +78,7 @@ func TestSessionsEndByNumberSendsTheHandleOfTheListThatWasShown(t *testing.T) {
 	if code := ta.do("sessions", "end", "--person", "up/bob", "--session", "2"); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	if got := ta.out.String(); got != "ended: 1 browser sign-ins, 2 sessions of applications and devices\n" {
+	if got := ta.out.String(); got != "ended: 1 browser sign-ins, 2 sessions of applications and devices, 0 agent sessions\n" {
 		t.Errorf("text = %q", got)
 	}
 	sent := calls.bodies[1]
@@ -157,6 +157,52 @@ func TestSessionsArgumentsAndRefusals(t *testing.T) {
 		}
 		if out := ta.out.String() + ta.err.String(); strings.Contains(out, "SECRET-WORDS") || strings.Contains(out, "exchanged-for") {
 			t.Errorf("%d: printed the answer or the token: %s", c.status, out)
+		}
+	}
+}
+
+// The agent sessions are a list of their own with numbers of their own, and `end --agent` sends the number with the handle.
+//
+// verifies: REQ-SESS-056
+func TestSessionsListsAndEndsAgentSessions(t *testing.T) {
+	f, ta := signedIn(t)
+	status, answer := 200, `{"list":"SEALED-HANDLE","moreAgents":true,"agents":[{"client":"agent-app","resourceClient":"mail-server",`+
+		`"scopes":["mail.read","mail.send"],"changingScopes":["mail.send"],"startedAt":"2026-01-02T03:04:05Z"}]}`
+	calls := serveSessions(f, &status, &answer)
+	if code := ta.do("sessions", "list", "--person", "up/bob"); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
+	}
+	for _, want := range []string{
+		"no browser sign-ins\n", "agent sessions (signing out does not end them):\n",
+		`1  "agent-app" at "mail-server", allowed 2026-01-02T03:04:05Z`, `     "mail.read"` + "\n",
+		`     "mail.send" (changes things)`, "not every agent session is listed",
+	} {
+		if !strings.Contains(ta.out.String(), want) {
+			t.Errorf("list lacks %q: %s", want, ta.out.String())
+		}
+	}
+	answer = `{"agentSessionsEnded":1}`
+	ta.out.Reset()
+	if code := ta.do("sessions", "end", "--person", "up/bob", "--agent", "1"); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
+	}
+	if got := ta.out.String(); got != "ended: 0 browser sign-ins, 0 sessions of applications and devices, 1 agent sessions\n" {
+		t.Errorf("text = %q", got)
+	}
+	if sent := calls.bodies[1]; sent["list"] != "SEALED-HANDLE" || sent["agent"] != float64(1) || sent["all"] != nil || sent["session"] != nil {
+		t.Errorf("sent %v", sent)
+	}
+	answer = `{"alreadyEnded":true}`
+	ta.out.Reset()
+	if code := ta.do("sessions", "end", "--person", "up/bob", "--agent", "1", "--output", "json"); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
+	}
+	if s := ta.object(t)["sessions"].(map[string]any); s["already_ended"] != true {
+		t.Errorf("object = %v", s)
+	}
+	for _, args := range [][]string{{"--agent", "1", "--all"}, {"--agent", "1", "--session", "1"}, {"--agent", "0"}} {
+		if code := ta.do(append([]string{"sessions", "end", "--person", "up/bob"}, args...)...); code != 2 {
+			t.Errorf("%v: exit = %d", args, code)
 		}
 	}
 }
