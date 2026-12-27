@@ -72,6 +72,7 @@ when { principal has grants && resource.requires.containsAny(principal.grants) }
 
 // A confidential client that exchanges a person's token gets a token for itself or for a resource that this rule names
 // for it: `example-app` signs people in, so it is no target of an exchange itself (ADR 0051), and asks for its database.
+// `example-keys` is the client that the person smoke adds, with a key made for the run, and asks for the same database.
 // The public client that exchanges its own token (`sluis token`) is not held to this: it is the person's own tool.
 // Without a requester in the context (an exchange asked for by an older caller) the rule does not apply.
 @id("exchange-confidential-for-itself")
@@ -84,7 +85,8 @@ when {
   context has requester && context.requester.kind == "confidential" && context.requester != resource
 }
 unless {
-  context.requester == Client::"dev/example-app" && resource == Client::"dev/example-db"
+  [Client::"dev/example-app", Client::"dev/example-keys"].contains(context.requester) &&
+  resource == Client::"dev/example-db"
 };
 
 // ---- Step-up ---------------------------------------------------------------------------
