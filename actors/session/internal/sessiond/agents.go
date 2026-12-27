@@ -20,7 +20,7 @@ import (
 
 // The agent sessions of one person (0018 "Agent sessions", 0100): list them and end them. An agent session is a SessionChain
 // of the class `agent`, and ending it is revoking the consent that started it, which is written on the chain and nowhere else.
-// No code makes such a chain yet.
+// The redemption of the code of a consent makes such a chain (agent_token.go).
 //
 // Signing out ends none of them (signout.go, signins.go): only the person, one by one, on the page of their sign-ins, and an
 // operator (operator.go), one or all.

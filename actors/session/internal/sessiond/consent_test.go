@@ -148,8 +148,28 @@ func (e *env) consent(r *sessionv2alpha1.AgentConsentDecisionRequest) *typev2alp
 
 var refreshRe = regexp.MustCompile(`content="0;url=([^"]+)"`)
 
-// toClient is where an answer to the client goes: a page that the browser leaves at once, not a redirect of the form post.
+// toClient is where an answer without a code goes.
 func (e *env) toClient(r *typev2alpha1.HttpReply) url.Values {
+	e.t.Helper()
+	q := e.answered(r)
+	if q.Has("code") {
+		e.t.Errorf("the answer is %v", q)
+	}
+	return q
+}
+
+// codeOf is the authorization code of an answer to the client.
+func (e *env) codeOf(r *typev2alpha1.HttpReply) string {
+	e.t.Helper()
+	q := e.answered(r)
+	if q.Get("code") == "" || q.Has("error") {
+		e.t.Fatalf("no code: %v", q)
+	}
+	return q.Get("code")
+}
+
+// answered is where an answer to the client goes: a page that the browser leaves at once, not a redirect of the form post.
+func (e *env) answered(r *typev2alpha1.HttpReply) url.Values {
 	e.t.Helper()
 	e.wantPage(r, http.StatusOK, "continue")
 	m := refreshRe.FindSubmatch(r.GetBody())
@@ -164,7 +184,7 @@ func (e *env) toClient(r *typev2alpha1.HttpReply) url.Values {
 		e.t.Errorf("the answer goes to %s", u)
 	}
 	q := u.Query()
-	if q.Get("state") != "client-state-1" || q.Get("iss") != testIssuer || q.Has("code") {
+	if q.Get("state") != "client-state-1" || q.Get("iss") != testIssuer {
 		e.t.Errorf("the answer is %v", q)
 	}
 	return q
@@ -521,15 +541,18 @@ func TestDenyTellsTheClient(t *testing.T) {
 	}
 }
 
-// The first token of an agent session is not built: an allowed consent is recorded, and the client is told to try later.
-func TestAllowGivesNoCodeYet(t *testing.T) {
+// An allowed consent is recorded and answered with a code. It makes no chain: that is what the redemption does.
+func TestAllowGivesACodeAndNoChain(t *testing.T) {
 	e := agentEnv(t)
 	c := e.shown()
 	r := e.consent(c.post("allow", scopeRead, scopeWrite))
-	if got := e.toClient(r).Get("error"); got != "temporarily_unavailable" {
-		t.Errorf("error %q", got)
+	code := e.codeOf(r)
+	if e.made("auth-code") != 1 || e.made("session-chain") != 0 {
+		t.Errorf("%d codes, %d chains", e.made("auth-code"), e.made("session-chain"))
 	}
-	e.nothingMade("allow")
+	if strings.Contains(recordText(e.lastRecord("session.consent_approve")), code) {
+		t.Error("the record holds the code")
+	}
 	rec := e.lastRecord("session.consent_approve")
 	facts := membersOf(t, rec)
 	if got, _ := facts["scopes"].([]any); rec["status_id"] != float64(1) || len(got) != 2 {
@@ -741,7 +764,10 @@ func TestAConsentThatCannotBeRecordedFails(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s: answered %d %s", decision, res.Msg.GetStatus(), res.Msg.GetBody())
 		}
-		e.nothingMade(decision)
+		// The code of an allow is written before the record, as a person's is, and never leaves: nobody can redeem it.
+		if want := map[string]int{"allow": 1}[decision]; e.made("auth-code") != want || e.made("session-chain") != 0 {
+			t.Errorf("%s: %d codes, %d chains", decision, e.made("auth-code"), e.made("session-chain"))
+		}
 	}
 
 	e := agentEnv(t)

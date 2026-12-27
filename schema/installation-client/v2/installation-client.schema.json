@@ -106,7 +106,7 @@
         },
         "agents": {
           "type": "boolean",
-          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: a person is asked on the consent page (ADR 0100), and an allowed consent is answered with temporarily_unavailable"
+          "description": "the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource may declare `scopes`, and only one with a scope can give an agent a token: the person allows it on the consent page (ADR 0100), and the agent redeems the code for it"
         },
         "scopes": {
           "type": [

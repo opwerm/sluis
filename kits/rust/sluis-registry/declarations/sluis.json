@@ -666,6 +666,15 @@
       "ttlMax": "600s"
     },
     {
+      "name": "AgentSessionGate",
+      "segment": "agent-session-gate",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "7776000s",
+      "ttlMax": "7776000s"
+    },
+    {
       "name": "DeviceCode",
       "segment": "device-code",
       "class": "CLASS_TEMP",

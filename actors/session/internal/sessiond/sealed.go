@@ -157,8 +157,9 @@ func (s sealedStore) createAll(ctx context.Context, tenant string, grant []byte,
 
 // spendAndBegin writes, in one all-or-none batch, the conditional update that marks an AuthCode or a DeviceCode spent and
 // the create of the SessionChain it begins. All of these kinds are temp, so one engine takes the batch. A moved version is
-// store.ErrVersion: another redemption won.
-func (s *Service) spendAndBegin(ctx context.Context, a redemption, chainAt *typev2alpha1.Address, chain *sessionv2alpha1.SessionChain, ttl time.Duration, grant []byte) error {
+// store.ErrVersion: another redemption won. more are further writes of the same batch; a create of one that finds its
+// address taken is store.ErrExists.
+func (s *Service) spendAndBegin(ctx context.Context, a redemption, chainAt *typev2alpha1.Address, chain *sessionv2alpha1.SessionChain, ttl time.Duration, grant []byte, more ...*storev2alpha1.Operation) error {
 	ix, err := s.chainIndex(ctx, chain.GetSubject())
 	if err != nil {
 		return err
@@ -177,20 +178,23 @@ func (s *Service) spendAndBegin(ctx context.Context, a redemption, chainAt *type
 		spent.Ttl = durationpb.New(a.ttl)
 	}
 	_, err = s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
-		Operations: []*storev2alpha1.Operation{
+		Operations: append([]*storev2alpha1.Operation{
 			spent,
 			{
 				Verb: storev2alpha1.Verb_CREATE, Address: chainAt, Value: sv, Ttl: durationpb.New(ttl),
 				Indexes: []*commonv1alpha1.IndexEntry{{Name: indexBySubject, Value: ix}},
 			},
-		},
+		}, more...),
 		Grant: grant,
 	}))
 	if err == nil {
 		return nil
 	}
-	if connect.CodeOf(err) == connect.CodeAborted {
+	switch connect.CodeOf(err) {
+	case connect.CodeAborted:
 		return fmt.Errorf("store write: %w: %w", store.ErrVersion, err)
+	case connect.CodeAlreadyExists:
+		return fmt.Errorf("store write: %w: %w", store.ErrExists, err)
 	}
 	return fmt.Errorf("store write: %w", err)
 }

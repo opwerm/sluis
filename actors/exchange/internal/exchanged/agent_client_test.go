@@ -4,6 +4,8 @@ package exchanged_test
 
 import (
 	"encoding/json"
+	"maps"
+	"os"
 	"testing"
 
 	"sluis.id/actors/exchange/internal/exchanged"
@@ -73,6 +75,41 @@ func TestAClientThatSaysItIsHumanExchanges(t *testing.T) {
 	r.Audience = "machine-app"
 	if got := e.exchange(r); got.GetStatus() != 200 {
 		t.Fatalf("refused: %s", got.GetBody())
+	}
+}
+
+// The token that session really issues for an agent (tests/testdata/token/agent-token-vectors.json, which session's tests
+// hold to a token of a redeemed code) is no subject, with the audience it has or with that of the command-line client.
+func TestTheTokenSessionIssuesForAnAgentIsNoSubject(t *testing.T) {
+	b, err := os.ReadFile("../../../../tests/testdata/token/agent-token-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Claims map[string]any `json:"claims"`
+		Cases  []struct {
+			Scope string `json:"scope"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil || len(v.Cases) == 0 || v.Claims["act"] == nil {
+		t.Fatalf("vectors: %v %v", v, err)
+	}
+	for _, c := range v.Cases {
+		for _, audience := range []any{v.Claims["aud"], "sluis-cli"} {
+			e := newEnv(t, envOptions{})
+			claims := subjectClaims(nil)
+			maps.Copy(claims, v.Claims)
+			claims["iss"], claims["scope"], claims["aud"] = testIssuer, c.Scope, audience
+			r := request(e.mint(claims))
+			r.Audience = "machine-app"
+			failure(t, e.exchange(r), "invalid_request")
+			if len(e.policy.requests()) != 0 || len(e.signer.requests()) != 0 {
+				t.Errorf("%s %v: policy or signer was asked", c.Scope, audience)
+			}
+			if rec := e.lastRecord(); get(rec, "status_code") != "session_class" {
+				t.Errorf("the record says %v", get(rec, "status_code"))
+			}
+		}
 	}
 }
 

@@ -776,8 +776,8 @@ type ClientResource struct {
 	Requires []string             `protobuf:"bytes,3,rep,name=requires,proto3" json:"requires,omitempty"`
 	TtlCap   *durationpb.Duration `protobuf:"bytes,4,opt,name=ttl_cap,json=ttlCap,proto3" json:"ttl_cap,omitempty"` // the longest lifetime of a token for this resource
 	// the server behind the resource reads the `act` and `scope` claims of an agent's token (ADR 0097). Only such a resource
-	// may declare `scopes`, and only one with a scope can give an agent a token. sluis issues no agent token yet: a person is
-	// asked on the consent page (ADR 0100), and an allowed consent is answered with temporarily_unavailable
+	// may declare `scopes`, and only one with a scope can give an agent a token: the person allows it on the consent page
+	// (ADR 0100), and the agent redeems the code for it
 	Agents bool `protobuf:"varint,5,opt,name=agents,proto3" json:"agents,omitempty"`
 	// what a person can allow an agent to do at the resource (ADR 0097). Only for a resource with `agents`; one without a
 	// scope gets no agent token

@@ -3974,6 +3974,108 @@ impl World {
     }
 }
 
+/// What session asks to have signed for an agent is what signer signs: the shared vectors
+/// (`tests/testdata/token/agent-token-vectors.json`), which session's tests hold to a token of a redeemed code. Each case
+/// is signed at the lifetime session asks for, and nothing longer than `signer_cap` under the same settings is.
+///
+/// verifies: REQ-TOKEN-001
+#[tokio::test]
+async fn signer_accepts_what_session_asks_for_an_agent() {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../tests/testdata/token/agent-token-vectors.json"
+    ))
+    .unwrap();
+    let cases = v["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    let agent = v["agent_client"].as_str().unwrap();
+    let server = v["resource_client"].as_str().unwrap();
+    for case in cases {
+        let secs = |name: &str| case[name].as_i64().unwrap();
+        let limit = |name: &str| {
+            Some(secs(name))
+                .filter(|n| *n > 0)
+                .map(|seconds| PbDuration {
+                    seconds,
+                    ..PbDuration::default()
+                })
+        };
+        let w = World::new().await;
+        let client = |id: &str, m: InstallationClient| {
+            w.store.put("installation-client", id, m.encode_to_vec());
+        };
+        client(
+            agent,
+            InstallationClient {
+                id: agent.into(),
+                kind: "public".into(),
+                session_class: "agent".into(),
+                ttl_cap: limit("client_ttl_cap").into(),
+                ..InstallationClient::default()
+            },
+        );
+        client(
+            server,
+            InstallationClient {
+                id: server.into(),
+                kind: "exchange".into(),
+                ttl_cap: limit("resource_client_ttl_cap").into(),
+                resources: vec![ClientResource {
+                    uri: "https://db.example.test/".into(),
+                    agents: true,
+                    ttl_cap: limit("resource_ttl_cap").into(),
+                    scopes: [("example.read", false), ("example.write", true)]
+                        .map(|(name, changes)| ResourceScope {
+                            name: name.into(),
+                            text: "Example".into(),
+                            changes,
+                            ..ResourceScope::default()
+                        })
+                        .to_vec(),
+                    ..ClientResource::default()
+                }],
+                ..InstallationClient::default()
+            },
+        );
+        w.store.put(
+            "token-lifetime",
+            "default",
+            TokenLifetime {
+                access_token: limit("access_token").into(),
+                agent_access_token: limit("agent_access_token").into(),
+                ..TokenLifetime::default()
+            }
+            .encode_to_vec(),
+        );
+        let c = w.signer_as("signer", "session", 0).await;
+        let asked = |lifetime: i64| {
+            let iat = w.clock.secs();
+            let mut claims = v["claims"].clone();
+            claims["iss"] = json!(ISSUER);
+            claims["scope"] = case["scope"].clone();
+            claims["sub"] = json!("p-0001");
+            claims["sid"] = json!("sid-0001");
+            claims["jti"] = json!("j-0001");
+            claims["auth_time"] = json!(iat - 60);
+            claims["iat"] = json!(iat);
+            claims["exp"] = json!(iat + lifetime);
+            serde_json::to_vec(&claims).unwrap()
+        };
+        let name = case["name"].as_str().unwrap();
+        sign(&c, "at+jwt", asked(secs("lifetime")))
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        sign(&c, "at+jwt", asked(secs("signer_cap")))
+            .await
+            .unwrap_or_else(|e| panic!("{name}, signer_cap: {e}"));
+        assert!(secs("lifetime") <= secs("signer_cap"), "{name}");
+        let longer = sign(&c, "at+jwt", asked(secs("signer_cap") + 1))
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&longer), "claims", "{name}");
+        assert_eq!(refused_path(&w), "claims.exp", "{name}");
+    }
+}
+
 /// verifies: REQ-TOKEN-001
 #[tokio::test]
 async fn a_token_of_an_agent_session_is_signed_only_as_its_rules_say() {

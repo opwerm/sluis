@@ -2587,6 +2587,74 @@ async fn a_device_code_is_spent_in_one_write_with_the_chain_of_the_tenant() {
     );
 }
 
+/// The redemption of the code of an agent's consent is one write of session: the code is spent, the chain begins, and the
+/// gate of the person and the agent client moves on from the version that was read before the live sessions were counted.
+/// Of two redemptions that read the same gate, or that both found none, one is accepted, and with the other nothing is
+/// written: neither its chain nor the mark on its code.
+#[tokio::test]
+async fn an_agent_session_begins_in_one_write_that_holds_the_gate() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &["create", "update"], 60);
+    let code = |verb, id: &str| with_ttl(op(verb, "auth-code", "acme", id, b"x"), 360);
+    let mut versions = Vec::new();
+    for id in ["c1", "c2", "c3", "c4"] {
+        let made = f.write(vec![code(Verb::CREATE, id)], &grant).await.unwrap();
+        versions.push(made.items[0].version);
+    }
+    let gate = |verb| {
+        with_ttl(
+            op(verb, "agent-session-gate", "acme", "g1", b"x"),
+            90 * 24 * 3600,
+        )
+    };
+    let redeem = |n: usize, gate_version: Option<u64>| {
+        vec![
+            with_version(code(Verb::UPDATE, &format!("c{}", n + 1)), versions[n]),
+            with_ttl(
+                op(
+                    Verb::CREATE,
+                    "session-chain",
+                    "acme",
+                    &format!("s{}", n + 1),
+                    b"x",
+                ),
+                3600,
+            ),
+            match gate_version {
+                None => gate(Verb::CREATE),
+                Some(v) => with_version(gate(Verb::UPDATE), v),
+            },
+        ]
+    };
+    // Both found no gate: the second create is refused whole.
+    let first = f.write(redeem(0, None), &grant).await.unwrap();
+    assert_eq!(
+        said(f.write(redeem(1, None), &grant).await),
+        "already_exists/taken"
+    );
+    let read = first.items[2].version;
+    f.write(redeem(2, Some(read)), &grant).await.unwrap();
+    // Both read the same version: the second is refused whole.
+    assert_eq!(
+        said(f.write(redeem(3, Some(read)), &grant).await),
+        "aborted/version"
+    );
+    for (sid, is) in [
+        ("s1", "ok"),
+        ("s2", "not_found/absent"),
+        ("s3", "ok"),
+        ("s4", "not_found/absent"),
+    ] {
+        assert_eq!(said(f.get("session-chain", "acme", sid).await), is, "{sid}");
+    }
+    // The code of a refused write is as it was.
+    for (id, version) in [("c2", versions[1]), ("c4", versions[3])] {
+        let got = f.get("auth-code", "acme", id).await.unwrap();
+        assert_eq!(got.item.version, version, "{id}");
+    }
+}
+
 /// verifies: REQ-DATA-047
 /// verifies: REQ-KEYS-289
 /// The block's `ListTenants` names the tenants of a kind (atoom 0064). The rule table gives the verb to `exporter`, on the
