@@ -28,6 +28,8 @@ type result struct {
 	KV *kvOut `json:"kv,omitempty"`
 	// Sessions is the member of the `sessions` commands.
 	Sessions *sessionsOut `json:"sessions,omitempty"`
+	// Persons is the member of the `persons` commands.
+	Persons *personsOut `json:"persons,omitempty"`
 	// Rotate is what `key rotate` reports.
 	Rotate *rotateOut `json:"rotate,omitempty"`
 	// ExecCredential, Kubeconfig and AWS are the documents of `kube`, `kubeconfig` and `aws`, which text output prints

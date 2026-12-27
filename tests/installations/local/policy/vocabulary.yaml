@@ -25,3 +25,7 @@ things:
   sessions:                 # the sign-ins of other people (`sluis sessions`), in the scope `dev` only
     roles:
       operator: { scopes: [dev] }
+  persons:                  # holding and releasing people (`sluis persons`), in the scope `dev` only
+    roles:
+      holder: { scopes: [dev] }
+      operator: { implies: [holder], scopes: [dev] }

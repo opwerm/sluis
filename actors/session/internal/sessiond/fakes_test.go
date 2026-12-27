@@ -232,6 +232,27 @@ func (f *fakeStore) indexNames(kind, tenant, id string) []string {
 	return out
 }
 
+// values are the stored values of a kind, of every tenant.
+func (f *fakeStore) values(kind string) [][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]byte
+	for k, it := range f.items {
+		if strings.HasPrefix(k, kind+"\x00") {
+			out = append(out, it.value)
+		}
+	}
+	return out
+}
+
+// touchLocked moves the version of an item, as another writer of the same value does. Only beforeWrite calls it, which
+// runs with the lock held.
+func (f *fakeStore) touchLocked(a *typev2alpha1.Address) {
+	if it, ok := f.items[key(a.GetKind(), a.GetTenant(), a.GetId())]; ok {
+		it.version++
+	}
+}
+
 func (f *fakeStore) raw(kind, tenant, id string) ([]byte, uint64, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -458,9 +479,14 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	n := f.n
 	f.mu.Unlock()
 	// An operator's question is about another person, named by an account, and about no client.
-	operator := r.GetAction() == "session.list" || r.GetAction() == "session.end"
+	// The holds are about everybody, so their resource is the boundary.
+	operator := slices.Contains([]string{"session.list", "session.end", "person.hold", "person.release", "person.holds"}, r.GetAction())
+	resource := "Account"
+	if r.GetAction() == "person.holds" {
+		resource = "Boundary"
+	}
 	switch {
-	case operator && (r.GetResource().GetType() != "Account" || r.GetResource().GetId() == "" || r.GetClient() != nil):
+	case operator && (r.GetResource().GetType() != resource || r.GetResource().GetId() == "" || r.GetClient() != nil):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "resource")
 	case !operator && r.GetAction() != "token.issue" && (r.GetAction() != "token.exchange" || r.GetRequester().GetId() == ""):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "action")

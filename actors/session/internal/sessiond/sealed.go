@@ -264,3 +264,59 @@ func (s sealedStore) updateSealed(ctx context.Context, kind, tenant, id string, 
 	}
 	return fmt.Errorf("store update: %w", err)
 }
+
+// removeSealed deletes an item whose version is still the one read, under the grant. store.ErrVersion says another writer
+// moved it, or removed it.
+func (s sealedStore) removeSealed(ctx context.Context, kind, tenant, id string, version uint64, grant []byte) error {
+	seg, err := segment(kind)
+	if err != nil {
+		return err
+	}
+	_, err = s.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
+		Operations: []*storev2alpha1.Operation{{
+			Verb: storev2alpha1.Verb_DELETE, Address: &typev2alpha1.Address{Kind: seg, Tenant: tenant, Id: id}, IfVersion: version,
+		}},
+		Grant: grant,
+	}))
+	if err == nil {
+		return nil
+	}
+	if connect.CodeOf(err) == connect.CodeAborted {
+		return fmt.Errorf("store delete: %w: %w", store.ErrVersion, err)
+	}
+	return fmt.Errorf("store delete: %w", err)
+}
+
+// firstSealed lists the items of a kind in a tenant, linearizably, and returns at most limit of them in the order of
+// their ids, and whether there are more.
+func (s sealedStore) firstSealed(ctx context.Context, kind, tenant string, limit int) ([]*storev2alpha1.Item, bool, error) {
+	seg, err := segment(kind)
+	if err != nil {
+		return nil, false, err
+	}
+	var (
+		out   []*storev2alpha1.Item
+		token string
+	)
+	pages := s.holdPages
+	if pages <= 0 {
+		pages = defaultHoldPages
+	}
+	for range pages {
+		res, err := s.c.List(ctx, connect.NewRequest(&storev2alpha1.ListRequest{
+			Kind: seg, Tenant: tenant, PageSize: holdPage, PageToken: token, Consistency: storev2alpha1.Consistency_LINEARIZABLE,
+		}))
+		if err != nil {
+			return nil, false, fmt.Errorf("store list: %w", err)
+		}
+		out = append(out, res.Msg.GetItems()...)
+		token = res.Msg.GetNextPageToken()
+		if len(out) > limit {
+			return out[:limit], true, nil
+		}
+		if token == "" {
+			return out, false, nil
+		}
+	}
+	return nil, false, fmt.Errorf("store list: more than %d pages of %s", pages, seg)
+}

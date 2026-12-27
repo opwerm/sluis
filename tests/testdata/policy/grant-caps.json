@@ -17,6 +17,18 @@
    "verbs": ["delete"],
    "ops": ["open"]
   },
+  "person.hold": {
+   "verbs": ["create", "update"],
+   "ops": ["open", "seal"]
+  },
+  "person.release": {
+   "verbs": ["delete", "update"],
+   "ops": ["open"]
+  },
+  "person.holds": {
+   "verbs": ["list"],
+   "ops": ["open"]
+  },
   "audit.seal": {
    "verbs": [],
    "ops": ["seal"]

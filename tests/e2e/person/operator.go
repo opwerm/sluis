@@ -103,11 +103,16 @@ func (c *config) upstreamPerson(user string) (string, error) {
 
 // sessions runs `sluis sessions` and returns what it printed.
 func (s *session) sessions(ctx context.Context, args ...string) (string, error) {
-	cmd := s.cliCmd(ctx, append([]string{"sessions"}, args...)...)
+	return s.operate(ctx, "sessions", args...)
+}
+
+// operate runs a command of an operator, `sluis sessions` or `sluis persons`, and returns what it printed.
+func (s *session) operate(ctx context.Context, group string, args ...string) (string, error) {
+	cmd := s.cliCmd(ctx, append([]string{group}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.String(), fmt.Errorf("sluis sessions %s: %w: %s", args[0], err, firstLine(stderr.String()+stdout.String()))
+		return stdout.String(), fmt.Errorf("sluis %s %s: %w: %s", group, args[0], err, firstLine(stderr.String()+stdout.String()))
 	}
 	return stdout.String(), nil
 }
@@ -115,15 +120,20 @@ func (s *session) sessions(ctx context.Context, args ...string) (string, error) 
 // sessionsDenied runs `sluis sessions` and wants `session` to refuse it: exit 3, with the reason of the service and not
 // of a token exchange that failed before the call.
 func (s *session) sessionsDenied(ctx context.Context, args ...string) error {
-	out, err := s.sessions(ctx, append(args, "--output", "json")...)
+	return s.operatorRefused(ctx, "sessions", "sessions.denied", args...)
+}
+
+// operatorRefused runs a command of an operator and wants the refusal with this reason.
+func (s *session) operatorRefused(ctx context.Context, group, reason string, args ...string) error {
+	out, err := s.operate(ctx, group, append(args, "--output", "json")...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
-		return fmt.Errorf("sluis sessions %s ended well, want it denied", args[0])
-	case errors.As(err, &exit) && exit.ExitCode() == 3 && strings.Contains(out, `"sessions.denied"`):
+		return fmt.Errorf("sluis %s %s ended well, want %s", group, args[0], reason)
+	case errors.As(err, &exit) && exit.ExitCode() == 3 && strings.Contains(out, `"`+reason+`"`):
 		return nil
 	}
-	return fmt.Errorf("want sessions.denied: %w", err)
+	return fmt.Errorf("want %s: %w", reason, err)
 }
 
 // signInsListed is how many sign-ins `sluis sessions list` shows for the person.

@@ -611,14 +611,14 @@ requirements:
     rationale: "A hold is a tighten-only action and takes effect at once (ADR 0019)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [1081]
+    tests: [actors/session/internal/sessiond/persons_test.go, actors/session/internal/sessiond/callback_test.go, actors/session/internal/sessiond/refresh_test.go, actors/session/internal/sessiond/browser_session_test.go, actors/session/internal/sessiond/passkey_test.go, actors/session/internal/sessiond/passkey_routes_test.go, actors/exchange/internal/exchanged/exchange_test.go, actors/exchange/internal/exchanged/directory_store_test.go, actors/policy/tests/service.rs]
     verification:
-      - {kind: integration-test, ref: "hold a signed-in person: the next refresh and exchange are refused and the sessions end"}
+      - {kind: integration-test, ref: "a held person is refused at sign-in, refresh, exchange and step-up; an operator's hold of a signed-in person refuses the next refresh"}
   - id: REQ-SUBJ-044
     area: SUBJ
     statement: "sluis config check MUST refuse a subject claim that is e-mail, preferred_username, upn or name."
@@ -819,13 +819,13 @@ requirements:
     rationale: "A reason is free text and may name a person (ADR 0019)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: all
     actors: [signin]
     standards: []
     issues: [1221]
+    tests: [actors/session/internal/sessiond/persons_test.go]
     verification:
       - {kind: integration-test, ref: "registry check: PersonHold is sealed; a stored hold shows only ciphertext"}
   - id: REQ-SUBJ-060

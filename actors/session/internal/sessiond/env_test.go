@@ -27,6 +27,7 @@ import (
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	integrationv2alpha1connectpkg "sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/persons/v2alpha1/personsv2alpha1connect"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	"sluis.id/gen/go/sluis/session/v2alpha1/sessionv2alpha1connect"
@@ -102,6 +103,7 @@ type env struct {
 	opts      sessiond.Options // what a second replica, or a restarted one, is made from
 	client    sessionv2alpha1connect.SessionServiceClient
 	sessions  sessionsv2alpha1connect.SessionsServiceClient
+	persons   personsv2alpha1connect.PersonsServiceClient
 	store     *fakeStore
 	key       *fakeKey
 	policy    *fakePolicy
@@ -214,7 +216,9 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 	scfg := rpc.WithNameResolver(svc.ServerConfig(own), func(uid uint32) (string, uint32, bool) { return o.caller, 0, uid == self })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- rpc.Serve(ctx, scfg, svc.Handler(scfg), svc.SessionsHandler(scfg)) }()
+	go func() {
+		done <- rpc.Serve(ctx, scfg, svc.Handler(scfg), svc.SessionsHandler(scfg), svc.PersonsHandler(scfg))
+	}()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -233,6 +237,7 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 	ch, curl := rpc.Dial(own)
 	e.client = sessionv2alpha1connect.NewSessionServiceClient(ch, curl, rpc.ClientOptions()...)
 	e.sessions = sessionsv2alpha1connect.NewSessionsServiceClient(ch, curl, rpc.ClientOptions()...)
+	e.persons = personsv2alpha1connect.NewPersonsServiceClient(ch, curl, rpc.ClientOptions()...)
 	return e
 }
 

@@ -124,7 +124,7 @@ func (s *Service) openSignIns(ctx context.Context, tenant string, items []*store
 	for i, it := range items {
 		batch[i] = flowItem{id: it.GetAddress().GetId(), envelope: it.GetValue(), m: out[i]}
 	}
-	err := s.keys.openAll(ctx, "chain", func(id string) *typev2alpha1.Address { return browserSessionAddress(tenant, id) }, batch)
+	err := s.keys.openAll(ctx, "chain", func(id string) *typev2alpha1.Address { return browserSessionAddress(tenant, id) }, nil, batch)
 	switch {
 	case err == nil:
 		return out, nil

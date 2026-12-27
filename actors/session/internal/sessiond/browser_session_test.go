@@ -727,6 +727,31 @@ func TestTheAdmissionRefusesWhoTheCallbackRefuses(t *testing.T) {
 	}
 }
 
+// A sign-in again, which is how a step-up is met, goes to the upstream for a held person as for any other, and the callback
+// refuses it.
+//
+// verifies: REQ-SUBJ-043
+func TestASignInAgainOfAHeldPersonIsRefused(t *testing.T) {
+	e := newEnv(t, nil)
+	b := &browser{e: e}
+	e.says("alice", acrMFA, 0)
+	b.signIn()
+	e.store.putRaw("person-hold", testTenant, e.store.ids("person", testTenant)[0], []byte{1})
+	e.clk.advance(5 * time.Second)
+	codes := e.codes()
+	upstream, a, _ := b.ask(prompting("login"))
+	if !upstream {
+		t.Fatalf("redirect %s", location(t, a))
+	}
+	if q := location(t, b.back(a)).Query(); q.Get("error") != "access_denied" || q.Get("code") != "" {
+		t.Errorf("the callback answers %v", q)
+	}
+	recs := e.records()
+	if e.codes() != codes || recs[len(recs)-1]["status_code"] != "held" {
+		t.Errorf("%d codes, record %v", e.codes()-codes, recs[len(recs)-1])
+	}
+}
+
 // A policy that asks for another authentication gets one: the person goes to the upstream once, and what comes back is decided for
 // good at the callback. A refusal there ends at the client, so /authorize and the upstream never send the browser to each other.
 func TestAPolicyThatAsksForAStepUpSendsThePersonToTheUpstreamOnce(t *testing.T) {

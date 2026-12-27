@@ -55,7 +55,7 @@
         },
         "sessions_address": {
           "$ref": "#/$defs/RateLimit",
-          "description": "The service over another person's sign-ins (`/sluis.sessions.v2alpha1.SessionsService/\u003cMethod\u003e`) per source address, every method in one bucket. `entry` reads nothing of the token, so there is no limit by client."
+          "description": "The operator's services over another person (`/sluis.sessions.v2alpha1.SessionsService/\u003cMethod\u003e` and `/sluis.persons.v2alpha1.PersonsService/\u003cMethod\u003e`) per source address, every method of both in one bucket. `entry` reads nothing of the token, so there is no limit by client."
         }
       },
       "unevaluatedProperties": false

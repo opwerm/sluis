@@ -27,6 +27,10 @@ const (
 	// ActionSessionList and ActionSessionEnd are an operator's calls over another person's sign-ins (ADR 0098).
 	ActionSessionList = "session.list"
 	ActionSessionEnd  = "session.end"
+	// ActionPersonHold, ActionPersonRelease and ActionPersonHolds are an operator's calls over another person's hold (ADR 0099).
+	ActionPersonHold    = "person.hold"
+	ActionPersonRelease = "person.release"
+	ActionPersonHolds   = "person.holds"
 	// ActionLogoutDelivery is a logout token delivered to a client, or given up (ADR 0060).
 	ActionLogoutDelivery = "session.logout_delivery"
 
@@ -61,6 +65,10 @@ var (
 
 	actionSessionList = audit.Action{Name: ActionSessionList, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Session List"}
 	actionSessionEnd  = audit.Action{Name: ActionSessionEnd, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Session End"}
+
+	actionPersonHold    = audit.Action{Name: ActionPersonHold, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Hold"}
+	actionPersonRelease = audit.Action{Name: ActionPersonRelease, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Release"}
+	actionPersonHolds   = audit.Action{Name: ActionPersonHolds, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Holds"}
 
 	actionLogoutDelivery = audit.Action{Name: ActionLogoutDelivery, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Logout Delivery"}
 
@@ -131,6 +139,8 @@ const (
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
 	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again
+	reasonSelf            = "self"             // an operator's hold or release of themselves
+	reasonChanged         = "changed"          // the hold was changed while it was being released
 
 	// Why a logout token was given up (logout.go).
 	reasonLogoutRefused   = "refused"   // the client answered 400
@@ -145,7 +155,7 @@ var reasons = []string{
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
 	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
 	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
-	reasonResource, reasonResourceDenied, reasonSessionClass,
+	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged,
 }
 
 // logRefusal writes the log line of a refusal at the authorization, the callback or the token endpoint (REQ-OBS-020 to

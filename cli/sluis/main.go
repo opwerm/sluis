@@ -1,6 +1,6 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, the kv commands, sessions list and end, audit verify, config check and explain, doctor, node
-// unlock and status, key request, install, status, revoke and rotate and version; the rest of the tree belongs to later
+// kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release and holds, audit verify, config
+// check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and version; the rest of the tree belongs to later
 // milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
@@ -102,6 +102,10 @@ commands:
   kv rewrap STORE          seal every value of a store under the newest generation of its key (--generation N)
   sessions list            print the browser sign-ins of another person (--person UPSTREAM/VALUE)
   sessions end             end one of them or all (--person UPSTREAM/VALUE, and --session N of the last list or --all)
+  persons hold             hold a person: no sign-in, refresh or exchange (--person UPSTREAM/VALUE, --reason TEXT;
+                           --end-sign-ins ends their sign-ins too)
+  persons release          take the hold of a person away (--person UPSTREAM/VALUE)
+  persons holds            list who is held, by whom, since when and why
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)
@@ -184,6 +188,19 @@ func (a *app) run(ctx context.Context, args []string) int {
 			return a.exec(ctx, a.sessionsEndCommand(), args[2:])
 		}
 		_, _ = fmt.Fprintf(a.stderr, "sluis: sessions: expected the command list or end\n\n%s", usageText)
+		return cli.ExitUsage
+	case "persons":
+		if len(args) > 1 {
+			switch args[1] {
+			case "hold":
+				return a.exec(ctx, a.personsHoldCommand(), args[2:])
+			case "release":
+				return a.exec(ctx, a.personsReleaseCommand(), args[2:])
+			case "holds":
+				return a.exec(ctx, a.personsHoldsCommand(), args[2:])
+			}
+		}
+		_, _ = fmt.Fprintf(a.stderr, "sluis: persons: expected the command hold, release or holds\n\n%s", usageText)
 		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {

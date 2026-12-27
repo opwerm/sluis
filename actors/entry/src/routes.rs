@@ -261,6 +261,11 @@ pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
 pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
 pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list"];
 
+/// The requests of `PersonsService` (ADR 0099), by the proto names; `Authorization` is a header.
+pub(crate) const PERSONS_API_HOLD: &[&str] = &["person", "reason"];
+pub(crate) const PERSONS_API_RELEASE: &[&str] = &["person"];
+pub(crate) const PERSONS_API_LIST_HOLDS: &[&str] = &[];
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -272,6 +277,7 @@ mod tests {
     const READER: &str = include_str!("../../../proto/sluis/reader/v2alpha1/reader.proto");
     const KV: &str = include_str!("../../../proto/sluis/kv/v2alpha1/kv.proto");
     const SESSIONS: &str = include_str!("../../../proto/sluis/sessions/v2alpha1/sessions.proto");
+    const PERSONS: &str = include_str!("../../../proto/sluis/persons/v2alpha1/persons.proto");
 
     /// The field names of `message <name> { ... }`: the identifier before ` = <number>;`.
     fn fields(proto: &str, name: &str) -> BTreeSet<String> {
@@ -279,6 +285,10 @@ mod tests {
             .find(&format!("message {name} {{"))
             .unwrap_or_else(|| panic!("no message {name}"));
         let body = &proto[start..];
+        // A message with no field is closed on its own line.
+        if body.lines().next().is_some_and(|l| l.ends_with("{}")) {
+            return BTreeSet::new();
+        }
         let body = &body[..body.find("\n}").expect("an unclosed message")];
         body.lines()
             .filter_map(|l| {
@@ -395,6 +405,13 @@ mod tests {
             ("EndRequest", SESSIONS_API_END),
         ] {
             assert_eq!(fields(SESSIONS, name), set(list, &[]), "{name}");
+        }
+        for (name, list) in [
+            ("HoldRequest", PERSONS_API_HOLD),
+            ("ReleaseRequest", PERSONS_API_RELEASE),
+            ("ListHoldsRequest", PERSONS_API_LIST_HOLDS),
+        ] {
+            assert_eq!(fields(PERSONS, name), set(list, &[]), "{name}");
         }
     }
 

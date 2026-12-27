@@ -192,6 +192,7 @@ async fn a_held_person_gets_nothing_and_holds_no_grant_name() {
     assert!(r.grant_names.is_empty());
 }
 
+// verifies: REQ-SUBJ-043
 #[tokio::test]
 async fn the_held_person_floor_does_not_depend_on_the_example_policy() {
     // A boundary whose config says nothing about holds still refuses a held person.

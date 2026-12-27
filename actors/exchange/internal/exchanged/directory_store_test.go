@@ -188,6 +188,7 @@ func TestStoreDirectoryFindsThePersonOfALiveChain(t *testing.T) {
 	}
 }
 
+// verifies: REQ-SUBJ-043
 func TestStoreDirectoryReportsAHeldPerson(t *testing.T) {
 	e := newDirEnv(t)
 	e.session(t0.Add(time.Hour))

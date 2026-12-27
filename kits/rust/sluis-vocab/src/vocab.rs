@@ -384,10 +384,10 @@ mod tests {
     }
 
     #[test]
-    fn the_local_vocabulary_declares_thirteen_grant_names() {
+    fn the_local_vocabulary_declares_fifteen_grant_names() {
         let v = Vocabulary::parse(LOCAL.as_bytes()).unwrap();
         let all = v.grants();
-        assert_eq!(all.len(), 13);
+        assert_eq!(all.len(), 15);
         assert!(
             all.iter()
                 .filter(|(_, s)| *s)
@@ -402,6 +402,10 @@ mod tests {
         // So does the one role of `sessions`.
         assert!(v.parse_name("dev:sessions:operator").is_some());
         assert!(v.parse_name("prod:sessions:operator").is_none());
+        // And the two roles of `persons`.
+        assert!(v.parse_name("dev:persons:holder").is_some());
+        assert!(v.parse_name("dev:persons:operator").is_some());
+        assert!(v.parse_name("prod:persons:holder").is_none());
         assert!(v.parse_name("dev:example-app").is_none());
         assert!(v.parse_name("a:b:c:d").is_none());
         assert!(v.parse_name("dev:a:example-app:b:user").is_none());

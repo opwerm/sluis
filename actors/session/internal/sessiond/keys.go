@@ -184,10 +184,11 @@ func (k keys) openFlows(ctx context.Context, items ...flowItem) error {
 	return nil
 }
 
-// openAll opens envelopes of one purpose that key@ checks by rule only in one call, each at the address that at gives its
-// id. At most 64 (the bound of Open). key@ opens all or none: errNotOurs does not say which is not ours.
-func (k keys) openAll(ctx context.Context, purpose string, at func(id string) *typev2alpha1.Address, items []flowItem) error {
-	req := &keyv2alpha1.OpenRequest{}
+// openAll opens envelopes of one purpose in one call, each at the address that at gives its id, under the grant; a
+// purpose that key@ checks by rule only takes none. At most 64 (the bound of Open). key@ opens all or none: errNotOurs
+// does not say which is not ours.
+func (k keys) openAll(ctx context.Context, purpose string, at func(id string) *typev2alpha1.Address, grant []byte, items []flowItem) error {
+	req := &keyv2alpha1.OpenRequest{Grant: grant}
 	for _, it := range items {
 		req.Items = append(req.Items, &keyv2alpha1.OpenItem{Purpose: purpose, Address: at(it.id), Envelope: it.envelope})
 	}

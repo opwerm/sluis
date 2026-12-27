@@ -16,6 +16,7 @@ use hyper::body::{Body, Incoming};
 use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
 use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
+use sluis_proto::sluis::persons::v2alpha1::PersonsServiceClient;
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
 use sluis_proto::sluis::session::v2alpha1::{
     AuthorizeRequest, CallbackRequest, DeviceAuthorizationRequest, DeviceDecisionRequest,
@@ -93,8 +94,8 @@ pub(crate) struct State {
     session: SessionServiceClient<sluis_kit::Transport>,
     exchange: ExchangeServiceClient<sluis_kit::Transport>,
     kv: KvServiceClient<sluis_kit::Transport>,
-    /// The sessions service of `session`, on the same socket as its sign-in service.
-    sessions: SessionsServiceClient<sluis_kit::Transport>,
+    /// The operator's services of `session`, on the same socket as its sign-in service.
+    operator: sessions::Clients,
     reader: ReaderServiceClient<sluis_kit::Transport>,
     docs: Source,
     limiter: Limiter,
@@ -126,7 +127,10 @@ impl State {
         Self {
             front,
             session: SessionServiceClient::new(session.transport(), session.config()),
-            sessions: SessionsServiceClient::new(session.transport(), session.config()),
+            operator: sessions::Clients {
+                sessions: SessionsServiceClient::new(session.transport(), session.config()),
+                persons: PersonsServiceClient::new(session.transport(), session.config()),
+            },
             exchange: ExchangeServiceClient::new(exchange.transport(), exchange.config()),
             kv: KvServiceClient::new(kv.transport(), kv.config()),
             reader: ReaderServiceClient::new(reader.transport(), reader.config()),
@@ -659,12 +663,10 @@ async fn route(
                 .await?;
             kv_call(state, method, &parts.headers, query, body).await
         }
-        (Front::Identity, path) if path.starts_with(sessions::PREFIX) => {
-            trace.route = "sessions_api";
-            let method = path
-                .strip_prefix(sessions::PREFIX)
-                .and_then(sessions::Method::of)
-                .ok_or(Refuse::new(404, "route"))?;
+        (Front::Identity, path) if sessions::route(path).is_some() => {
+            let (route, method) = sessions::route(path).ok_or(Refuse::new(404, "route"))?;
+            trace.route = route;
+            let method = method.ok_or(Refuse::new(404, "route"))?;
             method_ok(&parts.method, &[Method::POST], "POST")?;
             // Counted before a byte of the body is read, by the address alone, as for `kv` (REQ-SEC-051).
             state
@@ -780,7 +782,7 @@ async fn kv_call(
     })
 }
 
-/// A call of `SessionsService` (ADR 0098). The `Authorization` header goes to `session` as it came, as a call of `kv` does.
+/// A call of one of the operator's services (ADR 0098, ADR 0099). The `Authorization` header goes to `session` as it came, as a call of `kv` does.
 async fn sessions_call(
     state: &State,
     method: sessions::Method,
@@ -798,7 +800,7 @@ async fn sessions_call(
     if !token.is_empty() {
         options = options.with_header(AUTHORIZATION, token.as_str());
     }
-    let reply = sessions::call(&state.sessions, request, options)
+    let reply = sessions::call(&state.operator, request, options)
         .await
         .map_err(|e| Refuse::connect(e.code))?;
     Ok(Done::Json {

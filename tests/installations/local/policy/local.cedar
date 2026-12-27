@@ -181,6 +181,31 @@ permit (
 )
 when { principal has grants && principal.grants.contains(Grant::"dev:sessions:operator") };
 
+// ---- Holding a person ------------------------------------------------------------------
+
+// An operator holds and releases people with `sluis persons` (ADR 0099). The right is a grant of its own: whoever ends
+// sign-ins does not hold anybody by that. The role `holder` holds a person and reads who is held, and `operator`, which
+// implies it, releases one too. Without these rules nobody may.
+@id("bind-alice-persons")
+permit (principal in Account::"workforce/{{sub:alice}}", action == Action::"grant.hold", resource == Grant::"dev:persons:operator");
+
+@id("person-hold")
+permit (principal is Person, action == Action::"person.hold", resource is Account)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:holder") };
+
+@id("person-release")
+permit (principal is Person, action == Action::"person.release", resource is Account)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
+
+@id("person-holds")
+permit (principal is Person, action == Action::"person.holds", resource is Boundary)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:holder") };
+
+// Whoever may hold can hold every other operator. Keep at least one account that nobody can hold, by name. This one is
+// an example: nobody of the local installation has it.
+@id("never-hold-the-spare-operator")
+forbid (principal is Person, action == Action::"person.hold", resource == Account::"workforce/spare-operator");
+
 // ---- Signing a release ------------------------------------------------------------------
 
 // The release workflow of one repository, on a version tag, in the `release` environment, may

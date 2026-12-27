@@ -513,6 +513,7 @@ func TestThePersonOfTheTokenIsLookedUpAndAnEndedSessionIsRefused(t *testing.T) {
 	}
 }
 
+// verifies: REQ-SUBJ-043
 func TestAHeldPersonReachesPolicyAsHeldAndIsNotIssuedATokenWhenPolicyDenies(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.dir.person.State = "held"

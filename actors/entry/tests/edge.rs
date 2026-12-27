@@ -32,6 +32,8 @@ use sluis_proto::sluis::key::v2alpha1::{
 };
 use sluis_proto::sluis::kv::v2alpha1 as kvpb;
 use sluis_proto::sluis::kv::v2alpha1::{KvService, KvServiceExt};
+use sluis_proto::sluis::persons::v2alpha1 as personspb;
+use sluis_proto::sluis::persons::v2alpha1::{PersonsService, PersonsServiceExt};
 use sluis_proto::sluis::reader::v2alpha1::{
     Hit, ReaderService, ReaderServiceExt, SearchRequest, SearchResponse,
 };
@@ -456,6 +458,39 @@ impl SessionsService for FakeSessions {
     ) -> ServiceResult<sessionspb::EndResponse> {
         self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
         Response::ok(sessionspb::EndResponse::default())
+    }
+}
+
+/// The calls of `PersonsService` are recorded with those of the sessions service: one socket, one actor.
+struct FakePersons(FakeSessions);
+
+impl PersonsService for FakePersons {
+    async fn hold(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::HoldRequest>,
+    ) -> ServiceResult<personspb::HoldResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::HoldResponse {
+            record_missing: true,
+            ..personspb::HoldResponse::default()
+        })
+    }
+    async fn release(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::ReleaseRequest>,
+    ) -> ServiceResult<personspb::ReleaseResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::ReleaseResponse::default())
+    }
+    async fn list_holds(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::ListHoldsRequest>,
+    ) -> ServiceResult<personspb::ListHoldsResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::ListHoldsResponse::default())
     }
 }
 
@@ -1066,8 +1101,10 @@ async fn up_front(table: Table, front: Front) -> Up {
     fake_server(
         &sockets.session,
         "session",
-        Arc::new(FakeSessions(fake.clone()))
-            .register(Arc::new(FakeSession(fake.clone())).register(Router::new())),
+        Arc::new(FakePersons(FakeSessions(fake.clone()))).register(
+            Arc::new(FakeSessions(fake.clone()))
+                .register(Arc::new(FakeSession(fake.clone())).register(Router::new())),
+        ),
         &mut stop,
     );
     fake_server(
@@ -6191,6 +6228,46 @@ async fn the_sessions_service_is_routed_as_kv_is() {
     let r = http(&audit, "POST", &sessions_path("List"), &[JSON], list).await;
     assert_eq!(r.status, 404);
     assert!(audit.fake.calls.lock().unwrap().sessions.is_empty());
+}
+
+/// The calls of the persons service reach `session` typed, its answer goes back as it is, the reason of a hold is in no
+/// record of the edge, and both services share one bucket for a source address.
+#[tokio::test]
+async fn the_persons_service_is_routed_and_shares_the_limit_of_the_sessions_service() {
+    let up = up_with(|b| b.sessions_address = lim(4, 3600)).await;
+    let path = |m: &str| format!("/sluis.persons.v2alpha1.PersonsService/{m}");
+    let auth = ("Authorization", "Bearer not-checked-here");
+    let h = [JSON, auth, (XFF, A)];
+    let hold = br#"{"person":"workforce/x","reason":"seen on a train"}"#;
+    let r = http(&up, "POST", &path("Hold"), &h, hold).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["recordMissing"], true, "{v}");
+    let release = br#"{"person":"workforce/x"}"#;
+    let r = http(&up, "POST", &path("Release"), &h, release).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = http(&up, "POST", &path("ListHolds"), &h, b"{}").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let seen = up.fake.calls.lock().unwrap().sessions.clone();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[0].0.contains("seen on a train"), "{}", seen[0].0);
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer not-checked-here"));
+    let emitted = up.fake.emitted.lock().unwrap().clone();
+    assert!(
+        emitted
+            .iter()
+            .any(|e| e["metadata"]["event_code"] == "entry.persons_api")
+    );
+    let all = serde_json::to_string(&emitted).unwrap();
+    assert!(!all.contains("train"), "{all}");
+    assert!(!all.contains("workforce/x"), "{all}");
+
+    let r = http(&up, "POST", &path("Hold"), &h, br#"{"subject":"a"}"#).await;
+    assert_eq!(r.status, 400);
+    // The fourth call was the last of the bucket, whichever service it names.
+    let r = http(&up, "POST", &sessions_path("List"), &h, b"{}").await;
+    assert_eq!(r.status, 429);
 }
 
 /// verifies: REQ-SEC-051, REQ-SEC-045, REQ-SEC-021

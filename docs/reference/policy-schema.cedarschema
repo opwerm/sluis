@@ -124,6 +124,23 @@ action "session.list", "session.end" appliesTo {
   context: Authentication,
 };
 
+// An operator asks to hold another person, or to release them (ADR 0099). The resource is the other person, named as
+// above. A rule can give the right to hold to more people than the right to release, and can forbid holding a named
+// account. Without a rule nobody may do either.
+action "person.hold", "person.release" appliesTo {
+  principal: Person,
+  resource: Account,
+  context: Authentication,
+};
+
+// An operator asks who is held, by whom, since when and why (ADR 0099). The answer is about everybody, so the resource
+// is the boundary and no account: a rule cannot narrow the list to some persons. Without a rule nobody may.
+action "person.holds" appliesTo {
+  principal: Person,
+  resource: Boundary,
+  context: Authentication,
+};
+
 // Whether a person holds a grant. The policy files bind accounts to grant names with this action.
 action "grant.hold" appliesTo {
   principal: Person,

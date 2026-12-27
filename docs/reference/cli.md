@@ -18,7 +18,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 - **Long flags only,** written `--flag value` or `--flag=value`. Positional arguments are used only where this page shows one.
 - **Results go to standard output, everything a person reads goes to standard error:** prompts, progress, warnings. A script reads standard output and the exit code.
 - **A PIN, a passphrase or a secret is never a flag or an environment variable.** It is typed at the terminal, or read from a file descriptor the caller names (`--secret-fd N`). A command that needs one and has no terminal and no descriptor exits 2.
-- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv`, `sluis sessions` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
+- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv`, `sluis sessions`, `sluis persons` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
 - **Colour** is off when standard output is not a terminal, with `--no-color`, or when `NO_COLOR` is set.
 - **Errors name a path, never a value** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)): `clients.example-app.redirects[0]: not an https URL`, not the URL.
 
@@ -329,6 +329,28 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **One of `--session` and `--all` is required,** and not both.
 - **Not everything may end in one call.** When a bound is reached, the command says `not everything ended, run it again` and exits 1.
 - Text output names no session id. A step-up rule in policy may ask for a fresh `sluis login` (exit 3).
+- **An operator who is held, or otherwise may not sign in, is refused** (exit 3), also with a token that is still valid. So it is for [`sluis persons`](#holding-a-person).
+
+## Holding a person
+
+`sluis persons` holds a person, releases one and lists who is held, for an operator ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). A held person is refused at every sign-in, refresh, exchange and step-up, from the next request on. An access token that is already out works until it expires. The commands use the same token as [`sluis sessions`](#the-sign-ins-of-another-person), for the audience `sessions`, and call `sluis.persons.v2alpha1.PersonsService` through `entry`. [Policy](/reference/policy/) decides with the actions `person.hold`, `person.release` and `person.holds`; without a rule all three are refused. A token that an agent uses for a person is refused.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis persons hold --person UPSTREAM/VALUE --reason TEXT [--end-sign-ins] [--issuer URL]` | Holds the person; with `--end-sign-ins`, then ends every sign-in of theirs | 0, 1, 2, 3 |
+| `sluis persons release --person UPSTREAM/VALUE [--issuer URL]` | Takes the hold away | 0, 1, 2, 3 |
+| `sluis persons holds [--issuer URL]` | Prints who is held, by whom, since when and why, the newest first | 0, 1, 2, 3 |
+
+- **A person is named as for `sluis sessions`,** and an account that nobody has is answered the same way. A person who never signed in cannot be held.
+- **You cannot hold yourself or release yourself,** whichever of your accounts you name (exit 3).
+- **A reason is required:** 1 to 256 bytes, with no control or invisible characters. It is stored sealed, and only `holds` shows it. It is not in the audit log. It is a command argument, so your shell may keep it.
+- **A second hold changes nothing,** and the command says that the person was held already. The first reason stays.
+- **A hold is made even when it cannot be recorded.** The command then says that the person **is** held and that the audit record is missing, and exits 1.
+- **A release is recorded first.** When the record cannot be made, the person stays held.
+- **A hold ends no sign-in.** `--end-sign-ins` calls [`sessions end --all`](#the-sign-ins-of-another-person) after the hold is in place, again while not everything ended, up to a bound. It needs the right to end sessions too. When ending is refused or fails, the command says that the person is held and that the sign-ins were not all ended.
+- **When the answer to `hold` is lost** or says that sluis cannot answer, the person may be held. Run `holds`.
+- **The list is bounded:** at most 1000 holds, and at most 1.5 MiB. The command then says that there are more. Past 1000 holds, the listed ones are not sure to be the newest.
+- **A hold that cannot be read** is counted and not listed. It still refuses its person.
 
 ## `store restore prepare`
 
@@ -491,6 +513,7 @@ And these where they apply:
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `kv` | every `kv` command | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`); `versions`, a list of `{ "version", "state", "created_at", "deleted_at" }` with the state `live`, `deleted` or `destroyed` (`delete`, `undelete`, `destroy --versions`); `secret_destroyed` (`destroy --secret`); `rewrap`, `{ "versions_seen", "versions_rewrapped", "generation" }`, also when the command fails after the first page (`rewrap`). Text output of `get` is the value alone. |
 | `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `already_ended` and `incomplete`, the last also when the command fails. A member that is empty, zero or false is left out. |
+| `persons` | `persons hold`, `persons release`, `persons holds` | `{ "person" }` for `hold` and `release`. For `hold` also `held`, `already_held` and `record_missing`, and with `--end-sign-ins` `sign_ins_ended`, `applications_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_at", "reason" }`, and `more` and `unreadable`. A member that is empty, zero or false is left out. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |

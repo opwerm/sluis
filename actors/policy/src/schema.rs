@@ -125,6 +125,9 @@ mod tests {
             "audit.read",
             "session.list",
             "session.end",
+            "person.hold",
+            "person.release",
+            "person.holds",
         ] {
             assert!(
                 actions.iter().any(|x| x == &format!("Action::\"{a}\"")),
