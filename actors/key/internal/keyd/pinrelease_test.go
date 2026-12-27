@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
+	pinreleasev1alpha1 "atoom.id/key/gen/atoom/key/pinrelease/v1alpha1"
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/pinrelease"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
@@ -79,7 +80,7 @@ func (d *fakeDriver) VerifyAttestation(_ context.Context, req *connect.Request[k
 	return connect.NewResponse(&keyv1alpha1.VerifyAttestationResponse{SpkiDer: a.SPKI, Slot: a.Slot, PinPolicy: a.PIN, TouchPolicy: a.Touch}), nil
 }
 
-func (d *fakeDriver) BeginPinRelease(_ context.Context, req *connect.Request[keyv1alpha1.BeginPinReleaseRequest]) (*connect.Response[keyv1alpha1.BeginPinReleaseResponse], error) {
+func (d *fakeDriver) Begin(context.Context, *connect.Request[pinreleasev1alpha1.BeginRequest]) (*connect.Response[pinreleasev1alpha1.BeginResponse], error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.locked {
@@ -89,16 +90,20 @@ func (d *fakeDriver) BeginPinRelease(_ context.Context, req *connect.Request[key
 	if err != nil {
 		return nil, err
 	}
-	text, err := spin.Domains.RequestText(pinrelease.Request{Boundary: d.boundary, Node: d.node, ID: req.Msg.GetRequestId(), Ephemeral: k.PublicKey().Bytes()})
+	rid, err := pinrelease.NewID(d.now())
 	if err != nil {
-		return nil, refusal.New(connect.CodeInvalidArgument, "request_text", "request_id")
+		return nil, err
+	}
+	text, err := spin.Domains.RequestText(pinrelease.Request{Boundary: d.boundary, Node: d.node, ID: rid, Ephemeral: k.PublicKey().Bytes()})
+	if err != nil {
+		return nil, refusal.New(connect.CodeFailedPrecondition, "request_text", "")
 	}
 	sig, err := d.signPin(text)
 	if err != nil {
 		return nil, err
 	}
 	d.oneTime, d.oneText = k, text
-	return connect.NewResponse(&keyv1alpha1.BeginPinReleaseResponse{EphemeralPublic: k.PublicKey().Bytes(), RequestText: text, RequestSignatureDer: sig}), nil
+	return connect.NewResponse(&pinreleasev1alpha1.BeginResponse{EphemeralPublic: k.PublicKey().Bytes(), RequestText: text, RequestSignatureDer: sig}), nil
 }
 
 // signPin signs a text the fake wrote with its pin-release key, as the card driver does. The caller holds mu.
@@ -110,26 +115,26 @@ func (d *fakeDriver) signPin(text []byte) ([]byte, error) {
 	return ecdsa.SignASN1(rand.Reader, k, pinrelease.Digest(text))
 }
 
-// The fake verifies nothing (the card driver's own tests do): it checks only that key@ hands it a signature and the
-// KeyPlan document, and refuses as the card driver's check does when refuseCheck is set.
-func (d *fakeDriver) checked(sig, keyPlan []byte) error {
+// The fake verifies nothing (the card driver's own tests do): it checks only that key@ hands it a signature, and
+// refuses as the card driver's check does when refuseCheck is set.
+func (d *fakeDriver) checked(sig []byte) error {
 	if d.refuseCheck != "" {
 		return refusal.New(connect.CodeFailedPrecondition, d.refuseCheck, "")
 	}
-	if len(sig) == 0 || len(keyPlan) == 0 {
-		return refusal.New(connect.CodeFailedPrecondition, "key_plan", "key_plan")
+	if len(sig) == 0 {
+		return refusal.New(connect.CodeFailedPrecondition, "signature", "")
 	}
 	return nil
 }
 
-func (d *fakeDriver) SealPin(_ context.Context, req *connect.Request[keyv1alpha1.SealPinRequest]) (*connect.Response[keyv1alpha1.SealPinResponse], error) {
+func (d *fakeDriver) Seal(_ context.Context, req *connect.Request[pinreleasev1alpha1.SealRequest]) (*connect.Response[pinreleasev1alpha1.SealResponse], error) {
 	d.sealCalls.Add(1)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.locked || d.held == nil {
 		return nil, refusal.New(connect.CodeFailedPrecondition, "locked", "")
 	}
-	if err := d.checked(req.Msg.GetRequestSignatureDer(), req.Msg.GetKeyPlan()); err != nil {
+	if err := d.checked(req.Msg.GetRequestSignatureDer()); err != nil {
 		return nil, err
 	}
 	text := req.Msg.GetRequestText()
@@ -150,17 +155,17 @@ func (d *fakeDriver) SealPin(_ context.Context, req *connect.Request[keyv1alpha1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&keyv1alpha1.SealPinResponse{AnswerText: at, AnswerSignatureDer: sig}), nil
+	return connect.NewResponse(&pinreleasev1alpha1.SealResponse{AnswerText: at, AnswerSignatureDer: sig}), nil
 }
 
-func (d *fakeDriver) FinishPinRelease(_ context.Context, req *connect.Request[keyv1alpha1.FinishPinReleaseRequest]) (*connect.Response[keyv1alpha1.FinishPinReleaseResponse], error) {
+func (d *fakeDriver) Finish(_ context.Context, req *connect.Request[pinreleasev1alpha1.FinishRequest]) (*connect.Response[pinreleasev1alpha1.FinishResponse], error) {
 	d.finishCalls.Add(1)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.locked {
 		return nil, refusal.New(connect.CodeFailedPrecondition, "unlocked", "")
 	}
-	if err := d.checked(req.Msg.GetAnswerSignatureDer(), req.Msg.GetKeyPlan()); err != nil {
+	if err := d.checked(req.Msg.GetAnswerSignatureDer()); err != nil {
 		return nil, err
 	}
 	a, err := spin.Domains.ParseAnswer(req.Msg.GetAnswerText())
@@ -181,7 +186,7 @@ func (d *fakeDriver) FinishPinRelease(_ context.Context, req *connect.Request[ke
 		return nil, refusal.New(connect.CodePermissionDenied, "pin", "pin")
 	}
 	d.locked, d.held = false, pin
-	return connect.NewResponse(&keyv1alpha1.FinishPinReleaseResponse{}), nil
+	return connect.NewResponse(&pinreleasev1alpha1.FinishResponse{}), nil
 }
 
 // board is one board of the PIN release tests: its driver and its key@.
@@ -417,23 +422,27 @@ func TestAPinIsNotReleasedWhenItsAuditFactIsNotDurable(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-115
-// key@ hands the card driver the request's signature and the KeyPlan document it verified, and a refusal of the
-// driver's own check is a refused request: audited once, marked as decided, and never answered or retried.
+// key@ hands the card driver the request's text and signature, and a refusal of the driver's own check, its keys or
+// its host's rule, is a refused request: audited once, marked as decided, and never answered or retried.
 func TestARequestTheCardDriverRefusesIsRefused(t *testing.T) {
-	e, bs := boards(t, []string{"board-a", "board-b"}, nil)
-	bs[0].d.refuseCheck = "signature"
-	id, _ := request(t, e, bs[1], testBoundary, e.clock.now())
-	release(t, bs[0])
-	release(t, bs[0])
-	if answered(e, id) {
-		t.Fatal("a request the driver refused was answered")
-	}
-	wantWhy(t, bs[0].n, "driver-signature")
-	if n := len(refusedWhy(bs[0].n)); n != 1 {
-		t.Fatalf("%d refusals audited, want 1", n)
-	}
-	if bs[0].n.audit.count(ActionPinRelease) != 0 {
-		t.Fatal("a release was audited")
+	for _, reason := range []string{"signature", "peer_keys", "peer", "refused"} {
+		t.Run(reason, func(t *testing.T) {
+			e, bs := boards(t, []string{"board-a", "board-b"}, nil)
+			bs[0].d.refuseCheck = reason
+			id, _ := request(t, e, bs[1], testBoundary, e.clock.now())
+			release(t, bs[0])
+			release(t, bs[0])
+			if answered(e, id) {
+				t.Fatal("a request the driver refused was answered")
+			}
+			wantWhy(t, bs[0].n, "driver-"+reason)
+			if n := len(refusedWhy(bs[0].n)); n != 1 {
+				t.Fatalf("%d refusals audited, want 1", n)
+			}
+			if bs[0].n.audit.count(ActionPinRelease) != 0 {
+				t.Fatal("a release was audited")
+			}
+		})
 	}
 }
 

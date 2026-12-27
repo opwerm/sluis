@@ -1,0 +1,174 @@
+// The ask port: a question of a configured sentence, with 2 to 4 fixed answers, goes to a named destination and takes one answer from
+// one person listed for it (record 0073). The rules a host and a driver need are in ask/docs/ask-port.md.
+//
+// An answer is not a proof. It only lets through, or stops, what the caller may already do: never use it to sign anybody in, to give a
+// right, to release a key or to make a signature, to add or remove a passkey or a key, to link an account, for recovery, or to change
+// a policy or the list of people who may answer. The one exception, a weak sign-in that is off by default and that each person turns on
+// for the own account after a warning, is the sign-in service's to build (record 0073). Nothing here looks like a result of authentication. The question must name what will
+// be done (a digest or a version in a field), and the caller compares it again with what it is about to do after the answer.
+//
+// Fail closed. Anything but the state answered means no: a refusal, unknown (which opens no question), an unknown question, expired,
+// cancelled, open, and a restart of the program (open questions are kept in memory).
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail; it never holds a value of the request, a text, an
+// address, a person's id or a word of the provider.
+//
+//   reason       code                 when                                                             try the same request again?
+//   schema       invalid_argument     a missing or extra field, a value of the wrong type or outside its  never
+//                                     range, a key, a name or a question id of the wrong form, an expiry
+//                                     or a wait over the limit
+//   template     not_found            an unknown template, or one that is not for this caller            never
+//   destination  not_found            an unknown destination, or one that is not for this caller         never
+//   content      failed_precondition  a field does not fit its pattern or words, or the text or a label  never
+//                                     has the form of a link or a secret, or two labels are equal
+//   bound        failed_precondition  the text or a label is too long                                   never
+//   conflict     already_exists       the same idempotency key with another request                      never
+//   quota        resource_exhausted   the driver's own limit or the provider's; the Wait detail says     yes, after the wait
+//                                     how long
+//   busy         resource_exhausted   too many open questions                                            yes
+//   denied       permission_denied    the provider refuses: a wrong token, a bot that was not started    never
+//                                     or was blocked
+//   engine       unavailable          the driver, the provider or the network failed before the          yes
+//                                     question could have been taken
+//   absent       not_found            no such question, or one of another caller                         never
+//
+// The socket guard may refuse before the port does: permission_denied with the reason "caller".
+//
+// Logged by a driver: one line for each call of Ask (the caller, the template, the destination, the locale, the outcome or the reason,
+// the time it took) and one for each end of a question (the caller, the template, the destination, how it ended) and for each press
+// that changed nothing (why). Never logged: a field, a text, a label, a person's id, a question id, an idempotency key, a provider's
+// reply, a secret, or a name that is not configured.
+syntax = "proto3";
+
+package atoom.ask.v1alpha1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// AskService asks one question and takes one answer.
+service AskService {
+  // Capabilities says which destinations and templates this caller may use, the limits and the driver's build.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Ask opens a question.
+  rpc Ask(AskRequest) returns (AskResponse);
+  // Get says the state of a question of this caller, waiting up to wait for it to leave the state open.
+  rpc Get(GetRequest) returns (GetResponse);
+  // Cancel closes a question of this caller. A question that has already ended stays as it ended.
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  repeated Destination destinations = 1;  // by name
+  repeated Template templates = 2;        // by name
+  Limits limits = 3;
+  string build = 4;  // changes with the driver's version and its templates
+}
+
+// Destination is a name of the configuration. Every destination of ask is a named one: with a class, the caller would choose who
+// approves. It holds no address.
+message Destination {
+  string name = 1;
+}
+
+// Template is a fixed sentence with typed fields and 2 to 4 answers.
+message Template {
+  string name = 1;
+  repeated string answers = 2;  // the names of the answers, in the order of the buttons
+  repeated string locales = 3;
+  string default_locale = 4;
+}
+
+message Limits {
+  uint32 text_limit = 1;    // the longest rendered text, in characters
+  uint32 label_limit = 2;   // the longest label of an answer, in characters
+  google.protobuf.Duration default_expiry = 3;
+  google.protobuf.Duration max_expiry = 4;
+  google.protobuf.Duration max_wait = 5;  // the longest wait of Get
+  uint32 open_per_caller = 6;             // open questions of one caller at once
+}
+
+message AskRequest {
+  string destination = 1;
+  string template = 2;
+  map<string, Value> fields = 3;  // every field of the template and no other, at most 16
+  string locale = 4;              // as in atoom.notify.v1alpha1: never a refusal
+  // How long the question takes an answer: 1 second to max_expiry (15 minutes by default); unset is default_expiry (5 minutes).
+  google.protobuf.Duration expires_in = 5;
+  // 1 to 128 characters of ASCII letters, digits and "-_./:". A repeat answers the first answer and asks nothing, while the driver
+  // keeps the question (until 5 minutes after its expiry): the same question_id, whatever its state is by now. A key of a new
+  // request must be new: put what will be done and the attempt into it.
+  string idempotency_key = 6;
+}
+
+// Value is the value of one field, of the type that the template declares. See atoom.notify.v1alpha1.Value.
+message Value {
+  oneof value {
+    sint64 number = 1;
+    google.protobuf.Timestamp time = 2;
+    string ip = 3;
+    string word = 4;
+    string string_value = 5;
+  }
+}
+
+message AskResponse {
+  oneof outcome {
+    Opened opened = 1;
+    Unknown unknown = 2;
+  }
+}
+
+// Opened says that the provider took the question.
+message Opened {
+  string question_id = 1;  // 22 characters, random
+  google.protobuf.Timestamp expires_at = 2;
+  string locale = 3;
+}
+
+// Unknown says that the question was sent and no reply came. No question is open: the answer is no.
+message Unknown {
+  string locale = 1;
+}
+
+message GetRequest {
+  string question_id = 1;
+  google.protobuf.Duration wait = 2;  // 0 to max_wait (60 seconds); unset is 0
+}
+
+message GetResponse {
+  oneof state {
+    Open open = 1;
+    Answered answered = 2;
+    Expired expired = 3;
+    Cancelled cancelled = 4;
+  }
+}
+
+message Open {
+  google.protobuf.Timestamp expires_at = 1;
+}
+
+// Answered is the one answer of a question. It can be read again while the driver keeps the question.
+message Answered {
+  string choice = 1;  // the name of the answer, one of Template.answers
+  string person = 2;  // the provider's user id of the one who answered, never a shown name
+  google.protobuf.Timestamp answered_at = 3;
+  string reference = 4;  // the provider's message reference
+}
+
+message Expired {}
+
+message Cancelled {}
+
+message CancelRequest {
+  string question_id = 1;
+}
+
+message CancelResponse {}
+
+// Wait is an error detail beside the Refusal of quota: the same request may pass after this time.
+message Wait {
+  uint64 wait_ms = 1;
+}

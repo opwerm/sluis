@@ -21,6 +21,7 @@ import (
 	"connectrpc.com/connect"
 
 	"atoom.id/common/refusal"
+	pinreleasev1alpha1 "atoom.id/key/gen/atoom/key/pinrelease/v1alpha1"
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/pinrelease"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
@@ -49,13 +50,16 @@ import (
 // A request or an answer that fails a check is refused and is an audit fact, and a forged answer never reaches the
 // card: the driver is given only an answer whose signature verified, so a compromised store@ cannot burn PIN tries.
 //
-// The card driver checks again, itself, what a compromised key@ must not be able to skip (#914): it reads the KeyPlan
-// itself from its own read-only path of the config source (the bytes key@ hands it are only cross-checked against
-// them), and seals only to a request, or opens only an answer for the request it began, that the pin-release key of a
-// peer the slot map lists signed. So a compromised key@ cannot obtain the PIN or spend the card's tries without a request
-// or an answer that a listed peer card signed. The checks that need the store stay here: revocation, the freshness and
-// the reuse of a request id. A compromised key@ can still use a peer key that is revoked but still listed, until a
-// KeyPlan that drops it is in the source.
+// The card driver serves the release as a contract of its own (atoom.key.pinrelease.v1alpha1), on a second socket beside
+// its key-store one. Begin takes nothing: the driver makes the request id, and key@ reads it from the returned text.
+//
+// The card driver checks again, itself, what a compromised key@ must not be able to skip (#914): it reads the KeyPlan and
+// the key revocation declaration from its own read-only path of the config source, seals only to a request, or opens only
+// an answer for the request it began, that the pin-release key of a listed peer signed, and allows a request once by its
+// age and its id (drivers/key/yubikey-piv). So a compromised key@ cannot obtain the PIN or spend the card's tries without a
+// request or an answer that a listed peer card signed. What needs the store stays here: KeyRevocation. A compromised
+// key@ can still use a peer key that only KeyRevocation in the store revokes, until the source drops the node or names the
+// key.
 
 // The kinds of the PIN release.
 const (
@@ -99,10 +103,6 @@ var maxPinPages = 1000
 
 var errPinListNotEnded = errors.New("PIN release: the listing did not end")
 
-// pinClockSkew is how far ahead of this node's clock the time of a request id may be: the request was made on another
-// node's clock, and time sync keeps the nodes close (the board units start after time-sync.target).
-const pinClockSkew = 5 * time.Minute
-
 // pinState is what the PIN release of this process remembers: the request ids it has handled, so that an id is
 // answered once and a second text under a used id is refused.
 type pinState struct {
@@ -139,15 +139,6 @@ func seenKey(r pinrelease.Request) string { return r.Node + "/" + r.ID }
 type seenRequest struct {
 	digest []byte
 	at     time.Time // the time of the id, for forgetting it after the window
-}
-
-// pinRequestWindow is how long a request may be answered: the most the kind lets it live (kinds.yaml, 15 minutes).
-func pinRequestWindow() time.Duration {
-	k, ok := registry.KindByName(kindPinRequest)
-	if !ok || k.TTLMax <= 0 {
-		return 15 * time.Minute
-	}
-	return k.TTLMax
 }
 
 // peerRefusal is a check that a request or an answer failed: a word for the audit fact, and the field it names.
@@ -330,6 +321,8 @@ type PinPass struct {
 	// Locked says that the pass stopped at a request because this node's driver holds no PIN. The request waits for a peer,
 	// and for a person who unlocks this board by hand, which key@ is not told: the loop looks again sooner (pinLockedRecheck).
 	Locked bool
+	// NoService says that the driver has no PIN release at all (errNoReleaseService): there is nothing to do, now or later.
+	NoService bool
 }
 
 // Progress says whether the next pass should come soon: a request that no pass has seen is worth a quick second look,
@@ -374,7 +367,7 @@ func (s *Server) pinReleases(ctx context.Context) ([]store.Item[*keyv2alpha1.Pin
 }
 
 // ReleasePins is one pass of the releasing side: it answers each fresh, verified request of a peer, once. A node whose
-// driver holds no PIN releases nothing (SealPin refuses) and leaves the requests to its peers. It says what it saw and
+// driver holds no PIN releases nothing (Seal refuses) and leaves the requests to its peers. It says what it saw and
 // what it answered.
 func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 	var pass PinPass
@@ -400,7 +393,6 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 	pass.Seen, pass.New = len(items), s.listed(items)
 	var released map[string]struct{} // the ids that have an answer, listed once, when a request needs it
 	var plan *configv2alpha1.KeyPlan
-	var planDoc []byte
 	var selfWhy string
 	selfChecked := false
 	var rc revCache // the revocations this pass read, kept for revCacheLife
@@ -458,7 +450,7 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 		}
 		if plan == nil {
 			var err error
-			if plan, planDoc, err = readKindDoc(ctx, s, s.plan); err != nil {
+			if plan, err = readKind(ctx, s, s.plan); err != nil {
 				return pass, err
 			}
 		}
@@ -477,8 +469,12 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 			s.refusePin(ctx, "request", r.Node, r.ID, text, "signature")
 			continue
 		}
-		written, err := s.answer(ctx, it.ID, r, text, sig, planDoc)
+		written, err := s.answer(ctx, it.ID, r, text, sig)
 		if err != nil {
+			if errors.Is(err, errNoReleaseService) {
+				pass.NoService = true
+				return pass, nil
+			}
 			if errors.Is(err, errNoPIN) {
 				pass.Locked = true
 				return pass, nil // locked here as well: a peer answers
@@ -502,9 +498,23 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 
 var errNoPIN = errors.New("this node's driver holds no PIN")
 
-// driverChecks are the reasons with which the card driver refuses a request or an answer that it verified itself
-// (the driver's pinrelease.go): its verdict on what key@ gave it, not a failure to try again.
-var driverChecks = []string{"key_plan", "boundary", "peer", "signature", "request_text", "answer_text"}
+// errNoReleaseService is a driver that does not mount the PIN release: it has no PIN, so there is nothing to do.
+var errNoReleaseService = errors.New("the key-store driver has no PIN release")
+
+// noReleaseService says whether a call of the PIN release was answered "unimplemented" with no refusal detail, the answer
+// of a driver that does not mount the service (atoom's record 0080). Every refusal of a driver that has it carries the
+// detail. A socket that is missing or does not answer is "unavailable", which is a failure and is reported.
+func noReleaseService(err error) bool {
+	if connect.CodeOf(err) != connect.CodeUnimplemented {
+		return false
+	}
+	_, detail := refusal.Reason(err)
+	return !detail
+}
+
+// driverChecks are the reasons with which the card driver refuses a request or an answer that it verified itself, or
+// that its host did not allow ("refused"): its verdict on what key@ gave it, not a failure to try again.
+var driverChecks = []string{"peer_keys", "boundary", "peer", "signature", "request_text", "answer_text", "refused"}
 
 // driverRefusal is a refusal of the card driver's own check, as a refusal of the request or answer; nil otherwise.
 func driverRefusal(err error) error {
@@ -516,11 +526,14 @@ func driverRefusal(err error) error {
 }
 
 // answer seals this node's PIN to a verified request, signs the answer and writes it, after its audit fact is durable.
-// The driver is given the request's signature and the KeyPlan document key@ read, and reads the KeyPlan from its own
-// read-only path of the source (it refuses a document that is not the one key@ passed) and verifies the signature itself.
-func (s *Server) answer(ctx context.Context, id string, r pinrelease.Request, text, sig, planDoc []byte) (bool, error) {
-	sealed, err := s.driver.SealPin(ctx, connect.NewRequest(&keyv1alpha1.SealPinRequest{RequestText: text, RequestSignatureDer: sig, KeyPlan: planDoc}))
+// The driver is given the request's text and signature only: it verifies them with the key that it reads itself from the
+// source, and asks its own host whether to allow the release.
+func (s *Server) answer(ctx context.Context, id string, r pinrelease.Request, text, sig []byte) (bool, error) {
+	sealed, err := s.release.Seal(ctx, connect.NewRequest(&pinreleasev1alpha1.SealRequest{RequestText: text, RequestSignatureDer: sig}))
 	if err != nil {
+		if noReleaseService(err) {
+			return false, errNoReleaseService
+		}
 		if reason, _ := refusal.Reason(err); connect.CodeOf(err) == connect.CodeFailedPrecondition && (reason == "locked" || reason == "no_pin") {
 			return false, errNoPIN
 		}
@@ -558,14 +571,7 @@ func (s *Server) fresh(r pinrelease.Request) string {
 	if err != nil {
 		return "format"
 	}
-	now := s.now()
-	switch {
-	case at.After(now.Add(pinClockSkew)):
-		return "future"
-	case now.Sub(at) > pinRequestWindow():
-		return "stale"
-	}
-	return ""
+	return spin.Freshness(at, s.now())
 }
 
 // handled says whether this process has decided on the request id of this node already. The same text again is skipped; another
@@ -597,7 +603,7 @@ func (s *Server) markSeen(r pinrelease.Request, text []byte) {
 
 // forgetOld drops the ids that are past the window and the clock skew: no request under them is fresh any more.
 func (s *Server) forgetOld() {
-	cut := s.now().Add(-pinRequestWindow() - pinClockSkew)
+	cut := s.now().Add(-spin.RequestWindow() - spin.ClockSkew)
 	s.pins.mu.Lock()
 	defer s.pins.mu.Unlock()
 	for id, r := range s.pins.seen {
@@ -622,13 +628,11 @@ var (
 // request, and a wait for the answer of a peer, which is verified before the driver is given it.
 func (s *Server) RequestPin(ctx context.Context) error {
 	now := s.now()
-	rid, err := pinrelease.NewID(now)
-	if err != nil {
-		return err
-	}
-	begin, err := s.driver.BeginPinRelease(ctx, connect.NewRequest(&keyv1alpha1.BeginPinReleaseRequest{RequestId: rid}))
+	begin, err := s.release.Begin(ctx, connect.NewRequest(&pinreleasev1alpha1.BeginRequest{}))
 	if err != nil {
 		switch reason, _ := refusal.Reason(err); {
+		case noReleaseService(err):
+			return errNoReleaseService
 		case connect.CodeOf(err) == connect.CodeFailedPrecondition && reason == "unlocked":
 			return ErrUnlocked
 		case connect.CodeOf(err) == connect.CodeFailedPrecondition && reason == "pin_refused":
@@ -637,10 +641,10 @@ func (s *Server) RequestPin(ctx context.Context) error {
 		return fmt.Errorf("key-store driver begin: %w", err)
 	}
 	// The driver writes and signs the text, and keeps it for the answer: key@ publishes it only if it is the request it
-	// asked for, signed by this node's pin-release key.
+	// asked for, signed by this node's pin-release key. The id is the driver's and is read from that text.
 	text, sig := begin.Msg.GetRequestText(), begin.Msg.GetRequestSignatureDer()
 	r, err := spin.Domains.ParseRequest(text)
-	if err != nil || r.Boundary != s.cfg.Boundary || r.Node != s.cfg.Node || r.ID != rid || !bytes.Equal(r.Ephemeral, begin.Msg.GetEphemeralPublic()) ||
+	if err != nil || r.Boundary != s.cfg.Boundary || r.Node != s.cfg.Node || !bytes.Equal(r.Ephemeral, begin.Msg.GetEphemeralPublic()) ||
 		!s.ownSigned(text, sig) {
 		return errors.New("key-store driver begin: the request is not this node's request")
 	}
@@ -690,7 +694,7 @@ func (s *Server) takeAnswer(ctx context.Context, r pinrelease.Request, text []by
 		s.refusePin(ctx, "answer", a.Releaser, r.ID, at, "not-this-request")
 		return errNoAnswer
 	}
-	plan, planDoc, err := readKindDoc(ctx, s, s.plan)
+	plan, err := readKind(ctx, s, s.plan)
 	if err != nil {
 		return err
 	}
@@ -707,10 +711,14 @@ func (s *Server) takeAnswer(ctx context.Context, r pinrelease.Request, text []by
 		s.refusePin(ctx, "answer", a.Releaser, r.ID, at, "signature")
 		return errNoAnswer
 	}
-	_, err = s.driver.FinishPinRelease(ctx, connect.NewRequest(&keyv1alpha1.FinishPinReleaseRequest{
-		AnswerText: at, AnswerSignatureDer: sig, KeyPlan: planDoc,
-	}))
+	_, err = s.release.Finish(ctx, connect.NewRequest(&pinreleasev1alpha1.FinishRequest{AnswerText: at, AnswerSignatureDer: sig}))
 	if err != nil {
+		if noReleaseService(err) {
+			return errNoReleaseService
+		}
+		// A PIN that reached the card and got no answer comes back as another reason here ("card", or no detail when the
+		// call itself failed). The driver has stopped the release then, and the next Begin says "pin_refused", which the
+		// operator sees as a refused PIN.
 		reason, _ := refusal.Reason(err)
 		s.refusePin(ctx, "answer", a.Releaser, r.ID, at, "driver-"+reason)
 		switch reason {
@@ -763,6 +771,9 @@ func (s *Server) releaseLoop(ctx context.Context) {
 			slog.Warn("PIN release pass failed", "err", err)
 		}
 		switch {
+		case pass.NoService:
+			slog.Info("the key-store driver has no PIN release: nothing to release")
+			return
 		case pass.Progress():
 			wait = first
 		case pass.Locked:
@@ -802,10 +813,13 @@ func (s *Server) requestLoop(ctx context.Context) {
 				unlocked = true
 			}
 			wait = s.pinEvery(pinUnlockedRecheck)
+		case errors.Is(err, errNoReleaseService):
+			slog.Info("the key-store driver has no PIN release: no PIN release requests")
+			return
 		case errors.Is(err, ErrPINRefused):
 			// The stop here is in memory; the card driver keeps its own in its state directory, so a restart of either
 			// asks again but sends the card no released PIN (pin_refused) until a person unlocks the board.
-			slog.Error("the card did not take a released PIN: no more PIN release requests; unlock the board with sluis node unlock")
+			slog.Error("the card did not take a released PIN, or gave no answer to it: no more PIN release requests; unlock the board with sluis node unlock")
 			return
 		default:
 			slog.Warn("PIN release request ended without a PIN", "err", err)

@@ -1,27 +1,23 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"atoom.id/key/yubikeypiv"
 
-	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/kits/go/configpayload"
 	"sluis.id/kits/go/pinrelease"
 )
 
-// The card driver reads the KeyPlan of a PIN release itself (ADR 0006, "Touch and PIN"; #914): from its own read-only path of
-// the boundary's config source (--config-dir), the plain document, and it reads the slot map from those bytes. What key@
-// hands it is not what it trusts: the bytes are only cross-checked against the source, and a mismatch is refused. So a
+// The card driver reads the list of its peers' keys itself (ADR 0006, "Touch and PIN"; #914): from its own read-only path
+// of the boundary's config source (--config-dir), the plain documents. Nothing of it comes from the request or from key@, so a
 // compromised key@ cannot make it seal the PIN to, or take an answer from, a key that the source does not list.
 //
 // No configuration is signed. What makes the bytes trustworthy is the path they travel: the directory is written by the review
@@ -29,23 +25,30 @@ import (
 // reads it read-only under its own identity.
 //
 // The driver is atoom's (atoom.id/key/yubikeypiv); the KeyPlan is sluis's own contract, so the read is made here
-// and plugged in through the interface yubikeypiv.PeerKeys: the driver asks for the pin-release key that the plan lists for a
-// node, and checks the signature of the text with it.
+// and plugged in through the interface yubikeypiv.PeerKeys: the driver asks for the pin-release key of one node, and checks
+// the signature of the text with it.
 //
-// What the driver does not check: revocation. It cannot read the store, so a KeyRevocation of a peer's pin-release key
-// is key@'s check; a compromised key@ can still use a revoked peer key until a KeyPlan that drops it is in the source.
+// Revocation: a node that the KeyPlan no longer lists as a board, and a pin-release key that the key revocation declaration of
+// the source names, get no answer. What the driver does not check is what it cannot read, the store: a key revoked on key@'s
+// admin socket alone, or a recipient revoked by a KeyRevocation in the store, is key@'s check.
 
 // planFile is the KeyPlan document in the config directory: `<kebab-case kind>.jws`, whose name the file driver of store@
 // hard-codes; what it holds is the plain payload.
 const planFile = "key-plan.jws"
 
-// planKeys is the PeerKeys of the card driver: the config directory it reads the KeyPlan from.
+// planKeys is the PeerKeys of the card driver: the config directory it reads the KeyPlan and the declaration from.
 type planKeys struct {
-	dir string
+	dir      string
+	boundary string
+
+	mu sync.Mutex
+	// revoked are the key ids that a declaration has named since the start: a revocation seen is not taken back (ADR 0041).
+	// It is in memory; key@ keeps its own set.
+	revoked map[string]bool
 }
 
 // newPlanKeys makes the reader. dir is the boundary's config directory, which the driver reads and never writes; it must be there.
-func newPlanKeys(dir string) (*planKeys, error) {
+func newPlanKeys(dir, boundary string) (*planKeys, error) {
 	if dir == "" {
 		return nil, errors.New("the config directory is required")
 	}
@@ -53,83 +56,101 @@ func newPlanKeys(dir string) (*planKeys, error) {
 	if err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("config directory %s is missing", dir)
 	}
-	return &planKeys{dir: dir}, nil
+	return &planKeys{dir: dir, boundary: boundary, revoked: map[string]bool{}}, nil
 }
 
-// PeerKey implements yubikeypiv.PeerKeys: it reads the KeyPlan of the source and returns the pin-release key that its slot map
-// lists for the node. A document that is refused is any error but ErrUnlisted; a node that the plan does not list with an EC
-// P-384 pin-release key is ErrUnlisted. (The driver also refuses its own node.) given is what key@ read; it is not trusted, and a
-// plan that differs from the one in the source is refused.
-func (k *planKeys) PeerKey(_ context.Context, given []byte, node string) (*ecdsa.PublicKey, error) {
-	slotMap, err := k.slotMap(given)
+// PeerKey implements yubikeypiv.PeerKeys: it reads the source and returns the pin-release key that the KeyPlan lists for the
+// node. A node that is not listed as a board, or whose key is revoked, is ErrUnlisted. A document that is refused is any other
+// error, and then nothing is released to anybody.
+func (k *planKeys) PeerKey(_ context.Context, node string) (*ecdsa.PublicKey, error) {
+	revoked, err := k.revokedKids()
 	if err != nil {
-		return nil, err
+		return nil, &errSource{"the key revocation declaration", err}
 	}
-	pub, ok := peerKey(slotMap, node)
+	doc, err := readDocument(k.dir, planFile)
+	if err == nil {
+		err = configpayload.RefuseSigned(doc)
+	}
+	if err != nil {
+		return nil, &errSource{"the KeyPlan", err}
+	}
+	pub, ok, err := pinrelease.ListedPeer(doc, node)
+	if err != nil {
+		return nil, &errSource{"the KeyPlan", err}
+	}
 	if !ok {
+		return nil, yubikeypiv.ErrUnlisted
+	}
+	kid, err := pinrelease.Thumbprint(pub)
+	if err != nil || revoked[kid] {
 		return nil, yubikeypiv.ErrUnlisted
 	}
 	return pub, nil
 }
 
-var _ yubikeypiv.PeerKeys = (*planKeys)(nil)
-
-// errPlan is a KeyPlan that the driver refuses. It names the rule, never a value of the document.
-type errPlan struct{ why string }
-
-func (e *errPlan) Error() string { return "the KeyPlan is refused: " + e.why }
-
-// slotMap reads the KeyPlan of the source and returns its slot map. A document that is signed, not plain, or one the schema or the
-// reader refuses, is refused. given, the bytes key@ passed, is only compared with the document of the source: a plan that key@
-// holds and the source does not is refused, and so is a source whose document has changed under the driver, which key@ retries.
-func (k *planKeys) slotMap(given []byte) ([]*configv2alpha1.NodeSlotMap, error) {
-	doc, err := readPlan(k.dir)
-	if err != nil {
-		return nil, &errPlan{err.Error()}
+// revokedKids is every key id that the declaration of the source names now or has named since the start. A source with no
+// declaration names none. A declaration that cannot be read or is refused is an error: "not revoked" is not assumed.
+func (k *planKeys) revokedKids() (map[string]bool, error) {
+	var named []string
+	doc, err := readDocument(k.dir, pinrelease.DeclarationFile)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if err := configpayload.RefuseSigned(doc); err != nil {
+			return nil, err
+		}
+		d, err := pinrelease.DecodeDeclaration(doc, 0)
+		if err != nil {
+			return nil, err
+		}
+		if d.GetBoundary() != k.boundary {
+			return nil, errors.New("boundary: of another boundary")
+		}
+		named = d.GetKids()
 	}
-	if err := configpayload.RefuseSigned(doc); err != nil {
-		return nil, &errPlan{err.Error()}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, kid := range named {
+		k.revoked[kid] = true
 	}
-	if len(given) > 0 && !bytes.Equal(given, doc) {
-		return nil, &errPlan{"the KeyPlan that key@ gave is not the one in the config source"}
+	out := make(map[string]bool, len(k.revoked))
+	for kid := range k.revoked {
+		out[kid] = true
 	}
-	m, err := pinrelease.SlotMapOf(doc)
-	if err != nil {
-		return nil, &errPlan{"the slot map: " + err.Error()}
-	}
-	return m, nil
+	return out, nil
 }
 
-// readPlan reads the KeyPlan document of the config directory, to at most configpayload.MaxDocument bytes.
-func readPlan(dir string) ([]byte, error) {
-	f, err := os.Open(filepath.Join(dir, planFile)) //nolint:gosec // the boundary's config directory, named by the operator
+var _ yubikeypiv.PeerKeys = (*planKeys)(nil)
+
+// errSource is a document of the source that the driver refuses. It names the rule, never a value of the document.
+type errSource struct {
+	doc string
+	err error
+}
+
+func (e *errSource) Error() string { return e.doc + " is refused: " + e.err.Error() }
+
+func (e *errSource) Unwrap() error { return e.err }
+
+// errRead is a document that cannot be read.
+var errRead = errors.New("the document cannot be read from the config directory")
+
+// readDocument reads one document of the config directory, to at most configpayload.MaxDocument bytes. The error of a document
+// that is absent is os.ErrNotExist too.
+func readDocument(dir, file string) ([]byte, error) {
+	f, err := os.Open(filepath.Join(dir, file)) //nolint:gosec // the boundary's config directory, named by the operator
 	if err != nil {
-		return nil, errors.New("the document cannot be read from the config directory")
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %w", errRead, os.ErrNotExist)
+		}
+		return nil, errRead
 	}
 	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, configpayload.MaxDocument+1))
 	if err != nil || len(b) > configpayload.MaxDocument {
-		return nil, errors.New("the document cannot be read from the config directory")
+		return nil, errRead
 	}
 	return b, nil
-}
-
-// peerKey is the pin-release key that the slot map lists for a peer: slot 87 of a node, an EC P-384 key.
-func peerKey(slotMap []*configv2alpha1.NodeSlotMap, node string) (*ecdsa.PublicKey, bool) {
-	if node == "" {
-		return nil, false
-	}
-	k, ok := pinrelease.SignerKey(slotMap, node)
-	if !ok {
-		return nil, false
-	}
-	pub, err := x509.ParsePKIXPublicKey(k.GetPublicKey())
-	if err != nil {
-		return nil, false
-	}
-	ec, ok := pub.(*ecdsa.PublicKey)
-	if !ok || ec.Curve != elliptic.P384() {
-		return nil, false
-	}
-	return ec, true
 }

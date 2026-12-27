@@ -1,0 +1,157 @@
+// The embed port: texts go in, a vector for each comes out, for a search by meaning (record 0078). The rules a host and a driver
+// need are in embed/docs/embed-port.md.
+//
+// The driver holds the model, the prefixes of a role and the checks; the host owns the vectors, the cutting of long texts, the
+// queue and the search. A driver keeps nothing between calls.
+//
+// One text can be refused in its Item while the others have vectors: bound, broken, declined, unfit or killed. A call that fails
+// as a whole is a Connect error with the atoom.common.v1alpha1.Refusal detail. Neither holds a byte of a text, of a vector or of a
+// server's message. When the driver sent a request to the model, the error also has an Attempt detail.
+//
+//   reason    code                 meaning
+//   bound     failed_precondition  over a limit of a whole call: nothing is done
+//   reach     failed_precondition  the driver sends further, or to other regions, than the call allows
+//   declined  failed_precondition  the model or a filter of the service would not answer: not again with this build
+//   unfit     aborted              the answer of the server cannot be used: a limited number of times
+//   slow      deadline_exceeded    it took longer than the driver's limit: a limited number of times
+//   quota     resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
+//   busy      resource_exhausted   no free place for this role: nothing was sent
+//   denied    permission_denied    the service refuses the account, or the server is not the model of this space: a person must act
+//   engine    unavailable          the driver or its model server cannot work now (not reached, loading): pause, never counted
+//   killed    aborted              it failed with nothing to say why: check a known sample, then a limited number of times
+//   schema    invalid_argument     the request is wrong: the host's fault; field_path says where
+syntax = "proto3";
+
+package atoom.embed.v1alpha1;
+
+// EmbedService turns texts into vectors.
+service EmbedService {
+  // Capabilities says what the driver takes, which model it asks, which space its vectors are in and where the texts go.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Embed gives one item for each text, in the order of the request.
+  rpc Embed(EmbedRequest) returns (EmbedResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  Engine engine = 1;  // what does the work
+  // Changes with all that changes the space, and with the server, its version, the quantisation and the driver's own rules.
+  string build = 2;
+  string space = 3;       // which vectors may be compared, such as "emb1-" and 16 hex digits
+  uint32 dimensions = 4;  // the length of every vector
+  SpaceCheck space_check = 5;
+  Limits limits = 6;
+  DataFlow data = 7;  // where the texts go
+  Price price = 8;    // unset: not known, or no charge
+}
+
+// SpaceCheck says whether the server was compared with the reference vectors of its space. A driver checks again after a call that
+// failed in a way that may mean another server, and when its last pass is older than a setting of the driver. A server that is
+// replaced while no call fails is noticed only then.
+enum SpaceCheck {
+  SPACE_CHECK_UNSPECIFIED = 0;  // never said by a driver
+  SPACE_CHECK_CHECKED = 1;      // the last check passed and no call failed since, however old the pass is
+  // No reference vectors, no check has passed yet, or a call failed since the last pass.
+  SPACE_CHECK_UNCHECKED = 2;
+  SPACE_CHECK_FAILED = 3;  // every call is denied until a check passes
+}
+
+// Reach is how far the input of a call travels. The values are in order: each is wider than the one before.
+enum Reach {
+  REACH_UNSPECIFIED = 0;  // never said by a driver; a host that reads it treats it as REACH_HOSTED
+  REACH_MACHINE = 1;      // it stays on the machine of the driver
+  REACH_NETWORK = 2;      // it goes to another machine that the host's owner runs
+  REACH_HOSTED = 3;       // it goes to a service that another party runs
+}
+
+// DataFlow says where the input goes, as the driver's settings state it.
+message DataFlow {
+  Reach reach = 1;
+  string destination = 2;       // the host and port, or the hosted service; no credential, path or query
+  repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
+}
+
+// Engine is the model that answers, and the program that runs it.
+message Engine {
+  string name = 1;     // the serving program or service
+  string version = 2;  // as it reports itself; a host's setting when it cannot say
+  string model = 3;    // the exact model, with its own version or digest
+  string service = 4;  // where it ran, as the host named it in the driver's settings, such as "local"
+  reserved 5, 6;       // instructions and generated of the other AI ports: no model writes anything here
+}
+
+// Limits are the driver's settings. A message of a request and one of an answer stay below 4 MiB on the binary wire.
+message Limits {
+  uint32 texts = 1;        // texts in a call
+  uint64 text_bytes = 2;   // one text, as UTF-8
+  uint32 text_tokens = 3;  // one text with its prefix; 0: the driver cannot count
+  uint64 call_bytes = 4;   // all texts of a call
+  uint64 wall_ms = 5;      // the longest one call may take
+  uint32 concurrency = 6;           // calls with documents at once
+  uint32 question_concurrency = 7;  // calls with questions at once
+}
+
+// Price is per million tokens, in millionths of the currency.
+message Price {
+  string currency = 1;  // ISO 4217, such as "EUR"
+  uint64 input_per_million_micros = 2;
+  uint64 output_per_million_micros = 3;
+}
+
+// Role says what the texts of a call are. A model may want another prefix for each.
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_QUESTION = 1;  // a person waits: it has places of its own
+  ROLE_DOCUMENT = 2;
+}
+
+message EmbedRequest {
+  repeated string texts = 1;  // at least one
+  Role role = 2;              // required; one for the whole call
+  // Required: the widest reach the host allows for these texts. A driver with a wider reach refuses with reach and sends nothing.
+  Reach allowed_reach = 3;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 4;
+}
+
+message EmbedResponse {
+  repeated Item items = 1;  // item i belongs to text i
+  string space = 2;         // vectors of different spaces must not be compared
+  uint32 dimensions = 3;
+  Engine engine = 4;
+  string build = 5;
+  Usage usage = 6;  // of every request of this call together
+}
+
+// Item is the vector of one text, or why it has none.
+message Item {
+  oneof result {
+    Vector vector = 1;
+    // bound (too long: never cut or split), broken (empty), declined, unfit (no usable vector) or killed.
+    string refused = 2;
+  }
+}
+
+// Vector has the dimensions of the model, finite values and length 1.
+message Vector {
+  repeated float values = 1;
+}
+
+// Usage is what the service counted. Unset fields are not known.
+message Usage {
+  optional uint64 input_tokens = 1;
+  optional uint64 output_tokens = 2;
+  optional uint64 reasoning_tokens = 3;
+  optional uint64 cost_micros = 4;  // from the tokens and Price: an estimate, not the bill
+  string currency = 5;
+}
+
+// Attempt is the second detail of a refusal whose request left the driver for the model. A host counts it against its money limit
+// also when usage is empty: that means not known.
+message Attempt {
+  Engine engine = 1;
+  string build = 2;
+  Usage usage = 3;
+  optional uint64 retry_after_ms = 4;  // with quota, when the service says
+}

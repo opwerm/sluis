@@ -12,9 +12,11 @@
 //   kind       failed_precondition  not a recording of a kind this driver takes: never with this build
 //   broken     failed_precondition  the engine reads a known sample and not this recording: never with this build
 //   slow       deadline_exceeded    it took longer than the driver's limit: the host may try again, a limited number of times
-//   killed     aborted              the engine failed and nothing says why: a limited number of times, as slow
+//   killed     aborted              the engine or the model server failed on it and nothing says why: check a known sample, then
+//                                   a limited number of times, as slow
 //   busy       resource_exhausted   the driver has no free place: not the recording's fault
-//   engine     unavailable          the driver or its engine cannot work: never the recording's fault
+//   engine     unavailable          the driver, its engine or its model server cannot work now (not reached, loading): pause,
+//                                   never counted against the recording
 //   schema     invalid_argument     the request is wrong: the host's fault
 //   reach      failed_precondition  the driver sends further, or to other regions, than the call allows
 //   declined   failed_precondition  the model or a filter of the service would not answer: not again with this build

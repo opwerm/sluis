@@ -1,4 +1,4 @@
-// The unlock service of a card key driver (sluis ADR 0006, "Touch and PIN"). It is served on the driver's local admin socket, a
+// The unlock service of a card key driver. It is served on the driver's local admin socket, a
 // socket that only an administrator reaches, and never on the driver's own socket for the caller.
 syntax = "proto3";
 

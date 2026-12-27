@@ -21,7 +21,8 @@
 //   quota     resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
 //   busy      resource_exhausted   the driver has no free place: nothing was sent
 //   denied    permission_denied    the service refuses the account or the credential: a person must act
-//   engine    unavailable          the driver or the service is sick or unreachable: try later
+//   engine    unavailable          the driver or its model server cannot work now (not reached, loading): pause, never counted
+//   killed    aborted              it failed with nothing to say why: check a known sample, then a limited number of times
 //   schema    invalid_argument     the request is wrong: the host's fault; field_path says where
 syntax = "proto3";
 

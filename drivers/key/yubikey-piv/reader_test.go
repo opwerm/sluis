@@ -31,6 +31,29 @@ func seeOptions(t *testing.T) *[]yubikeypiv.Options {
 	return got
 }
 
+// The driver's host serves the PIN release on a listener of its own, names the peers' keys from the config source and sets
+// the rule that allows a release: without one of them the library refuses every release or does not start.
+//
+// verifies: REQ-KEYS-115
+func TestServeTurnsThePinReleaseOnWithARuleAndAListener(t *testing.T) {
+	seeOptions(t)
+	var opts yubikeypiv.Options
+	var host yubikeypiv.Host
+	runDriver = func(_ context.Context, o yubikeypiv.Options, h yubikeypiv.Host, _ yubikeypiv.AdminConfig) error {
+		opts, host = o, h
+		return nil
+	}
+	base := t.TempDir()
+	args := append([]string{"serve", "--environment", "development", "--node", "n",
+		"--socket", filepath.Join(base, "s"), "--admin-socket", filepath.Join(base, "a")}, pinFlags(t)...)
+	if code, _, stderr := run(t, args...); code != cli.ExitOK {
+		t.Fatalf("exit %d; %s", code, stderr)
+	}
+	if opts.PeerKeys == nil || opts.Allow == nil || host.ServeRelease == nil {
+		t.Fatalf("peer keys %t, allow %t, listener %t; want all three", opts.PeerKeys != nil, opts.Allow != nil, host.ServeRelease != nil)
+	}
+}
+
 func TestTheReaderNameReachesTheLibraryInServeAndCheck(t *testing.T) {
 	const name = "Example Reader [CCID] (0000) 01 00"
 	for label, c := range map[string]struct {

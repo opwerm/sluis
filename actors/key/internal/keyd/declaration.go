@@ -8,19 +8,18 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"regexp"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
-	"go.yaml.in/yaml/v3"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/store"
 )
 
@@ -40,14 +39,12 @@ import (
 // rules, and a key it names is sticky as well, though it was never in the source and so its absence from the source is no
 // removal.
 
-// maxDeclaredKids bounds the keys of one declaration.
-const maxDeclaredKids = 64
-
-// reasonCodes is the closed list of the reasons of a revocation (ADR 0041; the KeyRevocation message).
-var reasonCodes = []string{"compromise", "suspicion", "lost-board", "drill"}
-
-// kidPattern is an RFC 7638 thumbprint of SHA-256: 43 characters of base64url without padding.
-var kidPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+// The closed list of the reasons of a revocation and the form of a key id, those of the reader of the declaration
+// (kits/go/pinrelease), which the card driver uses too.
+var (
+	reasonCodes = pinrelease.ReasonCodes
+	kidPattern  = pinrelease.KidPattern
+)
 
 // The sources of a declaration: where key@ took it from, as the audit fact names it.
 const (
@@ -84,71 +81,6 @@ func (d *declarations) setSticky(m map[string]stickyEntry) { d.sticky.Store(&m) 
 func (d *declarations) isSticky(kid string) bool {
 	_, ok := d.stickyMap()[kid]
 	return ok
-}
-
-// errDeclarationPath is a payload error at a field path.
-type errDeclarationPath struct{ path, rule string }
-
-func (e *errDeclarationPath) Error() string { return e.path + ": " + e.rule }
-
-func badField(path, rule string) error { return &errDeclarationPath{path: path, rule: rule} }
-
-// decodeDeclaration reads the payload of a declaration: the strict profile of the bootstrap file, one mapping with
-// boundary, kids and reason, and allow_unknown when the ceremony revokes keys that no source of key@ knows. minKids is 1
-// for a declaration that names keys, and 0 for the document of the source, whose list may be emptied: that is how a person
-// takes an entry back, and key@ answers it with a fact (afterReload).
-//
-//	boundary: dev
-//	kids:
-//	  - <RFC 7638 thumbprint>
-//	reason: compromise
-//	allow_unknown: true      # optional
-func decodeDeclaration(payload []byte, minKids int) (*keyv2alpha1.KeyRevocationDeclaration, error) {
-	root, err := configpayload.StrictYAML(payload)
-	if err != nil {
-		return nil, badField("", "not the strict YAML profile")
-	}
-	top, err := asMapping(root, "")
-	if err != nil {
-		return nil, badField("", "must be a mapping")
-	}
-	for k := range top.m {
-		if k != "boundary" && k != "kids" && k != "reason" && k != "allow_unknown" {
-			return nil, badField(k, "not a field of a declaration")
-		}
-	}
-	d := &keyv2alpha1.KeyRevocationDeclaration{}
-	b := top.m["boundary"]
-	if b == nil || !configpayload.IsString(b) || !validPart(b.Value) {
-		return nil, badField("boundary", "must be the name of a boundary")
-	}
-	d.Boundary = b.Value
-	r := top.m["reason"]
-	if r == nil || !configpayload.IsString(r) || !slices.Contains(reasonCodes, r.Value) {
-		return nil, badField("reason", "must be compromise, suspicion, lost-board or drill")
-	}
-	d.Reason = r.Value
-	if a := top.m["allow_unknown"]; a != nil {
-		if a.Kind != yaml.ScalarNode || configpayload.ScalarOf(a) != configpayload.KindBool {
-			return nil, badField("allow_unknown", "must be true or false")
-		}
-		d.AllowUnknown = a.Value == "true"
-	}
-	ks := top.m["kids"]
-	if ks == nil || ks.Kind != yaml.SequenceNode || len(ks.Content) < minKids || len(ks.Content) > maxDeclaredKids {
-		return nil, badField("kids", fmt.Sprintf("must be a list of %d to %d key ids", minKids, maxDeclaredKids))
-	}
-	for i, k := range ks.Content {
-		path := fmt.Sprintf("kids[%d]", i)
-		if !configpayload.IsString(k) || !kidPattern.MatchString(k.Value) {
-			return nil, badField(path, "not an RFC 7638 thumbprint")
-		}
-		if slices.Contains(d.Kids, k.Value) {
-			return nil, badField(path, "listed twice")
-		}
-		d.Kids = append(d.Kids, k.Value)
-	}
-	return d, nil
 }
 
 // signingRingKind is the kind of the token keys every node's signer publishes, which key@ reads to know another
@@ -304,12 +236,12 @@ func (s *Server) Revoke(ctx context.Context, req *connect.Request[keyv2alpha1.Re
 		slog.Warn("a key revocation declaration is refused", "why", "not a plain document")
 		return nil, refuse(connect.CodePermissionDenied, reasonDeclaration, "declaration")
 	}
-	d, err := decodeDeclaration(doc, 1)
+	d, err := pinrelease.DecodeDeclaration(doc, 1)
 	if err != nil {
-		var pe *errDeclarationPath
+		var pe *pinrelease.DeclarationError
 		path := "declaration"
-		if errors.As(err, &pe) && pe.path != "" {
-			path = pe.path
+		if errors.As(err, &pe) && pe.Path != "" {
+			path = pe.Path
 		}
 		return nil, refuse(connect.CodeInvalidArgument, reasonSchema, path)
 	}
@@ -458,7 +390,7 @@ func (s *Server) readDeclaration(doc []byte) (*keyv2alpha1.KeyRevocationDeclarat
 	if err := configpayload.RefuseSigned(doc); err != nil {
 		return nil, err
 	}
-	dec, err := decodeDeclaration(doc, 0)
+	dec, err := pinrelease.DecodeDeclaration(doc, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -599,7 +531,7 @@ func (s *Server) repairRevocations(ctx context.Context) error {
 func (s *Server) refuseDeclaration(ctx context.Context, digest string, why error) {
 	reason := why.Error()
 	var rj *declReject
-	var pe *errDeclarationPath
+	var pe *pinrelease.DeclarationError
 	switch {
 	case errors.As(why, &rj):
 		reason = rj.reason

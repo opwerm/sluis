@@ -5,6 +5,8 @@
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
+> **Amended 2026-12-27.** Under "Touch and PIN": the card driver serves the PIN release as a contract of its own, on a second socket that only key@ connects to ([atoom 0080](https://github.com/opwerm/atoom/blob/master/docs/decisions/0080-the-pin-release-is-a-contract-of-its-own.md)). The driver reads a peer's key from its own copy of the `KeyPlan` and the revocation declaration; key@ passes it no `KeyPlan`. It seals its PIN only when the signed request id is at most 5 minutes ahead and 15 minutes old by its clock and was not used for another text. The texts between boards do not change.
+
 > **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/),** besides 0064. Configuration is no longer signed. 0071 replaces, under "Who may receive a wrap", the signed list, key@'s check of a signature, a pinned publisher key and a sequence, the mark of the highest sequence and the mark that is ahead of the store; under "The slot plan", the `KeyPlan` "signed by the publisher"; under "The token-signing key", the declaration "signed with a publisher key"; and under "Floors in code", the signature, the pin and the mark of the `Boundary`. key@ reads the `KeyPlan` and the `Boundary` itself, as plain documents, from a read-only source. It wraps only to the recipients of the `KeyPlan`, as before.
 
 > **Amended 2026-12-24 by [0086](/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope/).** 0086 adds, under "DataKeyWrap", what the wrap of a KV store's key is bound to: the store in the place of the tenant, and the purpose `secret`.

@@ -13,6 +13,7 @@ import (
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	"sluis.id/kits/go/configpayload"
+	"sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/registry"
 )
 
@@ -23,22 +24,8 @@ const boundaryKind = "Boundary"
 // reasonBoundary is the reason of the audit fact of a Boundary of the source that key@ refused.
 const reasonBoundary = "boundary"
 
-// partMax is the longest address part (store-api.md, "Address encoding").
-const partMax = 128
-
-// validPart reports whether p is an address part as store@ reads it: 1 to 128 characters of lower-case letters, digits,
-// "-", "_" and ".", and never "." or "..".
-func validPart(p string) bool {
-	if p == "" || len(p) > partMax || p == "." || p == ".." {
-		return false
-	}
-	for _, c := range p {
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.' {
-			return false
-		}
-	}
-	return true
-}
+// validPart reports whether p is an address part as store@ reads it (kits/go/pinrelease).
+func validPart(p string) bool { return pinrelease.ValidPart(p) }
 
 // decodeBoundary reads the payload of a Boundary document as store@ reads it (payload.rs `boundary`; the vectors in
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,

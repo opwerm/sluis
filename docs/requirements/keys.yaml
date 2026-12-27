@@ -1393,7 +1393,7 @@ requirements:
   - id: REQ-KEYS-115
     area: KEYS
     statement: "A card PIN MUST NOT leave the card driver of key@ in clear: the driver seals it only to a request, and opens only an answer, that a peer's card driver wrote and signed with the pin-release key that the KeyPlan the driver reads itself from the config source lists for that peer."
-    rationale: "A compromised key@ must not obtain the PIN or spend tries without a request or answer a listed peer's driver signed, and the PIN-never key signs no text of key@'s; revocation stays key@'s, as the driver cannot read the store, so a revoked peer still listed works until a KeyPlan that drops it is published (ADR 0006, Touch and PIN)."
+    rationale: "A compromised key@ must not obtain the PIN or spend tries without a text a listed peer's driver signed, and the driver refuses what its source revokes or drops; a revocation that only the store holds stays key@'s check (ADR 0006, Touch and PIN)."
     level: MUST
     source: design-decision
     status: done
@@ -1407,6 +1407,21 @@ requirements:
       - {kind: integration-test, ref: "a released PIN the card refused stops the release in the driver across a restart, until a person unlocks the board"}
       - {kind: integration-test, ref: "no answer of the key-store port carries a PIN"}
       - {kind: test-vectors, ref: "the driver and key@ read the slot map with one reader, which reads the shared KeyPlan payload vectors as store@ does"}
+  - id: REQ-KEYS-293
+    area: KEYS
+    statement: "The card driver MUST refuse to seal the PIN for a request whose signed id carries a time more than 5 minutes ahead of or 15 minutes behind the driver's clock, or for an id that it allowed with another text."
+    rationale: "A compromised key@ holds old requests with good signatures, and the check of the driver is the one it cannot skip; the same text again is a retry after a failed write (ADR 0006, Touch and PIN)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [914]
+    tests: [drivers/key/yubikey-piv/allow_test.go]
+    verification:
+      - {kind: integration-test, ref: "the edges of the window, the same text again, another text under a used id, and a full memory that refuses a new id and forgets no live one"}
   - id: REQ-KEYS-228
     area: KEYS
     statement: "The card driver MUST end any PIN verification the card holds before it reports itself locked, by resetting the card session at its start, when it finds the card verified while it holds no PIN, and on a clean exit, and refuse to start or to unlock, with a reason, when the reset fails, another process holds the card, or the PIN counter still cannot be read."

@@ -149,7 +149,9 @@ var drivers = map[string]driverSpec{
 	// that only it and root enter. The unit passes --serial from a file the deploy writes (EnvironmentFile below): the
 	// driver is bound to the board's card. It passes --reader from the same file; without a name there the argument is
 	// empty, and the driver opens the only reader there is. It reads the KeyPlan of a PIN release itself, as a plain document, from the
-	// boundary's config directory that key@ reads too and that it has read-only.
+	// boundary's config directory that key@ reads too and that it has read-only. It serves the PIN release on a second socket,
+	// pin-release.sock beside the key-store one (pinrelease.ReleaseSocket): no flag names it, it is in the same directory of
+	// keyDriverSocket, and it gets the same group, mode and peer check.
 	"driver-key-yubikey-piv": {
 		Language: "Go", Instead: "driver-key-software",
 		Units: []driverProc{{

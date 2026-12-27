@@ -5,6 +5,8 @@
 
 Proposal: [issue #2105](https://github.com/truvity/sluis/issues/2105).
 
+> **Amended 2026-12-27.** The yubikey-piv driver still reads the `KeyPlan` itself, but key@ no longer passes it any bytes of the plan, so there is nothing to check them against. The driver also reads the revocation declaration and releases no PIN to a key that it names ([0006](/decisions/0006-keys-and-sealing/#touch-and-pin)).
+
 ## Context
 
 Until now every config document was a signed document. A publisher key signed it as a JWS with a sequence number, the public keys of the publishers were pinned in the [bootstrap file](/reference/bootstrap-file/), a regulated party's policy carried a second signature, store@ verified each document before it parsed a byte ([0005](/decisions/0005-the-store/#configuration-loading)), and key@ verified the `KeyPlan`, the `Boundary` and a revocation declaration a second time, in Go, under the publishers of its own copy of the bootstrap file, with a mark of the highest sequence in its own state directory ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap), [0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/#the-declaration)).

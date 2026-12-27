@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"testing"
 
+	"atoom.id/key/gen/atoom/key/pinrelease/v1alpha1/pinreleasev1alpha1connect"
 	"atoom.id/key/yubikeypiv"
 
+	"sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/rpc"
 )
 
@@ -24,6 +26,27 @@ func TestTheKeySocketIsOwnerOnly(t *testing.T) {
 		t.Error("the owner was refused")
 	}
 	if cfg.Allow(rpc.Peer{Name: "session"}, "/atoom.key.v1alpha1.KeyStoreService/Sign") {
+		t.Error("another actor was allowed")
+	}
+}
+
+// The socket of the PIN release is beside the key-store socket, with the same owner, group, mode and peer check: only key@.
+//
+// verifies: REQ-KEYS-115
+func TestThePinReleaseSocketHasTheRulesOfTheKeySocket(t *testing.T) {
+	key := keyServerConfig("test", "/run/d/key-store.sock")
+	release := releaseServerConfig(key)
+	if release.Socket != "/run/d/"+pinrelease.ReleaseSocketName || key.Socket != "/run/d/key-store.sock" {
+		t.Fatalf("sockets %q and %q", release.Socket, key.Socket)
+	}
+	if release.Mode != key.Mode || release.Actor != key.Actor || release.Boundary != key.Boundary || release.GID != key.GID {
+		t.Fatalf("release = %+v, key = %+v", release, key)
+	}
+	procedure := pinreleasev1alpha1connect.PinReleaseServiceSealProcedure
+	if !release.Allow(rpc.Peer{Name: "key"}, procedure) {
+		t.Error("the owner was refused")
+	}
+	if release.Allow(rpc.Peer{Name: "session"}, procedure) {
 		t.Error("another actor was allowed")
 	}
 }
