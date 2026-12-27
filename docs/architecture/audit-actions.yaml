@@ -125,6 +125,8 @@ actions:
     fields:
       node: {type: ident, required: true}
       recipient: {type: ident, required: true}
+      # The label of the node's pair (ADR 0101). Optional: a record of an earlier release has none.
+      pair: {type: ident}
       purposes: {type: uint, required: true}
       # No configuration is signed, so a document has no seq: key@ no longer sends these two, and a record of an earlier release
       # that carries them is still valid (a member is only added, never removed, within a major version).

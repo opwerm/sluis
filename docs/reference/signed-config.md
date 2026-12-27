@@ -47,7 +47,7 @@ The yubikey-piv driver reads the `KeyPlan` itself, from the same directory, and 
 
 - **A refused document never replaces the one held.** A document that is signed, not plain, not the kind, not valid for its message or cannot be read is audited once for each distinct document and reason, with its SHA-384, and logged. After the start key@ keeps the value it holds. At the start, with nothing held, key@ does not start.
 - **A change of the source is taken without a restart,** and the same document again changes nothing.
-- **There is no sequence and no mark.** key@ keeps no highest document in its state directory. What it keeps there is the set of the keys it has seen revoked ([Declarations](#declarations)).
+- **There is no sequence and no mark.** key@ keeps no highest document in its state directory. What it keeps there is the set of the keys it has seen revoked ([Declarations](#declarations)) and the [file of its board's pair](#the-pair-of-a-board).
 
 ## The snapshot
 
@@ -89,7 +89,28 @@ With pairs, the rules of a `KeyPlan` are:
 
 key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of a plan of pairs leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` of pairs names each pair and each P-384 half once.
 
-**This release makes no wrap for a pair.** With a `KeyPlan` of pairs, key@ makes no data key and no wrap, and deletes none; it still opens the wraps that exist, and it releases a card PIN to a listed board. With a `BackupPlan` of pairs, exporter@ makes no archive, and `backup.failed` says `plan_invalid`. So do not write a plan of pairs yet.
+**key@ protects data keys with a pair. Archives and restore do not yet.** With a `KeyPlan` of pairs, key@ wraps each data key for every listed pair, and opens such a wrap. With a `BackupPlan` of pairs, exporter@ makes no archive, and `backup.failed` says `plan_invalid`. A restore opens no pair wrap and makes none, and a data key that is made under a plan of pairs has pair wraps only. So do not use a plan of pairs on an installation whose backup matters.
+
+#### The pair of a board
+
+The P-384 half of a board's pair is its wrapping key. It stays in the key store. The ML-KEM-1024 half is a software key that key@ makes itself. It is a file in key@'s state directory, `pair-<label of the wrapping key>.key`: a version line, the thumbprint of the wrapping key, the seed and the label of the pair. It is a regular file of key@'s user with mode 0600.
+
+- **The serving process makes it** when there is none, before its first call to store@. `key check` never makes it, and says `pair: none yet`.
+- **A file that is not as key@ wrote it stops key@:** damaged, of another owner, mode or type, or of another wrapping key. key@ makes no new pair in its place. The error names the file and says what to do.
+- **A lost file is a new pair.** When the plan lists this board's P-384 key with the lost pair, key@ starts with a new one and warns with both labels. It opens no pair wrap and makes no data key until the plan lists the new pair and another board has wrapped the data keys for it.
+- **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With a plan of pairs, `wrapping key listed:` says the same about the pair. With `--wraps` it also counts the data keys that have only an older wrap for a listed recipient.
+- **Keep the file with the state directory.** Without it, a board reads no pair wrap. No archive holds it.
+
+#### The move to pairs
+
+1. Run this release on every board. Each board makes its pair at its start.
+2. Read each board's pair with `key check`, and compare the labels on the board itself.
+3. Publish the `KeyPlan` of pairs to all boards. The rewrap pass adds a pair wrap for every listed recipient to every data key. The older wraps stay.
+4. Run `key check --wraps` until no data key lacks a wrap.
+
+While some boards hold the older plan and others the plan of pairs, two boards that make the first key of one name at the same moment do not see each other, and each makes its own. So publish the plan to all boards together, and add no tenant and no KV store while it arrives.
+
+A plan can be put back. key@ opens both forms of a wrap under both plans, and the rewrap pass then adds the older wraps that are missing.
 
 Each start and each reload is an audit fact, `store.start` and `store.reload`, that names, for each document of the set in force, its kind and the SHA-384 of its payload ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)). A monitor compares them with the head of the reviewed branch. A refused reload is `store.reload.refused`, with the document and the rule, and a reload that stays refused for the same reason is reported once, until a set loads.
 

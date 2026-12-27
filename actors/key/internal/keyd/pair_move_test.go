@@ -1,0 +1,578 @@
+//go:build sluis_test
+
+package keyd
+
+// The wraps of a KeyPlan that names pairs (ADR 0101): the move from a plan of thumbprints, the way back, two nodes and a
+// recovery pair, erasure, a lost pair file, a key store that fails, and that the seed of a pair is said nowhere. The
+// recovery pair is made in software by each test.
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
+	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
+	"sluis.id/actors/key/internal/wrap"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+)
+
+// recoveryPair is a backup recovery key that is a pair, held outside the installation.
+func recoveryPair(t *testing.T) *wrap.PairPrivate {
+	t.Helper()
+	k, err := ecdh.P384().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := make([]byte, wrap.PairSeedSize)
+	_, _ = rand.Read(seed)
+	p, err := wrap.NewPairPrivate(seed, k.PublicKey(), wrap.SoftwareAgree(k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// putPairs publishes a KeyPlan of pairs: the nodes by the pair each of them holds, and the recovery pairs.
+func (e *testEnv) putPairs(recovery []*wrap.PairPrivate, nodes ...*node) {
+	e.t.Helper()
+	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+	plan.Recipients, plan.NodeKeys, plan.RecoveryKeys = nil, nil, nil
+	for _, n := range nodes {
+		plan.Recipients = append(plan.Recipients, n.srv.pairLabel)
+		plan.NodeKeys = append(plan.NodeKeys, n.srv.pair.Public().Bytes())
+	}
+	for _, r := range recovery {
+		plan.Recipients = append(plan.Recipients, r.Public().Label())
+		plan.RecoveryKeys = append(plan.RecoveryKeys, r.Public().Bytes())
+	}
+	e.putPlan(plan)
+}
+
+type storedWrap struct {
+	at  string // the address in the fake store
+	ref keyRef
+	w   *keyv2alpha1.DataKeyWrap
+}
+
+func (e *testEnv) stored() []storedWrap {
+	e.t.Helper()
+	var out []storedWrap
+	for at, raw := range e.wraps() {
+		w := &keyv2alpha1.DataKeyWrap{}
+		if err := proto.Unmarshal([]byte(raw), w); err != nil {
+			e.t.Fatal(err)
+		}
+		parts := strings.SplitN(at, "|", 3)
+		ref, label, ok := parseWrapID(parts[2])
+		if !ok || label != w.GetRecipient() {
+			e.t.Fatalf("the wrap at %s is not for the recipient of its address", at)
+		}
+		ref.tenant = parts[0]
+		out = append(out, storedWrap{at, ref, w})
+	}
+	return out
+}
+
+// forms is, for each key, the form of its wrap for each recipient label.
+func (e *testEnv) forms() map[keyRef]map[string]string {
+	e.t.Helper()
+	out := map[keyRef]map[string]string{}
+	for _, s := range e.stored() {
+		if out[s.ref] == nil {
+			out[s.ref] = map[string]string{}
+		}
+		out[s.ref][s.w.GetRecipient()] = s.w.GetForm()
+	}
+	return out
+}
+
+// drop deletes the wraps that the test says, and returns how many there were.
+func (e *testEnv) drop(which func(storedWrap) bool) int {
+	e.t.Helper()
+	n := 0
+	for _, s := range e.stored() {
+		if which(s) {
+			e.store.mu.Lock()
+			delete(e.store.items, s.at)
+			e.store.mu.Unlock()
+			n++
+		}
+	}
+	return n
+}
+
+func olderForm(s storedWrap) bool { return s.w.GetForm() == "" }
+
+// opened is the data keys that the holder of a pair opens from its pair wraps.
+func (e *testEnv) opened(n *node, p *wrap.PairPrivate) map[keyRef]string {
+	e.t.Helper()
+	out := map[keyRef]string{}
+	for _, s := range e.stored() {
+		if s.w.GetRecipient() != p.Public().Label() {
+			continue
+		}
+		if s.w.GetForm() != wrap.PairForm {
+			e.t.Fatalf("a wrap under a pair's label has the form %q", s.w.GetForm())
+		}
+		key, err := wrap.OpenPair(context.Background(), n.srv.wrapContext(s.ref, p.Public().Label()), p, s.w.GetEphemeralPublic(), s.w.GetWrappedKey())
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		out[s.ref] = string(key)
+	}
+	return out
+}
+
+// sealed is one value of each kind of key: of a tenant, of the boundary and of a KV store.
+type sealed struct{ tenant, cookie, kv []byte }
+
+func sealThree(t *testing.T, n *node, tenant string) sealed {
+	t.Helper()
+	g := n.grant("session", []string{tenant}, sealOpen, time.Minute)
+	v, err := seal1(n.client("session"), "data", "person", tenant, vecID, []byte("value of "+tenant), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv := n.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
+	k, err := seal1(n.client("kv"), "secret", "kv-version", "", kvOne, []byte("v"), kv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed{tenant: v, cookie: n.e.cookieEnvelope(n, "s1"), kv: k}
+}
+
+func openThree(t *testing.T, n *node, tenant string, s sealed, when string) {
+	t.Helper()
+	g := n.grant("session", []string{tenant}, sealOpen, time.Minute)
+	if pt, err := open1(n.client("session"), "data", "person", tenant, vecID, s.tenant, g); err != nil || string(pt) != "value of "+tenant {
+		t.Errorf("%s: the tenant's value: %q, %v", when, pt, err)
+	}
+	if pt, err := open1(n.client("session"), "cookie", "cookie", "", "s1", s.cookie, nil); err != nil || string(pt) != "a cookie" {
+		t.Errorf("%s: the boundary's value: %q, %v", when, pt, err)
+	}
+	kv := n.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
+	if pt, err := open1(n.client("kv"), "secret", "kv-version", "", kvOne, s.kv, kv); err != nil || string(pt) != "v" {
+		t.Errorf("%s: the KV store's value: %q, %v", when, pt, err)
+	}
+}
+
+func checkOf(t *testing.T, n *node) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	n.srv.cfg.Out, n.srv.cfg.CheckWraps = &out, true
+	err := n.srv.Check(context.Background())
+	return out.String(), err
+}
+
+func runPass(t *testing.T, n *node) {
+	t.Helper()
+	if err := n.srv.Rewrap(context.Background()); err != nil {
+		t.Fatalf("Rewrap: %v", err)
+	}
+}
+
+// The move of an installation to a plan of pairs and the plan put back.
+func TestTheMoveToAPlanOfPairs(t *testing.T) {
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	older := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+	before := sealThree(t, a, "acme")
+	for _, f := range e.forms() {
+		if len(f) != 1 || f[a.srv.recipient] != "" {
+			t.Fatalf("under a plan of thumbprints: %v", f)
+		}
+	}
+	recovery := recoveryPair(t)
+	e.putPairs([]*wrap.PairPrivate{recovery}, a)
+	mine, theirs := a.srv.pairLabel, recovery.Public().Label()
+
+	out, err := checkOf(t, a)
+	// Four keys: of the tenant, of the cookie boundary, of the KV store and the one that seals grants.
+	if err == nil || !strings.Contains(out, "data keys with only an older wrap for a listed recipient: 4\n") {
+		t.Errorf("check before the pass: %v\n%s", err, out)
+	}
+	runPass(t, a)
+	forms := e.forms()
+	if len(forms) != 4 {
+		t.Fatalf("%d keys", len(forms))
+	}
+	for ref, f := range forms {
+		// The older wrap stays beside the two new ones.
+		if len(f) != 3 || f[a.srv.recipient] != "" || f[mine] != wrap.PairForm || f[theirs] != wrap.PairForm {
+			t.Fatalf("%+v: %v", ref, f)
+		}
+	}
+	keys := e.opened(a, recovery)
+	if len(keys) != 4 {
+		t.Fatalf("the recovery pair opens %d of 4 keys", len(keys))
+	}
+	for ref, k := range e.opened(a, a.srv.pair) {
+		if keys[ref] != k {
+			t.Fatalf("%+v: the two wraps hold different keys", ref)
+		}
+	}
+	out, err = checkOf(t, a)
+	for _, want := range []string{
+		"wrapping key listed: true\n", "pair label: " + mine + "\n", "pair listed: true\n", "recipients listed: 2\n", "recovery recipients: 1\n",
+		"recovery recipient id: " + theirs + "\n", "data keys without a wrap for a listed recipient: 0\n",
+		"data keys with only an older wrap for a listed recipient: 0\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("check does not say %q:\n%s", want, out)
+		}
+	}
+	if err != nil {
+		t.Errorf("check after the pass: %v", err)
+	}
+
+	// Without the older wraps, a node that starts anew opens every value from its pair wraps.
+	if n := e.drop(olderForm); n != 4 {
+		t.Fatalf("%d older wraps", n)
+	}
+	b := a.restarted()
+	openThree(t, b, "acme", before, "from the pair wraps")
+	// A new key is made with pair wraps only.
+	sealThree(t, b, "globex")
+	for ref, f := range e.forms() {
+		if len(f) != 2 || f[mine] != wrap.PairForm || f[theirs] != wrap.PairForm {
+			t.Fatalf("%+v: %v", ref, f)
+		}
+	}
+	if _, err := b.rotate("team", 0); err != nil {
+		t.Fatalf("rotate: %v", err)
+	}
+	if f := e.forms()[keyRef{purpose: "secret", generation: 2, store: "team"}]; len(f) != 2 || f[mine] != wrap.PairForm {
+		t.Fatalf("the new generation: %v", f)
+	}
+	for _, ev := range b.audit.all() {
+		if ev.Action == ActionWrapWrite && ev.Fields["recipient"] != mine && ev.Fields["recipient"] != theirs {
+			t.Errorf("a wrap's fact names %v", ev.Fields["recipient"])
+		}
+	}
+
+	// The plan is put back: the pair wraps still open, and new wraps are of the older form, for the older label.
+	e.putPlan(older)
+	c := b.restarted()
+	openThree(t, c, "acme", before, "from the pair wraps under the older plan")
+	runPass(t, c)
+	for ref, f := range e.forms() {
+		if form, ok := f[c.srv.recipient]; !ok || form != "" || f[mine] != wrap.PairForm {
+			t.Fatalf("after the pass under the older plan, %+v: %v", ref, f)
+		}
+	}
+	// Under the older plan a key that has only pair wraps is still opened on demand, by the second label it looks under.
+	e.drop(olderForm)
+	c.srv.cache.wipeAll()
+	openThree(t, c, "acme", before, "on demand from a pair wrap under the older plan")
+	sealThree(t, c, "initech")
+	if f := e.forms()[keyRef{tenant: "initech", purpose: "data", generation: 1}]; len(f) != 1 || f[c.srv.recipient] != "" {
+		t.Fatalf("a new key under the older plan: %v", f)
+	}
+	openThree(t, c.restarted(), "acme", before, "with both forms in the store")
+}
+
+func TestTwoNodesAndARecoveryPair(t *testing.T) {
+	logs := captureLog(t)
+	e := newTestEnv(t, "development")
+	a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+	recovery := recoveryPair(t)
+	e.putPairs([]*wrap.PairPrivate{recovery}, a, b)
+
+	fromA, fromB := sealThree(t, a, "acme"), sealThree(t, b, "globex")
+	openThree(t, b, "acme", fromA, "made by the other node")
+	g := a.grant("session", []string{"globex"}, sealOpen, time.Minute)
+	if _, err := open1(a.client("session"), "data", "person", "globex", vecID, fromB.tenant, g); err != nil {
+		t.Errorf("made by the second node: %v", err)
+	}
+	keys := e.opened(a, recovery)
+	// Five keys: two of tenants, and the three that both nodes use.
+	if len(keys) != 5 || len(e.stored()) != 15 {
+		t.Fatalf("the recovery pair opens %d of 5 keys, %d wraps", len(keys), len(e.stored()))
+	}
+	for _, n := range []*node{a, b} {
+		for ref, k := range e.opened(n, n.srv.pair) {
+			if keys[ref] != k {
+				t.Fatalf("%+v: two wraps hold different keys", ref)
+			}
+		}
+	}
+
+	// A correct plan gives no certificate that is not listed: the nodes' certificates are compared by their P-384 halves.
+	runPass(t, a)
+	evil := newOutsider(t)
+	if strings.Contains(logs.String(), "certificate-not-listed") {
+		t.Fatal("a certificate of a node of the plan is reported")
+	}
+	// One that the plan does not hold is reported, and gets nothing.
+	e.inject(evil)
+	runPass(t, a)
+	if !strings.Contains(logs.String(), "certificate-not-listed") || e.wrapRecipients()[evil.label] != 0 {
+		t.Error("a certificate of the store was not reported, or was used")
+	}
+
+	// One write that fails leaves no wrap for a part of the recipients.
+	before := len(e.stored())
+	e.store.mu.Lock()
+	e.store.failWrites = true
+	e.store.mu.Unlock()
+	g = a.grant("session", []string{"initech"}, sealOpen, time.Minute)
+	_, err := seal1(a.client("session"), "data", "person", "initech", vecID, []byte("v"), g)
+	wantRefusal(t, err, connect.CodeUnavailable, reasonStore)
+	third := recoveryPair(t)
+	e.putPairs([]*wrap.PairPrivate{recovery, third}, a, b)
+	if err := a.srv.Rewrap(context.Background()); err == nil {
+		t.Error("a pass whose writes fail has no error")
+	}
+	if len(e.stored()) != before || e.wrapRecipients()[third.Public().Label()] != 0 {
+		t.Fatalf("%d wraps, before %d", len(e.stored()), before)
+	}
+}
+
+// A key leaves the cache when no wrap for this node is left, under either label.
+func TestErasureUnderBothLabels(t *testing.T) {
+	ref := keyRef{tenant: "acme", purpose: "data", generation: 1}
+	for name, keep := range map[string]struct{ older, paired bool }{
+		"only older": {true, false}, "only the pair": {false, true}, "both": {true, true}, "none": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t, "development")
+			a := e.startedNode(nodeOpts{})
+			older := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+			sealThree(t, a, "acme")
+			e.putPairs(nil, a)
+			runPass(t, a)
+			e.drop(func(s storedWrap) bool {
+				if s.ref != ref {
+					return false
+				}
+				return olderForm(s) && !keep.older || !olderForm(s) && !keep.paired
+			})
+			// The plan must not make again what was dropped before the pass looks.
+			if !keep.paired {
+				e.putPlan(older)
+			}
+			if a.srv.cache.get(ref) == nil {
+				t.Fatal("the key is not in the cache")
+			}
+			runPass(t, a)
+			if got := a.srv.cache.get(ref) != nil; got != (keep.older || keep.paired) {
+				t.Fatalf("in the cache: %v", got)
+			}
+		})
+	}
+}
+
+func TestALostPairFile(t *testing.T) {
+	logs := captureLog(t)
+	e := newTestEnv(t, "development")
+	a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+	e.putPairs(nil, a, b)
+	values := sealThree(t, a, "acme")
+	lost := a.srv.pairLabel
+	a.stop()
+	if err := os.Remove(pairPath(a)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The card is kept: the node starts with a new pair, which the plan does not list.
+	again := a.restarted()
+	fresh := again.srv.pairLabel
+	if fresh == lost {
+		t.Fatal("the same pair")
+	}
+	if got := logs.String(); !strings.Contains(got, "planned_pair_label="+lost) || !strings.Contains(got, "pair_label="+fresh) {
+		t.Errorf("no warning with both labels:\n%s", got)
+	}
+	// It opens no pair wrap, and makes no data key.
+	if _, err := open1(again.client("session"), "cookie", "cookie", "", "s1", values.cookie, nil); err == nil {
+		t.Error("a pair wrap was opened without its pair")
+	}
+	_, err := again.rotate("team", 0)
+	wantRefusal(t, err, connect.CodeFailedPrecondition, reasonRecipient)
+	out, _ := checkOf(t, again)
+	for _, want := range []string{"wrapping key listed: false\n", "pair label: " + fresh + "\n", "pair listed: false\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("check does not say %q:\n%s", want, out)
+		}
+	}
+
+	// The new pair is listed, and the other node gives it its wraps.
+	e.putPairs(nil, again, b)
+	runPass(t, b)
+	openThree(t, again, "acme", values, "with the new pair")
+}
+
+// A key that another node makes between this node's read of its own wrap and the listing is opened, under both forms of
+// plan: its wrap for this node stands under the first label that is looked under.
+func TestAKeyMadeBetweenTheReadAndTheListing(t *testing.T) {
+	for _, pairs := range []bool{false, true} {
+		e := newTestEnv(t, "development")
+		a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+		if pairs {
+			e.putPairs(nil, a, b)
+		}
+		var ran, racing atomic.Bool
+		var theirs []byte
+		e.store.mu.Lock()
+		e.store.beforeList = func(kind string) bool {
+			if kind != "data-key-wrap" || racing.Swap(true) {
+				return false
+			}
+			theirs = e.cookieEnvelope(a, "theirs")
+			ran.Store(true)
+			return true
+		}
+		e.store.mu.Unlock()
+		e.cookieEnvelope(b, "s1")
+		if !ran.Load() {
+			t.Fatalf("pairs %v: nothing was made between the read and the listing", pairs)
+		}
+		if _, err := open1(b.client("session"), "cookie", "cookie", "", "theirs", theirs, nil); err != nil {
+			t.Errorf("pairs %v: %v", pairs, err)
+		}
+	}
+}
+
+// badDriver answers an ECDH with a secret of another length than P-384 gives, once it is told to.
+type badDriver struct {
+	keyv1alpha1connect.KeyStoreServiceClient
+	short atomic.Bool
+}
+
+func (d *badDriver) Ecdh(ctx context.Context, req *connect.Request[keyv1alpha1.EcdhRequest]) (*connect.Response[keyv1alpha1.EcdhResponse], error) {
+	res, err := d.KeyStoreServiceClient.Ecdh(ctx, req)
+	if err == nil && d.short.Load() {
+		res.Msg.SharedSecret = res.Msg.GetSharedSecret()[:47]
+	}
+	return res, err
+}
+
+func TestAKeyStoreThatFailsAPairWrap(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.newNode(nodeOpts{})
+	bad := &badDriver{KeyStoreServiceClient: n.srv.driver}
+	n.srv.driver = bad
+	n.start()
+	e.putPairs(nil, n)
+	cookie := e.cookieEnvelope(n, "s1")
+	open := func() error {
+		n.srv.cache.wipeAll()
+		_, err := open1(n.client("session"), "cookie", "cookie", "", "s1", cookie, nil)
+		return err
+	}
+	if err := open(); err != nil {
+		t.Fatal(err)
+	}
+	n.driver.mu.Lock()
+	n.driver.locked = true // silent: it refuses
+	n.driver.mu.Unlock()
+	wantRefusal(t, open(), connect.CodeUnavailable, reasonDriver)
+	n.driver.mu.Lock()
+	n.driver.locked = false
+	n.driver.mu.Unlock()
+	bad.short.Store(true)
+	wantRefusal(t, open(), connect.CodeUnavailable, reasonDriver)
+	bad.short.Store(false)
+	n.srv.openTimeoutOverride = 50 * time.Millisecond
+	n.driver.ecdhHold.Store(int64(time.Second))
+	wantRefusal(t, open(), connect.CodeUnavailable, reasonDriver)
+	n.driver.ecdhHold.Store(0)
+	n.srv.openTimeoutOverride = 0
+	if err := open(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A wrap that was changed is told apart from a key store that does not answer.
+	ref := keyRef{purpose: "cookie", generation: 1}
+	w := ownWrapOf(t, e, "", "cookie", n.srv.pairLabel)
+	w.WrappedKey[0] ^= 1
+	if _, err := n.srv.unwrap(context.Background(), ref, n.srv.pairLabel, w); err == nil || !strings.Contains(err.Error(), "does not open") {
+		t.Errorf("a changed wrap: %v", err)
+	}
+}
+
+// The revocation of the label of this node's own pair stops its PIN release, whether the plan lists that pair or not.
+func TestARevocationOfTheOwnPairStopsTheNode(t *testing.T) {
+	e, bs := boards(t, []string{"board-a", "board-b"}, nil)
+	plan, labels := asPairPlan(t, e.plan)
+	e.putPlan(plan)
+	own := bs[1].n.srv.pairLabel
+	if own == "" || own == labels["board-b"] {
+		t.Fatalf("own pair %q, planned %q", own, labels["board-b"])
+	}
+	if why, err := bs[1].n.srv.selfRevoked(context.Background(), nil); err != nil || why != "" {
+		t.Fatalf("before the revocation: %q, %v", why, err)
+	}
+	e.revoke(targetRecipient, own)
+	if why, err := bs[1].n.srv.selfRevoked(context.Background(), nil); err != nil || why != "self-revoked" {
+		t.Errorf("%q, %v, want self-revoked", why, err)
+	}
+}
+
+// The seed of the ML-KEM half is in its file and nowhere else: not in a log, an audit fact, the check's output, the store,
+// what crosses to the driver or an error.
+func TestTheSeedOfAPairIsSaidNowhere(t *testing.T) {
+	logs := captureLog(t)
+	e := newTestEnv(t, "development")
+	n, spy := e.spiedNode("node-1")
+	e.putPairs([]*wrap.PairPrivate{recoveryPair(t)}, n)
+	values := sealThree(t, n, "acme")
+	runPass(t, n)
+	again := n.restarted()
+	openThree(t, again, "acme", values, "again")
+	out, err := checkOf(t, again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := base64.StdEncoding.DecodeString(strings.Split(string(readFileT(t, pairPath(n))), "\n")[2])
+	if err != nil || len(seed) != wrap.PairSeedSize {
+		t.Fatalf("%d bytes, %v", len(seed), err)
+	}
+	sinks := map[string][]byte{
+		"logs":        []byte(logs.String()),
+		"check":       []byte(out),
+		"store":       storeBytes(e),
+		"audit":       auditBytes(t, n),
+		"audit again": auditBytes(t, again),
+		"driver":      trafficBytes(spy),
+	}
+	for name, data := range sinks {
+		if len(data) == 0 {
+			t.Fatalf("%s is empty: a sweep over nothing proves nothing", name)
+		}
+	}
+	if hits := scan(sinks, seed); len(hits) != 0 {
+		t.Errorf("the seed is in %v", hits)
+	}
+	// Each half of the seed too.
+	for _, half := range [][]byte{seed[:32], seed[32:]} {
+		if hits := scan(sinks, half); len(hits) != 0 {
+			t.Errorf("half of the seed is in %v", hits)
+		}
+	}
+	starts := 0
+	for _, ev := range slices.Concat(n.audit.all(), again.audit.all()) {
+		if ev.Action == ActionStart {
+			starts++
+			if ev.Fields["pair"] != again.srv.pairLabel {
+				t.Errorf("the start's fact names the pair %v", ev.Fields["pair"])
+			}
+		}
+	}
+	if starts != 2 || !strings.Contains(logs.String(), "pair_label="+again.srv.pairLabel) {
+		t.Errorf("%d start facts, or the ready line does not name the pair", starts)
+	}
+}

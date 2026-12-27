@@ -17,35 +17,34 @@ import (
 	"connectrpc.com/connect"
 
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
+	"sluis.id/actors/key/internal/wrap"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/store"
 )
 
-// Who may receive a wrap (ADR 0006): the recipients are the signed list in the KeyPlan, each the RFC 7638
-// thumbprint of a node's wrapping public key or of a backup recovery key, and no one else. The KeyCertificate items
-// in the store are not signed. They only supply the public key of a node that the list already names, and a
-// certificate is used only when the thumbprint of its key equals a listed id (REQ-KEYS-075). The public key of a
-// recovery recipient comes from the KeyPlan itself (recovery_keys), never from the store.
-
-// A KeyPlan may name pairs instead (ADR 0101; pinrelease.CheckPairPlan has its rules). This build reads and checks such
-// a plan, releases a PIN by it, and makes no data key and no wrap: it has no pair of its own.
-
-// noPairWraps says what this build does not do with a KeyPlan that names pairs.
-const noPairWraps = "the KeyPlan names pairs, and this build does not make wraps for a pair: it makes no data key and no wrap"
-
-var errPairPlan = errors.New("keyd: " + noPairWraps)
+// Who may receive a wrap (ADR 0006): the recipients are the signed list in the KeyPlan and no one else. In a plan of
+// thumbprints each is the RFC 7638 thumbprint of a node's wrapping public key or of a backup recovery key. The
+// KeyCertificate items in the store are not signed. They only supply the public key of a node that the list already
+// names, and a certificate is used only when the thumbprint of its key equals a listed id (REQ-KEYS-075). The public key
+// of a recovery recipient comes from the KeyPlan itself (recovery_keys), never from the store.
+//
+// A KeyPlan may name pairs instead (ADR 0101; pinrelease.CheckPairPlan has its rules). Then each recipient is the label
+// of a pair, both public halves of every recipient come from the KeyPlan (node_keys, recovery_keys) and none from the
+// store, and every wrap that is made is a wrap for a pair. The form of what key@ writes follows the plan; it opens both
+// forms under both plans (datakeys.go).
 
 // reasonRecipient is the reason of an audit fact about the recipients: a certificate that is not used, or a listed
 // recipient that has no key.
 const reasonRecipient = "recipient"
 
-// recipient is a node that may open data keys: its id in the KeyPlan, its label in a wrap's address and its
-// wrapping public key.
+// recipient is one that may open data keys: its id in the KeyPlan, its label in a wrap's address and its public key, of
+// one of the two forms.
 type recipient struct {
-	id    string // the thumbprint, as the KeyPlan lists it
-	label string // the recipient part of the wrap's id, derived from the id (recipientLabel)
+	id    string // as the KeyPlan lists it: a thumbprint, or the label of a pair
+	label string // the recipient part of the wrap's id: derived from a thumbprint (recipientLabel), or the pair's label
 	pub   *ecdh.PublicKey
+	pq    *wrap.PairPublic // set for a pair, and then pub is nil
 }
 
 // recipientSet is the recipients of the KeyPlan as key@ can use them now.
@@ -89,12 +88,6 @@ func planPairs(plan *configv2alpha1.KeyPlan) (*spin.PlanPairs, error) {
 		return nil, fmt.Errorf("keyplan/default: %w", err)
 	}
 	return &pairs, nil
-}
-
-// listsOwnKey says whether node_keys of a plan that names pairs has this node's wrapping key as a P-384 half.
-func listsOwnKey(pairs *spin.PlanPairs, spki []byte) bool {
-	_, ok := pairs.NodeOf(spki)
-	return ok
 }
 
 // p384SPKILen is the length of the SubjectPublicKeyInfo of a P-384 key with its point uncompressed, the one encoding
@@ -182,19 +175,22 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	if err != nil {
 		return recipientSet{}, err
 	}
-	// Before anything is made: no wrap is made for only a part of the recipients.
-	if pairs, err := planPairs(plan); err != nil {
-		return recipientSet{}, err
-	} else if pairs != nil {
-		return recipientSet{}, errPairPlan
-	}
-	recovery, err := recoveryRecipients(plan)
+	pairs, err := planPairs(plan)
 	if err != nil {
 		return recipientSet{}, err
+	}
+	var recovery map[string]*ecdh.PublicKey
+	if pairs == nil {
+		if recovery, err = recoveryRecipients(plan); err != nil {
+			return recipientSet{}, err
+		}
 	}
 	certs, err := s.listCertificates(ctx)
 	if err != nil {
 		return recipientSet{}, unavailable(reasonStore)
+	}
+	if pairs != nil {
+		return s.pairRecipients(plan, pairs, listed, certs)
 	}
 	var set recipientSet
 	found := map[string]bool{}
@@ -237,6 +233,45 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	for _, id := range set.missing {
 		set.report("missing:"+id, "recipient-has-no-key", "keyplan.recipients", id, &s.reported)
 	}
+	slices.SortFunc(set.wrap, func(a, b recipient) int { return strings.Compare(a.label, b.label) })
+	if len(set.wrap) > store.MaxBatch {
+		return recipientSet{}, errors.New("keyd: more recipients than one batch holds")
+	}
+	return set, nil
+}
+
+// pairRecipients is the recipients of a plan of pairs. Every listed recipient has both public halves in the plan, so none
+// is missing, and nothing of a certificate in the store is used: a certificate is only compared with the P-384 halves of
+// the plan, and one whose key is none of them is reported.
+func (s *Server) pairRecipients(plan *configv2alpha1.KeyPlan, pairs *spin.PlanPairs, listed []string, certs []certificate) (recipientSet, error) {
+	var set recipientSet
+	for _, public := range slices.Concat(plan.GetRecoveryKeys(), plan.GetNodeKeys()) {
+		p, err := wrap.ParsePairPublic(public)
+		if err != nil {
+			return recipientSet{}, errors.New("keyd: a pair of the KeyPlan does not parse")
+		}
+		label := p.Label()
+		set.self = set.self || label == s.pairLabel
+		set.wrap = append(set.wrap, recipient{id: label, label: label, pq: p})
+	}
+	// Every listed recipient or none: the rules of the plan give this, and a wrap set for a part of them is not made.
+	if len(set.wrap) != len(listed) {
+		return recipientSet{}, errors.New("keyd: the KeyPlan has no pair for every listed recipient")
+	}
+	planned := map[string]bool{}
+	for _, p := range slices.Concat(pairs.Recovery, pairs.Nodes) {
+		id, err := spkiThumbprint(p.SPKI())
+		if err != nil {
+			return recipientSet{}, errors.New("keyd: a P-384 half of the KeyPlan does not parse")
+		}
+		planned[id] = true
+	}
+	for _, c := range certs {
+		if c.id != s.wrappingID && !planned[c.id] {
+			set.report("cert:"+c.item+":"+c.id, "certificate-not-listed", c.item, c.id, &s.reported)
+		}
+	}
+	s.warnOwnPair(pairs)
 	slices.SortFunc(set.wrap, func(a, b recipient) int { return strings.Compare(a.label, b.label) })
 	if len(set.wrap) > store.MaxBatch {
 		return recipientSet{}, errors.New("keyd: more recipients than one batch holds")
@@ -327,6 +362,22 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	if err != nil {
 		return err
 	}
+	// This node's pair, read and never made: the serving process makes it.
+	var own *wrap.PairPrivate
+	var ownErr error
+	if id != "" {
+		point, err := wrappingPoint(spki)
+		if err != nil {
+			return err
+		}
+		if own, ownErr = readPair(s.cfg.StateDir, id, point, s.agree, os.Getuid()); errors.Is(ownErr, errNoPair) {
+			ownErr = nil
+		}
+	}
+	ownLabel := ""
+	if own != nil {
+		ownLabel = own.Public().Label()
+	}
 	if id == "" {
 		_, _ = fmt.Fprintln(out, "wrapping key id: none yet")
 	} else {
@@ -335,47 +386,81 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		_, _ = fmt.Fprintf(out, "wrapping public key: %s\n", base64.RawURLEncoding.EncodeToString(spki))
 		listedOwn := slices.Contains(listed, id)
 		if pairs != nil {
-			listedOwn = listsOwnKey(pairs, spki)
+			listedOwn = own != nil && slices.Contains(listed, ownLabel)
 		}
 		_, _ = fmt.Fprintf(out, "wrapping key listed: %t\n", listedOwn)
 	}
+	switch {
+	case own != nil:
+		// Both public halves, for the KeyPlan (node_keys), and their label, which a person compares.
+		_, _ = fmt.Fprintf(out, "pair public key: %s\n", base64.RawURLEncoding.EncodeToString(own.Public().Bytes()))
+		_, _ = fmt.Fprintf(out, "pair label: %s\n", ownLabel)
+		_, _ = fmt.Fprintf(out, "pair listed: %t\n", slices.Contains(listed, ownLabel))
+	case ownErr == nil:
+		_, _ = fmt.Fprintln(out, "pair: none yet")
+	}
+	// A pair file that key@ would not start on is a failure of the check.
+	var problems []error
+	if ownErr != nil {
+		problems = append(problems, ownErr)
+	}
+
+	// The recovery recipients, and the listed recipients that have no key: in a plan of pairs the plan holds every key.
+	var recovery, missing []string
+	// labels are the labels a data key has a wrap under for each listed recipient, and older, in a plan of pairs, the
+	// label of the older form of each of them.
+	var labels []string
+	older := map[string]string{}
 	if pairs != nil {
-		_, _ = fmt.Fprintf(out, "recipients listed: %d\n", len(listed))
-		_, _ = fmt.Fprintf(out, "recovery recipients: %d\n", len(pairs.Recovery))
-		return errPairPlan
-	}
-	recovery, err := recoveryRecipients(plan)
-	if err != nil {
-		return err
-	}
-	certs, err := s.listCertificates(ctx)
-	if err != nil {
-		return errors.New("store@: the wrapping certificates cannot be listed")
-	}
-	var missing []string
-	for _, l := range listed {
-		if l == id || recovery[l] != nil || slices.ContainsFunc(certs, func(c certificate) bool { return c.id == l && c.canonical }) {
-			continue
+		labels = listed
+		for _, p := range pairs.Recovery {
+			recovery = append(recovery, p.Label)
 		}
-		missing = append(missing, l)
+		for _, p := range slices.Concat(pairs.Recovery, pairs.Nodes) {
+			thumb, err := spkiThumbprint(p.SPKI())
+			if err != nil {
+				return errors.Join(append(problems, errors.New("keyplan/default: a P-384 half does not parse"))...)
+			}
+			older[p.Label] = recipientLabel(thumb)
+		}
+	} else {
+		keys, err := recoveryRecipients(plan)
+		if err != nil {
+			return errors.Join(append(problems, err)...)
+		}
+		recovery = slices.Collect(maps.Keys(keys))
+		certs, err := s.listCertificates(ctx)
+		if err != nil {
+			return errors.Join(append(problems, errors.New("store@: the wrapping certificates cannot be listed"))...)
+		}
+		for _, l := range listed {
+			labels = append(labels, recipientLabel(l))
+			if l == id || keys[l] != nil || slices.ContainsFunc(certs, func(c certificate) bool { return c.id == l && c.canonical }) {
+				continue
+			}
+			missing = append(missing, l)
+		}
 	}
+	slices.Sort(recovery)
 	_, _ = fmt.Fprintf(out, "recipients listed: %d\n", len(listed))
 	_, _ = fmt.Fprintf(out, "recovery recipients: %d\n", len(recovery))
-	for _, r := range slices.Sorted(maps.Keys(recovery)) {
+	for _, r := range recovery {
 		_, _ = fmt.Fprintf(out, "recovery recipient id: %s\n", r)
 	}
-	var problems []error
 	if len(missing) > 0 {
 		problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d listed recipients have no key (%s)", len(missing), strings.Join(missing, " ")))
 	}
 	var old []string
 	if s.cfg.CheckWraps {
-		keys, lacking, legacy, err := s.missingWraps(ctx, listed)
+		keys, lacking, onlyOlder, legacy, err := s.missingWraps(ctx, labels, older)
 		if err != nil {
 			return errors.Join(append(problems, err)...)
 		}
 		_, _ = fmt.Fprintf(out, "data keys: %d\n", keys)
 		_, _ = fmt.Fprintf(out, "data keys without a wrap for a listed recipient: %d\n", lacking)
+		if pairs != nil {
+			_, _ = fmt.Fprintf(out, "data keys with only an older wrap for a listed recipient: %d\n", onlyOlder)
+		}
 		if lacking > 0 {
 			problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d data keys have no wrap for a listed recipient", lacking))
 		}
@@ -396,6 +481,15 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		problems = append(problems, fmt.Errorf("wraps exist under the old recipient label format (%s): %s", strings.Join(old, " "), legacyRemedy))
 	}
 	return errors.Join(problems...)
+}
+
+// wrappingPoint is the public key of the wrapping key, as a pair takes it.
+func wrappingPoint(spki []byte) (*ecdh.PublicKey, error) {
+	pub, err := parseP384(spki)
+	if err != nil {
+		return nil, err
+	}
+	return pub.ECDH()
 }
 
 // currentWrappingKey asks the key store for the wrapping public key without making one, and gives its id and its

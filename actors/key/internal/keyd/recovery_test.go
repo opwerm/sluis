@@ -66,14 +66,14 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 
 	// key@, asked to open the recovery wrap, has no key to do it with.
 	ref := keyRef{purpose: "cookie", generation: 1}
-	if _, err := n.srv.unwrap(ctx, ref, key); err == nil {
+	if _, err := n.srv.unwrap(ctx, ref, key.GetRecipient(), key); err == nil {
 		t.Fatal("key@ opened a wrap made for the recovery recipient")
 	}
 	// ...and not by relabelling it as its own: the wrap is still made for another key, so the node's wrapping key
 	// derives another secret.
 	relabelled := proto.Clone(key).(*keyv2alpha1.DataKeyWrap)
 	relabelled.Recipient = n.srv.recipient
-	if got, err := n.srv.unwrap(ctx, ref, relabelled); err == nil || got != nil {
+	if got, err := n.srv.unwrap(ctx, ref, n.srv.recipient, relabelled); err == nil || got != nil {
 		t.Fatalf("key@ opened the recovery wrap relabelled as its own: %v", err)
 	}
 

@@ -161,13 +161,6 @@ func (s *Server) rewrapKnown(ctx context.Context) error {
 
 func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
 	set, err := s.recipients(ctx)
-	if errors.Is(err, errPairPlan) {
-		// No recipient, so no wrap is written. The pass still runs, so that a key whose wraps were erased leaves the
-		// cache (dropErased), and it ends with the reason as its error.
-		p := &pass{paced: paced}
-		p.fail(err)
-		return p, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +235,14 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	}
 	var errs []error
 	for ref, got := range have {
-		own, ok := got[s.recipient]
+		// This node's wrap under the label of its pair, then under the older label: a key that has only older wraps gets
+		// pair wraps under a plan of pairs, and the other way round.
+		ownLabel := s.pairLabel
+		own, ok := got[ownLabel]
+		if !ok {
+			ownLabel = s.recipient
+			own, ok = got[ownLabel]
+		}
 		if !ok {
 			continue // not ours to open: another node will wrap it for us
 		}
@@ -260,7 +260,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 			break
 		}
 		p.opens--
-		if err := s.rewrapKey(ctx, p, ref, own.ID, missing); err != nil {
+		if err := s.rewrapKey(ctx, p, ref, ownLabel, own.ID, missing); err != nil {
 			errs = append(errs, fmt.Errorf("%s/%d: %w", keyName(ref), ref.generation, err))
 		}
 	}
@@ -276,7 +276,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 //
 // A key that fails is left out until the next walk (walk.failed). A failure that may pass also asks for that walk at
 // once, and a key-store driver that does not answer ends the opens of the pass: the card is locked or away.
-func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownID string, missing []recipient) (err error) {
+func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownLabel, ownID string, missing []recipient) (err error) {
 	if p.paced {
 		if err := s.paceOpen(ctx); err != nil {
 			return err
@@ -297,7 +297,7 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownID strin
 	}
 	octx, cancel := context.WithTimeout(ctx, s.openTimeout())
 	defer cancel()
-	key, err := s.unwrap(octx, ref, own.Value)
+	key, err := s.unwrap(octx, ref, ownLabel, own.Value)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			p.again, p.cut, p.opens = true, true, 0
@@ -352,25 +352,31 @@ func (s *Server) paceOpen(ctx context.Context) error {
 	return nil
 }
 
-// missingWraps looks at the wraps of every tenant and says how many data keys there are, how many of them lack a wrap for
-// a listed recipient, and which wraps are under the old label format. It opens no key and names no tenant.
-func (s *Server) missingWraps(ctx context.Context, listed []string) (keys, lacking int, legacy []string, err error) {
+// missingWraps looks at the wraps of every tenant and says how many data keys there are, how many of them lack a wrap under
+// one of the labels of the listed recipients, how many have for a listed recipient only a wrap of the older form (under
+// the label that older gives for its pair's label), and which wraps are under the old label format. It opens no key and
+// names no tenant.
+func (s *Server) missingWraps(ctx context.Context, labels []string, older map[string]string) (keys, lacking, onlyOlder int, legacy []string, err error) {
 	tenants, err := s.listTenants(ctx)
 	if err != nil {
-		return 0, 0, nil, errors.New("store@: the tenants that have wraps cannot be listed")
+		return 0, 0, 0, nil, errors.New("store@: the tenants that have wraps cannot be listed")
 	}
 	for _, t := range sortedTenants(append(tenants, "")) {
 		items, err := s.listWraps(ctx, t, "")
 		if err != nil {
-			return 0, 0, nil, errors.New("store@: the wraps cannot be listed")
+			return 0, 0, 0, nil, errors.New("store@: the wraps cannot be listed")
 		}
 		legacy = append(legacy, legacyLabels(items)...)
 		for _, got := range wrapsByKey(t, items) {
 			keys++
-			if slices.ContainsFunc(listed, func(id string) bool { _, ok := got[recipientLabel(id)]; return !ok }) {
+			has := func(label string) bool { _, ok := got[label]; return ok }
+			if slices.ContainsFunc(labels, func(l string) bool { return !has(l) }) {
 				lacking++
+			}
+			if slices.ContainsFunc(labels, func(l string) bool { return !has(l) && has(older[l]) }) {
+				onlyOlder++
 			}
 		}
 	}
-	return keys, lacking, legacy, nil
+	return keys, lacking, onlyOlder, legacy, nil
 }

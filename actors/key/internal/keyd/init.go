@@ -203,7 +203,7 @@ func (s *Server) checkTransport(ctx context.Context) error {
 }
 
 // Init makes key@ ready to serve, in the order of ADR 0006 and the brief: the config (a missing document means
-// no start), the floors, the keys of the KeyPlan, and this node's wrapping certificate.
+// no start), the floors, the keys of the KeyPlan, this node's pair (ADR 0101) and its wrapping certificate.
 func (s *Server) Init(ctx context.Context) error {
 	if err := s.checkRunDir(); err != nil {
 		return err
@@ -242,6 +242,10 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.ensureKeys(ctx, plan); err != nil {
 		return err
 	}
+	// Before the first call to store@: a node whose store@ is down gets its pair too.
+	if err := s.loadPair(); err != nil {
+		return err
+	}
 	if err := s.publishCertificate(ctx); err != nil {
 		return err
 	}
@@ -257,7 +261,7 @@ func (s *Server) Init(ctx context.Context) error {
 		s.tenants.Store(s.defaultTenant, struct{}{})
 	}
 	s.audit(ctx, Event{Action: ActionStart, Fields: map[string]any{
-		"node": s.cfg.Node, "recipient": s.recipient, "purposes": int64(len(s.keys)),
+		"node": s.cfg.Node, "recipient": s.recipient, "pair": s.pairLabel, "purposes": int64(len(s.keys)),
 		// The KeyPlan and the Boundary this start read, by the digest of each document, so that a reviewer matches them to
 		// the reviewed files and sees a lag (ADR 0005, "Freshness at a cold start"). There is no seq: nothing is signed.
 		"keyplan_sha384": s.plan.last.sha384, "boundary_sha384": s.boundary.last.sha384,
@@ -266,13 +270,16 @@ func (s *Server) Init(ctx context.Context) error {
 	pairs, _ := planPairs(plan)
 	own := slices.Contains(listed, s.wrappingID)
 	if pairs != nil {
-		own = listsOwnKey(pairs, s.keys[wrappingPurpose].spki)
+		// Under a plan of pairs the node is listed by its pair: the P-384 half alone does not list it.
+		own = slices.Contains(listed, s.pairLabel)
+		s.warnOwnPair(pairs)
 	}
-	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "purposes", len(s.keys),
+	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "pair_label", s.pairLabel, "purposes", len(s.keys),
 		"cache_ttl", s.cache.ttl.String(), "wrapping_key_id", s.wrappingID, "listed", own)
 	switch {
-	case pairs != nil:
-		slog.Warn(noPairWraps)
+	case !own && pairs != nil:
+		slog.Warn("this node's pair is not in the KeyPlan recipients: it makes no data key and gets no wrap until it is listed",
+			"pair_label", s.pairLabel)
 	case !own:
 		slog.Warn("this node's wrapping key is not in the KeyPlan recipients: it makes no data key and gets no wrap until it is listed",
 			"wrapping_key_id", s.wrappingID)
