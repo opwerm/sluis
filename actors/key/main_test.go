@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -31,6 +32,70 @@ func run(t *testing.T, args ...string) int {
 	var f flags
 	var out, errb bytes.Buffer
 	return cli.Run(context.Background(), "key", commands(&f), f.add, args, &out, &errb)
+}
+
+// serve hardens the process when --lock-memory asks for it, once, and does not start when that fails. Without the flag, and in check, the
+// process is left as it is.
+//
+// verifies: REQ-KEYS-294
+func TestLockMemoryHardensTheProcessBeforeItServes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "config"), 0o755); err != nil { //nolint:gosec // a directory of the test's temporary directory
+		t.Fatal(err)
+	}
+	flagsOK := []string{
+		"--boundary", "dev", "--run-dir", filepath.Join(dir, "run"), "--store-socket", filepath.Join(dir, "s.sock"),
+		"--driver-socket", filepath.Join(dir, "d.sock"), "--transport-socket", filepath.Join(dir, "t.sock"), "--node", "node-1",
+		"--config-dir", filepath.Join(dir, "config"), "--state-dir", filepath.Join(dir, "state"),
+	}
+	calls := 0
+	old := hardenFn
+	t.Cleanup(func() { hardenFn = old })
+	hardenFn = func(context.Context) (context.Context, context.CancelFunc, error) {
+		calls++
+		return nil, nil, errors.New("the process cannot be hardened")
+	}
+	for _, c := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"serve", []string{"serve"}, 0},
+		{"serve --lock-memory", []string{"serve", "--lock-memory"}, 1},
+		{"check --lock-memory", []string{"check", "--lock-memory"}, 0},
+	} {
+		calls = 0
+		if got := run(t, append(c.args, flagsOK...)...); got == 0 {
+			t.Errorf("%s: exit 0 with nothing reachable", c.name)
+		}
+		if calls != c.want {
+			t.Errorf("%s: hardened %d times, want %d", c.name, calls, c.want)
+		}
+	}
+	// A usage error comes first: it does not depend on what the host allows.
+	calls = 0
+	if got := run(t, "serve", "--lock-memory", "--boundary", "dev", "--node", "node-1"); got != cli.ExitUsage || calls != 0 {
+		t.Errorf("without its flags: exit %d, hardened %d times; want a usage error and no hardening", got, calls)
+	}
+
+	// The context that the step returns is the one that serve runs with: when it ends, serve ends.
+	var out, errb bytes.Buffer
+	hardenFn = func(ctx context.Context) (context.Context, context.CancelFunc, error) {
+		ctx, stop := context.WithCancel(ctx)
+		stop()
+		return ctx, stop, nil
+	}
+	var f flags
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		cli.Run(context.Background(), "key", commands(&f), f.add, append([]string{"serve", "--lock-memory"}, flagsOK...), &out, &errb)
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve runs on after the context of the hardening step has ended")
+	}
 }
 
 func TestCommandLine(t *testing.T) {

@@ -30,7 +30,7 @@ The assets, in the order an attacker wants them:
 | Config, and the path it is read by | Plain config documents in the config source, which only owners write and each reader reads with its own identity ([0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)) |
 | Sealed grants | In flight only, for about 60 seconds, never stored ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)) |
 | Export destination credentials, and the edge-purge credential | exporter@ alone ([0009](/decisions/0009-export/#destinations), [0009](/decisions/0009-export/#the-edge)) |
-| The card PIN of a board | key@'s locked memory; between boards only sealed to a one-time key ([0006](/decisions/0006-keys-and-sealing/#touch-and-pin)) |
+| The card PIN of a board | the card driver's locked memory; between boards only sealed to a one-time key ([0006](/decisions/0006-keys-and-sealing/#touch-and-pin)) |
 | Break-glass credentials | Public keys in config, the kind `BreakGlassPasskey` ([0017](/decisions/0017-identity-and-sign-in/#break-glass-recovery)) |
 | Issued credentials: tokens, X.509 and SSH certificates, SVIDs | With the clients and workloads; short-lived and, where the audience declares it, sender-constrained |
 | The audit trail | Audit's: one audit per scope (sluis maps a boundary to a scope), a bucket per project, written once and witnessed ([audit 0003](https://github.com/truvity/audit/blob/master/docs/decisions/0003-the-neutral-model.md)) |

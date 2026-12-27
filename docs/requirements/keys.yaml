@@ -1422,6 +1422,23 @@ requirements:
     tests: [drivers/key/yubikey-piv/allow_test.go]
     verification:
       - {kind: integration-test, ref: "the edges of the window, the same text again, another text under a used id, and a full memory that refuses a new id and forgets no live one"}
+  - id: REQ-KEYS-294
+    area: KEYS
+    statement: "On a board, key@ MUST refuse to serve unless its process writes no core file, is closed to debugging by its own user and has its memory out of swap."
+    rationale: "It holds opened data keys and the ML-KEM half of its node's pair, and a copy of them on a disk outlives the process (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/main_test.go
+      - tools/gen/units/units_test.go
+    verification:
+      - {kind: integration-test, ref: "serve with --lock-memory hardens the process before a key is opened and does not start when that fails; the unit gives the flag and the limit it needs"}
   - id: REQ-KEYS-228
     area: KEYS
     statement: "The card driver MUST end any PIN verification the card holds before it reports itself locked, by resetting the card session at its start, when it finds the card verified while it holds no PIN, and on a clean exit, and refuse to start or to unlock, with a reason, when the reset fails, another process holds the card, or the PIN counter still cannot be read."

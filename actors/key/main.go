@@ -11,12 +11,13 @@ import (
 
 	"sluis.id/actors/key/internal/keyd"
 	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/hardened"
 )
 
 // flags holds the flags of key@ beyond the common ones.
 type flags struct {
 	runDir, storeSocket, driverSocket, transportSocket, node, configDir, stateDir string
-	wraps                                                                         bool
+	wraps, lockMemory                                                             bool
 }
 
 func (f *flags) add(fs *flag.FlagSet) {
@@ -28,7 +29,11 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.stateDir, "state-dir", "", "key@'s own durable state, /var/lib/sluis-state/<boundary>/key: the set of the keys it has seen revoked and the file of its node's pair, kept across restarts")
 	fs.StringVar(&f.node, "node", "", "the recipient label base of this node: node-1 locally, the board's short name on a board")
 	fs.BoolVar(&f.wraps, "wraps", false, "check only: also look at the data key wraps of every tenant, and fail while a data key lacks one for a listed recipient")
+	fs.BoolVar(&f.lockMemory, "lock-memory", false, "serve only: harden the process before a key is opened: no core file, no debugging by its own user, and its memory never in swap; serve does not start when the host does not allow it. The units of a board give it")
 }
+
+// hardenFn is the seam of the hardening step, so that a test does not harden the test process.
+var hardenFn = hardened.Process
 
 func (f *flags) server(c cli.Flags) (*keyd.Server, error) {
 	var missing []string
@@ -69,6 +74,15 @@ func commands(f *flags) cli.Commands {
 			s, err := f.server(c)
 			if err != nil {
 				return err
+			}
+			// The flags are valid and no key has been opened: Run opens the first one.
+			if f.lockMemory {
+				hardenedCtx, stop, err := hardenFn(ctx)
+				if err != nil {
+					return err
+				}
+				defer stop()
+				ctx = hardenedCtx
 			}
 			return s.Run(ctx)
 		},
