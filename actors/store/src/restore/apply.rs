@@ -752,6 +752,7 @@ impl Report {
             "kinds": kinds,
             "prepared_sha384": self.withdrawals.prepared_sha384,
             "without_log": self.withdrawals.without_log,
+            "older_wraps_left_out": self.withdrawals.older_wraps_left_out,
             "mark_kept": true,
             "next": self.next(),
         })
@@ -773,6 +774,13 @@ impl Report {
         writeln!(s, "plan digest {}", self.plan_digest)?;
         if self.withdrawals.without_log {
             writeln!(s, "the audit log was not read")?;
+        }
+        if self.withdrawals.older_wraps_left_out > 0 {
+            writeln!(
+                s,
+                "older data key wraps left out, for a P-384 key alone: {}",
+                self.withdrawals.older_wraps_left_out
+            )?;
         }
         if self.resumed {
             writeln!(s, "this run finished a restore that had stopped")?;

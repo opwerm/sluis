@@ -17,18 +17,16 @@ use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
 use atoom_blocks_state::{Binding, ConfigBinding, Options, StartError, start};
 use buffa::Message as _;
 use connectrpc::error::ErrorCode;
-use sluis_backup::P384Recipient;
-use sluis_backup::pair::{PAIR_PUBLIC_LEN, PairRecipient};
+use sluis_backup::pair::PairRecipient;
 use sluis_kit::Client;
 use sluis_kit::cli::Refused;
 use sluis_proto::atoom::store::v1alpha1::{
     CapabilitiesRequest, DriverItem, ItemServiceClient, QueryRequest, QueryResponse,
 };
 use sluis_proto::sluis::config::v2alpha1 as pb;
-use sluis_store::revocation::thumbprint_label;
 
 use super::rules::{self, RestoreRules};
-use crate::config::rules::{P384_POINT_LEN, P384_SPKI_HEAD, SINGLETON_ID, SetRules, names_pairs};
+use crate::config::rules::{SINGLETON_ID, SetRules};
 use crate::host::{self, SluisValues};
 
 /// How long a driver may take to answer.
@@ -38,26 +36,15 @@ const PAGE: i32 = 100;
 /// The role of the backup recovery key in a `BackupPlan`.
 const RECOVERY: &str = "recovery";
 
-/// The labels under which the data key wraps for one recipient stand.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct WrapLabels {
-    /// Of its pair; None for a recipient that a plan names by its P-384 key.
-    pub pair: Option<String>,
-    /// Of its P-384 key, which is the half of its pair when it has one.
-    pub older: String,
-}
-
-/// The config of the target, as far as a restore depends on it.
+/// The config of the target, as far as a restore depends on it. A recipient is the label of its pair, and the data key wraps
+/// for it stand under that label.
 #[derive(Clone, Debug)]
 pub struct TargetConfig {
-    /// The recipients of the `KeyPlan`, sorted, as it lists them: thumbprints, or labels of pairs.
+    /// The recipients of the `KeyPlan`, sorted.
     pub recipients: Vec<String>,
-    /// The nodes of the `KeyPlan`: its recipients that are no backup recovery key.
-    pub nodes: Vec<WrapLabels>,
-    /// Every label under which a wrap for a recipient of the `KeyPlan` can stand.
-    pub listed: BTreeSet<String>,
-    /// The names of the backup recovery keys: the thumbprint of a P-384 key, or the label of a pair and the thumbprint of
-    /// its P-384 half. They are those of the `BackupPlan`, and those of the `KeyPlan` too when one of the two names pairs.
+    /// The nodes of the `KeyPlan`: its `node_keys` that are no backup recovery key.
+    pub nodes: BTreeSet<String>,
+    /// The backup recovery keys, of the `BackupPlan` and of the `KeyPlan`.
     pub recovery: BTreeSet<String>,
     /// Whether the target has a `BackupPlan`. Without one, no recovery key can be told from a node's.
     pub has_backup_plan: bool,
@@ -89,102 +76,18 @@ impl ConfigSet for Keep {
     }
 }
 
-/// The names of a public key of a plan.
-struct Named {
-    /// The label of a pair.
-    pair: Option<String>,
-    /// The thumbprint of the P-384 key, or of the P-384 half of the pair.
-    thumbprint: String,
-}
-
-impl Named {
-    /// Reads a key as a plan lists it: a SubjectPublicKeyInfo, or a joined public pair.
-    fn of(key: &[u8]) -> Option<Self> {
-        if key.len() != PAIR_PUBLIC_LEN {
-            let key = P384Recipient::from_spki(key).ok()?;
-            return Some(Self {
-                pair: None,
-                thumbprint: key.thumbprint().to_owned(),
-            });
-        }
-        let pair = PairRecipient::from_bytes(key).ok()?;
-        let point = &key[PAIR_PUBLIC_LEN - P384_POINT_LEN..];
-        let half = P384Recipient::from_spki(&[&P384_SPKI_HEAD, point].concat()).ok()?;
-        Some(Self {
-            pair: Some(pair.label().to_owned()),
-            thumbprint: half.thumbprint().to_owned(),
+/// The labels of public pairs, as a plan lists them in `list`.
+fn labels<'a>(
+    list: &str,
+    keys: impl IntoIterator<Item = &'a Vec<u8>>,
+) -> Result<BTreeSet<String>, String> {
+    keys.into_iter()
+        .map(|key| {
+            PairRecipient::from_bytes(key)
+                .map(|pair| pair.label().to_owned())
+                .map_err(|_| format!("a key of {list} is not a public pair"))
         })
-    }
-
-    fn names(&self) -> impl Iterator<Item = String> + use<> {
-        self.pair
-            .clone()
-            .into_iter()
-            .chain([self.thumbprint.clone()])
-    }
-
-    fn labels(&self) -> Option<WrapLabels> {
-        Some(WrapLabels {
-            pair: self.pair.clone(),
-            older: thumbprint_label(&self.thumbprint)?,
-        })
-    }
-}
-
-/// What the `KeyPlan` says of the recipients.
-struct Recipients {
-    listed: Vec<String>,
-    nodes: Vec<WrapLabels>,
-    labels: BTreeSet<String>,
-}
-
-/// Reads the recipients of the `KeyPlan`. `recovery` has the names of the recovery keys of the `BackupPlan`, and gets those
-/// of the `KeyPlan` when one of the two plans names pairs; `pairs` says that the `BackupPlan` does.
-fn recipients(
-    plan: pb::KeyPlan,
-    recovery: &mut BTreeSet<String>,
-    pairs: bool,
-) -> Result<Recipients, String> {
-    let bad = |list: &str| format!("a key of {list} in the KeyPlan cannot be read");
-    let read = |list: &str, keys: &[Vec<u8>]| -> Result<Vec<Named>, String> {
-        keys.iter()
-            .map(|k| Named::of(k).ok_or_else(|| bad(list)))
-            .collect()
-    };
-    let of_pairs = names_pairs(&plan);
-    let recovery_keys = read("recovery_keys", &plan.recovery_keys)?;
-    let mut all = if of_pairs {
-        read("node_keys", &plan.node_keys)?
-    } else {
-        let named = |t: &String| Named {
-            pair: None,
-            thumbprint: t.clone(),
-        };
-        plan.recipients.iter().map(named).collect()
-    };
-    // Between two plans of P-384 keys the BackupPlan alone says which recipients are recovery keys. Where a plan names
-    // pairs, one may not have the names that the other has, so the KeyPlan's own list says it too.
-    if of_pairs || pairs {
-        recovery.extend(recovery_keys.iter().flat_map(Named::names));
-    }
-    if of_pairs {
-        all.extend(recovery_keys);
-    }
-    let mut out = Recipients {
-        listed: plan.recipients,
-        nodes: Vec::new(),
-        labels: BTreeSet::new(),
-    };
-    out.listed.sort_unstable();
-    for key in all {
-        let labels = key.labels().ok_or_else(|| bad("recipients"))?;
-        out.labels.extend(labels.pair.clone());
-        out.labels.insert(labels.older.clone());
-        if !key.names().any(|name| recovery.contains(&name)) {
-            out.nodes.push(labels);
-        }
-    }
-    Ok(out)
+        .collect()
 }
 
 fn read(snapshot: &Snapshot) -> Result<TargetConfig, String> {
@@ -200,25 +103,25 @@ fn read(snapshot: &Snapshot) -> Result<TargetConfig, String> {
         None => pb::KeyPlan::default(),
     };
     let backup = one("backup-plan");
-    let mut recovery = BTreeSet::new();
-    let mut pairs = false;
-    if let Some(b) = backup {
-        let plan =
-            pb::BackupPlan::decode_from_slice(b).map_err(|_| "the BackupPlan does not decode")?;
-        for r in plan.recipients.iter().filter(|r| r.role == RECOVERY) {
-            let key = Named::of(&r.public_key).ok_or(
-                "a recovery key of the BackupPlan is neither a P-384 public key nor a public pair",
-            )?;
-            pairs |= key.pair.is_some();
-            recovery.extend(key.names());
+    let mut recovery = match backup {
+        Some(b) => {
+            let plan = pb::BackupPlan::decode_from_slice(b)
+                .map_err(|_| "the BackupPlan does not decode")?;
+            let keys = plan.recipients.iter().filter(|r| r.role == RECOVERY);
+            labels("recipients in the BackupPlan", keys.map(|r| &r.public_key))?
         }
-    }
+        None => BTreeSet::new(),
+    };
     let has_backup_plan = !recovery.is_empty();
-    let recipients = recipients(keys, &mut recovery, pairs)?;
+    // The two plans may name different recovery keys while one is replaced. Neither is a node.
+    recovery.extend(labels("recovery_keys in the KeyPlan", &keys.recovery_keys)?);
+    let mut nodes = labels("node_keys in the KeyPlan", &keys.node_keys)?;
+    nodes.retain(|label| !recovery.contains(label));
+    let mut recipients = keys.recipients;
+    recipients.sort_unstable();
     Ok(TargetConfig {
-        recipients: recipients.listed,
-        nodes: recipients.nodes,
-        listed: recipients.labels,
+        recipients,
+        nodes,
         recovery,
         has_backup_plan,
         kv_stores: snapshot

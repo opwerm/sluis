@@ -3,9 +3,8 @@
 //! reads a copy of the audit log ([`super::rollforward`]), and writes one document ([`super::input`]). It reads no
 //! bootstrap file, dials nothing and writes nothing else.
 //!
-//! The new node's key and the key of the archive are both P-384 keys or both pairs (ADR 0101). What is closed to pairs is
-//! never closed to a P-384 key alone; what is closed to a P-384 key may be closed to a pair, which is the way to pairs
-//! after a loss.
+//! The new node's key and the key of the archive are pairs (ADR 0101). A data key wrap that an older release made for a P-384
+//! key alone may still stand in the archive beside those for pairs: it is not opened, and is counted for the operator.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -18,122 +17,56 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use serde_json::Value;
-use sluis_backup::datakey::{DataKey, WrapContext, wrap_data_key};
+use sluis_backup::datakey::{DataKey, WrapContext};
 use sluis_backup::pair::{PAIR_METHOD, PAIR_PUBLIC_LEN, PairRecipient, wrap_data_key_for_pair};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION};
-use sluis_backup::{
-    ArchiveKey, Error, Header, Identity, Item, Labels, P384Recipient, Reader, Recipient, Stanza,
-};
+use sluis_backup::{ArchiveKey, Error, Identity, Item, Labels, Reader, Recipient as _, Stanza};
 use sluis_kit::BACKUP_ARCHIVE_MAX;
 use sluis_kit::cli::{Refused, Usage};
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 
 use super::input::{self, Added, Input};
-use super::prepared::{KV_SECRET_KIND, KV_VERSION_KIND, WRAP_KIND, label_of, names_a_form, quoted};
+use super::prepared::{
+    KV_SECRET_KIND, KV_VERSION_KIND, WRAP_KIND, WrapForm, older_wraps_hint, quoted, wrap_form,
+};
 use super::rollforward::{self, Findings, Logs};
 use super::source::{ArchiveSource, KeyFile};
+use crate::config::rules::is_older_key;
 
 /// The purpose of the data key of a KV store, whose wraps have the store in their id.
 const STORE_PURPOSE: &str = "secret";
 
-/// A public key of the new node: a P-384 key or a pair.
-pub trait NodeKey: Recipient {
-    /// The `form` of a data key wrap for such a key.
-    const FORM: &'static str;
-
-    /// Its name, as a `KeyPlan` lists it: the thumbprint of a P-384 key, the label of a pair.
-    fn name(&self) -> &str;
-
-    /// Wraps a data key: what the sender adds, and the wrapped key.
-    ///
-    /// # Errors
-    ///
-    /// The library failed, or a part of the context is too long.
-    fn wrap_data_key(
-        &self,
-        key: &DataKey,
-        context: &WrapContext<'_>,
-    ) -> Result<(Vec<u8>, Vec<u8>), Error>;
-}
-
-impl NodeKey for P384Recipient {
-    const FORM: &'static str = "";
-
-    fn name(&self) -> &str {
-        self.thumbprint()
-    }
-
-    fn wrap_data_key(
-        &self,
-        key: &DataKey,
-        context: &WrapContext<'_>,
-    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
-        wrap_data_key(self, key, context).map(|w| (w.ephemeral, w.wrapped))
-    }
-}
-
-impl NodeKey for PairRecipient {
-    const FORM: &'static str = PAIR_METHOD;
-
-    fn name(&self) -> &str {
-        self.label()
-    }
-
-    fn wrap_data_key(
-        &self,
-        key: &DataKey,
-        context: &WrapContext<'_>,
-    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
-        wrap_data_key_for_pair(self, key, context).map(|w| (w.enc, w.wrapped))
-    }
-}
-
-/// The two public keys of the new node. They are given together or not at all, and they are of one kind: an archive key
-/// that is closed to a P-384 key alone would undo what the pair of the node protects.
-pub struct Rewrap<K = P384Recipient> {
-    /// The wrapping key of the new node's key@.
-    pub node: K,
-    /// The key made on the board to open the archive with, once.
-    pub archive: K,
+/// The two public pairs of the new node. They are given together or not at all.
+pub struct Rewrap {
+    /// The wrapping pair of the new node's key@.
+    pub node: PairRecipient,
+    /// The pair made on the board to open the archive with, once.
+    pub archive: PairRecipient,
 }
 
 /// What the operator gives.
-pub struct Request<'a, K = P384Recipient> {
+pub struct Request<'a> {
     pub boundary: &'a str,
     pub source: &'a dyn ArchiveSource,
     /// The name of the archive; None for the newest of the boundary.
     pub archive: Option<&'a str>,
     pub identity: &'a KeyFile,
     pub expect_sha384: &'a str,
-    pub rewrap: Option<Rewrap<K>>,
+    pub rewrap: Option<Rewrap>,
     /// The copies of the audit log to roll forward from; None for `--without-log`.
     pub log: Option<&'a Logs>,
     /// The release that restores.
     pub release: &'a str,
 }
 
-impl<'a, K> Request<'a, K> {
-    /// The same request for these public keys of the new node.
-    #[must_use]
-    pub fn with<N>(self, rewrap: Rewrap<N>) -> Request<'a, N> {
-        Request {
-            boundary: self.boundary,
-            source: self.source,
-            archive: self.archive,
-            identity: self.identity,
-            expect_sha384: self.expect_sha384,
-            rewrap: Some(rewrap),
-            log: self.log,
-            release: self.release,
-        }
-    }
-}
-
-/// The document, and what was found in the log for the operator to read.
+/// The document, and what was found for the operator to read.
 #[derive(Debug)]
 pub struct Made {
     pub input: Input,
+    /// Of the log.
     pub findings: Option<Findings>,
+    /// The data key wraps of the archive that an older release made for a P-384 key alone. `plan` and `apply` leave them out.
+    pub older_wraps_left_out: u64,
 }
 
 fn refused(why: impl Into<String>) -> anyhow::Error {
@@ -171,15 +104,13 @@ impl Identity for Keeping<'_> {
 /// What one reading of an archive gives, after the whole of it was checked against the digest the operator gave.
 struct Archive {
     key: ArchiveKey,
-    /// Whether the archive key is wrapped for a pair.
-    for_pairs: bool,
     /// When the reading of the store began, as the manifest has it.
     created_at: String,
     /// The items of the kinds that were asked for, by kind.
     items: BTreeMap<String, Vec<Item>>,
 }
 
-fn read_archive<K>(request: &Request<'_, K>, kinds: &[&str]) -> anyhow::Result<Archive> {
+fn read_archive(request: &Request<'_>, kinds: &[&str]) -> anyhow::Result<Archive> {
     let boundary = request.boundary;
     let name = match request.archive {
         Some(name) => name.to_owned(),
@@ -199,7 +130,6 @@ fn read_archive<K>(request: &Request<'_, K>, kinds: &[&str]) -> anyhow::Result<A
     };
     let mut reader = Reader::new(file.take(max), &LABELS, &identity).map_err(archive_error)?;
     let manifest = reader.manifest().clone();
-    let for_pairs = is_for_pairs(reader.header());
     let mut items: BTreeMap<String, Vec<Item>> = BTreeMap::new();
     while let Some(item) = reader.next_item().map_err(archive_error)? {
         let kind = item.address.split('/').nth(2).unwrap_or_default();
@@ -232,18 +162,9 @@ fn read_archive<K>(request: &Request<'_, K>, kinds: &[&str]) -> anyhow::Result<A
         .ok_or_else(|| refused("the archive key was not unwrapped"))?;
     Ok(Archive {
         key,
-        for_pairs,
         created_at: manifest.created_at,
         items,
     })
-}
-
-/// Whether an archive is closed to a pair.
-pub(super) fn is_for_pairs(header: &Header) -> bool {
-    header
-        .recipients()
-        .iter()
-        .any(|s| s.method() == PAIR_METHOD)
 }
 
 /// The wraps of one data key, by the label of their recipient.
@@ -253,8 +174,11 @@ type Wraps<'a> = BTreeMap<&'a str, &'a Item>;
 pub(super) struct DataKeys<'a> {
     boundary: &'a str,
     identity: &'a KeyFile,
-    /// The wraps by (tenant of the address, purpose or `secret/<store>`, generation).
+    /// The wraps by (tenant of the address, purpose or `secret/<store>`, generation). A data key whose wraps are all of an
+    /// older release is there with none.
     keys: BTreeMap<(&'a str, &'a str, &'a str), Wraps<'a>>,
+    /// The wraps of an older release.
+    older: u64,
 }
 
 fn not_a_wrap() -> anyhow::Error {
@@ -273,6 +197,7 @@ fn purpose_of(name: &str) -> anyhow::Result<(&str, Option<&str>)> {
 impl<'a> DataKeys<'a> {
     fn new(boundary: &'a str, identity: &'a KeyFile, wraps: &'a [Item]) -> anyhow::Result<Self> {
         let mut keys: BTreeMap<_, Wraps<'a>> = BTreeMap::new();
+        let mut older = 0;
         for item in wraps {
             let mut parts = item.address.splitn(4, '/').skip(1);
             let (Some(tenant), Some(_), Some(id)) = (parts.next(), parts.next(), parts.next())
@@ -281,24 +206,24 @@ impl<'a> DataKeys<'a> {
             };
             let (rest, recipient) = id.rsplit_once('/').ok_or_else(not_a_wrap)?;
             let (name, generation) = rest.rsplit_once('/').ok_or_else(not_a_wrap)?;
-            keys.entry((tenant, name, generation))
-                .or_default()
-                .insert(recipient, item);
+            let of_key = keys.entry((tenant, name, generation)).or_default();
+            if wrap_form(id, &item.value) == WrapForm::Older {
+                older += 1;
+            } else {
+                of_key.insert(recipient, item);
+            }
         }
         Ok(Self {
             boundary,
             identity,
             keys,
+            older,
         })
     }
 
-    /// The wrap of a data key that is for the key of `--identity`, with its label. As key@ does, a pair takes its own wrap,
-    /// and that of its P-384 half when there is none.
-    fn mine(&self, of_key: &Wraps<'a>) -> Option<(&'a str, &'a Item)> {
-        self.identity
-            .wrap_labels()
-            .find_map(|label| of_key.get_key_value(label))
-            .map(|(label, item)| (*label, *item))
+    /// The wrap of a data key that is for the pair of `--identity`.
+    fn mine(&self, of_key: &Wraps<'a>) -> Option<&'a Item> {
+        of_key.get(self.identity.label()).copied()
     }
 
     /// Whether the archive has a data key of the purpose for the tenant.
@@ -337,9 +262,10 @@ impl<'a> DataKeys<'a> {
             return Ok(None);
         };
         let (purpose, store) = purpose_of(name)?;
-        let (label, item) = self.mine(of_key).ok_or_else(|| {
+        let item = self.mine(of_key).ok_or_else(|| {
             refused(format!(
-                "a data key of the purpose {purpose} has no wrap that --identity can open"
+                "a data key of the purpose {purpose} has no wrap that --identity can open{}",
+                older_wraps_hint(self.older)
             ))
         })?;
         let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| not_a_wrap())?;
@@ -348,10 +274,9 @@ impl<'a> DataKeys<'a> {
             tenant: store.unwrap_or(tenant),
             purpose,
             generation: generation.parse().map_err(|_| not_a_wrap())?,
-            recipient: label,
+            recipient: self.identity.label(),
         };
-        // A form that this build does not know, and one form under the label of the other, are refused: a wrap is never
-        // opened as another one than it says it is.
+        // A form that this build does not know is refused: a wrap is never opened as another one than it says it is.
         self.identity
             .open_wrap(&held, &context)
             .ok_or_else(|| {
@@ -369,14 +294,14 @@ impl<'a> DataKeys<'a> {
     }
 
     /// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation) and KV store
-    /// that has none for it yet. A data key that is closed to pairs alone gets no wrap for a P-384 key.
-    fn rewrap<K: NodeKey>(&self, node: &K) -> anyhow::Result<Vec<Added>> {
-        let to = label_of(node.name()).ok_or_else(|| anyhow!("the node's key has no label"))?;
+    /// that has none for it yet.
+    fn rewrap(&self, node: &PairRecipient) -> anyhow::Result<Vec<Added>> {
+        let to = node.label();
         let boundary = self.boundary;
         let mut closed = BTreeMap::<&str, u64>::new();
         let mut add = Vec::new();
         for ((tenant, name, generation), of_key) in &self.keys {
-            if of_key.contains_key(to.as_str()) {
+            if of_key.contains_key(to) {
                 continue;
             }
             let (purpose, store) = purpose_of(name)?;
@@ -387,28 +312,22 @@ impl<'a> DataKeys<'a> {
             let key = self
                 .open(tenant, name, generation)?
                 .ok_or_else(not_a_wrap)?;
-            if K::FORM.is_empty() && of_key.values().all(|i| names_a_form(&i.value)) {
-                return Err(refused(format!(
-                    "a data key of the purpose {purpose} is wrapped for pairs only, and --for-node is a P-384 key alone: \
-                     give the new node's pair"
-                )));
-            }
             let number: u32 = generation.parse().map_err(|_| not_a_wrap())?;
             let context = WrapContext {
                 boundary,
                 tenant: store.unwrap_or(tenant),
                 purpose,
                 generation: number,
-                recipient: &to,
+                recipient: to,
             };
-            let (enc, wrapped) = node.wrap_data_key(&key, &context).map_err(archive_error)?;
+            let wrap = wrap_data_key_for_pair(node, &key, &context).map_err(archive_error)?;
             let value = DataKeyWrap {
                 purpose: purpose.to_owned(),
                 generation: number,
-                recipient: to.clone(),
-                ephemeral_public: enc,
-                wrapped_key: wrapped,
-                form: K::FORM.to_owned(),
+                recipient: to.to_owned(),
+                ephemeral_public: wrap.enc,
+                wrapped_key: wrap.wrapped,
+                form: PAIR_METHOD.to_owned(),
                 ..DataKeyWrap::default()
             }
             .encode_to_vec();
@@ -428,7 +347,8 @@ impl<'a> DataKeys<'a> {
                 .collect::<Vec<_>>()
                 .join(", ");
             return Err(refused(format!(
-                "data keys with no wrap that --identity can open, by purpose: {list}"
+                "data keys with no wrap that --identity can open, by purpose: {list}{}",
+                older_wraps_hint(self.older)
             )));
         }
         Ok(add)
@@ -447,22 +367,15 @@ fn milliseconds(at: &str) -> anyhow::Result<i64> {
 /// # Errors
 ///
 /// [`Refused`]: the archive does not verify, has another digest or boundary or schema version than given, or
-/// `--identity` cannot open it or one of its data keys; the archive or a data key is closed to pairs and the new node's
-/// keys are not pairs; a copy of the log does not verify, holds no `backup.completed` of the archive, or holds what this
-/// release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
-pub fn prepare<K: NodeKey>(request: &Request<'_, K>) -> anyhow::Result<Made> {
+/// `--identity` cannot open it or one of its data keys; a copy of the log does not verify, holds no `backup.completed` of
+/// the archive, or holds what this release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
+pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
     let archive = read_archive(request, &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND])?;
-    if archive.for_pairs && request.rewrap.is_some() && K::FORM.is_empty() {
-        return Err(refused(
-            "the archive is closed to pairs, and --for-archive and --for-node are P-384 keys alone: whoever breaks one of \
-             them could read what the pairs protect; give the pairs",
-        ));
-    }
     let mut input = Input {
         format: input::FORMAT.to_owned(),
         archive_sha384: request.expect_sha384.to_owned(),
         boundary: request.boundary.to_owned(),
-        identity_thumbprint: request.identity.name().to_owned(),
+        identity_thumbprint: request.identity.label().to_owned(),
         node_thumbprint: None,
         without_log: request.log.is_none(),
         logs: Vec::new(),
@@ -473,7 +386,7 @@ pub fn prepare<K: NodeKey>(request: &Request<'_, K>) -> anyhow::Result<Made> {
     let of_kind = |kind: &str| archive.items.get(kind).map_or(&[][..], Vec::as_slice);
     let keys = DataKeys::new(request.boundary, request.identity, of_kind(WRAP_KIND))?;
     if let Some(to) = &request.rewrap {
-        input.node_thumbprint = Some(to.node.name().to_owned());
+        input.node_thumbprint = Some(to.node.label().to_owned());
         input.archive_stanza = Some(
             to.archive
                 .wrap(&LABELS, &archive.key, request.boundary)
@@ -504,44 +417,24 @@ pub fn prepare<K: NodeKey>(request: &Request<'_, K>) -> anyhow::Result<Made> {
         findings = Some(forward.findings);
     }
     input.add.sort_by(|a, b| a.address.cmp(&b.address));
-    input.form().clone_into(&mut input.format);
-    Ok(Made { input, findings })
+    let older_wraps_left_out = keys.older;
+    Ok(Made {
+        input,
+        findings,
+        older_wraps_left_out,
+    })
 }
 
-/// A public key that the operator gives, of either form.
-pub enum PublicKey {
-    P384(P384Recipient),
-    Pair(PairRecipient),
-}
-
-impl PublicKey {
-    fn read(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() == PAIR_PUBLIC_LEN {
-            return PairRecipient::from_bytes(bytes).ok().map(Self::Pair);
-        }
-        P384Recipient::from_spki(bytes).ok().map(Self::P384)
-    }
-
-    /// As a `KeyPlan` lists it: the thumbprint of a P-384 key, the label of a pair.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        match self {
-            Self::P384(key) => key.name(),
-            Self::Pair(pair) => pair.name(),
-        }
-    }
-}
-
-/// The most bytes of a file with a public key: a joined public pair in base64, and the end of its line.
+/// The most bytes of a file with a public pair: its base64, and the end of its line.
 const PUBLIC_KEY_MAX: usize = PAIR_PUBLIC_LEN.div_ceil(3) * 4 + 2;
 
-/// Reads a public key: the SubjectPublicKeyInfo in DER of a P-384 key or the 1,665 octets of a joined public pair, or the
-/// base64 of either as `key check` prints it.
+/// Reads a public pair: its 1,665 joined octets, or the base64 of them as `key check` prints it.
 ///
 /// # Errors
 ///
-/// [`Usage`]: the file cannot be read, or holds neither. Nothing of its content is in the error.
-pub fn read_public_key(flag: &str, path: &Path) -> anyhow::Result<PublicKey> {
+/// [`Usage`]: the file cannot be read, or holds no public pair. [`Refused`] when it holds the public key of a P-384 key
+/// alone, which an older release took. Nothing of its content is in the error.
+pub fn read_public_pair(flag: &str, path: &Path) -> anyhow::Result<PairRecipient> {
     let unreadable =
         |e: std::io::Error| Usage(format!("--{flag}: the file cannot be read ({})", e.kind()));
     let mut bytes = Vec::new();
@@ -550,18 +443,23 @@ pub fn read_public_key(flag: &str, path: &Path) -> anyhow::Result<PublicKey> {
         .take(PUBLIC_KEY_MAX as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(unreadable)?;
-    let text = bytes.trim_ascii();
+    let not_one = || Usage(format!("--{flag}: not a public pair"));
     // One byte more was read than is taken, so a longer file is never read as its beginning.
-    (bytes.len() <= PUBLIC_KEY_MAX)
-        .then(|| {
-            PublicKey::read(&bytes).or_else(|| {
-                URL_SAFE_NO_PAD
-                    .decode(text)
-                    .or_else(|_| STANDARD.decode(text))
-                    .ok()
-                    .and_then(|raw| PublicKey::read(&raw))
-            })
-        })
-        .flatten()
-        .ok_or_else(|| Usage(format!("--{flag}: not a P-384 public key or a public pair")).into())
+    if bytes.len() > PUBLIC_KEY_MAX {
+        return Err(not_one().into());
+    }
+    let text = bytes.trim_ascii();
+    let decoded = URL_SAFE_NO_PAD
+        .decode(text)
+        .or_else(|_| STANDARD.decode(text))
+        .unwrap_or_default();
+    if is_older_key(&bytes) || is_older_key(&decoded) {
+        return Err(refused(format!(
+            "--{flag}: the file holds a P-384 key alone, which this release does not take: give the public pair of an \
+             ML-KEM-1024 and a P-384 key"
+        )));
+    }
+    PairRecipient::from_bytes(&bytes)
+        .or_else(|_| PairRecipient::from_bytes(&decoded))
+        .map_err(|_| not_one().into())
 }

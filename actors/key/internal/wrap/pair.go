@@ -9,9 +9,9 @@ import (
 	"atoom.id/key/pair"
 )
 
-// The second form of a wrap (ADR 0101): a data key sealed for a pair of an ML-KEM-1024 key and a P-384 key, so that whoever
-// wants to open it must break both. The form is atoom's, pair.Form, and its name stands in what the wrap is bound to, so a
-// wrap of one form never opens as one of the other. What sluis binds a wrap to is the same in both forms: Context.info.
+// The form of a wrap (ADR 0101): a data key sealed for a pair of an ML-KEM-1024 key and a P-384 key, so that whoever wants
+// to open it must break both. The form is atoom's, pair.Form, and its name stands in what the wrap is bound to. What sluis
+// binds a wrap to is Context.info.
 
 const (
 	// PairForm is the name of the form, as a DataKeyWrap says it in its field form.

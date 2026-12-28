@@ -45,9 +45,6 @@ connectrpc = { version = "=0.9.1", default-features = false, features = ["json",
 futures = "0.3"
 rustix = { version = "1", features = ["fs", "process", "termios"] }
 saphyr-parser = "=0.4.1"
-# A recovery key file that is locked with a passphrase (src/restore/locked.rs): pkcs8 and its pkcs5 parse the file, and
-# nothing more of them is built. PBKDF2 and AES-256-CBC are aws-lc-rs's.
-pkcs8 = { version = "0.11", default-features = false, features = ["pem", "pkcs5"] }
 serde = "1"
 serde_json = "1"
 # The restore command: RFC 8785 for what the plan digest covers, the precedence of two releases, and the private key of a

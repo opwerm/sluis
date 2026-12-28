@@ -11,13 +11,16 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"sluis.id/actors/key/internal/wrap"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
-// forgery is a plan that a compromised store@ wants key@ to use: it lists the thief's key beside the node's own.
-func (e *testEnv) forgedPlan(thief outsider, ownID string) *configv2alpha1.KeyPlan {
+// forgedPlan is a plan that a compromised store@ wants key@ to use: it lists the thief's pair beside the node's own.
+func (e *testEnv) forgedPlan(thief *wrap.PairPrivate, own *wrap.PairPublic) *configv2alpha1.KeyPlan {
 	plan := proto.Clone(defaultPlan()).(*configv2alpha1.KeyPlan)
-	plan.Recipients = []string{ownID, thief.id}
+	plan.Recipients = []string{own.Label(), thief.Public().Label()}
+	plan.NodeKeys = [][]byte{own.Bytes()}
+	plan.RecoveryKeys = [][]byte{thief.Public().Bytes()}
 	return plan
 }
 
@@ -25,14 +28,14 @@ func (e *testEnv) forgedPlan(thief outsider, ownID string) *configv2alpha1.KeyPl
 // A KeyPlan that is not a plain document of the config source does not start key@: a signed document, a payload the schema refuses,
 // a source with no document. The decoded item that store@ serves says the same as a forgery, and is not read: the thief gets no wrap.
 func TestARefusedKeyPlanOfTheSourceStopsTheStart(t *testing.T) {
-	thief := newOutsider(t)
+	thief := recoveryPair(t)
 	for name, c := range map[string]struct {
 		doc  func(e *testEnv, n *node) []byte // nil removes the document
 		want string
 	}{
 		"a signed document (a JWS) whose payload lists the thief": {
 			func(e *testEnv, n *node) []byte {
-				return jwsLooking(planPayload(t, e.forgedPlan(thief, n.driver.wrappingID())))
+				return jwsLooking(planPayload(t, e.forgedPlan(thief, n.pair())))
 			}, "the document is signed, not plain"},
 		"a payload that has a key the schema does not": {
 			func(*testEnv, *node) []byte {
@@ -48,14 +51,13 @@ func TestARefusedKeyPlanOfTheSourceStopsTheStart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			n := e.newNode(nodeOpts{})
-			e.inject(thief)
 			if doc := c.doc(e, n); doc == nil {
 				e.dropSource(planFile)
 			} else {
 				e.putSource(planFile, doc)
 			}
 			// The decoded item of a compromised store@ says the same, and is no more trusted.
-			e.store.put("key-plan", "", "default", e.forgedPlan(thief, n.driver.wrappingID()))
+			e.store.put("key-plan", "", "default", e.forgedPlan(thief, n.pair()))
 
 			err := n.srv.Init(context.Background())
 			if err == nil || !strings.Contains(err.Error(), "keyplan/default: the KeyPlan of the config source is refused") || !strings.Contains(err.Error(), c.want) {
@@ -91,10 +93,9 @@ func refusals(n *node) []Event {
 func TestARefusedKeyPlanAfterTheStartKeepsTheHeldOne(t *testing.T) {
 	e := newTestEnv(t, "development")
 	a := e.startedNode(nodeOpts{name: "node-1"})
-	thief := newOutsider(t)
-	e.inject(thief)
+	thief := recoveryPair(t)
 	good := e.source(planFile)
-	e.putSource(planFile, jwsLooking(planPayload(t, e.forgedPlan(thief, a.srv.wrappingID))))
+	e.putSource(planFile, jwsLooking(planPayload(t, e.forgedPlan(thief, a.pair()))))
 
 	e.cookieEnvelope(a, "s1") // a new data key: its wraps go to the held list
 	if err := a.srv.Rewrap(context.Background()); err != nil {
@@ -102,7 +103,7 @@ func TestARefusedKeyPlanAfterTheStartKeepsTheHeldOne(t *testing.T) {
 	}
 	e.cookieEnvelope(a, "s2")
 	got := e.wrapRecipients()
-	if got[thief.label] != 0 || got[a.srv.recipient] == 0 || len(got) != 1 {
+	if got[thief.Public().Label()] != 0 || got[a.srv.pairLabel] == 0 || len(got) != 1 {
 		t.Fatalf("wrap recipients = %v, want this node only", got)
 	}
 	r := refusals(a)
@@ -111,7 +112,7 @@ func TestARefusedKeyPlanAfterTheStartKeepsTheHeldOne(t *testing.T) {
 		t.Fatalf("audited refusals = %+v, want one that says the document is signed and the held plan stays", r)
 	}
 	// The thief's wraps never appear in anything the fact says.
-	if strings.Contains(r[0].Fields["why"].(string), thief.id) {
+	if strings.Contains(r[0].Fields["why"].(string), thief.Public().Label()) {
 		t.Fatal("the audit fact repeats the thief's key")
 	}
 	// The good document comes back: key@ follows it, with no new refusal.
@@ -191,9 +192,8 @@ func TestAnOlderKeyPlanOfTheSourceIsTakenLikeAnyOther(t *testing.T) {
 	e := newTestEnv(t, "development")
 	a := e.startedNode(nodeOpts{name: "node-1"})
 	older := e.source(planFile) // lists node-1 only
-	o := newOutsider(t)
-	e.inject(o)
-	e.list(o.id) // lists node-1 and o
+	o := recoveryPair(t)
+	e.listRecovery(o) // lists node-1 and o
 	if err := a.srv.Rewrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestAnOlderKeyPlanOfTheSourceIsTakenLikeAnyOther(t *testing.T) {
 	e.putSource(planFile, older)
 	e.cookieEnvelope(a, "s1")
 	got := e.wrapRecipients()
-	if got[o.label] != 0 || got[a.srv.recipient] == 0 || len(got) != 1 {
+	if got[o.Public().Label()] != 0 || got[a.srv.pairLabel] == 0 || len(got) != 1 {
 		t.Fatalf("wrap recipients = %v, want this node only: the older list is in force", got)
 	}
 	if a.srv.plan.last.sha384 != sha384Hex(older) {
@@ -234,9 +234,7 @@ func TestARestartTakesTheKeyPlanOfTheSource(t *testing.T) {
 	d := newFakeDriver("software")
 	a := e.startedNode(nodeOpts{name: "node-1", driver: d, stateDir: state})
 	older := e.source(planFile)
-	o := newOutsider(t)
-	e.inject(o)
-	e.list(o.id)
+	e.listRecovery(recoveryPair(t))
 	if err := a.srv.Rewrap(context.Background()); err != nil {
 		t.Fatal(err)
 	}

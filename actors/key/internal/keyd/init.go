@@ -15,7 +15,6 @@ import (
 	"math/big"
 	"net"
 	"os"
-	"slices"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -173,7 +172,7 @@ func (s *Server) Check(ctx context.Context) error {
 	if err := s.checkTransport(ctx); err != nil {
 		return err
 	}
-	problems := s.checkRecipients(ctx, plan, b.GetDefaultTenant())
+	problems := s.checkRecipients(ctx, plan)
 	// This node's entry of the slot map, for the harness that signs it into the KeyPlan (D20b). It is printed whatever
 	// the recipients say: a node joins by being read first.
 	line, err := s.slotMapLine(ctx, plan)
@@ -236,7 +235,12 @@ func (s *Server) Init(ctx context.Context) error {
 	}
 	s.cache = newCache(ttl, s.now)
 
-	if _, err := plannedRecipients(plan); err != nil {
+	list, err := wrapListOf(plan)
+	if err != nil {
+		return err
+	}
+	pairs, err := planPairs(plan)
+	if err != nil {
 		return err
 	}
 	if err := s.ensureKeys(ctx, plan); err != nil {
@@ -266,23 +270,14 @@ func (s *Server) Init(ctx context.Context) error {
 		// the reviewed files and sees a lag (ADR 0005, "Freshness at a cold start"). There is no seq: nothing is signed.
 		"keyplan_sha384": s.plan.last.sha384, "boundary_sha384": s.boundary.last.sha384,
 	}})
-	listed, _ := plannedRecipients(plan)
-	pairs, _ := planPairs(plan)
-	own := slices.Contains(listed, s.wrappingID)
-	if pairs != nil {
-		// Under a plan of pairs the node is listed by its pair: the P-384 half alone does not list it.
-		own = slices.Contains(listed, s.pairLabel)
-		s.warnOwnPair(pairs)
-	}
+	s.warnOwnPair(pairs)
+	// The node is listed by its pair: the P-384 half alone does not list it.
+	own := list.labels[s.pairLabel]
 	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "pair_label", s.pairLabel, "purposes", len(s.keys),
 		"cache_ttl", s.cache.ttl.String(), "wrapping_key_id", s.wrappingID, "listed", own)
-	switch {
-	case !own && pairs != nil:
+	if !own {
 		slog.Warn("this node's pair is not in the KeyPlan recipients: it makes no data key and gets no wrap until it is listed",
 			"pair_label", s.pairLabel)
-	case !own:
-		slog.Warn("this node's wrapping key is not in the KeyPlan recipients: it makes no data key and gets no wrap until it is listed",
-			"wrapping_key_id", s.wrappingID)
 	}
 	return nil
 }
@@ -450,6 +445,3 @@ func spkiThumbprint(spki []byte) (string, error) {
 	}
 	return thumbprint(pub)
 }
-
-// validRecipientID reports whether id has the form of a thumbprint: the unpadded base64url of 32 bytes.
-func validRecipientID(id string) bool { return pinrelease.IsThumbprint(id) }

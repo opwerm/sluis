@@ -35,6 +35,7 @@ import (
 	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"atoom.id/key/gen/atoom/key/v1alpha1/keyv1alpha1connect"
 	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
@@ -471,13 +472,18 @@ func newFakeDriver(storeName string) *fakeDriver {
 	return &fakeDriver{store: storeName, keys: map[string]*ecdsa.PrivateKey{}, rsaKeys: map[string]*rsa.PrivateKey{}}
 }
 
-// wrappingID makes the wrapping key if there is none and returns its RFC 7638 thumbprint: the id a KeyPlan lists.
-func (d *fakeDriver) wrappingID() string {
+// wrappingSPKI makes the wrapping key if there is none and returns its public key.
+func (d *fakeDriver) wrappingSPKI() []byte {
 	res, err := d.Ensure(context.Background(), connect.NewRequest(&keyv1alpha1.EnsureRequest{Purpose: "wrapping", Algorithm: "ECDH-P384"}))
 	if err != nil {
 		panic(err)
 	}
-	id, err := spkiThumbprint(res.Msg.GetSpkiDer())
+	return res.Msg.GetSpkiDer()
+}
+
+// wrappingID is the RFC 7638 thumbprint of the wrapping key: the id of its certificate and its pair file.
+func (d *fakeDriver) wrappingID() string {
+	id, err := spkiThumbprint(d.wrappingSPKI())
 	if err != nil {
 		panic(err)
 	}
@@ -761,16 +767,57 @@ func (e *testEnv) dropSource(name string) {
 	}
 }
 
-// list adds recipients to the KeyPlan, as a reviewed commit would.
-func (e *testEnv) list(ids ...string) {
+// listNodes adds the pairs of nodes to the KeyPlan, as a reviewed commit would.
+func (e *testEnv) listNodes(pairs ...*wrap.PairPublic) {
 	e.t.Helper()
 	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
-	for _, id := range ids {
-		if !slices.Contains(plan.Recipients, id) {
-			plan.Recipients = append(plan.Recipients, id)
+	for _, p := range pairs {
+		if !slices.Contains(plan.Recipients, p.Label()) {
+			plan.Recipients = append(plan.Recipients, p.Label())
+			plan.NodeKeys = append(plan.NodeKeys, p.Bytes())
 		}
 	}
 	e.putPlan(plan)
+}
+
+// listRecovery adds the pairs of backup recovery keys to the KeyPlan. Nothing is written to the store.
+func (e *testEnv) listRecovery(pairs ...*wrap.PairPrivate) {
+	e.t.Helper()
+	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+	for _, p := range pairs {
+		plan.Recipients = append(plan.Recipients, p.Public().Label())
+		plan.RecoveryKeys = append(plan.RecoveryKeys, p.Public().Bytes())
+	}
+	e.putPlan(plan)
+}
+
+// pairIn is the pair of the wrapping key in a state directory. It makes the file when there is none, as the first start of
+// a node does, so that a test can list a node before it starts.
+func (e *testEnv) pairIn(stateDir string, wrappingSPKI []byte) *wrap.PairPublic {
+	e.t.Helper()
+	point, err := wrappingPoint(wrappingSPKI)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	thumb, err := spkiThumbprint(wrappingSPKI)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	noAgree := func(context.Context, *ecdh.PublicKey) ([]byte, error) { return nil, errors.New("not in this test") }
+	if err := makePair(stateDir, thumb, point, noAgree); err != nil {
+		e.t.Fatal(err)
+	}
+	p, err := readPair(stateDir, thumb, point, noAgree, os.Getuid())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return p.Public()
+}
+
+// pair is the public pair of the node, started or not.
+func (n *node) pair() *wrap.PairPublic {
+	n.e.t.Helper()
+	return n.e.pairIn(n.srv.cfg.StateDir, n.driver.wrappingSPKI())
 }
 
 // node is one key@ with its driver, its auditor and its sockets.
@@ -791,7 +838,7 @@ type nodeOpts struct {
 	driver    *fakeDriver
 	audit     Auditor
 	transport string // the emit socket, for the check command
-	// unlisted leaves the node's wrapping key out of the KeyPlan, as a node is until a commit lists it.
+	// unlisted leaves the node's pair out of the KeyPlan, as a node is until a commit lists it.
 	unlisted bool
 	// stateDir is key@'s durable state; empty makes a new one, as a node with a new disk has.
 	stateDir string
@@ -832,19 +879,15 @@ func (e *testEnv) newNode(o nodeOpts) *node {
 		o.audit = &recorder{}
 	}
 	rec, _ := o.audit.(*recorder)
-	if !o.unlisted {
-		if o.real != nil {
-			id, err := spkiThumbprint(o.real.ensure(e.t, "wrapping", "ECDH-P384"))
-			if err != nil {
-				e.t.Fatal(err)
-			}
-			e.list(id)
-		} else {
-			e.list(o.driver.wrappingID())
-		}
-	}
 	if o.stateDir == "" {
 		o.stateDir = shortDir(e.t)
+	}
+	if !o.unlisted {
+		if o.real != nil {
+			e.listNodes(e.pairIn(o.stateDir, o.real.ensure(e.t, "wrapping", "ECDH-P384")))
+		} else {
+			e.listNodes(e.pairIn(o.stateDir, o.driver.wrappingSPKI()))
+		}
 	}
 	runDir := shortDir(e.t)
 	for _, c := range registry.CallersOf("key") {

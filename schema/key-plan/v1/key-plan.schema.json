@@ -41,7 +41,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$|^[a-z2-7]{52}$"
           },
-          "description": "The signed list of wrap recipients (0006 \"Who may receive a wrap\"), the recovery recipient's included. key@ wraps a data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638 thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. With such a plan key@ wraps every data key for every pair, and a restore wraps for the new node's. Who receives an archive is the BackupPlan's."
+          "description": "The signed list of wrap recipients (0006 \"Who may receive a wrap\"), the recovery recipient's included. key@ wraps a data key to these and to no one else. Each is the label of a pair of an ML-KEM-1024 key and a P-384 key (0101), 52 characters of lower-case base32. The loader checks the canonical form of the last character. The pattern also takes the 43 characters of a thumbprint, by which an earlier release listed a P-384 key alone: the loader refuses that by name. An empty list is the plan of an installation before its first pair is listed. Who receives an archive is the BackupPlan's."
         },
         "slot_map": {
           "type": [
@@ -62,7 +62,7 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]*$"
           },
-          "description": "The public keys of the backup recovery recipients (0006 \"The backup recovery key\"), whose private keys are held outside the installation. In the older form each is the SubjectPublicKeyInfo in DER of an ECDH P-384 key, and its thumbprint is in `recipients` too. In the form that names pairs each is a joined public pair of 1,665 octets (the ML-KEM-1024 half, then the P-384 point), and its label is in `recipients`. `recipients` stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and never from the store. None is listed twice, and none has the P-384 key of a node in the slot map."
+          "description": "The public keys of the backup recovery recipients (0006 \"The backup recovery key\"), whose private keys are held outside the installation. Each is a joined public pair of 1,665 octets (the ML-KEM-1024 half, then the P-384 point), and its label is in `recipients`. The loader refuses a P-384 key alone by name. `recipients` stays the one answer to who may receive a wrap. key@ takes the public key of such a recipient from here and never from the store. None is listed twice, and none has the P-384 key of a node in the slot map."
         },
         "node_keys": {
           "type": [
@@ -73,11 +73,11 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]*$"
           },
-          "description": "Only in a plan that names pairs: the joined public pair of each node. The labels of `recovery_keys` and `node_keys` together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384 half of one of these."
+          "description": "The joined public pair of each node. The labels of `recovery_keys` and `node_keys` together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384 half of one of these."
         },
         "remove_unlisted_wraps": {
           "type": "boolean",
-          "description": "Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps of a data key for a recipient that `recipients` does not list, once every listed recipient has one and the node has proved that they hold the same key (0101). There is no way back except an archive. It needs a `recipients` that is not empty."
+          "description": "Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps for a pair that `recipients` does not list, once every listed pair has one and the node has opened its own (0101). There is no way back except an archive. It needs a `recipients` that is not empty."
         }
       },
       "required": [

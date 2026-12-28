@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"sluis.id/actors/key/internal/envelope"
-	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
@@ -32,48 +31,33 @@ import (
 // a call or a key is added.
 func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 	e := newTestEnv(t, "development")
-	recovery := newOutsider(t)
-	e.list(recovery.id)
-	e.inject(recovery)
+	recovery := recoveryPair(t)
+	label := recovery.Public().Label()
+	e.listRecovery(recovery)
 	n, spy := e.spiedNode("node-1")
 	ctx := context.Background()
 
 	env := e.cookieEnvelope(n, "s1")
-	if got := e.wrapRecipients(); got[recovery.label] != 1 || got[n.srv.recipient] != 1 {
+	if got := e.wrapRecipients(); got[label] != 1 || got[n.srv.pairLabel] != 1 {
 		t.Fatalf("wrap recipients = %v, want one wrap each for the node and the recovery recipient", got)
 	}
 	// The wrap made for the recovery recipient, and the key its holder gets from it.
-	key := ownWrapOf(t, e, "", "cookie", recovery.label)
-	eph, err := wrap.ParsePublic(key.GetEphemeralPublic())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ek, err := recovery.priv.ECDH()
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret, err := ek.ECDH(eph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dk, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: envelope.NoTenant, Purpose: "cookie", Generation: 1, Recipient: recovery.label}, secret, key.GetWrappedKey())
-	if err != nil {
-		t.Fatalf("the holder cannot open the recovery wrap: %v", err)
-	}
+	key := ownWrapOf(t, e, "", "cookie", label)
+	dk := openAsHolder(t, e, recovery, "", "cookie")
 	if pt, err := envelope.Open(dk, env, envelope.Address{Boundary: testBoundary, Tenant: envelope.NoTenant, Kind: "cookie", ID: "s1"}); err != nil || string(pt) != "a cookie" {
 		t.Fatalf("the recovery key does not open the value: %q, %v", pt, err)
 	}
 
 	// key@, asked to open the recovery wrap, has no key to do it with.
 	ref := keyRef{purpose: "cookie", generation: 1}
-	if _, err := n.srv.unwrap(ctx, ref, key.GetRecipient(), key); err == nil {
+	if _, err := n.srv.unwrap(ctx, ref, key); err == nil {
 		t.Fatal("key@ opened a wrap made for the recovery recipient")
 	}
-	// ...and not by relabelling it as its own: the wrap is still made for another key, so the node's wrapping key
-	// derives another secret.
+	// ...and not by relabelling it as its own: the wrap is still made for another pair, so neither half of the node's
+	// derives its secret.
 	relabelled := proto.Clone(key).(*keyv2alpha1.DataKeyWrap)
-	relabelled.Recipient = n.srv.recipient
-	if got, err := n.srv.unwrap(ctx, ref, n.srv.recipient, relabelled); err == nil || got != nil {
+	relabelled.Recipient = n.srv.pairLabel
+	if got, err := n.srv.unwrap(ctx, ref, relabelled); err == nil || got != nil {
 		t.Fatalf("key@ opened the recovery wrap relabelled as its own: %v", err)
 	}
 
@@ -81,14 +65,14 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 	// whose wrap was removed). key@ cannot open the key by the recovery wrap and does not make a second one.
 	e.store.mu.Lock()
 	for k, it := range e.store.items {
-		if it.GetAddress().GetKind() == "data-key-wrap" && strings.HasSuffix(it.GetAddress().GetId(), "/"+n.srv.recipient) {
+		if it.GetAddress().GetKind() == "data-key-wrap" && strings.HasSuffix(it.GetAddress().GetId(), "/"+n.srv.pairLabel) {
 			delete(e.store.items, k)
 		}
 	}
 	e.store.mu.Unlock()
 	n.srv.cache.wipeAll()
 	before := e.store.wrapWriteCount()
-	_, err = open1(n.client("session"), "cookie", "cookie", "", "s1", env, nil)
+	_, err := open1(n.client("session"), "cookie", "cookie", "", "s1", env, nil)
 	wantRefusal(t, err, connect.CodeUnavailable, "wrap")
 	_, err = seal1(n.client("session"), "cookie", "cookie", "", "s2", []byte("x"), nil)
 	wantRefusal(t, err, connect.CodeUnavailable, "wrap")
@@ -106,7 +90,7 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 		if r.GetPurpose() != wrappingPurpose {
 			t.Errorf("an ECDH under %q", r.GetPurpose())
 		}
-		if bytes.Equal(r.GetPeerPublic(), recovery.spki) {
+		if bytes.HasSuffix(recovery.Public().Bytes(), r.GetPeerPublic()) {
 			t.Error("the recovery key was used as a peer")
 		}
 	}

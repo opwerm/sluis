@@ -7,9 +7,6 @@ use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair};
-
 const LOCAL: &str = include_str!("../../../tests/installations/local/bootstrap.yaml");
 
 fn store(args: &[&str]) -> Output {
@@ -154,11 +151,10 @@ fn check_refuses_a_file_another_uid_can_write_and_a_file_that_is_not_the_schema(
 fn restore_plan_tells_a_usage_error_from_a_driver_that_does_not_answer() {
     let dir = tempfile::tempdir().unwrap();
     let file = write_bootstrap(dir.path(), LOCAL, 0o600);
-    let key = dir.path().join("identity.der");
-    // A P-384 key of this run, in the form the flag takes.
-    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_ASN1_SIGNING, &SystemRandom::new())
-        .unwrap();
-    std::fs::write(&key, pkcs8.as_ref()).unwrap();
+    // A pair of this run, in the form the flag takes.
+    let key = dir.path().join("restore.pair");
+    let o = store(&["restore", "pair", "--out", key.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     let not_a_key = dir.path().join("not-a-key.der");
     std::fs::write(&not_a_key, b"not a key").unwrap();
     let plan = |identity: &Path, expect: &str| {

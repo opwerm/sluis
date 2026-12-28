@@ -23,8 +23,6 @@ use sluis_backup::pair::{AgreeError, PairKey, PairRecipient};
 use sluis_kit::cli::Refused;
 use zeroize::Zeroizing;
 
-use super::source::P384Key;
-
 /// The most octets of the content.
 const MAX: usize = 4 * 1024;
 const SEED: usize = 64;
@@ -62,13 +60,10 @@ type Agree =
 pub(super) struct Pair {
     pub(super) key: PairKey<Agree>,
     pub(super) recipient: PairRecipient,
-    /// The P-384 half alone: what was closed to it before there was a pair is opened with it, as key@ does.
-    pub(super) half: P384Key,
 }
 
 impl Pair {
-    fn of(seed: &[u8; SEED], half: P384Key) -> anyhow::Result<Self> {
-        let private = half.shared();
+    fn of(seed: &[u8; SEED], private: PrivateKey) -> anyhow::Result<Self> {
         let point = private
             .compute_public_key()
             .map_err(|_| anyhow!("the public half of the pair cannot be made"))?;
@@ -84,11 +79,7 @@ impl Pair {
             .map_err(|_| anyhow!("the pair cannot be made of its halves"))?;
         let recipient = PairRecipient::from_bytes(key.public().as_bytes())
             .map_err(|_| anyhow!("the public half of the pair cannot be read"))?;
-        Ok(Self {
-            key,
-            recipient,
-            half,
-        })
+        Ok(Self { key, recipient })
     }
 }
 
@@ -203,7 +194,7 @@ pub(super) fn read(content: &[u8]) -> anyhow::Result<Pair> {
         PrivateKey::from_private_key(&ECDH_P384, &scalar).map_err(|_| refused(SCALAR_RANGE))?;
     let mut raw = Zeroizing::new([0; SEED]);
     raw.copy_from_slice(&seed);
-    let pair = Pair::of(&raw, P384Key::of(private)?)?;
+    let pair = Pair::of(&raw, private)?;
     let public = pair.key.public();
     if public.p384() != point.as_slice() {
         return Err(refused(OTHER_P384));
@@ -234,7 +225,7 @@ pub(super) fn make() -> anyhow::Result<(Zeroizing<Vec<u8>>, Pair)> {
         }
     }
     let private = private.ok_or_else(|| anyhow!("no P-384 key can be made"))?;
-    let made = Pair::of(&seed, P384Key::of(private)?)?;
+    let made = Pair::of(&seed, private)?;
     let public = made.key.public();
     let (mlkem, seed) = (text(public.mlkem1024())?, text(&*seed)?);
     let (point, scalar) = (text(public.p384())?, text(&*scalar)?);

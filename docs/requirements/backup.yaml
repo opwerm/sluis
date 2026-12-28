@@ -430,7 +430,7 @@ requirements:
       - {kind: integration-test, ref: "the archive key of a test installation is wrapped by the dedicated key; the header holds the wrapped copy"}
   - id: REQ-BACKUP-019
     area: BACKUP
-    statement: "On boards the archive key MUST be wrapped by ECDH P-384 for the key-agreement public keys named in the plan, which key@ gives exporter@ as public keys only."
+    statement: "On boards exporter@ MUST wrap the archive key with the public halves of the pairs that the BackupPlan names and hold no private half."
     rationale: "The job can then wrap the key without being able to unwrap it (ADR 0010)."
     level: MUST
     source: design-decision
@@ -1203,13 +1203,12 @@ requirements:
     rationale: "A recovery key in a password manager needs a second protection (ADR 0006)."
     level: MUST
     source: design-decision
-    status: done
-    milestone: parity
+    status: withdrawn
+    superseded_by: [REQ-BACKUP-096]
     runtimes: all
     actors: [store]
     standards: []
     issues: [835]
-    tests: [actors/store/tests/restore_prepare/locked.rs, actors/store/src/restore/locked.rs]
     verification:
       - {kind: integration-test, ref: "a locked key file opens with its passphrase; a wrong passphrase is refused"}
   - id: REQ-BACKUP-089
@@ -1224,7 +1223,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [835]
-    tests: [actors/store/tests/restore_prepare/locked.rs]
+    tests: [actors/store/tests/restore_prepare/locked.rs, actors/store/tests/restore_prepare/recovery.rs]
     verification:
       - {kind: integration-test, ref: "a passphrase given as an argument or in the environment is refused or not read"}
   - id: REQ-BACKUP-090
@@ -1239,7 +1238,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [834]
-    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go, actors/store/tests/restore_prepare/mod.rs]
+    tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go, actors/store/tests/restore_prepare/mod.rs, actors/store/tests/restore_prepare/pairs.rs]
     verification:
       - {kind: test-vectors, ref: "an archive whose first recipient has an unknown method opens with the key of the second"}
   - id: REQ-BACKUP-091
@@ -1256,7 +1255,7 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "an archive of pairs, an older archive and one with both kinds of wraps are restored, and the pair of the new node opens every data key"}
+      - {kind: integration-test, ref: "an archive of pairs is restored, also one that holds older wraps beside the ones for pairs, and the pair of the new node opens every data key"}
   - id: REQ-BACKUP-092
     area: BACKUP
     statement: "A restore MUST refuse a pair file whose content is not canonical or whose public halves are not those of its private halves."
@@ -1286,10 +1285,10 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "a wrap with an unknown form is refused by that name, and a wrap of one form under the name of the other does not open"}
+      - {kind: integration-test, ref: "a wrap with an unknown form is refused by that name, and a wrap of the older form under the name of the pair does not open"}
   - id: REQ-BACKUP-094
     area: BACKUP
-    statement: "A restore MUST NOT wrap for a P-384 key alone a key that is wrapped for pairs only."
+    statement: "A restore MUST NOT wrap a data key or the key of an archive for a P-384 key alone."
     rationale: "One wrap for a P-384 key alone undoes what the pair protects (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1301,11 +1300,11 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "prepare refuses P-384 keys for an archive of pairs and for a data key with pair wraps only; plan refuses a prepared document that has such a wrap"}
+      - {kind: integration-test, ref: "prepare refuses a P-384 key alone for the node and for the archive; plan refuses a prepared document that adds such a wrap"}
   - id: REQ-BACKUP-095
     area: BACKUP
-    statement: "A prepared document that holds something of a pair MUST have the form `restore-input/2`."
-    rationale: "A reader that knows the first form only then refuses the document instead of misreading a label as a thumbprint (ADR 0101)."
+    statement: "A prepared document MUST have the form `restore-input/2` and name pairs only."
+    rationale: "A document of an older release, `restore-input/1`, wraps for P-384 keys alone (ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1316,7 +1315,55 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "a document of pairs has the second form and one without pairs the first; each under the name of the other is refused"}
+      - {kind: integration-test, ref: "a document of the first form, and one of the second that names a thumbprint or a P-384 key alone, are refused by name"}
+  - id: REQ-BACKUP-105
+    area: BACKUP
+    statement: "A reader of an archive MUST refuse by name an archive that has a recipient of the older method, for a P-384 key alone."
+    rationale: "Such an archive opens for whoever breaks P-384, and the operator learns that the release that made it is the one that opens it (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - kits/rust/sluis-backup/src/tests.rs
+      - kits/conformance/backup/vectors_test.go
+      - actors/store/tests/restore_prepare/pairs.rs
+    verification:
+      - {kind: test-vectors, ref: "archives with the older method alone and beside a pair are refused as older-method by the Rust reader and by the Go reader of the conformance kit"}
+  - id: REQ-BACKUP-106
+    area: BACKUP
+    statement: "A restore MUST leave out the data key wraps for a P-384 key alone that an archive holds and say how many they are."
+    rationale: "Nothing in this release opens such a wrap, and it would bring back what the pair protects from (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "an archive of pairs with older wraps in it: prepare, plan and apply print the count, the plan digest covers it, the restored store holds none, and a data key with older wraps alone is refused"}
+  - id: REQ-BACKUP-107
+    area: BACKUP
+    statement: "The BackupPlan loaders MUST refuse by name a public key that is a P-384 key alone."
+    rationale: "An archive for such a key would open for whoever breaks P-384 (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [exporter, store]
+    standards: []
+    issues: [1029]
+    tests: [actors/store/src/config/rules.rs, actors/exporter/tests/backup.rs]
+    verification:
+      - {kind: test-vectors, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json for the BackupPlan; exporter@ makes no archive under such a plan"}
   - id: REQ-BACKUP-096
     area: BACKUP
     statement: "`store restore prepare` MUST open the recovery file of a pair that ritueel makes, version 1."

@@ -1,22 +1,19 @@
 # shellcheck shell=bash
-# The form of the keys of a board installation (ADR 0101, docs/reference/signed-config.md): pairs of an ML-KEM-1024 and a
-# P-384 key, or the older P-384 keys. Sourced by boards.sh and prepare.sh.
+# The keys of a board installation are pairs of an ML-KEM-1024 and a P-384 key (ADR 0101, docs/reference/signed-config.md).
+# Sourced by boards.sh and prepare.sh.
 #
-# SLUIS_BOARDS_KEY_FORM says it for a run. Unset, the installation keeps the form that the last successful `recipients` or
-# `prepare` recorded in STATE/key-form, and an installation with no record has P-384 keys: a redeploy changes nothing by
-# itself. So a run of pairs stays one until a run says p384, which is the way back.
+# A successful `recipients` or `prepare` records `pair` in STATE/key-form. An installation from before the pairs has another
+# value there, or a recipients file and no record: its data keys are wrapped for P-384 keys alone, and this release opens
+# none of them.
 
-boards_key_form() { # state: prints pair or p384
-	case "${SLUIS_BOARDS_KEY_FORM:-}" in
-	pair | p384) echo "$SLUIS_BOARDS_KEY_FORM" ;;
-	'')
-		if [ -s "$1/key-form" ]; then cat "$1/key-form"; else echo p384; fi
-		;;
-	*)
-		echo "boards: SLUIS_BOARDS_KEY_FORM is '$SLUIS_BOARDS_KEY_FORM', want pair or p384" >&2
-		return 2
-		;;
-	esac
+refuse_older_installation() { # state: fails, and says why, when the state is of an installation with P-384 keys alone
+	if [ -s "$1/key-form" ]; then
+		[ "$(<"$1/key-form")" != pair ] || return 0
+	else
+		[ -s "$1/recipients" ] || return 0
+	fi
+	echo "boards: the keys of the installation in $1 are of the older form (P-384 keys alone), which this release does not open: make the installation new, with 'SLUIS_PURGE_STATE=1 just boards-undeploy' on every board and an empty state directory. Nothing was changed." >&2
+	return 1
 }
 
 # The files of the state that hold pairs: `pairs` has the lines `board=ID PAIR`, the thumbprint of the board's wrapping key

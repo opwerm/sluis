@@ -8,7 +8,7 @@ sidebar:
 
 A backup archive is one file: a tar of a manifest and one file for each backed-up kind, encrypted as a whole under a key made for that archive ([0010](/decisions/0010-backup-and-recovery/)). This page is the format, version 1. It is written so that a tool outside sluis can open an archive once it has one recipient's private key ([REQ-BACKUP-006](/requirements/backup/#REQ-BACKUP-006)).
 
-**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, [the vectors](#vectors), and [the backup job](#the-backup-job) of exporter@, which writes to the directory of its blob driver, or to a bucket with the [S3 blob driver](/runtimes/bare-metal/#backups-to-a-bucket) (run from an external test board), [`store restore plan`](/reference/cli/#store-restore-plan), which checks an archive against a target, [`store restore apply`](/reference/cli/#store-restore-apply), which writes it, and [`store restore prepare`](/reference/cli/#store-restore-prepare), which wraps the data keys of an archive for a new node and reads what was withdrawn since from a copy of the audit log, on the operator's machine. `plan` and `apply` can leave out the data key wraps of a stolen node (`--without-recipient`). The three open an archive of [pairs](#the-wrap-for-a-pair) with [a pair in an unlocked file](/operations/restore/#a-restore-with-pairs), and `prepare` also with [a recovery pair in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). **Planned:** the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
+**Built:** the format as a library, `kits/rust/sluis-backup`, which writes, reads and checks an archive, [the vectors](#vectors), and [the backup job](#the-backup-job) of exporter@, which writes to the directory of its blob driver, or to a bucket with the [S3 blob driver](/runtimes/bare-metal/#backups-to-a-bucket) (run from an external test board), [`store restore plan`](/reference/cli/#store-restore-plan), which checks an archive against a target, [`store restore apply`](/reference/cli/#store-restore-apply), which writes it, and [`store restore prepare`](/reference/cli/#store-restore-prepare), which wraps the data keys of an archive for a new node and reads what was withdrawn since from a copy of the audit log, on the operator's machine. `plan` and `apply` can leave out the data key wraps of a stolen node (`--without-recipient`). The three open an archive with [a pair in an unlocked file](/reference/cli/#store-restore-pair), and `prepare` also with [a recovery pair in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). **Planned:** the wrap for the keys of a cloud or a card. The paths on this page are in the v2 source and come with the next release.
 
 ## At a glance
 
@@ -21,7 +21,7 @@ chunk 0 | chunk 1 | … | the last chunk            nonce (12) | ciphertext (1 t
 
 - **The JSON is canonical** ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)) everywhere: the header, the manifest and every item. A reader refuses any other spelling, an unknown field and a field twice, so that two readers never see two things in one archive.
 - **Bytes in JSON are standard base64 with padding,** a digest is SHA-384 in lower-case hex, a 64-bit number of an item is a string, and a time is RFC 3339 in UTC with a `Z` and no fraction, or one of 3, 6 or 9 digits that does not end in `000`. This is the standard Protobuf JSON mapping.
-- **The algorithms are the approved set** ([0006](/decisions/0006-keys-and-sealing/#algorithms)): AES-256-GCM, HKDF-SHA384, HMAC-SHA384, SHA-384, ECDH P-384 and AES key wrap. [The wrap for a pair](#the-wrap-for-a-pair) adds ML-KEM-1024, and SHA3-256 to join its two secrets. The construction is that of `age` (a wrapped file key, a MAC over the header, a chunked payload) with these algorithms in place of its own, which are not approved.
+- **The algorithms are the approved set** ([0006](/decisions/0006-keys-and-sealing/#algorithms)): AES-256-GCM, HKDF-SHA384, HMAC-SHA384 and SHA-384, and for [the wrap for a pair](#the-wrap-for-a-pair) ECDH P-384, ML-KEM-1024, and SHA3-256 to join its two secrets. The construction is that of `age` (a wrapped file key, a MAC over the header, a chunked payload) with these algorithms in place of its own, which are not approved.
 
 ## The header
 
@@ -35,18 +35,17 @@ chunk 0 | chunk 1 | … | the last chunk            nonce (12) | ciphertext (1 t
 | `recipients[].wrapped` | The wrapped key | By the method |
 | `salt` | The salt of the key derivation, random for each archive | 32 bytes |
 
-There are two methods, and each has its own bounds. A reader refuses a header with a recipient outside the bounds of its method:
+There is one method. A reader refuses a header with a recipient outside its bounds:
 
 | Method | `recipient` | `enc` | `wrapped` |
 |---|---|---|---|
-| `ECDH-P384-HKDF-SHA384-A256KW`, [for a P-384 key](#the-wrap-for-a-p-384-key) | The [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, 43 characters | At most 1024 bytes | 1 to 1024 bytes |
 | `atoom-key-pair-v1`, [for a pair](#the-wrap-for-a-pair) | The label of the pair, 52 characters | Exactly 1665 bytes | Exactly 48 bytes |
 
-**The backup job writes the method that its `BackupPlan` asks for:** the first for a plan of P-384 keys, the second for a [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan). One archive holds one method only. [A restore](/operations/restore/#a-restore-with-pairs) opens both. **Do not use a plan of pairs where the backup matters yet:** it was run on one test board only ([Move an installation to pairs](/operations/pairs/)).
+**A reader refuses an archive of an earlier preview build by name.** Those builds could wrap the archive key for a P-384 key alone, with the method `ECDH-P384-HKDF-SHA384-A256KW`. An archive with one such recipient is refused whole (`older-method`), also when it has pairs beside it, before any key is used: [restore it with the build that made it](/operations/pairs/#move-an-older-installation).
 
 - **The header is at most 64 KiB,** whatever its recipients are. A recipient that is a pair takes about 2.4 KB, so a header with 16 of them has about 39 KB.
 - **It is in clear.** Whoever holds an archive sees the name of the boundary and which public keys can open it, and nothing else.
-- **A reader passes over a recipient whose method it does not know,** so a later kind of key is a new method and not a new version of the format ([REQ-BACKUP-090](/requirements/backup/#REQ-BACKUP-090)). It does no key agreement with such a recipient and only holds it to wider bounds: a `recipient` of 1 to 128 letters, digits, `-` and `_`, an `enc` of at most 4096 bytes, and a `wrapped` of 1 to 4096 bytes. The writer writes no method that it does not know.
+- **A reader passes over a recipient whose method it does not know,** the earlier one above excepted, so a later kind of key is a new method and not a new version of the format ([REQ-BACKUP-090](/requirements/backup/#REQ-BACKUP-090)). It does no key agreement with such a recipient and only holds it to wider bounds: a `recipient` of 1 to 128 letters, digits, `-` and `_`, an `enc` of at most 4096 bytes, and a `wrapped` of 1 to 4096 bytes. The writer writes no method that it does not know.
 - **The third line authenticates the first two,** newlines included, with HMAC-SHA384 under a key made from the archive key. A recipient that is added, removed or changed by someone without the archive key is refused. It also binds the archive to one key: an archive whose wraps hold two different keys opens with one of them at most.
 
 ### The keys
@@ -57,16 +56,6 @@ The archive key is 32 random bytes, made for one archive and used for no other. 
 |---|---|---|
 | Of the header's HMAC | `sluis-backup-archive/v1 header` | 48 bytes |
 | Of the chunks, AES-256-GCM | `sluis-backup-archive/v1 payload` | 32 bytes |
-
-### The wrap for a P-384 key
-
-The method `ECDH-P384-HKDF-SHA384-A256KW` is the scheme in which key@ wraps a data key ([0006](/decisions/0006-keys-and-sealing/#datakeywrap)):
-
-1. `enc` is the public key of an ephemeral P-384 key pair, made for this wrap: a SEC 1 uncompressed point, 97 bytes. The shared secret is the ECDH of it with the recipient's key.
-2. The key-encryption key is HKDF-SHA384 of the shared secret, 32 bytes, with an empty salt and this info: `sluis-wrap-v1`, the boundary, `-` (no tenant), `backup-archive`, the number 1 as 4 bytes, and the recipient's thumbprint. Each text stands behind its length in 2 bytes, and all numbers are big-endian. The first text has no length.
-3. `wrapped` is the archive key under AES key wrap ([RFC 3394](https://www.rfc-editor.org/rfc/rfc3394)), 40 bytes.
-
-Only the public key is needed to wrap. To open, only step 1 needs the private key, so it stays in its card or its cloud key store. A key that is wrapped for one more recipient later stands beside the archive and not in it: an archive is never changed after it was written.
 
 ### The wrap for a pair
 
@@ -88,10 +77,10 @@ To open one:
 1. Compare `recipient` with the label of your pair, and do nothing more when it is another one.
 2. Decapsulate the ML-KEM ciphertext, and do the ECDH of the ephemeral point with the P-384 key. The first gives 32 bytes, the second 48.
 3. The shared secret of the KEM is the SHA3-256 of these, one after the other: the ML-KEM secret, the ECDH secret, the ephemeral point, the recipient's own P-384 point, and the text `MLKEM1024-P384`.
-4. The info of HPKE is the text `atoom-key-pair-v1`, one zero byte, and then the same bytes as the info of [the wrap for a P-384 key](#the-wrap-for-a-p-384-key), with the label of the pair in the place of the thumbprint. So a wrap is bound to its method, its boundary, its purpose and its recipient.
+4. The info of HPKE is the text `atoom-key-pair-v1`, one zero byte, and then: `sluis-wrap-v1`, the boundary, `-` (no tenant), `backup-archive`, the number 1 as 4 bytes, and the label of the pair. Each text after `sluis-wrap-v1` stands behind its length in 2 bytes, and all numbers are big-endian. So a wrap is bound to its method, its boundary, its purpose and its recipient.
 5. Do the key schedule of RFC 9180, section 5.1, with the shared secret and this info, and open `wrapped` as the message with the number 0.
 
-An ML-KEM ciphertext that was changed gives another secret and no error, so it is found in step 5. A wrap of one method never opens as the other. Only step 2 needs the private keys, and only its ECDH needs the P-384 key, so that one can stay in a card.
+An ML-KEM ciphertext that was changed gives another secret and no error, so it is found in step 5. Only the public pair is needed to wrap. To open, only step 2 needs the private keys, and only its ECDH needs the P-384 key, so that one can stay in a card. A key that is wrapped for one more recipient later stands beside the archive and not in it: an archive is never changed after it was written.
 
 ## The chunks
 
@@ -168,13 +157,12 @@ exporter@ runs it. Without a `BackupPlan` it is idle. With one, it makes an arch
 - **Writing.** The archive is sealed in the state directory and created through the `blob` port. The port answers with the SHA-384 of the bytes it was given, which must be the archive's. Then the job writes `backup.completed`. A run that dies on the way is finished by the next one. If the job dies between the fact and the state file, the fact is said twice, with the same archive id and digest.
 - **A send with no answer.** The sealed file stays in the state directory and is sent again under the same name, also after a restart. `already_exists` then means that it is stored: the name has 16 random hex digits and only this job sends to it. No new archive is made meanwhile. A file that is older than the interval is still sent, because it may already be stored and needs its `backup.completed`; a new run follows at once. A file that is gone or changed is not sent, and the run is `interrupted`.
 - **What this does not prove.** Nothing reads the object later, so damage at the destination after the write is not seen by the job. A restore or a drill finds it.
-- **Recipients.** The archive key is wrapped for every recipient of the plan, in the plan's form: for P-384 keys or for [pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan). The header, the manifest, `job-state.json` and the audit fact name each by its thumbprint or by the label of its pair. A plan with a key that cannot be read gets no archive, and never one for a part of its recipients. An archive that was sealed before the plan changed is sent as it is.
+- **Recipients.** The archive key is wrapped for every [pair](/reference/signed-config/#the-pairs-of-a-keyplan-and-a-backupplan) of the plan. The header, the manifest, `job-state.json` and the audit fact name each by its label. A plan with a key that cannot be read gets no archive, and never one for a part of its recipients. An archive that was sealed before the plan changed is sent as it is.
 - **Failures.** `backup.failed` carries one of: `plan_invalid`, `store_unavailable`, `read_unstable`, `lease_lost`, `too_large`, `seal_failed`, `local_io`, `destination_unavailable`, `destination_refused`, `digest_mismatch`, `interrupted`. A send with no answer is one `destination_unavailable` for each try; the same archive id may be followed by `backup.completed`. The next scheduled run or send waits 5 minutes, or the interval if that is shorter. Each further failure in a row doubles the wait, up to the interval. A success ends the doubling, and so does a restart of exporter@. After you fix a cause, ask for a run instead of waiting.
 - **The size bound.** The `blob` port carries an object in one message, so an archive is at most **8 MiB**. A larger one fails with `too_large`. Larger archives need streaming.
 - **What fits.** Measured 2026-12-28 with four recipients, five data keys for each tenant, tenant ids of 6 characters and nothing but the data key wraps in the store, so an installation holds fewer:
-  - With pair wraps, an archive holds 155 tenants; with the older wraps of P-384 keys, 744.
-  - An installation that moved to pairs keeps its older wraps beside the pair wraps, and then an archive holds 128 tenants.
-  - A restore for a new node with a pair adds one pair wrap for each data key, about 2.7 KB in [the document](/reference/cli/#store-restore-prepare). That is about 10 MB for a full archive of older wraps (744 tenants) and about 2 MB for a full archive of pair wraps (155 tenants). The document may be 64 MiB. The first archive after such a restore can be larger than 8 MiB, and then the backup job fails with `too_large`.
+  - An archive holds 155 tenants. Wraps for a P-384 key alone that an earlier build left in the store take room beside them.
+  - A restore for a new node adds one wrap for each data key, about 2.7 KB in [the document](/reference/cli/#store-restore-prepare). That is about 2 MB for a full archive. The document may be 64 MiB. The first archive after such a restore can be larger than 8 MiB, and then the backup job fails with `too_large`.
 - **Run now.** `SIGUSR1` to the exporter process asks for a run. Only root and exporter@'s own user can send it.
 
 ## The copy of the audit log
@@ -210,19 +198,20 @@ To verify a copy, run [`sluis audit verify`](/reference/cli/) on the directory o
 
 ## Open an archive without sluis
 
-1. Read the three lines, and find the recipient with your key's thumbprint, or with the label of your pair.
-2. Do the ECDH in the key store, derive the key-encryption key, and unwrap the archive key. For a pair, do the steps of [its wrap](#the-wrap-for-a-pair).
+1. Read the three lines, and find the recipient with the label of your pair.
+2. Unwrap the archive key with the steps of [the wrap for a pair](#the-wrap-for-a-pair).
 3. Check the HMAC of the header.
 4. Open the chunks in order and write the pieces to a file. Stop at the first one that does not open, and check that the last one says so.
 5. Read the file with `tar`, and compare `sha384sum` of each `.jsonl` with the manifest.
 
-`kits/conformance/backup/archive_test.go` does this in Go with nothing of sluis: the standard library and one function for the AES key wrap.
+`kits/conformance/backup/archive_test.go` does this in Go with nothing of sluis and nothing but the standard library.
 
 ## Vectors
 
-`kits/conformance/backup/` has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has two archives of its own among them, one with a pair among its recipients, which Go opens. Each refusal has a name, and each of these faults has a vector:
+`kits/conformance/backup/` has the vectors: whole archives, and refused ones that are parts of them put together. The second implementation, in Go, makes them and reads them; the Rust library reads the same ones, makes the same tar from the same state, and has one archive of its own among them, which Go opens. Each refusal has a name, and each of these faults has a vector:
 
 - cut off before, between and inside chunks; chunks missing, swapped or repeated; a chunk or all the chunks of another archive; a changed nonce, byte or tag; bytes after the end;
 - a changed salt, boundary, recipient, wrap, ephemeral key or MAC; another key; a header that is not canonical or is outside its bounds; another version;
-- for a pair: a changed half of `enc`, a changed `wrapped`, a part of another length, a label with another spelling, a wrap for another pair or another boundary, and a wrap of one method under the name of the other;
+- of the wrap for a pair: a changed half of `enc`, a changed `wrapped`, a part of another length, a label with another spelling, and a wrap for another pair or another boundary;
+- a recipient with the method of an earlier build, alone and beside a pair;
 - by a writer who holds the archive key: a manifest with a wrong count, size, digest, boundary, recipient or version, one without `read_until` or with one that is not a time, a `read_until` earlier than `created_at` (refused as `read-window`), one that is not canonical, files that are not the manifest's, a tar with another spelling, and items that are not sorted, not canonical, or of another kind or boundary.

@@ -1293,7 +1293,8 @@ release-rehearsal: rqlite-fetch
     fi
 
 # Write the boards' config as plain documents (no configuration is signed) and make the seed that boards-deploy installs
-# (the bootstrap file, the credentials). The state is below .cache/boards and never committed.
+# (the bootstrap file, the credentials). The state is below .cache/boards and never committed. The first run needs the
+# operator's pairs of the BackupPlan in the state, in the file backup-pairs (deploy/boards/prepare.sh).
 boards-prepare:
     deploy/boards/prepare.sh
 
@@ -1391,12 +1392,12 @@ boards-handoff-plan board:
 boards-handoff-certify board:
     deploy/boards/handoff.sh certify {{ board }}
 
-# Read only: the id (RFC 7638 thumbprint) of the wrapping key of key@ on every board, by running its check, into the file that
-# `boards-prepare` signs into the KeyPlan as the wrap recipients. The second step of the first deploy; see boards.sh.
+# Read only: the wrapping key id and the public pair of key@ on every board, by running its check, into the files from which
+# `boards-prepare` lists the pairs in the KeyPlan as the wrap recipients. The second step of the first deploy; see boards.sh.
 boards-recipients:
     deploy/boards/boards.sh recipients
 
-# Read only: key@'s own check on every board, printed as it is. It fails while a board's wrapping key is not in the KeyPlan or the
+# Read only: key@'s own check on every board, printed as it is. It fails while a board's pair is not in the KeyPlan or the
 # wrap set is incomplete: the check after a switch of the key driver, before the next board; see boards.sh.
 boards-key-check:
     deploy/boards/boards.sh check
@@ -1584,11 +1585,11 @@ local-restore-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person restore
 
-# The proof of a restore onto a NEW node against the running local installation of P-384 keys
-# (`SLUIS_LOCAL_KEY_FORM=p384 just local-up` first, with the identity provider of `just local-idp`; ADR 0091). IT DELETES THE
-# WHOLE RUN: the run moves to pairs (ADR 0101, `local.sh move-to-pairs`), then after an archive key@ deletes the older wraps
-# (`local.sh remove-older-wraps`), and after a copy of the audit log `local.sh lose-node` removes every container and volume; a new node makes its own key, `store restore prepare` wraps the
-# data keys for it with the recovery pair, `plan` and `apply` restore, and what a user and the operator see is checked. `just
+# The proof of a restore onto a NEW node against the running local installation (`just local-up` first, with the identity
+# provider of `just local-idp`; ADR 0091). IT DELETES THE WHOLE RUN: the recovery pair of the run is replaced, after an archive
+# key@ deletes the wraps for the first one (`local.sh remove-unlisted-wraps`), and after a copy of the audit log `local.sh
+# lose-node` removes every container and volume; a new node makes its own key, `store restore prepare` wraps the data keys
+# for it with the recovery pair, `plan` and `apply` restore, and what a user and the operator see is checked. `just
 # local-lost-node-smoke stolen` also takes the lost node out of the KeyPlan and leaves its wraps out. The installation
 # that stays is the new node's, with a new audit log. It acts only on a project whose containers this checkout made. Needs
 # Docker. The job `smokes` of CI runs the form `stolen`, last.

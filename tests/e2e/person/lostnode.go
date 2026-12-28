@@ -4,11 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ecdsa"
 	"crypto/sha512"
-	"crypto/x509"
-	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -36,13 +32,12 @@ import (
 // of its own, `store restore prepare` runs on the "operator's machine" (this process's directory), and `plan` and `apply`
 // run on the node. With the argument `stolen` the lost node is taken out of the KeyPlan and its wraps are left out.
 //
-// The run begins with P-384 keys (SLUIS_LOCAL_KEY_FORM=p384), so that its data keys have wraps of the older form, and moves
-// to pairs (ADR 0101, `local.sh move-to-pairs`) before the archive: from then on the recovery key, the restore key, the key
-// of the new node and the one-time key are pairs. After the archive, and before the node is lost, key@ deletes the wraps of
-// the older form (`local.sh remove-older-wraps`, docs/operations/pairs.md, step 7); the archive still holds them. So the run
-// also shows that what a user reads does not hang on them, that `prepare` does not take their deletion for an erasure, and
-// what a restore from an archive older than the deletion brings back: the form `stolen` leaves every older wrap out, and
-// the other form keeps the ones that the new node cannot compare.
+// The operator replaces the recovery pair before the archive, so that the data keys have wraps for a pair that the KeyPlan no
+// longer lists. After the archive, and before the node is lost, key@ deletes those wraps (`local.sh remove-unlisted-wraps`,
+// docs/operations/pairs.md); the archive still holds them. So the run also shows that what a user reads does not hang on
+// them, that `prepare` does not take their deletion for an erasure, and what a restore from an archive older than the
+// deletion brings back: with `stolen` the restore leaves them out, and without it the new node, which has a wrap of its own
+// for every data key, deletes them again.
 //
 // verifies: REQ-BACKUP-047, and REQ-BACKUP-087 with the argument `stolen`.
 // IT DELETES THE WHOLE RUN AND BUILDS IT AGAIN.
@@ -70,15 +65,16 @@ type lostNode struct {
 	drill            string   // the key id that is revoked after the archive
 	tokenKids        []string // the token keys of the lost node
 	oldID, newID     string   // the thumbprints of the two wrapping keys
-	olderRecovery    string   // the thumbprint of the P-384 recovery key that the run had before the move
 	archive, sha     string   // the archive's file name and its SHA-384 from backup.completed
 	preparedSHA      string
 	oldLabels        []string // the recipients of the data key wraps of the archive
 	prepared, identi string   // the files on the node
 
-	oldPair, newPair string // the labels of the two nodes' pairs
-	newPairPublic    string // the new node's public pair, as key check prints it
-	restoreKey       string // the pair file of the restore role of the BackupPlan, after the move
+	oldPair, newPair string   // the labels of the two nodes' pairs
+	newPairPublic    string   // the new node's public pair, as key check prints it
+	firstRecovery    madePair // the recovery pair that the operator replaced before the archive
+	restoreKey       madePair // the pairs of the BackupPlan from then on
+	recovery         madePair
 }
 
 func lostNodeSmoke(args []string) error {
@@ -95,13 +91,6 @@ func lostNodeSmoke(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	form, err := cfg.keyForm()
-	if err != nil {
-		return err
-	}
-	if form != formP384 {
-		return errors.New("the lost node smoke begins with P-384 keys and moves them to pairs: run `just local-down`, then `SLUIS_LOCAL_KEY_FORM=p384 just local-up`")
-	}
 	// Before anything is written: the project is this checkout's own, since it is deleted below.
 	if _, err := cfg.local(ctx, "owns"); err != nil {
 		return err
@@ -155,7 +144,7 @@ func (l *lostNode) secret(name string) (*kvSecret, error) {
 // log.
 func (l *lostNode) before(ctx context.Context) error {
 	cfg := l.cfg
-	if err := l.listRecoveryKey(ctx); err != nil {
+	if err := l.listFirstRecovery(ctx); err != nil {
 		return err
 	}
 	fmt.Println("== 2. sluis login (alice), and the KV secrets A, B and C")
@@ -186,12 +175,11 @@ func (l *lostNode) before(ctx context.Context) error {
 		return errors.New("the published key set is empty")
 	}
 
-	// Now that the data keys of A, B and C have wraps of the older form, the run moves to pairs.
-	recovery, err := l.moveToPairs(ctx)
-	if err != nil {
+	// Now that the data keys of A, B and C have a wrap for the first recovery pair, another takes its place.
+	if err := l.replaceRecovery(ctx); err != nil {
 		return err
 	}
-	keyFile := l.restoreKey
+	keyFile := l.restoreKey.file
 
 	fmt.Println("== 3. an archive whose data keys all have a wrap for the recovery pair")
 	logCopy := filepath.Join(l.operator, "watch")
@@ -204,24 +192,27 @@ func (l *lostNode) before(ctx context.Context) error {
 			return err
 		}
 	}
-	// key@ rewraps once a minute, and only for the tenants it has used since it started.
 	var (
 		items   map[string]string
 		archive archiveFile
+		err     error
 	)
 	for deadline := time.Now().Add(rewrapWait); ; time.Sleep(5 * time.Second) {
 		if items, archive, err = l.archiveOf(ctx, keyFile); err != nil {
 			return err
 		}
-		without := unwrappedFor(items, recovery)
+		without := unwrappedFor(items, l.recovery.label)
 		if len(without) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("after %s these data keys have no wrap for the recovery key: %v", rewrapWait, without)
+			return fmt.Errorf("after %s these data keys have no wrap for the recovery pair: %v", rewrapWait, without)
 		}
 	}
 	l.oldLabels = wrapLabels(items)
+	if !slices.Contains(l.oldLabels, l.firstRecovery.label) {
+		return errors.New("the archive holds no wrap for the first recovery pair, so the run would not show that such wraps are deleted")
+	}
 	sha, err := cfg.auditedDigest(ctx, logCopy, from, archive.path)
 	if err != nil {
 		return err
@@ -258,7 +249,7 @@ func (l *lostNode) before(ctx context.Context) error {
 		return err
 	}
 
-	if err := l.removeOlderWraps(ctx); err != nil {
+	if err := l.removeUnlistedWraps(ctx); err != nil {
 		return err
 	}
 
@@ -296,104 +287,82 @@ func (l *lostNode) before(ctx context.Context) error {
 	return os.WriteFile(filepath.Join(l.operator, "main.vkey"), []byte(vkey+"\n"), 0o600)
 }
 
-// listRecoveryKey is what an installation does long before it loses a node: the BackupPlan names a recovery key, and the
-// KeyPlan lists its public key in `recovery_keys` and its thumbprint in `recipients`, so that key@ wraps every data key
-// for it (ADR 0006, "The backup recovery key").
-func (l *lostNode) listRecoveryKey(ctx context.Context) error {
+// listFirstRecovery is what an installation does long before it loses a node: the BackupPlan names a recovery pair, and the
+// KeyPlan lists it in `recovery_keys` and its label in `recipients`, so that key@ wraps every data key for it (ADR 0006, "The
+// backup recovery key").
+func (l *lostNode) listFirstRecovery(ctx context.Context) error {
 	cfg := l.cfg
-	fmt.Println("== 1. a BackupPlan with a recovery key of the smoke's own, listed in the KeyPlan")
+	fmt.Println("== 1. a BackupPlan with a recovery pair of the smoke's own, listed in the KeyPlan")
 	out, err := cfg.local(ctx, "key-check")
 	if err != nil {
 		return err
 	}
-	found := wrappingIDRE.FindStringSubmatch(out)
-	if found == nil {
-		return errors.New("key check names no wrapping key id")
+	id, label := wrappingIDRE.FindStringSubmatch(out), pairLabelRE.FindStringSubmatch(out)
+	if id == nil || label == nil {
+		return errors.New("key check names no wrapping key id or no pair label")
 	}
-	l.oldID = found[1]
-	if _, err = writePlan(ctx, cfg, l.operator, "300s"); err != nil {
+	l.oldID, l.oldPair = id[1], label[1]
+	dir := filepath.Join(l.operator, "first")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
-	public, err := publicOf(filepath.Join(l.operator, "recovery.pkcs8.der"))
-	if err != nil {
+	if _, l.firstRecovery, err = writePlan(ctx, cfg, dir, "300s"); err != nil {
 		return err
 	}
-	id, _, err := recipientOf(public)
-	if err != nil {
+	if _, err := cfg.local(ctx, "list-recovery-key", l.firstRecovery.public); err != nil {
 		return err
 	}
-	l.olderRecovery = id
-	if _, err := cfg.local(ctx, "list-recovery-key", id, base64.RawURLEncoding.EncodeToString(public)); err != nil {
+	if err := l.recoveryListed(ctx, l.firstRecovery.label); err != nil {
 		return err
 	}
-	// key@ reads the new KeyPlan once store@ has reloaded it.
-	for deadline := time.Now().Add(batchWait); ; time.Sleep(time.Second) {
-		if err = l.recoveryListed(ctx, id); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			return err
-		}
-	}
-	// Until every tenant is rewrapped by another change: key@ rewraps only the tenants it has used since it started.
 	return cfg.secondTenantItem(ctx)
 }
 
-// moveToPairs is the move of an installation to pairs (docs/operations/pairs.md): a restore pair and a recovery pair of the
-// operator, `local.sh move-to-pairs`, and the wait until no data key lacks a pair wrap. It returns the label of the recovery
-// pair.
-func (l *lostNode) moveToPairs(ctx context.Context) (string, error) {
+// replaceRecovery is a planned replacement of the backup keys: a new restore pair and a new recovery pair, both plans
+// published at once, and the wait until every data key has a wrap for the new recovery pair. The wraps for the first one stay
+// in the store.
+func (l *lostNode) replaceRecovery(ctx context.Context) error {
 	cfg := l.cfg
-	fmt.Println("== 2b. the installation moves to pairs: both plans at once, then the pair wraps")
-	l.restoreKey = filepath.Join(l.operator, "restore.pair.json")
-	restorePublic, _, err := cfg.restorePair(ctx, l.restoreKey)
-	if err != nil {
-		return "", err
+	fmt.Println("== 2b. the operator replaces the recovery pair: both plans at once, then the new wraps")
+	var err error
+	if l.restoreKey, l.recovery, err = writePlan(ctx, cfg, l.operator, "300s"); err != nil {
+		return err
 	}
-	recoveryPublic, label, err := cfg.restorePair(ctx, filepath.Join(l.operator, "recovery.pair.json"))
-	if err != nil {
-		return "", err
+	if _, err := cfg.local(ctx, "list-recovery-key", l.recovery.public, l.firstRecovery.public); err != nil {
+		return err
 	}
-	out, err := cfg.local(ctx, "move-to-pairs", "--restore", restorePublic, recoveryPublic)
-	if err != nil {
-		return "", err
+	if err := l.recoveryListed(ctx, l.recovery.label); err != nil {
+		return err
 	}
-	fmt.Print(out)
-	if err := l.recoveryListed(ctx, label); err != nil {
-		return "", err
-	}
-	// The command fails while a data key lacks a wrap; a wrap of the older form alone is not enough either.
-	lacks := []string{"data keys without a wrap for a listed recipient: 0\n", "data keys with only an older wrap for a listed recipient: 0\n"}
+	// The command fails while a data key lacks a wrap.
 	for deadline := time.Now().Add(2 * rewrapWait); ; time.Sleep(5 * time.Second) {
-		out, err = cfg.local(ctx, "key-check", "--wraps")
-		if err == nil && strings.Contains(out, lacks[0]) && strings.Contains(out, lacks[1]) {
+		out, err := cfg.local(ctx, "key-check", "--wraps")
+		if err == nil && strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") {
 			break
 		}
-		if time.Now().After(deadline) {
-			return "", errors.Join(fmt.Errorf("after %s data keys still lack a pair wrap:\n%s", 2*rewrapWait, out), err)
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return errors.Join(fmt.Errorf("after %s data keys still lack a wrap:\n%s", 2*rewrapWait, out), err)
 		}
 	}
-	found := pairLabelRE.FindStringSubmatch(out)
-	if found == nil {
-		return "", errors.New("key check names no pair label")
-	}
-	l.oldPair = found[1]
-	fmt.Println("wraps:         key check finds no data key without a pair wrap")
-	return label, nil
+	fmt.Println("wraps:         key check finds no data key without a wrap for a listed recipient")
+	return nil
 }
 
-// removeOlderWraps is step 7 of docs/operations/pairs.md: key@ deletes the wraps of the older form, which are for recipients
-// that the plan of pairs does not list. Then key@ starts again, so that it holds no data key from before, and alice signs in
-// and reads what was there.
-func (l *lostNode) removeOlderWraps(ctx context.Context) error {
+// removeUnlistedWraps lets key@ delete the wraps for the first recovery pair, which the KeyPlan no longer lists
+// (docs/operations/pairs.md). Then key@ starts again, so that it holds no data key from before, and alice signs in and reads
+// what was there.
+func (l *lostNode) removeUnlistedWraps(ctx context.Context) error {
 	cfg := l.cfg
-	fmt.Println("== 4b. key@ deletes the wraps of the older form, and starts again")
-	out, err := cfg.local(ctx, "remove-older-wraps")
+	fmt.Println("== 4b. key@ deletes the wraps for the first recovery pair, and starts again")
+	out, err := cfg.local(ctx, "remove-unlisted-wraps")
 	if err != nil {
 		return err
 	}
 	fmt.Print(out)
-	if _, _, err := l.unlisted(ctx); err != nil {
+	if strings.Contains(out, "local: 0 wraps are for recipients that the KeyPlan does not list") {
+		return errors.New("there was no wrap for an unlisted recipient to delete")
+	}
+	if err := l.noneUnlisted(ctx); err != nil {
 		return err
 	}
 	id, _, _, err := cfg.container(ctx, "key")
@@ -417,7 +386,7 @@ func (l *lostNode) removeOlderWraps(ctx context.Context) error {
 	}
 	defer again.close()
 	if _, err := again.login(ctx); err != nil {
-		return fmt.Errorf("a sign-in after the older wraps were deleted: %w", err)
+		return fmt.Errorf("a sign-in after the unlisted wraps were deleted: %w", err)
 	}
 	for _, w := range []struct {
 		what string
@@ -429,7 +398,7 @@ func (l *lostNode) removeOlderWraps(ctx context.Context) error {
 			return err
 		}
 		if out != w.k.value(w.want)+"\n" {
-			return fmt.Errorf("%s does not read its value after the older wraps were deleted", w.what)
+			return fmt.Errorf("%s does not read its value after the unlisted wraps were deleted", w.what)
 		}
 	}
 	if err := again.kvExits(ctx, 1, "get", kvStore, l.b.path); err != nil {
@@ -439,78 +408,39 @@ func (l *lostNode) removeOlderWraps(ctx context.Context) error {
 	return nil
 }
 
-// unlisted is what `key check --wraps` counts: the data keys with a wrap for an unlisted recipient, and those of them that
-// the node cannot compare. It requires that the switch is on, that no data key lacks a wrap, and that key@ has deleted what
-// it can compare.
-func (l *lostNode) unlisted(ctx context.Context) (keys, cannot int, err error) {
+// noneUnlisted requires that `key check --wraps` says that the switch is on, that no data key lacks a wrap and that no wrap
+// is left for an unlisted recipient.
+func (l *lostNode) noneUnlisted(ctx context.Context) error {
 	out, err := l.cfg.local(ctx, "key-check", "--wraps")
-	if err != nil {
-		return 0, 0, err
-	}
-	if !strings.Contains(out, "unlisted wraps are removed: true\n") {
-		return 0, 0, fmt.Errorf("key check does not say that unlisted wraps are removed:\n%s", out)
-	}
-	for _, f := range []struct {
-		line string
-		n    *int
-	}{
-		{"data keys with a wrap for an unlisted recipient: ", &keys},
-		{"data keys with an unlisted wrap that this node cannot compare: ", &cannot},
-	} {
-		_, rest, found := strings.Cut(out, f.line)
-		if _, err := fmt.Sscanf(rest, "%d", f.n); !found || err != nil {
-			return 0, 0, fmt.Errorf("key check does not say %q", strings.TrimSpace(f.line))
-		}
-	}
-	if keys != cannot {
-		return keys, cannot, fmt.Errorf("%d data keys have a wrap for an unlisted recipient, and the node can compare all but %d of them", keys, cannot)
-	}
-	return keys, cannot, nil
-}
-
-// recoveryListed requires that `key check` counts one recovery recipient and names id.
-func (l *lostNode) recoveryListed(ctx context.Context, id string) error {
-	out, err := l.cfg.local(ctx, "key-check")
 	if err != nil {
 		return err
 	}
-	for _, want := range []string{"recovery recipients: 1\n", "recovery recipient id: " + id + "\n"} {
-		if !strings.Contains(out, want) {
-			return fmt.Errorf("key check does not say %q:\n%s", strings.TrimSpace(want), out)
+	return says(out, "unlisted wraps are removed: true", "data keys without a wrap for a listed recipient: 0", "wraps for unlisted recipients: 0")
+}
+
+// recoveryListed waits until `key check` counts one recovery recipient and names label: key@ reads a new KeyPlan once store@
+// has reloaded it.
+func (l *lostNode) recoveryListed(ctx context.Context, label string) error {
+	for deadline := time.Now().Add(batchWait); ; time.Sleep(time.Second) {
+		out, err := l.cfg.local(ctx, "key-check")
+		if err == nil {
+			err = says(out, "recovery recipients: 1", "recovery recipient id: "+label)
+		}
+		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+// says requires each of the lines in a report of `key check`.
+func says(report string, lines ...string) error {
+	all := strings.Split(report, "\n")
+	for _, want := range lines {
+		if !slices.Contains(all, want) {
+			return fmt.Errorf("key check does not say %q:\n%s", want, report)
 		}
 	}
 	return nil
-}
-
-// publicOf is the SubjectPublicKeyInfo of the private key in a PKCS#8 file.
-func publicOf(file string) ([]byte, error) {
-	der, err := os.ReadFile(file) //nolint:gosec // the file of this run
-	if err != nil {
-		return nil, err
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		return nil, err
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("not an EC key")
-	}
-	return x509.MarshalPKIXPublicKey(&key.PublicKey)
-}
-
-// recipientOf is the id of a public key in the KeyPlan (its RFC 7638 thumbprint) and the label that the ids of its wraps
-// end with.
-func recipientOf(spki []byte) (id, label string, err error) {
-	public, err := x509.ParsePKIXPublicKey(spki)
-	if err != nil {
-		return "", "", err
-	}
-	sum, err := (&jose.JSONWebKey{Key: public}).Thumbprint(crypto.SHA256)
-	if err != nil {
-		return "", "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(sum), strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum)), nil
 }
 
 // unwrappedFor are the data keys among the items of an archive that have no wrap for the recipient, by their address.
@@ -624,7 +554,7 @@ func (l *lostNode) prepare(ctx context.Context) error {
 	document := filepath.Join(l.operator, "prepared.json")
 	cmd := exec.CommandContext(ctx, filepath.Join(l.cfg.root, "dist", "local", "bin", "actors", "store"), //nolint:gosec // the store binary of this build
 		"restore", "prepare", "--boundary", boundary, "--from", filepath.Join(l.operator, "from"),
-		"--identity", filepath.Join(l.operator, "recovery.pair.json"), "--expect-sha384", l.sha,
+		"--identity", l.recovery.file, "--expect-sha384", l.sha,
 		"--log", filepath.Join(l.operator, "log", "main"), "--log-key", filepath.Join(l.operator, "main.vkey"),
 		"--for-archive", transport, "--for-node", filepath.Join(l.operator, "node.pub"), "--for-node-thumbprint", l.newPair,
 		"--out", document)
@@ -682,10 +612,9 @@ func (l *lostNode) restore(ctx context.Context) error {
 	}
 	flags := []string{"--prepared", "/restore/from/prepared.json", "--expect-prepared-sha384", l.preparedSHA}
 	if l.stolen {
-		// The lost node has wraps under both labels: of its pair, and of the older form of its wrapping key. The archive is from
-		// before the older wraps were deleted, and the new node has none of its own to compare them with, so the older recovery
-		// key is named too: what is not restored need not be deleted.
-		flags = append(flags, "--without-recipient", l.oldPair, "--without-recipient", l.oldID, "--without-recipient", l.olderRecovery)
+		// The archive is from before the wraps for the first recovery pair were deleted, so that pair is named too: what is not
+		// restored need not be deleted.
+		flags = append(flags, "--without-recipient", l.oldPair, "--without-recipient", l.firstRecovery.label)
 	}
 	restore := func(phase string, more ...string) (string, error) {
 		a := []string{"restore", phase, filepath.Join(l.node, "from"), l.identi, l.sha}
@@ -782,7 +711,17 @@ func (l *lostNode) check(ctx context.Context) error {
 		return err
 	}
 
-	fmt.Println("== 13. a new data key for the KV store, and the wraps of a new archive")
+	fmt.Println("== 13. no unlisted wrap is left, a new data key for the KV store, and the wraps of a new archive")
+	// The KeyPlan of the run still has the switch. Without `stolen` the archive brought the wraps for the first recovery pair
+	// back, and the new node deletes them: it has a wrap of its own for each data key, from `prepare`.
+	for deadline := time.Now().Add(2 * rewrapWait); ; time.Sleep(5 * time.Second) {
+		if err = l.noneUnlisted(ctx); err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("%s after the restore: %w", 2*rewrapWait, err)
+		}
+	}
 	generation, err := cfg.rotateStoreKey(ctx)
 	if err != nil {
 		return err
@@ -791,41 +730,27 @@ func (l *lostNode) check(ctx context.Context) error {
 		return errors.Join(errors.New("the secret A does not read after the key was rotated"), err)
 	}
 	fmt.Printf("store %s:     generation %d, and A still reads\n", kvStore, generation)
-	items, _, err := l.archiveOf(ctx, l.restoreKey)
+	items, _, err := l.archiveOf(ctx, l.restoreKey.file)
 	if err != nil {
 		return err
 	}
 	now := wrapLabels(items)
 	gone := slices.DeleteFunc(slices.Clone(l.oldLabels), func(s string) bool { return slices.Contains(now, s) })
 	added := slices.DeleteFunc(slices.Clone(now), func(s string) bool { return slices.Contains(l.oldLabels, s) })
-	wantGone := 0
+	wantGone := []string{l.firstRecovery.label}
 	if l.stolen {
-		wantGone = 3 // the labels of the stolen node's pair, of the older form of its key and of the older recovery key
+		wantGone = append(wantGone, l.oldPair)
 	}
-	if len(added) != 1 || added[0] != l.newPair || len(gone) != wantGone {
-		return fmt.Errorf("the data keys are wrapped for %d new recipients and %d of the old are gone, want 1 and %d", len(added), len(gone), wantGone)
+	slices.Sort(wantGone)
+	if !slices.Equal(added, []string{l.newPair}) || !slices.Equal(gone, wantGone) {
+		return fmt.Errorf("the data keys are wrapped for the new recipients %v and no longer for %v, want [%s] and %v", added, gone, l.newPair, wantGone)
 	}
 	fmt.Printf("wraps:         one new recipient (the new node), %d of the old ones gone\n", len(gone))
-	return l.unlistedAfterRestore(ctx)
+	return l.lastSignIn(ctx)
 }
 
-// unlistedAfterRestore looks at the wraps that the archive brought back. The run's KeyPlan still has the switch. A new node
-// has no wrap of the older form, so it cannot compare the older ones and removes none of them: none is left only where the
-// restore left them all out. Either way alice signs in and reads A.
-func (l *lostNode) unlistedAfterRestore(ctx context.Context) error {
-	var keys int
-	for deadline := time.Now().Add(rewrapWait); ; time.Sleep(5 * time.Second) {
-		var err error
-		if keys, _, err = l.unlisted(ctx); err == nil {
-			break
-		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			return err
-		}
-	}
-	if l.stolen != (keys == 0) {
-		return fmt.Errorf("%d data keys have a wrap for an unlisted recipient after the restore (stolen: %t)", keys, l.stolen)
-	}
+// lastSignIn shows that a user still signs in and reads after the last deletion of wraps.
+func (l *lostNode) lastSignIn(ctx context.Context) error {
 	time.Sleep(totpStep)
 	last, err := newSession(l.cfg, "alice")
 	if err != nil {
@@ -841,7 +766,7 @@ func (l *lostNode) unlistedAfterRestore(ctx context.Context) error {
 	if err := last.kvExits(ctx, 1, "get", kvStore, l.b.path); err != nil {
 		return fmt.Errorf("the secret B at the end: %w", err)
 	}
-	fmt.Printf("wraps:         %d data keys keep an older wrap from the archive, which the new node cannot compare; a sign-in works, A reads, B is gone\n", keys)
+	fmt.Println("at the end:    a sign-in works, A reads, B is gone")
 	return nil
 }
 
@@ -887,49 +812,35 @@ func (l *lostNode) auditHolds(ctx context.Context) error {
 }
 
 // recoveryKeyNotOnNode searches every volume of the new node, and the directory of the run that its containers are fed
-// from, for both private halves of the recovery pair (the seed of the ML-KEM key and the P-384 key) and for the private
-// half of the P-384 recovery key that the run had before the move. The public pair, which the BackupPlan of the node holds,
-// is the control that the search reads the files.
+// from, for both private halves (the seed of the ML-KEM key and the P-384 key) of the recovery pair and of the one that it
+// replaced. The public pair, which the BackupPlan of the node holds, is the control that the search reads the files.
 func (l *lostNode) recoveryKeyNotOnNode(ctx context.Context) error {
-	der, err := os.ReadFile(filepath.Join(l.operator, "recovery.pkcs8.der"))
-	if err != nil {
-		return err
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		return err
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return errors.New("the recovery key is not an EC key")
-	}
-	scalar, err := key.Bytes()
-	if err != nil {
-		return err
-	}
-	pairFile, err := os.ReadFile(filepath.Join(l.operator, "recovery.pair.json"))
-	if err != nil {
-		return err
-	}
-	var pair struct {
-		Seed      []byte `json:"mlkem1024_seed"`
-		P384      []byte `json:"p384_private"`
-		MLKEMKey  []byte `json:"mlkem1024"`
-		P384Point []byte `json:"p384"`
-	}
-	if err := json.Unmarshal(pairFile, &pair); err != nil || len(pair.Seed) != 64 || len(pair.P384) != 48 {
-		return errors.New("the recovery pair file does not hold both private halves")
-	}
-	secret := [][]byte{der, pairFile}
-	for _, private := range [][]byte{scalar, pair.Seed, pair.P384} {
-		secret = append(secret, private, []byte(hex.EncodeToString(private)))
-	}
-	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
-		for _, private := range [][]byte{der, scalar, pair.Seed, pair.P384} {
-			secret = append(secret, []byte(strings.TrimRight(enc.EncodeToString(private), "=")))
+	var secret [][]byte
+	for _, made := range []madePair{l.firstRecovery, l.recovery} {
+		pairFile, err := os.ReadFile(made.file)
+		if err != nil {
+			return err
+		}
+		var pair struct {
+			Seed []byte `json:"mlkem1024_seed"`
+			P384 []byte `json:"p384_private"`
+		}
+		if err := json.Unmarshal(pairFile, &pair); err != nil || len(pair.Seed) != 64 || len(pair.P384) != 48 {
+			return errors.New("the recovery pair file does not hold both private halves")
+		}
+		secret = append(secret, pairFile)
+		for _, private := range [][]byte{pair.Seed, pair.P384} {
+			secret = append(secret, private, []byte(hex.EncodeToString(private)))
+			for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+				secret = append(secret, []byte(strings.TrimRight(enc.EncodeToString(private), "=")))
+			}
 		}
 	}
-	control := []byte(base64.StdEncoding.EncodeToString(slices.Concat(pair.MLKEMKey, pair.P384Point)))
+	public, err := base64.RawURLEncoding.DecodeString(l.recovery.public)
+	if err != nil {
+		return err
+	}
+	control := []byte(base64.StdEncoding.EncodeToString(public))
 	files, seen := 0, false
 	search := func(name string, b []byte) error {
 		files++

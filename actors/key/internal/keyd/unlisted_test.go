@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,38 +25,45 @@ import (
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
-// movedPlan is an installation of two nodes after the move to a plan of pairs: each of its four data keys has an older wrap
-// for each node and for the older recovery key, and a pair wrap for each node and for the recovery pair.
-type movedPlan struct {
+// changedPlan is an installation of two nodes whose recovery keys were replaced: each of its four data keys has a wrap for
+// each node and for the new recovery pair, which are listed, and for the three recovery pairs of before, which are not.
+type changedPlan struct {
 	e        *testEnv
 	a, b     *node
-	older    *configv2alpha1.KeyPlan // the plan of thumbprints
-	pairs    *configv2alpha1.KeyPlan // the plan of pairs, without the switch
+	former   *configv2alpha1.KeyPlan // the plan with the recovery pairs of before
+	plan     *configv2alpha1.KeyPlan // the plan with the new one, without the switch
+	gone     []*wrap.PairPrivate     // the recovery pairs of before
 	recovery *wrap.PairPrivate
 	values   sealed
 }
 
-const movedKeys = 4 // of the tenant acme, of the cookies, of a KV store and of the grants
+const (
+	changedKeys = 4 // of the tenant acme, of the cookies, of a KV store and of the grants
+	pairLabels  = 52
+)
 
 // acme is the data key of the tenant, which every pass visits.
 var acme = keyRef{tenant: "acme", purpose: "data", generation: 1}
 
-func newMovedPlan(t *testing.T, o nodeOpts) movedPlan {
+func newChangedPlan(t *testing.T, o nodeOpts) changedPlan {
 	t.Helper()
-	m := movedPlan{e: newTestEnv(t, "development"), recovery: recoveryPair(t)}
-	m.e.listRecovery(newOutsider(t))
+	m := changedPlan{e: newTestEnv(t, "development"), recovery: recoveryPair(t)}
+	for range 3 {
+		m.gone = append(m.gone, recoveryPair(t))
+	}
+	m.e.listRecovery(m.gone...)
 	o.name = "node-1"
 	m.a = m.e.startedNode(o)
 	m.b = m.e.startedNode(nodeOpts{name: "node-2"})
 	runPass(t, m.a) // node-2 was listed after the first keys were made
 	m.values = sealThree(t, m.a, "acme")
-	m.older = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
+	m.former = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
 	m.e.putPairs([]*wrap.PairPrivate{m.recovery}, m.a, m.b)
-	m.pairs = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
-	for range movedKeys {
+	m.plan = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
+	for range changedKeys {
 		runPass(t, m.a) // a small budget needs more than one
 	}
-	m.wantForms(t, "after the move", 3, 3)
+	m.wantWraps(t, "after the change", 3, 3)
 	return m
 }
 
@@ -66,29 +74,30 @@ func removing(p *configv2alpha1.KeyPlan) *configv2alpha1.KeyPlan {
 	return p
 }
 
-// wantForms says how many older and how many pair wraps each data key has.
-func (m movedPlan) wantForms(t *testing.T, when string, older, pairs int) {
+// wantWraps says how many wraps for recipients that are gone, and how many others, each data key has.
+func (m changedPlan) wantWraps(t *testing.T, when string, gone, others int) {
 	t.Helper()
 	forms := m.e.forms()
-	if len(forms) != movedKeys {
-		t.Fatalf("%s: %d data keys, want %d", when, len(forms), movedKeys)
+	if len(forms) != changedKeys {
+		t.Fatalf("%s: %d data keys, want %d", when, len(forms), changedKeys)
 	}
-	for ref, f := range forms {
-		if o, p := countForms(f); o != older || p != pairs {
-			t.Fatalf("%s: %s/%d has %d older and %d pair wraps, want %d and %d", when, keyName(ref), ref.generation, o, p, older, pairs)
+	for ref := range forms {
+		if g, o := m.count(ref); g != gone || o != others {
+			t.Fatalf("%s: %s/%d has %d wraps for recipients that are gone and %d others, want %d and %d", when, keyName(ref), ref.generation, g, o, gone, others)
 		}
 	}
 }
 
-func countForms(f map[string]string) (older, pairs int) {
-	for _, form := range f {
-		if form == wrap.PairForm {
-			pairs++
+// count is how many wraps of the data key are for recipients that are gone, and how many for others.
+func (m changedPlan) count(ref keyRef) (gone, others int) {
+	for label := range m.e.forms()[ref] {
+		if slices.ContainsFunc(m.gone, func(p *wrap.PairPrivate) bool { return p.Public().Label() == label }) {
+			gone++
 		} else {
-			older++
+			others++
 		}
 	}
-	return older, pairs
+	return gone, others
 }
 
 // setWrap puts a wrap into the store as a writer does: with its indexes and with the next version.
@@ -109,18 +118,8 @@ func (e *testEnv) setWrap(ref keyRef, w *keyv2alpha1.DataKeyWrap) {
 	}
 }
 
-// olderWrap makes a wrap of the older form for a node, of the data key given.
-func olderWrap(t *testing.T, n *node, ref keyRef, key []byte) *keyv2alpha1.DataKeyWrap {
-	t.Helper()
-	it, err := n.srv.wrapFor(ref, recipient{id: n.srv.wrappingID, label: n.srv.recipient, pub: n.srv.wrappingPub}, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return it.Wrap
-}
-
 // hookWrite runs f once, before the next write to the tenant.
-func (m movedPlan) hookWrite(tenant string, f func()) {
+func (m changedPlan) hookWrite(tenant string, f func()) {
 	m.e.store.mu.Lock()
 	defer m.e.store.mu.Unlock()
 	m.e.store.beforeWrite = func(at string) bool {
@@ -144,7 +143,7 @@ func (n *node) refusals() (out []Event) {
 
 // Without the switch no pass deletes a wrap or opens a key for it, now or an hour later.
 func TestUnlistedWrapsStayWithoutTheSwitch(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
+	m := newChangedPlan(t, nodeOpts{})
 	before, ecdhs := m.e.wrapsSnapshot(), m.a.driver.ecdhs.Load()
 	for range 3 {
 		runPass(t, m.a)
@@ -164,7 +163,7 @@ func TestUnlistedWrapsStayWithoutTheSwitch(t *testing.T) {
 // still opens, from the cache and from the wraps that are left.
 func TestUnlistedWrapsAreRemoved(t *testing.T) {
 	logs := captureLog(t)
-	m := newMovedPlan(t, nodeOpts{})
+	m := newChangedPlan(t, nodeOpts{})
 	keys := m.e.opened(m.a, m.recovery)
 	out, err := checkOf(t, m.a)
 	for _, want := range []string{
@@ -175,7 +174,7 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 			t.Errorf("check before does not say %q: %v\n%s", want, err, out)
 		}
 	}
-	m.e.putPlan(removing(m.pairs))
+	m.e.putPlan(removing(m.plan))
 	out, err = checkOf(t, m.a)
 	if err != nil || !strings.Contains(out, "unlisted wraps are removed: true\n") || !strings.Contains(out, "look for key.refuse with op rewrap") {
 		t.Errorf("check with the switch on: %v\n%s", err, out)
@@ -183,25 +182,25 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 
 	// The pass of the start deletes nothing: it runs before key@ serves.
 	again := m.b.restarted()
-	m.wantForms(t, "after a start", 3, 3)
+	m.wantWraps(t, "after a start", 3, 3)
 
 	ecdhs := m.a.driver.ecdhs.Load()
 	runPass(t, m.a)
-	m.wantForms(t, "after the pass", 0, 3)
-	if got := m.a.driver.ecdhs.Load() - ecdhs; got != 2*movedKeys {
-		t.Errorf("%d unwraps for %d data keys, want two for each", got, movedKeys)
+	m.wantWraps(t, "after the pass", 0, 3)
+	if got := m.a.driver.ecdhs.Load() - ecdhs; got != changedKeys {
+		t.Errorf("%d unwraps for %d data keys, want one for each", got, changedKeys)
 	}
 	if got := m.e.opened(m.a, m.recovery); !maps.Equal(got, keys) {
 		t.Error("the recovery pair opens other keys than before")
 	}
 
 	facts := m.a.facts(ActionWrapRemove)
-	if len(facts) != 3*movedKeys {
-		t.Fatalf("%d facts for %d removed wraps", len(facts), 3*movedKeys)
+	if len(facts) != 3*changedKeys {
+		t.Fatalf("%d facts for %d removed wraps", len(facts), 3*changedKeys)
 	}
 	kv := 0
 	for _, f := range facts {
-		if f.Failure || len(f.Fields["recipient"].(string)) != derivedLabelLen || f.Fields["generation"] != int64(1) || (f.Fields["purpose"] == "data") != (f.Tenant == "acme") {
+		if f.Failure || len(f.Fields["recipient"].(string)) != pairLabels || f.Fields["generation"] != int64(1) || (f.Fields["purpose"] == "data") != (f.Tenant == "acme") {
 			t.Errorf("the fact %+v", f)
 		}
 		if f.Fields["kv_store"] == "team" {
@@ -217,11 +216,11 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 
 	// The next passes find nothing to do and drop nothing from the cache.
 	runPass(t, m.a)
-	if m.a.driver.ecdhs.Load() != ecdhs+2*movedKeys || m.a.srv.cache.get(acme) == nil {
+	if m.a.driver.ecdhs.Load() != ecdhs+changedKeys || m.a.srv.cache.get(acme) == nil {
 		t.Error("a pass over a clean store opened a key, or dropped one from the cache")
 	}
 	openThree(t, m.a, "acme", m.values, "from the cache")
-	openThree(t, m.a.restarted(), "acme", m.values, "from the pair wraps")
+	openThree(t, m.a.restarted(), "acme", m.values, "from the wraps that are left")
 	openThree(t, again, "acme", m.values, "on the other node")
 	out, err = checkOf(t, again)
 	if err != nil || !strings.Contains(out, "wraps for unlisted recipients: 0\n") || strings.Contains(out, "key.refuse") {
@@ -229,224 +228,144 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 	}
 }
 
-// A data key that lacks a wrap for a listed recipient gets it and loses nothing in that pass; a listed recipient that has
-// no key at all stops the removal for good.
+// A data key that lacks a wrap for a listed recipient gets it and loses nothing in that pass, and a wrap of another form
+// under the label of a listed recipient, or of the node itself, is no wrap for it.
 //
 // verifies: REQ-KEYS-296
 func TestOneLackingRecipientStopsTheRemoval(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
+	m := newChangedPlan(t, nodeOpts{})
 	third := recoveryPair(t)
 	m.e.putPairs([]*wrap.PairPrivate{m.recovery, third}, m.a, m.b)
 	m.e.putPlan(removing(m.e.plan))
 	runPass(t, m.a)
-	m.wantForms(t, "the pass that adds the wraps", 3, 4)
+	m.wantWraps(t, "the pass that adds the wraps", 3, 4)
 	runPass(t, m.a)
-	if o, p := countForms(m.e.forms()[acme]); o != 0 || p != 4 {
-		t.Errorf("after the next pass %d older and %d pair wraps", o, p)
+	if g, o := m.count(acme); g != 0 || o != 4 {
+		t.Errorf("after the next pass %d wraps for recipients that are gone and %d others", g, o)
 	}
 
-	// A plan of thumbprints that lists a recipient whose certificate nobody has.
-	m = newMovedPlan(t, nodeOpts{})
-	plan := removing(m.older)
-	plan.Recipients = append(plan.Recipients, newOutsider(t).id)
-	m.e.putPlan(plan)
-	for range 2 {
-		runPass(t, m.a)
-		m.e.clock.advance(DefaultRewrapWalkEvery)
-	}
-	m.wantForms(t, "with a recipient that has no key", 3, 3)
-	// A wrap under the label of a listed recipient that is not one of the plan's form is no wrap for it.
-	m = newMovedPlan(t, nodeOpts{})
-	w := ownWrapOf(t, m.e, "acme", "data", m.recovery.Public().Label())
-	w.Form = ""
-	m.e.setWrap(acme, w)
-	m.e.putPlan(removing(m.pairs))
-	runPass(t, m.a)
-	if o, _ := countForms(m.e.forms()[acme]); o != 4 {
-		t.Errorf("%d older wraps of the key whose recovery wrap has another form, want all 4", o)
+	for _, form := range []string{"", "later"} {
+		for name, label := range map[string]func(changedPlan) string{
+			"the recovery pair": func(m changedPlan) string { return m.recovery.Public().Label() },
+			"the node itself":   func(m changedPlan) string { return m.a.srv.pairLabel },
+		} {
+			m = newChangedPlan(t, nodeOpts{})
+			w := ownWrapOf(t, m.e, "acme", "data", label(m))
+			w.Form = form
+			m.e.setWrap(acme, w)
+			m.e.putPlan(removing(m.plan))
+			runPass(t, m.a)
+			if g, o := m.count(acme); g != 3 || o != 3 {
+				t.Errorf("the wrap of %s has the form %q: %d wraps for recipients that are gone and %d others, want all six", name, form, g, o)
+			}
+			if out, err := checkOf(t, m.a); err == nil || !strings.Contains(out, "data keys without a wrap for a listed recipient: 1\n") {
+				t.Errorf("the check with the form %q for %s: %v\n%s", form, name, err, out)
+			}
+		}
 	}
 }
 
-// The two wraps of this node hold different keys, or one of them does not open: nothing of that data key goes, the pass
-// says so, an audit fact says it once, and the other keys are not held up.
+// The wrap of this node does not open: nothing of that data key goes, the pass says so, an audit fact says it once, and the
+// other keys are not held up.
 //
 // verifies: REQ-KEYS-298
-func TestWrapsThatProveNothingStopTheRemoval(t *testing.T) {
-	broken := func(w *keyv2alpha1.DataKeyWrap) *keyv2alpha1.DataKeyWrap {
-		w.WrappedKey[0] ^= 1
-		return w
+func TestAnOwnWrapThatDoesNotOpenStopsTheRemoval(t *testing.T) {
+	m := newChangedPlan(t, nodeOpts{})
+	w := ownWrapOf(t, m.e, "acme", "data", m.a.srv.pairLabel)
+	w.WrappedKey[0] ^= 1
+	m.e.setWrap(acme, w)
+	before := m.e.forms()[acme]
+	m.e.putPlan(removing(m.plan))
+	err := m.a.srv.Rewrap(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "data/1: ") || !strings.Contains(err.Error(), "does not open") || strings.Count(err.Error(), "tenant ") != 1 {
+		t.Fatalf("the pass says %v", err)
 	}
-	for name, c := range map[string]struct {
-		spoil func(t *testing.T, m movedPlan) *keyv2alpha1.DataKeyWrap
-		what  string
-		said  string
-		pair  bool // the fact names the pair's label
-	}{
-		"another key": {func(t *testing.T, m movedPlan) *keyv2alpha1.DataKeyWrap {
-			return olderWrap(t, m.a, acme, bytes.Repeat([]byte{7}, wrap.DataKeyLen))
-		}, "wraps-differ", "hold different keys", false},
-		"the older one does not open": {func(t *testing.T, m movedPlan) *keyv2alpha1.DataKeyWrap {
-			return broken(ownWrapOf(t, m.e, "acme", "data", m.a.srv.recipient))
-		}, "wrap-does-not-open", "does not open", false},
-		"the listed one does not open": {func(t *testing.T, m movedPlan) *keyv2alpha1.DataKeyWrap {
-			return broken(ownWrapOf(t, m.e, "acme", "data", m.a.srv.pairLabel))
-		}, "wrap-does-not-open", "does not open", true},
-		"the older one has an unknown form": {func(t *testing.T, m movedPlan) *keyv2alpha1.DataKeyWrap {
-			w := ownWrapOf(t, m.e, "acme", "data", m.a.srv.recipient)
-			w.Form = "later"
-			return w
-		}, "wrap-does-not-open", "does not know", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := newMovedPlan(t, nodeOpts{})
-			m.e.setWrap(acme, c.spoil(t, m))
-			before := m.e.forms()[acme]
-			m.e.putPlan(removing(m.pairs))
-			err := m.a.srv.Rewrap(context.Background())
-			if err == nil || !strings.Contains(err.Error(), "data/1: ") || !strings.Contains(err.Error(), c.said) || strings.Count(err.Error(), "tenant ") != 1 {
-				t.Fatalf("the pass says %v", err)
-			}
-			for ref, f := range m.e.forms() {
-				if o, p := countForms(f); ref != acme && (o != 0 || p != 3) {
-					t.Errorf("%s: %d older and %d pair wraps: another key was held up", keyName(ref), o, p)
-				}
-			}
-			if got := m.e.forms()[acme]; !maps.Equal(got, before) {
-				t.Errorf("the wraps of the key are %v, before %v", got, before)
-			}
-			label := m.a.srv.recipient
-			if c.pair {
-				label = m.a.srv.pairLabel
-			}
-			facts := m.a.refusals()
-			if len(facts) != 1 || facts[0].Tenant != "acme" || facts[0].Reason != reasonRecipient || !facts[0].Failure || facts[0].Fields["what"] != c.what ||
-				facts[0].Fields["purpose"] != "data" || facts[0].Fields["generation"] != int64(1) || facts[0].Fields["recipient"] != label {
-				t.Fatalf("the facts %+v", facts)
-			}
-
-			// It is not tried again in this walk; the next one says it again, with no second fact.
-			ecdhs := m.a.driver.ecdhs.Load()
-			runPass(t, m.a)
-			if m.a.driver.ecdhs.Load() != ecdhs {
-				t.Error("the key was opened again in the same walk")
-			}
-			m.e.clock.advance(DefaultRewrapWalkEvery)
-			if err := m.a.srv.Rewrap(context.Background()); err == nil || len(m.a.refusals()) != 1 {
-				t.Errorf("the next walk: %v, %d facts", err, len(m.a.refusals()))
-			}
-			// The refusal does not stop a wrap that a listed recipient lacks.
-			if name == "another key" {
-				lost := "acme|data-key-wrap|" + wrapID(acme, m.recovery.Public().Label())
-				m.e.drop(func(s storedWrap) bool { return s.at == lost })
-				runPass(t, m.a)
-				if f := m.e.forms()[acme]; f[m.recovery.Public().Label()] != wrap.PairForm {
-					t.Error("the listed recipient did not get its wrap")
-				}
-			}
-			hint := "look for key.refuse with op rewrap"
-			if strings.Contains(name, "unknown form") { // that much the check sees without opening it
-				hint = "data keys with an unlisted wrap that this node cannot compare: 1\n"
-			}
-			if out, err := checkOf(t, m.a); err != nil || !strings.Contains(out, hint) {
-				t.Errorf("check: %v\n%s", err, out)
-			}
-		})
+	for ref := range m.e.forms() {
+		if g, o := m.count(ref); ref != acme && (g != 0 || o != 3) {
+			t.Errorf("%s: %d wraps for recipients that are gone and %d others: another key was held up", keyName(ref), g, o)
+		}
 	}
-}
+	if got := m.e.forms()[acme]; !maps.Equal(got, before) {
+		t.Errorf("the wraps of the key are %v, before %v", got, before)
+	}
+	facts := m.a.refusals()
+	if len(facts) != 1 || facts[0].Tenant != "acme" || facts[0].Reason != reasonRecipient || !facts[0].Failure || facts[0].Fields["what"] != whatDoesNotOpen ||
+		facts[0].Fields["purpose"] != "data" || facts[0].Fields["generation"] != int64(1) || facts[0].Fields["recipient"] != m.a.srv.pairLabel {
+		t.Fatalf("the facts %+v", facts)
+	}
 
-// Two boards had two plans for a moment and each made a key of the same name: the older wraps are the only copies of the
-// first key. A node that has no older wrap cannot see that, and removes none; one that has both sees it.
-//
-// verifies: REQ-KEYS-296
-func TestANodeRemovesOnlyWhatItCanCompare(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	first := bytes.Repeat([]byte{7}, wrap.DataKeyLen)
-	m.e.drop(func(s storedWrap) bool { return s.w.GetRecipient() == m.a.srv.recipient }) // node-1 came later
-	m.e.setWrap(acme, olderWrap(t, m.b, acme, first))
-	m.e.putPlan(removing(m.pairs))
+	// It is not tried again in this walk; the next one says it again, with no second fact.
 	ecdhs := m.a.driver.ecdhs.Load()
 	runPass(t, m.a)
-	m.wantForms(t, "a node without an older wrap", 2, 3)
 	if m.a.driver.ecdhs.Load() != ecdhs {
-		t.Error("a key was opened for nothing")
+		t.Error("the key was opened again in the same walk")
 	}
-	out, err := checkOf(t, m.a)
-	if err != nil || !strings.Contains(out, "data keys with an unlisted wrap that this node cannot compare: 4\n") || strings.Contains(out, "key.refuse") {
+	m.e.clock.advance(DefaultRewrapWalkEvery)
+	if err := m.a.srv.Rewrap(context.Background()); err == nil || len(m.a.refusals()) != 1 {
+		t.Errorf("the next walk: %v, %d facts", err, len(m.a.refusals()))
+	}
+	if out, err := checkOf(t, m.a); err != nil || !strings.Contains(out, "look for key.refuse with op rewrap") {
 		t.Errorf("check: %v\n%s", err, out)
 	}
-
-	if err := m.b.srv.Rewrap(context.Background()); err == nil || !strings.Contains(err.Error(), "hold different keys") {
-		t.Errorf("the node that has both wraps says %v", err)
-	}
-	for ref, f := range m.e.forms() {
-		want := 0
-		if ref == acme {
-			want = 2
-		}
-		if o, _ := countForms(f); o != want {
-			t.Errorf("%s has %d older wraps, want %d", keyName(ref), o, want)
-		}
-	}
+	// The other node opens its own wrap of the key, and the refusal here does not hold up the removal there.
+	runPass(t, m.b)
+	m.wantWraps(t, "after a pass of the other node", 0, 3)
 }
 
-// A wrap for a pair that left the list, such as the one of a stolen board, goes under a plan of pairs although the node
-// has no older wrap: it is of the form of the node's own.
+// The wraps of a board that left the list, such as a stolen one, go. The board that is not listed removes nothing itself,
+// whatever it holds.
+//
+// verifies: REQ-KEYS-296
 func TestTheWrapsOfAStolenBoardAreRemoved(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.drop(olderForm)
+	m := newChangedPlan(t, nodeOpts{})
 	m.e.putPairs([]*wrap.PairPrivate{m.recovery}, m.a)
 	m.e.putPlan(removing(m.e.plan))
+	ecdhs := m.b.driver.ecdhs.Load()
+	runPass(t, m.b)
+	m.wantWraps(t, "after a pass of the unlisted board", 3, 3)
+	if m.b.driver.ecdhs.Load() != ecdhs {
+		t.Error("the unlisted board opened a key for nothing")
+	}
+	out, err := checkOf(t, m.b)
+	if err != nil || !strings.Contains(out, "data keys with an unlisted wrap that this node cannot compare: 4\n") || strings.Contains(out, "key.refuse") {
+		t.Errorf("check on the unlisted board: %v\n%s", err, out)
+	}
+
 	runPass(t, m.a)
-	m.wantForms(t, "without the second board", 0, 2)
+	m.wantWraps(t, "without the second board", 0, 2)
 	if got := m.e.wrapRecipients()[m.b.srv.pairLabel]; got != 0 {
 		t.Errorf("%d wraps for the stolen board", got)
 	}
 	openThree(t, m.a.restarted(), "acme", m.values, "after the removal")
-	// The board that is not listed removes nothing itself, whatever it holds.
-	m = newMovedPlan(t, nodeOpts{})
-	m.e.putPairs([]*wrap.PairPrivate{m.recovery}, m.a)
-	m.e.putPlan(removing(m.e.plan))
-	runPass(t, m.b)
-	m.wantForms(t, "after a pass of the unlisted board", 3, 3)
 }
 
-// The plan of thumbprints comes back: the switch removes the pair wraps, and everything opens from the older ones.
-func TestTheWayBackRemovesThePairWraps(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.putPlan(removing(m.older))
-	runPass(t, m.a)
-	m.wantForms(t, "under the older plan", 3, 0)
-	openThree(t, m.b.restarted(), "acme", m.values, "from the older wraps")
-}
-
-// What is written between the opens and the deletion wins: nothing is deleted, it is no error, and the next pass looks
+// What is written between the open and the deletion wins: nothing is deleted, it is no error, and the next pass looks
 // again. A tenant that is erased meanwhile stays erased.
 //
 // verifies: REQ-KEYS-297
 func TestAChangeDuringTheRemovalWins(t *testing.T) {
-	older := func(m movedPlan) string { return "acme|data-key-wrap|" + wrapID(acme, m.b.srv.recipient) }
 	for name, c := range map[string]struct {
-		change      func(t *testing.T, m movedPlan)
-		older, left int // the older wraps of the key after the pass, and after the next
+		change     func(t *testing.T, m changedPlan, label string)
+		gone, left int // the unlisted wraps of the key after the pass, and after the next
 	}{
-		"the own wrap was written again": {func(t *testing.T, m movedPlan) {
+		"the own wrap was written again": {func(t *testing.T, m changedPlan, _ string) {
 			m.e.setWrap(acme, ownWrapOf(t, m.e, "acme", "data", m.a.srv.pairLabel))
 		}, 3, 0},
-		"an unlisted wrap was written again": {func(t *testing.T, m movedPlan) {
-			m.e.setWrap(acme, ownWrapOf(t, m.e, "acme", "data", m.b.srv.recipient))
+		"an unlisted wrap was written again": {func(t *testing.T, m changedPlan, label string) {
+			m.e.setWrap(acme, ownWrapOf(t, m.e, "acme", "data", label))
 		}, 3, 0},
-		"an unlisted wrap is gone": {func(_ *testing.T, m movedPlan) {
-			m.e.drop(func(s storedWrap) bool { return s.at == older(m) })
+		"an unlisted wrap is gone": {func(_ *testing.T, m changedPlan, label string) {
+			m.e.drop(func(s storedWrap) bool { return s.ref == acme && s.w.GetRecipient() == label })
 		}, 2, 0},
-		"the tenant is erased": {func(_ *testing.T, m movedPlan) { m.e.store.eraseWraps("acme") }, 0, 0},
+		"the tenant is erased": {func(_ *testing.T, m changedPlan, _ string) { m.e.store.eraseWraps("acme") }, 0, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := newMovedPlan(t, nodeOpts{})
-			m.e.putPlan(removing(m.pairs))
-			m.hookWrite("acme", func() { c.change(t, m) })
+			m := newChangedPlan(t, nodeOpts{})
+			m.e.putPlan(removing(m.plan))
+			m.hookWrite("acme", func() { c.change(t, m, m.gone[0].Public().Label()) })
 			runPass(t, m.a)
-			if o, _ := countForms(m.e.forms()[acme]); o != c.older {
-				t.Fatalf("%d older wraps after the pass, want %d", o, c.older)
+			if g, _ := m.count(acme); g != c.gone {
+				t.Fatalf("%d unlisted wraps after the pass, want %d", g, c.gone)
 			}
 			for _, f := range m.a.facts(ActionWrapRemove) {
 				if f.Tenant == "acme" {
@@ -454,49 +373,43 @@ func TestAChangeDuringTheRemovalWins(t *testing.T) {
 				}
 			}
 			runPass(t, m.a)
-			f := m.e.forms()[acme]
-			if o, _ := countForms(f); o != c.left {
-				t.Errorf("%d older wraps after the next pass, want %d", o, c.left)
+			g, o := m.count(acme)
+			if g != c.left {
+				t.Errorf("%d unlisted wraps after the next pass, want %d", g, c.left)
 			}
-			if erased := strings.Contains(name, "erased"); erased != (len(f) == 0) {
-				t.Errorf("the wraps of the key: %v", f)
+			if erased := strings.Contains(name, "erased"); erased != (o == 0) {
+				t.Errorf("%d other wraps of the key", o)
 			}
 		})
 	}
 }
 
-// The listing after the opens and the plan at that moment decide, not those the pass began with.
+// The listing after the open and the plan at that moment decide, not those the pass began with.
 //
 // verifies: REQ-KEYS-296
-func TestTheRemovalLooksAgainAfterTheOpens(t *testing.T) {
-	for name, change := range map[string]func(t *testing.T, m movedPlan){
-		"the switch is off again": func(_ *testing.T, m movedPlan) { m.e.putPlan(m.pairs) },
-		"the older plan is back":  func(_ *testing.T, m movedPlan) { m.e.putPlan(removing(m.older)) },
-		"a listed wrap is gone": func(_ *testing.T, m movedPlan) {
-			m.e.drop(func(s storedWrap) bool { return s.w.GetRecipient() == m.b.srv.pairLabel })
-		},
-		"the own older wrap is another": func(t *testing.T, m movedPlan) {
-			for ref := range m.e.forms() {
-				m.e.setWrap(ref, olderWrap(t, m.a, ref, bytes.Repeat([]byte{7}, wrap.DataKeyLen)))
-			}
-		},
-		"the listing fails": func(_ *testing.T, m movedPlan) {
+func TestTheRemovalLooksAgainAfterTheOpen(t *testing.T) {
+	for name, change := range map[string]func(m changedPlan){
+		"the switch is off again":     func(m changedPlan) { m.e.putPlan(m.plan) },
+		"the former plan is back":     func(m changedPlan) { m.e.putPlan(removing(m.former)) },
+		"a listed wrap is gone":       func(m changedPlan) { m.dropFor(m.b.srv.pairLabel) },
+		"the node's own wrap is gone": func(m changedPlan) { m.dropFor(m.a.srv.pairLabel) },
+		"the listing fails": func(m changedPlan) {
 			m.e.store.mu.Lock()
 			defer m.e.store.mu.Unlock()
 			m.e.store.listKind, m.e.store.refuseLinearizable = "data-key-wrap", true
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := newMovedPlan(t, nodeOpts{})
-			m.e.putPlan(removing(m.pairs))
-			opens := m.a.driver.ecdhs.Load() + 2
+			m := newChangedPlan(t, nodeOpts{})
+			m.e.putPlan(removing(m.plan))
+			opens := m.a.driver.ecdhs.Load() + 1
 			m.e.store.mu.Lock()
-			// The first listing after the first key was opened twice.
+			// The first listing after the first key was opened.
 			m.e.store.beforeList = func(kind string) bool {
 				if kind != "data-key-wrap" || m.a.driver.ecdhs.Load() < opens {
 					return false
 				}
-				change(t, m)
+				change(m)
 				return true
 			}
 			m.e.store.mu.Unlock()
@@ -504,8 +417,10 @@ func TestTheRemovalLooksAgainAfterTheOpens(t *testing.T) {
 			if m.a.driver.ecdhs.Load() < opens {
 				t.Fatal("no key was opened")
 			}
-			if o := len(m.e.stored()); o < 3*movedKeys {
-				t.Errorf("%d wraps are left: something was deleted", o)
+			for ref := range m.e.forms() {
+				if g, _ := m.count(ref); g != 3 {
+					t.Errorf("%s has %d of its 3 unlisted wraps: something was deleted", keyName(ref), g)
+				}
 			}
 			if got := m.a.facts(ActionWrapRemove); len(got) != 0 {
 				t.Errorf("%d facts of removals", len(got))
@@ -517,13 +432,18 @@ func TestTheRemovalLooksAgainAfterTheOpens(t *testing.T) {
 	}
 }
 
+// dropFor deletes every wrap for a recipient.
+func (m changedPlan) dropFor(label string) {
+	m.e.drop(func(s storedWrap) bool { return s.w.GetRecipient() == label })
+}
+
 // The switch starts a walk at once, so it reaches a tenant that nothing used, an hour after the last walk or not.
 //
 // verifies: REQ-KEYS-296
 func TestTheSwitchReachesATenantThatNothingUsed(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
 	without := proto.Clone(i.e.plan).(*configv2alpha1.KeyPlan)
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	i.rewrap(t)
 	i.e.putPlan(without)
@@ -540,8 +460,8 @@ func TestTheSwitchReachesATenantThatNothingUsed(t *testing.T) {
 
 // While store@ does not list the tenants, nothing is deleted, of the tenants that are known either.
 func TestNoRemovalFromAnIncompleteListing(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.putPlan(removing(m.pairs))
+	m := newChangedPlan(t, nodeOpts{})
+	m.e.putPlan(removing(m.plan))
 	set := func(v bool) {
 		m.e.store.mu.Lock()
 		defer m.e.store.mu.Unlock()
@@ -551,16 +471,16 @@ func TestNoRemovalFromAnIncompleteListing(t *testing.T) {
 	if err := m.a.srv.Rewrap(context.Background()); err == nil {
 		t.Error("the pass has no error")
 	}
-	m.wantForms(t, "without the list of tenants", 3, 3)
+	m.wantWraps(t, "without the list of tenants", 3, 3)
 	set(false)
 	runPass(t, m.a)
-	m.wantForms(t, "with it", 0, 3)
+	m.wantWraps(t, "with it", 0, 3)
 }
 
 // A locked card stops the removal, and the wraps go when it answers again, without the wait for the next walk.
 func TestALockedCardRemovesNothing(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.putPlan(removing(m.pairs))
+	m := newChangedPlan(t, nodeOpts{})
+	m.e.putPlan(removing(m.plan))
 	lock := func(v bool) {
 		m.a.driver.mu.Lock()
 		defer m.a.driver.mu.Unlock()
@@ -570,14 +490,14 @@ func TestALockedCardRemovesNothing(t *testing.T) {
 	if err := m.a.srv.Rewrap(context.Background()); err == nil || strings.Count(err.Error(), "tenant ") != 1 {
 		t.Errorf("want one failure from a locked card, got %v", err)
 	}
-	m.wantForms(t, "with a locked card", 3, 3)
+	m.wantWraps(t, "with a locked card", 3, 3)
 	if got := m.a.refusals(); len(got) != 0 {
 		t.Errorf("a card that does not answer is no refusal: %v", got)
 	}
 	lock(false)
 	runPass(t, m.a)
 	runPass(t, m.a)
-	m.wantForms(t, "after the card is back", 0, 3)
+	m.wantWraps(t, "after the card is back", 0, 3)
 }
 
 // The opens of a removal are opens of the pass: they count against its budget and wait for their turn.
@@ -585,47 +505,45 @@ func TestALockedCardRemovesNothing(t *testing.T) {
 // verifies: REQ-KEYS-291
 func TestTheRemovalKeepsTheBudgetAndThePace(t *testing.T) {
 	for _, budget := range []int{1, 3} {
-		m := newMovedPlan(t, nodeOpts{rewrapOpens: budget})
-		m.e.putPlan(removing(m.pairs))
-		for pass := 1; pass <= movedKeys; pass++ {
+		m := newChangedPlan(t, nodeOpts{rewrapOpens: budget})
+		m.e.putPlan(removing(m.plan))
+		for left := changedKeys; left > 0; {
+			want := min(budget, left)
+			left -= want
 			ecdhs := m.a.driver.ecdhs.Load()
 			runPass(t, m.a)
-			if got := m.a.driver.ecdhs.Load() - ecdhs; got != 2 {
-				t.Fatalf("budget %d, pass %d: %d unwraps, want those of one key", budget, pass, got)
+			if got := m.a.driver.ecdhs.Load() - ecdhs; got != int64(want) {
+				t.Fatalf("budget %d: %d unwraps in a pass, want %d", budget, got, want)
 			}
-			if got := len(m.e.stored()); got != 6*movedKeys-3*pass {
-				t.Fatalf("budget %d, after pass %d: %d wraps", budget, pass, got)
+			if got := len(m.e.stored()); got != 3*changedKeys+3*left {
+				t.Fatalf("budget %d, with %d keys left: %d wraps", budget, left, got)
 			}
 		}
-		m.wantForms(t, "after a pass for each key", 0, 3)
+		m.wantWraps(t, "after a pass for each key", 0, 3)
 	}
 
 	const gap = 20 * time.Millisecond
-	m := newMovedPlan(t, nodeOpts{rewrapGap: gap})
-	m.e.putPlan(removing(m.pairs))
+	m := newChangedPlan(t, nodeOpts{rewrapGap: gap})
+	m.e.putPlan(removing(m.plan))
 	start := time.Now()
 	runPass(t, m.a)
-	// Eight opens have at least seven gaps between them.
-	if took := time.Since(start); took < 7*gap {
-		t.Errorf("eight opens took %s with a gap of %s", took, gap)
+	// Four opens have at least three gaps between them.
+	if took := time.Since(start); took < 3*gap {
+		t.Errorf("four opens took %s with a gap of %s", took, gap)
 	}
-	m.wantForms(t, "after the slow pass", 0, 3)
+	m.wantWraps(t, "after the slow pass", 0, 3)
 }
 
-// A node that stops between two deletions leaves a state that it finishes when it is back: its own older wrap is the
-// last to go, so it can still compare.
+// A node that stops between two deletions leaves a state that it finishes when it is back.
 //
 // verifies: REQ-KEYS-297
 func TestACrashBetweenTwoDeletions(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.putPlan(removing(m.pairs))
+	m := newChangedPlan(t, nodeOpts{})
+	m.e.putPlan(removing(m.plan))
 	m.a.srv.maxRemovalsOverride = 1
 	for left := 2; left >= 1; left-- {
 		runPass(t, m.a)
-		m.wantForms(t, "part of the way", left, 3)
-		if got := m.e.wrapRecipients()[m.a.srv.recipient]; got != movedKeys {
-			t.Fatalf("with %d older wraps left, %d of the node's own", left, got)
-		}
+		m.wantWraps(t, "part of the way", left, 3)
 	}
 	// The third deletion does not come: the pass ends before its write.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -636,7 +554,7 @@ func TestACrashBetweenTwoDeletions(t *testing.T) {
 	n := m.a.restarted()
 	openThree(t, n, "acme", m.values, "half way")
 	runPass(t, n)
-	m.wantForms(t, "after the restart", 0, 3)
+	m.wantWraps(t, "after the restart", 0, 3)
 	openThree(t, n, "acme", m.values, "at the end")
 }
 
@@ -644,8 +562,8 @@ func TestACrashBetweenTwoDeletions(t *testing.T) {
 //
 // verifies: REQ-KEYS-297
 func TestTwoNodesRemoveAtTheSameTime(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	m.e.putPlan(removing(m.pairs))
+	m := newChangedPlan(t, nodeOpts{})
+	m.e.putPlan(removing(m.plan))
 	for range 3 {
 		var wg sync.WaitGroup
 		for _, n := range []*node{m.a, m.b} {
@@ -657,16 +575,16 @@ func TestTwoNodesRemoveAtTheSameTime(t *testing.T) {
 		}
 		wg.Wait()
 	}
-	m.wantForms(t, "after both", 0, 3)
-	if got := len(m.a.facts(ActionWrapRemove)) + len(m.b.facts(ActionWrapRemove)); got != 3*movedKeys {
-		t.Errorf("%d facts for %d removed wraps", got, 3*movedKeys)
+	m.wantWraps(t, "after both", 0, 3)
+	if got := len(m.a.facts(ActionWrapRemove)) + len(m.b.facts(ActionWrapRemove)); got != 3*changedKeys {
+		t.Errorf("%d facts for %d removed wraps", got, 3*changedKeys)
 	}
 	for _, n := range []*node{m.a, m.b} {
 		openThree(t, n.restarted(), "acme", m.values, "after both")
 	}
 }
 
-// Two nodes have two plans, as they do while a new KeyPlan reaches one after the other. The one with the older plan writes
+// Two nodes have two plans, as they do while a new KeyPlan reaches one after the other. The one with the former plan writes
 // its wraps again, which costs no more than one removal in a walk; and when both plans remove, no data key ever loses its
 // last wrap.
 //
@@ -674,13 +592,13 @@ func TestTwoNodesRemoveAtTheSameTime(t *testing.T) {
 func TestTwoNodesWithTwoPlans(t *testing.T) {
 	for name, both := range map[string]bool{"one removes": false, "both remove": true} {
 		t.Run(name, func(t *testing.T) {
-			m := newMovedPlan(t, nodeOpts{})
+			m := newChangedPlan(t, nodeOpts{})
 			keys := m.e.opened(m.a, m.recovery)
 			m.b.stop()
 			dir := shortDir(t)
-			theirs := m.older
+			theirs := m.former
 			if both {
-				theirs = removing(m.older)
+				theirs = removing(m.former)
 			}
 			for _, f := range []string{planFile, boundaryFile, declarationFile} {
 				if doc := readSourceFile(t, m.e.configDir, f); doc != nil {
@@ -691,7 +609,7 @@ func TestTwoNodesWithTwoPlans(t *testing.T) {
 			b := m.e.newNode(nodeOpts{name: "node-2", driver: m.b.driver, stateDir: m.b.srv.cfg.StateDir, unlisted: true})
 			b.srv.cfg.ConfigDir = dir
 			b.start()
-			m.e.putPlan(removing(m.pairs))
+			m.e.putPlan(removing(m.plan))
 
 			writes := m.e.store.wrapWriteCount()
 			const passes = 6
@@ -701,27 +619,27 @@ func TestTwoNodesWithTwoPlans(t *testing.T) {
 					wg.Go(func() { _ = n.srv.Rewrap(context.Background()) })
 				}
 				wg.Wait()
-				if got := len(m.e.forms()); got != movedKeys {
-					t.Fatalf("%d data keys have a wrap, want %d", got, movedKeys)
+				if got := len(m.e.forms()); got != changedKeys {
+					t.Fatalf("%d data keys have a wrap, want %d", got, changedKeys)
 				}
 			}
 			if !both {
-				// node-2 wrote the older wraps again at most once for each key: node-1 removes them once in a walk.
-				if got := m.e.store.wrapWriteCount() - writes; got > 3*movedKeys {
+				// node-2 wrote the former wraps again at most once for each key: node-1 removes them once in a walk.
+				if got := m.e.store.wrapWriteCount() - writes; got > 3*changedKeys {
 					t.Errorf("%d wraps were written again in %d passes", got, passes)
 				}
-				if got := len(m.a.facts(ActionWrapRemove)); got > 3*movedKeys {
+				if got := len(m.a.facts(ActionWrapRemove)); got > 3*changedKeys {
 					t.Errorf("%d wraps were removed in one walk", got)
 				}
 			}
-			// Both get the plan of pairs, and one more walk leaves the same keys and only their pair wraps.
-			writeSource(t, dir, planFile, planPayload(t, removing(m.pairs)))
+			// Both get the new plan, and one more walk leaves the same keys and only their listed wraps.
+			writeSource(t, dir, planFile, planPayload(t, removing(m.plan)))
 			for range 3 {
 				m.e.clock.advance(DefaultRewrapWalkEvery)
 				runPass(t, b)
 				runPass(t, m.a)
 			}
-			m.wantForms(t, "with one plan", 0, 3)
+			m.wantWraps(t, "with one plan", 0, 3)
 			if got := m.e.opened(m.a, m.recovery); !maps.Equal(got, keys) {
 				t.Error("the data keys are not those of before")
 			}
@@ -730,11 +648,14 @@ func TestTwoNodesWithTwoPlans(t *testing.T) {
 	}
 }
 
-// A wrap that this build cannot read is left alone: under the old label format, with an id that does not parse, of an
-// unknown form, or that is not the one of its address.
+// A wrap that this build cannot read is left alone: one with no form, with an id that does not parse, of an unknown form, or
+// that is not the one of its address.
+//
+// verifies: REQ-KEYS-304
 func TestWhatIsNotUnderstoodStays(t *testing.T) {
-	m := newMovedPlan(t, nodeOpts{})
-	good := ownWrapOf(t, m.e, "acme", "data", m.b.srv.recipient)
+	m := newChangedPlan(t, nodeOpts{})
+	gone := m.gone[0].Public().Label()
+	good := ownWrapOf(t, m.e, "acme", "data", gone)
 	stays := map[string]*keyv2alpha1.DataKeyWrap{}
 	put := func(id string, change func(*keyv2alpha1.DataKeyWrap)) {
 		w := proto.Clone(good).(*keyv2alpha1.DataKeyWrap)
@@ -745,13 +666,13 @@ func TestWhatIsNotUnderstoodStays(t *testing.T) {
 		m.e.store.mu.Unlock()
 		stays[id] = w
 	}
-	label := func(c string) string { return strings.Repeat(c, derivedLabelLen) }
-	put("data/1/node-9-abc", func(w *keyv2alpha1.DataKeyWrap) { w.Recipient = "node-9-abc" })
+	label := func(c string) string { return strings.Repeat(c, pairLabels) }
+	put("data/1/node-9-abc", func(w *keyv2alpha1.DataKeyWrap) { w.Recipient, w.Form = "node-9-abc", "" })
 	put("data/one/"+label("a"), func(w *keyv2alpha1.DataKeyWrap) { w.Recipient = label("a") })
 	put("data/1/"+label("b"), func(w *keyv2alpha1.DataKeyWrap) { w.Recipient, w.Form = label("b"), "later" })
 	put("data/1/"+label("c"), func(*keyv2alpha1.DataKeyWrap) {})
 	put("data/1/"+label("d"), func(w *keyv2alpha1.DataKeyWrap) { w.Recipient, w.Generation = label("d"), 2 })
-	m.e.putPlan(removing(m.pairs))
+	m.e.putPlan(removing(m.plan))
 	runPass(t, m.a)
 	have := m.e.wraps()
 	for id := range stays {
@@ -759,11 +680,12 @@ func TestWhatIsNotUnderstoodStays(t *testing.T) {
 			t.Errorf("%s was deleted", id)
 		}
 	}
-	if _, ok := have["acme|data-key-wrap|"+wrapID(acme, m.b.srv.recipient)]; ok {
+	if _, ok := have["acme|data-key-wrap|"+wrapID(acme, gone)]; ok {
 		t.Error("the wrap that is understood stays")
 	}
 	out, _ := checkOf(t, m.a)
-	if !strings.Contains(out, "wraps for unlisted recipients: 3\n") || !strings.Contains(out, "cannot compare: 1\n") {
+	if !strings.Contains(out, "wraps for unlisted recipients: 2\n") || !strings.Contains(out, "cannot compare: 1\n") ||
+		!strings.Contains(out, "wraps of a form that this release does not open: 2\n") {
 		t.Errorf("check:\n%s", out)
 	}
 }

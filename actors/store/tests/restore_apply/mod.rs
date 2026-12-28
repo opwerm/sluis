@@ -32,7 +32,9 @@ use store::restore::source::Folder;
 use store::restore::target::{self, Target};
 
 use super::common::{BOUNDARY, F, op, put_raw, refused, sealed, sealed_for};
-use super::{Content, NOW, RELEASE, World, sha384, vector_archives, vector_key, vectors, wrap};
+use super::{
+    Content, NOW, RELEASE, World, sha384, vector_archives, vector_key, vectors, wrap, wrap_value,
+};
 
 const MODE: &str = "dev/-/maintenance-mode/default";
 const FAR: &str = "2099-01-01T00:00:00.500Z";
@@ -337,6 +339,7 @@ fn item(address: &str, version: u64, value: Vec<u8>, indexes: &[(&str, &str)]) -
 fn content(w: &World, more: Vec<Item>) -> Content {
     let data_wrap = wrap("acme", "data", &w.node);
     let store_wrap = wrap("-", "secret/dev", &w.node);
+    let whole = |address: &str| wrap_value(address.splitn(3, '/').last().unwrap(), b"wrap");
     let mut passkey = item(
         "acme/staff-passkey/p1",
         4,
@@ -347,8 +350,8 @@ fn content(w: &World, more: Vec<Item>) -> Content {
     let mut secret = sealed();
     secret[1] = 7;
     let mut items = vec![
-        item(&data_wrap, 1, b"wrap".to_vec(), &[("by_purpose", "data")]),
-        item(&store_wrap, 1, b"wrap".to_vec(), &[]),
+        item(&data_wrap, 1, whole(&data_wrap), &[("by_purpose", "data")]),
+        item(&store_wrap, 1, whole(&store_wrap), &[]),
         item("acme/person/0a", 1 << 62, sealed(), &[]),
         item("example/person/7", 2, sealed(), &[]),
         passkey,

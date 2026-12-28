@@ -63,8 +63,8 @@ store@ loads the documents of its boundary as one set and swaps it atomically; t
    - every `acr` value the set asks for is one the `Boundary` lists in `acr_values_supported`: the `passkey_acr` of `SignInMethods` and the `acr_values` of each `@step_up` annotation of the `Policy` ([Step-up](/reference/policy/#step-up), [REQ-AUTHN-009](/requirements/authn/#REQ-AUTHN-009)). `signin` ignores an unlisted value, so a set that asks for one would look right and not work. store@ reads the annotations with a small lexer, not a Cedar parser; `policy` is the parser;
    - every KV store and group that a rule of the `Policy` names, also as the store of a path, is one a `KvStore` document declares, because a rule for another one never matches ([KV stores and paths](/reference/policy/#kv-stores-and-paths), [REQ-KV-040](/requirements/kv/#REQ-KV-040)). The refusal names the rule's `@id` and the name. store@ reads them with the same lexer;
    - the `registration_client` of `SignInMethods` names an `InstallationClient` that signs people in (public or confidential), because a passkey registration is admitted for it ([0017](/decisions/0017-identity-and-sign-in/#passkeys)). The refusal is the same whether the client is missing or is an exchange client. The client's `requires` grants decide who may register a passkey, so an operator pins a dedicated registration client.
-   - a `KeyPlan` and a `BackupPlan` each have one [form](#the-two-forms-of-a-keyplan-and-a-backupplan);
-   - a `BackupPlan` always wraps for a recovery key, names each public key once (a P-384 key as SubjectPublicKeyInfo in DER, or a pair) and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key, or the recovery key alone with [`one_recovery_key_until`](#one-recovery-key). There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
+   - a `KeyPlan` and a `BackupPlan` name [pairs](#the-pairs-of-a-keyplan-and-a-backupplan) and nothing else;
+   - a `BackupPlan` always wraps for a recovery key, names each pair once and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key, or the recovery key alone with [`one_recovery_key_until`](#one-recovery-key). There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
 3. **An installation-wide document has the same content in every boundary's source,** and store@ reads its own boundary's only ([0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
 
 ### One recovery key
@@ -84,47 +84,49 @@ A production installation may start with the backup recovery key as the only rec
 
 store@ looks at the date when it loads the documents, at a start and at a reload, and not in between. No metric gives the date yet ([REQ-BACKUP-104](/requirements/backup/#REQ-BACKUP-104)).
 
-### The two forms of a KeyPlan and a BackupPlan
+### The pairs of a KeyPlan and a BackupPlan
 
-A `KeyPlan` and a `BackupPlan` can name their keys in one of two ways ([0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)). One plan has one way: a mixture is refused.
+A `KeyPlan` and a `BackupPlan` name their keys as pairs of an ML-KEM-1024 key and a P-384 key ([0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)):
 
-| | P-384 keys | Pairs |
-|---|---|---|
-| `KeyPlan.recipients` | RFC 7638 thumbprints, 43 characters | labels of pairs, 52 characters |
-| `KeyPlan.recovery_keys` | SubjectPublicKeyInfo, 120 bytes | joined public pairs, 1,665 bytes |
-| `KeyPlan.node_keys` | empty | the joined public pair of each node |
-| `BackupPlan.recipients[].public_key` | SubjectPublicKeyInfo | joined public pair |
+| Field | What it holds |
+|---|---|
+| `KeyPlan.recipients` | labels of pairs, 52 characters |
+| `KeyPlan.recovery_keys` | the joined public pair of each recovery key, 1,665 bytes |
+| `KeyPlan.node_keys` | the joined public pair of each node, 1,665 bytes |
+| `BackupPlan.recipients[].public_key` | a joined public pair, 1,665 bytes |
 
 A joined public pair is the ML-KEM-1024 encapsulation key and then the uncompressed P-384 point; its label is the one of [the wrap for a pair](/reference/backup-archive/#the-wrap-for-a-pair).
 
-With pairs, the rules of a `KeyPlan` are:
+**A P-384 key alone is refused by name,** in key@, the card driver, store@ and `sluis config check` alike ([REQ-KEYS-302](/requirements/keys/#REQ-KEYS-302), [REQ-BACKUP-107](/requirements/backup/#REQ-BACKUP-107)). A thumbprint of 43 characters in `recipients` is `the thumbprint of a P-384 key alone`, and a public key of 120 bytes is `a P-384 key alone`. The refusal says what to give in its place. A plan that mixes both is refused in the same way. An installation whose plans still name P-384 keys alone [moves first](/operations/pairs/#move-an-older-installation).
+
+A `KeyPlan` with no `recipients`, no `recovery_keys` and no `node_keys` is allowed: it is the plan before the first pair is listed, and key@ makes no data key under it. The rules of a plan that names pairs are:
 
 - the labels of `recovery_keys` and `node_keys` together are exactly `recipients`, none twice;
 - no P-384 half appears twice;
 - the P-384 half of a recovery key is no key of the slot map;
 - each wrapping key of the slot map is the P-384 half of one entry of `node_keys`, and of one node only.
 
-key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of a plan of pairs leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` of pairs names each pair and each P-384 half once.
+key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of the plan leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` names each pair and each P-384 half once.
 
-**Do not use a plan of pairs where the backup matters yet:** it was run on one test board only ([Move an installation to pairs](/operations/pairs/)). With a `KeyPlan` of pairs, key@ wraps each data key for every listed pair, and opens such a wrap. With a `BackupPlan` of pairs, exporter@ wraps each archive for every listed pair. [A restore](/operations/restore/#a-restore-with-pairs) opens both, and wraps for a new node with a pair. A recovery key that is a pair can be kept [in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). A data key that is made under a plan of pairs has pair wraps only. Pair wraps also make archives larger: see [what fits](/reference/backup-archive/#the-backup-job).
+key@ wraps each data key for every pair of the `KeyPlan`, and exporter@ wraps each archive for every pair of the `BackupPlan`. A recovery pair can be kept [in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). [Pairs of keys](/operations/pairs/) has the steps, and says what has been rehearsed. The wraps count in the size of an archive: see [what fits](/reference/backup-archive/#the-backup-job).
 
 #### Wraps for recipients that are not listed
 
-A wrap for a recipient that leaves the list stays in the store, and so does the older wrap of a board that has a pair now. `KeyPlan.remove_unlisted_wraps` says what key@ does with them:
+A wrap for a recipient that leaves the list stays in the store. `KeyPlan.remove_unlisted_wraps` says what key@ does with them:
 
 - **Absent or `false`:** nothing. The rewrap pass only adds wraps.
-- **`true`:** the rewrap pass also deletes them. A plan that says so needs a `recipients` that is not empty, in either form.
+- **`true`:** the rewrap pass also deletes them. A plan that says so needs a `recipients` that is not empty.
 
 **A deleted wrap comes back only from an archive.** key@ deletes one only when all of this holds:
 
-- every listed recipient has a wrap of the data key;
-- this board is listed, and opened its own listed wrap;
-- it also opened a wrap of its own of the same form as the one to delete, and both hold the same key;
+- every listed recipient has a wrap of the data key, for a pair;
+- this board is listed, and opened its own wrap;
+- the wrap to delete is for a pair, and is the one of its address;
 - the write finds the board's own wrap and each wrap to delete unchanged.
 
-A wrap that key@ cannot compare, or whose recipient it cannot read, stays. The opens count against the same limits as those that add wraps, and a data key is looked at once an hour at most. Each deleted wrap is an audit fact, `key.wrap.remove`. A data key whose wraps differ or do not open is `key.refuse` with `op: rewrap`, once for each start of key@.
+Any other wrap stays, and so does a wrap [for a P-384 key alone](/operations/pairs/#what-is-left-of-the-older-form), which an older release made: key@ never opens or deletes one. The opens count against the same limits as those that add wraps, and a data key is looked at once an hour at most. Each deleted wrap is an audit fact, `key.wrap.remove`. A data key whose own wrap does not open is `key.refuse` with `op: rewrap`, once for each start of key@.
 
-`key check --wraps` prints `wraps for unlisted recipients`, the data keys that have one, those of them that this board cannot compare, and whether the plan removes them. It does not fail for them. [Move an installation to pairs](/operations/pairs/#delete-the-older-wraps) says when to set the switch.
+`key check --wraps` prints `wraps for unlisted recipients`, the data keys that have one, those of them that this board cannot compare, and whether the plan removes them. It does not fail for them. [Pairs of keys](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan) says when to set the switch.
 
 #### The pair of a board
 
@@ -132,24 +134,12 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 
 - **The serving process makes it** when there is none, before its first call to store@. `key check` never makes it, and says `pair: none yet`.
 - **A file that is not as key@ wrote it stops key@:** damaged, of another owner, mode or type, or of another wrapping key. key@ makes no new pair in its place. The error names the file and says what to do.
-- **A lost file is a new pair.** When the plan lists this board's P-384 key with the lost pair, key@ starts with a new one and warns with both labels. It opens no pair wrap and makes no data key until the plan lists the new pair and another board has wrapped the data keys for it.
-- **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With a plan of pairs, `wrapping key listed:` says the same about the pair. With `--wraps` it also counts the data keys that have only an older wrap for a listed recipient.
-- **Keep the file with the state directory.** Without it, a board reads no pair wrap. No archive holds it.
+- **A lost file is a new pair.** When the plan lists this board's P-384 key with the lost pair, key@ starts with a new one and warns with both labels. It opens no wrap and makes no data key until the plan lists the new pair and another board has wrapped the data keys for it.
+- **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With `--wraps` it also prints `wraps of a form that this release does not open`: the wraps that an older release left. It does not fail for them, but it fails for a data key that has no others.
+- **Keep the file with the state directory.** Without it, a board opens no wrap. No archive holds it.
 - **In memory it stays on the board.** The unit of key@ gives it `--lock-memory`: the process writes no core file, no process of its own user can read its memory, and its memory never goes to swap. key@ does not start when the host does not allow this. The unit has `LimitMEMLOCK=infinity` for it. Without the flag, as in the local installation, nothing of this is done.
 
-#### The move to pairs
-
-1. Run this release on every board. Each board makes its pair at its start.
-2. Read each board's pair with `key check`, and compare the labels on the board itself.
-3. Publish the `KeyPlan` of pairs to all boards. The rewrap pass adds a pair wrap for every listed recipient to every data key. The older wraps stay.
-4. Run `key check --wraps` until no data key lacks a wrap.
-5. Publish the plan with `remove_unlisted_wraps: true`. key@ deletes the older wraps.
-
-[Move an installation to pairs](/operations/pairs/) has every step, the commands of the harness and the way back.
-
-While some boards hold the older plan and others the plan of pairs, two boards that make the first key of one name at the same moment do not see each other, and each makes its own. So publish the plan to all boards together, and add no tenant and no KV store while it arrives.
-
-A plan can be put back until the older wraps are deleted. key@ opens both forms of a wrap under both plans, and the rewrap pass then adds the older wraps that are missing.
+### The facts about a load, and the check before it
 
 Each start and each reload is an audit fact, `store.start` and `store.reload`, that names, for each document of the set in force, its kind and the SHA-384 of its payload ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)). A monitor compares them with the head of the reviewed branch. A refused reload is `store.reload.refused`, with the document and the rule, and a reload that stays refused for the same reason is reported once, until a set loads.
 

@@ -177,7 +177,7 @@ func TestAnAuditEntryOpensUnderTheEvidenceKeyAndNeverTheDataKey(t *testing.T) {
 		t.Fatal("the tenant had no personal wraps to erase")
 	}
 	a.stop()
-	b := e.startedNode(nodeOpts{name: "node-1", driver: a.driver})
+	b := e.startedNode(nodeOpts{name: "node-1", driver: a.driver, stateDir: a.srv.cfg.StateDir})
 	_, err = openBy(b, "session", "data", "person", "acme", uid, person,
 		b.grant("session", []string{"acme"}, []string{"open"}, time.Minute))
 	wantRefusal(t, err, connect.CodePermissionDenied, "open")

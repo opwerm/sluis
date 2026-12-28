@@ -17,3 +17,30 @@ requirements:
     issues: [800]
     verification:
       - {kind: integration-test, ref: "a wrapped data key unwrapped with another tenant in the context; refused"}
+  - id: REQ-KEYS-053
+    area: KEYS
+    statement: "A board wrap MUST use ECDH on P-384, HKDF-SHA384 and AES key wrap, bound to the wrap's own address."
+    rationale: "A wrap that is not bound to its address could be moved to another row or tenant (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: withdrawn
+    superseded_by: [REQ-KEYS-301]
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1208]
+    verification:
+      - {kind: test-vectors, ref: "wrap vectors: a wrap copied to another address fails to unwrap"}
+  - id: REQ-KEYS-285
+    area: KEYS
+    statement: "In a KeyPlan whose recipients are thumbprints, the KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
+    rationale: "The list of recipients stays the one answer to who may receive a wrap, and a node's own key is not a recovery key (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: withdrawn
+    superseded_by: [REQ-KEYS-302, REQ-KEYS-303]
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    verification:
+      - {kind: test-vectors, ref: "the shared cases of recovery_keys: key@ and store@ accept and refuse the same plans, naming the field and index"}

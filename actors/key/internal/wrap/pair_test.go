@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdh"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -205,6 +206,18 @@ func refusal(err error) string {
 	return err.Error()
 }
 
+// info is what a wrap is bound to, written here from the documented layout and not from the code's.
+func info(c wrap.Context) []byte {
+	b := []byte("sluis-wrap-v1")
+	for _, s := range []string{c.Boundary, c.Tenant, c.Purpose} {
+		b = binary.BigEndian.AppendUint16(b, uint16(len(s))) //nolint:gosec // a string of a test
+		b = append(b, s...)
+	}
+	b = binary.BigEndian.AppendUint32(b, c.Generation)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(c.Recipient))) //nolint:gosec // a string of a test
+	return append(b, c.Recipient...)
+}
+
 // counted is n octets that count up from first.
 func counted(first byte, n int) []byte {
 	b := make([]byte, n)
@@ -220,8 +233,9 @@ const (
 	p384Swapped  = "own, with another P-384 half"
 )
 
-// makePairVectors makes the keys, the two wraps of Go and the refused cases, and keeps the wraps of Rust in old.
-func makePairVectors(t *testing.T, old []pairWrap) pairVectors {
+// makePairVectors makes the keys, the two wraps of Go and the refused cases, and keeps from old the wraps of Rust and the cases of
+// the older form.
+func makePairVectors(t *testing.T, old pairVectors) pairVectors {
 	t.Helper()
 	v := pairVectors{Note: pairVectorNote, Form: pair.Form}
 	for _, k := range []pairKey{
@@ -251,7 +265,7 @@ func makePairVectors(t *testing.T, old []pairWrap) pairVectors {
 		w.Enc, w.Wrapped = enc, wrapped
 		v.Wraps = append(v.Wraps, w)
 	}
-	for _, w := range old {
+	for _, w := range old.Wraps {
 		if w.MadeBy == "rust" {
 			v.Wraps = append(v.Wraps, w)
 		}
@@ -339,22 +353,26 @@ func makePairVectors(t *testing.T, old []pairWrap) pairVectors {
 		add(r)
 	}
 
-	// The older form, for the P-384 half alone.
-	point, older, err := wrap.Wrap(w.context(), own.scalar(t).PublicKey(), w.DataKey)
-	if err != nil {
-		t.Fatal(err)
+	// The older form, for the P-384 half alone. No code makes one any more, so its two cases are kept as they are: the keys and
+	// the context that they were made for never change.
+	kept := 0
+	for _, r := range old.Refused {
+		if strings.HasPrefix(r.Name, "a wrap of the older form") {
+			add(r)
+			kept++
+		}
 	}
-	add(pairRefusal{Name: "a wrap of the older form", Enc: some(point), Wrapped: some(older), Want: "unwrap"})
-	add(pairRefusal{
-		Name: "a wrap of the older form, filled up to the lengths of this one",
-		Enc:  some(append(make([]byte, pair.MLKEM1024Size), point...)), Wrapped: some(append(older, make([]byte, 8)...)), Want: "unwrap", Agreements: 1,
-	})
+	if kept != 2 {
+		t.Fatalf("%d cases of the older form in the file, want 2: they cannot be made again", kept)
+	}
 	return v
 }
 
 // TestTheVectorsForAPair opens every wrap of the file, which two languages made, and refuses every case of it for the reason
 // and at the place that the file says. The binding of each is written here from the documented layout, and opens the wrap with
 // atoom's module alone, so the code is bound to no other octets.
+//
+// verifies: REQ-KEYS-301
 func TestTheVectorsForAPair(t *testing.T) {
 	if *update {
 		var old pairVectors
@@ -367,7 +385,7 @@ func TestTheVectorsForAPair(t *testing.T) {
 		e := json.NewEncoder(&b)
 		e.SetEscapeHTML(false)
 		e.SetIndent("", "  ")
-		if err := e.Encode(makePairVectors(t, old.Wraps)); err != nil {
+		if err := e.Encode(makePairVectors(t, old)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(pairVectorPath, b.Bytes(), 0o644); err != nil { //nolint:gosec // a file of the repository
@@ -428,30 +446,6 @@ func TestTheVectorsForAPair(t *testing.T) {
 		other := len(w.Enc) != wrap.PairEncLen || len(w.Wrapped) != wrap.PairWrappedLen
 		if r.Want == "unwrap" && other != strings.Contains(err.Error(), "a part has the wrong length") {
 			t.Errorf("%s: with %d and %d octets: %v", r.Name, len(w.Enc), len(w.Wrapped), err)
-		}
-	}
-}
-
-// TestAWrapForAPairDoesNotOpenAsOneOfTheOlderForm gives the code of the older form each wrap for a pair, with the shared secret that
-// the P-384 half makes with the point in it. The other way round is among the refused cases of the vectors.
-func TestAWrapForAPairDoesNotOpenAsOneOfTheOlderForm(t *testing.T) {
-	v := readPairVectors(t)
-	for _, w := range v.Wraps {
-		if _, err := wrap.ParsePublic(w.Enc); err == nil {
-			t.Errorf("%s: enc is taken for a point", w.Name)
-		}
-		point, err := wrap.ParsePublic(w.Enc[pair.MLKEM1024Size:])
-		if err != nil {
-			t.Fatal(err)
-		}
-		secret, err := v.key(t, w.Key).scalar(t).ECDH(point)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, wrapped := range [][]byte{w.Wrapped, w.Wrapped[:40], w.Wrapped[8:]} {
-			if key, err := wrap.Unwrap(w.context(), secret, wrapped); err == nil {
-				t.Errorf("%s: %d octets of it opened as a wrap of the older form: %x", w.Name, len(wrapped), key)
-			}
 		}
 	}
 }

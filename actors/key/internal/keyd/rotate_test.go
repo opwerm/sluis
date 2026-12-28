@@ -5,12 +5,12 @@ package keyd
 import (
 	"context"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
@@ -179,7 +179,7 @@ func TestTwoRotationsAtOnceMakeNoTwoKeysOfOneGeneration(t *testing.T) {
 	}
 }
 
-// No key is made for a name that has none, for a generation that is not the next, or while a listed recipient could not open it.
+// No key is made for a name that has none, for a generation that is not the next, or by a node that could not open it.
 func TestARotationThatWouldHarmIsRefused(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
@@ -207,10 +207,12 @@ func TestARotationThatWouldHarmIsRefused(t *testing.T) {
 			t.Errorf("%s: the fact of the refusal is %v, want the path %q and the caller admin", c.what, last, c.path)
 		}
 	}
-	// A recipient that is listed and has no key: a node that has not started yet, or one that lost its certificate.
-	e.list(strings.Repeat("A", 43))
+	// A plan that does not list this node: it could not open the new key.
+	listed := e.plan
+	e.putPairs([]*wrap.PairPrivate{recoveryPair(t)})
 	_, err = n.rotate("team", 0)
-	wantRefusalNamed(t, "a listed recipient has no key", err, connect.CodeFailedPrecondition, reasonRecipient)
+	wantRefusalNamed(t, "a node that is not listed", err, connect.CodeFailedPrecondition, reasonRecipient)
+	e.putPlan(listed)
 	if w := e.storeWraps("team"); len(w) != 1 {
 		t.Errorf("a refused rotation left the generations %v, want 1 alone", w)
 	}

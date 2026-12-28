@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -263,7 +262,7 @@ func TestAStoreHasItsOwnKeyAndAValueCannotBeMoved(t *testing.T) {
 	}
 
 	// A wrap copied to a store that has no key yet, by one who can write to the store.
-	own := wrapID(keyRef{purpose: "secret", generation: 1, store: "team"}, n.srv.recipient)
+	own := wrapID(keyRef{purpose: "secret", generation: 1, store: "team"}, n.srv.pairLabel)
 	w := &keyv2alpha1.DataKeyWrap{}
 	e.store.mu.Lock()
 	err := proto.Unmarshal(e.store.items["|data-key-wrap|"+own].GetValue(), w)
@@ -271,7 +270,7 @@ func TestAStoreHasItsOwnKeyAndAValueCannotBeMoved(t *testing.T) {
 	if err != nil || w.GetPurpose() != "secret" {
 		t.Fatalf("no wrap at %s: %v", own, err)
 	}
-	e.store.put("data-key-wrap", "", wrapID(keyRef{purpose: "secret", generation: 1, store: "third"}, n.srv.recipient), w)
+	e.store.put("data-key-wrap", "", wrapID(keyRef{purpose: "secret", generation: 1, store: "third"}, n.srv.pairLabel), w)
 	_, err = seal1(n.client("kv"), "secret", "kv-version", "", "third.abc234.1", []byte("x"), grant)
 	wantRefusalNamed(t, "a seal under the wrap of another store", err, connect.CodeInternal, "wrap")
 }
@@ -541,37 +540,25 @@ func TestTheWrapIDOfAStoreKey(t *testing.T) {
 	}
 }
 
-// verifies: REQ-KEYS-053
+// verifies: REQ-KEYS-301
 // The wrap of a store's key opens for that store only: not for another store, not as a key of the boundary and not as a key of
 // a tenant of the store's name. A tenant has no key of the purpose secret, so the last is not a matter of the context alone: key@
 // takes no seal for one, takes no wrap id for one and opens no store's wrap at a tenant's address.
 func TestAWrapOfAStoreKeyOpensForThatStoreOnly(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
-	s := n.srv
-	recipient, err := ecdh.P384().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, ctx := n.srv, context.Background()
 	dk := make([]byte, wrap.DataKeyLen)
 	if _, err := rand.Read(dk); err != nil {
 		t.Fatal(err)
 	}
 	of := keyRef{purpose: secretPurpose, generation: 1, store: "team"}
-	eph, wrapped, err := wrap.Wrap(s.wrapContext(of, "r"), recipient.PublicKey(), dk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	peer, err := wrap.ParsePublic(eph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret, err := recipient.ECDH(peer)
+	enc, wrapped, err := wrap.SealPair(s.wrapContext(of, s.pairLabel), s.pair.Public(), dk)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// As atoom binds it: the installation, the scope, the purpose.
-	got, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: "team", Purpose: "secret", Generation: 1, Recipient: "r"}, secret, wrapped)
+	got, err := wrap.OpenPair(ctx, wrap.Context{Boundary: testBoundary, Tenant: "team", Purpose: "secret", Generation: 1, Recipient: s.pairLabel}, s.pair, enc, wrapped)
 	if err != nil || !bytes.Equal(got, dk) {
 		t.Fatalf("the wrap of a store does not open with the store as its scope: %v", err)
 	}
@@ -582,7 +569,7 @@ func TestAWrapOfAStoreKeyOpensForThatStoreOnly(t *testing.T) {
 		"a tenant of the name, its data":  {purpose: "data", generation: 1, tenant: "team"},
 		"a tenant of the name, its chain": {purpose: "chain", generation: 1, tenant: "team"},
 	} {
-		if _, err := wrap.Unwrap(s.wrapContext(ref, "r"), secret, wrapped); err == nil {
+		if _, err := wrap.OpenPair(ctx, s.wrapContext(ref, s.pairLabel), s.pair, enc, wrapped); err == nil {
 			t.Errorf("the wrap of the store team opened as %s", what)
 		}
 	}
@@ -593,66 +580,72 @@ func TestAWrapOfAStoreKeyOpensForThatStoreOnly(t *testing.T) {
 	if ref, _, ok := parseWrapID("secret/1/r"); ok {
 		t.Errorf("the wrap id of a tenant's secret key is read as %+v", ref)
 	}
-	_, err = s.unwrap(context.Background(), keyRef{purpose: secretPurpose, generation: 1, tenant: "team", store: "team"}, s.recipient,
-		&keyv2alpha1.DataKeyWrap{Purpose: secretPurpose, Generation: 1, Recipient: s.recipient, EphemeralPublic: eph, WrappedKey: wrapped})
+	_, err = s.unwrap(ctx, keyRef{purpose: secretPurpose, generation: 1, tenant: "team", store: "team"},
+		&keyv2alpha1.DataKeyWrap{Purpose: secretPurpose, Generation: 1, Recipient: s.pairLabel, Form: wrap.PairForm, EphemeralPublic: enc, WrappedKey: wrapped})
 	if err == nil || !strings.Contains(err.Error(), "address") {
 		t.Errorf("a store's wrap at a tenant's address: %v, want a refusal for the address", err)
 	}
 }
 
-// verifies: REQ-KEYS-053
-// The fixed vector of a store key (tests/testdata/key/kv-wrap-vector.json; its keys are public test data and protect nothing).
-// The context that key@ makes for the store is the one atoom makes for a scope, and both open the wrap.
-func TestTheStoreKeyWrapVector(t *testing.T) {
-	raw, err := os.ReadFile("../../../../tests/testdata/key/kv-wrap-vector.json")
+// verifies: REQ-KEYS-301
+// The wraps of the vectors of a pair (tests/testdata/key/pair-wrap-vectors.json; its keys are public test data and protect
+// nothing), which Go and Rust made, open with the context that key@ makes from the address of a data key: of a tenant, of the
+// boundary, and of a KV store, whose scope stands where a tenant would. Rust opens the same wraps in a restore.
+func TestTheWrapVectorsOpenWithTheContextOfKey(t *testing.T) {
+	raw, err := os.ReadFile("../../../../tests/testdata/key/pair-wrap-vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var v struct {
-		Installation     string `json:"installation"`
-		Scope            string `json:"scope"`
-		Purpose          string `json:"purpose"`
-		Generation       uint32 `json:"generation"`
-		Recipient        string `json:"recipient"`
-		RecipientPrivate string `json:"recipient_private"`
-		EphemeralPrivate string `json:"ephemeral_private"`
-		EphemeralPublic  string `json:"ephemeral_public"`
-		DataKey          string `json:"data_key"`
-		Wrapped          string `json:"wrapped_key"`
+		Keys []struct {
+			Name    string `json:"name"`
+			Seed    string `json:"mlkem1024_seed"`
+			Private string `json:"p384_private"`
+		} `json:"keys"`
+		Wraps []struct {
+			Name      string `json:"name"`
+			Key       string `json:"key"`
+			Boundary  string `json:"boundary"`
+			Recipient string `json:"recipient"`
+			Enc       string `json:"enc"`
+			Wrapped   string `json:"wrapped"`
+			DataKey   string `json:"data_key"`
+		} `json:"wraps"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	unhex := func(s string) []byte {
-		b, err := hex.DecodeString(s)
-		if err != nil || len(b) == 0 {
-			t.Fatalf("not hex: %q", s)
+	pairs := map[string]*wrap.PairPrivate{}
+	for _, k := range v.Keys {
+		half, err := ecdh.P384().NewPrivateKey(unhex(t, k.Private))
+		if err != nil {
+			t.Fatal(err)
 		}
-		return b
-	}
-	recipient, err := ecdh.P384().NewPrivateKey(unhex(v.RecipientPrivate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ephemeral, err := ecdh.P384().NewPrivateKey(unhex(v.EphemeralPrivate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(ephemeral.PublicKey().Bytes(), unhex(v.EphemeralPublic)) {
-		t.Fatal("the ephemeral keys of the vector are not one pair")
-	}
-	secret, err := recipient.ECDH(ephemeral.PublicKey())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{cfg: Config{Boundary: v.Installation}}
-	for what, c := range map[string]wrap.Context{
-		"key@":  s.wrapContext(keyRef{purpose: v.Purpose, generation: v.Generation, store: v.Scope}, v.Recipient),
-		"atoom": {Boundary: v.Installation, Tenant: v.Scope, Purpose: v.Purpose, Generation: v.Generation, Recipient: v.Recipient},
-	} {
-		got, err := wrap.Unwrap(c, secret, unhex(v.Wrapped))
-		if err != nil || !bytes.Equal(got, unhex(v.DataKey)) {
-			t.Errorf("the vector does not open with the context of %s: %v", what, err)
+		if pairs[k.Name], err = wrap.NewPairPrivate(unhex(t, k.Seed), half.PublicKey(), wrap.SoftwareAgree(half)); err != nil {
+			t.Fatal(err)
 		}
+	}
+	refs := map[string]keyRef{
+		"tenant":   {tenant: "acme", purpose: "data", generation: 1},
+		"boundary": {purpose: "chain", generation: 7},
+		"kv-store": {store: "team", purpose: secretPurpose, generation: 202612},
+	}
+	opened := 0
+	for _, w := range v.Wraps {
+		ref, ok := refs[w.Name]
+		if !ok { // the key of an archive, which key@ does not open
+			continue
+		}
+		s := &Server{cfg: Config{Boundary: w.Boundary}}
+		s.pair, s.pairLabel = pairs[w.Key], w.Recipient
+		got, err := s.unwrap(context.Background(), ref, &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation,
+			Recipient: w.Recipient, Form: wrap.PairForm, EphemeralPublic: unhex(t, w.Enc), WrappedKey: unhex(t, w.Wrapped)})
+		if err != nil || !bytes.Equal(got, unhex(t, w.DataKey)) {
+			t.Errorf("the wrap %s does not open with the context of key@: %v", w.Name, err)
+		}
+		opened++
+	}
+	if opened != len(refs) {
+		t.Fatalf("%d wraps of the vectors were opened, want %d", opened, len(refs))
 	}
 }

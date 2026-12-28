@@ -37,7 +37,6 @@ use policy::service::{Deps, Service as PolicyService};
 use policy::source::StoreSource;
 use serde_json::{Value, json};
 use sluis_kit::{Allow, Identities, ServerConfig, Transport, dial, refusal};
-use sluis_proto::atoom::key::v1alpha1::{EnsureRequest, KeyStoreServiceClient};
 use sluis_proto::atoom::transport::v1alpha1::{
     AckRequest, AckResponse, EmitRequest, EmitResponse, ReceiveRequest, ReceiveResponse,
     TransportService, TransportServiceExt as _,
@@ -361,28 +360,22 @@ fn now_s() -> i64 {
     i64::try_from(d.as_secs()).unwrap()
 }
 
-/// The RFC 7638 thumbprint of a P-384 key, by which a KeyPlan lists a recipient.
-fn thumbprint(spki: &[u8]) -> String {
-    // The key info of P-384 ends with 0x04, X and Y.
-    let point = &spki[spki.len() - 96..];
-    let enc = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
-    let jwk = format!(
-        r#"{{"crv":"P-384","kty":"EC","x":"{}","y":"{}"}}"#,
-        enc(&point[..48]),
-        enc(&point[48..])
-    );
-    enc(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, jwk.as_bytes()).as_ref())
+/// The public pair of a node as a KeyPlan lists it: its label in `recipients`, its public half in `node_keys`.
+struct Pair {
+    label: String,
+    public: String,
 }
 
-/// The documents of the local installation, with two more stores, two more rules, and the wrapping keys of this run as the
+/// The documents of the local installation, with two more stores, two more rules, and the pairs of this run as the
 /// recipients.
-fn write_config(dir: &Path, recipients: &[String], cache_ttl: &str) {
+fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str) {
     config_support::write_local(dir);
     let put = |segment: &str, v: &Value| {
         config_support::put(dir, segment, &serde_json::to_vec(v).unwrap());
     };
     let mut plan: Value = serde_json::from_str(config_support::local("key-plan")).unwrap();
-    plan["default"]["recipients"] = json!(recipients);
+    plan["default"]["recipients"] = pairs.iter().map(|p| json!(p.label)).collect();
+    plan["default"]["node_keys"] = pairs.iter().map(|p| json!(p.public)).collect();
     plan["default"]["cache_ttl"] = json!(cache_ttl);
     put("key-plan", &plan);
     let mut stores: Value = serde_json::from_str(config_support::local("kv-store")).unwrap();
@@ -453,8 +446,8 @@ async fn start_store(
 /// What the names of the files of each node end with.
 const NODES: [&str; 2] = ["", "2"];
 
-/// Starts the key driver of a node and gives the thumbprint of its wrapping key.
-async fn start_driver(run: &Path, node: &str) -> (Process, String) {
+/// Starts the key driver of a node.
+async fn start_driver(run: &Path, node: &str) -> Process {
     let at = |p: &str| run.join(p);
     let socket = at(&format!("driver{node}.sock"));
     let log = at(&format!("driver{node}.log"));
@@ -475,41 +468,57 @@ async fn start_driver(run: &Path, node: &str) -> (Process, String) {
         &log,
     );
     wait_for(&socket, Some(&log)).await;
-    let d = dial(&socket);
-    let wrapping = KeyStoreServiceClient::new(d.transport(), d.config())
-        .ensure(EnsureRequest {
-            purpose: "wrapping".into(),
-            algorithm: "ECDH-P384".into(),
-            ..EnsureRequest::default()
-        })
-        .await
-        .unwrap()
-        .into_owned();
-    (driver, thumbprint(&wrapping.spki_der))
+    driver
 }
 
-/// Starts key@ of a node, over the driver of the node and the one store@.
+/// A command of key@ of a node, over the driver of the node and the one store@.
+fn key_command(run: &Path, node: &str, command: &str) -> Command {
+    let at = |p: &str| run.join(p);
+    let name = if node.is_empty() { "node-1" } else { "node-2" };
+    let mut c = Command::new(key_binary());
+    c.args([command, "--boundary", BOUNDARY, "--node", name, "--run-dir"])
+        .arg(at(&format!("k{node}")))
+        .arg("--store-socket")
+        .arg(at("s/key.sock"))
+        .arg("--driver-socket")
+        .arg(at(&format!("driver{node}.sock")))
+        .arg("--transport-socket")
+        .arg(at("key-emit.sock"))
+        .arg("--config-dir")
+        .arg(at("docs"))
+        .arg("--state-dir")
+        .arg(at(&format!("ks{node}")))
+        .env("SLUIS_TEST_CALLER_BY_SOCKET", "1");
+    c
+}
+
+/// Makes the pair of a node and reads its public half, as an operator does before the first KeyPlan with recipients: key@
+/// makes the pair before it needs store@, which is not there yet, so this start ends; its check then prints the pair.
+fn make_pair(run: &Path, node: &str) -> Pair {
+    let first = key_command(run, node, "serve").output().unwrap();
+    assert!(!first.status.success(), "key@ served without a store@");
+    let check = key_command(run, node, "check").output().unwrap();
+    let said = String::from_utf8(check.stdout).unwrap();
+    let line = |name: &str| {
+        said.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .unwrap_or_else(|| {
+                let start = String::from_utf8_lossy(&first.stderr);
+                panic!("the check does not print {name:?}:\n{said}\nthe first start:\n{start}")
+            })
+            .to_owned()
+    };
+    Pair {
+        label: line("pair label: "),
+        public: line("pair public key: "),
+    }
+}
+
+/// Starts key@ of a node.
 async fn start_key(run: &Path, node: &str) -> Process {
     let at = |p: &str| run.join(p);
     let log = at(&format!("key{node}.log"));
-    let name = if node.is_empty() { "node-1" } else { "node-2" };
-    let key = spawn(
-        Command::new(key_binary())
-            .args(["serve", "--boundary", BOUNDARY, "--node", name, "--run-dir"])
-            .arg(at(&format!("k{node}")))
-            .arg("--store-socket")
-            .arg(at("s/key.sock"))
-            .arg("--driver-socket")
-            .arg(at(&format!("driver{node}.sock")))
-            .arg("--transport-socket")
-            .arg(at("key-emit.sock"))
-            .arg("--config-dir")
-            .arg(at("docs"))
-            .arg("--state-dir")
-            .arg(at(&format!("ks{node}")))
-            .env("SLUIS_TEST_CALLER_BY_SOCKET", "1"),
-        &log,
-    );
+    let key = spawn(&mut key_command(run, node, "serve"), &log);
     for caller in ["kv", "policy", "store"] {
         let socket = at(&format!("k{node}")).join(caller).join("key.sock");
         wait_for(&socket, Some(&log)).await;
@@ -544,8 +553,21 @@ impl Rig {
             private(at(d));
         }
 
-        // The key drivers first: a KeyPlan lists the keys that they make.
-        let (mut drivers, mut recipients) = (Vec::new(), Vec::new());
+        // The audit transports.
+        let (spool, others) = (Arc::new(Spool::default()), Arc::new(Spool::default()));
+        for (name, caller, to) in [
+            ("kv", "kv", &spool),
+            ("key", "key", &others),
+            ("policy", "policy", &others),
+        ] {
+            let router = Arc::clone(to).register(Router::new());
+            let socket = at(&format!("{name}-emit.sock"));
+            serve("transport", caller, &socket, Allow::Exact(caller), router).await;
+        }
+
+        // The key drivers and the pairs first: a KeyPlan lists the pairs that key@ makes under a plan that lists none.
+        write_config(&at("docs"), &[], cache_ttl);
+        let (mut drivers, mut pairs) = (Vec::new(), Vec::new());
         for node in &NODES[..nodes] {
             for d in ["d", "k", "ks"] {
                 private(at(&format!("{d}{node}")));
@@ -553,11 +575,10 @@ impl Rig {
             for caller in sluis_registry::callers_of("key") {
                 private(at(&format!("k{node}")).join(caller));
             }
-            let (driver, thumbprint) = start_driver(run.path(), node).await;
-            drivers.push(driver);
-            recipients.push(thumbprint);
+            drivers.push(start_driver(run.path(), node).await);
+            pairs.push(make_pair(run.path(), node));
         }
-        write_config(&at("docs"), &recipients, cache_ttl);
+        write_config(&at("docs"), &pairs, cache_ttl);
 
         // store@, on one socket for each caller.
         let (durable, store_facts) = (MemoryEngine::new(), StoreFacts::default());
@@ -573,18 +594,6 @@ impl Rig {
                 store.router(),
             )
             .await;
-        }
-
-        // The audit transports.
-        let (spool, others) = (Arc::new(Spool::default()), Arc::new(Spool::default()));
-        for (name, caller, to) in [
-            ("kv", "kv", &spool),
-            ("key", "key", &others),
-            ("policy", "policy", &others),
-        ] {
-            let router = Arc::clone(to).register(Router::new());
-            let socket = at(&format!("{name}-emit.sock"));
-            serve("transport", caller, &socket, Allow::Exact(caller), router).await;
         }
 
         // key@, one for each driver.

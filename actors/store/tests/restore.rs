@@ -26,27 +26,29 @@ use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, QueryRequest, 
 use atoom_store_memory::MemoryEngine;
 use aws_lc_rs::agreement::{self, ECDH_P384, PrivateKey, UnparsedPublicKey};
 use aws_lc_rs::digest::{SHA384, digest};
-use aws_lc_rs::encoding::{AsDer as _, PublicKeyX509Der};
+use aws_lc_rs::encoding::{AsBigEndian as _, EcPrivateKeyBin};
+use aws_lc_rs::rand;
 use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use common::{BOUNDARY, Parts, put_raw};
 use connectrpc::Router;
 use connectrpc::error::ErrorCode;
+use sluis_backup::pair::{AgreeError, PAIR_METHOD, PairKey, PairRecipient, open_pair};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{
-    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384Recipient, Recipient, Stanza,
-    open_p384, wrap_for,
+    About, ArchiveKey, Builder, Error, Identity, Item, Labels, Recipient, Stanza, wrap_for,
 };
 use sluis_kit::cli::Refused;
-use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
+use sluis_proto::sluis::key::v2alpha1::{DataKeyWrap, KeyRevocation};
 use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 use sluis_store::revocation::thumbprint_label;
 use store::config::rules::SetRules;
 use store::restore::plan::{Plan, Request, plan};
 use store::restore::source::Folder;
 use store::restore::target::{self, Target};
+use zeroize::Zeroizing;
 
 const RELEASE: &str = "v2.0.0";
 const NAME: &str = "0000000001-ab.sluis-backup";
@@ -55,23 +57,74 @@ const PAST: &str = "2020-01-01T00:00:00Z";
 /// The clock of a plan, in seconds: after [`PAST`].
 const NOW: u64 = 1_900_000_000;
 
-/// A recipient's key in software.
-struct Key(PrivateKey);
+/// What agrees with the P-384 half of a pair.
+type Agree = Box<dyn Fn(&[u8; 97]) -> Result<Zeroizing<Vec<u8>>, AgreeError>>;
+
+/// A recipient's pair in software, made for one test. It does not come from the program, which reads only its file.
+struct Key {
+    seed: [u8; 64],
+    /// The private key of the P-384 half, big-endian.
+    scalar: Vec<u8>,
+    pair: PairKey<Agree>,
+    recipient: PairRecipient,
+}
 
 impl Key {
     fn new() -> Self {
-        Self(PrivateKey::generate(&ECDH_P384).unwrap())
+        let mut seed = [0; 64];
+        rand::fill(&mut seed).unwrap();
+        let private = PrivateKey::generate(&ECDH_P384).unwrap();
+        let scalar: EcPrivateKeyBin<'_> = private.as_be_bytes().unwrap();
+        Self::of(seed, scalar.as_ref())
     }
 
-    fn spki(&self) -> Vec<u8> {
-        let public = self.0.compute_public_key().unwrap();
-        let der: PublicKeyX509Der<'_> = public.as_der().unwrap();
-        der.as_ref().to_vec()
+    fn of(seed: [u8; 64], scalar: &[u8]) -> Self {
+        let private = PrivateKey::from_private_key(&ECDH_P384, scalar).unwrap();
+        let point = private.compute_public_key().unwrap();
+        let agree: Agree = Box::new(move |peer| {
+            let peer = UnparsedPublicKey::new(&ECDH_P384, peer);
+            agreement::agree(&private, peer, AgreeError::from("no agreement"), |secret| {
+                Ok(Zeroizing::new(secret.to_vec()))
+            })
+        });
+        let pair = PairKey::new(&seed, point.as_ref(), agree).unwrap();
+        let recipient = PairRecipient::from_bytes(pair.public().as_bytes()).unwrap();
+        Self {
+            seed,
+            scalar: scalar.to_vec(),
+            pair,
+            recipient,
+        }
     }
 
-    fn recipient(&self) -> P384Recipient {
-        P384Recipient::from_spki(&self.spki()).unwrap()
+    fn label(&self) -> String {
+        self.recipient.label().to_owned()
     }
+
+    /// Both public halves in one piece.
+    fn public(&self) -> Vec<u8> {
+        self.pair.public().as_bytes().to_vec()
+    }
+
+    /// The content of its file, as `--identity` takes it.
+    fn file(&self) -> String {
+        let b64 = |of: &[u8]| STANDARD.encode(of);
+        let public = self.pair.public();
+        format!(
+            "{{\"mlkem1024\":\"{}\",\"mlkem1024_seed\":\"{}\",\"p384\":\"{}\",\"p384_private\":\"{}\",\"version\":1}}",
+            b64(public.mlkem1024()),
+            b64(&self.seed),
+            b64(public.p384()),
+            b64(&self.scalar),
+        )
+    }
+}
+
+/// The thumbprint of a key that nobody has: 32 random octets, as RFC 7638 writes them.
+fn thumbprint() -> String {
+    let mut of = [0; 32];
+    rand::fill(&mut of).unwrap();
+    URL_SAFE_NO_PAD.encode(of)
 }
 
 impl Identity for Key {
@@ -81,14 +134,31 @@ impl Identity for Key {
         stanza: &Stanza,
         boundary: &str,
     ) -> Result<Option<ArchiveKey>, Error> {
-        if !self.recipient().is_recipient_of(stanza) {
+        if !self.recipient.is_recipient_of(stanza) {
             return Ok(None);
         }
-        let ephemeral = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
-        agreement::agree(&self.0, ephemeral, Error::Unwrap, |secret| {
-            open_p384(labels, stanza, boundary, secret).map(Some)
-        })
+        open_pair(labels, stanza, boundary, &self.pair).map(Some)
     }
+}
+
+/// The value of a data key wrap for a pair that stands under `id`: whole as far as a plan sees it, and with `inside` in place
+/// of a wrapped key, so that nothing opens it.
+fn wrap_value(id: &str, inside: &[u8]) -> Vec<u8> {
+    let mut parts = id.rsplitn(3, '/');
+    let (label, generation) = (parts.next().unwrap(), parts.next().unwrap());
+    let purpose = parts.next().unwrap().split('/').next().unwrap();
+    let mut wrapped_key = inside.to_vec();
+    wrapped_key.resize(48, 0);
+    DataKeyWrap {
+        purpose: purpose.to_owned(),
+        generation: generation.parse().unwrap(),
+        recipient: label.to_owned(),
+        ephemeral_public: vec![4; 1665],
+        wrapped_key,
+        form: PAIR_METHOD.to_owned(),
+        ..DataKeyWrap::default()
+    }
+    .encode_to_vec()
 }
 
 /// What an archive of a test holds, and what its manifest says.
@@ -130,7 +200,11 @@ impl Content {
             } else {
                 Vec::new()
             };
-            bytes.extend_from_slice(value.as_bytes());
+            if kind == "data-key-wrap" {
+                bytes = wrap_value(id, value.as_bytes());
+            } else {
+                bytes.extend_from_slice(value.as_bytes());
+            }
             c.items.entry(kind.to_owned()).or_default().push(Item {
                 address: format!("{BOUNDARY}/{tenant}/{kind}/{id}"),
                 version: 3,
@@ -146,7 +220,7 @@ impl Content {
     }
 
     fn write(&self, to: &Key, reverse: bool) -> Vec<u8> {
-        self.write_for(&[&to.recipient()], reverse)
+        self.write_for(&[&to.recipient], reverse)
     }
 
     fn write_for(&self, to: &[&dyn Recipient], reverse: bool) -> Vec<u8> {
@@ -190,7 +264,7 @@ fn sha384(bytes: &[u8]) -> String {
     hex(digest(&SHA384, bytes).as_ref())
 }
 
-/// A target of the local installation whose `KeyPlan` lists a node's key and the recovery key of its `BackupPlan`.
+/// A target of the local installation whose `KeyPlan` lists a node's pair and the recovery pair of its `BackupPlan`.
 struct World {
     parts: Parts,
     node: Key,
@@ -210,22 +284,34 @@ impl World {
             operator: Key::new(),
             folder: tempfile::tempdir().unwrap(),
         };
-        w.recipients(&[&w.node, &w.recovery]);
-        let recovery = STANDARD.encode(w.recovery.spki());
-        w.parts.docs.edit("backup-plan", |v| {
-            v["default"]["recipients"][1]["public_key"] = recovery.into();
-        });
+        w.key_plan(&[&w.node], &[&w.recovery]);
+        w.backup_plan(&w.recovery);
         w
     }
 
-    /// Sets the recipients of the `KeyPlan`, in this order.
-    fn recipients(&self, keys: &[&Key]) {
-        let list: Vec<_> = keys
-            .iter()
-            .map(|k| k.recipient().thumbprint().to_owned())
-            .collect();
+    /// Sets the nodes and the recovery keys of the `KeyPlan`, which are its recipients in this order.
+    fn key_plan(&self, nodes: &[&Key], recovery: &[&Key]) {
+        self.key_plan_of(nodes, recovery, &[nodes, recovery].concat());
+    }
+
+    /// [`World::key_plan`], with the recipients in another order.
+    fn key_plan_of(&self, nodes: &[&Key], recovery: &[&Key], recipients: &[&Key]) {
+        let labels: Vec<_> = recipients.iter().map(|k| k.label()).collect();
+        let public = |of: &[&Key]| -> Vec<String> {
+            of.iter().map(|k| STANDARD.encode(k.public())).collect()
+        };
         self.parts.docs.edit("key-plan", |v| {
-            v["default"]["recipients"] = list.into();
+            v["default"]["recipients"] = labels.into();
+            v["default"]["node_keys"] = public(nodes).into();
+            v["default"]["recovery_keys"] = public(recovery).into();
+        });
+    }
+
+    /// Sets the recovery key of the `BackupPlan`.
+    fn backup_plan(&self, recovery: &Key) {
+        let recovery = STANDARD.encode(recovery.public());
+        self.parts.docs.edit("backup-plan", |v| {
+            v["default"]["recipients"][1]["public_key"] = recovery.into();
         });
     }
 
@@ -382,8 +468,11 @@ fn unhex(s: &str) -> Vec<u8> {
 }
 
 fn vector_key(v: &serde_json::Value, name: &str) -> Key {
-    let private = unhex(v["keys"][name]["private"].as_str().unwrap());
-    Key(PrivateKey::from_private_key(&ECDH_P384, &private).unwrap())
+    let member = |of: &str| unhex(v["keys"][name][of].as_str().unwrap());
+    Key::of(
+        member("mlkem1024_seed").try_into().unwrap(),
+        &member("private"),
+    )
 }
 
 /// The golden vectors are vectors of the format: their values are no envelopes, a person has indexes there that the kind
@@ -415,7 +504,7 @@ async fn the_golden_archives_open_and_are_refused_only_for_what_the_store_would_
 #[tokio::test]
 async fn a_good_archive_is_planned_against_an_empty_target() {
     let w = World::new();
-    let thumbprint = Key::new().recipient().thumbprint().to_owned();
+    let thumbprint = thumbprint();
     let id = format!("kid/{}", thumbprint_label(&thumbprint).unwrap());
     let revocation = KeyRevocation {
         target_kind: "kid".to_owned(),
@@ -456,12 +545,18 @@ async fn a_good_archive_is_planned_against_an_empty_target() {
     assert!(w.held().await.is_empty());
 }
 
+/// What is said of an archive with a recipient that is a P-384 key alone.
+const OLDER_ARCHIVE: &str =
+    "the archive was made by an older release: restore it with the store program of that release";
+
+/// An archive of an older release is among them, and is refused by name.
+///
 /// verifies: REQ-BACKUP-003, REQ-BACKUP-044
 #[tokio::test]
 async fn each_refused_vector_is_refused() {
     let (dir, v) = vectors();
     let archives = vector_archives(&dir, &v);
-    let mut refused = 0;
+    let (mut refused, mut older) = (0, 0);
     // One target for every case: a plan writes nothing to it.
     let w = World::new();
     let target = w.target().await;
@@ -480,9 +575,14 @@ async fn each_refused_vector_is_refused() {
         let key = vector_key(&v, case["key"].as_str().unwrap());
         let why = refusal(w.plan_on(&target, &bytes, &key, &sha384(&bytes), NOW).await);
         assert!(!why.contains("SHA-384 that"), "{}: {why}", case["name"]);
+        if case["want"] == "older-method" {
+            assert_eq!(why, OLDER_ARCHIVE, "{}", case["name"]);
+            older += 1;
+        }
         refused += 1;
     }
     assert!(refused > 50, "{refused}");
+    assert!(older > 3, "{older}");
     assert!(w.held().await.is_empty());
 }
 
@@ -521,13 +621,13 @@ async fn the_plan_digest_depends_on_no_clock_and_no_order() {
     );
 
     // The KeyPlan in another order is the same plan; another KeyPlan is not.
-    w.recipients(&[&w.recovery, &w.node]);
+    w.key_plan_of(&[&w.node], &[&w.recovery], &[&w.recovery, &w.node]);
     let turned = w
         .plan_with(&archive, &w.operator, &digest, NOW)
         .await
         .unwrap();
     assert_eq!(turned.digest, after.digest);
-    w.recipients(&[&w.node]);
+    w.key_plan(&[&w.node], &[]);
     let other = w
         .plan_with(&archive, &w.operator, &digest, NOW)
         .await
@@ -608,8 +708,7 @@ async fn an_unknown_schema_version_an_unknown_kind_and_a_newer_release_are_refus
 }
 
 fn wrap(tenant: &str, name: &str, key: &Key) -> String {
-    let label = thumbprint_label(key.recipient().thumbprint()).unwrap();
-    format!("{tenant}/data-key-wrap/{name}/1/{label}")
+    format!("{tenant}/data-key-wrap/{name}/1/{}", key.label())
 }
 
 /// verifies: REQ-BACKUP-011

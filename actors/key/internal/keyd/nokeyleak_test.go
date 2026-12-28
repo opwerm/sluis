@@ -159,9 +159,9 @@ func scan(sinks map[string][]byte, key []byte) []string {
 	return hits
 }
 
-// recoverKeys opens every wrap of the node with the wrapping key of its driver, as the node itself does, and returns the
-// data keys it holds. This is how the test learns the bytes it then looks for: the wrapping key is the driver's, in
-// the test process.
+// recoverKeys opens every wrap of the node with its pair, as the node itself does, and returns the data keys it holds. This
+// is how the test learns the bytes it then looks for: the seed is the one of the pair file, and the wrapping key is the
+// driver's, in the test process, so the driver is asked for nothing.
 func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 	t.Helper()
 	priv, err := n.driver.key(wrappingPurpose)
@@ -169,6 +169,14 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 		t.Fatal(err)
 	}
 	ek, err := priv.ECDH()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := base64.StdEncoding.DecodeString(strings.Split(string(readFileT(t, pairPath(n))), "\n")[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := wrap.NewPairPrivate(seed, ek.PublicKey(), wrap.SoftwareAgree(ek))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,16 +191,8 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 		if err := proto.Unmarshal(it.GetValue(), w); err != nil {
 			t.Fatal(err)
 		}
-		if w.GetRecipient() != n.srv.recipient {
+		if w.GetRecipient() != n.srv.pairLabel {
 			continue
-		}
-		eph, err := wrap.ParsePublic(w.GetEphemeralPublic())
-		if err != nil {
-			t.Fatal(err)
-		}
-		secret, err := ek.ECDH(eph)
-		if err != nil {
-			t.Fatal(err)
 		}
 		ref, _, ok := parseWrapID(it.GetAddress().GetId())
 		if !ok || ref.purpose != w.GetPurpose() || ref.generation != w.GetGeneration() {
@@ -201,7 +201,8 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 		ref.tenant = it.GetAddress().GetTenant()
 		// The tenant's place of the context: the tenant, the store of a store's key, or "-".
 		scope := cmp.Or(ref.tenant, ref.store, envelope.NoTenant)
-		key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: scope, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.recipient}, secret, w.GetWrappedKey())
+		c := wrap.Context{Boundary: testBoundary, Tenant: scope, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.pairLabel}
+		key, err := wrap.OpenPair(context.Background(), c, own, w.GetEphemeralPublic(), w.GetWrappedKey())
 		if err != nil {
 			t.Fatalf("the node's own wrap of %v does not open: %v", ref, err)
 		}

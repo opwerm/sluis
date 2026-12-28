@@ -21,19 +21,15 @@ type Options struct {
 	BootstrapTemplate string // the bootstrap file that is copied to BootstrapOut; empty: no bootstrap file is written
 	Out               string // receives <segment>.jws, each the plain document of its kind
 	BootstrapOut      string // the bootstrap file to write; empty: none
-	// Recipients are the thumbprints put into the KeyPlan's list of wrap recipients (ADR 0006, "Who may receive a
-	// wrap"). The source key-plan.json holds the empty list `recipients` in its item `default`; with recipients, that
-	// list is filled, and a source without it is an error.
-	Recipients []string
-	// RecoveryKeys are the public keys of the backup recovery recipients, each in base64url without padding, put into the
-	// KeyPlan's list `recovery_keys` (ADR 0006, "The backup recovery key"): a SubjectPublicKeyInfo of a P-384 key, whose
-	// thumbprint is one of Recipients (store@ and key@ check that), or a public pair (ADR 0101), whose label this tool
-	// computes and lists.
+	// RecoveryKeys are the public pairs of the backup recovery recipients, each in base64url without padding, put into the
+	// KeyPlan's list `recovery_keys` (ADR 0006, "The backup recovery key"; ADR 0101).
 	RecoveryKeys []string
 	// NodeKeys are the public pairs of the nodes, each in base64url without padding, put into the KeyPlan's list
-	// `node_keys`. With pairs, `recipients` is computed from NodeKeys and the pairs of RecoveryKeys and none is given.
+	// `node_keys`. The source key-plan.json holds the empty list `recipients` in its item `default` (ADR 0006, "Who may
+	// receive a wrap"); with keys in RecoveryKeys or NodeKeys, that list is filled with the labels of them all, which are
+	// computed here and never given, and a source without it is an error.
 	NodeKeys []string
-	// BackupKeys are lines `<role> <public pair>`. Each replaces the P-384 key of its role in the BackupPlan.
+	// BackupKeys are lines `<role> <public pair>`. Each replaces the pair of its role in the BackupPlan.
 	BackupKeys []string
 	// RemoveUnlistedWraps sets `remove_unlisted_wraps` of the KeyPlan: key@ then deletes the wraps of the data keys for a
 	// recipient that the plan does not list. It needs a recipient in the input: the loader refuses it beside an empty list.
@@ -86,15 +82,12 @@ func Run(o Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.RemoveUnlistedWraps && len(o.Recipients)+len(in.labels) == 0 {
+	if o.RemoveUnlistedWraps && len(in.labels) == 0 {
 		return nil, errors.New("the wraps of unlisted recipients are removed only by a KeyPlan that lists recipients, and the input names none")
 	}
 	keys, err := backupKeys(o.BackupKeys)
 	if err != nil {
 		return nil, err
-	}
-	if in.form == formP384 && len(keys) > 0 {
-		return nil, errors.New("the BackupPlan and the KeyPlan change together: the KeyPlan gets P-384 keys, and the backup keys are pairs")
 	}
 	if len(keys) > 0 && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == "backup-plan.json" }) {
 		return nil, errors.New("backup keys are given, and the config directory has no backup-plan.json")
@@ -181,19 +174,8 @@ func fillJSON(source []byte, segment string, o Options, in keyInput, keys map[st
 		return nil, err
 	}
 	changed := false
-	if segment == "key-plan" && len(o.Recipients) > 0 {
-		if err := withRecipients(doc, o.Recipients); err != nil {
-			return nil, err
-		}
-		changed = true
-	}
-	if segment == "key-plan" && len(o.RecoveryKeys) > 0 && in.form == formP384 {
-		if err := withRecoveryKeys(doc, o.RecoveryKeys); err != nil {
-			return nil, err
-		}
-		changed = true
-	}
-	if segment == "key-plan" && in.form == formPairs {
+	listed := len(in.labels) > 0
+	if segment == "key-plan" && listed {
 		if err := withPairs(doc, in); err != nil {
 			return nil, err
 		}
@@ -211,13 +193,13 @@ func fillJSON(source []byte, segment string, o Options, in keyInput, keys map[st
 		}
 		changed = true
 	}
-	if segment == "key-plan" && in.form == formPairs {
+	if segment == "key-plan" && listed {
 		if err := checkPairPlan(doc, in); err != nil {
 			return nil, err
 		}
 	}
 	if segment == "backup-plan" {
-		filled, err := fillBackupPlan(doc, keys, in.form)
+		filled, err := fillBackupPlan(doc, keys)
 		if err != nil {
 			return nil, err
 		}
@@ -259,74 +241,6 @@ func emptyList(doc jsondoc.Value, key string) (*jsondoc.Object, error) {
 		return nil, fmt.Errorf("the source has no empty list %q in its item default", key)
 	}
 	return item, nil
-}
-
-// thumbprintPattern is an RFC 7638 thumbprint of SHA-256: 43 characters of unpadded base64url.
-var thumbprintPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-
-// WithRecipients returns the KeyPlan source with its empty list of wrap recipients filled with ids. It is an error when an
-// id is not a thumbprint, when one is listed twice, or when the source has no empty list to fill.
-func WithRecipients(source []byte, ids []string) ([]byte, error) {
-	doc, err := jsondoc.Parse(source)
-	if err != nil {
-		return nil, err
-	}
-	if err := withRecipients(doc, ids); err != nil {
-		return nil, err
-	}
-	return jsondoc.Marshal(doc), nil
-}
-
-func withRecipients(doc jsondoc.Value, ids []string) error {
-	seen := map[string]bool{}
-	list := jsondoc.Array{}
-	for _, id := range ids {
-		if !thumbprintPattern.MatchString(id) {
-			return errors.New("a recipient is not an RFC 7638 thumbprint")
-		}
-		if seen[id] {
-			return errors.New("a recipient is listed twice")
-		}
-		seen[id] = true
-		list = append(list, id)
-	}
-	item, err := emptyList(doc, "recipients")
-	if err != nil {
-		return err
-	}
-	item.Set("recipients", list)
-	return nil
-}
-
-// base64urlPattern is unpadded base64url, the form of a byte field of the KeyPlan.
-var base64urlPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-// withRecoveryKeys sets the list `recovery_keys` of the KeyPlan, which the source does not have or has empty. It is an
-// error when a key is not unpadded base64url, when one is listed twice, or when the source lists one already.
-func withRecoveryKeys(doc jsondoc.Value, keys []string) error {
-	item, err := defaultItem(doc)
-	if err != nil {
-		return err
-	}
-	if v, ok := item.Get("recovery_keys"); ok {
-		if l, isList := v.(jsondoc.Array); !isList || len(l) != 0 {
-			return errors.New("the source's list \"recovery_keys\" is not empty")
-		}
-	}
-	seen := map[string]bool{}
-	list := jsondoc.Array{}
-	for _, k := range keys {
-		if !base64urlPattern.MatchString(k) {
-			return errors.New("a recovery key is not base64url without padding")
-		}
-		if seen[k] {
-			return errors.New("a recovery key is listed twice")
-		}
-		seen[k] = true
-		list = append(list, k)
-	}
-	item.Set("recovery_keys", list)
-	return nil
 }
 
 // withRemoval sets the switch `remove_unlisted_wraps` of the KeyPlan, which the source does not have: whether wraps are

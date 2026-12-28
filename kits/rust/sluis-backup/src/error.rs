@@ -13,6 +13,11 @@ pub enum Error {
     Version(String),
     #[error("the header of the archive: {0}")]
     Header(&'static str),
+    /// A recipient of the archive is a P-384 key alone, the method of the releases before the pairs (ADR 0101).
+    #[error(
+        "the archive was made by an older release: restore it with the store program of that release"
+    )]
+    OlderMethod,
     /// With the recipients that the header lists, each with its method. The header is not authenticated without a key.
     #[error("no key that was given is a recipient of the archive, which lists: {0}")]
     NoKey(String),
@@ -70,6 +75,7 @@ impl Error {
             Self::NotAnArchive => "not-an-archive",
             Self::Version(_) => "version",
             Self::Header(_) => "header",
+            Self::OlderMethod => "older-method",
             Self::NoKey(_) => "no-key",
             Self::Unwrap => "unwrap",
             Self::Recipient => "recipient",

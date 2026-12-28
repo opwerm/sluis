@@ -9,7 +9,7 @@ use crate::chunks::Source;
 use crate::error::{Error, Result};
 use crate::item::valid_part;
 use crate::json::{self, B64};
-use crate::key::{ArchiveKey, Identity, P384_METHOD, is_recipient, is_thumbprint};
+use crate::key::{ArchiveKey, Identity, is_recipient};
 use crate::pair::{self, PAIR_METHOD};
 use crate::{FORMAT_VERSION, Labels};
 
@@ -17,10 +17,11 @@ use crate::{FORMAT_VERSION, Labels};
 pub const RECIPIENTS_MAX: usize = 16;
 /// The longest header line, with its newline.
 const HEADER_MAX: usize = 64 * 1024;
-/// The longest `enc` and `wrapped` of a recipient of [`P384_METHOD`].
-const FIELD_MAX: usize = 1024;
-/// The same for a method that this release does not know.
+/// The longest `enc` and `wrapped` of a recipient of a method that this release does not know.
 const UNKNOWN_FIELD_MAX: usize = 4096;
+/// The method of a recipient that is a P-384 key alone. The releases before the pairs wrote it; this one neither writes nor opens it, and
+/// knows the name to refuse the archive by it.
+const OLDER_METHOD: &str = "ECDH-P384-HKDF-SHA384-A256KW";
 /// The salt of the key derivation.
 pub(crate) const SALT: usize = 32;
 /// HMAC-SHA384 in standard base64.
@@ -30,13 +31,12 @@ const MAC_LINE: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stanza {
-    /// What the sender adds for the recipient: for [`crate::P384_METHOD`] the ephemeral public key, and for [`PAIR_METHOD`] the ML-KEM
-    /// ciphertext before it. Empty when the method has none.
+    /// What the sender adds for the recipient: for [`PAIR_METHOD`] the ML-KEM ciphertext and an ephemeral P-384 point. Empty when the
+    /// method has none.
     enc: B64,
     /// How the key was wrapped. A reader passes over a stanza whose method it does not know.
     method: String,
-    /// The recipient's fingerprint: for [`crate::P384_METHOD`] the RFC 7638 thumbprint of its public key, and for [`PAIR_METHOD`] the label
-    /// of the pair.
+    /// The recipient's fingerprint: for [`PAIR_METHOD`] the label of the pair.
     recipient: String,
     /// The wrapped key.
     wrapped: B64,
@@ -44,7 +44,7 @@ pub struct Stanza {
 
 impl Stanza {
     /// A stanza of the method `method` for the recipient with the fingerprint `recipient`. A stanza of a method other than
-    /// [`crate::P384_METHOD`] and [`PAIR_METHOD`] can be made, and [`crate::Builder::seal`] does not write it.
+    /// [`PAIR_METHOD`] can be made, and [`crate::Builder::seal`] does not write it.
     ///
     /// # Errors
     ///
@@ -82,10 +82,10 @@ impl Stanza {
 
     /// Whether this release knows the method, and so may write it.
     pub(crate) fn is_known(&self) -> bool {
-        self.method == P384_METHOD || self.method == PAIR_METHOD
+        self.method == PAIR_METHOD
     }
 
-    /// The rules of a method that is known are its own. Those of any other method only bound what is passed over.
+    /// The rules of the method that is known are its own. Those of any other method only bound what is passed over or refused.
     fn check(&self) -> Result<()> {
         let method = (1..=64).contains(&self.method.len())
             && self
@@ -105,18 +105,13 @@ impl Stanza {
             }
             return Ok(());
         }
-        let max = if self.method == P384_METHOD {
-            if !is_thumbprint(&self.recipient) {
-                return Err(Error::Header("a recipient is not an RFC 7638 thumbprint"));
-            }
-            FIELD_MAX
-        } else {
-            if !is_recipient(&self.recipient) {
-                return Err(Error::Header("a recipient is not a fingerprint"));
-            }
-            UNKNOWN_FIELD_MAX
-        };
-        if self.enc.0.len() > max || self.wrapped.0.is_empty() || self.wrapped.0.len() > max {
+        if !is_recipient(&self.recipient) {
+            return Err(Error::Header("a recipient is not a fingerprint"));
+        }
+        if self.enc.0.len() > UNKNOWN_FIELD_MAX
+            || self.wrapped.0.is_empty()
+            || self.wrapped.0.len() > UNKNOWN_FIELD_MAX
+        {
             return Err(Error::Header("a wrapped key is outside its bounds"));
         }
         Ok(())
@@ -234,6 +229,10 @@ impl Header {
             .ok_or(Error::Header("is cut off or too long"))?;
         let header: Self = json::parse(&line).map_err(Error::Header)?;
         header.check()?;
+        // Before a key is used, and also when another recipient of the archive could open it: no release wrote both methods into one.
+        if header.recipients.iter().any(|s| s.method == OLDER_METHOD) {
+            return Err(Error::OlderMethod);
+        }
         signed.extend(line);
         signed.push(b'\n');
         let mac = src

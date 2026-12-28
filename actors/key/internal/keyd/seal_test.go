@@ -572,7 +572,7 @@ func TestTenantExitMakesChainFactsUnopenable(t *testing.T) {
 		t.Fatal("the tenant had no wraps to erase")
 	}
 	a.stop()
-	b := e.startedNode(nodeOpts{name: "node-1", driver: a.driver})
+	b := e.startedNode(nodeOpts{name: "node-1", driver: a.driver, stateDir: a.srv.cfg.StateDir})
 	for _, who := range []string{"session", "exchange"} {
 		_, err = open1(b.client(who), "chain", "session-chain", "acme", vecID, acme, nil)
 		wantRefusal(t, err, connect.CodePermissionDenied, "open")

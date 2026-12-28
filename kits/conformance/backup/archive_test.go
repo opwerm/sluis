@@ -20,7 +20,6 @@ import (
 	"crypto/sha256"
 	"crypto/sha3"
 	"crypto/sha512"
-
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
@@ -35,25 +34,23 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	josecipher "github.com/go-jose/go-jose/v4/cipher"
 )
 
 var update = flag.Bool("update", false, "write the vectors")
 
 const (
-	magic      = "sluis-backup-archive/v1\n"
-	method     = "ECDH-P384-HKDF-SHA384-A256KW"
-	pairMethod = "atoom-key-pair-v1"
-	chunk      = 64 * 1024
-	overhead   = 12 + 16
+	magic  = "sluis-backup-archive/v1\n"
+	method = "atoom-key-pair-v1"
+	// The method of a release before the pairs, whose recipients were P-384 keys alone. An archive with it is refused by name.
+	olderMethod = "ECDH-P384-HKDF-SHA384-A256KW"
+	chunk       = 64 * 1024
+	overhead    = 12 + 16
 	// The longest header line, with its newline.
 	headerMax = 64 * 1024
 	vectors   = "archive-vectors.json"
-	// What the Rust library wrote of the state of the archive `small`, for two P-384 keys, and for a pair and a P-384 key;
-	// `cargo test -p sluis-backup -- --ignored` writes both again.
-	rustArchive     = "written-by-rust.archive"
-	rustPairArchive = "written-by-rust-pair.archive"
+	// What the Rust library wrote of the state of the archive `small`; `cargo test -p sluis-backup -- --ignored
+	// write_the_archive_of_the_vectors` writes it again.
+	rustArchive = "written-by-rust.archive"
 )
 
 // ---- The JSON of the format: the fields stand in the order of RFC 8785 -------------------------------------------------
@@ -128,7 +125,7 @@ func parse(b []byte, v any) error {
 
 // ---- The keys -------------------------------------------------------------------------------------------------------------
 
-// seeded is the test key of a name. Nothing but these vectors uses it.
+// seeded is the P-384 half of the test pair of a name. Nothing but these vectors uses it.
 func seeded(name string) *ecdh.PrivateKey {
 	d := sha512.Sum384([]byte("sluis backup vectors: " + name))
 	d[0] = 0 // below the order of the group
@@ -139,14 +136,7 @@ func seeded(name string) *ecdh.PrivateKey {
 	return k
 }
 
-func thumbprint(k *ecdh.PublicKey) string {
-	p := k.Bytes()
-	u := base64.RawURLEncoding.EncodeToString
-	d := sha256.Sum256(fmt.Appendf(nil, `{"crv":"P-384","kty":"EC","x":"%s","y":"%s"}`, u(p[1:49]), u(p[49:])))
-	return u(d[:])
-}
-
-// holder is who opens an archive: a P-384 key, and with an ML-KEM-1024 key beside it a pair.
+// holder is who opens an archive: the pair of an ML-KEM-1024 key and a P-384 key.
 type holder struct {
 	p384  *ecdh.PrivateKey
 	mlkem *mlkem.DecapsulationKey1024
@@ -158,43 +148,27 @@ func mlkemSeed(name string) []byte {
 	return d[:]
 }
 
-// holderOf is the test key of a name, or the test pair when the name is that of one.
+// holderOf is the test pair of a name.
 func holderOf(name string) holder {
-	h := holder{p384: seeded(name)}
-	if name == "pair" || name == "other-pair" {
-		var err error
-		if h.mlkem, err = mlkem.NewDecapsulationKey1024(mlkemSeed(name)); err != nil {
-			panic(err)
-		}
+	k, err := mlkem.NewDecapsulationKey1024(mlkemSeed(name))
+	if err != nil {
+		panic(err)
 	}
-	return h
+	return holder{p384: seeded(name), mlkem: k}
 }
 
-// public is what the maker of an archive has of the holder: the point, and before it the ML-KEM key of a pair.
+// public is what the maker of an archive has of the holder: the ML-KEM key, then the point.
 func (h holder) public() []byte {
-	if h.mlkem == nil {
-		return h.p384.PublicKey().Bytes()
-	}
 	return append(h.mlkem.EncapsulationKey().Bytes(), h.p384.PublicKey().Bytes()...)
 }
 
-// name is the recipient of the holder in a header: the thumbprint of a P-384 key, or the label of a pair.
-func (h holder) name() string {
-	if h.mlkem == nil {
-		return thumbprint(h.p384.PublicKey())
-	}
+// label is the recipient of the holder in a header.
+func (h holder) label() string {
 	d := sha256.Sum256(h.public())
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(d[:]))
 }
 
-func (h holder) method() string {
-	if h.mlkem == nil {
-		return method
-	}
-	return pairMethod
-}
-
-// binding is what a wrap of either method is bound to.
+// binding is what a wrap is bound to.
 func binding(boundary, recipient string) []byte {
 	info := []byte("sluis-wrap-v1")
 	text := func(s string) {
@@ -209,22 +183,9 @@ func binding(boundary, recipient string) []byte {
 	return info
 }
 
-// kek is the key-encryption key of a wrap (docs/reference/backup-archive.md, "The wrap for a P-384 key").
-func kek(secret []byte, boundary, recipient string) cipher.Block {
-	k, err := hkdf.Key(sha512.New384, secret, nil, string(binding(boundary, recipient)), 32)
-	if err != nil {
-		panic(err)
-	}
-	b, err := aes.NewCipher(k)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
-// pairInfo is the info of HPKE for a wrap for a pair (the same page, "The wrap for a pair").
-func pairInfo(boundary, recipient string) []byte {
-	return slices.Concat([]byte(pairMethod), []byte{0}, binding(boundary, recipient))
+// wrapInfo is the info of HPKE for a wrap (docs/reference/backup-archive.md, "The wrap for a pair").
+func wrapInfo(boundary, recipient string) []byte {
+	return slices.Concat([]byte(method), []byte{0}, binding(boundary, recipient))
 }
 
 func subkey(key, salt []byte, what string, n int) []byte {
@@ -347,11 +308,7 @@ func makeArchive(name string, s state, c change) []byte {
 	}
 	h := header{Boundary: s.Boundary, Salt: salt, Recipients: []stanza{}}
 	for _, n := range names {
-		if to := holderOf(n); to.mlkem != nil {
-			h.Recipients = append(h.Recipients, wrapPair(name, key, s.Boundary, to))
-			continue
-		}
-		h.Recipients = append(h.Recipients, wrap(name, key, s.Boundary, seeded(n).PublicKey()))
+		h.Recipients = append(h.Recipients, wrap(name, key, s.Boundary, holderOf(n)))
 	}
 	if c.stanzas != nil {
 		h.Recipients = c.stanzas(key, h.Recipients)
@@ -393,34 +350,30 @@ func makeArchive(name string, s state, c change) []byte {
 	return seal(h, key, t)
 }
 
-func wrap(name string, key []byte, boundary string, to *ecdh.PublicKey) stanza {
-	eph := seeded(name + " ephemeral for " + thumbprint(to))
-	secret, err := eph.ECDH(to)
-	if err != nil {
-		panic(err)
-	}
-	w, err := josecipher.KeyWrap(kek(secret, boundary, thumbprint(to)), key)
-	if err != nil {
-		panic(err)
-	}
-	return stanza{eph.PublicKey().Bytes(), method, thumbprint(to), w}
+// olderStanza has the form of what a release before the pairs wrote for the P-384 key of a name: the thumbprint of the key, a point, and
+// 40 octets of a wrapped key. The octets of the wrapped key wrap nothing: no reader comes so far.
+func olderStanza(name string) stanza {
+	p := seeded(name).PublicKey().Bytes()
+	u := base64.RawURLEncoding.EncodeToString
+	d := sha256.Sum256(fmt.Appendf(nil, `{"crv":"P-384","kty":"EC","x":"%s","y":"%s"}`, u(p[1:49]), u(p[49:])))
+	return stanza{seeded(name + " ephemeral").PublicKey().Bytes(), olderMethod, u(d[:]), bytes.Repeat([]byte{0x5a}, 40)}
 }
 
-// wrapPair is a wrap for a pair, written out from RFC 9180 and the page of the form, so that it can take fixed random bytes. The reader
+// wrap is a wrap for a pair, written out from RFC 9180 and the page of the form, so that it can take fixed random bytes. The reader
 // below opens it with the standard library's HPKE, which knows nothing of this function.
-func wrapPair(name string, key []byte, boundary string, to holder) stanza {
+func wrap(name string, key []byte, boundary string, to holder) stanza {
 	must := func(b []byte, err error) []byte {
 		if err != nil {
 			panic(err)
 		}
 		return b
 	}
-	random := sha256.Sum256([]byte("sluis backup vectors: " + name + " ML-KEM-1024 for " + to.name()))
+	random := sha256.Sum256([]byte("sluis backup vectors: " + name + " ML-KEM-1024 for " + to.label()))
 	first, ciphertext, err := mlkemtest.Encapsulate1024(to.mlkem.EncapsulationKey(), random[:])
 	if err != nil {
 		panic(err)
 	}
-	eph := seeded(name + " ephemeral for " + to.name())
+	eph := seeded(name + " ephemeral for " + to.label())
 	point, own := eph.PublicKey().Bytes(), to.p384.PublicKey()
 	shared := sha3.Sum256(slices.Concat(first, must(eph.ECDH(own)), point, own.Bytes(), []byte("MLKEM1024-P384")))
 
@@ -429,7 +382,7 @@ func wrapPair(name string, key []byte, boundary string, to holder) stanza {
 	extract := func(salt []byte, label string, b []byte) []byte {
 		return must(hkdf.Extract(sha512.New384, append([]byte(suite+label), b...), salt))
 	}
-	context := slices.Concat([]byte{0}, extract(nil, "psk_id_hash", nil), extract(nil, "info_hash", pairInfo(boundary, to.name())))
+	context := slices.Concat([]byte{0}, extract(nil, "psk_id_hash", nil), extract(nil, "info_hash", wrapInfo(boundary, to.label())))
 	secret := extract(shared[:], "secret", nil)
 	expand := func(label string, n byte) []byte {
 		return must(hkdf.Expand(sha512.New384, secret, "\x00"+string(rune(n))+suite+label+string(context), int(n)))
@@ -442,7 +395,7 @@ func wrapPair(name string, key []byte, boundary string, to holder) stanza {
 	if err != nil {
 		panic(err)
 	}
-	return stanza{append(ciphertext, point...), pairMethod, to.name(), a.Seal(nil, expand("base_nonce", 12), key, nil)}
+	return stanza{append(ciphertext, point...), method, to.label(), a.Seal(nil, expand("base_nonce", 12), key, nil)}
 }
 
 // head is the three lines before the chunks.
@@ -492,6 +445,9 @@ func open(b []byte, with holder) (*opened, error) {
 	var h header
 	if !ok || len(line) >= headerMax || parse(line, &h) != nil || !goodHeader(h) {
 		return nil, refused("header")
+	}
+	if slices.ContainsFunc(h.Recipients, func(s stanza) bool { return s.Method == olderMethod }) {
+		return nil, refused("older-method")
 	}
 	signed := b[:len(magic)+len(line)+1]
 	line, rest, ok = bytes.Cut(rest, []byte("\n"))
@@ -543,53 +499,29 @@ var (
 	labelForm = regexp.MustCompile(`^[a-z2-7]{51}[aq]$`)
 )
 
-// goodStanza holds a stanza of a method that this reader knows to the bounds of that method, and one of any other method to the
-// wider bounds of what is passed over.
+// goodStanza holds a stanza of the method that this reader knows to the bounds of that method, and one of any other method to the
+// wider bounds of what is passed over or refused.
 func goodStanza(s stanza) bool {
-	if s.Method == pairMethod {
+	if s.Method == method {
 		return labelForm.MatchString(s.Recipient) && len(s.Enc) == 1568+97 && len(s.Wrapped) == 32+16
 	}
-	recipient, most := fingerprintForm.MatchString(s.Recipient), 4096
-	if s.Method == method {
-		_, err := base64.RawURLEncoding.Strict().DecodeString(s.Recipient)
-		recipient, most = err == nil && len(s.Recipient) == 43, 1024
-	}
-	return methodForm.MatchString(s.Method) && recipient && len(s.Enc) <= most && len(s.Wrapped) >= 1 && len(s.Wrapped) <= most
+	const most = 4096
+	return methodForm.MatchString(s.Method) && fingerprintForm.MatchString(s.Recipient) &&
+		len(s.Enc) <= most && len(s.Wrapped) >= 1 && len(s.Wrapped) <= most
 }
 
+// unwrap opens the wrap for the holder with the standard library alone.
 func unwrap(h header, with holder) ([]byte, error) {
-	me := with.name()
-	for _, s := range h.Recipients {
-		if s.Recipient != me || s.Method != with.method() {
-			continue
-		}
-		if with.mlkem != nil {
-			return unwrapPair(s, h.Boundary, with)
-		}
-		p, err := ecdh.P384().NewPublicKey(s.Enc)
-		if err != nil {
-			return nil, refused("unwrap")
-		}
-		secret, err := with.p384.ECDH(p)
-		if err != nil {
-			return nil, refused("unwrap")
-		}
-		key, err := josecipher.KeyUnwrap(kek(secret, h.Boundary, me), s.Wrapped)
-		if err != nil {
-			return nil, refused("unwrap")
-		}
-		return key, nil
+	i := slices.IndexFunc(h.Recipients, func(s stanza) bool { return s.Recipient == with.label() && s.Method == method })
+	if i < 0 {
+		return nil, refused("no-key")
 	}
-	return nil, refused("no-key")
-}
-
-// unwrapPair opens a wrap for a pair with the standard library alone.
-func unwrapPair(s stanza, boundary string, with holder) ([]byte, error) {
+	s := h.Recipients[i]
 	private, err := hpke.NewHybridPrivateKey(with.mlkem, with.p384)
 	if err != nil {
 		return nil, err
 	}
-	r, err := hpke.NewRecipient(s.Enc, private, hpke.HKDFSHA384(), hpke.AES256GCM(), pairInfo(boundary, s.Recipient))
+	r, err := hpke.NewRecipient(s.Enc, private, hpke.HKDFSHA384(), hpke.AES256GCM(), wrapInfo(h.Boundary, s.Recipient))
 	if err != nil {
 		return nil, refused("unwrap")
 	}

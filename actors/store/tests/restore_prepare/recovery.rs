@@ -5,14 +5,13 @@
 
 use std::cell::Cell;
 
-use aws_lc_rs::agreement::ECDH_P384;
 use serde_json::Value;
 
 use super::locked::{
     Commanded, answer, assert_refused_on_a_node, in_a_new_session, never, on_a_terminal, refusal,
     without_wraps, written,
 };
-use super::pairs::{Case, Pair};
+use super::pairs::Case;
 use super::*;
 
 const LOCKED: &str =
@@ -21,22 +20,24 @@ const CONTENT: &str =
     include_str!("../../../../tests/testdata/key/recovery-pair/content-leading-zero.json");
 const MANIFEST: &str = include_str!("../../../../tests/testdata/key/recovery-pair/manifest.json");
 
-fn locked() -> Vec<u8> {
+pub(super) fn locked() -> Vec<u8> {
     STANDARD.decode(LOCKED.trim()).unwrap()
 }
 
 /// The test passphrase of ritueel's vectors.
-fn passphrase() -> String {
+pub(super) fn passphrase() -> String {
     let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
     manifest["passphrase"].as_str().unwrap().to_owned()
 }
 
 /// The pair of the file, made of the private halves of its content.
-fn pair() -> Pair {
+pub(super) fn pair() -> Key {
     let content: Value = serde_json::from_str(CONTENT).unwrap();
     let member = |name: &str| STANDARD.decode(content[name].as_str().unwrap()).unwrap();
-    let half = PrivateKey::from_private_key(&ECDH_P384, &member("p384_private")).unwrap();
-    Pair::of(member("mlkem1024_seed").try_into().unwrap(), &Key(half))
+    Key::of(
+        member("mlkem1024_seed").try_into().unwrap(),
+        &member("p384_private"),
+    )
 }
 
 /// verifies: REQ-BACKUP-096
@@ -56,9 +57,12 @@ async fn the_locked_file_of_a_pair_gives_the_document_of_the_unlocked_one() {
     assert_eq!(asked.get(), 1);
 
     let c = Case::recovered_by(pair());
-    assert_eq!(identity.pair_label(), Some(c.recovery.label().as_str()));
-    let archive = c.archive_for(&c.recovery.recipient);
-    let run = |identity| c.make(identity, &archive, Some(c.rewrap())).unwrap();
+    assert_eq!(identity.label(), c.recovery().label());
+    let archive = c.archive_for(&c.recovery().recipient);
+    let run = |identity| {
+        let rewrap = Some(c.lost.rewrap());
+        c.make(identity, &archive, rewrap).unwrap().input
+    };
     let document = run(&identity);
     assert_eq!(document.add.len(), KEYS.len());
     assert_eq!(without_wraps(document), without_wraps(run(&unlocked)));
@@ -104,7 +108,7 @@ fn plan_and_apply_refuse_the_locked_file_of_a_pair() {
         let why = refusal(KeyFile::read(&written(dir.path(), "key", file)));
         assert!(why.contains("plan and apply run on a node"), "{why}");
     }
-    assert_refused_on_a_node(&locked());
+    assert_refused_on_a_node(&locked(), "plan and apply run on a node");
 }
 
 /// The label is not on standard output, which holds one JSON object; and without a terminal nothing opens the locked file.
@@ -113,7 +117,7 @@ fn plan_and_apply_refuse_the_locked_file_of_a_pair() {
 #[tokio::test]
 async fn the_label_of_the_pair_is_on_standard_error() {
     let c = Case::recovered_by(pair());
-    let archive = c.archive_for(&c.recovery.recipient);
+    let archive = c.archive_for(&c.recovery().recipient);
     let run = |identity: &[u8]| {
         let commanded = Commanded::with(&c.lost, &archive, identity);
         in_a_new_session(&[&commanded.args()[..], &["--output", "json"]].concat())
@@ -124,7 +128,7 @@ async fn the_label_of_the_pair_is_on_standard_error() {
     let out = run(CONTENT.as_bytes());
     let said = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{said}");
-    assert!(said.contains(c.recovery.label().as_str()), "{said}");
+    assert!(said.contains(&c.recovery().label()), "{said}");
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(answer["prepared_sha384"].is_string(), "{answer}");
 
@@ -140,10 +144,10 @@ async fn the_label_of_the_pair_is_on_standard_error() {
 #[tokio::test]
 async fn the_passphrase_of_a_recovery_file_is_typed_on_the_terminal() {
     let c = Case::recovered_by(pair());
-    let archive = c.archive_for(&c.recovery.recipient);
+    let archive = c.archive_for(&c.recovery().recipient);
     let shown = format!(
         "--identity is the pair with the label {}",
-        c.recovery.label()
+        c.recovery().label()
     );
     let typed = format!("{}\r", passphrase());
 
@@ -165,7 +169,7 @@ async fn the_passphrase_of_a_recovery_file_is_typed_on_the_terminal() {
     assert!(said.contains(&sha384(&document)), "{said}");
 
     // An archive that is closed to another pair.
-    let archive = c.archive_for(&Pair::over(&Key::new()).recipient);
+    let archive = c.archive_for(&Key::new().recipient);
     let commanded = Commanded::with(&c.lost, &archive, &locked());
     let (code, _, said) = on_a_terminal(&commanded.args(), typed.as_bytes());
     assert_eq!(code, Some(3), "{said}");

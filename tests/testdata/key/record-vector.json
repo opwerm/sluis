@@ -1,0 +1,13 @@
+{
+  "note": "TEST DATA ONLY: the data key below is public and protects nothing. An audit record sealed under a data key of a tenant (docs/reference/store-api.md, the sealed envelope; a fixed nonce, for the vector alone), read by the Go tests of key@ and by the Rust tests of a restore. Bytes are hex. Made with a program of the Go standard library alone, not with the code under test.",
+  "installation": "prod",
+  "data_key": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+  "record": {
+    "tenant": "acme",
+    "kind": "audit-entry",
+    "id": "p/audit/main/01950000-0000-7000-8000-000000000001",
+    "generation": 1,
+    "plaintext": "{\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"key@prod\"}},\"class_uid\":6003,\"metadata\":{\"event_code\":\"key.open\",\"log_name\":\"prod\",\"product\":{\"name\":\"sluis\"},\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\"},\"status_id\":1,\"time\":1793750400000}",
+    "envelope": "010200000001707172737475767778797a7b8ce9491c733827731c18d71f681df39bbe9c7618b391ccf70fc3e030d5eb424acb7cf94f0f1bacef346a5e346fddf48a3cbf824d7fc4fcaf68a06ad2c9fda06fa90e1b3ddd4e2276c8879f2c12e84d36f2c121f0a798000823b43bee9d765d4edaccbb8866b0c9b4f5442d7aba5305a27dc0fd2bc79f893a0517be8f9b19eff2c3aa1a8cf1a8da5e72b56ea9d303763ef561d7c8714b3156a124882e180c03bc1fc1bf99188e6ff8385e473998fbe63bb4f20b64af45cf3db9bee4068787eb811e07dfed081bca32c8ff29d94a6d7a560b779ff8f6f60df197a6d24f98360b4e4bedc82a1ed6a2ce3c91f6e826f8cb9bacbe257719bc9bf669bc2d76a2f6e498cc64163dfd1c48ac9a85b42beba28c50690a20fb9b5d3ee2"
+  }
+}

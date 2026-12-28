@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -128,98 +131,57 @@ func TestRunRefusesAnEmptyConfigDirectory(t *testing.T) {
 	}
 }
 
-// The thumbprints of the RFC 7638 example (section 3.1) and of the P-384 vector of actors/key.
-const (
-	idA = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
-	idB = "S6so4ozvKppaEWY0wKql5mscesqW7SqnwqkfyQ_fabw"
-)
-
-func TestRecipientsFillTheEmptyListOfTheKeyPlan(t *testing.T) {
+func TestPairsFillTheEmptyListOfTheKeyPlan(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(repoConfig, "key-plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := WithRecipients(src, []string{idA, idB})
+	node, nodeLabel, _ := testPair(t)
+	recovery, recoveryLabel, _ := testPair(t)
+	in, err := readKeyInput(Options{NodeKeys: []string{node}, RecoveryKeys: []string{recovery}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "\"recipients\": [\n      \"" + idA + "\",\n      \"" + idB + "\"\n    ],\n"
+	got, err := fillJSON(src, "key-plan", Options{}, in, nil, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\"recipients\": [\n      \"" + recoveryLabel + "\",\n      \"" + nodeLabel + "\"\n    ],\n"
 	if !strings.Contains(string(got), want) || strings.Contains(string(got), `"recipients": []`) {
 		t.Fatalf("the list was not filled:\n%s", got)
 	}
-	// Nothing else changed: the source and the result differ by that list.
-	if strings.Replace(string(src), "\"recipients\": [],\n", want, 1) != string(got) {
-		t.Fatal("more than the list changed")
+	// Nothing else changed: the source and the result differ by that list and by the two lists of pairs, which are new.
+	var before, after map[string]map[string]any
+	if err := errors.Join(json.Unmarshal(src, &before), json.Unmarshal(got, &after)); err != nil {
+		t.Fatal(err)
 	}
-	for name, ids := range map[string][]string{
-		"a label":      {"node-1-abcdefghijklmnop"},
-		"a repeat":     {idA, idA},
-		"a short one":  {idA[:42]},
-		"a padded one": {idA + "="},
-	} {
-		if _, err := WithRecipients(src, ids); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
+	delete(before["default"], "recipients")
+	for _, k := range []string{"recipients", "node_keys", "recovery_keys"} {
+		delete(after["default"], k)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("more than the lists of the keys changed")
 	}
 	for name, doc := range map[string]string{
 		"no list":        `{"default": {"cache_ttl": "900s"}}`,
-		"a filled list":  `{"default": {"recipients": ["` + idA + `"]}}`,
+		"a filled list":  `{"default": {"recipients": ["` + nodeLabel + `"]}}`,
 		"no item":        `{"other": {"recipients": []}}`,
 		"YAML, not JSON": "default:\n  recipients: []\n",
 	} {
-		if _, err := WithRecipients([]byte(doc), []string{idB}); err == nil {
+		if _, err := fillJSON([]byte(doc), "key-plan", Options{}, in, nil, map[string]bool{}); err == nil {
 			t.Errorf("a source with %s was accepted", name)
 		}
 	}
 }
 
-func TestRunWritesTheRecipientsIntoTheKeyPlan(t *testing.T) {
-	dir := t.TempDir()
-	o := options(dir)
-	o.Recipients = []string{idB}
-	if _, err := Run(o); err != nil {
-		t.Fatal(err)
-	}
-	doc, err := os.ReadFile(filepath.Join(o.Out, "key-plan.jws"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configpayload.IsSigned(doc) || !strings.Contains(string(doc), "\"recipients\": [\n      \""+idB+"\"\n    ]") {
-		t.Fatalf("the KeyPlan does not list the recipient, or is signed:\n%s", doc)
-	}
-}
-
-func TestRunWritesTheRecoveryKeysIntoTheKeyPlan(t *testing.T) {
-	dir := t.TempDir()
-	o := options(dir)
-	o.Recipients, o.RecoveryKeys = []string{idB}, []string{olderKey(t)}
-	if _, err := Run(o); err != nil {
-		t.Fatal(err)
-	}
-	doc, err := os.ReadFile(filepath.Join(o.Out, "key-plan.jws"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(doc), "\"recovery_keys\": [\n      \""+o.RecoveryKeys[0]+"\"\n    ]") {
-		t.Fatalf("the KeyPlan does not list the recovery key:\n%s", doc)
-	}
-	k := o.RecoveryKeys[0]
-	for name, keys := range map[string][]string{"padded": {k + "="}, "standard base64": {"+/" + k[2:]}, "a repeat": {k, k}, "a short one": {k[:156]}} {
-		o.RecoveryKeys = keys
-		if _, err := Run(o); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
-	}
-}
-
-func TestReadRecipients(t *testing.T) {
+func TestReadLinesLeavesOutBlankLinesAndComments(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "r")
-	if err := os.WriteFile(f, []byte("# the nodes\n"+idA+" # node-1\n\n  "+idB+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(f, []byte("# the nodes\none\n\n  two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readRecipients(f)
-	if err != nil || len(got) != 2 || got[0] != idA || got[1] != idB {
-		t.Fatalf("readRecipients = %v, %v", got, err)
+	got, err := readLines(f)
+	if err != nil || len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Fatalf("readLines = %v, %v", got, err)
 	}
 }
 

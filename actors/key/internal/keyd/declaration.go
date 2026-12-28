@@ -130,22 +130,17 @@ func (s *Server) checkKids(ctx context.Context, kids []string, retry bool) (kidC
 	if err != nil {
 		return out, err
 	}
-	for _, id := range plan.GetRecipients() {
-		wrapping[id] = true
-	}
-	// A plan that names pairs lists labels: the kid of a wrapping key is the thumbprint of the P-384 half of a pair.
+	// The plan lists labels: the kid of a wrapping key is the thumbprint of the P-384 half of a pair.
 	pairs, err := planPairs(plan)
 	if err != nil {
 		return out, err
 	}
-	if pairs != nil {
-		for _, p := range slices.Concat(pairs.Recovery, pairs.Nodes) {
-			id, err := spkiThumbprint(p.SPKI())
-			if err != nil {
-				return out, err
-			}
-			wrapping[id] = true
+	for _, p := range slices.Concat(pairs.Recovery, pairs.Nodes) {
+		id, err := spkiThumbprint(p.SPKI())
+		if err != nil {
+			return out, err
 		}
+		wrapping[id] = true
 	}
 	for token := ""; ; {
 		items, next, err := s.certs.List(ctx, "", store.PageSize(200), store.PageToken(token))

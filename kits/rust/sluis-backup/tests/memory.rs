@@ -5,22 +5,23 @@
 
 use std::io::{Seek, SeekFrom};
 
+use sluis_backup::pair::{PAIR_METHOD, PAIR_PUBLIC_LEN};
 use sluis_backup::sluis::{LABELS, backed_up_kinds};
-use sluis_backup::{
-    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384_METHOD, Stanza, verify,
-};
+use sluis_backup::{About, ArchiveKey, Builder, Error, Identity, Item, Labels, Stanza, verify};
 
 /// The most the process may take, in KiB: the archive is four times as large.
 const BOUND: u64 = 16 * 1024;
 const VALUE: usize = 512 * 1024;
 const ITEMS: usize = 96;
 
-/// A wrap that holds the key as it is: memory is the subject here, not custody.
+/// A wrap that begins with the key as it is: memory is the subject here, not custody.
 struct Bare;
 
 impl Identity for Bare {
     fn open(&self, _: &Labels, stanza: &Stanza, _: &str) -> Result<Option<ArchiveKey>, Error> {
-        let key = stanza.wrapped().try_into().map_err(|_| Error::Unwrap)?;
+        let key = stanza.wrapped()[..32]
+            .try_into()
+            .map_err(|_| Error::Unwrap)?;
         Ok(Some(ArchiveKey::from_bytes(key)))
     }
 }
@@ -54,8 +55,10 @@ fn an_archive_four_times_the_bound_is_written_and_read_within_it() {
         }
     }
     let raw = [9; 32];
-    // The writer writes no other method.
-    let stanza = Stanza::new(P384_METHOD, &"A".repeat(43), Vec::new(), raw.to_vec()).unwrap();
+    // The writer writes no other method, and `enc` of this one is as long as a public pair.
+    let wrapped = [&raw[..], &[0; 16]].concat();
+    let enc = vec![0; PAIR_PUBLIC_LEN];
+    let stanza = Stanza::new(PAIR_METHOD, &"a".repeat(52), enc, wrapped).unwrap();
     let about = About {
         release: "test".into(),
         created_at: "2026-12-24T17:00:00Z".into(),

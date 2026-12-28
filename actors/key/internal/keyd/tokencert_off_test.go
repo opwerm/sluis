@@ -50,7 +50,7 @@ func TestTurningTheTokenCertificateOffWithdrawsTheStoredChain(t *testing.T) {
 	off := proto.Clone(e.boundary).(*configv2alpha1.Boundary)
 	off.TokenCertificate = false
 	e.putBoundary(off)
-	restarted := e.startedNode(nodeOpts{name: "node-2", driver: n.driver})
+	restarted := e.startedNode(nodeOpts{name: "node-2", driver: n.driver, stateDir: n.srv.cfg.StateDir})
 	if restarted.srv.tokenCertificate {
 		t.Fatal("the restarted key@ has the switch on")
 	}
@@ -60,7 +60,7 @@ func TestTurningTheTokenCertificateOffWithdrawsTheStoredChain(t *testing.T) {
 	on := proto.Clone(e.boundary).(*configv2alpha1.Boundary)
 	on.TokenCertificate = true
 	e.putBoundary(on)
-	again := e.startedNode(nodeOpts{name: "node-3", driver: n.driver})
+	again := e.startedNode(nodeOpts{name: "node-3", driver: n.driver, stateDir: n.srv.cfg.StateDir})
 	if r := publicKeyOf(t, again); len(r.GetX5C()) != 2 || r.GetX5CWithdrawn() {
 		t.Fatalf("on again: %d certificates, withdrawn %v", len(r.GetX5C()), r.GetX5CWithdrawn())
 	}
@@ -79,7 +79,7 @@ func TestStatusSaysWhetherTheTokenCertificateIsOn(t *testing.T) {
 	on := proto.Clone(n.e.boundary).(*configv2alpha1.Boundary)
 	on.TokenCertificate = true
 	n.e.putBoundary(on)
-	restarted := n.e.startedNode(nodeOpts{name: "node-2", driver: n.driver})
+	restarted := n.e.startedNode(nodeOpts{name: "node-2", driver: n.driver, stateDir: n.srv.cfg.StateDir})
 	if r, err = restarted.status(); err != nil || !r.GetTokenCertificate() {
 		t.Fatalf("on: %v, token_certificate %v", err, r.GetTokenCertificate())
 	}

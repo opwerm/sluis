@@ -6,13 +6,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use atoom_key_pair::Software;
-use aws_lc_rs::agreement::{ECDH_P384, PrivateKey};
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::datakey::open_data_key;
 use crate::json::hex;
-use crate::key::P384_METHOD;
 use crate::tests::Agree;
 
 #[derive(Serialize, Deserialize)]
@@ -276,33 +273,19 @@ fn the_archive_key_of_the_vectors_opens_as_the_stanza_of_an_archive() {
     assert_eq!(asked.get(), 0);
 }
 
-/// The other way round is among the refused cases of the vectors.
+/// The thumbprint, the lengths of the point and of the wrapped key of the form for a P-384 key alone.
 #[test]
-fn a_wrap_for_a_pair_does_not_open_as_one_of_the_older_form() {
-    let v = Vectors::load();
-    for w in &v.wraps {
-        let k = v.key(&w.key);
-        let holder = PrivateKey::from_private_key(&ECDH_P384, &unhex(&k.p384_private)).unwrap();
-        let (enc, wrapped) = (unhex(&w.enc), unhex(&w.wrapped));
-        // The point alone agrees with the P-384 half, and the shared secret opens nothing.
-        for enc in [&enc[..], &enc[1568..]] {
-            for wrapped in [&wrapped[..], &wrapped[..40], &wrapped[8..]] {
-                let got = open_data_key(&holder, enc, wrapped, &w.context());
-                assert!(matches!(got, Err(Error::Unwrap)), "{}: {got:?}", w.name);
-            }
-        }
-    }
-    // As a stanza: neither method takes the parts of the other.
-    let w = v.wrap("archive");
+fn a_stanza_for_a_pair_does_not_take_the_parts_of_the_older_form() {
+    let label = Vectors::load().wrap("archive").recipient.clone();
     let thumbprint = "A".repeat(43);
-    for (method, recipient, enc, wrapped) in [
-        (P384_METHOD, w.recipient.as_str(), 97, 40),
-        (P384_METHOD, thumbprint.as_str(), 1665, 48),
-        (PAIR_METHOD, thumbprint.as_str(), 1665, 48),
-        (PAIR_METHOD, w.recipient.as_str(), 97, 40),
+    for (recipient, enc, wrapped) in [
+        (&thumbprint, 1665, 48),
+        (&label, 97, 48),
+        (&label, 1665, 40),
+        (&label, 97, 40),
     ] {
-        let got = Stanza::new(method, recipient, vec![4; enc], vec![1; wrapped]);
-        assert_eq!(got.unwrap_err().code(), "header", "{method}, {enc}");
+        let got = Stanza::new(PAIR_METHOD, recipient, vec![4; enc], vec![1; wrapped]);
+        assert_eq!(got.unwrap_err().code(), "header", "{recipient}, {enc}");
     }
 }
 

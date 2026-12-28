@@ -566,7 +566,7 @@ terms:
     avoid: ["sealing key", "KEK (in prose)", "environment key"]
 
   - term: DataKeyWrap
-    definition: "The durable kind that holds one data key wrapped for one recipient: on boards one wrap per board's card plus one for the backup recovery key (ECDH P-384, HKDF-SHA384, AES key wrap); on AWS the ciphertext of GenerateDataKey plus one for the backup recovery key. key@ is its only writer."
+    definition: "The durable kind that holds one data key wrapped for one recipient: on boards one wrap for the pair of each board plus one for the backup recovery key, each pair being an ML-KEM-1024 key and a P-384 key; on AWS the ciphertext of GenerateDataKey plus one for the backup recovery key. key@ is its only writer."
     category: keys
     see: ["0006-keys-and-sealing#datakeywrap"]
     avoid: ["data-key", "data-key escrow"]

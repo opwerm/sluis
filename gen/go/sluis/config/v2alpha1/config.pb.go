@@ -188,11 +188,10 @@ type KeyPlan struct {
 	Purposes []*KeyPurposePlan      `protobuf:"bytes,1,rep,name=purposes,proto3" json:"purposes,omitempty"`                 // one entry per purpose
 	CacheTtl *durationpb.Duration   `protobuf:"bytes,2,opt,name=cache_ttl,json=cacheTtl,proto3" json:"cache_ttl,omitempty"` // how long key@ may cache an unwrapped data key
 	// The signed list of wrap recipients (0006 "Who may receive a wrap"), the recovery recipient's included. key@ wraps a
-	// data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638
-	// thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label
-	// of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. With such a
-	// plan key@ wraps every data key for every pair, and a restore wraps for the new node's. Who receives an archive is the
-	// BackupPlan's.
+	// data key to these and to no one else. Each is the label of a pair of an ML-KEM-1024 key and a P-384 key (0101), 52
+	// characters of lower-case base32. The loader checks the canonical form of the last character. The pattern also takes the
+	// 43 characters of a thumbprint, by which an earlier release listed a P-384 key alone: the loader refuses that by name. An
+	// empty list is the plan of an installation before its first pair is listed. Who receives an archive is the BackupPlan's.
 	Recipients []string `protobuf:"bytes,3,rep,name=recipients,proto3" json:"recipients,omitempty"`
 	// The slot map (0006 "The slot plan", decided 2026-11-04 as D20b): which card slot of each node holds which key, under
 	// the publisher's signature with the rest of the KeyPlan. A peer's key@ verifies a PinReleaseRequest and a PinRelease
@@ -200,19 +199,17 @@ type KeyPlan struct {
 	// verified that slot's attestation (0006 "Touch and PIN").
 	SlotMap []*NodeSlotMap `protobuf:"bytes,4,rep,name=slot_map,json=slotMap,proto3" json:"slot_map,omitempty"`
 	// The public keys of the backup recovery recipients (0006 "The backup recovery key"), whose private keys are held outside
-	// the installation. In the older form each is the SubjectPublicKeyInfo in DER of an ECDH P-384 key, and its thumbprint is
-	// in `recipients` too. In the form that names pairs each is a joined public pair of 1,665 octets (the ML-KEM-1024 half,
-	// then the P-384 point), and its label is in `recipients`. `recipients` stays the one answer to who may receive a wrap.
-	// key@ takes the public key of such a recipient from here and never from the store. None is listed twice, and none has
-	// the P-384 key of a node in the slot map.
+	// the installation. Each is a joined public pair of 1,665 octets (the ML-KEM-1024 half, then the P-384 point), and its
+	// label is in `recipients`. The loader refuses a P-384 key alone by name. `recipients` stays the one answer to who may
+	// receive a wrap. key@ takes the public key of such a recipient from here and never from the store. None is listed twice,
+	// and none has the P-384 key of a node in the slot map.
 	RecoveryKeys [][]byte `protobuf:"bytes,5,rep,name=recovery_keys,json=recoveryKeys,proto3" json:"recovery_keys,omitempty"`
-	// Only in a plan that names pairs: the joined public pair of each node. The labels of `recovery_keys` and `node_keys`
-	// together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384
-	// half of one of these.
+	// The joined public pair of each node. The labels of `recovery_keys` and `node_keys` together are exactly `recipients`,
+	// no P-384 half appears twice, and every wrapping key of the slot map is the P-384 half of one of these.
 	NodeKeys [][]byte `protobuf:"bytes,6,rep,name=node_keys,json=nodeKeys,proto3" json:"node_keys,omitempty"`
-	// Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps of a data key for a
-	// recipient that `recipients` does not list, once every listed recipient has one and the node has proved that they hold
-	// the same key (0101). There is no way back except an archive. It needs a `recipients` that is not empty.
+	// Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps for a pair that
+	// `recipients` does not list, once every listed pair has one and the node has opened its own (0101). There is no way back
+	// except an archive. It needs a `recipients` that is not empty.
 	RemoveUnlistedWraps bool `protobuf:"varint,7,opt,name=remove_unlisted_wraps,json=removeUnlistedWraps,proto3" json:"remove_unlisted_wraps,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
@@ -2381,17 +2378,16 @@ func (x *BackupPlan) GetOneRecoveryKeyUntil() string {
 	return ""
 }
 
-// BackupRecipient is one recipient that opens an archive: an ECDH P-384 key, or a pair of an ML-KEM-1024 key and a P-384
-// key (0101). The private keys stay with their holders.
+// BackupRecipient is one recipient that opens an archive: a pair of an ML-KEM-1024 key and a P-384 key (0101). The private
+// keys stay with their holders.
 type BackupRecipient struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// what the key is for: "restore", the key of the restore role (a cloud key, or the card of a board), or "recovery", the backup
 	// recovery key, which is held apart from the installation (0006)
 	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
-	// the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has
-	// one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed
-	// twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file, and
-	// `store restore prepare` also with the recovery file that ritueel makes
+	// the public key: a joined public pair of 1,665 octets. The loader refuses any other value, a P-384 key alone by name, and a
+	// pair or a P-384 half that is listed twice. An archive is wrapped for every pair. A restore opens it with an unlocked pair
+	// file, and `store restore prepare` also with the recovery file that ritueel makes
 	PublicKey     []byte `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

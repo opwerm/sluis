@@ -5,18 +5,20 @@ package wrap_test
 import (
 	"bytes"
 	"crypto/ecdh"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"atoom.id/key/pair"
 
 	"sluis.id/actors/key/internal/wrap"
 )
 
 // TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs opens the archive keys in an archive that the Rust library wrote, and in one of the
 // second implementation, with the code that key@ opens a data key with: key@ can wrap for an archive, and open one, with no change to
-// the format of the archive (docs/reference/backup-archive.md, "The wrap for a P-384 key").
+// the format of the archive (docs/reference/backup-archive.md).
 //
 // verifies: REQ-BACKUP-020
 func TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs(t *testing.T) {
@@ -27,8 +29,9 @@ func TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs(t *testing.T) {
 	}
 	var v struct {
 		Keys map[string]struct {
-			Private    string `json:"private"`
-			Thumbprint string `json:"thumbprint"`
+			Seed    unhexed `json:"mlkem1024_seed"`
+			Private unhexed `json:"private"`
+			Label   string  `json:"label"`
 		} `json:"keys"`
 		Archives []struct {
 			Name   string `json:"name"`
@@ -64,35 +67,27 @@ func TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs(t *testing.T) {
 		}
 		var keys [][]byte
 		for i, role := range []string{"restore", "recovery"} {
-			r := header.Recipients[i]
-			if r.Recipient != v.Keys[role].Thumbprint {
+			r, k := header.Recipients[i], v.Keys[role]
+			if r.Recipient != k.Label {
 				t.Fatalf("%s: recipient %d is not the %s key", name, i, role)
 			}
-			scalar, err := hex.DecodeString(v.Keys[role].Private)
+			scalar, err := ecdh.P384().NewPrivateKey(k.Private)
 			if err != nil {
 				t.Fatal(err)
 			}
-			priv, err := ecdh.P384().NewPrivateKey(scalar)
-			if err != nil {
-				t.Fatal(err)
-			}
-			eph, err := wrap.ParsePublic(r.Enc)
-			if err != nil {
-				t.Fatal(err)
-			}
-			secret, err := priv.ECDH(eph)
+			own, err := wrap.NewPairPrivate(k.Seed, scalar.PublicKey(), wrap.SoftwareAgree(scalar))
 			if err != nil {
 				t.Fatal(err)
 			}
 			c := wrap.Context{Boundary: header.Boundary, Tenant: "-", Purpose: "backup-archive", Generation: 1, Recipient: r.Recipient}
-			key, err := wrap.Unwrap(c, secret, r.Wrapped)
+			key, err := wrap.OpenPair(t.Context(), c, own, r.Enc, r.Wrapped)
 			if err != nil {
 				t.Fatalf("%s, %s: %v", name, role, err)
 			}
 			keys = append(keys, key)
 			c.Purpose = "data"
-			if _, err := wrap.Unwrap(c, secret, r.Wrapped); err == nil {
-				t.Errorf("%s, %s: the archive key opened as a data key", name, role)
+			if _, err := wrap.OpenPair(t.Context(), c, own, r.Enc, r.Wrapped); !errors.Is(err, pair.ErrOpen) {
+				t.Errorf("%s, %s: the archive key opened as a data key: %v", name, role, err)
 			}
 		}
 		if !bytes.Equal(keys[0], keys[1]) {
