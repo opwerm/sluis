@@ -181,7 +181,7 @@ In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose
 
 ### Pairs
 
-The keys of an installation can be pairs of an ML-KEM-1024 and a P-384 key in place of P-384 keys ([Move an installation to pairs](/operations/pairs/)). On the boards of the harness, `SLUIS_BOARDS_KEY_FORM=pair` says so to `boards-recipients` and `boards-prepare`. Unset, an installation keeps the form it has, and one with no record has P-384 keys. `boards-recipients` records each board's public pair, and writes a plan of pairs only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in `backup-pairs` in the state directory. **Do not use pairs where the backup matters yet,** and not while a board runs an older build.
+The keys of an installation can be pairs of an ML-KEM-1024 and a P-384 key in place of P-384 keys ([Move an installation to pairs](/operations/pairs/)). On the boards of the harness, `SLUIS_BOARDS_KEY_FORM=pair` says so to `boards-recipients` and `boards-prepare`. Unset, an installation keeps the form it has, and one with no record has P-384 keys. `boards-recipients` records each board's public pair, and writes a plan of pairs only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in `backup-pairs` in the state directory. `SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1` for one `boards-prepare` makes a plan with which key@ [deletes the older wraps](/operations/pairs/#delete-the-older-wraps); it is never recorded. **Do not use pairs where the backup matters yet,** and not while a board runs an older build.
 
 ### Backups to a bucket
 

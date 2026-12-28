@@ -209,9 +209,13 @@ type KeyPlan struct {
 	// Only in a plan that names pairs: the joined public pair of each node. The labels of `recovery_keys` and `node_keys`
 	// together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384
 	// half of one of these.
-	NodeKeys      [][]byte `protobuf:"bytes,6,rep,name=node_keys,json=nodeKeys,proto3" json:"node_keys,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NodeKeys [][]byte `protobuf:"bytes,6,rep,name=node_keys,json=nodeKeys,proto3" json:"node_keys,omitempty"`
+	// Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps of a data key for a
+	// recipient that `recipients` does not list, once every listed recipient has one and the node has proved that they hold
+	// the same key (0101). There is no way back except an archive. It needs a `recipients` that is not empty.
+	RemoveUnlistedWraps bool `protobuf:"varint,7,opt,name=remove_unlisted_wraps,json=removeUnlistedWraps,proto3" json:"remove_unlisted_wraps,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *KeyPlan) Reset() {
@@ -284,6 +288,13 @@ func (x *KeyPlan) GetNodeKeys() [][]byte {
 		return x.NodeKeys
 	}
 	return nil
+}
+
+func (x *KeyPlan) GetRemoveUnlistedWraps() bool {
+	if x != nil {
+		return x.RemoveUnlistedWraps
+	}
+	return false
 }
 
 // NodeSlotMap is the slots of one node's card.
@@ -2436,7 +2447,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x11token_certificate\x18\n" +
 	" \x01(\bR\x10tokenCertificate\x12\\\n" +
 	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\x129\n" +
-	"\x19agent_sessions_per_client\x18\f \x01(\rR\x16agentSessionsPerClient\"\xdf\x02\n" +
+	"\x19agent_sessions_per_client\x18\f \x01(\rR\x16agentSessionsPerClient\"\x93\x03\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12P\n" +
@@ -2445,7 +2456,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"recipients\x12=\n" +
 	"\bslot_map\x18\x04 \x03(\v2\".sluis.config.v2alpha1.NodeSlotMapR\aslotMap\x12#\n" +
 	"\rrecovery_keys\x18\x05 \x03(\fR\frecoveryKeys\x12\x1b\n" +
-	"\tnode_keys\x18\x06 \x03(\fR\bnodeKeys\"v\n" +
+	"\tnode_keys\x18\x06 \x03(\fR\bnodeKeys\x122\n" +
+	"\x15remove_unlisted_wraps\x18\a \x01(\bR\x13removeUnlistedWraps\"v\n" +
 	"\vNodeSlotMap\x121\n" +
 	"\x04node\x18\x01 \x01(\tB\x1d\xbaH\x1a\xc8\x01\x01r\x152\x13^[a-z0-9._-]{1,64}$R\x04node\x124\n" +
 	"\x05slots\x18\x02 \x03(\v2\x1e.sluis.config.v2alpha1.SlotKeyR\x05slots\"\xd0\x01\n" +

@@ -40,6 +40,35 @@
       "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}", "{{label:n2}}"], "node_keys": ["{{pair:n1}}", "{{pair:n2}}"]}}
     },
     {
+      "name": "the older form, and wraps for others are removed",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["wVqUmfauOQfnHSIS6Qehhafsse2TLRHEkLnXyrtYADw"], "remove_unlisted_wraps": true}}
+    },
+    {
+      "name": "pairs, and wraps for others are removed",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": ["{{label:n1}}"], "node_keys": ["{{pair:n1}}"], "remove_unlisted_wraps": true}}
+    },
+    {
+      "name": "no recipients, and the switch is written as off",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": [], "remove_unlisted_wraps": false}}
+    },
+    {
+      "name": "wraps for others are removed and the list is empty",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "recipients": [], "remove_unlisted_wraps": true}},
+      "refused_path": "remove_unlisted_wraps",
+      "rule": "needs a list of recipients that is not empty"
+    },
+    {
+      "name": "wraps for others are removed and there is no list",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "remove_unlisted_wraps": true}},
+      "refused_path": "remove_unlisted_wraps",
+      "rule": "needs a list of recipients that is not empty"
+    },
+    {
       "name": "a recipient of 43 characters that is not the canonical spelling",
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "recipients": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaB"]}},

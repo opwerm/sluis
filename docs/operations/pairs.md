@@ -22,11 +22,37 @@ A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-bac
 4. **Only when no older build is left**, publish the new `KeyPlan` and `BackupPlan` to all boards together. Add no tenant and no KV store until the plans have arrived: two boards that make the first key of one name, one with each plan, would not see each other.
 5. **Wait for the rewrap pass.** It adds a pair wrap for every listed recipient to every data key, at most 60 keys a minute. The older wraps stay.
 6. **Check** with `key check --wraps` that no data key lacks a wrap, and that none has only an older wrap.
-7. **Delete the older wraps.** The tool for this is not built yet. Until then the older wraps stay, and whoever breaks P-384 alone can open them.
+7. **Delete the older wraps** ([below](#delete-the-older-wraps)). Until then whoever breaks P-384 alone can open them.
 8. **Make a new archive and rehearse a restore from it** ([A restore with pairs](/operations/restore/#a-restore-with-pairs)).
 9. A later release will refuse the older wraps and archives. It is not built.
 
 A node that moved to pairs keeps its older wraps until step 7. When such a node is stolen, a restore leaves out both of its labels ([When the node was stolen](/operations/restore/#when-the-node-was-stolen)).
+
+## Delete the older wraps
+
+The older wraps are for recipients that the plan of pairs does not list. With `remove_unlisted_wraps: true` in the `KeyPlan`, key@ deletes **every** wrap for a recipient that the plan does not list.
+
+:::danger
+**There is no way back except an archive.** Look at the list of recipients once more before you publish: a board or a recovery key that is missing there loses its wraps.
+:::
+
+1. **Every board must run with the plan of pairs.** A board that still has the older plan writes the older wraps again. Nothing is lost then, but they never stay away.
+2. **`key check --wraps` must pass on every board.** Its count `data keys without a wrap for a listed recipient` is 0, and so is `data keys with only an older wrap for a listed recipient`. It also prints how many wraps are for unlisted recipients.
+3. **Decide what happens to the older archives.** An archive from before still holds the older wraps, and is the only way back. Keep it or delete it knowingly: whoever has it and breaks P-384 can open the data keys.
+4. **Load the new audit catalogue** if you have not done it for this release. Each deleted wrap is a fact, `key.wrap.remove`.
+5. **Publish the `KeyPlan` with `remove_unlisted_wraps: true`** to all boards together.
+6. **Wait until `key check --wraps` prints `wraps for unlisted recipients: 0`.** key@ begins within a minute or two and opens at most 60 wraps a minute, two for each data key, so it cleans about 30 data keys a minute.
+
+A build from before this switch refuses a `KeyPlan` that has it, so update every board first. You can leave the switch on. key@ then also deletes the wraps of a board that leaves the plan later. Take it out before you go back to an older plan.
+
+**What key@ does before it deletes.** For each data key, every listed recipient must have a wrap. The board opens its own pair wrap and its own older wrap and compares the two keys. Then it reads the wraps and the plan again, and deletes in one write that fails when its own wrap has changed. A key that lacks a wrap gets it first, and is cleaned in a later pass.
+
+**What stays, and why:**
+
+- **`data keys with an unlisted wrap that this node cannot compare`** counts keys for which this board has no older wrap. It cannot know that the older wraps hold the same key, so it leaves them. A board that has an older wrap of the key deletes them. When no board has one, as after a restore onto a new node, they stay. A restore can [leave them out](/operations/restore/#a-restore-with-pairs).
+- **The two wraps of a board hold different keys, or one does not open.** Then two boards made a key under one name while the plans were changing, or a wrap is damaged. key@ deletes no wrap of that key. The audit log has `key.refuse` with `op: rewrap`, and `what` says `wraps-differ` or `wrap-does-not-open`. The log of key@ names the purpose and the generation. `key check` opens no key, so it cannot name the cause: it only shows that the count stays above 0. Do not remove such wraps by hand: something may be sealed with the other key.
+
+This protects from now on. **Whatever was copied before stays open to whoever breaks P-384**: a copy of the store, or an older archive. The data keys themselves are the same. So an installation that will hold real secrets starts with new data keys and with pairs, and does not move to them.
 
 ## The new plans
 
@@ -64,6 +90,15 @@ These are the commands for a board installation made with `just boards-prepare` 
 
    `recipients` writes nothing, and names the board, when one board of the installation has given no pair. The `KeyPlan` of pairs lists the recovery pair too, so data keys get a wrap for it.
 5. Step 6: `just boards-key-check` for each board.
+6. Step 7, after `just boards-key-check` has passed for every board of the installation:
+
+   ```sh
+   SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 just boards-prepare
+   just boards-deploy
+   just boards-key-check
+   ```
+
+   The variable is never recorded: the next `boards-prepare` without it makes a plan that deletes nothing. Name every board in `SLUIS_BOARDS` for the deploy. Do not run `just boards-smoke` before the count of unlisted wraps is 0: it reads the same wraps on each board in turn, and fails when one of them is gone.
 
 The installation then stays on pairs: the form is recorded in the state directory, and later runs need no variable. When a board is replaced with `SLUIS_BOARDS_RECIPIENTS_REPLACE=1`, take the old board's line out of `slot-map` in the state directory too; a plan of pairs refuses a slot map entry of a board it does not list, and names it.
 
@@ -78,10 +113,16 @@ deploy/local/local.sh key-check --wraps
 
 Every P-384 recovery key that the `KeyPlan` lists needs a recovery pair among the arguments. Without `--restore` the restore role gets a pair whose private half nobody holds. The command removes no wrap.
 
+Step 7 is a command of its own. It refuses while a data key lacks a wrap, publishes the `KeyPlan` with the switch, and waits until no wrap is left for an unlisted recipient. The run keeps the switch:
+
+```sh
+deploy/local/local.sh remove-older-wraps
+```
+
 ## The way back
 
 - **Before step 4** there is nothing to undo.
 - **Until step 7**, publish the earlier `KeyPlan` and `BackupPlan` again. key@ opens both forms of a wrap under both plans. The rewrap pass adds the older wraps that are missing: the data keys made since step 4 have only pair wraps until it has passed, so wait for `key check --wraps` to find none lacking. On the boards of the harness: `SLUIS_BOARDS_KEY_FORM=p384 just boards-recipients`, then `boards-prepare` and `boards-deploy`.
-- **After step 7** the way back is a restore from an archive.
+- **After step 7** the only way back is a restore from an archive that was made before it. Such an archive brings the older wraps back, also when you did not want them: with the switch on, the next pass deletes those that a board can compare.
 
 An archive that was made for pairs still needs a pair file to be opened.

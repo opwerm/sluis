@@ -91,6 +91,24 @@ key@, the card driver and store@ hold a plan to the same rules. So a board that 
 
 **Do not use a plan of pairs where the backup matters yet.** With a `KeyPlan` of pairs, key@ wraps each data key for every listed pair, and opens such a wrap. With a `BackupPlan` of pairs, exporter@ wraps each archive for every listed pair. [A restore](/operations/restore/#a-restore-with-pairs) opens both, and wraps for a new node with a pair, but only with a pair in an **unlocked** file. A recovery key that is a pair cannot be kept in a locked file yet (planned), and a data key that is made under a plan of pairs has pair wraps only. Pair wraps also make archives larger: see [what fits](/reference/backup-archive/#the-backup-job).
 
+#### Wraps for recipients that are not listed
+
+A wrap for a recipient that leaves the list stays in the store, and so does the older wrap of a board that has a pair now. `KeyPlan.remove_unlisted_wraps` says what key@ does with them:
+
+- **Absent or `false`:** nothing. The rewrap pass only adds wraps.
+- **`true`:** the rewrap pass also deletes them. A plan that says so needs a `recipients` that is not empty, in either form.
+
+**A deleted wrap comes back only from an archive.** key@ deletes one only when all of this holds:
+
+- every listed recipient has a wrap of the data key;
+- this board is listed, and opened its own listed wrap;
+- it also opened a wrap of its own of the same form as the one to delete, and both hold the same key;
+- the write finds the board's own wrap and each wrap to delete unchanged.
+
+A wrap that key@ cannot compare, or whose recipient it cannot read, stays. The opens count against the same limits as those that add wraps, and a data key is looked at once an hour at most. Each deleted wrap is an audit fact, `key.wrap.remove`. A data key whose wraps differ or do not open is `key.refuse` with `op: rewrap`, once for each start of key@.
+
+`key check --wraps` prints `wraps for unlisted recipients`, the data keys that have one, those of them that this board cannot compare, and whether the plan removes them. It does not fail for them. [Move an installation to pairs](/operations/pairs/#delete-the-older-wraps) says when to set the switch.
+
 #### The pair of a board
 
 The P-384 half of a board's pair is its wrapping key. It stays in the key store. The ML-KEM-1024 half is a software key that key@ makes itself. It is a file in key@'s state directory, `pair-<label of the wrapping key>.key`: a version line, the thumbprint of the wrapping key, the seed and the label of the pair. It is a regular file of key@'s user with mode 0600.
@@ -108,12 +126,13 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 2. Read each board's pair with `key check`, and compare the labels on the board itself.
 3. Publish the `KeyPlan` of pairs to all boards. The rewrap pass adds a pair wrap for every listed recipient to every data key. The older wraps stay.
 4. Run `key check --wraps` until no data key lacks a wrap.
+5. Publish the plan with `remove_unlisted_wraps: true`. key@ deletes the older wraps.
 
 [Move an installation to pairs](/operations/pairs/) has every step, the commands of the harness and the way back.
 
 While some boards hold the older plan and others the plan of pairs, two boards that make the first key of one name at the same moment do not see each other, and each makes its own. So publish the plan to all boards together, and add no tenant and no KV store while it arrives.
 
-A plan can be put back. key@ opens both forms of a wrap under both plans, and the rewrap pass then adds the older wraps that are missing.
+A plan can be put back until the older wraps are deleted. key@ opens both forms of a wrap under both plans, and the rewrap pass then adds the older wraps that are missing.
 
 Each start and each reload is an audit fact, `store.start` and `store.reload`, that names, for each document of the set in force, its kind and the SHA-384 of its payload ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)). A monitor compares them with the head of the reviewed branch. A refused reload is `store.reload.refused`, with the document and the rule, and a reload that stays refused for the same reason is reported once, until a set loads.
 

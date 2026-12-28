@@ -6,6 +6,8 @@
 
 Proposal: [issue #1216](https://github.com/truvity/sluis/issues/1216).
 
+> **Amended 2026-12-28.** Under "Decision": with `remove_unlisted_wraps` in the `KeyPlan`, a pass also deletes the wraps for recipients that the plan does not list ([0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)). It then opens a data key for that too, one or two wraps of it, under the same limits and once in each walk. The wraps of the listed recipients stay, so this is no erasure. The note about an erasure holds as before.
+
 ## Context
 
 key@ wraps each data key for every recipient of the `KeyPlan` ([0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)). A recipient that is added later (a board, a card, the backup recovery key) gets the wraps of the existing keys from the rewrap pass.

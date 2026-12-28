@@ -4,7 +4,7 @@
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
 #   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
 #   deploy/local/local.sh key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | vkey
-#   deploy/local/local.sh move-to-pairs [--restore PAIR] [RECOVERY_PAIR...]
+#   deploy/local/local.sh move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | remove-older-wraps
 #
 # The third line is for a lost node (`just local-lost-node-smoke`). `key-check` prints what `key check` says in the running
 # key@; with --wraps it also counts the data keys that lack a wrap. `lose-node` DELETES the containers and every volume: the
@@ -22,7 +22,10 @@
 # the older P-384 keys. SLUIS_LOCAL_KEY_FORM says it at the first `up`, `pair` by default, and $state/key-form keeps it: a
 # run keeps its form. `move-to-pairs` moves a p384 run to pairs: it lists key@'s pair and the given recovery pairs, puts
 # pairs into the BackupPlan, publishes both plans at once and waits until key@ says it is listed. Every P-384 recovery key
-# that is listed needs its replacement among the arguments. It removes no wrap.
+# that is listed needs its replacement among the arguments. It removes no wrap. `remove-older-wraps` is the step after it
+# (docs/operations/pairs.md, step 7): on a run of pairs where `key-check --wraps` finds no data key that lacks a wrap, it
+# publishes the KeyPlan with `remove_unlisted_wraps`, by which key@ DELETES every wrap for a recipient that the plan does not
+# list, and waits until none is left. Only an archive that was made before brings them back. The run keeps the switch.
 #
 # The four of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
 # but the engine, the store drivers, the config and secret sources and the audit transport, DELETES what the durable and
@@ -254,7 +257,7 @@ default_subnet() {
 # Only `up`, `tamper` and the restore commands (which create containers) give the network its subnet; down, status and
 # logs read the project.
 case "${1:-}" in
-up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | move-to-pairs | vkey)
+up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | move-to-pairs | remove-older-wraps | vkey)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -323,7 +326,8 @@ report_line() { sed -n "s/^$2: //p" <<<"$1"; } # report NAME
 # seed_config writes the config sources as plain documents, with the recipients of the KeyPlan when the run has learned them.
 # A run of pairs keeps the pair of each node in $state/node-keys (`LABEL PAIR` lines) and gets a BackupPlan of pairs from
 # $state/backup-keys (`ROLE PAIR` lines), made once: nobody holds those private halves, as nobody holds those of the committed
-# BackupPlan.
+# BackupPlan. The KeyPlan has the switch `remove_unlisted_wraps` once `remove-older-wraps` has asked for it
+# ($state/remove-unlisted-wraps).
 seed_config() {
 	local extra=()
 	if [ "$(run_form)" = pair ]; then
@@ -331,6 +335,7 @@ seed_config() {
 			# The label of a line is for this script alone; config-seed computes its own from the pair.
 			awk '$1 !~ /^#/ && NF == 2 { print $2 }' "$state/node-keys" >"$state/node-keys.pub"
 			extra+=(-node-keys "$state/node-keys.pub")
+			[ ! -e "$state/remove-unlisted-wraps" ] || extra+=(-remove-unlisted-wraps)
 		fi
 		[ -s "$state/backup-keys" ] || go run ./tools/harness/config-seed -new-backup-keys "$state/backup-keys" || return 1
 		extra+=(-backup-keys "$state/backup-keys")
@@ -895,6 +900,55 @@ cmd_move_to_pairs() {
 	echo "local: the run has pairs. key@ adds the pair wraps within a few minutes: 'deploy/local/local.sh key-check --wraps' until no data key lacks one"
 }
 
+# cmd_remove_older_wraps publishes the KeyPlan with `remove_unlisted_wraps` and waits until key@ has deleted every wrap for a
+# recipient that the plan does not list (docs/operations/pairs.md, step 7). It asks for that only on a run of pairs where no
+# data key lacks a wrap; every refusal is before anything is written.
+cmd_remove_older_wraps() {
+	[ $# -eq 0 ] || { echo "usage: local.sh remove-older-wraps" >&2; exit 2; }
+	own_project
+	restore_env
+	[ "$(run_form)" = pair ] || { echo "local: this run has P-384 keys: move it to pairs first ('local.sh move-to-pairs'). Nothing was changed" >&2; exit 1; }
+	[ -s "$state/node-keys" ] || { echo "local: the KeyPlan of this run lists no node; nothing was changed" >&2; exit 1; }
+	local report left keys cannot n
+	# The check fails while a data key lacks a wrap or key@'s pair is not listed; the lines say it once more.
+	if ! report=$(key_check --wraps 2>/dev/null) || [ "$(report_line "$report" "pair listed")" != true ] ||
+		[ "$(report_line "$report" "data keys without a wrap for a listed recipient")" != 0 ] ||
+		[ "$(report_line "$report" "data keys with only an older wrap for a listed recipient")" != 0 ]; then
+		echo "local: 'local.sh key-check --wraps' does not say that every data key has a wrap for every listed recipient; nothing was changed" >&2
+		exit 1
+	fi
+	left=$(report_line "$report" "wraps for unlisted recipients")
+	[ -n "$left" ] || { echo "local: key@'s check does not count the wraps for unlisted recipients: these images cannot remove them. Nothing was changed" >&2; exit 1; }
+	echo "local: $left wraps are for recipients that the KeyPlan does not list"
+	: >"$state/remove-unlisted-wraps"
+	if ! seed_config >/dev/null; then
+		rm -f "$state/remove-unlisted-wraps"
+		echo "local: the KeyPlan could not be made; nothing was published" >&2
+		exit 1
+	fi
+	publish_seed
+	# key@ removes them in its walk, which begins when it reads the plan and opens at most two wraps a second.
+	for n in $(seq 1 100); do
+		report=$(key_check --wraps 2>/dev/null || true)
+		if [ "$(report_line "$report" "unlisted wraps are removed")" = true ]; then
+			left=$(report_line "$report" "wraps for unlisted recipients")
+			keys=$(report_line "$report" "data keys with a wrap for an unlisted recipient")
+			cannot=$(report_line "$report" "data keys with an unlisted wrap that this node cannot compare")
+			if [ "$left" = 0 ]; then
+				echo "local: no wrap is left for an unlisted recipient"
+				return 0
+			fi
+			if [ -n "$keys" ] && [ "$keys" = "$cannot" ]; then
+				echo "local: $left wraps stay: this node has no wrap of the same form for $cannot data keys, so it cannot compare them and removes none (docs/operations/pairs.md, step 7)" >&2
+				exit 1
+			fi
+		fi
+		sleep 3
+	done
+	echo "local: after 5 minutes ${left:-some} wraps for unlisted recipients are left; see 'just local-logs key' and key.refuse with op rewrap in the audit log" >&2
+	exit 1
+}
+
 case "${1:-}" in
 up) cmd_up ;;
 down) cmd_down ;;
@@ -917,10 +971,11 @@ key-check)
 	key_check "$@"
 	;;
 move-to-pairs) shift; cmd_move_to_pairs "$@" ;;
+remove-older-wraps) shift; cmd_remove_older_wraps "$@" ;;
 lose-node) cmd_lose_node ;;
 new-node) cmd_new_node ;;
 list-recipient) shift; cmd_list_recipient "$@" ;;
 list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
 vkey) own_project; need_env_quiet; publish_vkey ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | vkey" >&2; exit 2 ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | remove-older-wraps | vkey" >&2; exit 2 ;;
 esac

@@ -446,6 +446,47 @@ func (c *Client[T]) CreateWhile(ctx context.Context, kept NewItem[T], version ui
 	return nil
 }
 
+// Versioned is the address of an item and the version it was read at.
+type Versioned struct {
+	Tenant, ID string
+	Version    uint64
+}
+
+// DeleteWhile deletes the items, each at its version, only while kept is still there at version, in one write: all or
+// none. It updates kept as CreateWhile does. An item that was deleted or changed since it was read is ErrNotFound or
+// ErrVersion, and nothing is deleted then. It is for items that may go only as long as kept stays.
+func (c *Client[T]) DeleteWhile(ctx context.Context, kept NewItem[T], version uint64, items []Versioned, opts ...WriteOption) error {
+	if len(items) == 0 || len(items) >= MaxBatch || version == 0 {
+		return describe("delete", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
+	}
+	o := applyWriteOptions(opts)
+	idx := make([]*commonv1alpha1.IndexEntry, 0, len(kept.Indexes))
+	for _, e := range kept.Indexes {
+		idx = append(idx, &commonv1alpha1.IndexEntry{Name: e.Name, Value: e.Value})
+	}
+	guard, err := c.operation("delete", storev2alpha1.Verb_UPDATE, kept.Tenant, kept.ID, kept.Value, true, version, o, idx)
+	if err != nil {
+		return err
+	}
+	ops := []*storev2alpha1.Operation{guard}
+	for _, it := range items {
+		// A delete without a version takes whatever is there, and one of kept would undo the guard.
+		if it.Version == 0 || it.Tenant == kept.Tenant && it.ID == kept.ID {
+			return describe("delete", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
+		}
+		var zero T
+		op, err := c.operation("delete", storev2alpha1.Verb_DELETE, it.Tenant, it.ID, zero, false, it.Version, &writeOpts{}, nil)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, op)
+	}
+	if _, err := c.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{Operations: ops, Grant: o.grant})); err != nil {
+		return mapErr("delete", err)
+	}
+	return nil
+}
+
 // ListTenants returns one page of the names of the tenants that hold items of the kind, and the token of the next page,
 // empty on the last. The name "" stands for the items with no tenant. Only an actor with the verb list_tenants on the kind
 // may ask. A page before the last one may be short, even empty. PageSize and PageToken apply.

@@ -219,6 +219,56 @@ async fn a_wrap_is_created_only_while_the_own_wrap_is_unchanged() {
     }
 }
 
+/// verifies: REQ-KEYS-297
+/// The write of key@ that removes the wraps for unlisted recipients, an update of its own wrap with deletes of the others
+/// by version, needs no grant and is all or none: when one of them has moved on or is gone, every wrap stays.
+#[tokio::test]
+async fn wraps_are_deleted_only_while_the_own_wrap_is_unchanged() {
+    let f = F::new().await;
+    f.as_("key");
+    let at = |verb, id: &str, version| {
+        let mut o = op(verb, "data-key-wrap", "acme", id, b"");
+        o.if_version = version;
+        o
+    };
+    let (own, a, b) = ("data/1/node", "data/1/a", "data/1/b");
+    let wraps = [own, a, b]
+        .iter()
+        .map(|id| at(Verb::CREATE, id, 0))
+        .collect();
+    f.write(wraps, b"").await.unwrap();
+    f.write(vec![at(Verb::UPDATE, b, 1)], b"").await.unwrap();
+
+    // One of the others moved on, the own wrap moved on, or one of the others is not there.
+    let remove = |kept: u64, last: (&str, u64)| {
+        vec![
+            at(Verb::UPDATE, own, kept),
+            at(Verb::DELETE, a, 1),
+            at(Verb::DELETE, last.0, last.1),
+        ]
+    };
+    for write in [
+        remove(1, (b, 1)),
+        remove(2, (b, 2)),
+        remove(1, ("data/1/c", 1)),
+    ] {
+        assert!(f.write(write, b"").await.is_err());
+        for id in [own, a, b] {
+            f.get("data-key-wrap", "acme", id).await.unwrap();
+        }
+    }
+
+    f.write(remove(1, (b, 2)), b"").await.unwrap();
+    f.get("data-key-wrap", "acme", own).await.unwrap();
+    for id in [a, b] {
+        refused(
+            f.get("data-key-wrap", "acme", id).await,
+            ErrorCode::NotFound,
+            "absent",
+        );
+    }
+}
+
 /// verifies: REQ-KEYS-289
 /// `ListTenants` through sluis's contract is the block's call: key@ learns the tenants that have data key wraps, page by
 /// page, and every other caller is refused with one audit fact that names the verb.

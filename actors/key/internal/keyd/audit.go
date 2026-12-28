@@ -13,8 +13,10 @@ const (
 	ActionRefuse      = "key.refuse"
 	ActionDataKeyMake = "key.data_key.make"
 	ActionWrapWrite   = "key.wrap.write" //nolint:gosec // G101: an action name, not a credential
-	ActionSign        = "key.sign"
-	ActionRevoke      = "key.revoke"
+	// ActionWrapRemove is a wrap that a rewrap pass deleted, because its recipient is not in the KeyPlan (unlisted.go).
+	ActionWrapRemove = "key.wrap.remove"
+	ActionSign       = "key.sign"
+	ActionRevoke     = "key.revoke"
 	// ActionStoreKeyRotate is a new generation of the key of a KV store that root on the node asked for (rotate.go).
 	ActionStoreKeyRotate = "key.store_key.rotate"
 	// ActionRevocationRemoved is a key that key@ saw revoked and that the key revocation declaration of the config source

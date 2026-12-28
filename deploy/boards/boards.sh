@@ -39,8 +39,8 @@
 #      are refused while a board is pending.
 # Rollback is the same five steps with SLUIS_BOARDS_KEY_DRIVER=software. The software key of a board stays in its state
 # directory when the card is taken, so the board comes back with the same id. The wraps for the id that left the KeyPlan stay
-# in the store, unused until the id is listed again; this script deletes none (ADR 0006, "DataKeyWrap", deletes the wraps of a lost
-# recipient by a procedure of its own). The signer pre-publishes the new token key of the board for 30 minutes before it signs, so a
+# in the store, unused until the id is listed again; this script deletes none (key@ deletes them when the KeyPlan has the switch
+# `remove_unlisted_wraps`: docs/operations/pairs.md, step 7, and SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS in prepare.sh). The signer pre-publishes the new token key of the board for 30 minutes before it signs, so a
 # smoke right after the switch says the earliest time at which the key is active.
 #
 # The repository names no host. The boards come from the environment (the run.env of the build):
