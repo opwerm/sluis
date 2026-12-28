@@ -7,6 +7,8 @@ Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
 > **Amended 2026-12-27.** For policy the other person is the `Account` that the operator named. `session` looks for the person behind it only after policy has allowed the call, so a refusal does not tell whether the person exists. A rule can therefore choose the other person by account or tenant, and by nothing else about them. The calls and the two commands are built.
 
+> **Amended 2026-12-28 by [0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/).** Root on a node that runs `session` ends all sign-ins and agent sessions of a person as a part of `sluis persons hold --local`, the command for a stolen account. Root lists nobody's sign-ins, and `sluis sessions` stays a signed-in operator's alone.
+
 ## Context
 
 An operator must be able to list and end the sign-ins of another person ([REQ-SESS-006](/requirements/sess/#REQ-SESS-006), [REQ-SESS-056](/requirements/sess/#REQ-SESS-056)): somebody left, or a laptop was lost. [0059](/decisions/0059-a-browser-sign-in-is-a-stored-browser-session-named-in-one-sealed-cookie/#ending-a-session-is-a-store-delete) says that operators do this through a command-line interface and an API of `signin`. It does not say on whose authority.

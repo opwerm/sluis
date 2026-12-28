@@ -10,7 +10,7 @@ Type=simple
 User=sluis-session-%i
 Group=sluis-session-%i
 SupplementaryGroups=sluis-adapter-upstream-oidc-%i sluis-drv-writer-spool-%i sluis-exchange-%i sluis-key-%i sluis-policy-%i sluis-signer-%i sluis-store-%i sluis-keyc-001-%i
-ExecStart=/usr/libexec/sluis/actors/session serve --boundary %i --socket /run/sluis/session/%i.sock
+ExecStart=/usr/libexec/sluis/actors/session serve --boundary %i --socket /run/sluis/session/%i.sock --admin-socket /run/sluis/session/%i/admin.sock --node %H
 Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/session/restarts-sluis-session-%i

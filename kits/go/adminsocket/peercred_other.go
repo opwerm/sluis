@@ -1,6 +1,6 @@
 //go:build !linux
 
-package keyd
+package adminsocket
 
 import "net"
 

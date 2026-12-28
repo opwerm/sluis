@@ -254,14 +254,15 @@ message UpstreamPin {
   string subject_claim = 2;  // the name of the claim pinned by the issuer's first link
 }
 
-// PersonHold is the kind PersonHold (0019 "The records", 0099): an operator holds a person. The id is the person's subject.
-// The value is sealed under the tenant's data key.
+// PersonHold is the kind PersonHold (0019 "The records", 0099, 0105): an operator, or root on a node, holds a person. The id is
+// the person's subject. The value is sealed under the tenant's data key.
 message PersonHold {
   string account = 1;                       // the account by which the operator named the person
-  string operator = 2;                      // the subject of the operator who set the hold
+  string operator = 2;                      // the subject of the operator who set the hold; empty when root on a node did
   repeated string operator_accounts = 3;    // the accounts that operator had signed in with
   google.protobuf.Timestamp held_at = 4;    // when
   string reason = 5;                        // why: free text, 1 to 256 bytes
+  string node = 6;                          // the node whose root set the hold (0105); empty when an operator did
 }
 
 // SignInFacts are the facts about a person that policy needs to decide again: an AuthCode and an approved DeviceCode hold them

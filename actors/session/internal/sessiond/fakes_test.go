@@ -485,9 +485,19 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	if r.GetAction() == "person.holds" {
 		resource = "Boundary"
 	}
+	// Root on a node (ADR 0105): the rules (decide) are not asked, and the question holds nothing about any other caller.
+	root := r.GetPrincipal().GetType() == "NodeRoot"
 	switch {
+	case root && (!operator || r.GetAction() == "session.list"):
+		return nil, refusal.New(connect.CodePermissionDenied, "rule", "action")
+	case root && (r.GetPerson() != nil || r.GetContext() != nil || r.GetClient() != nil || r.GetRequester() != nil || r.GetActor() != nil || r.GetKv() != nil):
+		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "person")
+	case root && r.GetPrincipal().GetId() == "":
+		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "principal.id")
 	case operator && (r.GetResource().GetType() != resource || r.GetResource().GetId() == "" || r.GetClient() != nil):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "resource")
+	case root && r.GetTenant() != "":
+		// Allowed, below.
 	case !operator && r.GetAction() != "token.issue" && (r.GetAction() != "token.exchange" || r.GetRequester().GetId() == ""):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "action")
 	case r.GetPerson().GetOrg() == "":
@@ -499,7 +509,7 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	case r.GetTenant() == "":
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "tenant")
 	}
-	if f.decide != nil {
+	if f.decide != nil && !root {
 		// An answer of nil with no error leaves the question to the default below.
 		if res, err := f.decide(r); res != nil || err != nil {
 			return wrapDecide(res, err)

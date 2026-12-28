@@ -231,6 +231,8 @@ The functions behind the page find all sign-ins of a subject of a tenant, end on
 
 An operator also holds a person and releases them, with `sluis persons` ([Commands](/reference/cli/#holding-a-person); [ADR 0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). A hold is an item of the kind `PersonHold`, sealed, with who set it, when and why. `session` and `exchange` see that it exists at every sign-in, refresh, exchange and step-up, and `policy` refuses anybody who is not live. A hold ends no sign-in by itself.
 
+When the stolen account is the only operator's, root on a node holds the person with `sluis persons hold --local`, over a socket of `session` that answers root alone ([Shut out a stolen account](/operations/stolen-account/); [ADR 0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). It needs no sign-in and no policy rule, and it ends the person's sign-ins and agent sessions too.
+
 ##### Telling applications of a sign-out
 
 A web application that keeps a session of its own sets `backchannel_logout_uri` in its `InstallationClient`, and sluis posts a logout token there when a sign-in session of the application ends (OpenID Connect Back-Channel Logout 1.0; [ADR 0060](/decisions/0060-back-channel-logout-is-sent-from-an-outbox-that-signin-keeps/); [#780](https://github.com/truvity/sluis/issues/780)). The address is `https`; a development boundary also takes `http` on `127.0.0.1` or `[::1]`. It holds no user information and no fragment, and an exchange client has none.

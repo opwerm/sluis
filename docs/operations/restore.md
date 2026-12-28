@@ -189,8 +189,8 @@ The plan also shows how many wraps are left out, and `restore.started` records t
 
 A restore brings back the holds as they were in the archive, and `prepare` does not look at them. Do this before users are let in.
 
-1. Run [`sluis persons holds`](/reference/cli/#holding-a-person). It lists at most 1000 holds and says when there are more.
-2. In the audit log, read the records `person.hold` and `person.release` that are newer than the archive. They name the operator, and the other person by a pseudonym.
+1. Run [`sluis persons holds`](/reference/cli/#holding-a-person), or as root on a node [with `--local`](/reference/cli/#the---local-form). It lists at most 1000 holds and says when there are more.
+2. In the audit log, read the records `person.hold` and `person.release` that are newer than the archive. They name the operator, or root and its node, and the other person by a pseudonym.
 3. **A hold that the log has and the list has not:** hold the person again. The log does not say who they are by name, so ask the operator that it names.
 4. **A person the log says was released, and the list still has:** release them again. The pseudonym of the release is that of the earlier `person.hold` record, whose operator and time are those of the entry in the list.
 

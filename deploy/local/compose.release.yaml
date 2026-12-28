@@ -184,7 +184,7 @@ services:
     build: !reset null
     entrypoint: ["/usr/libexec/sluis/actors/session"]
     healthcheck:
-      test: ["CMD", "/usr/libexec/sluis/actors/session", "check", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock"]
+      test: ["CMD", "/usr/libexec/sluis/actors/session", "check", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock", "--admin-socket", "/run/sluis/session/dev/admin.sock", "--node", "node-1"]
 
   signer:
     image: ${SLUIS_IMAGE_actor_signer:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-signer:${SLUIS_LOCAL_VERSION:-unset}}

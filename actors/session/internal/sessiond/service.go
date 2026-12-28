@@ -28,6 +28,7 @@ import (
 	"sluis.id/gen/go/sluis/sessions/v2alpha1/sessionsv2alpha1connect"
 	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
 	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/adminsocket"
 	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/clientauth"
 	"sluis.id/kits/go/rpc"
@@ -49,6 +50,9 @@ type Options struct {
 	Audit    *audit.Emitter
 	// UpstreamName names the Upstream to sign people in at. Empty means the only one the boundary declares.
 	UpstreamName string
+	// AdminSocket is where root on the node makes its calls (root.go); empty means that there is no such socket. Node is the
+	// name of this node, which the records and the holds of those calls carry; AdminSocket needs it.
+	AdminSocket, Node string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// HoldPages is how many pages of 200 holds a lookup of a person's hold reads before it fails closed; 0 means 1000
@@ -83,6 +87,9 @@ type Service struct {
 	// keySet and endedChains serve the bearer check (bearer.go).
 	keySet      keySet
 	endedChains ended
+
+	// adminAllow decides from the peer's uid who may use the admin socket (root.go): root.
+	adminAllow func(uid uint32) bool
 }
 
 // New returns the service.
@@ -91,7 +98,13 @@ func New(o Options) (*Service, error) {
 		o.Upstream == nil || o.Audit == nil {
 		return nil, errors.New("sessiond: Boundary, Config, Store, Keys, Policy, Signer, Upstream and Audit are required")
 	}
-	s := &Service{opts: o, keys: keys{o.Keys}, sealed: sealedStore{c: o.Store, keys: keys{o.Keys}, holdPages: o.HoldPages}}
+	if o.AdminSocket != "" && !validNode(o.Node) {
+		return nil, errors.New("sessiond: AdminSocket needs Node, the name of this node: at most 64 lower-case letters, digits, '-', '_' and '.'")
+	}
+	s := &Service{
+		opts: o, keys: keys{o.Keys}, sealed: sealedStore{c: o.Store, keys: keys{o.Keys}, holdPages: o.HoldPages},
+		adminAllow: adminsocket.RootOnly,
+	}
 	var err error
 	if s.auth, err = clientauth.New(o.Config); err != nil {
 		return nil, err
@@ -152,20 +165,36 @@ func (s *Service) PersonsHandler(cfg rpc.ServerConfig) rpc.Handler {
 }
 
 // Serve serves the contract on socket until ctx ends. Beside it run the loop that delivers logout tokens and the counters,
-// on the socket named after this one with .metrics before .sock.
+// on the socket named after this one with .metrics before .sock, and the admin socket when there is one. An admin socket that
+// cannot be served ends Serve, as at key@: it is the way in of an emergency, and must not be missing without a word.
 func (s *Service) Serve(ctx context.Context, socket string) error {
+	return s.serve(ctx, s.ServerConfig(socket))
+}
+
+func (s *Service) serve(ctx context.Context, cfg rpc.ServerConfig) error {
 	ctx, cancel := context.WithCancel(ctx)
-	var beside sync.WaitGroup
-	defer beside.Wait()
+	var (
+		beside sync.WaitGroup
+		admin  error
+	)
 	defer cancel()
+	if s.opts.AdminSocket != "" {
+		beside.Go(func() {
+			if admin = s.serveAdmin(ctx); admin != nil {
+				cancel()
+			}
+		})
+	}
 	beside.Go(func() { s.RunLogouts(ctx) })
 	beside.Go(func() {
-		if err := s.ServeMetrics(ctx, strings.TrimSuffix(socket, ".sock")+".metrics.sock"); err != nil {
+		if err := s.ServeMetrics(ctx, strings.TrimSuffix(cfg.Socket, ".sock")+".metrics.sock"); err != nil {
 			slog.Error("the counters are not served", "error", fmt.Sprintf("%T", err))
 		}
 	})
-	cfg := s.ServerConfig(socket)
-	return rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg), s.PersonsHandler(cfg))
+	err := rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg), s.PersonsHandler(cfg))
+	cancel()
+	beside.Wait()
+	return errors.Join(err, admin)
 }
 
 // Check verifies the configuration session needs and its reach: the Boundary with a tenant, the token lifetimes and

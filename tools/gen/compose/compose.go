@@ -93,6 +93,9 @@ type actorSpec struct {
 	// Profile puts the service in a Compose profile, so that `up` starts it only where the profile is named. An add-on's
 	// actor has one: the core installs and runs without it (ADR 0044).
 	Profile string
+	// AdminDir makes the directory /run/sluis/<actor>/<boundary> for the actor's admin socket. It is in the actor's own socket
+	// volume, which its callers mount; the socket is 0600 and answers root alone (kits/go/adminsocket).
+	AdminDir bool
 }
 
 // actorSpecs are the actors that are built and run locally. A new actor adds its row when it merges: nothing is guessed
@@ -122,8 +125,11 @@ var actorSpecs = map[string]actorSpec{
 	// The adapter reads its client secret through store@ (UpstreamSecret, REQ-ISO-106): it has no credential volume.
 	"adapter-upstream-oidc": {Socket: true, Check: true, Egress: true},
 	// session and exchange (M2, "the person"): the other actors are reached on the plan's socket layout by default, so
-	// neither takes a flag beyond the common ones. session finds its only Upstream by itself.
-	"session":  {Socket: true, Check: true},
+	// neither takes a flag for them. session finds its only Upstream by itself. Its admin socket is for root on the node (ADR 0105).
+	"session": {Socket: true, Check: true, AdminDir: true, Args: []string{
+		"--admin-socket", "/run/sluis/session/%B/admin.sock",
+		"--node", node,
+	}},
 	"exchange": {Socket: true, Check: true},
 	"writer":   {Check: true, Args: []string{"--instance", node}},
 	// indexer serves no socket. It reads the log's verifier key from a file the deploy writes once the writer has made
@@ -552,6 +558,9 @@ func (p *plan) build() error {
 			v := runVol(a.Name)
 			s.Mounts = append(s.Mounts, mount{v, "/run/sluis/" + a.Name, false})
 			cmd = append(cmd, "--socket", fmt.Sprintf("/run/sluis/%s/%s.sock", a.Name, b))
+			if spec.AdminDir {
+				p.addSubdir(v, string(b))
+			}
 		}
 		for _, x := range spec.Args {
 			cmd = append(cmd, b.path(x))

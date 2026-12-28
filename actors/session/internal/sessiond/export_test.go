@@ -4,13 +4,33 @@ package sessiond
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
+	"sluis.id/kits/go/rpc"
 )
 
 // Reasons is the closed list of reasons for the tests of package sessiond_test.
 var Reasons = reasons
+
+// ServeAdmin serves the admin socket, to the peers that allow takes. The tests run as an ordinary user, which stands for root.
+// A nil allow keeps the rule that the service was made with.
+func (s *Service) ServeAdmin(ctx context.Context, allow func(uid uint32) bool) error {
+	if allow != nil {
+		s.adminAllow = allow
+	}
+	return s.serveAdmin(ctx)
+}
+
+// ServeWith is Serve under the test's own configuration of the listener: the uid of a test is no uid of the registry, and Serve
+// would end at that before anything else.
+func (s *Service) ServeWith(ctx context.Context, cfg rpc.ServerConfig) error {
+	return s.serve(ctx, cfg)
+}
+
+// AdminHandler is what the admin socket serves, without the socket that says who the peer is.
+func (s *Service) AdminHandler() http.Handler { return s.adminHandler() }
 
 // The steps of the passkey ceremonies, for the tests of package sessiond_test that check a ceremony apart from its page.
 

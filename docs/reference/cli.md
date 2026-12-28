@@ -18,7 +18,7 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 - **Long flags only,** written `--flag value` or `--flag=value`. Positional arguments are used only where this page shows one.
 - **Results go to standard output, everything a person reads goes to standard error:** prompts, progress, warnings. A script reads standard output and the exit code.
 - **A PIN, a passphrase or a secret is never a flag or an environment variable.** It is typed at the terminal, or read from a file descriptor the caller names (`--secret-fd N`). A command that needs one and has no terminal and no descriptor exits 2.
-- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv`, `sluis sessions`, `sluis persons` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS); `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
+- **Offline by default.** Only `--live`, `sluis login`, `sluis token`, `sluis logout`, `sluis kube`, `sluis aws`, `sluis kv`, `sluis sessions`, `sluis persons` and the confirmation of `sluis key revoke --declaration` talk to a running sluis (`sluis aws` also to AWS STS). `sluis persons --local` asks `session` on this node; `config check`, `config explain`, `doctor`, `kubeconfig` and the key commands read the host.
 - **Colour** is off when standard output is not a terminal, with `--no-color`, or when `NO_COLOR` is set.
 - **Errors name a path, never a value** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)): `clients.example-app.redirects[0]: not an https URL`, not the URL.
 
@@ -343,7 +343,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 | `sluis persons holds [--issuer URL]` | Prints who is held, by whom, since when and why, the newest first | 0, 1, 2, 3 |
 
 - **A person is named as for `sluis sessions`,** and an account that nobody has is answered the same way. A person who never signed in cannot be held.
-- **You cannot hold yourself or release yourself,** whichever of your accounts you name (exit 3).
+- **You cannot hold yourself or release yourself,** whichever of your accounts you name (exit 3). Root on a node can ([below](#the---local-form)).
 - **A reason is required:** 1 to 256 bytes, with no control or invisible characters. It is stored sealed, and only `holds` shows it. It is not in the audit log. It is a command argument, so your shell may keep it.
 - **A second hold changes nothing,** and the command says that the person was held already. The first reason stays.
 - **A hold is made even when it cannot be recorded.** The command then says that the person **is** held and that the audit record is missing, and exits 1.
@@ -352,6 +352,25 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **When the answer to `hold` is lost** or says that sluis cannot answer, the person may be held. Run `holds`.
 - **The list is bounded:** at most 1000 holds, and at most 1.5 MiB. The command then says that there are more. Past 1000 holds, the listed ones are not sure to be the newest.
 - **A hold that cannot be read** is counted and not listed. It still refuses its person.
+
+### The `--local` form
+
+With `--local` the three commands run as root on a node where `session` runs, and need no sign-in ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). This form is for the day on which the only operator's account is the stolen one, or on which no operator can sign in. It works for every person, the operator included. The steps are in [Shut out a stolen account](/operations/stolen-account/).
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis persons hold --local --boundary B --person UPSTREAM/VALUE --reason TEXT [--keep-sign-ins] [--socket PATH]` | Holds the person, then ends every sign-in and agent session of theirs; with `--keep-sign-ins` it only holds | 0, 1, 2, 3 |
+| `sluis persons release --local --boundary B --person UPSTREAM/VALUE [--socket PATH]` | Takes the hold away | 0, 1, 2, 3 |
+| `sluis persons holds --local --boundary B [--socket PATH]` | Prints who is held | 0, 1, 2, 3 |
+
+- **It speaks to the admin socket of `session`,** `/run/sluis/session/BOUNDARY/admin.sock` (`--socket PATH` names another). The socket answers root alone. For another user the command exits 3 and says to run it as root. Where there is no socket it exits 1 and says to run it on a node where `session` runs.
+- **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so are `--keep-sign-ins` and `--socket` without it.
+- **No policy rule is needed, and none can forbid it** ([Policy](/reference/policy/#root-on-a-node)).
+- **One node is enough.** The hold is in the shared store, so every node refuses the person.
+- **`--end-sign-ins` adds nothing here.** Together with `--keep-sign-ins` it is a usage error (exit 2).
+- **When the audit log cannot be written,** the person is held all the same and the command says so. Their sign-ins cannot be ended then, because `policy` records that decision before it gives the right. Run the same command again when the log is back: the hold and its first reason stay.
+- **`holds` shows a hold of root** as `by root on node "NAME"`, in this form and in the other one.
+- **It is there on bare metal and in the local installation.** On AWS Lambda there is no root on a node: use another operator, the identity provider or the policy files.
 
 ## `store restore prepare`
 
@@ -546,7 +565,7 @@ And these where they apply:
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `kv` | every `kv` command | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`); `versions`, a list of `{ "version", "state", "created_at", "deleted_at" }` with the state `live`, `deleted` or `destroyed` (`delete`, `undelete`, `destroy --versions`); `secret_destroyed` (`destroy --secret`); `rewrap`, `{ "versions_seen", "versions_rewrapped", "generation" }`, also when the command fails after the first page (`rewrap`). Text output of `get` is the value alone. |
 | `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `agent_sessions_ended`, `already_ended` and `incomplete`, the last also when the command fails; for `list` also `agents`, a list of `{ "agent", "client", "resource_client", "scopes", "changing_scopes", "started_at", "ends_at", "refreshed_at" }`, and `more_agents`. A member that is empty, zero or false is left out. |
-| `persons` | `persons hold`, `persons release`, `persons holds` | `{ "person" }` for `hold` and `release`. For `hold` also `held`, `already_held` and `record_missing`, and with `--end-sign-ins` `sign_ins_ended`, `applications_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_at", "reason" }`, and `more` and `unreadable`. A member that is empty, zero or false is left out. |
+| `persons` | `persons hold`, `persons release`, `persons holds` | `{ "person" }` for `hold` and `release`. For `hold` also `held`, `already_held` and `record_missing`, and when it ends the sign-ins `sign_ins_ended`, `applications_ended`, `agent_sessions_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_by_node", "held_at", "reason" }`, with `held_by_node`, the node, for a hold of root in place of `held_by`, and `more` and `unreadable`. A member that is empty, zero or false is left out. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |

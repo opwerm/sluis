@@ -14,6 +14,7 @@ use sluis_proto::sluis::policy::v2alpha1::{Authentication, DecideRequest};
 
 use crate::engine::{Engine, Reason, uid_of};
 use crate::kv::{Place, Target};
+use crate::node_root;
 use crate::vocab::GrantName;
 
 /// What an action asks about and who may ask it.
@@ -65,10 +66,12 @@ const fn kv_action(name: &'static str, place: Place, ops: &'static [&'static str
 }
 
 /// The action that lists who is held: its resource is the boundary.
-const HOLDS: &str = "person.holds";
+pub(crate) const HOLDS: &str = "person.holds";
 
 /// The action that holds a person, the one whose allow only tightens.
-const HOLD: &str = "person.hold";
+pub(crate) const HOLD: &str = "person.hold";
+/// The action that ends sign-ins and agent sessions of another person.
+pub(crate) const SESSION_END: &str = "session.end";
 /// The second question about an exchange of an agent's token by the server in front of it (ADR 0097).
 const EXCHANGE_AGENT: &str = "token.exchange_agent";
 
@@ -112,7 +115,7 @@ const ACTIONS: [Spec; 20] = [
         ops: &[],
     },
     operator_action("session.list", &["get"], &["open"]),
-    operator_action("session.end", &["delete"], &["open"]),
+    operator_action(SESSION_END, &["delete"], &["open"]),
     // A hold is created under the tenant's data key. A second one writes the same value again, so that a release that is
     // under way does not take it away, and a release does the same before it deletes (`session`).
     operator_action(HOLD, &["create", "update"], &["seal", "open"]),
@@ -230,7 +233,7 @@ pub(crate) const fn invalid(path: &'static str) -> Refused {
 }
 
 /// The caller is known and may not ask this.
-const fn forbidden(path: &'static str) -> Refused {
+pub(crate) const fn forbidden(path: &'static str) -> Refused {
     Refused {
         code: ErrorCode::PermissionDenied,
         reason: "rule",
@@ -262,7 +265,7 @@ pub struct Verdict {
 
 /// A tenant id, or `*` where the action takes every tenant: the part rule of store-api.md "Address
 /// encoding", and not the `-` that stands for no tenant.
-fn tenant_ok(t: &str, every: bool) -> bool {
+pub(crate) fn tenant_ok(t: &str, every: bool) -> bool {
     if t == "*" {
         return every;
     }
@@ -311,7 +314,7 @@ fn context_of(c: Option<&Authentication>) -> Option<Value> {
 }
 
 /// The upstream of an account id, `<upstream>/<claim value>` (policy.md "Entity types"); `None` when it is not one.
-fn account_upstream(a: &str) -> Option<&str> {
+pub(crate) fn account_upstream(a: &str) -> Option<&str> {
     let (up, claim) = a.split_once('/')?;
     (text_ok(a) && !up.is_empty() && !claim.is_empty()).then_some(up)
 }
@@ -392,6 +395,10 @@ impl Engine {
             .ok_or(invalid("action"))?;
         if !spec.askers.contains(&caller) {
             return Err(forbidden("action"));
+        }
+        // Root on a node is no principal of the schema: the question is answered apart from every policy, or refused.
+        if let Some(node) = node_root::node_of(req) {
+            return self.decide_node_root(caller, spec.name, node, req);
         }
         // `session` has no exchange of its own: without a requester its question would pass the rules that limit one. A
         // question about an agent's exchange is about a pair of servers, so it always names the one that asks.

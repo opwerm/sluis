@@ -13,6 +13,9 @@
 // No message holds the id of a session. A list carries a sealed handle that says which sign-ins and agent sessions it showed, in
 // order; End takes the handle and the number of one of them, so a number never names a session other than the one that was shown
 // under it. The two kinds are numbered apart.
+//
+// `session` also answers End, with `all` alone, to root on its node, on a socket of its own (0105): there a token is refused and
+// no policy file has a say.
 syntax = "proto3";
 
 package sluis.sessions.v2alpha1;

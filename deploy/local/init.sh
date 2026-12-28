@@ -71,6 +71,7 @@ dir /v/run-kv 61032 61032 0751
 dir /v/run-policy 61005 61005 0751
 dir /v/run-reader 61018 61018 0751
 dir /v/run-session 61001 61001 0751
+dir /v/run-session/dev 61001 61001 0751
 dir /v/run-signer 61004 61004 0751
 dir /v/run-store 61012 61012 0751
 dir /v/run-store/dev 61012 61012 0751

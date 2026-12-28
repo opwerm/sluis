@@ -1041,3 +1041,46 @@ requirements:
     issues: [1883, 1816]
     verification:
       - {kind: integration-test, ref: "a name, a value that has the shape of an id and a value as long as a sub, asserted by the upstream, are the sub of no token and a claim of none"}
+  - id: REQ-SUBJ-075
+    area: SUBJ
+    statement: "The admin socket of session MUST refuse, before it reads the request, every caller whom the kernel does not name as root on the node."
+    rationale: "The socket holds and releases every person without a sign-in, so the word of the kernel is its only authentication (ADR 0105)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [793]
+    verification:
+      - {kind: integration-test, ref: "a caller of another uid is refused while its request body is still unsent"}
+      - {kind: integration-test, ref: "a request with an Authorization header is refused, no other call is served on the socket, and the ordinary socket has no way in for root"}
+      - {kind: integration-test, ref: "the unit of session has the socket in a directory of its own, mode 0700, and hides no uid from it"}
+  - id: REQ-SUBJ-076
+    area: SUBJ
+    statement: "Root on a node that runs session MUST be able to hold and release every person, the only operator included, without a sign-in."
+    rationale: "Nobody holds themselves with a token, so an installation with one operator has no other way to shut out that operator's stolen account (ADR 0105)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [793]
+    verification:
+      - {kind: integration-test, ref: "root holds the only operator, who is then refused at sign-in, refresh and step-up, whose agent sessions are ended, and who signs in again after the release"}
+      - {kind: integration-test, ref: "exchange refuses on the item that a hold writes, whoever set it, as for an operator's hold (REQ-SUBJ-043)"}
+      - {kind: integration-test, ref: "sluis persons hold --local reads no saved sign-in, opens no browser and sends no token"}
+  - id: REQ-SUBJ-077
+    area: SUBJ
+    statement: "policy MUST allow root on a node to hold a person, release one, list who is held and end a person's sessions, and nothing else, whatever the policy files say."
+    rationale: "A mistake in the policy files must not close the last way in, and root on a node must gain no other right through sluis (ADR 0105)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [793]
+    verification:
+      - {kind: integration-test, ref: "a policy set with a forbid for everybody still allows the four actions; another action, another asker and a question that also names a person are refused"}

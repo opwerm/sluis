@@ -236,6 +236,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return fmt.Errorf("sluis persons: %w", err)
 	}
 
+	// --- 2k. Root on the node holds the only operator and releases them (sluis persons --local).
+	fmt.Println("\n== 2k. sluis persons --local: root on the node holds and releases the only operator")
+	if remote {
+		skipped("2k. sluis persons --local", "it needs root on a node and holds the operator's account")
+	} else if err := rootHolds(ctx, cfg); err != nil {
+		return fmt.Errorf("sluis persons --local: %w", err)
+	}
+
 	if remote {
 		skipped("3. the records of every step in the audit log", "it reads the writer's volume and containers")
 		skipped("sluis audit verify", "it needs a copy of the writer's volume and its log")

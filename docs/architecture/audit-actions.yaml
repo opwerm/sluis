@@ -594,6 +594,8 @@ actions:
       policy_errors: {type: uint}
       path: {type: text}
       layers: {items: word, max: 16, required: true}
+      # The node whose root asked (ADR 0105): only with principal_type NodeRoot.
+      node: {type: ident}
     example:
       caller: session
       operation: Decide
@@ -927,6 +929,9 @@ actions:
       sessions_ended: {type: uint}
       agent_client: {type: text}
       agent_sessions_ended: {type: uint}
+      caller: {type: word}
+      node: {type: ident}
+      peer_uid: {type: uint}
     example:
       tenant: acme
       subject: true
@@ -936,6 +941,9 @@ actions:
   # An operator holds or releases another person, or reads who is held (ADR 0099), named as in session.list. The reason of a
   # hold is in no record: it is free text. A release and a reading are recorded before they are carried out or answered. A
   # hold is carried out first, and `already` says that the person was held before it.
+  #
+  # Root on a node may do the same, and end the sessions of a person, without a sign-in (ADR 0105). Such a record has no
+  # operator: `user` is unknown, `caller` is admin as in key.revoke, and `node` and `peer_uid` say on which node and as whom.
   - name: person.hold
     roll_forward: none
     actor: session
@@ -951,6 +959,9 @@ actions:
       person_account: {type: ident}
       person: {type: ident}
       already: {type: bool}
+      caller: {type: word}
+      node: {type: ident}
+      peer_uid: {type: uint}
     example:
       tenant: acme
       subject: true
@@ -972,6 +983,9 @@ actions:
       person_account: {type: ident}
       person: {type: ident}
       not_held: {type: bool}
+      caller: {type: word}
+      node: {type: ident}
+      peer_uid: {type: uint}
     example:
       tenant: acme
       subject: true
@@ -992,6 +1006,9 @@ actions:
       jti: {type: ident}
       listed: {type: uint}
       unreadable: {type: uint}
+      caller: {type: word}
+      node: {type: ident}
+      peer_uid: {type: uint}
     example:
       tenant: acme
       subject: true

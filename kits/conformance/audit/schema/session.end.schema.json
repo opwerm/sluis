@@ -183,6 +183,9 @@
       "all": {
        "$ref": "defs.schema.json#/$defs/bool"
       },
+      "caller": {
+       "$ref": "defs.schema.json#/$defs/word"
+      },
       "chains_ended": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
@@ -194,6 +197,12 @@
       },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "peer_uid": {
+       "$ref": "defs.schema.json#/$defs/uint"
       },
       "person": {
        "$ref": "defs.schema.json#/$defs/ident"

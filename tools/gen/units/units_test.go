@@ -435,6 +435,40 @@ func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 	}
 }
 
+// session has its admin socket in a directory of the boundary that is its own, and knows the name of its node. The socket
+// reads the uid of its peer from the kernel, so a unit with an admin socket keeps the host's users: in a user namespace of its
+// own (PrivateUsers=) every root would be "nobody", and the socket would refuse the only caller it is for.
+//
+// verifies: REQ-SUBJ-075
+func TestSessionServesItsAdminSocketInADirectoryOfItsOwn(t *testing.T) {
+	files := generate(t)
+	svc := files["sluis-session@.service"]
+	want := "ExecStart=/usr/libexec/sluis/actors/session serve --boundary %i --socket /run/sluis/session/%i.sock " +
+		"--admin-socket /run/sluis/session/%i/admin.sock --node %H\n"
+	if !strings.Contains(svc, want) {
+		t.Errorf("session's ExecStart has no admin socket:\n%s", svc)
+	}
+	if want := "d /run/sluis/session/dev 0700 sluis-session-dev sluis-session-dev -\n"; !strings.Contains(files["sluis-identity.tmpfiles"], want) {
+		t.Errorf("no directory for the admin socket: want %q in\n%s", want, files["sluis-identity.tmpfiles"])
+	}
+	for _, line := range []string{"ReadWritePaths=/run/sluis/session\n", "RestrictAddressFamilies=AF_UNIX"} {
+		if !strings.Contains(svc, line) {
+			t.Errorf("session cannot make its admin socket: no %q", line)
+		}
+	}
+	for _, name := range []string{"sluis-session@.service", "sluis-key@.service", "sluis-key@.service.card"} {
+		if files[name] == "" || strings.Contains(files[name], "PrivateUsers=") {
+			t.Errorf("%s hides the uid of root from its admin socket", name)
+		}
+	}
+	// No other unit is given the socket.
+	for name, body := range files {
+		if name != "sluis-session@.service" && strings.Contains(body, "/run/sluis/session/%i/") {
+			t.Errorf("%s names the directory of session's admin socket", name)
+		}
+	}
+}
+
 // The index lists the drivers first, then store, key, the audit pieces and the work actors, with a pinned uid
 // that no other unit has.
 func TestIndex(t *testing.T) {

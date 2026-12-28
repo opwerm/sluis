@@ -148,6 +148,7 @@ An example of the socket directory on one board (illustrative):
 /run/sluis/
   entry/prod.sock           entry's public API; cloudflared forwards here
   session/prod.sock         group: entry, console
+  session/prod/admin.sock   root on the node alone
   exchange/prod.sock        group: entry, session, console
   console/prod.sock         group: entry
   ssh-ca/prod.sock          group: entry

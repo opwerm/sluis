@@ -955,7 +955,7 @@ services:
       dockerfile: ../../../deploy/local/Dockerfile
       args:
         BINARY: actors/session
-    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock"]
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock", "--admin-socket", "/run/sluis/session/dev/admin.sock", "--node", "node-1"]
     user: "61001:61001"
     group_add:
       - "61003"
@@ -980,7 +980,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp"]
     healthcheck:
-      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock"]
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/session/dev.sock", "--admin-socket", "/run/sluis/session/dev/admin.sock", "--node", "node-1"]
       interval: 5s
       timeout: 5s
       retries: 12
