@@ -187,6 +187,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("BackupPlan", "recipients[].role", Show),
     ("BackupPlan", "recipients[].public_key", Pin),
     ("BackupPlan", "audit_log_copy_interval", Duration),
+    ("BackupPlan", "one_recovery_key_until", Show),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),

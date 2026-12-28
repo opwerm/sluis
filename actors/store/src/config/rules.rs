@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atoom_blocks_state::address::{valid_id_part, valid_part};
 use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
@@ -160,6 +160,7 @@ impl Declared {
 pub struct SetRules {
     boundary: String,
     declared: Option<Declared>,
+    serving: bool,
 }
 
 impl SetRules {
@@ -169,7 +170,16 @@ impl SetRules {
         Self {
             boundary: boundary.into(),
             declared: None,
+            serving: false,
         }
+    }
+
+    /// The rules of a store that serves: every set that passes is looked at for what the log should say, a warning and never a
+    /// refusal. The offline check and a restore judge or report for themselves.
+    #[must_use]
+    pub fn serving(mut self) -> Self {
+        self.serving = true;
+        self
     }
 
     /// Records in `declared` the items of every set that passes, for the rule of the secret reads ([`Declared`]).
@@ -184,6 +194,12 @@ impl SetRules {
     /// The hook on a view of the set: [`check`], and the items recorded when it passes.
     fn check_and_record(&self, v: &dyn View) -> Result<(), String> {
         check(&self.boundary, v)?;
+        if self.serving && one_recovery_key_passed(v, SystemTime::now()) {
+            tracing::warn!(
+                "BackupPlan default: one_recovery_key_until: the date has passed and the plan has one recovery key: add a \
+                 second one, or give a later date"
+            );
+        }
         if let Some(d) = &self.declared {
             d.record(v);
         }
@@ -1748,7 +1764,87 @@ fn backup_plan(p: &pb::BackupPlan) -> F {
     if !p.recipients.iter().any(|r| r.role == BACKUP_RECOVERY) {
         return no("recipients", "must have a recovery key");
     }
+    // ADR 0103. Whether the date has passed or is too far away is not judged here: that takes a clock, and a plan never stops a
+    // start for what the clock says.
+    if !p.one_recovery_key_until.is_empty() {
+        if calendar_day(&p.one_recovery_key_until).is_none() {
+            return no(ONE_KEY_UNTIL, "is not a calendar date, YYYY-MM-DD");
+        }
+        if p.recipients.len() > 1 {
+            return no(
+                ONE_KEY_UNTIL,
+                "is for a plan with one recipient, the recovery key: take it out",
+            );
+        }
+    }
     Ok(())
+}
+
+// ---- The date of a plan with one recovery key (ADR 0103) ------------------------------------------------------------
+
+/// The field of a `BackupPlan` that lets a production plan name the recovery key alone.
+const ONE_KEY_UNTIL: &str = "one_recovery_key_until";
+/// The most days from today to that date, in a plan that `sluis config check` accepts.
+const ONE_KEY_DAYS_MAX: i64 = 366;
+
+/// The day of a date written `YYYY-MM-DD`, counted from 1970-01-01 in the proleptic Gregorian calendar; `None` for text of
+/// another form and for a day that no month has.
+fn calendar_day(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 10
+        || !b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        })
+    {
+        return None;
+    }
+    let number = |from: usize, to: usize| s.get(from..to)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=days).contains(&day) {
+        return None;
+    }
+    // Years that begin in March, so that the leap day is the last of one.
+    let year = if month <= 2 { year - 1 } else { year };
+    let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    Some(era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468)
+}
+
+/// The day of `now` in UTC, counted as [`calendar_day`] counts.
+fn today(now: SystemTime) -> i64 {
+    now.duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs() / 86_400).ok())
+        .unwrap_or(0)
+}
+
+/// Why `sluis config check` refuses the date `until` of a `BackupPlan` at `now` (REQ-BACKUP-100). The loader has refused a
+/// text that is no date. An empty text, a plan without the field, is no refusal.
+pub(super) fn one_recovery_key_refusal(until: &str, now: SystemTime) -> Option<&'static str> {
+    let left = calendar_day(until)? - today(now);
+    if left < 0 {
+        return Some("has passed: add a second recovery key, or give a later date");
+    }
+    (left > ONE_KEY_DAYS_MAX).then_some("is more than 366 days away")
+}
+
+/// Whether the plan of the set names one recovery key until a date that `now` is past: what store@ warns of
+/// (REQ-BACKUP-103). Never a refusal.
+fn one_recovery_key_passed(v: &dyn View, now: SystemTime) -> bool {
+    messages::<pb::BackupPlan>(v, "BackupPlan")
+        .ok()
+        .and_then(|plans| plans.into_iter().next())
+        .and_then(|(_, p)| calendar_day(&p.one_recovery_key_until))
+        .is_some_and(|until| until < today(now))
 }
 
 // ---- The rules of the set -------------------------------------------------------------------------------------------
@@ -1786,7 +1882,8 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     key_plans(&b, v)
 }
 
-/// Production has a backup plan, with an interval, a retention and a recipient of each role (REQ-BACKUP-053, 039, 007): the release
+/// Production has a backup plan, with an interval, a retention and a recipient of each role (REQ-BACKUP-053, 039, 007), or the
+/// recovery key alone with `one_recovery_key_until` (ADR 0103): the release
 /// has no default for them, and an installation nobody can restore must not run as if it had a backup. The other environments may
 /// have none.
 fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
@@ -1806,10 +1903,12 @@ fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     if p.retention.as_option().is_none() {
         return broken("retention", "production needs one, and there is no default");
     }
-    if !p.recipients.iter().any(|r| r.role == BACKUP_RESTORE) {
+    // ADR 0103: the recovery key alone, when the plan says so. The rules of the item allow the field with one recipient only.
+    if p.one_recovery_key_until.is_empty() && !p.recipients.iter().any(|r| r.role == BACKUP_RESTORE)
+    {
         return broken(
             "recipients",
-            "production needs a restore key beside the recovery key",
+            "production needs a restore key beside the recovery key, or one_recovery_key_until",
         );
     }
     Ok(())
@@ -4242,6 +4341,150 @@ mod tests {
         }
         assert!(!payload.contains("{{"), "a placeholder is left");
         payload
+    }
+
+    /// A plan with the recovery key alone, of a P-384 key or of a pair, and `until` in the field.
+    fn one_key_plan(pair: bool, until: &str) -> Set {
+        let public = pair.then(|| {
+            use base64::Engine as _;
+            let f: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../tests/testdata/signed-config/plan-pair-cases.json"
+            ))
+            .unwrap();
+            let b64 = expand_pair_case("{{pair:r1}}".into(), &f["pairs"]);
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(b64)
+                .unwrap()
+        });
+        let until = until.to_owned();
+        plan(|p| {
+            p.recipients.retain(|r| r.role == BACKUP_RECOVERY);
+            if let Some(public) = public {
+                p.recipients[0].public_key = public;
+            }
+            p.one_recovery_key_until = until;
+        })
+    }
+
+    fn production(s: &mut Set) {
+        edit(s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = "production".into();
+        });
+        edit(s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.issuer = "https://idp.example.com".into();
+        });
+    }
+
+    /// The load judges no date against a clock, so a date long past and one far away load as any other.
+    ///
+    /// verifies: REQ-BACKUP-007, REQ-BACKUP-101
+    #[test]
+    fn production_takes_the_recovery_key_alone_only_with_the_date() {
+        for pair in [false, true] {
+            let mut s = one_key_plan(pair, "");
+            passes(&s);
+            production(&mut s);
+            refused(
+                &s,
+                "BackupPlan default: recipients: ",
+                "production needs a restore key",
+            );
+            for until in ["2028-02-29", "1999-01-01", "9999-12-31"] {
+                let mut s = one_key_plan(pair, until);
+                passes(&s);
+                production(&mut s);
+                passes(&s);
+            }
+        }
+    }
+
+    /// verifies: REQ-BACKUP-102
+    #[test]
+    fn the_date_is_refused_beside_a_second_recipient_in_every_environment() {
+        type Edit = fn(&mut pb::BackupPlan);
+        // The local plan has a restore key and a recovery key. The second case has two recovery keys.
+        let cases: [Edit; 2] = [|_| (), |p| p.recipients[0].role = BACKUP_RECOVERY.into()];
+        for second in cases {
+            let mut s = plan(|p| {
+                second(p);
+                p.one_recovery_key_until = "2027-06-30".into();
+            });
+            for name in ["development", "production"] {
+                if name == "production" {
+                    production(&mut s);
+                }
+                refused(
+                    &s,
+                    "BackupPlan default: one_recovery_key_until: ",
+                    "take it out",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_date_is_a_calendar_date() {
+        for bad in [
+            "2027-13-01",
+            "2027-00-10",
+            "2027-02-29",
+            "2100-02-29",
+            "2027-04-31",
+            "2027-01-00",
+            "2027-1-1",
+            "27-01-01",
+            "2027/01/01",
+            "2027-01-01T00:00:00Z",
+            "+027-01-01",
+            "tomorrow",
+        ] {
+            refused(
+                &one_key_plan(false, bad),
+                "BackupPlan default: one_recovery_key_until: ",
+                "is not a calendar date",
+            );
+        }
+        for (date, day) in [
+            ("1970-01-01", 0),
+            ("1969-12-31", -1),
+            ("2000-02-29", 11_016),
+            ("2000-03-01", 11_017),
+            ("2026-12-28", 20_815),
+        ] {
+            assert_eq!(calendar_day(date), Some(day), "{date}");
+        }
+    }
+
+    /// Noon of the given day, counted from 1970-01-01.
+    fn noon(day: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(day * 86_400 + 43_200)
+    }
+
+    /// verifies: REQ-BACKUP-100, REQ-BACKUP-103
+    #[test]
+    fn the_date_against_a_clock() {
+        // 2026-12-28.
+        let now = noon(20_815);
+        assert_eq!(one_recovery_key_refusal("", now), None);
+        assert_eq!(one_recovery_key_refusal("2026-12-28", now), None);
+        // 366 days after.
+        assert_eq!(one_recovery_key_refusal("2027-12-29", now), None);
+        let past = one_recovery_key_refusal("2026-12-27", now).unwrap();
+        assert!(past.contains("has passed"), "{past}");
+        let far = one_recovery_key_refusal("2027-12-30", now).unwrap();
+        assert!(far.contains("more than 366 days"), "{far}");
+
+        // What store@ warns of.
+        assert!(one_recovery_key_passed(
+            &one_key_plan(false, "2026-12-27"),
+            now
+        ));
+        for quiet in ["", "2026-12-28", "2030-01-01"] {
+            assert!(
+                !one_recovery_key_passed(&one_key_plan(false, quiet), now),
+                "{quiet:?}"
+            );
+        }
     }
 
     /// The cases of a plan that names pairs, which key@ reads too (actors/key/internal/keyd/pair_plan_test.go): the same

@@ -2308,8 +2308,12 @@ type BackupPlan struct {
 	Recipients []*BackupRecipient `protobuf:"bytes,3,rep,name=recipients,proto3" json:"recipients,omitempty"`
 	// the time between two copies of the audit log to the blob store (0082); bounds as for `interval`. Absent, the log is not copied
 	AuditLogCopyInterval *durationpb.Duration `protobuf:"bytes,4,opt,name=audit_log_copy_interval,json=auditLogCopyInterval,proto3" json:"audit_log_copy_interval,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// a date, YYYY-MM-DD in UTC. With it, a production plan may name the recovery key alone (0103). The loader refuses a date
+	// that is no calendar date, and the field in a plan with a second recipient. `sluis config check` refuses a date that has
+	// passed or is more than 366 days away; the store never refuses a plan for what its clock says, it warns
+	OneRecoveryKeyUntil string `protobuf:"bytes,5,opt,name=one_recovery_key_until,json=oneRecoveryKeyUntil,proto3" json:"one_recovery_key_until,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *BackupPlan) Reset() {
@@ -2368,6 +2372,13 @@ func (x *BackupPlan) GetAuditLogCopyInterval() *durationpb.Duration {
 		return x.AuditLogCopyInterval
 	}
 	return nil
+}
+
+func (x *BackupPlan) GetOneRecoveryKeyUntil() string {
+	if x != nil {
+		return x.OneRecoveryKeyUntil
+	}
+	return ""
 }
 
 // BackupRecipient is one recipient that opens an archive: an ECDH P-384 key, or a pair of an ML-KEM-1024 key and a P-384
@@ -2609,7 +2620,7 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x06groups\x18\x01 \x03(\tB\"\xbaH\x1f\x92\x01\x1c\x10\x10\x18\x01\"\x16r\x142\x12^[a-z0-9_-]{1,32}$R\x06groups\x12!\n" +
 	"\fmax_versions\x18\x02 \x01(\rR\vmaxVersions\x12!\n" +
 	"\fcas_required\x18\x03 \x01(\bR\vcasRequired\x12M\n" +
-	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"\xa5\x02\n" +
+	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"\x82\x03\n" +
 	"\n" +
 	"BackupPlan\x125\n" +
 	"\binterval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\binterval\x127\n" +
@@ -2618,7 +2629,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"recipients\x18\x03 \x03(\v2&.sluis.config.v2alpha1.BackupRecipientB\r\xbaH\n" +
 	"\xc8\x01\x01\x92\x01\x04\b\x01\x10\x10R\n" +
 	"recipients\x12P\n" +
-	"\x17audit_log_copy_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x14auditLogCopyInterval\"i\n" +
+	"\x17audit_log_copy_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x14auditLogCopyInterval\x12[\n" +
+	"\x16one_recovery_key_until\x18\x05 \x01(\tB&\xbaH#r!2\x1f^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$R\x13oneRecoveryKeyUntil\"i\n" +
 	"\x0fBackupRecipient\x12/\n" +
 	"\x04role\x18\x01 \x01(\tB\x1b\xbaH\x18\xc8\x01\x01r\x13R\arestoreR\brecoveryR\x04role\x12%\n" +
 	"\n" +

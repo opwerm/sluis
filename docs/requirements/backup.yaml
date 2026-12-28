@@ -35,8 +35,9 @@ requirements:
   - id: REQ-BACKUP-007
     area: BACKUP
     split_from: REQ-BACKUP-001
-    statement: "`sluis config check` MUST refuse fewer than two backup recipients in production."
-    rationale: "One recipient is a single point of loss."
+    # Reworded 2026-12-28: ADR 0103 lets a production plan name the recovery key alone, when it says so.
+    statement: "`sluis config check` MUST refuse fewer than two backup recipients in production, unless the plan names the recovery key alone and has `one_recovery_key_until`."
+    rationale: "One recipient is a single point of loss, so a plan that has only one says so and until when (ADR 0103)."
     level: MUST
     source: v1-parity
     status: done
@@ -44,10 +45,82 @@ requirements:
     runtimes: all
     standards:
       - {id: ST-95, section: "age", depth: Full}
-    issues: [834]
+    issues: [834, 1208]
     tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "recipient-count test"}
+  - id: REQ-BACKUP-100
+    area: BACKUP
+    statement: "`sluis config check` MUST refuse a `one_recovery_key_until` date that has passed or is more than 366 days away."
+    rationale: "One recovery key is an exception for a limited time, which a person looks at again at least once a year (ADR 0103)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [1208]
+    tests: [actors/store/src/config/rules.rs, actors/store/tests/validate.rs]
+    verification:
+      - {kind: integration-test, ref: "a date of yesterday and one 367 days away fail the check; today and 366 days pass"}
+  - id: REQ-BACKUP-101
+    area: BACKUP
+    statement: "store@ MUST NOT refuse a configuration because its `one_recovery_key_until` date has passed or is far away."
+    rationale: "A board without a battery starts with a wrong clock, and a backup that has only one key is still a backup (ADR 0103)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1208]
+    tests: [actors/store/src/config/rules.rs, actors/store/tests/validate.rs]
+    verification:
+      - {kind: integration-test, ref: "plans with a date long past and one far away load in production"}
+  - id: REQ-BACKUP-102
+    area: BACKUP
+    statement: "A `BackupPlan` that has `one_recovery_key_until` and a second recipient MUST be refused."
+    rationale: "The field is taken out when the reason for it is gone (ADR 0103)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [1208]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "the field beside a restore key or a second recovery key is refused in development and in production"}
+  - id: REQ-BACKUP-103
+    area: BACKUP
+    statement: "store@ SHOULD warn in its log when it loads a plan whose `one_recovery_key_until` date has passed."
+    rationale: "The store does not stop for the date, so the log is where a running installation says it (ADR 0103)."
+    level: SHOULD
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1208]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "the condition of the warning holds the day after the date and not on the day"}
+  - id: REQ-BACKUP-104
+    area: BACKUP
+    statement: "sluis SHOULD give the `one_recovery_key_until` date of the plan in force as a metric."
+    rationale: "An alarm can then be set some weeks before the date, and no executable of this kind exports a metric yet (ADR 0103)."
+    level: SHOULD
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1208]
+    verification:
+      - {kind: integration-test, ref: "the metric holds the date as a Unix time, and no value when the plan has none"}
   - id: REQ-BACKUP-002
     area: BACKUP
     statement: "An archive MUST NOT contain a refresh token, a code or a session."

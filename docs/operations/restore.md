@@ -24,6 +24,15 @@ You can restore only when you have all of these:
 - **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it. With [the audit log](#what-was-withdrawn-after-the-archive), `prepare` lists these secrets.
 - **Without the audit log, what was withdrawn since the archive comes back:** revoked keys and deleted secrets.
 
+## One recovery key
+
+A `BackupPlan` with [`one_recovery_key_until`](/reference/signed-config/#one-recovery-key) names the backup recovery key and no other recipient. Know what that means before you use it:
+
+- **If you lose the key, or its passphrase, every archive is lost with it.** Nothing else opens them. Only the boards that still run hold the data.
+- **Then act at once:** make a new recovery key, put its public key in the `BackupPlan` and in the `recovery_keys` of the `KeyPlan`, publish the plans, and make a new archive. Do this while a board still runs.
+- **Every restore needs the recovery key,** also when no node is lost: `plan` and `apply` never take it, and there is no restore key. So follow [the steps for a lost node](#when-the-nodes-key-is-lost) and give `prepare` `--for-archive`, `--for-node` and `--for-node-thumbprint`, with the key of the node that you restore to.
+- **The date is a reminder, not a limit.** No metric gives it yet, so put it in your calendar some weeks early. An installation runs and starts after it. store@ warns in its log, and `sluis config check` refuses the plan until you add a second key or give a later date.
+
 ## The recovery key as a locked file
 
 A self-hosted installation can hold the backup recovery key as a software key in a file that is locked with a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.

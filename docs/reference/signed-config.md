@@ -64,8 +64,25 @@ store@ loads the documents of its boundary as one set and swaps it atomically; t
    - every KV store and group that a rule of the `Policy` names, also as the store of a path, is one a `KvStore` document declares, because a rule for another one never matches ([KV stores and paths](/reference/policy/#kv-stores-and-paths), [REQ-KV-040](/requirements/kv/#REQ-KV-040)). The refusal names the rule's `@id` and the name. store@ reads them with the same lexer;
    - the `registration_client` of `SignInMethods` names an `InstallationClient` that signs people in (public or confidential), because a passkey registration is admitted for it ([0017](/decisions/0017-identity-and-sign-in/#passkeys)). The refusal is the same whether the client is missing or is an exchange client. The client's `requires` grants decide who may register a passkey, so an operator pins a dedicated registration client.
    - a `KeyPlan` and a `BackupPlan` each have one [form](#the-two-forms-of-a-keyplan-and-a-backupplan);
-   - a `BackupPlan` always wraps for a recovery key, names each public key once (a P-384 key as SubjectPublicKeyInfo in DER, or a pair) and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key. There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
+   - a `BackupPlan` always wraps for a recovery key, names each public key once (a P-384 key as SubjectPublicKeyInfo in DER, or a pair) and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key, or the recovery key alone with [`one_recovery_key_until`](#one-recovery-key). There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
 3. **An installation-wide document has the same content in every boundary's source,** and store@ reads its own boundary's only ([0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
+
+### One recovery key
+
+A production installation may start with the backup recovery key as the only recipient of its archives, when its `BackupPlan` says so ([0103](/decisions/0103-a-production-installation-may-start-with-one-recovery-key/)). `one_recovery_key_until` is a date, `YYYY-MM-DD` in UTC. [What it means to lose that key](/operations/restore/#one-recovery-key) is on the operations page.
+
+```json
+{"default": {"interval": "86400s", "retention": "2592000s", "one_recovery_key_until": "2027-06-30",
+  "recipients": [{"role": "recovery", "public_key": "BASE64-OF-THE-PUBLIC-KEY"}]}}
+```
+
+| Who | What it does with the field |
+|---|---|
+| The loader, in store@ and in `sluis config check` | refuses a text that is no calendar date, and the field in a plan with a second recipient, in every environment; in production, takes the recovery key alone only with the field |
+| `sluis config check` | also refuses, as the line `one-recovery-key`, a date that has passed or is more than 366 days away ([REQ-BACKUP-100](/requirements/backup/#REQ-BACKUP-100)) |
+| store@ at load | never refuses for the date ([REQ-BACKUP-101](/requirements/backup/#REQ-BACKUP-101)); it warns in its log when the date has passed |
+
+store@ looks at the date when it loads the documents, at a start and at a reload, and not in between. No metric gives the date yet ([REQ-BACKUP-104](/requirements/backup/#REQ-BACKUP-104)).
 
 ### The two forms of a KeyPlan and a BackupPlan
 

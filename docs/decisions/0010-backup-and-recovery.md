@@ -17,6 +17,8 @@ Proposal: [issue #1015](https://github.com/truvity/sluis/issues/1015).
 
 > **Amended 2026-12-27 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** The key of an archive is wrapped for a pair of an ML-KEM-1024 key and a P-384 key, for each recipient. This is not built yet.
 
+> **Amended 2026-12-28.** A production `BackupPlan` may name the recovery key alone when it has `one_recovery_key_until` ([0103](/decisions/0103-a-production-installation-may-start-with-one-recovery-key/)).
+
 ## Context
 
 What a backup holds and what a restore does follow from the storage class of each kind ([0004](/decisions/0004-the-data-model/)). Config and secrets are written by infrastructure code and live in git and the secret source. Temp data may be lost. Only durable kinds that are the source of truth need an archive. Four things must be fixed: what the archive holds, who makes it and with which credential, who may open it, and what a restore does to a system that has moved on since.

@@ -12,6 +12,7 @@
 //! The check reports every document: one line per check, with the kind and the rule, never a value.
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
 use atoom_blocks_state::config as block;
@@ -29,6 +30,8 @@ pub const LOCK_MODE: &str = "lock-mode";
 
 /// The name of the warning about a recovery key that no data key is wrapped for.
 pub const RECOVERY_KEYS: &str = "recovery-keys";
+/// The name of the failure of the date of a plan with one recovery key.
+pub const ONE_RECOVERY_KEY: &str = "one-recovery-key";
 /// The check that reports which way each confidential client authenticates.
 pub const CLIENT_AUTHENTICATION: &str = "client-authentication";
 
@@ -133,12 +136,25 @@ pub struct Document {
 /// of the registry, then the set.
 #[must_use]
 pub fn check_dir(dir: &Path, b: &Bootstrap) -> Vec<Check> {
-    load_dir(dir, b, false).0
+    check_dir_at(dir, b, SystemTime::now())
 }
 
-/// [`check_dir`], and with `keep` the documents of a set that passed every check, in the order of the registry. That set is
-/// what store@ would load, which `sluis config explain` describes; a caller that only checks passes `false` and no document is
-/// returned.
+/// [`check_dir`] at the time `now`: what `sluis config check` runs. Beside what store@ checks at load, it judges the date of a
+/// `BackupPlan` with one recovery key against `now` (ADR 0103), which store@ never does.
+#[must_use]
+pub fn check_dir_at(dir: &Path, b: &Bootstrap, now: SystemTime) -> Vec<Check> {
+    let (mut checks, docs) = load_dir(dir, b, true);
+    if let Some(c) = one_recovery_key_date(&docs, now) {
+        // Before the set, which stays the last line.
+        let at = checks.len().saturating_sub(1);
+        checks.insert(at, c);
+    }
+    checks
+}
+
+/// The checks of what store@ does at load, and with `keep` the documents of a set that passed every check, in the order of the
+/// registry. That set is what store@ would load, which `sluis config explain` describes; a caller that only checks passes
+/// `false` and no document is returned. No clock is read.
 #[must_use]
 pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Document>) {
     let mut out = Vec::new();
@@ -211,15 +227,28 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
     }
 }
 
+/// The one item of a singleton kind among the documents of a set that passed.
+fn item<M: serde::de::DeserializeOwned>(docs: &[Document], kind: &str) -> Option<M> {
+    let d = docs.iter().find(|d| d.kind.name == kind)?;
+    let mut items: std::collections::BTreeMap<String, M> =
+        serde_json::from_slice(&d.payload).ok()?;
+    items.remove(super::rules::SINGLETON_ID)
+}
+
+/// The failure of a `one_recovery_key_until` date that has passed at `now` or is too far from it (REQ-BACKUP-100).
+fn one_recovery_key_date(docs: &[Document], now: SystemTime) -> Option<Check> {
+    let backup = item::<pb::BackupPlan>(docs, "BackupPlan")?;
+    let why = super::rules::one_recovery_key_refusal(&backup.one_recovery_key_until, now)?;
+    Some(Check::fail(
+        ONE_RECOVERY_KEY,
+        "BackupPlan.default.one_recovery_key_until",
+        why,
+    ))
+}
+
 /// The warning of a recovery key of the `BackupPlan` that the `KeyPlan` does not list in `recovery_keys`
 /// ([`super::rules::unwrapped_recovery`]). The set has passed its checks, so this is one outside production.
 fn recovery_warning(docs: &[Document]) -> Option<Check> {
-    fn item<M: serde::de::DeserializeOwned>(docs: &[Document], kind: &str) -> Option<M> {
-        let d = docs.iter().find(|d| d.kind.name == kind)?;
-        let mut items: std::collections::BTreeMap<String, M> =
-            serde_json::from_slice(&d.payload).ok()?;
-        items.remove(super::rules::SINGLETON_ID)
-    }
     let keys = item::<pb::KeyPlan>(docs, "KeyPlan")?;
     let backup = item::<pb::BackupPlan>(docs, "BackupPlan")?;
     let i = super::rules::unwrapped_recovery(&keys, &backup)?;
