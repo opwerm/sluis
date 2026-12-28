@@ -59,3 +59,8 @@ mobile-starlight-toc .dropdown {
 .sl-markdown-content > table {
   max-width: 100%;
 }
+
+/* The logo in the header, on every page. */
+.site-title img {
+  height: 1.75rem;
+}
