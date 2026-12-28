@@ -2348,6 +2348,163 @@ async fn an_error_from_an_actor_shows_nothing_of_its_reason() {
     assert_eq!(own.body, inner.body);
 }
 
+/// Every error an actor can return, with the status and the Connect code of the answer.
+const ACTOR_ERRORS: [(ErrorCode, u16, &str); 12] = [
+    (ErrorCode::InvalidArgument, 400, "invalid_argument"),
+    (ErrorCode::FailedPrecondition, 400, "failed_precondition"),
+    (ErrorCode::Unauthenticated, 401, "unauthenticated"),
+    (ErrorCode::PermissionDenied, 403, "permission_denied"),
+    (ErrorCode::NotFound, 404, "not_found"),
+    (ErrorCode::AlreadyExists, 409, "already_exists"),
+    (ErrorCode::Aborted, 409, "aborted"),
+    (ErrorCode::ResourceExhausted, 429, "resource_exhausted"),
+    (ErrorCode::Internal, 500, "internal"),
+    (ErrorCode::Unimplemented, 501, "unimplemented"),
+    (ErrorCode::Unavailable, 503, "unavailable"),
+    (ErrorCode::DeadlineExceeded, 504, "deadline_exceeded"),
+];
+
+/// The members of a JSON body, sorted.
+fn members(r: &Resp) -> Vec<String> {
+    let v: Value = serde_json::from_slice(&r.body).expect("a JSON body");
+    let mut names: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+    names.sort();
+    names
+}
+
+/// A client of an OAuth endpoint reads one form of error, whoever refuses it and at whichever step: a method, the media type,
+/// the size, a parameter, a limit, or an actor that fails. The body has the two members of the standard and no other, and the
+/// headers stay.
+///
+/// verifies: REQ-SEC-053
+#[tokio::test]
+async fn every_refusal_at_an_oauth_endpoint_has_the_form_of_the_standard() {
+    let up = up().await;
+    let refused = |r: &Resp, status: u16, error: &str, what: &str| {
+        assert_eq!(r.status, status, "{what}");
+        assert_eq!(r.h("content-type"), Some("application/json"), "{what}");
+        assert_eq!(r.h("cache-control"), Some("no-store"), "{what}");
+        assert_eq!(members(r), ["error", "error_description"], "{what}");
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["error"], error, "{what}");
+        let retry = (status == 429).then_some("5");
+        assert_eq!(r.h("retry-after"), retry, "{what}");
+        assert!(!r.text().contains("secret"), "{what}: {}", r.text());
+    };
+    let big = vec![b'a'; 40_000];
+    for (path, form) in [
+        ("/token", "grant_type=refresh_token&refresh_token=r"),
+        ("/device_authorization", "client_id=app-a"),
+        ("/revoke", "token=t"),
+    ] {
+        let r = http(&up, "GET", path, &[], b"").await;
+        refused(&r, 405, "invalid_request", path);
+        assert_eq!(r.h("allow"), Some("POST"), "{path}");
+        let r = http(&up, "POST", path, &[JSON], b"{}").await;
+        refused(&r, 415, "invalid_request", path);
+        let r = http(&up, "POST", path, &[FORM], &big).await;
+        refused(&r, 413, "invalid_request", path);
+        let query = format!("{path}?secret=1");
+        let r = http(&up, "POST", &query, &[FORM], form.as_bytes()).await;
+        refused(&r, 400, "invalid_request", path);
+        for (code, status, _) in ACTOR_ERRORS {
+            *up.fake.error.lock().unwrap() = Some((code, "secret"));
+            let r = http(&up, "POST", path, &[FORM], form.as_bytes()).await;
+            let error = match status {
+                400 => "invalid_request",
+                401 => "invalid_client",
+                403 => "access_denied",
+                429 | 503 | 504 => "temporarily_unavailable",
+                _ => "server_error",
+            };
+            refused(&r, status, error, &format!("{path} {code:?}"));
+        }
+        *up.fake.error.lock().unwrap() = None;
+        *up.fake.reply.lock().unwrap() = Some(reply(200, &[("X-Internal", "secret")]));
+        let r = http(&up, "POST", path, &[FORM], form.as_bytes()).await;
+        refused(&r, 500, "server_error", path);
+        *up.fake.reply.lock().unwrap() = None;
+    }
+    let r = post_token(&up, "grant_type=password").await;
+    refused(&r, 400, "unsupported_grant_type", "a grant");
+}
+
+/// Everywhere else a refusal is problem details, whose `type` is an address of the site. `error` is not in it. On a Connect
+/// service every one also has the Connect code, whether `entry` refused or the service did.
+///
+/// verifies: REQ-SEC-052
+#[tokio::test]
+async fn every_other_refusal_is_problem_details_and_a_connect_service_adds_the_code() {
+    fn problem(r: &Resp, status: u16, code: Option<&str>, what: &str) {
+        assert_eq!(r.status, status, "{what}");
+        let form = Some("application/problem+json");
+        assert_eq!(r.h("content-type"), form, "{what}");
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["status"], status, "{what}");
+        assert_eq!(v["code"].as_str(), code, "{what}");
+        let kind = v["type"].as_str().unwrap();
+        assert!(
+            kind.starts_with("https://sluis.id/problems/"),
+            "{what}: {kind}"
+        );
+        let all: &[&str] = match code {
+            Some(_) => &["code", "status", "title", "type"],
+            None => &["status", "title", "type"],
+        };
+        assert_eq!(members(r), all, "{what}");
+    }
+    let up = up().await;
+    let authorize = format!("/authorize?{AUTHORIZE_Q}");
+    for (method, target, body, status) in [
+        ("GET", "/nope", &b""[..], 404),
+        ("GET", "/authorize?state=%zz", b"", 400),
+        ("DELETE", "/jwks", b"", 405),
+        ("GET", "/userinfo?access_token=secret", b"", 400),
+        ("POST", "/healthz", b"", 405),
+        ("POST", "/signout", b"", 415),
+    ] {
+        let r = http(&up, method, target, &[], body).await;
+        problem(&r, status, None, target);
+    }
+    for (code, status, _) in ACTOR_ERRORS {
+        *up.fake.error.lock().unwrap() = Some((code, "secret"));
+        let r = http(&up, "GET", &authorize, &[], b"").await;
+        problem(&r, status, None, &format!("authorize {code:?}"));
+    }
+    let audit = audit_front().await;
+    let kv = kv_path("Get");
+    let sessions = sessions_path("List");
+    let persons = "/sluis.persons.v2alpha1.PersonsService/ListHolds";
+    let big = vec![b' '; 20_000];
+    for (up, path, body) in [
+        (&up, kv.as_str(), &br#"{"store":"dev"}"#[..]),
+        (&up, &sessions, br#"{"person":"workforce/x"}"#),
+        (&up, persons, b"{}"),
+        (&audit, SEARCH, br#"{"tenants":["acme"]}"#),
+    ] {
+        *up.fake.error.lock().unwrap() = None;
+        let r = http(up, "GET", path, &[], b"").await;
+        problem(&r, 405, Some("unimplemented"), path);
+        assert_eq!(r.h("allow"), Some("POST"), "{path}");
+        let r = http(up, "POST", path, &[FORM], b"a=b").await;
+        problem(&r, 415, Some("invalid_argument"), path);
+        let r = http(up, "POST", path, &[JSON], &big).await;
+        problem(&r, 413, Some("invalid_argument"), path);
+        let r = http(up, "POST", path, &[JSON], b"{").await;
+        problem(&r, 400, Some("invalid_argument"), path);
+        for (code, status, word) in ACTOR_ERRORS {
+            *up.fake.error.lock().unwrap() = Some((code, "secret"));
+            let r = http(up, "POST", path, &[JSON], body).await;
+            problem(&r, status, Some(word), &format!("{path} {code:?}"));
+        }
+    }
+    // A method that a service does not have is one of its refusals too.
+    for path in [kv_path("Export"), sessions_path("Export")] {
+        let r = http(&up, "POST", &path, &[JSON], b"{}").await;
+        problem(&r, 404, Some("not_found"), &path);
+    }
+}
+
 #[tokio::test]
 async fn a_reply_entry_cannot_relay_exactly_is_a_server_error() {
     let up = up().await;
@@ -5176,7 +5333,7 @@ async fn a_flood_on_token_from_one_address_is_refused_after_its_limit() {
     assert_eq!(up.fake.calls.lock().unwrap().token.len(), 3);
     // The refusal is 429 with Retry-After.
     assert_eq!(got[3].h("retry-after"), Some("5"));
-    assert_eq!(got[3].h("content-type"), Some("application/problem+json"));
+    assert_eq!(got[3].h("content-type"), Some("application/json"));
     // Another address has its own bucket.
     assert_eq!(token_from(&up, B, "app-a").await.status, 200);
     assert_eq!(up.fake.calls.lock().unwrap().token.len(), 4);
@@ -5417,7 +5574,7 @@ async fn a_source_past_its_bound_does_not_spend_the_bucket_of_a_client() {
 
 /// verifies: REQ-SEC-045, REQ-SEC-048, REQ-SEC-024
 ///
-/// A refusal discloses nothing: the same fixed answer for every limit, whichever one it was and whoever spent it, and no
+/// A refusal discloses nothing: the same fixed answer for every limit of routes of one form, whoever spent it, and no
 /// name of a client, no address and no word of the limit in it. The audit record names the limit, as a denial, and holds no
 /// address and no client.
 #[tokio::test]
@@ -5444,19 +5601,21 @@ async fn a_refusal_discloses_nothing_and_is_audited_as_a_denial() {
     let device = b"client_id=app-a";
     let _ = http(&up, "POST", "/device_authorization", &form, device).await;
     let by_device = http(&up, "POST", "/device_authorization", &form, device).await;
+    // The form is the route's, which the caller knows; within a form there is one body for every limit.
+    let (oauth, problem) = ("application/json", "application/problem+json");
     let all = [
-        &by_token_address,
-        &by_token_client,
-        &by_authorize_address,
-        &by_authorize_client,
-        &by_recovery,
-        &by_device,
+        (&by_token_address, oauth, &by_token_address.body),
+        (&by_token_client, oauth, &by_token_address.body),
+        (&by_device, oauth, &by_token_address.body),
+        (&by_authorize_address, problem, &by_authorize_address.body),
+        (&by_authorize_client, problem, &by_authorize_address.body),
+        (&by_recovery, problem, &by_authorize_address.body),
     ];
-    for r in all {
+    for (r, form, body) in all {
         assert_eq!(r.status, 429);
-        assert_eq!(r.body, by_token_address.body, "one body for every limit");
+        assert_eq!(&r.body, body, "one body for every limit");
         assert_eq!(r.h("retry-after"), Some("5"));
-        assert_eq!(r.h("content-type"), Some("application/problem+json"));
+        assert_eq!(r.h("content-type"), Some(form));
         let text = r.text();
         for secret in [
             "app-a",
@@ -6096,20 +6255,16 @@ async fn kv_refuses_at_the_edge_what_the_contract_does_not_have() {
 async fn an_error_from_kv_shows_the_code_and_nothing_of_its_reason() {
     let up = up().await;
     for (code, status, word) in [
-        (
-            ErrorCode::FailedPrecondition,
-            400,
-            Some("failed_precondition"),
-        ),
-        (ErrorCode::InvalidArgument, 400, Some("invalid_argument")),
-        (ErrorCode::Unavailable, 503, None),
-        (ErrorCode::Aborted, 409, None),
+        (ErrorCode::FailedPrecondition, 400, "failed_precondition"),
+        (ErrorCode::InvalidArgument, 400, "invalid_argument"),
+        (ErrorCode::Unavailable, 503, "unavailable"),
+        (ErrorCode::Aborted, 409, "aborted"),
     ] {
         *up.fake.error.lock().unwrap() = Some((code, "cas"));
         let r = http(&up, "POST", &kv_path("Get"), &[JSON], br#"{"store":"dev"}"#).await;
         assert_eq!(r.status, status);
         let v: Value = serde_json::from_slice(&r.body).unwrap();
-        assert_eq!(v["code"].as_str(), word, "{}", r.text());
+        assert_eq!(v["code"], word, "{}", r.text());
         assert!(
             !r.text().contains("cas") && !r.text().contains("secret"),
             "{}",
@@ -6152,7 +6307,7 @@ async fn kv_from(up: &Up, addr: &str, method: &str) -> Resp {
 /// verifies: REQ-SEC-051, REQ-SEC-045, REQ-SEC-048
 ///
 /// Every method of the service is one bucket for a source address. A request past it is refused without a call to `kv`,
-/// with the answer of every other limit, and another address is not refused for it.
+/// and another address is not refused for it.
 #[tokio::test]
 async fn a_flood_on_kv_from_one_address_is_refused_after_its_limit() {
     let up = up_with(|b| {
@@ -6174,11 +6329,11 @@ async fn a_flood_on_kv_from_one_address_is_refused_after_its_limit() {
     assert!(!rec.to_string().contains("203.0.113"), "{rec}");
     assert_eq!(kv_from(&up, B, "Get").await.status, 200);
     assert_eq!(up.fake.calls.lock().unwrap().kv.len(), 4);
-    // `/token` has a bucket of its own, and its refusal is the same answer.
+    // `/token` has a bucket of its own, and its refusal has the form of an OAuth endpoint.
     assert_eq!(token_from(&up, A, "app-a").await.status, 200);
     let other = token_from(&up, A, "app-a").await;
     assert_eq!(other.status, 429);
-    assert_eq!(other.body, got[3].body);
+    assert_eq!(other.h("content-type"), Some("application/json"));
 }
 
 /// verifies: REQ-SEC-051

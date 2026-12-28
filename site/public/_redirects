@@ -1,0 +1,16 @@
+# The addresses in the `type` of a problem of sluis (docs/reference/problems.md). They have no slash at the end, and the
+# redirects of astro.config.mjs, which the build adds below, have one and match nothing else. An address is for good: never
+# remove or change a line. site/scripts/check-built.sh holds the list to the headings of the page.
+/problems/invalid-request /reference/problems/#invalid-request 301
+/problems/unauthenticated /reference/problems/#unauthenticated 301
+/problems/forbidden /reference/problems/#forbidden 301
+/problems/not-found /reference/problems/#not-found 301
+/problems/method-not-allowed /reference/problems/#method-not-allowed 301
+/problems/conflict /reference/problems/#conflict 301
+/problems/too-large /reference/problems/#too-large 301
+/problems/unsupported-media-type /reference/problems/#unsupported-media-type 301
+/problems/rate-limited /reference/problems/#rate-limited 301
+/problems/server-error /reference/problems/#server-error 301
+/problems/not-implemented /reference/problems/#not-implemented 301
+/problems/unavailable /reference/problems/#unavailable 301
+/problems/deadline-exceeded /reference/problems/#deadline-exceeded 301

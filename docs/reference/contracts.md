@@ -205,7 +205,9 @@ No vendor error text crosses the contract.
 A refusal tells a caller what to do, never why someone else may do more:
 
 - **Inside sluis** the `Refusal` detail travels with the error, so the calling actor can act on it.
-- **At `entry`** the detail is removed. A public caller gets the code, a fixed message for that code and the correlation id, nothing that names a client, an audience, a group, a grant or a policy rule. The reason goes into the audit record of the refusal.
+- **At `entry`** the detail is removed. A public caller gets the status, one fixed body for it and the correlation id, nothing that names a client, an audience, a group, a grant or a policy rule. The reason goes into the audit record of the refusal.
+- **The route decides the form of the body,** whoever refused and why. The token, device authorization and revocation endpoints answer as OAuth asks ([below](#oauth-and-openid-connect-endpoints)). Every other route answers with problem details ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)): `type`, `title` and `status`. The `type` is an address of this site for each kind of error, and never changes its meaning ([Problem types](/reference/problems/), [REQ-SEC-052](/requirements/sec/#REQ-SEC-052)).
+- **A refusal of a public Connect service also has `code`,** the Connect code, for every status. For a refusal of its own `entry` gives the code of the status in the [table above](#connect-codes): `invalid_argument` for a 400, and also for a body that is too large (413) or of another media type (415); `unimplemented` for another method (405).
 - **A refused and an unknown object look the same:** an audience the caller may not use and one that does not exist give the same answer ([Architecture](/architecture/#token-exchange-and-mint)).
 - **Errors never show a value** of configuration or of a request, only the path of the field ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)).
 
@@ -233,7 +235,7 @@ A refusal tells a caller what to do, never why someone else may do more:
 - **A source address is never stored.** The id of its bucket is the first 128 bits of `Mac` at key@ over the `mac` key of the boundary, label `sluis-rate-address-v1`, of the address ([REQ-SEC-027](/requirements/sec/#REQ-SEC-027)). An IPv6 address counts as its /64.
 - **The address is the last of `X-Forwarded-For`,** the one the forwarder wrote; `entry` serves no other peer, and what a client wrote in front of it is not read. A request that carries no usable address is not counted against an address, because one bucket for all of them would let anyone lock everyone out ([REQ-SEC-017](/requirements/sec/#REQ-SEC-017)); the forwarder of an installation must send the header.
 - **The address is counted first, before the body is read; the client is counted when the request is well formed.** A source past its bound is refused before it can spend the bucket of a client.
-- **A refusal is 429** with the fixed body and `Retry-After: 5`, the same for every limit and every subject. The word of the limit is in the audit record only, as the reason of a failed `entry.token`, `entry.authorize`, `entry.passkeys_signin`, `entry.passkeys_add`, `entry.passkeys_register`, `entry.device_authorization`, `entry.device`, `entry.device_decision`, `entry.agent_consent`, `entry.end_session`, `entry.kv`, `entry.sessions_api` or `entry.persons_api`: `rate_token_client`, `rate_token_address`, `rate_authorize_client`, `rate_authorize_address`, `rate_recovery_address`, `rate_device_address`, `rate_device_entry_address`, `rate_device_user_code`, `rate_kv_address` or `rate_sessions_address`. The records are the count of refusals.
+- **A refusal is 429** with the fixed body of the route's form and `Retry-After: 5`, the same for every limit and every subject. The word of the limit is in the audit record only, as the reason of a failed `entry.token`, `entry.authorize`, `entry.passkeys_signin`, `entry.passkeys_add`, `entry.passkeys_register`, `entry.device_authorization`, `entry.device`, `entry.device_decision`, `entry.agent_consent`, `entry.end_session`, `entry.kv`, `entry.sessions_api` or `entry.persons_api`: `rate_token_client`, `rate_token_address`, `rate_authorize_client`, `rate_authorize_address`, `rate_recovery_address`, `rate_device_address`, `rate_device_entry_address`, `rate_device_user_code`, `rate_kv_address` or `rate_sessions_address`. The records are the count of refusals.
 - **A limiter that cannot read or write its bucket, or ask key@, fails closed:** 503 with the fixed body, and the reason `rate_store` or `rate_key` in the audit record.
 
 ### OAuth and OpenID Connect endpoints
@@ -251,7 +253,19 @@ These endpoints answer in the error format of their standard, as clients impleme
 | Passkey sign-in (`/passkeys/signin`) | A refused passkey gets one HTML page, status 400, with a reference line. The page is the same for every reason, such as an unknown passkey, a held person, a wrong origin, a copied key or an expired request ([REQ-AUTHN-024](/requirements/authn/#REQ-AUTHN-024)); the reason is in the audit record of `session.passkey_signin` only. After a passkey that was accepted, the errors are those of the authorization endpoint, but the answer is a page that sends the browser on and not a redirect, because a browser holds a redirect after a form post to the `form-action` of the page |
 | A protected resource (UserInfo) | `WWW-Authenticate` with `invalid_request`, `invalid_token` or `insufficient_scope` (RFC 6750), and `insufficient_user_authentication` with `acr_values` and `max_age` for step-up (RFC 9470) |
 
-`error_description` is a fixed text per code, never built from the request. Other plain HTTP endpoints answer with RFC 9457 problem details whose `type` is a fixed URN per error.
+`error_description` is a fixed text per code, never built from the request.
+
+**A refusal that `entry` itself makes** at the token, device authorization or revocation endpoint has the same form: `application/json` with `error` and `error_description` and nothing else ([REQ-SEC-053](/requirements/sec/#REQ-SEC-053)). `error` follows from the status:
+
+| Status | `error` |
+|---|---|
+| 400, 405, 413, 415 | `invalid_request`, or `unsupported_grant_type` for a grant that sluis does not serve |
+| 401 | `invalid_client` |
+| 403 | `access_denied` |
+| 429, 503, 504 | `temporarily_unavailable` |
+| Any other | `server_error` |
+
+At every other endpoint a refusal of `entry` is problem details ([Uniform refusals at the edge](#uniform-refusals-at-the-edge)), also where the endpoint's own errors, in the table above, have another form.
 
 ## Open items
 

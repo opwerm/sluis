@@ -89,6 +89,13 @@ const decisionRedirects = Object.fromEntries(
   renumbered.records.filter((r) => r.old !== r.new).map((r) => [`/decisions/${r.old}/`, `/decisions/${r.new}/`]),
 );
 
+// The address in the `type` of a problem of sluis leads to its heading on the page. These are the addresses with a slash at
+// the end; the ones that sluis sends have none and are in public/_redirects, because Astro writes no redirect without it.
+const problems = readFileSync(new URL('../docs/reference/problems.md', import.meta.url), 'utf8');
+const problemRedirects = Object.fromEntries(
+  [...problems.matchAll(/^### (\S+)$/gm)].map(([, word]) => [`/problems/${word}/`, `/reference/problems/#${word}`]),
+);
+
 // https://sluis.id. The custom domain and its DNS are managed outside this
 // repository; the site is served from the root, with the v1 documentation
 // copied in under /v1/ (site/scripts/build-v1.sh).
@@ -155,6 +162,7 @@ export default defineConfig({
     '/runtimes/installations/': '/runtimes/',
     '/distribution/': '/distribution/packages/',
     ...decisionRedirects,
+    ...problemRedirects,
   },
   ...(workers ? workersOptions : {}),
   prefetch,
