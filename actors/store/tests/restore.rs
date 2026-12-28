@@ -36,8 +36,8 @@ use connectrpc::Router;
 use connectrpc::error::ErrorCode;
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
 use sluis_backup::{
-    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384Recipient, Stanza, open_p384,
-    wrap_for,
+    About, ArchiveKey, Builder, Error, Identity, Item, Labels, P384Recipient, Recipient, Stanza,
+    open_p384, wrap_for,
 };
 use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
@@ -146,6 +146,10 @@ impl Content {
     }
 
     fn write(&self, to: &Key, reverse: bool) -> Vec<u8> {
+        self.write_for(&[&to.recipient()], reverse)
+    }
+
+    fn write_for(&self, to: &[&dyn Recipient], reverse: bool) -> Vec<u8> {
         let mut b = Builder::new(
             LABELS,
             self.boundary,
@@ -164,7 +168,7 @@ impl Content {
             }
         }
         let key = ArchiveKey::generate().unwrap();
-        let wraps = wrap_for(&LABELS, &key, self.boundary, &[&to.recipient()]).unwrap();
+        let wraps = wrap_for(&LABELS, &key, self.boundary, to).unwrap();
         let about = About {
             release: self.release.to_owned(),
             created_at: "2026-12-24T17:00:00Z".to_owned(),

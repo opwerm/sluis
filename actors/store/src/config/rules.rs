@@ -711,9 +711,9 @@ fn key_plan(p: &pb::KeyPlan) -> F {
 // tests/testdata/signed-config/plan-pair-cases.json holds the two together.
 
 /// The length of an uncompressed P-384 point.
-const P384_POINT_LEN: usize = 97;
+pub(crate) const P384_POINT_LEN: usize = 97;
 /// What stands before the point in the SubjectPublicKeyInfo of an uncompressed P-384 key.
-const P384_SPKI_HEAD: [u8; P384_SPKI_LEN - P384_POINT_LEN] = [
+pub(crate) const P384_SPKI_HEAD: [u8; P384_SPKI_LEN - P384_POINT_LEN] = [
     0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b,
     0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
 ];
@@ -727,7 +727,7 @@ const WRAPPING: &str = "wrapping";
 
 /// Whether a KeyPlan is of the form that names pairs: it has `node_keys`, or a recipient that is the label of a pair, or a
 /// recovery key of the length of a pair.
-fn names_pairs(p: &pb::KeyPlan) -> bool {
+pub(crate) fn names_pairs(p: &pb::KeyPlan) -> bool {
     !p.node_keys.is_empty()
         || p.recipients.iter().any(|r| pair::is_label(r))
         || p.recovery_keys.iter().any(|k| k.len() == PAIR_PUBLIC_LEN)

@@ -191,7 +191,8 @@ type KeyPlan struct {
 	// data key to these and to no one else. A plan has one of two forms (0101). In the older form each is the RFC 7638
 	// thumbprint of a P-384 wrapping public key, 43 characters of base64url. In the form that names pairs each is the label
 	// of a pair, 52 characters of lower-case base32. The loader checks the canonical form of the last character. With such a
-	// plan key@ wraps every data key for every pair; a restore wraps for none yet. Who receives an archive is the BackupPlan's.
+	// plan key@ wraps every data key for every pair, and a restore wraps for the new node's. Who receives an archive is the
+	// BackupPlan's.
 	Recipients []string `protobuf:"bytes,3,rep,name=recipients,proto3" json:"recipients,omitempty"`
 	// The slot map (0006 "The slot plan", decided 2026-11-04 as D20b): which card slot of each node holds which key, under
 	// the publisher's signature with the rest of the KeyPlan. A peer's key@ verifies a PinReleaseRequest and a PinRelease
@@ -2365,7 +2366,8 @@ type BackupRecipient struct {
 	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
 	// the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has
 	// one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed
-	// twice. With pairs an archive is wrapped for every pair. A restore cannot open such an archive yet
+	// twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file. It
+	// does not read a locked file of a pair yet
 	PublicKey     []byte `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
