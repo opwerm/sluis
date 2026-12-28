@@ -797,6 +797,7 @@ release-snapshot: rust-toolchain
     export GORELEASER_CURRENT_TAG=v0.1.0-alpha.0
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
+    tools/release/zig-wrappers.sh
     goreleaser release --snapshot --clean --skip=publish,announce,validate --config .goreleaser.yaml
     go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release
 
@@ -812,6 +813,7 @@ release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch=""
     unset GITHUB_TOKEN GH_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
+    tools/release/zig-wrappers.sh
     goreleaser release --clean --skip={{ skip }} --config "{{ config }}"
     go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release -arch "{{ arch }}"
     # The audit catalogue of this release, from the table of this commit: the writer of an installation refuses every record that

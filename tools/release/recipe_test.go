@@ -71,8 +71,10 @@ func runRecipe(t *testing.T, script, failOn string, env ...string) recipeRun {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "tools", "release", "sbom-images.sh"), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
-		t.Fatal(err)
+	for _, name := range []string{"sbom-images.sh", "zig-wrappers.sh"} {
+		if err := os.WriteFile(filepath.Join(dir, "tools", "release", name), []byte(stub), 0o700); err != nil { //nolint:gosec // a test stand-in
+			t.Fatal(err)
+		}
 	}
 	cmd := exec.Command("bash", "-c", script) //nolint:gosec // a recipe of this repository's own Justfile
 	cmd.Dir = dir
