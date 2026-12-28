@@ -191,6 +191,9 @@ export default defineConfig({
       description:
         'sluis is an open-source identity and access broker: one sign-in for people, programs and AI agents.',
       favicon: '/favicon.svg',
+      // A canal lock in a ring, high water before the gate and low water behind it, and the name with water in the u.
+      // The letters are outlines of IBM Plex Mono SemiBold (OFL), so no font is loaded.
+      logo: { dark: './src/assets/logo/header-dark.svg', light: './src/assets/logo/header-light.svg', replacesTitle: true },
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/opwerm/sluis' },
       ],
