@@ -572,7 +572,7 @@ terms:
     avoid: ["data-key", "data-key escrow"]
 
   - term: backup recovery key
-    definition: "A P-384 key kept off every node, at least one for each environment, for which every data key and every backup archive key is also wrapped. On AWS it is a cloud KMS key in the anchor account of a boundary; a self-hosted installation keeps it in a file locked with a passphrase, and may add keys on root cards. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
+    definition: "A pair of an ML-KEM-1024 key and a P-384 key kept off every node, at least one for each environment, for which every data key and every backup archive key is also wrapped. A self-hosted installation keeps it in a file locked with a passphrase, and may add pairs on root cards. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
     category: keys
     shared: true
     see: ["0006-keys-and-sealing#the-backup-recovery-key"]
