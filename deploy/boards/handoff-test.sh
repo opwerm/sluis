@@ -122,4 +122,28 @@ jq -e '.default.token_certificate == true' "$work/prep/config/boundary.json" >/d
 [ "$(purposes "$work/prep/config/key-plan.json")" = '["wrapping","token-signing","audit-log","pin-release","x509-intermediate","data"]' ] && ok "prepare: the rest of the plan is as it was" || bad "prepare: the plan changed otherwise: $(purposes "$work/prep/config/key-plan.json")"
 grep -q 'x509-intermediate' tests/installations/local/config/key-plan.json && bad "the committed plan lists the intermediate" || ok "the committed plan does not list the intermediate"
 
+# --- the KeyPlan and the BackupPlan of pairs (ADR 0101): a board's pair and the operator's backup pairs ---
+pairs_state=$work/pairs-state
+mkdir -p "$pairs_state"
+go run ./tools/harness/config-seed -new-backup-keys "$pairs_state/backup-pairs"
+go run ./tools/harness/config-seed -new-backup-keys "$work/node-pairs"
+id=$(printf '%043d' 1 | tr 0-9 A-J)
+node=$(awk '$1 == "restore" { print $2 }' "$work/node-pairs")
+printf '%s\n' "$id" >"$pairs_state/recipients"
+printf 'b1=%s\n' "$id" >"$pairs_state/recipients.boards"
+printf 'b1=%s %s\n' "$id" "$node" >"$pairs_state/pairs"
+if SLUIS_BOARDS_STATE=$pairs_state SLUIS_BOARDS_KEY_FORM=pair deploy/boards/prepare.sh >"$work/pairs.out" 2>&1; then
+	ok "prepare: a plan of pairs is made"
+else
+	cat "$work/pairs.out"
+	bad "prepare with pairs"
+fi
+plan_of() { jq -r "$2" "$pairs_state/seed/config/$1.jws"; } # the plain documents that the boards get
+std() { tr -- '-_' '+/' <<<"$1" | sed 's/=*$//'; }
+[ "$(plan_of key-plan '.default.node_keys | length')" = 1 ] && [ "$(plan_of key-plan '.default.node_keys[0]')" = "$node" ] && ok "prepare: the board's pair is in node_keys" || bad "prepare: node_keys"
+[ "$(plan_of key-plan '.default.recovery_keys | length')" = 1 ] && [ "$(plan_of key-plan '.default.recipients | length')" = 2 ] && ok "prepare: the recovery pair is listed, and the recipients are the two labels" || bad "prepare: recovery_keys or recipients"
+[ "$(plan_of backup-plan '[.default.recipients[].public_key | length] | unique | join(" ")')" = 2220 ] && ok "prepare: every recipient of the BackupPlan is a pair" || bad "prepare: the BackupPlan: $(plan_of backup-plan '[.default.recipients[].public_key | length] | join(" ")')"
+[ "$(plan_of backup-plan '.default.recipients[] | select(.role == "recovery") | .public_key' | sed 's/=*$//')" = "$(std "$(awk '$1 == "recovery" { print $2 }' "$pairs_state/backup-pairs")")" ] && ok "prepare: the BackupPlan has the operator's recovery pair" || bad "prepare: the recovery pair of the BackupPlan"
+[ "$(<"$pairs_state/key-form")" = pair ] && ok "prepare: the form is recorded" || bad "prepare: no recorded form"
+
 [ "$fail" = 0 ] && echo "handoff-test: all passed" || { echo "handoff-test: FAILED"; exit 1; }

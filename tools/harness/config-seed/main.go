@@ -12,6 +12,10 @@
 // but for the fills below. The recipients, the slot map and the subjects are filled into the JSON sources structurally; a
 // source that nothing fills is copied byte for byte.
 //
+// The keys of the KeyPlan and of the BackupPlan have one form (ADR 0101): P-384 keys (-recipients, -recovery-keys as
+// SubjectPublicKeyInfo), or pairs (-node-keys, -recovery-keys as public pairs, -backup-keys), whose labels this tool
+// computes. Mixed input is refused, and nothing is written. -new-backup-keys writes a file for -backup-keys with new pairs.
+//
 // A source names a test user's account by the placeholder {{sub:<user>}}, and `-subjects` gives the values: the local
 // installation binds its test users by `sub` (REQ-SUBJ-044), and the identity provider makes a user's `sub` when it
 // imports its realm, so the harness reads it there first (tools/harness/upstream-subjects) and this tool fills it in.
@@ -39,7 +43,10 @@ func main() {
 	out := flag.String("out", "", "the directory that receives the plain documents <segment>.jws")
 	bootstrapOut := flag.String("bootstrap-out", "", "the path of the bootstrap file to write (a copy of -bootstrap); none when empty")
 	recipients := flag.String("recipients", "", "a file with the thumbprints of the wrap recipients, one per line (# starts a comment); they fill the empty list of the KeyPlan source")
-	recoveryKeys := flag.String("recovery-keys", "", "a file with the public keys of the backup recovery recipients, one per line (SubjectPublicKeyInfo, base64url without padding; # starts a comment); they become recovery_keys of the KeyPlan, and their thumbprints go in -recipients")
+	recoveryKeys := flag.String("recovery-keys", "", "a file with the public keys of the backup recovery recipients, one per line in base64url without padding (# starts a comment); they become recovery_keys of the KeyPlan: each a SubjectPublicKeyInfo, whose thumbprint goes in -recipients, or a public pair")
+	nodeKeys := flag.String("node-keys", "", "a file with the public pairs of the nodes, one per line as key@'s check prints it after \"pair public key: \" (# starts a comment); they become node_keys of the KeyPlan, and the recipients are computed (not with -recipients)")
+	backupKeysFile := flag.String("backup-keys", "", "a file with lines `<role> <public pair>` that replace the P-384 keys of the BackupPlan (# starts a comment)")
+	newBackup := flag.String("new-backup-keys", "", "make a new pair for each role of a BackupPlan, write the public halves to this new file as -backup-keys reads it, and seed nothing; the private halves are kept nowhere")
 	subjectsFile := flag.String("subjects", "", "a file with the subjects of the test users, a user and its sub on each line (# starts a comment); each fills the placeholder {{sub:<user>}} of a source")
 	slotMap := flag.String("slot-map", "", "a file with the slot map entries of the nodes, one JSON object per line as key@'s check prints it after \"slot map: \" (# starts a comment); they fill the empty slot map of the KeyPlan source")
 	edit := flag.Bool("edit", false, "change the copy of the sources in -config in place (-purpose, -token-certificate) and seed nothing")
@@ -47,6 +54,17 @@ func main() {
 	flag.Var(&purposes, "purpose", "with -edit: a KeyPurposePlan as a JSON object, added to the KeyPlan before the purpose data (repeatable)")
 	tokenCert := flag.Bool("token-certificate", false, "with -edit: turn the Boundary's token certificate on")
 	flag.Parse()
+	if *newBackup != "" {
+		if flag.NArg() != 0 || flag.NFlag() != 1 {
+			fmt.Fprintln(os.Stderr, "config-seed: -new-backup-keys goes alone")
+			os.Exit(2)
+		}
+		if err := NewBackupKeys(*newBackup); err != nil {
+			fmt.Fprintf(os.Stderr, "config-seed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *edit {
 		if flag.NArg() != 0 || (len(purposes) == 0 && !*tokenCert) {
 			fmt.Fprintln(os.Stderr, "config-seed: -edit needs -purpose or -token-certificate, and there are no arguments")
@@ -98,9 +116,24 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	var nodes, backup []string
+	if *nodeKeys != "" {
+		var err error
+		if nodes, err = readLines(*nodeKeys); err != nil {
+			fmt.Fprintf(os.Stderr, "config-seed: node keys: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	if *backupKeysFile != "" {
+		var err error
+		if backup, err = readLines(*backupKeysFile); err != nil {
+			fmt.Fprintf(os.Stderr, "config-seed: backup keys: %v\n", err)
+			os.Exit(1)
+		}
+	}
 	docs, err := Run(Options{
 		ConfigDir: *configDir, BootstrapTemplate: *template, Out: *out, BootstrapOut: *bootstrapOut,
-		Recipients: ids, RecoveryKeys: recovery, Subjects: subjects, SlotMap: entries,
+		Recipients: ids, RecoveryKeys: recovery, NodeKeys: nodes, BackupKeys: backup, Subjects: subjects, SlotMap: entries,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config-seed: %v\n", err)

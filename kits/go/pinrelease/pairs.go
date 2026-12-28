@@ -56,6 +56,16 @@ func PairOf(public []byte) (Pair, error) {
 	return Pair{Label: p.Label(), Point: p.P384()}, nil
 }
 
+// JoinPair joins the two public halves of a pair in atoom's encoding, for whoever makes a pair rather than reads one:
+// the ML-KEM-1024 encapsulation key, then the uncompressed P-384 point.
+func JoinPair(mlkem1024, p384Point []byte) ([]byte, error) {
+	p, err := pair.NewPublic(mlkem1024, p384Point)
+	if err != nil {
+		return nil, err
+	}
+	return p.Bytes(), nil
+}
+
 // IsThumbprint says whether s has the form of an RFC 7638 thumbprint: the unpadded base64url of 32 bytes, in its one
 // spelling.
 func IsThumbprint(s string) bool {

@@ -14,7 +14,13 @@
 # $state/slot-map, each board's slot map entry as its key@ check prints it, which the KeyPlan carries so that a board's
 # peers can release its PIN (ADR 0006, "Touch and PIN"); the boards' KeyPlan names the pin-release purpose (slot 87).
 #
+# The keys have one form (form-lib.sh). With pairs the KeyPlan carries the pair of each listed board, from $state/pairs
+# (`boards-recipients`), and the BackupPlan gets the pairs of $state/backup-pairs, which the operator writes: one line
+# `restore PAIR` and one line `recovery PAIR`, each a public pair as `store restore pair` prints it. The recovery pair is
+# listed in the KeyPlan too, so that data keys are wrapped for it. A missing pair stops the run before it changes anything.
+#
 # Input, from the environment and never from the repository:
+#   SLUIS_BOARDS_KEY_FORM           pair or p384 (form-lib.sh)
 #   SLUIS_BOARDS_X509_INTERMEDIATE  1 adds the key of the boundary's X.509 intermediate (slot 9c) to the KeyPlan and turns the
 #                                  token certificate on in the Boundary (`"token_certificate": true`), which is what the
 #                                  intermediate is for until the PKI add-on; unset, the plan does not list it and the
@@ -30,6 +36,35 @@ src=tests/installations/local/config
 host=sluis.dev.boards.test
 client=${SLUIS_UPSTREAM_CLIENT_BOARDS:-sluis-boards}
 [[ "$client" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "prepare: refusing the client id" >&2; exit 2; }
+# shellcheck source=deploy/boards/form-lib.sh
+. deploy/boards/form-lib.sh
+form=$(boards_key_form "$state") || exit 2
+# A plan of pairs needs a pair for every board it lists and the BackupPlan's pairs, before anything is removed.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if [ "$form" = pair ]; then
+	: >"$work/node-keys"
+	if [ -s "$state/recipients" ]; then
+		missing=$(missing_pairs "$state/recipients" "$state/recipients.boards" "$state/pairs")
+		if [ -n "$missing" ]; then
+			echo "prepare: a plan of pairs lists the pair of every board of the installation, and there is none for:" >&2
+			printf '%s\n' "$missing" | sed 's/^/prepare:   /' >&2
+			echo "prepare: nothing was changed. Run 'just boards-recipients' with that board in SLUIS_BOARDS, or set SLUIS_BOARDS_KEY_FORM=p384." >&2
+			exit 1
+		fi
+		while IFS= read -r i; do
+			case "$i" in '' | \#*) continue ;; esac
+			while IFS= read -r owner; do
+				pair_of "$owner" "$i" "$state/pairs" >>"$work/node-keys"
+			done < <(awk -F= -v i="$i" '$1 !~ /^#/ && $2 == i { print $1 }' "$state/recipients.boards")
+		done <"$state/recipients"
+	fi
+	if ! { grep -q '^restore ' "$state/backup-pairs" && grep -q '^recovery ' "$state/backup-pairs"; } 2>/dev/null; then
+		echo "prepare: a BackupPlan of pairs needs $state/backup-pairs with the lines 'restore PAIR' and 'recovery PAIR'; make each pair with 'store restore pair --out FILE', keep the files away from the boards, and write the public pairs there. Nothing was changed." >&2
+		exit 1
+	fi
+	awk '$1 == "recovery" { print $2 }' "$state/backup-pairs" >"$work/recovery-keys"
+fi
 
 rm -rf "$state/config" "$seed"
 mkdir -p "$state/config" "$seed/config" "$seed/credentials"
@@ -65,7 +100,13 @@ fi
 go run ./tools/harness/config-seed -edit -config "$state/config" "${edit[@]}"
 
 recipients=()
-[ ! -s "$state/recipients" ] || recipients=(-recipients "$state/recipients")
+if [ "$form" = pair ]; then
+	# config-seed computes the recipients of a plan of pairs itself.
+	[ ! -s "$work/node-keys" ] || recipients+=(-node-keys "$work/node-keys")
+	recipients+=(-recovery-keys "$work/recovery-keys" -backup-keys "$state/backup-pairs")
+else
+	[ ! -s "$state/recipients" ] || recipients=(-recipients "$state/recipients")
+fi
 # The policy binds the test users by their sub (REQ-SUBJ-044). M1 on the boards signs nobody in (the upstream's secret
 # below is a placeholder too), so each user gets a random UUID that no account has, and the bindings bind nobody.
 go run ./tools/harness/upstream-subjects -config "$state/config" -unbound -out "$state/subjects"
@@ -86,5 +127,7 @@ go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/inst
 		cp "$kept" "$seed/credentials/sluis-drv-store-credential/$name"
 	done
 )
-echo "prepare: the KeyPlan lists $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/recipients" 2>/dev/null || echo 0) wrap recipients and $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/slot-map" 2>/dev/null || echo 0) slot map entries"
+printf '%s\n' "$form" >"$state/key-form"
+echo "prepare: the KeyPlan has $form keys"
+echo "prepare: the KeyPlan lists $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/recipients" 2>/dev/null || echo 0) wrap recipients of the boards and $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/slot-map" 2>/dev/null || echo 0) slot map entries"
 echo "prepare: seed in $seed ($(find "$seed/config" -name '*.jws' | wc -l) plain documents, the bootstrap file, $(find "$seed/credentials" -type f | wc -l) credentials)"

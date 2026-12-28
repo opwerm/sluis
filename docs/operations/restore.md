@@ -113,7 +113,7 @@ The new node starts a new audit log under the same id. Give [its copy of the log
 
 ### A restore with pairs
 
-A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key. **Do not use one where the backup matters yet:** `prepare` opens a recovery key that is a pair only from an unlocked [pair file](/reference/cli/#store-restore-pair).
+A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key; [Move an installation to pairs](/operations/pairs/) has the steps. **Do not use one where the backup matters yet:** `prepare` opens a recovery key that is a pair only from an unlocked [pair file](/reference/cli/#store-restore-pair).
 
 The steps for a lost node are the same, with these differences:
 
@@ -191,4 +191,4 @@ The log is not a full list of the holds. A hold is made even when its record can
 
 `just local-restore-smoke` does the [steps](#steps) on the [local installation](/contributing/local-harness/), with the node's key kept: it **deletes the data of the local run's stores**, restores them from an archive it made and compares every item. The same steps by hand are `deploy/local/local.sh restore-window`, `restore plan`, `restore apply` and `restore-end`.
 
-`just local-lost-node-smoke` does [the path of a lost node](#when-the-nodes-key-is-lost): it **deletes every volume of the local run**, brings up a node with a new key, restores onto it and checks the values, the revoked keys, a sign-in and the audit log. `just local-lost-node-smoke stolen` also [leaves the old node's wraps out](#when-the-node-was-stolen).
+`just local-lost-node-smoke` does [the path of a lost node](#when-the-nodes-key-is-lost): it **deletes every volume of the local run**, brings up a node with a new key, restores onto it and checks the values, the revoked keys, a sign-in and the audit log. `just local-lost-node-smoke stolen` also [leaves the old node's wraps out](#when-the-node-was-stolen). It needs a run of P-384 keys (`SLUIS_LOCAL_KEY_FORM=p384 just local-up`), and [moves that run to pairs](/operations/pairs/#the-local-installation) before the node is lost. The other smokes run on pairs, which is what a new local run has.

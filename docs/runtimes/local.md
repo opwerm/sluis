@@ -44,7 +44,7 @@ devbox run -- just local-status
 - **`SLUIS_KEYCLOAK_SECRETS`** names the file `local-idp` writes. Its values are random and never printed.
 - **`local-status`** lists each service with its user id, state and health. `local-logs store key` shows the logs of the services named.
 
-The keys are software keys. key@'s `software` driver refuses to start in a production boundary and warns in a staging one, so these keys guard development data only ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)). To run the images of a release instead of building them, see [Images](/contributing/local-harness/#images). To see what store@ reads at start and to validate it, see [Read the bootstrap file](/contributing/local-harness/#read-the-bootstrap-file) and [Check the configuration](/contributing/local-harness/#check-the-configuration).
+The keys of a new run are pairs of an ML-KEM-1024 and a P-384 key; `SLUIS_LOCAL_KEY_FORM=p384` starts a run of the older P-384 keys, which images of a release without pairs need ([The first start](/contributing/local-harness/#the-first-start)). The keys are software keys. key@'s `software` driver refuses to start in a production boundary and warns in a staging one, so these keys guard development data only ([0006](/decisions/0006-keys-and-sealing/#floors-in-code)). To run the images of a release instead of building them, see [Images](/contributing/local-harness/#images). To see what store@ reads at start and to validate it, see [Read the bootstrap file](/contributing/local-harness/#read-the-bootstrap-file) and [Check the configuration](/contributing/local-harness/#check-the-configuration).
 
 ## Sign in as alice
 

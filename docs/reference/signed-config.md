@@ -109,6 +109,8 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 3. Publish the `KeyPlan` of pairs to all boards. The rewrap pass adds a pair wrap for every listed recipient to every data key. The older wraps stay.
 4. Run `key check --wraps` until no data key lacks a wrap.
 
+[Move an installation to pairs](/operations/pairs/) has every step, the commands of the harness and the way back.
+
 While some boards hold the older plan and others the plan of pairs, two boards that make the first key of one name at the same moment do not see each other, and each makes its own. So publish the plan to all boards together, and add no tenant and no KV store while it arrives.
 
 A plan can be put back. key@ opens both forms of a wrap under both plans, and the rewrap pass then adds the older wraps that are missing.

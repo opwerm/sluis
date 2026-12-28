@@ -124,6 +124,14 @@ case "$cmd" in
 	[ -n "${!id_var:-}" ] || exit 1
 	echo "wrapping key id: ${!id_var}"
 	echo "wrapping key listed: ${LISTED:-true}"
+	pair_var="PAIR_$key"
+	if [ -n "${!pair_var:-}" ]; then
+		echo "pair public key: ${!pair_var}"
+		echo "pair label: $(printf '%052d' 7 | tr 0-9 a-j)"
+		echo "pair listed: ${PAIRLISTED:-true}"
+	else
+		echo "pair: none yet"
+	fi
 	echo "slot map: {\"node\":\"$board\",\"slots\":[{\"slot\":\"9d\",\"purpose\":\"wrapping\",\"public_key\":\"${!id_var}\"}]}"
 	;;
 *systemctl*) eval "$cmd" ;;
@@ -336,4 +344,101 @@ grep -q "^board c.test: unlocked (no card driver, so no PIN)$" "$work/out" || { 
 grep -q "^board d.test: lock state UNKNOWN" "$work/out" || { echo "FAIL status: an unreadable lock is not said: $(cat "$work/out")"; fail=1; }
 [ "$(grep '^board [a-d].test: ' "$work/out" | grep -vc 'rqlite firewall')" = 4 ] && echo "ok   status: one line for each board, from the card driver" || { echo "FAIL status: not one line each: $(cat "$work/out")"; fail=1; }
 LOCKSTATE_a_test=unknown refuses "status: a board whose lock cannot be read fails the run" env SLUIS_BOARDS=a.test ./deploy/boards/boards.sh status
+
+# The form of the keys (ADR 0101): a plan lists pairs only when the operator says so and every board of the installation has
+# given a pair. PAIR_<board> is the pair a stand-in board prints; a board without it is a release without pairs.
+mkpair() { printf '%02220d' "$1" | tr 0-9 A-J; }
+says() { grep -qF -- "$1" "$work/out" || { echo "FAIL the output does not say '$1': $(cut -c1-300 "$work/out")"; fail=1; }; }
+snapshot() { (cd "$work/state" && for f in $(find . -type f | sort); do echo "$f"; cat "$f"; done) | sha256sum; }
+unchanged() { [ "$(snapshot)" = "$before" ] || { echo "FAIL a refused run changed the state"; fail=1; }; }
+form_is() { [ "$(cat "$work/state/key-form" 2>/dev/null)" = "$1" ] || { echo "FAIL the recorded form is '$(cat "$work/state/key-form" 2>/dev/null)', want $1"; fail=1; }; }
+pair_line() { grep -qxF "$1=$2 $3" "$work/state/pairs" || { echo "FAIL the pairs file lacks the pair of $1"; fail=1; }; }
+
+rm -rf "$work/state" "$work/log"
+mkdir -p "$work/state"
+ID_a_test=$(mkid 1) ID_b_test=$(mkid 2) ID_c_test=$(mkid 3)
+PAIR_a_test=$(mkpair 1) PAIR_b_test=$(mkpair 2)
+export ID_a_test ID_b_test ID_c_test PAIR_a_test PAIR_b_test
+# The state of an installation from before pairs: ids and the record of boards, no pairs and no form.
+printf '# old\n%s\n%s\n%s\n' "$(mkid 1)" "$(mkid 2)" "$(mkid 3)" | sort >"$work/state/recipients"
+printf 'a.test=%s\nb.test=%s\nc.test=%s\n' "$(mkid 1)" "$(mkid 2)" "$(mkid 3)" >"$work/state/recipients.boards"
+export SLUIS_BOARDS="a.test b.test c.test"
+check "with no record of a form the plan is of P-384 keys, whatever pairs the boards give" deploy/boards/boards.sh recipients
+form_is p384
+pair_line a.test "$(mkid 1)" "$(mkpair 1)"
+grep -q '^c.test=' "$work/state/pairs" && { echo "FAIL a board with no pair is in the pairs file"; fail=1; }
+
+before=$(snapshot)
+refuses "pairs are not listed while one board of the run gives none" env SLUIS_BOARDS_KEY_FORM=pair deploy/boards/boards.sh recipients
+says "recipients:   board c.test"
+unchanged
+# A run in switch mode names one board; the others count all the same.
+SLUIS_BOARDS="b.test" refuses "nor while a board that the run does not name gave none" env SLUIS_BOARDS_KEY_FORM=pair SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 deploy/boards/boards.sh recipients
+says "recipients:   board c.test"
+unchanged
+refuses "a form that is neither pair nor p384 is refused" env SLUIS_BOARDS_KEY_FORM=both deploy/boards/boards.sh recipients
+says "want pair or p384"
+unchanged
+refuses "check refuses such a form too" env SLUIS_BOARDS_KEY_FORM=both deploy/boards/boards.sh check
+says "want pair or p384"
+PAIR_c_test=abc refuses "a pair that is not one is refused" deploy/boards/boards.sh recipients
+says "a public pair that is not one"
+unchanged
+
+PAIR_c_test=$(mkpair 3)
+export PAIR_c_test
+check "pairs are listed when the operator says so and every board gave one" env SLUIS_BOARDS_KEY_FORM=pair deploy/boards/boards.sh recipients
+form_is pair
+pair_line c.test "$(mkid 3)" "$(mkpair 3)"
+check "a run of pairs stays one without the variable" deploy/boards/boards.sh recipients
+form_is pair
+
+before=$(snapshot)
+PAIR_b_test='' refuses "once of pairs, a board that gives no pair is refused" deploy/boards/boards.sh recipients
+says "recipients:   board b.test"
+unchanged
+SLUIS_BOARDS="a.test" refuses "a left-out board is still refused with pairs" env ID_a_test="$(mkid 11)" deploy/boards/boards.sh recipients
+says "a board left out, or a key that was replaced"
+unchanged
+
+# A board that switched its key driver has another P-384 half, and so another pair.
+SLUIS_BOARDS="b.test" check "a switched board's id and pair are both replaced" env SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 ID_b_test="$(mkid 22)" PAIR_b_test="$(mkpair 22)" deploy/boards/boards.sh recipients
+[ "$(ids)" = "$(want "$(mkid 1)" "$(mkid 22)" "$(mkid 3)")" ] || { echo "FAIL after the switch the ids are: $(ids)"; fail=1; }
+pair_line b.test "$(mkid 22)" "$(mkpair 22)"
+[ "$(grep -c '^b.test=' "$work/state/pairs")" = 1 ] || { echo "FAIL b.test has more than one pair"; fail=1; }
+ID_b_test=$(mkid 22) PAIR_b_test=$(mkpair 22)
+
+SLUIS_BOARDS="a.test b.test" check "REPLACE drops a board, and the plan of pairs no longer needs its pair" env SLUIS_BOARDS_RECIPIENTS_REPLACE=1 deploy/boards/boards.sh recipients
+[ "$(ids)" = "$(want "$(mkid 1)" "$(mkid 22)")" ] || { echo "FAIL after REPLACE the ids are: $(ids)"; fail=1; }
+
+SLUIS_BOARDS="a.test" LISTED=true PAIRLISTED=false refuses "check fails while the board's pair is not listed" deploy/boards/boards.sh check
+SLUIS_BOARDS="a.test" check "check passes when the pair is listed too" deploy/boards/boards.sh check
+
+# prepare refuses before it removes anything: a pair that is missing, then the BackupPlan's pairs. (A prepare that passes is
+# in handoff-test.sh, which has the repository's sources.)
+mkdir -p "$work/state/config" && : >"$work/state/config/kept"
+cp "$work/state/pairs" "$work/pairs.kept"
+grep -v '^b.test=' "$work/pairs.kept" >"$work/state/pairs"
+before=$(snapshot)
+refuses "prepare refuses a listed board with no pair" deploy/boards/prepare.sh
+says "prepare:   board b.test"
+unchanged
+cp "$work/pairs.kept" "$work/state/pairs"
+before=$(snapshot)
+refuses "prepare refuses a plan of pairs without the BackupPlan's pairs" deploy/boards/prepare.sh
+says "backup-pairs"
+unchanged
+printf 'restore %s\n' "$(mkpair 5)" >"$work/state/backup-pairs"
+before=$(snapshot)
+refuses "prepare refuses backup pairs without the recovery line" deploy/boards/prepare.sh
+says "backup-pairs"
+unchanged
+rm -rf "$work/state/config" "$work/state/backup-pairs"
+
+# The way back (section 4 of the plan): only p384, said by the operator.
+export SLUIS_BOARDS="a.test b.test"
+check "p384 given by the operator goes back" env SLUIS_BOARDS_KEY_FORM=p384 deploy/boards/boards.sh recipients
+form_is p384
+check "and stays so" deploy/boards/boards.sh recipients
+form_is p384
 exit "$fail"

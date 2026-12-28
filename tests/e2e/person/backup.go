@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -98,7 +99,7 @@ func backupSmoke() error {
 	fmt.Println("== 2. a BackupPlan with two keys of the smoke's own")
 	// The plan asks for the copy of the audit log too; its interval is the shortest there is, so within this run a copy
 	// after the first one can only be the one that follows an archive.
-	keyFile, err := writePlan(cfg, tmp, "300s")
+	keyFile, err := writePlan(ctx, cfg, tmp, "300s")
 	if err != nil {
 		return err
 	}
@@ -184,27 +185,32 @@ func backupSmoke() error {
 	return auditTrail(cfg, logCopy, from, []string{"backup.completed"}, "the backup smoke passed")
 }
 
-// writePlan writes the run's own BackupPlan with two new keys, and their private keys into dir. It returns the file of the
-// key of the restore role. A non-empty copyEvery asks for the copy of the audit log at that interval.
-func writePlan(cfg *config, dir, copyEvery string) (keyFile string, err error) {
+// writePlan writes the run's own BackupPlan with two new keys of the run's form, and their private keys into dir
+// (<role>.pair.json, or <role>.pkcs8.der). It returns the file of the key of the restore role. A non-empty copyEvery asks
+// for the copy of the audit log at that interval.
+func writePlan(ctx context.Context, cfg *config, dir, copyEvery string) (keyFile string, err error) {
+	form, err := cfg.keyForm()
+	if err != nil {
+		return "", err
+	}
 	var list []map[string]string
 	for _, role := range []string{"restore", "recovery"} {
-		k, err := ecdh.P384().GenerateKey(rand.Reader)
-		if err != nil {
-			return "", err
-		}
-		pub, err := x509.MarshalPKIXPublicKey(k.PublicKey())
-		if err != nil {
-			return "", err
-		}
-		// Both private halves are written: <role>.pkcs8.der. The key of the restore role is the one returned.
-		der, err := x509.MarshalPKCS8PrivateKey(k)
-		if err != nil {
-			return "", err
-		}
-		file := filepath.Join(dir, role+".pkcs8.der")
-		if err := os.WriteFile(file, der, 0o600); err != nil {
-			return "", err
+		var file string
+		var pub []byte
+		if form == formPair {
+			file = filepath.Join(dir, role+".pair.json")
+			public, _, err := cfg.restorePair(ctx, file)
+			if err != nil {
+				return "", err
+			}
+			if pub, err = base64.RawURLEncoding.DecodeString(public); err != nil {
+				return "", err
+			}
+		} else {
+			file = filepath.Join(dir, role+".pkcs8.der")
+			if pub, err = p384Key(file); err != nil {
+				return "", err
+			}
 		}
 		if role == "restore" {
 			keyFile = file
@@ -222,6 +228,22 @@ func writePlan(cfg *config, dir, copyEvery string) (keyFile string, err error) {
 	return keyFile, os.WriteFile(filepath.Join(cfg.root, ".cache", "local", "backup-plan.json"), plan, 0o600)
 }
 
+// p384Key makes a P-384 key, writes its private half to file (PKCS#8) and returns its public half (SubjectPublicKeyInfo).
+func p384Key(file string) ([]byte, error) {
+	k, err := ecdh.P384().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(file, der, 0o600); err != nil {
+		return nil, err
+	}
+	return x509.MarshalPKIXPublicKey(k.PublicKey())
+}
+
 func (c *config) reseed(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, filepath.Join(c.root, "deploy", "local", "local.sh"), "reseed") //nolint:gosec // the script of this repository
 	cmd.Dir = c.root
@@ -229,6 +251,46 @@ func (c *config) reseed(ctx context.Context) error {
 		return fmt.Errorf("local.sh reseed: %w: %s", err, firstLine(string(out)))
 	}
 	return nil
+}
+
+// The forms of the keys of a run (SLUIS_LOCAL_KEY_FORM; ADR 0101).
+const (
+	formPair = "pair"
+	formP384 = "p384"
+)
+
+// keyForm is the form of the keys of the run, which local.sh keeps in its state. A run with no record is of P-384 keys.
+func (c *config) keyForm() (string, error) {
+	b, err := os.ReadFile(filepath.Join(c.root, ".cache", "local", "key-form"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return formP384, nil
+	case err != nil:
+		return "", err
+	}
+	form := strings.TrimSpace(string(b))
+	if form != formPair && form != formP384 {
+		return "", fmt.Errorf("the run's key form is %q", form)
+	}
+	return form, nil
+}
+
+// restorePair runs `store restore pair`: a pair whose private halves are written to file, and whose public pair, as it
+// prints it (base64url without padding), and label are returned.
+func (c *config) restorePair(ctx context.Context, file string) (public, label string, err error) {
+	out, err := exec.CommandContext(ctx, filepath.Join(c.root, "dist", "local", "bin", "actors", "store"), //nolint:gosec // the store binary of this build
+		"restore", "pair", "--out", file, "--output", "json").Output()
+	if err != nil {
+		return "", "", fmt.Errorf("store restore pair: %w", err)
+	}
+	var made struct {
+		Public string `json:"pair_public_key"`
+		Label  string `json:"pair_label"`
+	}
+	if err := json.Unmarshal(out, &made); err != nil || made.Public == "" || made.Label == "" {
+		return "", "", errors.New("store restore pair printed no pair")
+	}
+	return made.Public, made.Label, nil
 }
 
 // container is the id, the uid and the groups of a service's container.

@@ -192,7 +192,7 @@ func TestRunWritesTheRecipientsIntoTheKeyPlan(t *testing.T) {
 func TestRunWritesTheRecoveryKeysIntoTheKeyPlan(t *testing.T) {
 	dir := t.TempDir()
 	o := options(dir)
-	o.Recipients, o.RecoveryKeys = []string{idB}, []string{"MHYwEA_-"}
+	o.Recipients, o.RecoveryKeys = []string{idB}, []string{olderKey(t)}
 	if _, err := Run(o); err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +200,11 @@ func TestRunWritesTheRecoveryKeysIntoTheKeyPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(doc), "\"recovery_keys\": [\n      \"MHYwEA_-\"\n    ]") {
+	if !strings.Contains(string(doc), "\"recovery_keys\": [\n      \""+o.RecoveryKeys[0]+"\"\n    ]") {
 		t.Fatalf("the KeyPlan does not list the recovery key:\n%s", doc)
 	}
-	for name, keys := range map[string][]string{"padded": {"MHY="}, "standard base64": {"MH+/"}, "a repeat": {"MHY", "MHY"}} {
+	k := o.RecoveryKeys[0]
+	for name, keys := range map[string][]string{"padded": {k + "="}, "standard base64": {"+/" + k[2:]}, "a repeat": {k, k}, "a short one": {k[:156]}} {
 		o.RecoveryKeys = keys
 		if _, err := Run(o); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -340,15 +341,15 @@ func TestTheSlotMapFillsTheEmptyMapOfTheKeyPlan(t *testing.T) {
 func TestTheSubjectsOfAJSONSourceAreFilledInItsStrings(t *testing.T) {
 	src := []byte("{\n  \"default\": {\n    \"first\": [\n      \"workforce/{{sub:alice}}\"\n    ]\n  }\n}\n")
 	used := map[string]bool{}
-	got, err := fillJSON(src, "first-admin", Options{Subjects: map[string]string{"alice": aliceSub}}, used)
+	got, err := fillJSON(src, "first-admin", Options{Subjects: map[string]string{"alice": aliceSub}}, keyInput{}, nil, used)
 	if err != nil || !used["alice"] || string(got) != strings.Replace(string(src), "{{sub:alice}}", aliceSub, 1) {
 		t.Fatalf("fillJSON: %v, used %v\n%s", err, used, got)
 	}
 	plain := []byte(`{"default":{"a":1}}`) // not in the committed layout: kept as it is when nothing is filled
-	if got, err := fillJSON(plain, "tunables", Options{}, map[string]bool{}); err != nil || string(got) != string(plain) {
+	if got, err := fillJSON(plain, "tunables", Options{}, keyInput{}, nil, map[string]bool{}); err != nil || string(got) != string(plain) {
 		t.Fatalf("a source without a placeholder changed: %v %s", err, got)
 	}
-	if _, err := fillJSON(src, "first-admin", Options{}, map[string]bool{}); err == nil {
+	if _, err := fillJSON(src, "first-admin", Options{}, keyInput{}, nil, map[string]bool{}); err == nil {
 		t.Fatal("an unfilled subject was written")
 	}
 }

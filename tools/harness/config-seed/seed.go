@@ -25,10 +25,16 @@ type Options struct {
 	// wrap"). The source key-plan.json holds the empty list `recipients` in its item `default`; with recipients, that
 	// list is filled, and a source without it is an error.
 	Recipients []string
-	// RecoveryKeys are the public keys of the backup recovery recipients, each a SubjectPublicKeyInfo in base64url
-	// without padding, put into the KeyPlan's list `recovery_keys` (ADR 0006, "The backup recovery key"). The
-	// thumbprint of each is one of Recipients; store@ and key@ check that.
+	// RecoveryKeys are the public keys of the backup recovery recipients, each in base64url without padding, put into the
+	// KeyPlan's list `recovery_keys` (ADR 0006, "The backup recovery key"): a SubjectPublicKeyInfo of a P-384 key, whose
+	// thumbprint is one of Recipients (store@ and key@ check that), or a public pair (ADR 0101), whose label this tool
+	// computes and lists.
 	RecoveryKeys []string
+	// NodeKeys are the public pairs of the nodes, each in base64url without padding, put into the KeyPlan's list
+	// `node_keys`. With pairs, `recipients` is computed from NodeKeys and the pairs of RecoveryKeys and none is given.
+	NodeKeys []string
+	// BackupKeys are lines `<role> <public pair>`. Each replaces the P-384 key of its role in the BackupPlan.
+	BackupKeys []string
 	// Subjects are the values of the upstream's subject claim of the test users, by user name. A source names a test
 	// user's account by the placeholder {{sub:<user>}}, because the identity provider makes the value when it imports
 	// its realm (REQ-SUBJ-044: the binding is by `sub`, never by the user name). Each placeholder is replaced with the
@@ -72,8 +78,28 @@ func Run(o Options) ([]string, error) {
 	if err := os.MkdirAll(o.Out, 0o755); err != nil { //nolint:gosec // the documents are read by the file driver, which runs as another user
 		return nil, err
 	}
+	// The input is judged before anything is written.
+	in, err := readKeyInput(o)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := backupKeys(o.BackupKeys)
+	if err != nil {
+		return nil, err
+	}
+	if in.form == formP384 && len(keys) > 0 {
+		return nil, errors.New("the BackupPlan and the KeyPlan change together: the KeyPlan gets P-384 keys, and the backup keys are pairs")
+	}
+	if len(keys) > 0 && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == "backup-plan.json" }) {
+		return nil, errors.New("backup keys are given, and the config directory has no backup-plan.json")
+	}
 	var names []string
 	used := map[string]bool{}
+	type document struct {
+		segment string
+		payload []byte
+	}
+	var documents []document
 	for _, e := range entries {
 		ext := filepath.Ext(e.Name())
 		if e.IsDir() || !slices.Contains(sources, ext) {
@@ -97,18 +123,22 @@ func Run(o Options) ([]string, error) {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		if ext == ".json" {
-			payload, err = fillJSON(payload, segment, o, used)
+			payload, err = fillJSON(payload, segment, o, in, keys, used)
 		} else {
 			payload, err = WithSubjects(payload, o.Subjects, used)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
+		documents = append(documents, document{segment, payload})
+	}
+	// Written only when every document passed: the KeyPlan and the BackupPlan arrive together or not at all.
+	for _, d := range documents {
 		// 0644: the file driver runs as another user than the one that seeds, and a config document is not secret.
-		if err := writeAtomic(filepath.Join(o.Out, segment+".jws"), payload, 0o644); err != nil {
+		if err := writeAtomic(filepath.Join(o.Out, d.segment+".jws"), d.payload, 0o644); err != nil {
 			return nil, err
 		}
-		names = append(names, segment+".jws")
+		names = append(names, d.segment+".jws")
 	}
 	for _, u := range slices.Sorted(maps.Keys(o.Subjects)) {
 		if !used[u] {
@@ -139,7 +169,7 @@ func Run(o Options) ([]string, error) {
 // fillJSON fills a JSON source structurally: the recipients and the slot map of the KeyPlan, and the subjects of the test
 // users in every string. A source that nothing changes is written as it is, byte for byte; a changed one is written again in
 // the layout of the committed sources (tools/internal/jsondoc).
-func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([]byte, error) {
+func fillJSON(source []byte, segment string, o Options, in keyInput, keys map[string][]byte, used map[string]bool) ([]byte, error) {
 	doc, err := jsondoc.Parse(source)
 	if err != nil {
 		return nil, err
@@ -151,8 +181,14 @@ func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([
 		}
 		changed = true
 	}
-	if segment == "key-plan" && len(o.RecoveryKeys) > 0 {
+	if segment == "key-plan" && len(o.RecoveryKeys) > 0 && in.form == formP384 {
 		if err := withRecoveryKeys(doc, o.RecoveryKeys); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if segment == "key-plan" && in.form == formPairs {
+		if err := withPairs(doc, in); err != nil {
 			return nil, err
 		}
 		changed = true
@@ -162,6 +198,18 @@ func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([
 			return nil, err
 		}
 		changed = true
+	}
+	if segment == "key-plan" && in.form == formPairs {
+		if err := checkPairPlan(doc, in); err != nil {
+			return nil, err
+		}
+	}
+	if segment == "backup-plan" {
+		filled, err := fillBackupPlan(doc, keys, in.form)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || filled
 	}
 	filled, n, err := subjectsIn(doc, o.Subjects, used)
 	if err != nil {

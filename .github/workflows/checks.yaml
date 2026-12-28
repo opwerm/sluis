@@ -560,7 +560,13 @@ jobs:
       - run: devbox run -- just local-cli-smoke
       # A lost node (ADR 0091): every volume of the project is DELETED, a new node with a new key takes its place, and
       # `store restore prepare`, `plan` and `apply` bring back what was off the node. The form of a stolen node, which also
-      # leaves the old node's wraps out. It runs last, because what it leaves is another node. About three minutes.
+      # leaves the old node's wraps out. It runs last, because what it leaves is another node. About five minutes.
+      # It starts a run of its own with P-384 keys, the older form, and moves it to pairs (ADR 0101) before the node is lost;
+      # the runs above are of pairs. The images are built already.
+      - run: devbox run -- just local-down
+      - run: devbox run -- just local-up
+        env:
+          SLUIS_LOCAL_KEY_FORM: p384
       - run: devbox run -- just local-lost-node-smoke stolen
       - name: What the project did (on a failure only)
         if: ${{ failure() }}
@@ -587,6 +593,9 @@ jobs:
       SLUIS_LOCAL_SUBNET: 10.99.203.0/24
       SLUIS_UPSTREAM_TARGET: 10.99.203.1:8180
       SLUIS_LOCAL_PRESET: certificate
+      # This job keeps the older form of the keys (ADR 0101) tested until it is removed: the whole run is of P-384 keys, with a
+      # backup at the end. It adds the minute of the backup smoke and no project of its own.
+      SLUIS_LOCAL_KEY_FORM: p384
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -619,6 +628,7 @@ jobs:
       - run: devbox run -- just local-handoff-check
       - run: devbox run -- just local-keyset-check
       - run: devbox run -- just local-cli-smoke
+      - run: devbox run -- just local-backup-smoke
       - name: What the project did (on a failure only)
         if: ${{ failure() }}
         run: |
