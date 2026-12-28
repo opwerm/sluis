@@ -219,6 +219,65 @@ fn load_dir_gives_the_documents_of_a_set_that_passes() {
     );
 }
 
+/// verifies: REQ-BACKUP-100, REQ-BACKUP-101
+/// The date of a plan with one recovery key is judged against the clock by the check alone: a date that has passed and one
+/// more than 366 days away fail it, and both are a set that store@ loads and `explain` describes.
+#[test]
+fn the_date_of_one_recovery_key_fails_the_check_and_not_the_load() {
+    let e = env();
+    let b = bootstrap();
+    // Noon of 2026-12-28.
+    let now = std::time::UNIX_EPOCH + Duration::from_secs(20_815 * 86_400 + 43_200);
+    let plan = |until: &str| {
+        e.edit("backup-plan", |v| {
+            let item = &mut v["default"];
+            item["recipients"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|r| r["role"] == "recovery");
+            item["one_recovery_key_until"] = until.into();
+        });
+    };
+    for (until, why) in [
+        ("2026-12-28", None),
+        ("2027-12-29", None),
+        ("2026-12-27", Some("has passed")),
+        ("2027-12-30", Some("more than 366 days")),
+    ] {
+        plan(until);
+        let checks = offline::check_dir_at(e.docs.path(), &b, now);
+        let failed: Vec<_> = checks.iter().filter(|c| c.result == "fail").collect();
+        match why {
+            None => assert!(failed.is_empty(), "{until}: {checks:?}"),
+            Some(why) => {
+                assert_eq!(failed.len(), 1, "{until}: {checks:?}");
+                assert_eq!(failed[0].name, offline::ONE_RECOVERY_KEY, "{until}");
+                assert_eq!(failed[0].path, "BackupPlan.default.one_recovery_key_until");
+                assert!(failed[0].rule.contains(why), "{until}: {checks:?}");
+            }
+        }
+        assert_eq!(checks.last().map(|c| c.name), Some("set"), "{until}");
+        let (loaded, docs) = offline::load_dir(e.docs.path(), &b, true);
+        assert!(loaded.iter().all(|c| c.result != "fail"), "{loaded:?}");
+        assert!(!docs.is_empty(), "{until}");
+    }
+
+    // The command: `check` refuses a date that has passed whenever it runs, and `explain` still tells what would load.
+    plan("2000-01-01");
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(3), "{all}");
+    assert_eq!(
+        failures(&checks),
+        [
+            "one-recovery-key BackupPlan.default.one_recovery_key_until: has passed: add a second recovery key, or give a \
+             later date"
+        ],
+        "{all}"
+    );
+    let o = validate(&e.bootstrap(), e.docs.path(), &["--explain"]);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+}
+
 /// verifies: REQ-DATA-090, REQ-DATA-132
 /// Each class of rule fails with its kind and its rule, and exits 3.
 #[test]

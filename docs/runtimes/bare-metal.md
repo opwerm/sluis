@@ -147,6 +147,8 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/
 
 A lost board is restored with the backup recovery key only when every data key has a wrap for it ([The backup recovery key](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Listing the key in the `BackupPlan` opens the archives and not the data keys in them: the `KeyPlan` lists it too.
 
+A production installation whose boards have no restore key names the recovery key alone in its `BackupPlan`, with `one_recovery_key_until`. Read [what that means](/operations/restore/#one-recovery-key) first.
+
 1. **Take the public key** as SubjectPublicKeyInfo in DER, the same key as the `role: recovery` entry of the `BackupPlan`. The private key stays off the boards.
 
    ```sh

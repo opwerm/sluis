@@ -276,7 +276,11 @@ fn options(
         host::identify,
     )
     .values(SluisValues)
-    .config_set(SetRules::new(b.boundary.clone()).recording(declared))
+    .config_set(
+        SetRules::new(b.boundary.clone())
+            .recording(declared)
+            .serving(),
+    )
     .events(AuditEvents::new(
         b.boundary.clone(),
         drivers,
@@ -490,7 +494,14 @@ fn validate(f: &Flags, dir: &Path) -> anyhow::Result<()> {
                     Err(e) => c.push(crate::against::unreadable(&e.to_string())),
                 }
             }
-            let (set, docs) = config::offline::load_dir(dir, &b, explain);
+            // `check` judges the dates of the set against this clock; `explain` tells what store@ would load, which no
+            // date stops (ADR 0103).
+            let (set, docs) = if explain {
+                config::offline::load_dir(dir, &b, true)
+            } else {
+                let now = std::time::SystemTime::now();
+                (config::offline::check_dir_at(dir, &b, now), Vec::new())
+            };
             c.extend(set);
             // Only a set that passes its checks is one store@ would load, and only that has effective values.
             if explain && set_loads(&c) {
