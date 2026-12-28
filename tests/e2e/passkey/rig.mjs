@@ -505,7 +505,7 @@ async function passkeySignIn(browser, tab, s) {
   await keycloak(tab, s, client.redirect);
   const linked = await client.answer();
   client.close();
-  check(!!linked.code && requests(tab).some((r) => r.request.url.startsWith(`http://${IDP}`)), '"Continue with your organisation" signs in at the identity provider', linked.error ?? 'code');
+  check(!!linked.code && requests(tab).some((r) => r.request.url.startsWith(`http://${IDP}`)), '"Continue with your account at …" signs in at the identity provider', linked.error ?? 'code');
 
   // A browser that has added no passkey sees no page of sluis.
   const { browserContextId } = await browser.send('Target.createBrowserContext');

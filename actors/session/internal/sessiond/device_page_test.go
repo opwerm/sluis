@@ -226,7 +226,7 @@ func TestAnApprovalOnThePageSignsTheDeviceIn(t *testing.T) {
 	html := string(r.GetBody())
 	for _, want := range []string{
 		`data-sluis-field="client">` + testClient + `<`, `data-sluis-field="address">` + deviceAddress + `<`,
-		`data-sluis-field="time">2026-11-04 09:00:00 UTC<`, `data-sluis-field="user_code">` + ucode + `<`,
+		`data-sluis-field="time">4 Nov 2026, 09:00 UTC<`, `data-sluis-field="user_code">` + ucode + `<`,
 		`tool/1.0 &lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;`, `value="approve"`, `value="deny"`,
 	} {
 		if !strings.Contains(html, want) {

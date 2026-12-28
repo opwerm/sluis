@@ -283,7 +283,7 @@ func TestTheConsentPageShowsWhatIsAsked(t *testing.T) {
 		}
 	}
 	// The end of a consent is 30 days after the page.
-	if want := e.clk.now().Add(30 * 24 * time.Hour).Format("2006-01-02"); !strings.Contains(page, want) {
+	if want := e.clk.now().Add(30 * 24 * time.Hour).Format("2 Jan 2006"); !strings.Contains(page, want) {
 		t.Errorf("the page does not say %s: %s", want, page)
 	}
 	if box := checkbox(c.page.GetBody(), scopeRead); box == "" || !strings.Contains(box, " checked") || !strings.Contains(box, `id="s0" name="s0"`) {

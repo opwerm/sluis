@@ -285,10 +285,10 @@ func writeAgents(b *strings.Builder, views []agentView, more bool) {
 		}
 		return notDeclared
 	}
-	b.WriteString("<ul>\n")
+	b.WriteString("<ul class=\"cards\">\n")
 	for i, v := range views {
 		n := strconv.Itoa(i)
-		b.WriteString(`<li data-sluis-agent="true">
+		b.WriteString(`<li data-sluis-agent="true" class="card">
 <h3 id="agent-` + n + `">` + html.EscapeString(v.client) + mark(v.clientDeclared) + `</h3>
 <dl id="agent-facts-` + n + `">
 <dt>May use</dt><dd>` + html.EscapeString(v.service) + mark(v.serviceDeclared) + `</dd>
@@ -306,9 +306,9 @@ func writeAgents(b *strings.Builder, views []agentView, more bool) {
 		}
 		b.WriteString(`<dt>Since</dt><dd>` + timeElement(v.allowed) + `</dd>
 <dt>Last used</dt><dd>` + timeElement(v.used) + `</dd>
-<dt>Until</dt><dd>` + timeElement(v.ends) + `</dd>
+<dt>Until</dt><dd>` + dayElement(v.ends) + `</dd>
 </dl>
-<button type="submit" name="end" value="` + buttonAgent + n + `" aria-describedby="agent-` + n + ` agent-facts-` + n + `">End ` + html.EscapeString(v.client) + `, allowed ` + v.allowed.UTC().Format("2006-01-02 15:04:05") + ` UTC</button>
+<button type="submit" name="end" value="` + buttonAgent + n + `" aria-describedby="agent-` + n + ` agent-facts-` + n + `">End ` + html.EscapeString(v.client) + `, allowed ` + v.allowed.UTC().Format(dateTimeForm) + `</button>
 </li>
 `)
 	}

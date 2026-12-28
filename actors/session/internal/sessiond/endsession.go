@@ -191,10 +191,10 @@ func (s *Service) signOutForm(ctx context.Context, bs *browserSession, t logoutT
 		asks = `<p>The application <strong>` + html.EscapeString(t.client) + `</strong> asks you to sign out.</p>
 `
 	}
-	buttons := `<button type="submit">Sign out</button>`
+	buttons := `<div class="stack"><button type="submit" class="main">Sign out</button></div>`
 	if fromClient {
-		buttons = `<button type="submit" name="decision" value="` + decisionSignOut + `">Sign out</button>
-<button type="submit" name="decision" value="` + decisionStay + `">Stay signed in</button>`
+		buttons = `<div class="stack"><button type="submit" name="decision" value="` + decisionSignOut + `">Sign out</button>
+<button type="submit" name="decision" value="` + decisionStay + `">Stay signed in</button></div>`
 	}
 	// A sign-out that a client started has no link: following it would lose the way back to the client.
 	others := ""
@@ -219,7 +219,7 @@ func (s *Service) signedOut(ctx context.Context, environment string, form *sessi
 		switch {
 		case err == nil && mayReturn(environment, cl, uri):
 			// The request was a form post, so the redirect is a page that goes on (afterPost).
-			return afterPost(redirect(logoutTarget{uri: uri, state: form.GetState()}.location(), h...))
+			return afterPost(ctx, redirect(logoutTarget{uri: uri, state: form.GetState()}.location(), h...))
 		case err != nil && !errors.Is(err, store.ErrNotFound):
 			// The sessions are ended, so the request does not fail: the person gets the page of sluis.
 			slog.Error("dependency failed", "dependency", "client", "code", connect.CodeOf(err).String())
@@ -246,7 +246,7 @@ func continueSignOutPage(ctx context.Context, r *sessionv2alpha1.EndSessionReque
 	}
 	return htmlPage(ctx, http.StatusOK, "signout-continue", "Sign out", `<p>An application asks you to sign out. Nothing is signed out yet.</p>
 <form method="post" action="/end_session" data-sluis-action="continue">
-`+fields.String()+`<button type="submit">Continue</button>
+`+fields.String()+`<button type="submit" class="main">Continue</button>
 </form>
 `)
 }

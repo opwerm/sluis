@@ -236,11 +236,12 @@ func (s *Service) deviceEntryPage(ctx context.Context, ap *approver, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	return htmlPage(ctx, http.StatusOK, "device-code", "Sign in a device", `<p>Type the code that your device shows. Enter it only if you started the sign-in on that device yourself. Nobody from support will ever ask you to enter a code.</p>
+	return htmlPage(ctx, http.StatusOK, "device-code", "Sign in a device", `<p class="lead">Type the code that your device shows.</p>
+<p class="note">Enter it only if you started the sign-in on that device yourself. Nobody from support will ever ask you to enter a code.</p>
 <form method="post" action="/device" data-sluis-action="device-code">
 `+csrfField(csrf)+`
-<label>Code <input type="text" name="user_code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required></label>
-<button type="submit">Continue</button>
+<p><label>Code <input type="text" name="user_code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required></label></p>
+<div class="stack"><button type="submit" class="main">Continue</button></div>
 </form>
 `, cookie), nil
 }
@@ -437,21 +438,21 @@ func deviceConfirmPage(ctx context.Context, code string, dc *sessionv2alpha1.Dev
 		resource = row("Access to", "resource", res.resource.GetDisplayName()+" ("+res.uri()+")")
 	}
 	return htmlPage(ctx, http.StatusOK, "device-confirm", "Approve this device?",
-		`<p>A device asks to sign in as you. Approve only if you started this yourself, on a device you have in front of you, and it shows the code below. If someone sent you the code or asked you to enter it, choose Deny.</p>
+		`<p class="note">A device asks to sign in as you. Approve only if you started this yourself, on a device you have in front of you, and it shows the code below. If someone sent you the code or asked you to enter it, choose Deny.</p>
 <dl>
 `+row("Code", "user_code", shownUserCode(code))+
 			row("Application", "client", dc.GetClientId())+
 			resource+
 			row("Permissions", "scope", dc.GetScope())+
 			row("Internet address", "address", or(from.GetAddress()))+
-			row("Asked at", "time", dc.GetCreatedAt().AsTime().UTC().Format("2006-01-02 15:04:05 UTC"))+
+			row("Asked at", "time", dc.GetCreatedAt().AsTime().UTC().Format(dateTimeForm))+
 			row("Program", "user_agent", or(from.GetUserAgent()))+
 			`</dl>
 <p>The address and the program are what the device sent, and a device can lie about its program.</p>
 <form method="post" action="/device/decision" data-sluis-action="device-decision">
 `+csrfField(csrf)+`
-<button type="submit" name="decision" value="deny" data-sluis-action="deny">Deny</button>
-<button type="submit" name="decision" value="approve" data-sluis-action="approve">Approve</button>
+<div class="pair"><button type="submit" name="decision" value="deny" data-sluis-action="deny">Deny</button>
+<button type="submit" name="decision" value="approve" data-sluis-action="approve">Approve</button></div>
 </form>
 `, h...)
 }

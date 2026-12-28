@@ -112,7 +112,7 @@ func redirect(location string, h ...*typev2alpha1.Header) *connect.Response[type
 // be followed. A redirect becomes a page of status 200 that goes on to the same address by itself (a meta refresh, which is the new
 // page's own navigation and needs no script) and has a link to it; the page keeps the other headers, the cookies among them. Any
 // other answer is returned as it is: the form_post page posts under a policy of its own.
-func afterPost(r *connect.Response[typev2alpha1.HttpReply]) *connect.Response[typev2alpha1.HttpReply] {
+func afterPost(ctx context.Context, r *connect.Response[typev2alpha1.HttpReply]) *connect.Response[typev2alpha1.HttpReply] {
 	if r.Msg.GetStatus() != http.StatusFound {
 		return r
 	}
@@ -125,11 +125,9 @@ func afterPost(r *connect.Response[typev2alpha1.HttpReply]) *connect.Response[ty
 		}
 		hs = append(hs, h)
 	}
-	return reply(http.StatusOK, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=`+to+`"><title>Continue</title></head>
-<body data-sluis-page="continue"><p><a href="`+to+`">Continue</a></p>
-</body></html>
-`), hs...)
+	return reply(http.StatusOK, []byte(pageDocument(issuerHost(ctx), `<meta http-equiv="refresh" content="0;url=`+to+`">`,
+		` data-sluis-page="continue"`, "", "Continue", `<p><a href="`+to+`">Continue</a></p>
+`)), hs...)
 }
 
 // errorPage is the answer to an authorize or callback request that cannot be redirected to a client (an unknown
@@ -138,23 +136,19 @@ func afterPost(r *connect.Response[typev2alpha1.HttpReply]) *connect.Response[ty
 // thing that varies is the request identifier, the correlation id that entry made for this request: the person gives it
 // when asking for help, and the audit record of the refusal carries it (REQ-UX-001, REQ-UX-006).
 func errorPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	return reply(http.StatusBadRequest, []byte(errorPageHTML(rpc.CorrelationID(ctx))), append(hs, h...)...)
+	return htmlReply(http.StatusBadRequest, errorPageHTML(issuerHost(ctx), rpc.CorrelationID(ctx)), h...)
 }
 
 // errorPageHTML is the page. The identifier is a token of letters, digits, "-" and "_" (the kit drops any other), and is
 // escaped all the same; with none, as when the page is made outside a request, the page has no reference line.
-func errorPageHTML(requestID string) string {
+func errorPageHTML(host, requestID string) string {
 	ref := ""
 	if requestID != "" {
-		ref = "\n<p>If you ask for help, give this reference: <code>" + html.EscapeString(requestID) + "</code></p>"
+		ref = "\n" + refLineOf(requestID)
 	}
-	return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Sign-in could not continue</title></head>
-<body><h1>Sign-in could not continue</h1>
-<p>The request was not valid. Go back to the application and start again.</p>` + ref + `
-</body></html>
-`
+	return pageDocument(host, "", "", "", "Sign-in could not continue",
+		`<p>The request was not valid. Go back to the application and start again.</p>`+ref+`
+`)
 }
 
 // responseModeFormPost is the response_mode that asks for the answer as an auto-submitting form (OAuth 2.0 Form Post
@@ -225,9 +219,7 @@ func formPostPage(u *url.URL, state, issuer string, params url.Values, h ...*typ
 	}
 	sort.Strings(names)
 	var b strings.Builder
-	b.WriteString(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Continue</title></head>
-<body><form method="post" action="` + html.EscapeString(u.String()) + `">
+	b.WriteString(`<form method="post" action="` + html.EscapeString(u.String()) + `">
 `)
 	for _, k := range names {
 		for _, v := range fields[k] {
@@ -237,10 +229,8 @@ func formPostPage(u *url.URL, state, issuer string, params url.Values, h ...*typ
 	b.WriteString(`<noscript><p>Your browser does not run scripts. Press the button to go back to the application.</p><button type="submit">Continue</button></noscript>
 </form>
 <script>` + formPostScript + `</script>
-</body></html>
 `)
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	out := reply(http.StatusOK, []byte(b.String()), append(hs, h...)...)
+	out := htmlReply(http.StatusOK, pageDocument(hostOf(issuer), "", "", "", "Continue", b.String()), h...)
 	out.Msg.FormPostOrigin = strings.ToLower(u.Scheme) + "://" + u.Host
 	return out, nil
 }

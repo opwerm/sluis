@@ -347,7 +347,7 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	}); err != nil {
 		return nil, err
 	}
-	return htmlPage(ctx, http.StatusOK, "agent-consent", "Allow an agent?", body, append(headers, cookie)...), nil
+	return htmlPage(ctx, http.StatusOK, "agent-consent", "Allow this agent to act for you?", body, append(headers, cookie)...), nil
 }
 
 // consentView is what the page shows.
@@ -366,7 +366,9 @@ func consentBody(v consentView) string {
 	row := func(name, field, value string) {
 		b.WriteString(`<dt>` + name + `</dt><dd data-sluis-field="` + field + `">` + html.EscapeString(value) + "</dd>\n")
 	}
-	b.WriteString(`<p>A program asks to act for you. It is an agent: it can work while you are away. Allow it only if you started this yourself, just now. If you are not sure, choose Deny.</p>
+	b.WriteString(`<p class="note"><strong>Allow it only if you started this yourself, just now.</strong> If you are not sure, choose Deny.</p>
+<p class="lead">A program asks to act for you. It is an agent: it can work while you are away.</p>
+<p class="lead" data-sluis-field="offline">The program can use this while you are not there, without asking you again.</p>
 <dl>
 `)
 	row("Program", "client", v.client)
@@ -379,7 +381,7 @@ func consentBody(v consentView) string {
 <input type="hidden" name="pending" value="` + html.EscapeString(v.pending) + `">
 <fieldset>
 <legend>What the program may do</legend>
-<p>Choose only what it needs. What changes something is not chosen for you.</p>
+<p class="help">Choose only what it needs. What changes something is not chosen for you.</p>
 `)
 	for i, sc := range v.scopes {
 		n := "s" + strconv.Itoa(i)
@@ -387,17 +389,16 @@ func consentBody(v consentView) string {
 		if sc.GetChanges() {
 			checked, mark = "", ` <strong data-sluis-changes="true">(changes things)</strong>`
 		}
-		b.WriteString(`<p><input type="checkbox" id="` + n + `" name="` + n + `" value="` + html.EscapeString(sc.GetName()) + `"` + checked + `> <label for="` + n + `">` +
-			html.EscapeString(sc.GetText()) + mark + "</label></p>\n")
+		b.WriteString(`<div class="check"><input type="checkbox" id="` + n + `" name="` + n + `" value="` + html.EscapeString(sc.GetName()) + `"` + checked + `> <label for="` + n + `">` +
+			html.EscapeString(sc.GetText()) + mark + "</label></div>\n")
 	}
 	b.WriteString(`</fieldset>
-<p data-sluis-field="offline">The program can use this while you are not there, without asking you again.</p>
-<p data-sluis-field="lasts">This lasts until ` + timeElement(v.until) + `. It stops earlier if the program does not use it for ` + spanText(v.idle) + `.</p>
-<p data-sluis-field="signout">Signing out does not end it.</p>
-<p data-sluis-field="end">You can end it on the page of your sign-ins: <a href="` + html.EscapeString(v.sessions) + `">` + html.EscapeString(v.sessions) + `</a></p>
-<p>If you choose nothing, Allow does the same as Deny.</p>
-<button type="submit" name="decision" value="` + decisionDeny + `" data-sluis-action="deny">Deny</button>
-<button type="submit" name="decision" value="` + decisionAllow + `" data-sluis-action="allow">Allow</button>
+<p class="help" data-sluis-field="lasts">This lasts until ` + dayElement(v.until) + `. It stops earlier if the program does not use it for ` + spanText(v.idle) + `.</p>
+<p class="help" data-sluis-field="signout">Signing out does not end it.</p>
+<p class="help" data-sluis-field="end">You can end it on the page of your sign-ins: <a href="` + html.EscapeString(v.sessions) + `">` + html.EscapeString(v.sessions) + `</a></p>
+<p class="help">If you choose nothing, Allow does the same as Deny.</p>
+<div class="pair"><button type="submit" name="decision" value="` + decisionDeny + `" data-sluis-action="deny">Deny</button>
+<button type="submit" name="decision" value="` + decisionAllow + `" data-sluis-action="allow">Allow</button></div>
 </form>
 `)
 	return b.String()
@@ -532,7 +533,7 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 		if err != nil {
 			return nil, internal("redirect", err)
 		}
-		return afterPost(out), nil
+		return afterPost(ctx, out), nil
 	}
 	if r.GetDecision() == decisionDeny {
 		if err := s.record(ctx, audited{action: action, tenant: tenant, subject: who, sluis: facts}); err != nil {
@@ -625,7 +626,7 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, internal("redirect", err)
 	}
-	return afterPost(out), nil
+	return afterPost(ctx, out), nil
 }
 
 // createConsentCode writes the authorization code of an allowed consent, from what AgentConsentDecision has just read. It

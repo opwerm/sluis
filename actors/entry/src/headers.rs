@@ -13,8 +13,10 @@ use sluis_kit::HEADER_CORRELATION;
 
 use crate::handler::Reply;
 
-const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
-frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
+/// The strict policy. Its `style-src` holds the hash of the one style sheet of the pages of `session`
+/// (actors/session/internal/sessiond/page.go, `pageStyle`), which a Go test there compares: nothing else inline is allowed.
+const CSP: &str = "default-src 'self'; style-src 'self' 'sha256-+4DVFhz/P+dwYukxdbEZJGNpGxwYBfqBM3HEOzGT2sc='; \
+img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
 
 /// The one inline script of the form_post page, byte for byte: the text between `<script>` and
 /// `</script>`. The policy below allows exactly this text by its hash, and nothing else inline. The page
@@ -27,13 +29,14 @@ const FORM_POST_SCRIPT: &str = "document.forms[0].submit();";
 
 /// The policy of the one page that needs more: the form_post response of OpenID Connect Form Post
 /// Response Mode 1.0, an HTML form that posts the answer to the client's `redirect_uri` and submits
-/// itself. Everything is denied (`default-src 'none'`: the page loads no style, image or font, and the
-/// form needs none) except the page's one inline script, which is allowed by its SHA-256 hash (CSP
-/// Level 3, `script-src` hash-source), never by `'unsafe-inline'`.
+/// itself. Everything is denied (`default-src 'none'`: the page loads no style sheet, image or font, and the
+/// form needs none) except the page's one inline script and the one style sheet of the pages of `session`, which are
+/// allowed by their SHA-256 hashes (CSP Level 3 hash-source), never by `'unsafe-inline'`.
 ///
 /// `form-action` is not here: it is the web origin of the redirect URI of that response (REQ-AUTHN-079), which a
 /// fixed string cannot hold. [`form_post_policy`] adds it, from the origin that `session` states for the response.
 const CSP_FORM_POST: &str = "default-src 'none'; script-src 'sha256-8lDeP0UDwCO6/RhblgeH/ctdBzjVpJxrXizsnIk3cEQ='; \
+style-src 'sha256-+4DVFhz/P+dwYukxdbEZJGNpGxwYBfqBM3HEOzGT2sc='; \
 frame-ancestors 'none'; base-uri 'none'";
 
 /// The policy of one form_post page: [`CSP_FORM_POST`] and a `form-action` of the web origin the page posts to, so the
@@ -232,7 +235,8 @@ mod tests {
             CSP_FORM_POST.contains("default-src 'none'"),
             "{CSP_FORM_POST}"
         );
-        // Only the policy of the other pages keeps inline style, and neither allows an inline script.
+        // Neither this policy nor the one of the other pages allows an inline script or an inline style but by its hash.
+        assert!(!CSP.contains("unsafe-inline"), "{CSP}");
         let script = |p: &str| {
             p.split(';')
                 .find(|d| d.trim_start().starts_with("script-src"))

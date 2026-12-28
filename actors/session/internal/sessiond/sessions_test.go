@@ -159,8 +159,8 @@ func TestTheSessionsPageListsThePersonsSignIns(t *testing.T) {
 	}
 	other := page[strings.Index(page, `data-sluis-session="other"`):]
 	for _, want := range []string{
-		`<time datetime="2026-11-04T09:00:00Z">2026-11-04 09:00:00 UTC</time>`, "with your identity provider",
-		html.EscapeString(odd) + ", last renewed", "End the sign-in that began 2026-11-04 09:00:00 UTC",
+		`<time datetime="2026-11-04T09:00:00Z">4 Nov 2026, 09:00 UTC</time>`, "with your identity provider",
+		html.EscapeString(odd) + ", last renewed", "End the sign-in that began 4 Nov 2026, 09:00 UTC",
 		`aria-describedby="session-1 facts-1"`,
 	} {
 		if !strings.Contains(other, want) {

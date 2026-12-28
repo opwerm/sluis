@@ -369,9 +369,10 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 
 	var b strings.Builder
 	if note.marker != "" {
-		b.WriteString(`<p role="alert" data-sluis-note="` + note.marker + `">` + note.text + "</p>\n")
+		b.WriteString(`<p class="note" role="alert" data-sluis-note="` + note.marker + `">` + note.text + "</p>\n")
 	}
-	b.WriteString(`<p>These are the sign-ins of your account in browsers. Ending one also ends the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires, and an application may keep its own session.</p>
+	b.WriteString(`<p class="lead">Browsers and agents that are signed in as you. End what you do not recognise.</p>
+<p>These are the sign-ins of your account in browsers. Ending one also ends the sessions that applications and devices started from it: they cannot renew their tokens any more. A token that was already handed out works until it expires, and an application may keep its own session.</p>
 <p><strong>Signing out does not end agent sessions that act for you</strong>: they are under "Agents" below. Your sign-in at your identity provider stays too. Times are in UTC.</p>
 `)
 	if more {
@@ -389,7 +390,8 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	b.WriteString(`<form method="post" action="/sessions" data-sluis-action="sessions">
 ` + csrfField(csrf) + `
 <input type="hidden" name="entries" value="` + html.EscapeString(sealed) + `">
-<ul>
+<h2>Browsers</h2>
+<ul class="cards">
 `)
 	for i, o := range shown {
 		writeSignIn(&b, i, o, i == 0, apps[o.id], life)
@@ -397,8 +399,8 @@ func (s *Service) sessionList(ctx context.Context, tenant string, bs *browserSes
 	b.WriteString("</ul>\n")
 	writeAgents(&b, views, moreAgents)
 	b.WriteString(`<h2>Everywhere</h2>
-<p id="everywhere-what">Ends every sign-in of your account, this browser included, and what applications and devices started from them. It does not end agents.</p>
-<button type="submit" name="end" value="` + endAll + `" aria-describedby="everywhere-what">Sign out everywhere</button>
+<p class="help" id="everywhere-what">Ends every sign-in of your account, this browser included, and what applications and devices started from them. It does not end agents.</p>
+<button type="submit" name="end" value="` + endAll + `" class="danger" aria-describedby="everywhere-what">Sign out everywhere</button>
 </form>
 `)
 	return htmlPage(ctx, note.status, "sessions", "Your sign-ins", b.String(), cookie), nil
@@ -427,10 +429,22 @@ func appsBySession(chains []heldChain, now time.Time, life Lifetimes) map[string
 	return out
 }
 
+// The forms of a date and of a time that a person reads on a page.
+const (
+	dateForm     = "2 Jan 2006"
+	dateTimeForm = "2 Jan 2006, 15:04 UTC"
+)
+
 // timeElement is a time of a page, in UTC and said to be.
 func timeElement(t time.Time) string {
 	t = t.UTC()
-	return `<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format("2006-01-02 15:04:05") + ` UTC</time>`
+	return `<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format(dateTimeForm) + `</time>`
+}
+
+// dayElement is a time of a page of which a person reads only the day, in UTC.
+func dayElement(t time.Time) string {
+	t = t.UTC()
+	return `<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format(dateForm) + `</time>`
 }
 
 // signInTimes is what a list says of one sign-in: when it began, when it ends by itself, when the person last proved who
@@ -472,12 +486,12 @@ func writeSignIn(b *strings.Builder, i int, o *browserSession, this bool, apps [
 		how = "a passkey"
 	}
 	which, name := "other", "Another browser"
-	button := "End the sign-in that began " + started.UTC().Format("2006-01-02 15:04:05") + " UTC"
+	button := "End the sign-in that began " + started.UTC().Format(dateTimeForm)
 	if this {
-		which, name, button = "this", "This browser", "Sign out this browser"
+		which, name, button = "this", `<span class="badge">This browser</span>`, "Sign out this browser"
 	}
-	b.WriteString(`<li data-sluis-session="` + which + `">
-<h2 id="session-` + n + `">` + name + `</h2>
+	b.WriteString(`<li data-sluis-session="` + which + `" class="card">
+<h3 id="session-` + n + `">` + name + `</h3>
 <dl id="facts-` + n + `">
 <dt>Signed in</dt><dd>` + timeElement(started) + `</dd>
 <dt>Ends</dt><dd>` + timeElement(ends) + `</dd>

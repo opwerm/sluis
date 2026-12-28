@@ -32,7 +32,7 @@ const otherACR = "urn:sluis:acr:other"
 // signinPage is what a browser holds once /authorize has shown the page.
 type signinPage struct {
 	options          []byte
-	link             *url.URL // where "Continue with your organisation" goes
+	link             *url.URL // where "Continue with your account at …" goes
 	signin, ceremony string   // the two cookies
 	reply            *typev2alpha1.HttpReply
 }
@@ -385,7 +385,10 @@ func TestTheSignInPageTellsNothingAboutAnyone(t *testing.T) {
 		}
 	}
 
-	// "Continue with your organisation" is the sign-in of every other browser.
+	// "Continue with your account at …" names the upstream's issuer, and is the sign-in of every other browser.
+	if !strings.Contains(b, `data-sluis-action="upstream">Continue with your account at idp.example.test</a>`) {
+		t.Errorf("the link does not say whose account: %s", b)
+	}
 	cb := e2.callback(&sessionv2alpha1.CallbackRequest{
 		Code: "upstream-code-1", State: somebody.link.Query().Get("state"), Iss: "https://idp.example.test/realms/test", Cookie: somebody.signin,
 	})
@@ -394,7 +397,7 @@ func TestTheSignInPageTellsNothingAboutAnyone(t *testing.T) {
 	}
 }
 
-var refLine = regexp.MustCompile(`<p>If you ask for help, give this reference: <code>[^<]*</code></p>\n?`)
+var refLine = regexp.MustCompile(`<p class="ref">If you ask for help, give this reference: <code>[^<]*</code></p>\n?`)
 
 // The marker is a constant: it is set when a passkey is registered and again when one is used, and says nothing of the person.
 //

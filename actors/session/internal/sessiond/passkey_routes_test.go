@@ -240,7 +240,7 @@ func TestTheRegistrationPageHoldsOneConstantScriptAndTheOptionsAsText(t *testing
 	if strings.Contains(body, cookie) {
 		t.Error("the cookie is in the page")
 	}
-	for _, bad := range []string{" onclick=", " onload=", " onsubmit=", "<script src", "javascript:", "<iframe", "<img", "<link", "<style"} {
+	for _, bad := range []string{" onclick=", " onload=", " onsubmit=", "<script src", "javascript:", "<iframe", "<img", "<link", " style="} {
 		if strings.Contains(strings.ToLower(body), bad) {
 			t.Errorf("the page has %q", bad)
 		}
