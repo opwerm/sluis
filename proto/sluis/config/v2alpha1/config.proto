@@ -457,7 +457,7 @@ message BackupRecipient {
   string role = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["restore", "recovery"]}];
   // the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has
   // one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed
-  // twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file. It
-  // does not read a locked file of a pair yet
+  // twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file, and
+  // `store restore prepare` also with the recovery file that ritueel makes
   bytes public_key = 2 [(buf.validate.field).required = true];
 }

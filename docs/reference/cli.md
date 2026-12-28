@@ -361,7 +361,14 @@ It runs on the operator's machine, before [`plan`](#store-restore-plan). It read
 store restore prepare --boundary NAME --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX (--log DIR... --log-key FILE... | --without-log) [--for-archive PUB --for-node PUB --for-node-thumbprint T] --out FILE
 ```
 
-`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`, but here `--identity` may also be [a key file that is locked with a passphrase](/operations/restore/#the-recovery-key-as-a-locked-file), PKCS#8 in PEM or DER. The passphrase is asked once on the terminal (`/dev/tty`), without echo; no flag, environment variable or standard input gives it. A [pair file](#store-restore-pair) is read unlocked only. Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
+`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`, but here `--identity` may also be a file that is locked with a passphrase:
+
+- [a P-384 key](/operations/restore/#the-recovery-key-as-a-locked-file) in PKCS#8, PEM or DER;
+- [a recovery pair](/operations/restore/#a-recovery-pair-as-a-locked-file), in the file `recovery-software.age` that ritueel makes (ADR 0102).
+
+The passphrase is asked once on the terminal (`/dev/tty`), without echo; no flag, environment variable or standard input gives it. For a pair, in this file or in an unlocked [pair file](#store-restore-pair), the command writes `--identity is the pair with the label` and the label to standard error before it reads the archive, so that you can compare it. `plan` and `apply` refuse both kinds of locked file, because they run on a node.
+
+Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
 
 - `--log DIR` is the folder of one log in [a copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log). The folder's name is the log's id. `--log-key FILE` holds the log's verifier key, as `sluis audit verify --key` takes it. Both may be given more than once, for more logs and copies;
 - `--without-log` says that the log is not read, so nothing that was withdrawn after the backup is withheld.
@@ -390,7 +397,7 @@ The document (canonical JSON) holds the archive's SHA-384, the wrap of the archi
 
 The fields are the same in both. Under `restore-input/2`, `identity_thumbprint` and `node_thumbprint` hold the label of a pair, 52 characters, where the key is a pair. An added wrap names its own form in `DataKeyWrap.form`.
 
-It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, a data key wrap of a form that it does not know, another thumbprint or label than the key of `--for-node` has, two public keys that are not of one form, a P-384 key for what is closed to pairs, a document above its limit, and an `--out` that exists. For a locked key file it also refuses, with exit 3, a [scheme or a cost that is not accepted](/operations/restore/#what-prepare-opens), a passphrase that does not open the file, and a run without a terminal. With `--log` it also refuses:
+It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, a data key wrap of a form that it does not know, another thumbprint or label than the key of `--for-node` has, two public keys that are not of one form, a P-384 key for what is closed to pairs, a document above its limit, and an `--out` that exists. For a locked file it also refuses, with exit 3, a form or a cost that is not accepted ([of a P-384 key](/operations/restore/#what-prepare-opens), [of a pair](/operations/restore/#what-prepare-opens-of-a-pair)), a passphrase that does not open the file, and a run without a terminal. For the file of a pair it also refuses a damaged file, and a machine with less memory available than the file takes. With `--log` it also refuses:
 
 - a copy that does not verify, or whose newest checkpoint no `--log-key` signed;
 - a log that holds no `backup.completed` of the archive;

@@ -12,7 +12,7 @@ You can restore only when you have all of these:
 
 - **A node that can open the data keys.** Either a node that the target's KeyPlan lists still has its private key, or you [wrap the data keys for a new node](#when-the-nodes-key-is-lost) with the backup recovery key.
 - **The archive**, in a folder as `<boundary>/<name>.sluis-backup`. It is at most 8 MiB, of the same boundary, and of this release or an older one.
-- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. For an archive of [pairs](#a-restore-with-pairs) it is an unlocked pair file. On your own machine, `prepare` also takes [a file that is locked with a passphrase](#the-recovery-key-as-a-locked-file); `plan` and `apply` take only an unlocked key, and never the recovery key.
+- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. For an archive of [pairs](#a-restore-with-pairs) it is an unlocked pair file. On your own machine, `prepare` also takes a file that is locked with a passphrase: [of a P-384 key](#the-recovery-key-as-a-locked-file) or [of a pair](#a-recovery-pair-as-a-locked-file). `plan` and `apply` take only an unlocked key, and never the recovery key.
 - **The SHA-384 of the archive**, from the audit fact `backup.completed` that names it. Take it from the audit log, not from the file: the archive does not say who wrote it.
 - **The target's configuration**, its secrets and the same release or a newer one.
 
@@ -28,7 +28,7 @@ You can restore only when you have all of these:
 
 A self-hosted installation can hold the backup recovery key as a software key in a file that is locked with a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.
 
-This is for a P-384 key. **A locked file of a [pair](#a-restore-with-pairs) is not read yet** (planned).
+This is for a P-384 key. For a pair see [A recovery pair as a locked file](#a-recovery-pair-as-a-locked-file).
 
 ### Make it
 
@@ -61,9 +61,17 @@ A PKCS#8 `EncryptedPrivateKeyInfo` in PEM or DER, with PBES2 (RFC 8018), AES-256
 |---|---|---|
 | PBKDF2 with HMAC-SHA-256, -384 or -512 | 600,000 rounds | 10,000,000 rounds |
 
-Anything else is refused before the passphrase is asked for. A file locked with scrypt is not accepted, because scrypt is outside the [approved set of algorithms](/decisions/0006-keys-and-sealing/#algorithms).
+Anything else is refused before the passphrase is asked for. A PKCS#8 file locked with scrypt is not accepted, because scrypt is outside the [approved set of algorithms](/decisions/0006-keys-and-sealing/#algorithms). The one exception is [the file of a pair](#a-recovery-pair-as-a-locked-file).
 
 If the command is killed while it asks for the passphrase, `stty sane` gives the echo of the terminal back.
+
+### Keep the open key off the disk
+
+While `prepare` works, the passphrase and the open key are in its memory. It wipes them when it is done, but it does not keep that memory out of swap or out of a core file. This holds for both kinds of locked file, so do this before you run it:
+
+1. Turn swap off: `sudo swapoff -a`. Then `swapon --show` prints nothing. `sudo swapon -a` turns it on again.
+2. Put `prlimit --core=1` before the command, so that a crash writes no core file: `prlimit --core=1 store restore prepare …`. A limit of 0 is not enough: a system that hands core files to a program, such as `systemd-coredump`, still gives it the memory.
+3. Do not let the machine hibernate meanwhile: that writes the memory to the disk.
 
 ### Check that it opens
 
@@ -75,6 +83,60 @@ Do this after you make the key, and again from time to time.
    ```sh
    store restore prepare --boundary NAME --from DIR --identity recovery.pem --expect-sha384 HEX --without-log --out drill.json
    ```
+
+## A recovery pair as a locked file
+
+A recovery key that is a [pair](#a-restore-with-pairs) is kept in one file, `recovery-software.age`, which holds both private halves under a passphrase. [ritueel](https://github.com/opwerm/ritueel) makes it, and not sluis. `store restore prepare` opens the file as it is and asks for the passphrase in the same way as [for a P-384 key](#the-recovery-key-as-a-locked-file).
+
+### Make it and keep it
+
+1. Make the pair with ritueel: [Make a recovery pair](https://github.com/opwerm/ritueel/blob/main/docs/guides/make-a-recovery-pair.md) has the steps. The result is `recovery-software.age` and the public record `recovery-software-pair.json`. ritueel shows the label of the pair: write it down.
+2. Write the public pair, which is all that the installation gets, and compute its label from it. **Go on only when it is the label that ritueel showed:**
+
+   ```sh
+   for half in mlkem1024 p384; do
+     jq -r ".$half" recovery-software-pair.json | base64 -d
+   done > recovery-pair.pub
+   base64 -w0 recovery-pair.pub; echo
+   openssl dgst -sha256 -binary recovery-pair.pub | basenc --base32 -w0 | tr -d '=' | tr 'A-Z' 'a-z'; echo
+   ```
+
+   The public pair goes into the `BackupPlan`, as the `public_key` of the recipient with `role: recovery`. In the `KeyPlan` it goes into `recovery_keys`, and the label into `recipients` ([The two forms](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan)).
+3. Keep the file and the passphrase apart. The file may lie in a password manager. The passphrase is on paper, and never in that password manager.
+4. Do not keep the file only inside a backup that this pair opens.
+5. Keep the public record and the label too, apart from the file.
+
+Whoever has the file can try passphrases on a machine of their own, so the passphrase is all that protects it.
+
+### What `prepare` opens of a pair
+
+Only [the file that ritueel makes](https://github.com/opwerm/ritueel/blob/main/docs/reference/recovery-software.md), version 1 (ADR 0102). It is a file of the format [age](https://age-encryption.org/v1) with one passphrase:
+
+| Part | What is accepted |
+|---|---|
+| Size | At most 8 KiB, with a content of at most 4 KiB |
+| Form | Binary, not armoured |
+| Recipient | Exactly one, of the type `scrypt` |
+| Work factor | From 18 to 22. ritueel writes 18 |
+| Passphrase | 15 characters to 1,024 bytes of UTF-8, without control characters, used as it is typed |
+
+Any other age file is refused before the passphrase is asked for, also one that `age` opens. The command also refuses a content that is not whole or not canonical, and a pair whose public halves are not those of its private ones.
+
+**It takes memory:** a little more than 256 MiB at a work factor of 18, twice as much for each step more, and 4 GiB at 22. When less is available, the command says so with both numbers before it asks for the passphrase. When other programs take the memory meanwhile, the system may end the command instead: close them and run it again. The file is not changed.
+
+[Keep the open key off the disk](#keep-the-open-key-off-the-disk) here too.
+
+### Check that the pair opens
+
+Do this after you make the pair, and again from time to time: run `prepare` with the file over a recent archive, without the three flags of a new node.
+
+```sh
+store restore prepare --boundary NAME --from DIR --identity recovery-software.age --expect-sha384 HEX --without-log --out drill.json
+```
+
+- It prints `--identity is the pair with the label` and the label, before it reads the archive. **Compare the label** with the one that you kept for this pair.
+- When it writes the document, the file opens and the pair is a recipient of the archive. Delete the document.
+- A wrong passphrase and a damaged file have different answers. A change of the few lines that the passphrase opens cannot be told from a wrong passphrase.
 
 ## What was withdrawn after the archive
 
@@ -113,7 +175,7 @@ The new node starts a new audit log under the same id. Give [its copy of the log
 
 ### A restore with pairs
 
-A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key; [Move an installation to pairs](/operations/pairs/) has the steps. **Do not use one where the backup matters yet:** `prepare` opens a recovery key that is a pair only from an unlocked [pair file](/reference/cli/#store-restore-pair).
+A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key; [Move an installation to pairs](/operations/pairs/) has the steps. **Do not use one where the backup matters yet:** the move has not been run on a board yet.
 
 The steps for a lost node are the same, with these differences:
 
@@ -125,7 +187,7 @@ The steps for a lost node are the same, with these differences:
    store restore pair --out restore-pair.json
    ```
 
-4. Give `prepare` the pair file of the recovery key as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, and its label as `--for-node-thumbprint`.
+4. Give `prepare` the [locked file of the recovery pair](#a-recovery-pair-as-a-locked-file) as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, and its label as `--for-node-thumbprint`.
 5. `--identity` of `plan` and `apply` is `restore-pair.json`.
 6. Delete `restore-pair.json` when the restore is done.
 

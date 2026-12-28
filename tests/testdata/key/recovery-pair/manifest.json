@@ -1,0 +1,14 @@
+{
+  "recovery_software": 1,
+  "passphrase": "ritueel test passphrase, not a secret",
+  "file": "pair.age.b64",
+  "content": "content.json",
+  "record": "record.json",
+  "message": {
+    "file": "message.b64",
+    "kdf": "HKDF-SHA384",
+    "aead": "AES-256-GCM",
+    "info": "ritueel recovery pair test vector, never a backup",
+    "plaintext": "a TEST message, closed to a pair"
+  }
+}

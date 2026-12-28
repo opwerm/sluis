@@ -1244,6 +1244,68 @@ requirements:
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
       - {kind: integration-test, ref: "a document of pairs has the second form and one without pairs the first; each under the name of the other is refused"}
+  - id: REQ-BACKUP-096
+    area: BACKUP
+    statement: "`store restore prepare` MUST open the recovery file of a pair that ritueel makes, version 1."
+    rationale: "The recovery pair opens the backups when every node is lost, and this file keeps both its private halves under a passphrase (ADR 0102)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [kits/rust/sluis-recovery/src/tests.rs, actors/store/tests/restore_prepare/recovery.rs]
+    verification:
+      - {kind: test-vectors, ref: "ritueel's two public files open to their contents"}
+      - {kind: integration-test, ref: "prepare makes the same document with the locked file as with the unlocked pair, and the command asks for the passphrase on a pseudo-terminal and shows the label"}
+  - id: REQ-BACKUP-097
+    area: BACKUP
+    statement: "`store restore prepare` MUST refuse an age file of another form or cost before it asks for the passphrase."
+    rationale: "scrypt and ChaCha20-Poly1305 are an exception for one form of file, and a cost that the machine cannot give would end the command after the passphrase was typed (ADR 0102)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [kits/rust/sluis-recovery/src/tests.rs]
+    verification:
+      - {kind: test-vectors, ref: "46 of the public test files of the age format open or are refused as they say"}
+      - {kind: integration-test, ref: "each other form, work factor and size, and a machine with too little memory, is refused in its own words with no question asked; no change of a file opens"}
+  - id: REQ-BACKUP-098
+    area: BACKUP
+    statement: "`store restore prepare` MUST tell a wrong passphrase of a recovery file from a damaged content of the file."
+    rationale: "Who believes that a passphrase is wrong searches for another one, and who knows that the file is damaged takes another copy (ADR 0102)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [kits/rust/sluis-recovery/src/tests.rs]
+    verification:
+      - {kind: integration-test, ref: "a wrong passphrase, a changed header, a changed content and a passphrase outside the rule have different answers"}
+  - id: REQ-BACKUP-099
+    area: BACKUP
+    statement: "`store restore plan` and `store restore apply` MUST refuse a recovery file that is locked with a passphrase."
+    rationale: "Both run on a node, where the recovery key is never used (ADR 0102)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/tests/restore_prepare/recovery.rs]
+    verification:
+      - {kind: integration-test, ref: "both commands refuse the file with exit 3 before they dial anything, also an armoured one and one of another version"}
 
   # ---- the buckets and the copy of the audit log (decision 0090)
   - id: REQ-BACKUP-071

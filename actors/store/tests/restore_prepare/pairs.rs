@@ -32,12 +32,12 @@ fn scalar(of: &Key) -> Vec<u8> {
     private.as_ref().to_vec()
 }
 
-/// A pair in software, made for one test.It does not come from the program, which reads only its file.
-struct Pair {
+/// A pair in software, made for one test. It does not come from the program, which reads only its file.
+pub(super) struct Pair {
     seed: [u8; 64],
     half: Key,
     key: PairKey<Agree>,
-    recipient: PairRecipient,
+    pub(super) recipient: PairRecipient,
 }
 
 impl Pair {
@@ -46,9 +46,13 @@ impl Pair {
     }
 
     /// A pair whose P-384 half is this key: a board that had the key before it had a pair.
-    fn over(half: &Key) -> Self {
+    pub(super) fn over(half: &Key) -> Self {
         let mut seed = [0; 64];
         aws_lc_rs::rand::fill(&mut seed).unwrap();
+        Self::of(seed, half)
+    }
+
+    pub(super) fn of(seed: [u8; 64], half: &Key) -> Self {
         let copy = || PrivateKey::from_private_key(&ECDH_P384, &scalar(half)).unwrap();
         let private = copy();
         let agree: Agree = Box::new(move |peer| {
@@ -69,7 +73,7 @@ impl Pair {
         }
     }
 
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         self.recipient.label().to_owned()
     }
 
@@ -100,7 +104,7 @@ impl Pair {
     }
 
     /// The wrap of a data key of [`KEYS`] for it, as key@ writes it.
-    fn wrap_item(&self, of: usize) -> Item {
+    pub(super) fn wrap_item(&self, of: usize) -> Item {
         let (_, _, scope, purpose, key) = KEYS[of];
         let to = self.label();
         let made = wrap_data_key_for_pair(
@@ -185,9 +189,9 @@ fn backup_plan(w: &World, restore: &Pair, recovery: &Pair) {
 }
 
 /// A lost node of which the recovery key is a pair, and the two pairs of the new node.
-struct Case {
-    lost: Lost,
-    recovery: Pair,
+pub(super) struct Case {
+    pub(super) lost: Lost,
+    pub(super) recovery: Pair,
     lost_node: Pair,
     node: Pair,
     transport: Pair,
@@ -210,12 +214,21 @@ impl Case {
 
     /// Every data key has a pair wrap for the recovery key and one for the lost node.
     fn of_pairs() -> Self {
-        let mut c = Self::new();
+        Self::new().with_pair_wraps()
+    }
+
+    /// As [`Case::of_pairs`], with this recovery key.
+    pub(super) fn recovered_by(recovery: Pair) -> Self {
+        let new = Self::new();
+        Self { recovery, ..new }.with_pair_wraps()
+    }
+
+    fn with_pair_wraps(mut self) -> Self {
         for of in 0..KEYS.len() {
-            let wraps = [c.recovery.wrap_item(of), c.lost_node.wrap_item(of)];
-            add(&mut c.lost.content, wraps);
+            let wraps = [self.recovery.wrap_item(of), self.lost_node.wrap_item(of)];
+            add(&mut self.lost.content, wraps);
         }
-        c
+        self
     }
 
     /// Every data key has the two wraps for P-384 keys.
@@ -239,13 +252,13 @@ impl Case {
         c
     }
 
-    fn archive_for(&self, to: &dyn Recipient) -> Vec<u8> {
+    pub(super) fn archive_for(&self, to: &dyn Recipient) -> Vec<u8> {
         let archive = self.lost.content.write_for(&[to], false);
         self.lost.w.put_archive(BOUNDARY, &archive);
         archive
     }
 
-    fn make<K: NodeKey>(
+    pub(super) fn make<K: NodeKey>(
         &self,
         identity: &KeyFile,
         archive: &[u8],
@@ -266,7 +279,7 @@ impl Case {
         .map(|made| made.input)
     }
 
-    fn rewrap(&self) -> Rewrap<PairRecipient> {
+    pub(super) fn rewrap(&self) -> Rewrap<PairRecipient> {
         let copy = |p: &Pair| PairRecipient::from_bytes(&p.public()).unwrap();
         Rewrap {
             node: copy(&self.node),
