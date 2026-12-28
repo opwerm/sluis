@@ -219,8 +219,8 @@ impl Changes {
             changes.add.entry(kind.to_owned()).or_default().push(item);
         }
         for address in &input.withhold {
-            let may = parts(boundary, address)
-                .is_some_and(|(_, kind, _)| WITHHELD_KINDS.contains(&kind));
+            let may =
+                parts(boundary, address).is_some_and(|(_, kind, _)| WITHHELD_KINDS.contains(&kind));
             if !may {
                 return Err(refused(
                     "withholds an item that is neither of the KV service nor a passkey",
