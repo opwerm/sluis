@@ -338,7 +338,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 		return nil, err
 	}
 	if pk != nil {
-		if out, err = s.passkeySignInPage(ctx, pk, pid, location, hs...); err != nil {
+		if out, err = s.passkeySignInPage(ctx, pk, pid, location, hostOf(up.GetIssuer()), cl.GetDisplayName(), hs...); err != nil {
 			return nil, err
 		}
 	}

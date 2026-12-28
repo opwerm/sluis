@@ -4,6 +4,9 @@ package sessiond_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,10 +20,50 @@ import (
 
 var tags = regexp.MustCompile(`<[^>]*>`)
 
-// pageText is what a person reads in the body of a page: the text between the tags, one space between the pieces.
+// pageText is what a person reads in the main part of a page: the text between the tags, one space between the pieces.
 func pageText(r *typev2alpha1.HttpReply) string {
-	_, body, _ := strings.Cut(string(r.GetBody()), "<body>")
+	_, body, _ := strings.Cut(string(r.GetBody()), "<main>")
 	return strings.Join(strings.Fields(tags.ReplaceAllString(body, " ")), " ")
+}
+
+var (
+	styleElement = regexp.MustCompile(`(?s)<style>(.*?)</style>`)
+	entryStyle   = regexp.MustCompile(`style-src (?:'self' )?'sha256-([A-Za-z0-9+/=]+)'`)
+)
+
+// The hash that entry allows in each of its policies is the hash of the one style sheet the pages have: the two packages
+// are in step, or a browser would show the pages bare. No page has a style attribute, which no policy allows.
+func TestThePageStyleIsTheOneEntryAllowsByHash(t *testing.T) {
+	e := newEnv(t, nil)
+	p := newAuthorize()
+	p.req.ClientId = "nobody"
+	body := string(e.authorize(p.req).GetBody())
+	sheets := styleElement.FindAllStringSubmatch(body, -1)
+	if len(sheets) != 1 || strings.Count(body, "<style") != 1 || strings.Contains(body, " style=") {
+		t.Fatalf("want one style element and no style attribute in %q", body)
+	}
+	for _, want := range []string{`<meta name="viewport" `, `<header class="bar">sluis <span>sluis.dev.local.test</span></header>`, "<h1>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	sum := sha256.Sum256([]byte(sheets[0][1]))
+	served := base64.StdEncoding.EncodeToString(sum[:])
+	for file, n := range map[string]int{"headers.rs": 2, "pages.rs": 2} {
+		src, err := os.ReadFile("../../../entry/src/" + file) //nolint:gosec // one of the two files named above
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := entryStyle.FindAllStringSubmatch(string(src), -1)
+		if len(all) != n {
+			t.Fatalf("entry's %s holds %d style-src hashes, want %d", file, len(all), n)
+		}
+		for _, m := range all {
+			if m[1] != served {
+				t.Errorf("entry's %s allows sha256-%s, the pages have a style sheet with sha256-%s", file, m[1], served)
+			}
+		}
+	}
 }
 
 // A refusal that is shown to a person, because it cannot be sent to the client, shows a generic message and the request

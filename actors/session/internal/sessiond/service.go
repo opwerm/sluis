@@ -133,7 +133,7 @@ func (s *Service) ServerConfig(socket string) rpc.ServerConfig {
 
 // Handler returns the handler of the contract under cfg's interceptor.
 func (s *Service) Handler(cfg rpc.ServerConfig) rpc.Handler {
-	path, h := sessionv2alpha1connect.NewSessionServiceHandler(s, rpc.HandlerOptions(cfg)...)
+	path, h := sessionv2alpha1connect.NewSessionServiceHandler(s, append(rpc.HandlerOptions(cfg), connect.WithInterceptors(s.pageContext()))...)
 	return rpc.Handler{Path: path, H: h}
 }
 

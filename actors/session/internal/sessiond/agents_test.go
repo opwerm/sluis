@@ -139,7 +139,7 @@ func TestTheSessionsPageListsTheAgentSessions(t *testing.T) {
 		"Example assistant</h3>", "<dd>Example mail</dd>", readText + "</dd>",
 		`Send mail as you &amp; delete &lt;drafts&gt; <strong data-sluis-changes="true">(changes things)</strong>`,
 		`mail.archive <em data-sluis-undeclared="true">(no longer declared)</em>`,
-		`value="a0"`, "<dt>Since</dt>", "<dt>Last used</dt>", "<dt>Until</dt>", "2026-12-04",
+		`value="a0"`, "<dt>Since</dt>", "<dt>Last used</dt>", "<dt>Until</dt>", ">4 Dec 2026</time>",
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the newer agent lacks %q\n%s", want, first)

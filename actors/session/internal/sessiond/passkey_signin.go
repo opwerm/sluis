@@ -57,8 +57,9 @@ func (s *Service) passkeyOffered(ctx context.Context, marker, acrValues string) 
 }
 
 // passkeySignInPage begins an assertion for the pending sign-in of the cookie id pendingID and gives the page. location is the
-// upstream's authorization request, and h the headers that the redirect to it would have had.
-func (s *Service) passkeySignInPage(ctx context.Context, pk *PasskeyConfig, pendingID, location string, h ...*typev2alpha1.Header) (*connect.Response[typev2alpha1.HttpReply], error) {
+// upstream's authorization request, and h the headers that the redirect to it would have had. upstream and application are what
+// the page names (passkeySigninHTML).
+func (s *Service) passkeySignInPage(ctx context.Context, pk *PasskeyConfig, pendingID, location, upstream, application string, h ...*typev2alpha1.Header) (*connect.Response[typev2alpha1.HttpReply], error) {
 	options, sealed, err := s.assertBegin(ctx, pk, pendingID)
 	if err != nil {
 		return nil, err
@@ -67,7 +68,8 @@ func (s *Service) passkeySignInPage(ctx context.Context, pk *PasskeyConfig, pend
 	if !ok {
 		return nil, internal("ceremony", errors.New("cookie"))
 	}
-	return passkeySigninHTML(ctx, options, location, append(h, setCeremonyCookie(cookie, int(ceremonyLife/time.Second)))...), nil
+	return passkeySigninHTML(ctx, options, location, upstream, application,
+		append(h, setCeremonyCookie(cookie, int(ceremonyLife/time.Second)))...), nil
 }
 
 // passkeyRefusal is the closed audit reason of an assertion that is refused, and false for an error that is not a refusal.
@@ -175,7 +177,7 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 		if aerr := s.record(ctx, audited{action: actionPasskeySignin, tenant: tenant, subject: who, reason: reasonUpstreamRecheck}); aerr != nil {
 			return nil, aerr
 		}
-		return afterPost(redirect(location, clearCeremonyCookie())), nil
+		return afterPost(ctx, redirect(location, clearCeremonyCookie())), nil
 	}
 
 	// What sluis verified itself, a moment ago: the acr the operator gave passkeys, the methods of the class, and now. The class
@@ -209,7 +211,7 @@ func (s *Service) PasskeySignIn(ctx context.Context, req *connect.Request[sessio
 	case err != nil:
 		return nil, err
 	}
-	return afterPost(out), nil
+	return afterPost(ctx, out), nil
 }
 
 // passkeysOn says whether the installation has passkeys, for a step that works without the answer: a configuration that cannot be
@@ -269,37 +271,38 @@ func (s *Service) sawUpstream(ctx context.Context, tenant, subject, account stri
 
 // passkeySigninScript is the one inline script of the sign-in page, byte for byte, and it holds no data, as passkeyScript: entry
 // allows exactly this text by its hash (actors/entry/src/pages.rs, PASSKEY_SIGNIN_SCRIPT), and a test compares the two.
-const passkeySigninScript = `(function(){var f=document.forms[0],m=document.getElementById("message");f.addEventListener("submit",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseRequestOptionsFromJSON){m.textContent="This browser cannot use a passkey here. Continue with your organisation.";return}var o;try{o=PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent="The passkey could not be started. Continue with your organisation.";return}navigator.credentials.get({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent="The passkey was not used. You can try again, or continue with your organisation."})})})();` //nolint:gosec // a script, not a credential
+const passkeySigninScript = `(function(){var f=document.forms[0],m=document.getElementById("message");f.addEventListener("submit",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseRequestOptionsFromJSON){m.textContent="This browser cannot use a passkey here. Use the other way to sign in.";return}var o;try{o=PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent="The passkey could not be started. Use the other way to sign in.";return}navigator.credentials.get({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent="The passkey was not used. You can try again, or use the other way to sign in."})})})();` //nolint:gosec // a script, not a credential
 
 // passkeySigninHTML is the sign-in page. It asks for no identifier, and its options are the same for everyone but for the challenge
 // (REQ-AUTHN-020): it does not say who has a passkey. The way to the upstream is a plain link, so it works in a browser that runs no
-// scripts.
-func passkeySigninHTML(ctx context.Context, options []byte, location string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	out := reply(http.StatusOK, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Sign in</title></head>
-<body data-sluis-page="passkey-signin"><h1>Sign in</h1>
-<form method="post" action="/passkeys/signin" data-sluis-action="passkey-signin" data-options="`+html.EscapeString(string(options))+`">
+// scripts. upstream is the host of the upstream's issuer, which the link names, and application the client's name, which may be
+// empty.
+func passkeySigninHTML(ctx context.Context, options []byte, location, upstream, application string, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
+	to := ""
+	if application != "" {
+		to = `<p class="lead">to continue to <strong>` + html.EscapeString(application) + "</strong></p>\n"
+	}
+	with := "Continue with your organisation"
+	if upstream != "" {
+		with = "Continue with your account at " + html.EscapeString(upstream)
+	}
+	out := htmlReply(http.StatusOK, pageDocument(issuerHost(ctx), "", ` data-sluis-page="passkey-signin"`, "", "Sign in",
+		to+`<div class="stack"><form method="post" action="/passkeys/signin" data-sluis-action="passkey-signin" data-options="`+html.EscapeString(string(options))+`">
 <input type="hidden" name="response" value="">
-<button type="submit">Use a passkey</button>
+<button type="submit" class="main">Use a passkey</button>
 </form>
-<p><a href="`+html.EscapeString(location)+`" data-sluis-action="upstream">Continue with your organisation</a></p>
+<p class="way"><a href="`+html.EscapeString(location)+`" data-sluis-action="upstream">`+with+`</a></p></div>
 <p id="message" role="status"></p>
-<noscript><p>A passkey needs a browser that runs scripts. You can continue with your organisation.</p></noscript>
+<noscript><p>A passkey needs a browser that runs scripts. You can use the other way to sign in.</p></noscript>
 `+requestRef(ctx)+`<script>`+passkeySigninScript+`</script>
-</body></html>
-`), append(hs, h...)...)
+`), h...)
 	out.Msg.Page = pagePasskeySignin
 	return out
 }
 
 // passkeyRefusedPage is the one answer to an assertion that is refused. It holds no value of the request and does not say why.
 func passkeyRefusedPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	return reply(http.StatusBadRequest, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>The passkey did not sign you in</title></head>
-<body data-sluis-page="passkey-signin-error"><h1>The passkey did not sign you in</h1>
-<p>Go back to the application and start again. If it happens again, continue with your organisation.</p>
-`+requestRef(ctx)+`</body></html>
-`), append(hs, h...)...)
+	return htmlPage(ctx, http.StatusBadRequest, "passkey-signin-error", "The passkey did not sign you in",
+		`<p>Go back to the application and start again. If it happens again, use the other way to sign in.</p>
+`, h...)
 }

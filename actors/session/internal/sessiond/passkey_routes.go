@@ -446,22 +446,16 @@ const (
 // passkeyRegisterPage is the registration page. The options are the JSON of PublicKeyCredentialCreationOptions in a data
 // attribute (escaped, so it is text and not markup); the script is constant. It holds nothing else of the request.
 func passkeyRegisterPage(ctx context.Context, options []byte, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	var b strings.Builder
-	b.WriteString(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Add a passkey</title></head>
-<body data-sluis-page="passkey-register"><h1>Add a passkey</h1>
-<p>Your browser will ask you to make a passkey. The private key stays on your device or in your password manager; sluis keeps only the public key.</p>
-<form method="post" action="/passkeys/register" data-sluis-action="passkey-register" data-options="` + html.EscapeString(string(options)) + `">
+	out := htmlReply(http.StatusOK, pageDocument(issuerHost(ctx), "", ` data-sluis-page="passkey-register"`, "", "Add a passkey",
+		`<p>Your browser will ask you to make a passkey. The private key stays on your device or in your password manager; sluis keeps only the public key.</p>
+<form method="post" action="/passkeys/register" data-sluis-action="passkey-register" data-options="`+html.EscapeString(string(options))+`">
 <input type="hidden" name="response" value="">
-<button type="submit">Add a passkey</button>
+<div class="stack"><button type="submit" class="main">Add a passkey</button></div>
 </form>
 <p id="message" role="status"></p>
 <noscript><p>Adding a passkey needs a browser that runs scripts.</p></noscript>
-` + requestRef(ctx) + `<script>` + passkeyScript + `</script>
-</body></html>
-`)
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	out := reply(http.StatusOK, []byte(b.String()), append(hs, h...)...)
+`+requestRef(ctx)+`<script>`+passkeyScript+`</script>
+`), h...)
 	out.Msg.Page = pagePasskey
 	return out
 }
@@ -472,37 +466,22 @@ func passkeyDonePage(ctx context.Context, class string, h ...*typev2alpha1.Heade
 	if class == classSynced {
 		kind = "a synced passkey, which your password manager or your phone keeps for you"
 	}
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	return reply(http.StatusOK, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Passkey added</title></head>
-<body data-sluis-page="passkey-done"><h1>Passkey added</h1>
-<p>The passkey is added. It is `+kind+`.</p>
-`+requestRef(ctx)+`</body></html>
-`), append(hs, h...)...)
+	return htmlPage(ctx, http.StatusOK, "passkey-done", "Passkey added", `<p>The passkey is added. It is `+kind+`.</p>
+`, h...)
 }
 
 // passkeyErrorPage is the fixed page of a registration that cannot continue. It holds no value of the request.
 func passkeyErrorPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	return reply(http.StatusBadRequest, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>The passkey could not be added</title></head>
-<body data-sluis-page="passkey-error"><h1>The passkey could not be added</h1>
-<p>The request was not valid, or it took too long. Start again from the page that sent you here.</p>
-`+requestRef(ctx)+`</body></html>
-`), append(hs, h...)...)
+	return htmlPage(ctx, http.StatusBadRequest, "passkey-error", "The passkey could not be added", `<p>The request was not valid, or it took too long. Start again from the page that sent you here.</p>
+`, h...)
 }
 
 // passkeyLimitPage tells a person that they have the most passkeys a person may have. Only a person who has just proved who they
 // are gets it, so it tells nobody else anything. There is no way to remove a passkey yet, and the page says whom to ask.
 func passkeyLimitPage(ctx context.Context, h ...*typev2alpha1.Header) *connect.Response[typev2alpha1.HttpReply] {
-	hs := append([]*typev2alpha1.Header{header("Content-Type", "text/html; charset=utf-8")}, noStore()...)
-	return reply(http.StatusBadRequest, []byte(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>You have the most passkeys</title></head>
-<body data-sluis-page="passkey-limit"><h1>You have the most passkeys</h1>
-<p>You already have `+strconv.Itoa(maxPasskeys)+` passkeys, the most one person can have, so this one was not added. The passkeys you have keep working.</p>
+	return htmlPage(ctx, http.StatusBadRequest, "passkey-limit", "You have the most passkeys", `<p>You already have `+strconv.Itoa(maxPasskeys)+` passkeys, the most one person can have, so this one was not added. The passkeys you have keep working.</p>
 <p>You cannot remove a passkey yourself yet. Ask the administrator who runs this sign-in.</p>
-`+requestRef(ctx)+`</body></html>
-`), append(hs, h...)...)
+`, h...)
 }
 
 // requestRef is the line with the request identifier, or nothing when there is none (as errorPageHTML).
@@ -511,5 +490,10 @@ func requestRef(ctx context.Context) string {
 	if id == "" {
 		return ""
 	}
-	return "<p>If you ask for help, give this reference: <code>" + html.EscapeString(id) + "</code></p>\n"
+	return refLineOf(id) + "\n"
+}
+
+// refLineOf is that line for the identifier id.
+func refLineOf(id string) string {
+	return `<p class="ref">If you ask for help, give this reference: <code>` + html.EscapeString(id) + "</code></p>"
 }

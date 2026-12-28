@@ -7,6 +7,7 @@
 //! holds no data: the options of the ceremony are in an attribute of the form, as text. The page posts a form to this origin and
 //! loads nothing, so everything else is denied: `default-src 'none'`, which leaves `connect-src` at none as well, and
 //! `form-action 'self'`. The link of the sign-in page to the upstream is a navigation, which no directive here limits.
+//! Both pages also have the one style sheet of the pages of `session`, allowed by its hash in the same way.
 
 /// A page with a policy of its own.
 #[derive(Debug, PartialEq, Eq)]
@@ -32,14 +33,16 @@ const PASSKEY_SCRIPT: &str = "(function(){var f=document.forms[0],m=document.get
 
 /// The one inline script of the sign-in page, as [`PASSKEY_SCRIPT`] (passkey_signin.go, `passkeySigninScript`).
 #[cfg(test)]
-const PASSKEY_SIGNIN_SCRIPT: &str = "(function(){var f=document.forms[0],m=document.getElementById(\"message\");f.addEventListener(\"submit\",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseRequestOptionsFromJSON){m.textContent=\"This browser cannot use a passkey here. Continue with your organisation.\";return}var o;try{o=PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent=\"The passkey could not be started. Continue with your organisation.\";return}navigator.credentials.get({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent=\"The passkey was not used. You can try again, or continue with your organisation.\"})})})();";
+const PASSKEY_SIGNIN_SCRIPT: &str = "(function(){var f=document.forms[0],m=document.getElementById(\"message\");f.addEventListener(\"submit\",function(e){e.preventDefault();if(!window.PublicKeyCredential||!PublicKeyCredential.parseRequestOptionsFromJSON){m.textContent=\"This browser cannot use a passkey here. Use the other way to sign in.\";return}var o;try{o=PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(f.dataset.options))}catch(x){m.textContent=\"The passkey could not be started. Use the other way to sign in.\";return}navigator.credentials.get({publicKey:o}).then(function(c){f.elements.response.value=JSON.stringify(c.toJSON());f.submit()},function(){m.textContent=\"The passkey was not used. You can try again, or use the other way to sign in.\"})})})();";
 
 /// The policy of the registration page.
 pub(crate) const CSP_PASSKEY: &str = "default-src 'none'; script-src 'sha256-ItJ88/dToB9XgzbCO8XUWMJ2VcXw8QjxEUZGe6QfvH0='; \
+style-src 'sha256-+4DVFhz/P+dwYukxdbEZJGNpGxwYBfqBM3HEOzGT2sc='; \
 frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// The policy of the sign-in page.
-pub(crate) const CSP_PASSKEY_SIGNIN: &str = "default-src 'none'; script-src 'sha256-4J1X5IZo4VsNnvWvOu+YHSl7axSNB1Mrv0A1VQrWDH4='; \
+pub(crate) const CSP_PASSKEY_SIGNIN: &str = "default-src 'none'; script-src 'sha256-kTq6li+TvmU9tEV7Hd4E1TngZcE3NMS/0XM7+RHCw8A='; \
+style-src 'sha256-+4DVFhz/P+dwYukxdbEZJGNpGxwYBfqBM3HEOzGT2sc='; \
 frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// The page of a page word, or `None` for a word `entry` does not know.
@@ -110,8 +113,13 @@ mod tests {
             assert!(
                 !dirs.iter().any(|d| d.starts_with("connect-src")
                     || d.starts_with("img-src")
-                    || d.starts_with("style-src")
                     || d.starts_with("frame-src")),
+                "{policy}"
+            );
+            // One style sheet, by its hash. A test of `session` compares the hash with the sheet the page has.
+            let styles: Vec<&&str> = dirs.iter().filter(|d| d.starts_with("style-src")).collect();
+            assert!(
+                matches!(styles.as_slice(), [s] if s.starts_with("style-src 'sha256-") && s.split(' ').count() == 2),
                 "{policy}"
             );
             assert_eq!(
