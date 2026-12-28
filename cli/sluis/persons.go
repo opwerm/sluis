@@ -5,9 +5,9 @@ package main
 // access token for the same audience. No error message holds a token, a reason or anything the other side wrote. With
 // --local the caller is root on a node and there is no token (persons_local.go).
 //
-// Without --end-sign-ins a hold ends no sign-in. With it, the command ends them all after the hold is in place, and says
-// which of the two was done when only one was. With --local it ends them unless --keep-sign-ins says otherwise: that form
-// is for a stolen account. The passkeys of a person are in persons_passkeys.go.
+// `hold` ends every sign-in and agent session of the person after the hold is in place, unless --keep-sign-ins says
+// otherwise, and says which of the two was done when only one was. It is the same with and without --local. The passkeys
+// of a person are in persons_passkeys.go.
 
 import (
 	"context"
@@ -27,7 +27,7 @@ import (
 const (
 	// maxHolds is the most bytes of an answer: the list of holds is larger than the other answers of the command.
 	maxHolds = 4 << 20
-	// endRounds bounds the calls of `hold --end-sign-ins` while the service says that not everything ended.
+	// endRounds bounds the calls of `hold` that end the sign-ins while the service says that not everything ended.
 	endRounds = 20
 )
 
@@ -41,7 +41,7 @@ type personsOut struct {
 	Held          bool `json:"held,omitempty"`
 	AlreadyHeld   bool `json:"already_held,omitempty"`
 	RecordMissing bool `json:"record_missing,omitempty"`
-	// What `hold --end-sign-ins` or `remove-passkey` ended.
+	// What `hold` or `remove-passkey` ended.
 	SignInsEnded       uint32 `json:"sign_ins_ended,omitempty"`
 	ApplicationsEnded  uint32 `json:"applications_ended,omitempty"`
 	Incomplete         bool   `json:"incomplete,omitempty"`
@@ -72,7 +72,7 @@ type holdOut struct {
 
 func (a *app) personsHoldCommand() command {
 	var issuer, person, reason string
-	var end, keep bool
+	var keep bool
 	var l localFlags
 	return command{
 		name: "persons hold",
@@ -80,25 +80,18 @@ func (a *app) personsHoldCommand() command {
 			kvIssuerFlag(fs, &issuer)
 			personFlag(fs, &person)
 			fs.StringVar(&reason, "reason", "", "why the person is held: up to 256 bytes, shown by sluis persons holds")
-			fs.BoolVar(&end, "end-sign-ins", false, "then end every sign-in and agent session of the person; --local does this by itself")
-			fs.BoolVar(&keep, "keep-sign-ins", false, "with --local, only hold: end no sign-in and no agent session")
+			fs.BoolVar(&keep, "keep-sign-ins", false, "only hold: end no sign-in and no agent session of the person")
 			l.add(fs)
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 || person == "" || reason == "" {
 				return cli.Usage(errors.New("persons hold takes --person <upstream>/<subject claim value> and --reason TEXT"))
 			}
-			if keep && !l.local {
-				return cli.Usage(errors.New("--keep-sign-ins is for --local: without it a hold ends no sign-in"))
-			}
-			if keep && end {
-				return cli.Usage(errors.New("--keep-sign-ins and --end-sign-ins contradict each other"))
-			}
 			way, err := a.personsWay(ctx, issuer, l)
 			if err != nil {
 				return err
 			}
-			return personsHold(ctx, way, person, reason, end || (l.local && !keep), res)
+			return personsHold(ctx, way, person, reason, !keep, res)
 		},
 	}
 }
