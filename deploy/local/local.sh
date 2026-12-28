@@ -5,6 +5,12 @@
 #   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
 #   deploy/local/local.sh key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | vkey
 #   deploy/local/local.sh move-to-pairs [--restore PAIR] [RECOVERY_PAIR...]
+#   deploy/local/local.sh logout-window CA_PEM | logout-window-end
+#
+# The last line is for the conformance suite (tests/conformance/run.sh). session@ has no network here, so it can tell no client
+# of a sign-out. `logout-window` starts it again on the project's network, with CA_PEM (a file of certificates that every uid
+# can read) as its trust roots, and `logout-window-end` starts it again as it was. Nothing else of the project changes, and no
+# data is lost: the sessions are in the store. Both refuse a project whose containers this checkout did not make.
 #
 # The third line is for a lost node (`just local-lost-node-smoke`). `key-check` prints what `key check` says in the running
 # key@; with --wraps it also counts the data keys that lack a wrap. `lose-node` DELETES the containers and every volume: the
@@ -251,10 +257,10 @@ default_subnet() {
 	return 1
 }
 
-# Only `up`, `tamper` and the restore commands (which create containers) give the network its subnet; down, status and
-# logs read the project.
+# Only the commands that create containers (`up`, `tamper`, the restore commands and the others of this list) give the network
+# its subnet; down, status and logs read the project.
 case "${1:-}" in
-up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | move-to-pairs | vkey)
+up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | move-to-pairs | vkey | logout-window | logout-window-end)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -372,7 +378,7 @@ prepare() {
 		set +a
 		[ -n "${SLUIS_LOCAL_CLIENT_SECRET:-}" ] || { echo "local: the secrets file has no SLUIS_LOCAL_CLIENT_SECRET" >&2; exit 1; }
 		printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-secret--workforce"
-		for c in dev example-app oidf-confidential oidf-confidential-2; do
+		for c in dev example-app oidf-confidential oidf-confidential-2 oidf-logout; do
 			[ -s "$state/client-$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/client-$c"
 			cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 		done
@@ -746,6 +752,25 @@ cmd_restore_end() {
 	"${compose[@]}" up -d --wait --wait-timeout 180 || { echo "local: the project did not become healthy after the restore; see 'just local-status' and 'just local-logs'" >&2; cmd_status || true; exit 1; }
 }
 
+cmd_logout_window() { # ca.pem
+	local ca=${1:-}
+	[ -f "$ca" ] || { echo "usage: local.sh logout-window CA_PEM: a file of certificates" >&2; exit 2; }
+	own_project
+	need_env_quiet
+	# The address and the certificate of a delivery are checked as everywhere (kits/go/egress): only the network and the roots differ.
+	printf 'services:\n  session:\n    network_mode: !reset null\n    environment:\n      SSL_CERT_FILE: /logout-ca.pem\n    volumes:\n      - type: bind\n        source: %s\n        target: /logout-ca.pem\n        read_only: true\n' \
+		"$(jq -n --arg path "$(realpath "$ca")" '$path')" >"$state/logout-window.yaml"
+	"${compose[@]}" -f "$state/logout-window.yaml" up -d --no-deps --wait --wait-timeout 120 session ||
+		{ echo "local: session@ did not become healthy with a network; 'deploy/local/local.sh logout-window-end' puts it back" >&2; exit 1; }
+}
+
+cmd_logout_window_end() {
+	own_project
+	need_env_quiet
+	"${compose[@]}" up -d --no-deps --wait --wait-timeout 120 session || { echo "local: session@ did not become healthy without its network; see 'just local-logs session'" >&2; exit 1; }
+	rm -f "$state/logout-window.yaml"
+}
+
 cmd_lose_node() {
 	own_project
 	need_env_quiet
@@ -922,5 +947,7 @@ new-node) cmd_new_node ;;
 list-recipient) shift; cmd_list_recipient "$@" ;;
 list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
 vkey) own_project; need_env_quiet; publish_vkey ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | vkey" >&2; exit 2 ;;
+logout-window) shift; cmd_logout_window "$@" ;;
+logout-window-end) cmd_logout_window_end ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | vkey | logout-window CA_PEM | logout-window-end" >&2; exit 2 ;;
 esac

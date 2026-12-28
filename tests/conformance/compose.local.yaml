@@ -1,10 +1,12 @@
-# The local installation (added to compose.yaml by run.sh): a relay on both networks carries the bytes.
+# The local installation (added to compose.yaml by run.sh): a relay in each direction, on both networks, carries the bytes. The
+# two relays alone are on both networks.
 #
 #   SLUIS_OIDF_NETWORK  the Compose network of the local installation, <project>_default
+#   SLUIS_OIDF_TLS      a directory with leaf.pem and leaf.key for oidf-suite.local.test, from a CA of this run (run.sh makes it)
 services:
   # The installation's issuer is https://sluis.dev.local.test, with no port, and its forwarder serves port 8443 of its container.
   # The issuer's name is given to this relay on the suite's network, at 443, and it carries the bytes to the forwarder, so the TLS the suite sees is the forwarder's and nothing is ended or changed on the
-  # way. This container alone is on both networks.
+  # way.
   relay:
     image: alpine/socat@sha256:466c8a0383e16463fabdb7df01008292fb78d07da60224a46cb5d3142ce122ed
     command: ["TCP-LISTEN:443,fork,reuseaddr", "TCP:forwarder:8443"]
@@ -17,6 +19,26 @@ services:
         aliases: [sluis.dev.local.test]
       installation: {}
     logging: { driver: json-file, options: { max-size: 200k, max-file: "2" } }
+  # The way back, for the logout tokens that sluis posts to the suite (OpenID Connect Back-Channel Logout): the suite has the name
+  # oidf-suite.local.test on the installation's network, which the client oidf-logout registers its address with. sluis delivers to
+  # https only and checks the certificate, so the suite's nginx gets one for that name in place of the one its image made for
+  # itself. The TLS is between sluis and that nginx, which is what the suite judges.
+  logout-relay:
+    image: alpine/socat@sha256:466c8a0383e16463fabdb7df01008292fb78d07da60224a46cb5d3142ce122ed
+    command: ["TCP-LISTEN:8443,fork,reuseaddr", "TCP:nginx:8443"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    networks:
+      default: {}
+      installation:
+        aliases: [oidf-suite.local.test]
+    logging: { driver: json-file, options: { max-size: 200k, max-file: "2" } }
+    depends_on: [nginx]
+  nginx:
+    volumes:
+      - ${SLUIS_OIDF_TLS:?set SLUIS_OIDF_TLS (tests/conformance/run.sh does)}/leaf.pem:/etc/ssl/certs/nginx-selfsigned.crt:ro
+      - ${SLUIS_OIDF_TLS:?set SLUIS_OIDF_TLS (tests/conformance/run.sh does)}/leaf.key:/etc/ssl/private/nginx-selfsigned.key:ro
   server:
     depends_on: [relay]
 networks:

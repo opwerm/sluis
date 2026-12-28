@@ -218,6 +218,90 @@ func TestFormPostAnswersCodeAndErrorAsAFormPost(t *testing.T) {
 		"RejectErrorInUrlQuery", "RejectAuthCodeInUrlQuery")
 }
 
+// signedOutAndStayed fails the test unless the module ended in REVIEW with no failure, after the runner's own browser read the
+// page that asks the person, signed out and was sent nowhere. The suite cannot judge the page, so what the runner saw is the
+// proof. The suite's part of it is that it was not called: a return to it fails these modules.
+func (r runResults) signedOutAndStayed(t *testing.T, plan, module string) {
+	t.Helper()
+	if msg := r.whyNotStayed(plan, module); msg != "" {
+		t.Errorf("%s", msg)
+	}
+}
+
+func (r runResults) whyNotStayed(plan, module string) string {
+	o, ok := r[plan+"/"+module]
+	switch {
+	case !ok:
+		return plan + "/" + module + ": the module did not run"
+	case o.Result != "REVIEW" || len(o.Failures) > 0:
+		return plan + "/" + module + ": the module ended " + o.Result + " with the failures " + list(o.Failures) + ", want REVIEW with none"
+	case !strings.Contains(o.Note, noteStaysSignedOut):
+		return plan + "/" + module + ": the runner did not see a sign-out that stays: " + o.Note
+	}
+	return ""
+}
+
+const logoutModule = "oidcc-rp-initiated-logout"
+
+// The hint of the request is the only thing that names the client: the suite sends no client_id. With the ID token of the
+// sign-in the person is sent back to the client's address with the state (CheckPostLogoutState), and the browser is signed out
+// (a request with prompt=none is refused). With a changed or a foreign token the person is sent nowhere, so the hint was
+// verified. That an expired token is still a hint is proved by the tests of session (endsession_test.go), because the suite
+// sends none.
+//
+// verifies: REQ-SESS-008
+func TestTheHintOfThisInstallationNamesTheClientOfASignOut(t *testing.T) {
+	r := loadRunResults(t)
+	r.passed(t, "rplogout", logoutModule, "CheckPostLogoutState", "CheckErrorFromAuthorizationEndpointIsOneThatRequiredAUserInterface")
+	for _, m := range []string{"-modified-id-token-hint", "-bad-id-token-hint", "-no-id-token-hint"} {
+		r.signedOutAndStayed(t, "rplogout", logoutModule+m)
+	}
+}
+
+// The person is sent to the registered address, with the state and without one, and to no other: not to an address that is not
+// registered, and not to the registered one with a query added.
+//
+// verifies: REQ-SESS-020
+func TestASignOutReturnsToARegisteredAddressAlone(t *testing.T) {
+	r := loadRunResults(t)
+	r.passed(t, "rplogout", logoutModule, "CheckPostLogoutState")
+	r.passed(t, "rplogout", logoutModule+"-no-state")
+	for _, m := range []string{"-bad-post-logout-redirect-uri", "-query-added-to-post-logout-redirect-uri"} {
+		r.signedOutAndStayed(t, "rplogout", logoutModule+m)
+	}
+}
+
+// The client gets a logout token that verifies against the published key set, with the claims iss, aud, iat, jti and events
+// (ValidateLogoutTokenClaims), a sid (CheckLogoutTokenHasSubOrSid) that is the one of the ID token, and no nonce. The suite does
+// not look at the typ and the exp; the tests of session and signer do (logout_test.go, sign.rs). Nor does it compare the sid of
+// two sessions; a test of session does (browser_session_test.go).
+//
+// verifies: REQ-SESS-004, REQ-SESS-009, REQ-SESS-053
+func TestTheClientIsToldOfTheSignOutWithALogoutToken(t *testing.T) {
+	r := loadRunResults(t)
+	r.passed(t, "bclogout", "oidcc-backchannel-rp-initiated-logout", "ExtractLogoutTokenFromBackchannelLogoutRequest",
+		"ValidateLogoutTokenSignature", "ValidateLogoutTokenClaims", "CheckLogoutTokenHasSubOrSid", "CheckLogoutTokenNoNonce",
+		"CheckIdTokenSidMatchesLogoutToken", "CheckPostLogoutState")
+	r.passed(t, "bclogout", "oidcc-backchannel-logout-discovery-endpoint-verification",
+		"CheckDiscEndpointBackchannelLogoutSupported", "CheckDiscEndpointBackchannelLogoutSessionSupported")
+}
+
+// A REVIEW proves a sign-out that stays only when the runner saw one, and the suite found nothing to fail.
+func TestAReviewAloneDoesNotProveASignOutThatStays(t *testing.T) {
+	saw := noteStaysSignedOut + "; the image is a blank stand-in, not a screenshot"
+	r := indexOutcomes([]outcome{
+		{Plan: "p", Module: "stayed", Result: "REVIEW", Note: saw},
+		{Plan: "p", Module: "unseen", Result: "REVIEW", Note: noteAskedAgain},
+		{Plan: "p", Module: "failed", Result: "FAILED", Note: saw, Failures: []string{"A"}},
+		{Plan: "p", Module: "mixed", Result: "REVIEW", Note: saw, Failures: []string{"A"}},
+	})
+	for module, ok := range map[string]bool{"stayed": true, "unseen": false, "failed": false, "mixed": false, "absent": false} {
+		if got := r.whyNotStayed("p", module) == ""; got != ok {
+			t.Errorf("%s: proved = %v, want %v", module, got, ok)
+		}
+	}
+}
+
 // The gate's own logic, which runs everywhere: a requirement is not proved by a module that failed, skipped or did not run,
 // by a condition that did not succeed, or by a refusal that is not the one named.
 func TestTheProofOfARequirementNeedsTheModuleAndTheConditions(t *testing.T) {

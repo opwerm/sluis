@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -160,6 +161,112 @@ func (p *person) visit(ctx context.Context, target string) (seen string, err err
 		return "", fmt.Errorf("the suite did not accept the fragment: status %d", res.StatusCode)
 	}
 	return "", nil
+}
+
+// isSignOut says whether an address the suite asks a person to visit is the installation's end-session endpoint, which
+// answers with a page that asks the person first, and not with a sign-in.
+func isSignOut(target string) bool {
+	u, err := url.Parse(target)
+	return err == nil && u.Scheme == "https" && u.Hostname() == issuerHost && u.Path == "/end_session"
+}
+
+// signOut follows a request to end the session as the person does in the same browser: it reads the page that asks
+// ("signout"), presses "Sign out", and goes where the answer sends the browser. returned says whether that was the suite:
+// sluis sends the person on only to a registered address, by a page that a browser follows by itself ("continue"). With no
+// such address the person stays on the page "signed-out". Any other page, or an address that is not the suite's, is an
+// error: nothing here is taken for a sign-out that was not one.
+func (p *person) signOut(ctx context.Context, target string) (returned bool, err error) {
+	hc := *p.hc
+	hc.Jar = p.drv.Jar()
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	asked, err := p.read(ctx, &hc, target, nil)
+	if err != nil {
+		return false, err
+	}
+	if m := marker(asked); m != "signout" {
+		return false, fmt.Errorf("the end-session endpoint shows the page %q, not the one that asks the person", m)
+	}
+	csrf := csrfRE.FindSubmatch(asked)
+	if csrf == nil {
+		return false, errors.New("the page that asks the person has no form token")
+	}
+	answer, err := p.read(ctx, &hc, "https://"+issuerHost+"/signout",
+		url.Values{"csrf": {html.UnescapeString(string(csrf[1]))}, "decision": {"sign_out"}})
+	if err != nil {
+		return false, err
+	}
+	switch m := marker(answer); m {
+	case "signed-out":
+		return false, nil
+	case "continue":
+	default:
+		return false, fmt.Errorf("the answer to the sign-out is the page %q", m)
+	}
+	link := linkRE.FindSubmatch(answer)
+	if link == nil {
+		return false, errors.New("the page that sends the person on names no address")
+	}
+	back, err := url.Parse(html.UnescapeString(string(link[1])))
+	if err != nil || back.Scheme != "https" || back.Hostname() != suiteHost {
+		return false, errors.New("the sign-out sends the person to an address that is not the suite's")
+	}
+	if _, err := p.read(ctx, p.plain, back.String(), nil); err != nil {
+		return false, fmt.Errorf("the return to the suite: %w", err)
+	}
+	return true, nil
+}
+
+// read asks for a page, or posts a form as the page of the same origin does, and returns its body. An answer other than 200
+// is an error that carries the heading of the page and no address: the query of one holds an ID token.
+func (p *person) read(ctx context.Context, hc *http.Client, target string, form url.Values) ([]byte, error) {
+	method, body := http.MethodGet, io.Reader(http.NoBody)
+	if form != nil {
+		method, body = http.MethodPost, strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, errors.New("not an address")
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	at := req.URL.Host + req.URL.Path
+	res, err := hc.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return nil, fmt.Errorf("%s %s: %w", method, at, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	page, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, at, err)
+	}
+	if p.trace != nil {
+		p.trace(fmt.Sprintf("%s %s %d %q", method, at, res.StatusCode, marker(page)))
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s %s answered %d: %s", method, at, res.StatusCode, title(page))
+	}
+	return page, nil
+}
+
+var (
+	// markerRE is the name that every page of sluis has for a program that reads it.
+	markerRE = regexp.MustCompile(`\sdata-sluis-page="([a-z0-9-]+)"`)
+	csrfRE   = regexp.MustCompile(`\sname="csrf" value="([^"]+)"`)
+	linkRE   = regexp.MustCompile(`<a href="([^"]+)"`)
+)
+
+// marker is the name of a page of sluis, empty for another page.
+func marker(page []byte) string {
+	if m := markerRE.FindSubmatch(page); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 // submitRE finds the address that the suite's page posts the fragment to: xhr.open('POST', "<address>", true), with the

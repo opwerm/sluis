@@ -1606,8 +1606,9 @@ local-kube-smoke:
 # The OpenID Foundation conformance suite against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): the suite in containers, every image pinned by digest, alice signing in where it asks a person to,
 # each module judged against tests/conformance/expected.yaml, then the gate of requirement tests. The plans are the certification
-# plans of Config, Basic and Form Post OP; a run is not a certification (docs/standards/conformance.md). The workflow Conformance
-# runs it.
+# plans of Config, Basic, RP-Initiated Logout, Back-Channel Logout and Form Post OP; a run is not a certification
+# (docs/standards/conformance.md). session is started again before and after the run, so that it can reach the suite. The
+# workflow Conformance runs it.
 local-conformance:
     tests/conformance/run.sh
 
