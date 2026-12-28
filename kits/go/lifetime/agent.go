@@ -3,7 +3,7 @@ package lifetime
 import "time"
 
 // The defaults and the built-in maxima of agent sessions (ADR 0018, "Agent sessions"), and of the cap on how many one
-// person has at one client. signer and store@ hold the same numbers in their own code;
+// person has of one client at one resource. signer and store@ hold the same numbers in their own code;
 // kits/conformance/token/agent-limits.json fixes them, and a test of each compares with it.
 const (
 	// AgentAccess is the lifetime of an agent's access token when TokenLifetime says none, and AgentAccessMaximum the
@@ -21,7 +21,7 @@ const (
 	AgentIdle        = 14 * 24 * time.Hour
 	AgentIdleMaximum = 90 * 24 * time.Hour
 
-	// AgentSessions is how many agent sessions one person has at one client at most, when Boundary says none.
+	// AgentSessions is how many agent sessions of one client a person has at one resource at most, when Boundary says none.
 	AgentSessions        = 5
 	AgentSessionsMaximum = 20
 )

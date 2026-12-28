@@ -513,7 +513,7 @@ func TestAnIssuedAgentSessionIsListedAndEnded(t *testing.T) {
 	}
 }
 
-// capped is an agent installation that allows one agent session of a person and a client.
+// cappedAgentEnv is an agent installation that allows one agent session of a person and a client at each resource.
 func cappedAgentEnv(t *testing.T) *env {
 	t.Helper()
 	e := resourceEnv(t, func(o *options, rs *configv2alpha1.InstallationClient) {
@@ -540,6 +540,29 @@ func TestTheCapIsHeldAtTheRedemption(t *testing.T) {
 	}
 	if !e.hasChain(sid) {
 		t.Error("the first session is gone")
+	}
+}
+
+// The session of another server is not counted where the session is made: with a cap of one, the client gets one at each.
+//
+// verifies: REQ-SESS-032
+func TestTheCapAtTheRedemptionCountsOneResource(t *testing.T) {
+	e := cappedAgentEnv(t)
+	_, one := e.allowed(scopeRead)
+	_, two := e.allowed(scopeRead)
+	elsewhere := sidOf(e.agentTokens(one)["refresh_token"].(string))
+	e.store.change("session-chain", testTenant, elsewhere, func(b []byte) []byte {
+		c := protoOf(t, b, &sessionv2alpha1.SessionChain{})
+		c.Resource, c.ResourceClient = mailURI, mailServer
+		out, err := proto.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	})
+	here := sidOf(e.agentTokens(two)["refresh_token"].(string))
+	if here == elsewhere || !e.hasChain(here) || !e.hasChain(elsewhere) {
+		t.Errorf("the sessions: %s and %s", elsewhere, here)
 	}
 }
 

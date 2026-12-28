@@ -7,6 +7,8 @@ Proposal: [issue #998](https://github.com/truvity/sluis/issues/998).
 
 > **Amended 2026-12-27 by [0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/).** Under "Agent sessions": the directory that disables a person ends an agent session at once only where a directory tells sluis. Until one does, an operator holds the person who leaves, an upstream declares that this is so, and without the declaration it gets no agent sessions. One consent starts one session. The class of a declared client is the field `session_class` of its declaration.
 
+> **Amended 2026-12-28.** Under "Agent sessions": the cap holds for each person, client **and resource**, with the same default of 5 and maximum of 20. An agent session is for one resource, so a coding agent that works at eight servers from two computers needs sixteen, and a cap over all servers would stop it. A client that starts a session on every run is still stopped at each server. The field keeps its name, `Boundary.agent_sessions_per_client`.
+
 ## Context
 
 `signin@<boundary>` keeps the sign-in sessions, the session cookie and each person's freshness per boundary ([0002](/decisions/0002-families-of-actors/)). A refresh token ends at sign-out, at an idle limit and at an absolute limit (REQ-SESS-015). This record is about the sessions of sluis's own sign-in. Browser sessions for websites behind a proxy or a gateway are a different thing: they are the product `session`, described in [its first record](https://github.com/truvity/session/blob/master/docs/decisions/0001-purpose-scope-and-name.md).

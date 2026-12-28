@@ -6,6 +6,8 @@
 
 Proposal: [issue #794](https://github.com/truvity/sluis/issues/794).
 
+> **Amended 2026-12-28 by the note in [0018](/decisions/0018-sign-in-sessions/#agent-sessions).** "The cap on sessions of one client" holds for each resource. Where it is checked does not change.
+
 ## Context
 
 [0018](/decisions/0018-sign-in-sessions/#agent-sessions) says how long an agent session lives and that it starts from a consent. [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/) says what its tokens carry. Four things are open before it can be built:

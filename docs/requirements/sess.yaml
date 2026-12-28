@@ -551,8 +551,8 @@ requirements:
       - {kind: integration-test, ref: "agent session past the consent lifetime; refresh refused"}
   - id: REQ-SESS-032
     area: SESS
-    statement: "sluis MUST refuse a new agent session past the cap of concurrent agent sessions for that person and client."
-    rationale: "A client that starts a session on every run must not pile up live grants (ADR 0018)."
+    statement: "sluis MUST refuse a new agent session past the cap of concurrent agent sessions for that person, client and resource."
+    rationale: "A client that starts a session on every run must not pile up live grants, and a person whose agent works at many servers needs a session for each (ADR 0018)."
     level: MUST
     source: design-decision
     status: done
