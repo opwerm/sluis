@@ -103,6 +103,7 @@ Every page has the same parts: what it is for, the kinds it plays, what sluis as
 | [PostgreSQL](/integrations/postgresql/) | Client profile on `ca` | A database session with a short-lived certificate. |
 | [SSH](/integrations/ssh/) | Client profile on `ssh-ca` | A host login with a short-lived certificate. |
 | [Applications and gateways](/integrations/applications/) | Client profiles | Consoles, applications, gateways and MCP servers trust sluis; cert-manager gets certificates. |
+| [A resource server in Go](/integrations/resource-server/) | Client profiles | An MCP server checks who calls it and asks the server behind it in the caller's name. |
 | [More integrations](/integrations/more/) | `Provisioner`, `FactsSource`, `Notifier` | Chat channels, a team wiki and an on-call tool follow the directory. |
 
 ## Examples are illustrative

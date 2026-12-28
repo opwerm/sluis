@@ -919,3 +919,32 @@ requirements:
     issues: [1842]
     verification:
       - {kind: integration-test, ref: "the token of a staff sign-in and the token of an exchange of a context realm's token carry none of the three claims, and a declared key for one is refused at load"}
+  - id: REQ-TOKEN-059
+    area: TOKEN
+    statement: "The resource-server library MUST accept an access token only from one Authorization header, and only when its header, signature and claims are those of an access token of the configured issuer for the endpoint's client."
+    rationale: "Every server built on the library keeps the same rules of verification, so no server drops one of them (ADR 0021, ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/token_test.go, sdk/resource/server_test.go]
+    verification:
+      - {kind: test-vectors, ref: "the shared token vectors"}
+      - {kind: integration-test, ref: "each claim and header rule, one at a time, and the Authorization header"}
+  - id: REQ-TOKEN-060
+    area: TOKEN
+    statement: "The resource-server library MUST verify only with a key set of its configured issuer that is younger than its max-age and than five minutes, and report that it is unavailable when it has none."
+    rationale: "A retired key stops working in time, and an outage of the issuer lets nobody in."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/keys_test.go]
+    verification:
+      - {kind: integration-test, ref: "max-age, an unknown kid, a failed fetch, a stale set and many callers at once"}

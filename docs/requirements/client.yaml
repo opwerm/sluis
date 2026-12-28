@@ -314,13 +314,15 @@ requirements:
     rationale: "Clients discover the authorization server from the resource."
     level: MUST
     source: v1-parity
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: parity
     runtimes: all
     standards:
       - {id: ST-09, section: "3", depth: Full}
       - {id: ST-05, section: "3", depth: Full}
     issues: [822, 823]
+    tests: [sdk/resource/server_test.go]
     verification:
       - {kind: test-vectors, ref: "own metadata goldens"}
       - {kind: integration-test, ref: "resource proxy discovery test"}
@@ -893,3 +895,103 @@ requirements:
     issues: [912]
     verification:
       - {kind: conformance-suite, ref: "FAPI2-SP (MTLS variant)"}
+  - id: REQ-CLIENT-060
+    area: CLIENT
+    statement: "The resource-server library MUST import only the Go standard library and go-jose."
+    rationale: "Another program takes the library as it is, so the library brings no SDK, no kit and no generated code with it (ADR 0021)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/imports_test.go]
+    verification:
+      - {kind: integration-test, ref: "the list of imports of the library and its test issuer"}
+  - id: REQ-CLIENT-061
+    area: CLIENT
+    statement: "The resource-server library MUST refuse at construction a configuration that is not whole, with a sentence that names the field."
+    rationale: "A half-filled configuration would else be found by the first caller."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/config_test.go]
+    verification:
+      - {kind: integration-test, ref: "each missing or malformed field of the server and of the exchanger"}
+  - id: REQ-CLIENT-062
+    area: CLIENT
+    statement: "An endpoint of the resource-server library MUST take only the token of an agent session sent straight by the agent, unless the endpoint is set to take a person's own token or the token of named servers in front."
+    rationale: "An endpoint is closed to every other kind of caller until its author opens it (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/server_test.go]
+    verification:
+      - {kind: integration-test, ref: "each kind of token against each setting of an endpoint, and two endpoints of one process"}
+  - id: REQ-CLIENT-063
+    area: CLIENT
+    statement: "The resource-server library MUST answer a request that it refuses with the status and the Bearer challenge for its case, and with a body that says nothing of the reason."
+    rationale: "A client learns where to get a token and which scopes it needs, and a stranger learns nothing about what was wrong."
+    level: MUST
+    source: standard
+    status: done
+    milestone: parity
+    runtimes: all
+    standards:
+      - {id: ST-02, section: "3", depth: Partial}
+      - {id: ST-09, section: "5.1", depth: Partial}
+    issues: [830]
+    tests: [sdk/resource/server_test.go]
+    verification:
+      - {kind: integration-test, ref: "no token, a wrong token, a missing scope and an issuer that does not answer"}
+  - id: REQ-CLIENT-064
+    area: CLIENT
+    statement: "The resource-server library MUST NOT show an incoming or an exchanged token in the caller it hands to a program, or in any string, log or JSON form of its types."
+    rationale: "A program that logs what it holds then logs no token."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/server_test.go, sdk/resource/exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "every printed and encoded form of the caller, the context, the server and the exchanger"}
+  - id: REQ-CLIENT-065
+    area: CLIENT
+    statement: "The test issuer of the resource-server library MUST panic at start in a program that is not a test."
+    rationale: "An issuer that signs whatever it is asked must not serve a real program."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/resourcetest/resourcetest_test.go]
+    verification:
+      - {kind: integration-test, ref: "a program that imports the test issuer stops at start"}
+  - id: REQ-CLIENT-066
+    area: CLIENT
+    statement: "The resource-server library MUST bound every request to the issuer in size and time, and follow no redirect of it."
+    rationale: "What answers for the issuer can neither send the library elsewhere nor hold it."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/config_test.go]
+    verification:
+      - {kind: integration-test, ref: "a redirect, a long answer and an answer that never comes"}

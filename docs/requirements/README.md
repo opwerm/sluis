@@ -115,7 +115,7 @@ async fn authorize_refuses_plain_challenges() { /* ... */ }
 - **A test that CI does not run is no evidence.** The collector leaves out Rust tests with `#[ignore]` (on either side of `#[test]`) and Rust tests behind a `#[cfg(...)]` other than `cfg(test)`, on the test or on its module (or `#![cfg(...)]` on the file); Go files whose `//go:build` line is not satisfied by the tags CI runs with (`sluis_test`, on Linux; `atoom_card` is not one of them); and Go tests whose first statement is an unconditional `t.Skip`.
 - **Smoke programs have no tag form.** A program under `tests/e2e/` or a `main` with `harness = false` is not a `#[test]` or a `func TestXxx(t *testing.T)`, and it does not run in CI. A requirement that only such a smoke proves stays `partial` with `gap: smoke-not-in-ci` ("covered only by a smoke that does not run in CI", declared in `index.yaml`), and becomes `done` in the pull request that adds a test CI runs.
 
-`site/scripts/collect-evidence.mjs` scans `actors/`, `cli/`, `drivers/`, `kits/`, `tests/` and `tools/` (Go `*_test.go` files and Rust files; `testdata/`, `target/` and `node_modules/` are skipped) and writes the evidence map `REQ id -> [file:line test]`. `site/scripts/collect-evidence.mjs --out evidence.json` prints it. The status page and `/requirements.json` use the same map.
+`site/scripts/collect-evidence.mjs` scans `actors/`, `cli/`, `drivers/`, `kits/`, `sdk/`, `tests/` and `tools/` (Go `*_test.go` files and Rust files; `testdata/`, `target/` and `node_modules/` are skipped) and writes the evidence map `REQ id -> [file:line test]`. `site/scripts/collect-evidence.mjs --out evidence.json` prints it. The status page and `/requirements.json` use the same map.
 
 ## Evidence and status
 

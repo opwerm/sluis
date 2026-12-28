@@ -42,7 +42,7 @@ A confidential client can authenticate with `private_key_jwt` ([the rules](/refe
 1. Make the key where it will stay. A P-384 key (`ES384`), with OpenSSL:
 
    ```bash
-   openssl ecparam -name secp384r1 -genkey -noout -out client-key.pem
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out client-key.pem
    ```
 
 2. Write its public half as a JWK. `x` and `y` are the two halves of the point, in base64url without padding; most JOSE libraries export this form. Give the key a `kid` that says which key it is. Only public members are accepted: a JWK with `d` does not load.
@@ -226,7 +226,7 @@ when { context has requester && context.requester == Client::"dev/example-db" };
 
 - **The person allows the agent once, at the server in front.** The server behind gets only scope names that both declare. A name means the same at both.
 - **The keys** are made and declared as [for a client that signs](#a-client-that-signs-instead-of-sending-a-secret). The server in front signs a new assertion for every request.
-- **The server behind** verifies the token as in [Verifying tokens](#verifying-tokens): `aud` is its own client id. It then decides with `sub` (the person), `act.sub` (the agent) and `scope`, and can read in `client_id` which server asked. It does not trust a header that says who is calling.
+- **The server behind** verifies the token as in [Verifying tokens](#verifying-tokens): `aud` is its own client id. It then decides with `sub` (the person), `act.sub` (the agent) and `scope`, and can read in `client_id` which server asked. It does not trust a header that says who is calling. In Go, both servers can use [the library](/integrations/resource-server/#exchange-for-a-server-behind).
 - **The token lives 300 seconds at most** and has no refresh token, so the server in front exchanges again for each active agent.
 
 ### The sign-in of an agent client
@@ -281,7 +281,7 @@ The access token and the idle limit are no longer than the session, with the uns
 
 ## Verifying tokens
 
-A relying party that verifies sluis tokens itself, such as a gateway, a sidecar or an application, keeps to this contract. It is what the lead time of a new signing key is built on ([0006](/decisions/0006-keys-and-sealing/#rotation), [REQ-TOKEN-042](/requirements/token/#REQ-TOKEN-042)).
+A relying party that verifies sluis tokens itself, such as a gateway, a sidecar or an application, keeps to this contract. A server written in Go has it from the Go library ([A resource server in Go](/integrations/resource-server/)). It is what the lead time of a new signing key is built on ([0006](/decisions/0006-keys-and-sealing/#rotation), [REQ-TOKEN-042](/requirements/token/#REQ-TOKEN-042)).
 
 - **Honour `max-age`.** The key set at `jwks_uri` is served with `Cache-Control: public, max-age=300`. Keep a copy for no longer than that, and never for hours or days.
 - **Fetch the set again when a token names an unfamiliar `kid`.** This is the rule of [OpenID Connect Core section 10.1.1](https://openid.net/specs/openid-connect-core-1_0.html#RotateSigKeys). You may throttle the fetch, for example to one in ten minutes, so that a flood of forged `kid` values cannot turn into a flood of requests.
@@ -321,5 +321,5 @@ On a board, the secret is an encrypted credential of the secret driver, which a 
 
 1. Declare the client and its groups.
 2. Copy the secret when sluis generates it: it is shown once. `sluis clients show gitops-ui` lists its versions, never a value. Give the secret to the console as a secret of its own.
-3. For an MCP server, declare the resource on its resource client. Serving its metadata and the sidecar in front of a stock server are planned.
+3. For an MCP server, declare the resource on its resource client. A server written in Go serves its metadata and checks tokens with the Go library ([A resource server in Go](/integrations/resource-server/)). The sidecar in front of a stock server is planned.
 4. Check the sign-in with an allowed and a disallowed account.

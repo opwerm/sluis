@@ -81,7 +81,7 @@ func (s *session) agentSession(ctx context.Context, jwks *jose.JSONWebKeySet) er
 			return err
 		}
 		defer restore()
-		if err := db.served(ctx, at, jwks); err != nil {
+		if err := db.served(ctx, at); err != nil {
 			return err
 		}
 		fmt.Println("server in front: " + audience + " exchanges the agent's token for one for " + behindID + ", which is not exchanged again")

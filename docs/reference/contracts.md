@@ -231,7 +231,7 @@ A scope is in the new token when all of this holds: the agent's token has it, an
 
 A store, `policy`, `key@`, `signer` or audit that does not answer gives no token. Each exchange and each refusal is an audit fact with the person, the agent, the server in front, the server behind and the scopes.
 
-The server behind verifies the token offline, as every resource server does, and decides with `sub`, `act` and `scope`. `client_id` tells it which server asked.
+The server behind verifies the token offline, as every resource server does, and decides with `sub`, `act` and `scope`. `client_id` tells it which server asked. The Go library does both sides ([A resource server in Go](/integrations/resource-server/)).
 
 ## Errors
 
