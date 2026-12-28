@@ -38,7 +38,11 @@ import (
 //
 // The run begins with P-384 keys (SLUIS_LOCAL_KEY_FORM=p384), so that its data keys have wraps of the older form, and moves
 // to pairs (ADR 0101, `local.sh move-to-pairs`) before the archive: from then on the recovery key, the restore key, the key
-// of the new node and the one-time key are pairs.
+// of the new node and the one-time key are pairs. After the archive, and before the node is lost, key@ deletes the wraps of
+// the older form (`local.sh remove-older-wraps`, docs/operations/pairs.md, step 7); the archive still holds them. So the run
+// also shows that what a user reads does not hang on them, that `prepare` does not take their deletion for an erasure, and
+// what a restore from an archive older than the deletion brings back: the form `stolen` leaves every older wrap out, and
+// the other form keeps the ones that the new node cannot compare.
 //
 // verifies: REQ-BACKUP-047, and REQ-BACKUP-087 with the argument `stolen`.
 // IT DELETES THE WHOLE RUN AND BUILDS IT AGAIN.
@@ -66,6 +70,7 @@ type lostNode struct {
 	drill            string   // the key id that is revoked after the archive
 	tokenKids        []string // the token keys of the lost node
 	oldID, newID     string   // the thumbprints of the two wrapping keys
+	olderRecovery    string   // the thumbprint of the P-384 recovery key that the run had before the move
 	archive, sha     string   // the archive's file name and its SHA-384 from backup.completed
 	preparedSHA      string
 	oldLabels        []string // the recipients of the data key wraps of the archive
@@ -88,7 +93,7 @@ func lostNodeSmoke(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	form, err := cfg.keyForm()
 	if err != nil {
@@ -253,6 +258,10 @@ func (l *lostNode) before(ctx context.Context) error {
 		return err
 	}
 
+	if err := l.removeOlderWraps(ctx); err != nil {
+		return err
+	}
+
 	fmt.Println("== 5. the copy of the audit log leaves the node")
 	// The copy follows an archive (or its interval, 300 s at the least): a second archive is asked for, which stays behind.
 	_, second, err := l.archiveOf(ctx, keyFile)
@@ -269,6 +278,10 @@ func (l *lostNode) before(ctx context.Context) error {
 		}
 		if err := cfg.copyVolume("state-log-copy", "/blob/audit/main", "driver-exporter-fs", filepath.Join(copied, "main")); err == nil {
 			if ev, err := cfg.events(filepath.Join(copied, "main"), from); err == nil && completed(ev, second.sha384) {
+				// The copy that prepare reads holds the facts of the deletion, so prepare is shown to step over them.
+				if !slices.ContainsFunc(ev.Records, func(r eventOut) bool { return r.Event == "key.wrap.remove" }) {
+					return errors.New("the copy of the audit log holds no key.wrap.remove")
+				}
 				break
 			}
 		}
@@ -309,6 +322,7 @@ func (l *lostNode) listRecoveryKey(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	l.olderRecovery = id
 	if _, err := cfg.local(ctx, "list-recovery-key", id, base64.RawURLEncoding.EncodeToString(public)); err != nil {
 		return err
 	}
@@ -366,6 +380,92 @@ func (l *lostNode) moveToPairs(ctx context.Context) (string, error) {
 	l.oldPair = found[1]
 	fmt.Println("wraps:         key check finds no data key without a pair wrap")
 	return label, nil
+}
+
+// removeOlderWraps is step 7 of docs/operations/pairs.md: key@ deletes the wraps of the older form, which are for recipients
+// that the plan of pairs does not list. Then key@ starts again, so that it holds no data key from before, and alice signs in
+// and reads what was there.
+func (l *lostNode) removeOlderWraps(ctx context.Context) error {
+	cfg := l.cfg
+	fmt.Println("== 4b. key@ deletes the wraps of the older form, and starts again")
+	out, err := cfg.local(ctx, "remove-older-wraps")
+	if err != nil {
+		return err
+	}
+	fmt.Print(out)
+	if _, _, err := l.unlisted(ctx); err != nil {
+		return err
+	}
+	id, _, _, err := cfg.container(ctx, "key")
+	if err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "docker", "restart", id).CombinedOutput(); err != nil { //nolint:gosec // id is a container id that docker printed
+		return fmt.Errorf("key@ did not start again: %s", strings.TrimSpace(string(out)))
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+		if err = cfg.requireHealthy(); err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("after key@ started again: %w", err)
+		}
+	}
+	again, err := newSession(cfg, "alice")
+	if err != nil {
+		return err
+	}
+	defer again.close()
+	if _, err := again.login(ctx); err != nil {
+		return fmt.Errorf("a sign-in after the older wraps were deleted: %w", err)
+	}
+	for _, w := range []struct {
+		what string
+		k    *kvSecret
+		want int
+	}{{"A", l.a, 1}, {"C", l.c, 2}} {
+		out, err := again.kv(ctx, "", "get", kvStore, w.k.path)
+		if err != nil {
+			return err
+		}
+		if out != w.k.value(w.want)+"\n" {
+			return fmt.Errorf("%s does not read its value after the older wraps were deleted", w.what)
+		}
+	}
+	if err := again.kvExits(ctx, 1, "get", kvStore, l.b.path); err != nil {
+		return fmt.Errorf("the deleted secret B: %w", err)
+	}
+	fmt.Println("wraps:         none is left for an unlisted recipient; a sign-in works, A and C read, B stays deleted")
+	return nil
+}
+
+// unlisted is what `key check --wraps` counts: the data keys with a wrap for an unlisted recipient, and those of them that
+// the node cannot compare. It requires that the switch is on, that no data key lacks a wrap, and that key@ has deleted what
+// it can compare.
+func (l *lostNode) unlisted(ctx context.Context) (keys, cannot int, err error) {
+	out, err := l.cfg.local(ctx, "key-check", "--wraps")
+	if err != nil {
+		return 0, 0, err
+	}
+	if !strings.Contains(out, "unlisted wraps are removed: true\n") {
+		return 0, 0, fmt.Errorf("key check does not say that unlisted wraps are removed:\n%s", out)
+	}
+	for _, f := range []struct {
+		line string
+		n    *int
+	}{
+		{"data keys with a wrap for an unlisted recipient: ", &keys},
+		{"data keys with an unlisted wrap that this node cannot compare: ", &cannot},
+	} {
+		_, rest, found := strings.Cut(out, f.line)
+		if _, err := fmt.Sscanf(rest, "%d", f.n); !found || err != nil {
+			return 0, 0, fmt.Errorf("key check does not say %q", strings.TrimSpace(f.line))
+		}
+	}
+	if keys != cannot {
+		return keys, cannot, fmt.Errorf("%d data keys have a wrap for an unlisted recipient, and the node can compare all but %d of them", keys, cannot)
+	}
+	return keys, cannot, nil
 }
 
 // recoveryListed requires that `key check` counts one recovery recipient and names id.
@@ -582,8 +682,10 @@ func (l *lostNode) restore(ctx context.Context) error {
 	}
 	flags := []string{"--prepared", "/restore/from/prepared.json", "--expect-prepared-sha384", l.preparedSHA}
 	if l.stolen {
-		// The lost node has wraps under both labels: of its pair, and of the older form of its wrapping key.
-		flags = append(flags, "--without-recipient", l.oldPair, "--without-recipient", l.oldID)
+		// The lost node has wraps under both labels: of its pair, and of the older form of its wrapping key. The archive is from
+		// before the older wraps were deleted, and the new node has none of its own to compare them with, so the older recovery
+		// key is named too: what is not restored need not be deleted.
+		flags = append(flags, "--without-recipient", l.oldPair, "--without-recipient", l.oldID, "--without-recipient", l.olderRecovery)
 	}
 	restore := func(phase string, more ...string) (string, error) {
 		a := []string{"restore", phase, filepath.Join(l.node, "from"), l.identi, l.sha}
@@ -698,12 +800,48 @@ func (l *lostNode) check(ctx context.Context) error {
 	added := slices.DeleteFunc(slices.Clone(now), func(s string) bool { return slices.Contains(l.oldLabels, s) })
 	wantGone := 0
 	if l.stolen {
-		wantGone = 2 // the labels of the stolen node's pair and of the older form of its key
+		wantGone = 3 // the labels of the stolen node's pair, of the older form of its key and of the older recovery key
 	}
 	if len(added) != 1 || added[0] != l.newPair || len(gone) != wantGone {
 		return fmt.Errorf("the data keys are wrapped for %d new recipients and %d of the old are gone, want 1 and %d", len(added), len(gone), wantGone)
 	}
 	fmt.Printf("wraps:         one new recipient (the new node), %d of the old ones gone\n", len(gone))
+	return l.unlistedAfterRestore(ctx)
+}
+
+// unlistedAfterRestore looks at the wraps that the archive brought back. The run's KeyPlan still has the switch. A new node
+// has no wrap of the older form, so it cannot compare the older ones and removes none of them: none is left only where the
+// restore left them all out. Either way alice signs in and reads A.
+func (l *lostNode) unlistedAfterRestore(ctx context.Context) error {
+	var keys int
+	for deadline := time.Now().Add(rewrapWait); ; time.Sleep(5 * time.Second) {
+		var err error
+		if keys, _, err = l.unlisted(ctx); err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return err
+		}
+	}
+	if l.stolen != (keys == 0) {
+		return fmt.Errorf("%d data keys have a wrap for an unlisted recipient after the restore (stolen: %t)", keys, l.stolen)
+	}
+	time.Sleep(totpStep)
+	last, err := newSession(l.cfg, "alice")
+	if err != nil {
+		return err
+	}
+	defer last.close()
+	if _, err := last.login(ctx); err != nil {
+		return fmt.Errorf("the last sign-in: %w", err)
+	}
+	if out, err := last.kv(ctx, "", "get", kvStore, l.a.path); err != nil || out != l.a.value(1)+"\n" {
+		return errors.Join(errors.New("the secret A does not read at the end"), err)
+	}
+	if err := last.kvExits(ctx, 1, "get", kvStore, l.b.path); err != nil {
+		return fmt.Errorf("the secret B at the end: %w", err)
+	}
+	fmt.Printf("wraps:         %d data keys keep an older wrap from the archive, which the new node cannot compare; a sign-in works, A reads, B is gone\n", keys)
 	return nil
 }
 

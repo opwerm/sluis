@@ -106,8 +106,8 @@ func apiOf(ev Event) (caller, operation string, ok bool) {
 	return "", "", false
 }
 
-// entityOf is the OCSF entity of a fact of key@ that creates something (ADR 0030, "The OCSF attributes a class requires"): a
-// data key is named by its purpose and generation, the wrap of it also by the recipient it is wrapped for. They are the
+// entityOf is the OCSF entity of a fact of key@ that creates or deletes something (ADR 0030, "The OCSF attributes a class
+// requires"): a data key is named by its purpose and generation, the wrap of it also by the recipient it is wrapped for. They are the
 // members the fact already carries. A member of another type is an error and not an empty or zero name (a version "0" that no
 // generation had would be written into a sealed log): the entity then comes back with the cause and without its names, which the
 // library refuses and counts as a fact lost, as for any other fact it cannot make.
@@ -116,7 +116,7 @@ func entityOf(ev Event) (*audit.Entity, error) {
 	switch ev.Action {
 	case ActionDataKeyMake:
 		kind = "data_key"
-	case ActionWrapWrite:
+	case ActionWrapWrite, ActionWrapRemove:
 		kind = "key_wrap"
 	default:
 		return nil, nil

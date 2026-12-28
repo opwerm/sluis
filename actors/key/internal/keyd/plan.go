@@ -221,6 +221,9 @@ func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
 			return nil, err
 		}
 	}
+	if plan.RemoveUnlistedWraps, err = o.boolean("remove_unlisted_wraps"); err != nil {
+		return nil, err
+	}
 	if err := o.done(); err != nil {
 		return nil, err
 	}

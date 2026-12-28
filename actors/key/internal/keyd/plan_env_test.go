@@ -60,6 +60,9 @@ func planPayload(t *testing.T, plan *configv2alpha1.KeyPlan) []byte {
 	if plan.GetCacheTtl() != nil {
 		item["cache_ttl"] = fmt.Sprintf("%ds", int64(plan.GetCacheTtl().AsDuration().Seconds()))
 	}
+	if plan.GetRemoveUnlistedWraps() {
+		item["remove_unlisted_wraps"] = true
+	}
 	if len(plan.GetRecipients()) > 0 {
 		item["recipients"] = plan.GetRecipients()
 	}

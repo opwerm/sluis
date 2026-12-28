@@ -14,7 +14,9 @@
 //
 // The keys of the KeyPlan and of the BackupPlan have one form (ADR 0101): P-384 keys (-recipients, -recovery-keys as
 // SubjectPublicKeyInfo), or pairs (-node-keys, -recovery-keys as public pairs, -backup-keys), whose labels this tool
-// computes. Mixed input is refused, and nothing is written. -new-backup-keys writes a file for -backup-keys with new pairs.
+// computes. Mixed input is refused, and nothing is written. -remove-unlisted-wraps sets the switch of the KeyPlan by which
+// key@ deletes the wraps for recipients that the plan no longer lists (docs/operations/pairs.md). -new-backup-keys writes a
+// file for -backup-keys with new pairs.
 //
 // A source names a test user's account by the placeholder {{sub:<user>}}, and `-subjects` gives the values: the local
 // installation binds its test users by `sub` (REQ-SUBJ-044), and the identity provider makes a user's `sub` when it
@@ -46,6 +48,7 @@ func main() {
 	recoveryKeys := flag.String("recovery-keys", "", "a file with the public keys of the backup recovery recipients, one per line in base64url without padding (# starts a comment); they become recovery_keys of the KeyPlan: each a SubjectPublicKeyInfo, whose thumbprint goes in -recipients, or a public pair")
 	nodeKeys := flag.String("node-keys", "", "a file with the public pairs of the nodes, one per line as key@'s check prints it after \"pair public key: \" (# starts a comment); they become node_keys of the KeyPlan, and the recipients are computed (not with -recipients)")
 	backupKeysFile := flag.String("backup-keys", "", "a file with lines `<role> <public pair>` that replace the P-384 keys of the BackupPlan (# starts a comment)")
+	removeUnlisted := flag.Bool("remove-unlisted-wraps", false, "set remove_unlisted_wraps of the KeyPlan: key@ then DELETES the wraps for recipients that the plan does not list; it needs recipients in the input")
 	newBackup := flag.String("new-backup-keys", "", "make a new pair for each role of a BackupPlan, write the public halves to this new file as -backup-keys reads it, and seed nothing; the private halves are kept nowhere")
 	subjectsFile := flag.String("subjects", "", "a file with the subjects of the test users, a user and its sub on each line (# starts a comment); each fills the placeholder {{sub:<user>}} of a source")
 	slotMap := flag.String("slot-map", "", "a file with the slot map entries of the nodes, one JSON object per line as key@'s check prints it after \"slot map: \" (# starts a comment); they fill the empty slot map of the KeyPlan source")
@@ -134,6 +137,7 @@ func main() {
 	docs, err := Run(Options{
 		ConfigDir: *configDir, BootstrapTemplate: *template, Out: *out, BootstrapOut: *bootstrapOut,
 		Recipients: ids, RecoveryKeys: recovery, NodeKeys: nodes, BackupKeys: backup, Subjects: subjects, SlotMap: entries,
+		RemoveUnlistedWraps: *removeUnlisted,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config-seed: %v\n", err)

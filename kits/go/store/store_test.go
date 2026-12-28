@@ -484,6 +484,65 @@ func TestCreateAllChecksBeforeTheCall(t *testing.T) {
 	}
 }
 
+// DeleteWhile is one write: the update of the kept item at its version, then each delete at its own.
+func TestDeleteWhileIsOneGuardedWrite(t *testing.T) {
+	c, f := setup(t, "DataKeyWrap")
+	ctx := context.Background()
+	kept := store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: "data/1/own", Value: hdr("own", "1"), Indexes: []store.Index{{Name: "by_purpose", Value: []byte("data")}}}
+	var items []store.NewItem[*typev2alpha1.Header]
+	for _, id := range []string{"data/1/own", "data/1/a", "data/1/b", "data/1/c"} {
+		items = append(items, store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: id, Value: hdr("own", "1")})
+	}
+	if _, err := c.CreateAll(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	f.seen = nil
+	gone := []store.Versioned{{Tenant: "acme", ID: "data/1/a", Version: 1}, {Tenant: "acme", ID: "data/1/b", Version: 1}}
+	if err := c.DeleteWhile(ctx, kept, 1, gone); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.seen) != 1 || len(f.seen[0].GetOperations()) != 3 {
+		t.Fatalf("writes = %v, want one with three operations", f.seen)
+	}
+	ops := f.seen[0].GetOperations()
+	if ops[0].GetVerb() != storev2alpha1.Verb_UPDATE || ops[0].GetIfVersion() != 1 || len(ops[0].GetIndexes()) != 1 {
+		t.Errorf("the guard = %v", ops[0])
+	}
+	for _, op := range ops[1:] {
+		if op.GetVerb() != storev2alpha1.Verb_DELETE || op.GetIfVersion() != 1 || op.GetValue() != nil {
+			t.Errorf("a delete = %v", op)
+		}
+	}
+	// The kept item moved on, so the version that was read before does not delete any more.
+	last := []store.Versioned{{Tenant: "acme", ID: "data/1/c", Version: 1}}
+	if err := c.DeleteWhile(ctx, kept, 1, last); !errors.Is(err, store.ErrVersion) {
+		t.Errorf("a kept item that moved: %v, want ErrVersion", err)
+	}
+	if err := c.DeleteWhile(ctx, kept, 2, gone); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an item that is gone: %v, want ErrNotFound", err)
+	}
+
+	f.seen = nil
+	many := make([]store.Versioned, store.MaxBatch)
+	for i := range many {
+		many[i] = last[0]
+	}
+	for name, err := range map[string]error{
+		"nothing to delete":         c.DeleteWhile(ctx, kept, 2, nil),
+		"more than one write holds": c.DeleteWhile(ctx, kept, 2, many),
+		"no version of the kept":    c.DeleteWhile(ctx, kept, 0, last),
+		"no version of an item":     c.DeleteWhile(ctx, kept, 2, []store.Versioned{{Tenant: "acme", ID: "data/1/c"}}),
+		"the kept item itself":      c.DeleteWhile(ctx, kept, 2, []store.Versioned{{Tenant: "acme", ID: "data/1/own", Version: 2}}),
+	} {
+		if r, _ := refusal.Reason(err); connect.CodeOf(err) != connect.CodeInvalidArgument || r != "batch" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(f.seen) != 0 {
+		t.Error("a refused batch reached the store")
+	}
+}
+
 // The typed call returns the signed document unread, names a config kind only, and maps the refusals.
 func TestGetSignedConfig(t *testing.T) {
 	f := &fake{items: map[string]*storev2alpha1.Item{}}

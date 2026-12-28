@@ -74,6 +74,10 @@
             "pattern": "^[A-Za-z0-9_-]*$"
           },
           "description": "Only in a plan that names pairs: the joined public pair of each node. The labels of `recovery_keys` and `node_keys` together are exactly `recipients`, no P-384 half appears twice, and every wrapping key of the slot map is the P-384 half of one of these."
+        },
+        "remove_unlisted_wraps": {
+          "type": "boolean",
+          "description": "Absent or false, key@ only adds wraps. True, the rewrap pass of key@ also deletes the wraps of a data key for a recipient that `recipients` does not list, once every listed recipient has one and the node has proved that they hold the same key (0101). There is no way back except an archive. It needs a `recipients` that is not empty."
         }
       },
       "required": [

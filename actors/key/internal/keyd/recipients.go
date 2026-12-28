@@ -52,6 +52,7 @@ type recipientSet struct {
 	wrap    []recipient // listed, with a key whose thumbprint matches, sorted by label
 	missing []string    // listed ids that no key was found for, sorted
 	self    bool        // this node's own wrapping key is listed
+	list    wrapList    // every listed recipient, those with no key too
 	// events are the audit facts of problems this process has not reported yet. The caller emits them, and not
 	// while it holds loadMu: a slow transport must not hold up the loading of keys.
 	events []Event
@@ -63,6 +64,11 @@ type recipientSet struct {
 func plannedRecipients(plan *configv2alpha1.KeyPlan) ([]string, error) {
 	if err := spin.CheckRecipients(plan.GetRecipients()); err != nil {
 		return nil, fmt.Errorf("keyplan/default: %w", err)
+	}
+	// Without a list no wrap is listed, so the switch would name every wrap. store@ holds the same rule
+	// (actors/store/src/config/rules.rs).
+	if plan.GetRemoveUnlistedWraps() && len(plan.GetRecipients()) == 0 {
+		return nil, errors.New("keyplan/default: remove_unlisted_wraps needs a list of recipients that is not empty")
 	}
 	pairs, err := planPairs(plan)
 	if err != nil {
@@ -189,10 +195,14 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	if err != nil {
 		return recipientSet{}, unavailable(reasonStore)
 	}
-	if pairs != nil {
-		return s.pairRecipients(plan, pairs, listed, certs)
+	list, err := wrapListOf(plan)
+	if err != nil {
+		return recipientSet{}, err
 	}
-	var set recipientSet
+	if pairs != nil {
+		return s.pairRecipients(plan, pairs, listed, certs, list)
+	}
+	set := recipientSet{list: list}
 	found := map[string]bool{}
 	if slices.Contains(listed, s.wrappingID) {
 		set.self = true
@@ -243,8 +253,8 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 // pairRecipients is the recipients of a plan of pairs. Every listed recipient has both public halves in the plan, so none
 // is missing, and nothing of a certificate in the store is used: a certificate is only compared with the P-384 halves of
 // the plan, and one whose key is none of them is reported.
-func (s *Server) pairRecipients(plan *configv2alpha1.KeyPlan, pairs *spin.PlanPairs, listed []string, certs []certificate) (recipientSet, error) {
-	var set recipientSet
+func (s *Server) pairRecipients(plan *configv2alpha1.KeyPlan, pairs *spin.PlanPairs, listed []string, certs []certificate, list wrapList) (recipientSet, error) {
+	set := recipientSet{list: list}
 	for _, public := range slices.Concat(plan.GetRecoveryKeys(), plan.GetNodeKeys()) {
 		p, err := wrap.ParsePairPublic(public)
 		if err != nil {
@@ -407,12 +417,9 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 
 	// The recovery recipients, and the listed recipients that have no key: in a plan of pairs the plan holds every key.
 	var recovery, missing []string
-	// labels are the labels a data key has a wrap under for each listed recipient, and older, in a plan of pairs, the
-	// label of the older form of each of them.
-	var labels []string
+	// older is, in a plan of pairs, the label of the older form for the label of each listed pair.
 	older := map[string]string{}
 	if pairs != nil {
-		labels = listed
 		for _, p := range pairs.Recovery {
 			recovery = append(recovery, p.Label)
 		}
@@ -434,7 +441,6 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 			return errors.Join(append(problems, errors.New("store@: the wrapping certificates cannot be listed"))...)
 		}
 		for _, l := range listed {
-			labels = append(labels, recipientLabel(l))
 			if l == id || keys[l] != nil || slices.ContainsFunc(certs, func(c certificate) bool { return c.id == l && c.canonical }) {
 				continue
 			}
@@ -452,19 +458,37 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	}
 	var old []string
 	if s.cfg.CheckWraps {
-		keys, lacking, onlyOlder, legacy, err := s.missingWraps(ctx, labels, older)
+		list, err := wrapListOf(plan)
 		if err != nil {
 			return errors.Join(append(problems, err)...)
 		}
-		_, _ = fmt.Fprintf(out, "data keys: %d\n", keys)
-		_, _ = fmt.Fprintf(out, "data keys without a wrap for a listed recipient: %d\n", lacking)
+		ownOlder := ""
+		if id != "" {
+			ownOlder = recipientLabel(id)
+		}
+		listedLabel, otherLabel := list.ownLabels(ownOlder, ownLabel)
+		n, err := s.countWraps(ctx, list, older, listedLabel, otherLabel)
+		if err != nil {
+			return errors.Join(append(problems, err)...)
+		}
+		_, _ = fmt.Fprintf(out, "data keys: %d\n", n.keys)
+		_, _ = fmt.Fprintf(out, "data keys without a wrap for a listed recipient: %d\n", n.lacking)
 		if pairs != nil {
-			_, _ = fmt.Fprintf(out, "data keys with only an older wrap for a listed recipient: %d\n", onlyOlder)
+			_, _ = fmt.Fprintf(out, "data keys with only an older wrap for a listed recipient: %d\n", n.onlyOlder)
 		}
-		if lacking > 0 {
-			problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d data keys have no wrap for a listed recipient", lacking))
+		if n.lacking > 0 {
+			problems = append(problems, fmt.Errorf("the wrap set is incomplete: %d data keys have no wrap for a listed recipient", n.lacking))
 		}
-		old = legacy
+		// Not a failure: they are what stays when a recipient leaves the list, until the KeyPlan says to remove them.
+		_, _ = fmt.Fprintf(out, "wraps for unlisted recipients: %d\n", n.unlisted)
+		_, _ = fmt.Fprintf(out, "data keys with a wrap for an unlisted recipient: %d\n", n.leftover)
+		_, _ = fmt.Fprintf(out, "data keys with an unlisted wrap that this node cannot compare: %d\n", n.unproved)
+		_, _ = fmt.Fprintf(out, "unlisted wraps are removed: %t\n", list.remove)
+		if list.remove && n.leftover > n.unproved {
+			// The check opens no key, so it cannot see that two wraps hold different keys.
+			_, _ = fmt.Fprintln(out, "unlisted wraps that stay for more than an hour: look for key.refuse with op rewrap in the audit log")
+		}
+		old = n.legacy
 	} else {
 		_, _ = fmt.Fprintln(out, "data key wraps: not looked at (check --wraps looks at every tenant)")
 		// The wraps of the boundary's own keys and of the default tenant alone, for the old label format.

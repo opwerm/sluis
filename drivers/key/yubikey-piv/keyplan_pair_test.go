@@ -75,6 +75,9 @@ func TestThePlanKeysAnswerForABoardOfAPlanThatNamesPairs(t *testing.T) {
 	wantKey(t, k, b)
 	wantUnlisted(t, "a node that the plan does not list", k, "node-c")
 
+	// The switch by which key@ deletes wraps says nothing to the driver, and the plan that has it still loads.
+	wantKey(t, reader(t, configDir(t, append(pairPlan(t, all, all, a, b), "  remove_unlisted_wraps: true\n"...))), a)
+
 	// A board that leaves the slot map, recipients and node_keys is not a board any more.
 	gone := reader(t, configDir(t, pairPlan(t, []node{b}, []node{b}, b)))
 	wantUnlisted(t, "a board taken out", gone, a.name)

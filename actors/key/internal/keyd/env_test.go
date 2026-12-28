@@ -365,11 +365,23 @@ func (f *fakeStore) Write(_ context.Context, req *connect.Request[storev2alpha1.
 				return nil, refusal.New(connect.CodeAborted, "version", "")
 			}
 		}
+		if op.GetVerb() == storev2alpha1.Verb_DELETE {
+			if f.items[k] == nil {
+				return nil, refusal.New(connect.CodeNotFound, "absent", "")
+			}
+			if f.items[k].GetVersion() != op.GetIfVersion() {
+				return nil, refusal.New(connect.CodeAborted, "version", "")
+			}
+		}
 		seen[k] = true
 	}
 	var out []*storev2alpha1.Item
 	for _, op := range req.Msg.GetOperations() {
 		k := itemKey(op.GetAddress())
+		if op.GetVerb() == storev2alpha1.Verb_DELETE {
+			delete(f.items, k)
+			continue
+		}
 		cur := f.items[k]
 		it := &storev2alpha1.Item{Address: op.GetAddress(), Version: cur.GetVersion() + 1, Value: op.GetValue(), Indexes: op.GetIndexes()}
 		f.items[k] = it

@@ -45,6 +45,9 @@ type walk struct {
 	// failed holds the keys that failed since the walk started. No pass opens one again before the next walk, so
 	// keys that fail cannot use up the opens of every pass and keep the others waiting.
 	failed map[keyRef]bool
+	// settled holds the keys whose unlisted wraps this walk removed or refused to remove (unlisted.go). It stops no
+	// missing wrap from being added.
+	settled map[keyRef]bool
 }
 
 func (w *walk) skip(ref keyRef) {
@@ -54,10 +57,20 @@ func (w *walk) skip(ref keyRef) {
 	w.failed[ref] = true
 }
 
+func (w *walk) settle(ref keyRef) {
+	if w.settled == nil {
+		w.settled = map[keyRef]bool{}
+	}
+	w.settled[ref] = true
+}
+
 // pass is what one rewrap pass may still do, and what failed in it.
 type pass struct {
 	recips []recipient
+	list   wrapList
+	remove bool // it may delete unlisted wraps
 	paced  bool
+	budget int  // the data keys it could open at its start
 	opens  int  // the data keys it may still open
 	cut    bool // it left a key for the next pass
 	again  bool // something failed that may pass
@@ -87,6 +100,9 @@ func (p *pass) err() error {
 // it is missing, at a pace that leaves the card to the requests, and at most DefaultRewrapOpens of them in a pass: what
 // is left is done at the next one, as is what an interrupted pass did not reach. It is idempotent. A failure for one
 // tenant does not stop the others.
+//
+// When the plan says remove_unlisted_wraps, the pass also deletes the wraps for recipients that are not listed
+// (unlisted.go), and opens a key for that too. A pass that cannot list every tenant deletes nothing.
 func (s *Server) Rewrap(ctx context.Context) error {
 	s.rewrapMu.Lock()
 	defer s.rewrapMu.Unlock()
@@ -95,14 +111,14 @@ func (s *Server) Rewrap(ctx context.Context) error {
 		return err
 	}
 	w := &s.walk
-	s.startWalk(p.recips)
+	s.startWalk(p.recips, p.list.remove)
 	tenants := s.knownTenants()
 	listed := true
 	if w.on {
 		all, err := s.listTenants(ctx)
 		if err != nil {
 			// The tenants this process knows are still rewrapped, and their erasures seen.
-			listed = false
+			listed, p.remove = false, false
 			p.fail(fmt.Errorf("the tenants cannot be listed: %w", err))
 		}
 		tenants = append(tenants, all...)
@@ -126,14 +142,17 @@ func (s *Server) Rewrap(ctx context.Context) error {
 	return p.err()
 }
 
-// startWalk starts a walk over every tenant when one is due: the recipients are not those of the last walk, or that walk
-// ended long enough ago. The caller holds rewrapMu.
-func (s *Server) startWalk(recips []recipient) {
+// startWalk starts a walk over every tenant when one is due: the recipients are not those of the last walk, unlisted wraps
+// are to be removed now and were not then, or that walk ended long enough ago. The caller holds rewrapMu.
+func (s *Server) startWalk(recips []recipient, remove bool) {
 	labels := make([]string, 0, len(recips))
 	for _, r := range recips {
 		labels = append(labels, r.label)
 	}
 	slices.Sort(labels)
+	if remove {
+		labels = append(labels, "remove") // no label is as short
+	}
 	list := strings.Join(labels, " ")
 	w := &s.walk
 	if list == w.list && (w.on || !w.ended.IsZero() && s.now().Sub(w.ended) < DefaultRewrapWalkEvery) {
@@ -143,7 +162,7 @@ func (s *Server) startWalk(recips []recipient) {
 }
 
 // rewrapKnown is the pass of the start, before key@ serves: the boundary, the default tenant and nothing that waits for
-// a list of tenants. The first walk follows one period later.
+// a list of tenants. The first walk follows one period later. This pass deletes nothing.
 func (s *Server) rewrapKnown(ctx context.Context) error {
 	s.rewrapMu.Lock()
 	defer s.rewrapMu.Unlock()
@@ -171,7 +190,7 @@ func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
 	if opens <= 0 {
 		opens = DefaultRewrapOpens
 	}
-	return &pass{recips: set.wrap, paced: paced, opens: opens}, nil
+	return &pass{recips: set.wrap, list: set.list, remove: paced && set.list.remove, paced: paced, budget: opens, opens: opens}, nil
 }
 
 // knownTenants is the boundary ("") and the tenants whose keys this process has used. A tenant that was erased is not
@@ -252,7 +271,13 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 				missing = append(missing, r)
 			}
 		}
-		if len(missing) == 0 || s.walk.failed[ref] {
+		if len(missing) == 0 {
+			if err := s.removeUnlisted(ctx, p, ref, got); err != nil {
+				errs = append(errs, fmt.Errorf("%s/%d: %w", keyName(ref), ref.generation, err))
+			}
+			continue
+		}
+		if s.walk.failed[ref] {
 			continue
 		}
 		if p.opens == 0 {
@@ -352,31 +377,55 @@ func (s *Server) paceOpen(ctx context.Context) error {
 	return nil
 }
 
-// missingWraps looks at the wraps of every tenant and says how many data keys there are, how many of them lack a wrap under
-// one of the labels of the listed recipients, how many have for a listed recipient only a wrap of the older form (under
-// the label that older gives for its pair's label), and which wraps are under the old label format. It opens no key and
-// names no tenant.
-func (s *Server) missingWraps(ctx context.Context, labels []string, older map[string]string) (keys, lacking, onlyOlder int, legacy []string, err error) {
+// wrapCount is what countWraps found.
+type wrapCount struct {
+	keys      int      // the data keys
+	lacking   int      // those that lack a wrap for a listed recipient
+	onlyOlder int      // those that have for a listed recipient only a wrap of the older form
+	unlisted  int      // the wraps for recipients that are not listed
+	leftover  int      // the data keys that have one
+	unproved  int      // those of them with one that this node cannot compare, so that it never removes it
+	legacy    []string // the labels of the old label format
+}
+
+// countWraps looks at the wraps of every tenant. older gives the label of the older form for the label of a pair, and own
+// and other are the labels of this node (wrapList.ownLabels). It opens no key and names no tenant.
+func (s *Server) countWraps(ctx context.Context, list wrapList, older map[string]string, own, other string) (wrapCount, error) {
+	var n wrapCount
 	tenants, err := s.listTenants(ctx)
 	if err != nil {
-		return 0, 0, 0, nil, errors.New("store@: the tenants that have wraps cannot be listed")
+		return n, errors.New("store@: the tenants that have wraps cannot be listed")
 	}
 	for _, t := range sortedTenants(append(tenants, "")) {
 		items, err := s.listWraps(ctx, t, "")
 		if err != nil {
-			return 0, 0, 0, nil, errors.New("store@: the wraps cannot be listed")
+			return n, errors.New("store@: the wraps cannot be listed")
 		}
-		legacy = append(legacy, legacyLabels(items)...)
-		for _, got := range wrapsByKey(t, items) {
-			keys++
-			has := func(label string) bool { _, ok := got[label]; return ok }
-			if slices.ContainsFunc(labels, func(l string) bool { return !has(l) }) {
-				lacking++
+		n.legacy = append(n.legacy, legacyLabels(items)...)
+		for ref, got := range wrapsByKey(t, items) {
+			n.keys++
+			lacks, onlyOlder := false, false
+			for l := range list.labels {
+				if _, ok := got[l]; !ok {
+					lacks = true
+					_, ok = got[older[l]]
+					onlyOlder = onlyOlder || ok
+				}
 			}
-			if slices.ContainsFunc(labels, func(l string) bool { return !has(l) && has(older[l]) }) {
-				onlyOlder++
+			if lacks {
+				n.lacking++
+			}
+			if onlyOlder {
+				n.onlyOlder++
+			}
+			if u := list.unlisted(got); u > 0 {
+				n.unlisted += u
+				n.leftover++
+				if len(list.removable(ref, got, own, other)) < u {
+					n.unproved++
+				}
 			}
 		}
 	}
-	return keys, lacking, onlyOlder, legacy, nil
+	return n, nil
 }

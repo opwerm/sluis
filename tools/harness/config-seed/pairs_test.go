@@ -48,6 +48,7 @@ type keyPlanDoc struct {
 		NodeKeys     []string          `json:"node_keys"`
 		RecoveryKeys []string          `json:"recovery_keys"`
 		SlotMap      []json.RawMessage `json:"slot_map"`
+		Remove       *bool             `json:"remove_unlisted_wraps"`
 	} `json:"default"`
 }
 
@@ -103,6 +104,46 @@ func TestRunWritesBothPlansOfPairs(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("the BackupPlan lacks %d roles", len(want))
+	}
+}
+
+// The switch that lets key@ delete wraps stands in the KeyPlan only when the run asks for it, in both forms, and a run that
+// lists nobody cannot ask for it.
+func TestTheRemovalOfUnlistedWrapsIsAskedFor(t *testing.T) {
+	node, _, _ := testPair(t)
+	restore, _, _ := testPair(t)
+	recovery, _, _ := testPair(t)
+	pairs := func(o *Options) {
+		o.NodeKeys, o.BackupKeys = []string{node}, []string{"restore " + restore, "recovery " + recovery}
+	}
+	older := func(o *Options) { o.Recipients = []string{idA} }
+	for name, list := range map[string]func(*Options){"pairs": pairs, "P-384 keys": older} {
+		for _, ask := range []bool{false, true} {
+			o := options(t.TempDir())
+			list(&o)
+			o.RemoveUnlistedWraps = ask
+			if _, err := Run(o); err != nil {
+				t.Fatalf("%s, asked %t: %v", name, ask, err)
+			}
+			var plan keyPlanDoc
+			readDoc(t, filepath.Join(o.Out, "key-plan.jws"), &plan)
+			if got := plan.Default.Remove; (got != nil) != ask || (ask && !*got) {
+				t.Errorf("%s, asked %t: the KeyPlan has the switch %v", name, ask, got)
+			}
+		}
+	}
+	o := options(t.TempDir())
+	o.RemoveUnlistedWraps = true
+	if _, err := Run(o); err == nil || !strings.Contains(err.Error(), "lists recipients") {
+		t.Fatalf("a plan that lists nobody: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(o.Out, "*")); len(left) != 0 {
+		t.Fatalf("%d documents were written by a refused run", len(left))
+	}
+	if _, err := fillJSON([]byte(`{"default":{"recipients":[],"remove_unlisted_wraps":false}}`), "key-plan",
+		Options{Recipients: []string{idA}, RemoveUnlistedWraps: true}, keyInput{form: formP384}, nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "sets \"remove_unlisted_wraps\" itself") {
+		t.Fatalf("a source that has the switch: %v", err)
 	}
 }
 

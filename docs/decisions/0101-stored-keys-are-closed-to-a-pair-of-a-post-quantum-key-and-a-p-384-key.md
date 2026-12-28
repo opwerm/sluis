@@ -6,6 +6,8 @@
 
 Proposal: [issue #1029](https://github.com/truvity/sluis/issues/1029).
 
+> **Amended 2026-12-28.** Under "Moving an installation": the rewrap pass only adds wraps, so the older ones would stay for ever. A switch of the `KeyPlan`, `remove_unlisted_wraps`, lets key@ delete the wraps for recipients that the plan does not list. key@ deletes one only when every listed recipient has a wrap and the node has opened its own listed wrap and one of its own of the same form as the one to delete, with the same key in both. There is no way back except an archive. What was copied before stays open to whoever breaks P-384, and the data keys are the same after the move. So an installation for real secrets starts with new data keys and with pairs, and does not move to them ([the steps](/operations/pairs/#delete-the-older-wraps)).
+
 ## Context
 
 sluis stores keys only closed: each data key is wrapped for the card of each board and for the backup recovery key ([0006](/decisions/0006-keys-and-sealing/#datakeywrap)), and each backup archive has a key of its own that is wrapped the same way ([0010](/decisions/0010-backup-and-recovery/)). All these wraps use ECDH on P-384 and nothing else.

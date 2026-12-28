@@ -146,4 +146,19 @@ std() { tr -- '-_' '+/' <<<"$1" | sed 's/=*$//'; }
 [ "$(plan_of backup-plan '.default.recipients[] | select(.role == "recovery") | .public_key' | sed 's/=*$//')" = "$(std "$(awk '$1 == "recovery" { print $2 }' "$pairs_state/backup-pairs")")" ] && ok "prepare: the BackupPlan has the operator's recovery pair" || bad "prepare: the recovery pair of the BackupPlan"
 [ "$(<"$pairs_state/key-form")" = pair ] && ok "prepare: the form is recorded" || bad "prepare: no recorded form"
 
+# --- the switch by which key@ deletes the wraps for unlisted recipients: asked for in each run, never remembered ---
+switch() { plan_of key-plan '.default.remove_unlisted_wraps'; } # null: the plan does not name it
+prepare_pairs() { SLUIS_BOARDS_STATE=$pairs_state "$@" deploy/boards/prepare.sh >"$work/remove.out" 2>&1; }
+[ "$(switch)" = null ] && ok "prepare: a plan of pairs has no switch by default" || bad "prepare: the switch by default is $(switch)"
+prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 && [ "$(switch)" = true ] && ok "prepare: the variable sets the switch" || { cat "$work/remove.out"; bad "prepare: the variable did not set the switch"; }
+contains "$(<"$work/remove.out")" "DELETES" && ok "prepare: the output says that wraps are deleted" || bad "prepare: the output does not say that wraps are deleted"
+if grep -rlq 'REMOVE_UNLISTED\|remove_unlisted' --exclude-dir=seed "$pairs_state"; then bad "prepare: the state remembers the switch"; else ok "prepare: the state does not remember the switch"; fi
+# Each refusal is before the seed is touched, so the plan of the last run stays.
+prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=yes && bad "prepare: another value than 1" || { contains "$(<"$work/remove.out")" "want 1 or unset" && [ "$(switch)" = true ] && ok "prepare: another value than 1 is refused" || bad "prepare: the text for another value: $(<"$work/remove.out")"; }
+prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 SLUIS_BOARDS_KEY_FORM=p384 && bad "prepare: the switch in a plan of P-384 keys" || { contains "$(<"$work/remove.out")" "is for a plan of pairs" && [ "$(switch)" = true ] && ok "prepare: the switch is refused in a plan of P-384 keys" || bad "prepare: the text for P-384 keys: $(<"$work/remove.out")"; }
+mv "$pairs_state/recipients" "$work/recipients.kept"
+prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 && bad "prepare: the switch in a plan that lists no board" || { contains "$(<"$work/remove.out")" "lists the boards" && [ "$(switch)" = true ] && ok "prepare: the switch is refused while no board is listed" || bad "prepare: the text for no board: $(<"$work/remove.out")"; }
+mv "$work/recipients.kept" "$pairs_state/recipients"
+prepare_pairs env && [ "$(switch)" = null ] && ok "prepare: the next run without the variable has no switch" || { cat "$work/remove.out"; bad "prepare: the switch was remembered"; }
+
 [ "$fail" = 0 ] && echo "handoff-test: all passed" || { echo "handoff-test: FAILED"; exit 1; }

@@ -35,6 +35,9 @@ type Options struct {
 	NodeKeys []string
 	// BackupKeys are lines `<role> <public pair>`. Each replaces the P-384 key of its role in the BackupPlan.
 	BackupKeys []string
+	// RemoveUnlistedWraps sets `remove_unlisted_wraps` of the KeyPlan: key@ then deletes the wraps of the data keys for a
+	// recipient that the plan does not list. It needs a recipient in the input: the loader refuses it beside an empty list.
+	RemoveUnlistedWraps bool
 	// Subjects are the values of the upstream's subject claim of the test users, by user name. A source names a test
 	// user's account by the placeholder {{sub:<user>}}, because the identity provider makes the value when it imports
 	// its realm (REQ-SUBJ-044: the binding is by `sub`, never by the user name). Each placeholder is replaced with the
@@ -82,6 +85,9 @@ func Run(o Options) ([]string, error) {
 	in, err := readKeyInput(o)
 	if err != nil {
 		return nil, err
+	}
+	if o.RemoveUnlistedWraps && len(o.Recipients)+len(in.labels) == 0 {
+		return nil, errors.New("the wraps of unlisted recipients are removed only by a KeyPlan that lists recipients, and the input names none")
 	}
 	keys, err := backupKeys(o.BackupKeys)
 	if err != nil {
@@ -166,9 +172,9 @@ func Run(o Options) ([]string, error) {
 	return names, nil
 }
 
-// fillJSON fills a JSON source structurally: the recipients and the slot map of the KeyPlan, and the subjects of the test
-// users in every string. A source that nothing changes is written as it is, byte for byte; a changed one is written again in
-// the layout of the committed sources (tools/internal/jsondoc).
+// fillJSON fills a JSON source structurally: the recipients, the switch and the slot map of the KeyPlan, and
+// the subjects of the test users in every string. A source that nothing changes is written as it is, byte for byte; a changed
+// one is written again in the layout of the committed sources (tools/internal/jsondoc).
 func fillJSON(source []byte, segment string, o Options, in keyInput, keys map[string][]byte, used map[string]bool) ([]byte, error) {
 	doc, err := jsondoc.Parse(source)
 	if err != nil {
@@ -189,6 +195,12 @@ func fillJSON(source []byte, segment string, o Options, in keyInput, keys map[st
 	}
 	if segment == "key-plan" && in.form == formPairs {
 		if err := withPairs(doc, in); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if segment == "key-plan" && o.RemoveUnlistedWraps {
+		if err := withRemoval(doc); err != nil {
 			return nil, err
 		}
 		changed = true
@@ -314,6 +326,20 @@ func withRecoveryKeys(doc jsondoc.Value, keys []string) error {
 		list = append(list, k)
 	}
 	item.Set("recovery_keys", list)
+	return nil
+}
+
+// withRemoval sets the switch `remove_unlisted_wraps` of the KeyPlan, which the source does not have: whether wraps are
+// deleted is said by the run and never by a committed source.
+func withRemoval(doc jsondoc.Value) error {
+	item, err := defaultItem(doc)
+	if err != nil {
+		return err
+	}
+	if _, ok := item.Get("remove_unlisted_wraps"); ok {
+		return errors.New("the source sets \"remove_unlisted_wraps\" itself")
+	}
+	item.Set("remove_unlisted_wraps", true)
 	return nil
 }
 

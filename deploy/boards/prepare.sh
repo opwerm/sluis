@@ -25,6 +25,10 @@
 #                                  token certificate on in the Boundary (`"token_certificate": true`), which is what the
 #                                  intermediate is for until the PKI add-on; unset, the plan does not list it and the
 #                                  certificate stays off, as in the core, and the deploy leaves ca out (boards.sh, stage)
+#   SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS  1 sets `remove_unlisted_wraps` in a KeyPlan of pairs: key@ then DELETES the wraps of the
+#                                  data keys for recipients that the plan does not list, and only an archive brings them back
+#                                  (docs/operations/pairs.md, step 7). Set it when every board runs with the plan of pairs. It
+#                                  is never remembered: a later prepare without it makes a plan that deletes nothing
 #   SLUIS_UPSTREAM_CLIENT_BOARDS   the OpenID Connect client of the boards' upstream (the run.env of the build;
 #                                  default sluis-boards)
 set -euo pipefail
@@ -39,6 +43,25 @@ client=${SLUIS_UPSTREAM_CLIENT_BOARDS:-sluis-boards}
 # shellcheck source=deploy/boards/form-lib.sh
 . deploy/boards/form-lib.sh
 form=$(boards_key_form "$state") || exit 2
+# The switch deletes key material, so it is refused, before anything is removed, wherever it was perhaps not meant.
+remove=${SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS:-}
+case "$remove" in
+'') ;;
+1)
+	if [ "$form" != pair ]; then
+		echo "prepare: SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS is for a plan of pairs, and this one has $form keys. Nothing was changed." >&2
+		exit 1
+	fi
+	if ! grep -q '^[^#[:space:]]' "$state/recipients" 2>/dev/null; then
+		echo "prepare: SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS needs a plan that lists the boards; run 'just boards-recipients' first. Nothing was changed." >&2
+		exit 1
+	fi
+	;;
+*)
+	echo "prepare: SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS is '$remove', want 1 or unset. Nothing was changed." >&2
+	exit 2
+	;;
+esac
 # A plan of pairs needs a pair for every board it lists and the BackupPlan's pairs, before anything is removed.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -104,6 +127,7 @@ if [ "$form" = pair ]; then
 	# config-seed computes the recipients of a plan of pairs itself.
 	[ ! -s "$work/node-keys" ] || recipients+=(-node-keys "$work/node-keys")
 	recipients+=(-recovery-keys "$work/recovery-keys" -backup-keys "$state/backup-pairs")
+	[ -z "$remove" ] || recipients+=(-remove-unlisted-wraps)
 else
 	[ ! -s "$state/recipients" ] || recipients=(-recipients "$state/recipients")
 fi
@@ -129,5 +153,6 @@ go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/inst
 )
 printf '%s\n' "$form" >"$state/key-form"
 echo "prepare: the KeyPlan has $form keys"
+[ -z "$remove" ] || echo "prepare: with this KeyPlan key@ DELETES the wraps for recipients that it does not list; put it on every board"
 echo "prepare: the KeyPlan lists $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/recipients" 2>/dev/null || echo 0) wrap recipients of the boards and $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/slot-map" 2>/dev/null || echo 0) slot map entries"
 echo "prepare: seed in $seed ($(find "$seed/config" -name '*.jws' | wc -l) plain documents, the bootstrap file, $(find "$seed/credentials" -type f | wc -l) credentials)"

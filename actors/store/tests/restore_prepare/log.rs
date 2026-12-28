@@ -84,7 +84,8 @@ struct Record {
     tenant: &'static str,
     at_ms: i64,
     action: &'static str,
-    /// `activity_id`, which the entry shows in clear: 4 is a delete.
+    /// `class_uid` and `activity_id`, which the entry shows in clear: 4 is a delete.
+    class: u16,
     activity: u8,
     release: &'static str,
     members: Value,
@@ -95,7 +96,16 @@ fn record(tenant: &'static str, action: &'static str, members: Value) -> Record 
         tenant,
         at_ms: AFTER_MS,
         action,
-        activity: if action == "kv.delete" { 4 } else { 1 },
+        class: if action == "key.wrap.remove" {
+            3004
+        } else {
+            6003
+        },
+        activity: if ["kv.delete", "key.wrap.remove"].contains(&action) {
+            4
+        } else {
+            1
+        },
         release: "2.0.0",
         members,
     }
@@ -140,12 +150,12 @@ fn entry(n: usize, r: &Record) -> Vec<u8> {
         clear["tenant_uid"] = json!(r.tenant);
     }
     let text = json!({
-        "time": r.at_ms, "class_uid": 6003, "activity_id": r.activity, "status_id": 1, "actor": { "user": { "type_id": 3 } },
+        "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": 1, "actor": { "user": { "type_id": 3 } },
         "metadata": metadata, "unmapped": { "sluis": r.members },
     });
     let sealed = seal(r.tenant, &uid, text.to_string().as_bytes());
     json!({
-        "entry": "record", "time": r.at_ms, "class_uid": 6003, "activity_id": r.activity, "status_id": 1,
+        "entry": "record", "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": 1,
         "actor": { "user": { "type_id": 3 } }, "metadata": clear, "sealed": STANDARD.encode(sealed),
         "writer": { "instance": "w", "recorded_at": r.at_ms },
     })
@@ -461,6 +471,41 @@ async fn the_command_reads_a_copy_of_the_log() {
     assert!(said.contains("keys to revoke: 0"), "{said}");
     assert!(!said.contains("without the audit log"), "{said}");
     assert!(out.exists());
+}
+
+/// The removal of a wrap for a recipient that the KeyPlan does not list withdraws nothing: the tenant keeps its keys and
+/// its items, and a record of it that cannot be opened is not said to be a possible deletion.
+///
+/// verifies: REQ-KEYS-299
+#[tokio::test]
+async fn a_removed_wrap_is_not_an_erasure() {
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let removed = json!({ "purpose": "data", "generation": 1, "recipient": "a".repeat(52) });
+    let with = [
+        completed(&archive),
+        record("acme", "key.wrap.remove", removed.clone()),
+        record("-", "key.wrap.remove", removed.clone()),
+        record("newco", "key.wrap.remove", removed),
+    ];
+    let of = |records: &[Record]| {
+        let copy = Copy::new(&signer, records);
+        make(&lost, &archive, &copy.logs(&signer)).unwrap()
+    };
+    let (made, plain) = (of(&with), of(&with[..1]));
+    assert_eq!(made.input.withhold, plain.input.withhold);
+    let added = |m: &Made| {
+        m.input
+            .add
+            .iter()
+            .map(|a| a.address.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(!added(&plain).is_empty());
+    assert_eq!(added(&made), added(&plain));
+    let findings = made.findings.unwrap().to_json();
+    assert_eq!(findings["unopened"], json!({ "newco": 1 }));
+    assert_eq!(findings["possible_withdrawals"], json!({}));
 }
 
 /// A tenant that is newer than the archive has no key there, so its records are not opened. One that may be a deletion

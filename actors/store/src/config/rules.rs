@@ -664,6 +664,13 @@ fn key_plan(p: &pb::KeyPlan) -> F {
             return no(at, "is listed twice");
         }
     }
+    // Without a list no wrap is listed, so the switch would name every wrap. key@ holds the same rule (recipients.go).
+    if p.remove_unlisted_wraps && p.recipients.is_empty() {
+        return no(
+            "remove_unlisted_wraps",
+            "needs a list of recipients that is not empty",
+        );
+    }
     // The slot map (D20b), read for its shape as key@ reads it (plan.go `decodeSlotMap`): a node is an address part listed
     // once, a slot is listed once per node, a purpose is listed once per node, and an attestation comes with its signer.
     // What a key or an attestation says is key@'s check where it uses the entry.
@@ -4126,6 +4133,8 @@ mod tests {
 
     /// The cases of a plan that names pairs, which key@ reads too (actors/key/internal/keyd/pair_plan_test.go): the same
     /// KeyPlans are accepted and the same refused, naming the field and the rule. A BackupPlan is judged here alone.
+    ///
+    /// verifies: REQ-KEYS-295
     #[test]
     fn the_shared_cases_of_plans_that_name_pairs() {
         let f: serde_json::Value = serde_json::from_str(include_str!(

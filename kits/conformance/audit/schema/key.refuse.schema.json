@@ -149,6 +149,9 @@
       "document_sha384": {
        "$ref": "defs.schema.json#/$defs/hex96"
       },
+      "generation": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
       "keeps_the_verified_one": {
        "$ref": "defs.schema.json#/$defs/bool"
       },

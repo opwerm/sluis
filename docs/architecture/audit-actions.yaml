@@ -164,6 +164,8 @@ actions:
       request: {type: ident}
       what: {type: word}
       recipient: {type: text}
+      # The generation of the data key whose unlisted wraps were not removed (op rewrap).
+      generation: {type: uint}
       keeps_the_verified_one: {type: bool}
       document_sha384: {type: hex96}
       # The refusals the transport makes before a handler, and the summaries of refusals counted past a rate (ADR 0005).
@@ -209,6 +211,29 @@ actions:
     fields:
       purpose: {type: ident, required: true}
       generation: {type: uint, required: true}
+      recipient: {type: ident, required: true}
+      # The KV store the key is for, when the purpose is secret.
+      kv_store: {type: ident}
+    example:
+      entity: {name: data, uid: wrap-key-1, version: "1"}
+      tenant: acme
+      sluis: {purpose: data, generation: 1, recipient: wrap-key-1}
+
+  # One wrap that a rewrap pass deleted because the KeyPlan does not list its recipient (remove_unlisted_wraps, ADR 0101).
+  # Nothing is withdrawn: the data key stays, and every listed recipient has its wrap. A restore from an older archive
+  # brings the wrap back, and the next pass removes it again while the KeyPlan says so.
+  - name: key.wrap.remove
+    roll_forward: none
+    actor: key
+    class: 3004
+    activity: {id: 4}
+    outcomes: [success]
+    tenant: optional
+    entity: {type: key_wrap, name: true, uid: true, version: true}
+    fields:
+      purpose: {type: ident, required: true}
+      generation: {type: uint, required: true}
+      # The recipient whose wrap was deleted.
       recipient: {type: ident, required: true}
       # The KV store the key is for, when the purpose is secret.
       kv_store: {type: ident}

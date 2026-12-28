@@ -209,6 +209,9 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 		{Action: keyd.ActionRefuse, Failure: true, Reason: "rule", Tenant: "acme", Fields: map[string]any{"caller": "session", "op": "seal", "purpose": "data", "code": "permission_denied", "path": "purpose"}},
 		{Action: keyd.ActionDataKeyMake, Tenant: "acme", Fields: map[string]any{"purpose": "data", "generation": int64(1), "recipients": int64(2)}},
 		{Action: keyd.ActionWrapWrite, Fields: map[string]any{"purpose": "cookie", "generation": int64(1), "recipient": "node-1-abc"}},
+		{Action: keyd.ActionWrapRemove, Tenant: "acme", Fields: map[string]any{"purpose": "data", "generation": int64(1), "recipient": "node-1-abc"}},
+		// The wraps of a data key that a rewrap pass did not remove, because they do not hold one key (unlisted.go).
+		{Action: keyd.ActionRefuse, Failure: true, Reason: "recipient", Tenant: "acme", Fields: map[string]any{"op": "rewrap", "what": "wraps-differ", "purpose": "data", "generation": int64(1), "recipient": "node-1-abc"}},
 		{Action: keyd.ActionSign, Blocking: true, Fields: map[string]any{"purpose": "token-signing", "key_id": "kid", "caller": "signer"}},
 		// The facts of the hand-off, as keyd makes them: a signature of a certification request names what it signed, and an
 		// installed chain its length and trust sequence.
@@ -245,6 +248,8 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 		switch ev.Action {
 		case keyd.ActionDataKeyMake, keyd.ActionWrapWrite:
 			wantClass, wantActivity = 3004, 1
+		case keyd.ActionWrapRemove:
+			wantClass, wantActivity = 3004, 4 // Delete
 		case keyd.ActionStart:
 			wantClass, wantActivity = 6002, 3
 		}
@@ -259,7 +264,7 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 			if e, _ := rec["entity"].(map[string]any); e["type"] != "data_key" || e["name"] != ev.Fields["purpose"] || e["version"] != "1" || e["uid"] != nil {
 				t.Errorf("%s: entity = %v", ev.Action, rec["entity"])
 			}
-		case keyd.ActionWrapWrite:
+		case keyd.ActionWrapWrite, keyd.ActionWrapRemove:
 			if e, _ := rec["entity"].(map[string]any); e["type"] != "key_wrap" || e["name"] != ev.Fields["purpose"] || e["uid"] != ev.Fields["recipient"] || e["version"] != "1" {
 				t.Errorf("%s: entity = %v", ev.Action, rec["entity"])
 			}

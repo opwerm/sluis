@@ -968,8 +968,8 @@ requirements:
       - {kind: integration-test, ref: "the wraps of a tenant are deleted between a pass's listing and its write; no wrap comes back"}
   - id: REQ-KEYS-291
     area: KEYS
-    statement: "key@ MUST open data keys in a rewrap pass only to write missing wraps, at a bounded rate."
-    rationale: "A card does a few operations a second and the requests need them (ADR 0096)."
+    statement: "key@ MUST open data keys in a rewrap pass only to write missing wraps or to delete wraps for unlisted recipients, at a bounded rate."
+    rationale: "A card does a few operations a second and the requests need them (ADR 0096, ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1439,6 +1439,105 @@ requirements:
       - tools/gen/units/units_test.go
     verification:
       - {kind: integration-test, ref: "serve with --lock-memory hardens the process before a key is opened and does not start when that fails; the unit gives the flag and the limit it needs"}
+  - id: REQ-KEYS-295
+    area: KEYS
+    statement: "The KeyPlan loaders MUST refuse remove_unlisted_wraps in a KeyPlan whose recipients list is empty."
+    rationale: "Such a plan would make every wrap an unlisted one (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/store/src/config/rules.rs
+    verification:
+      - {kind: integration-test, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@ and store@ accept the switch in both forms and refuse it beside an empty list"}
+  - id: REQ-KEYS-296
+    area: KEYS
+    statement: "key@ MUST keep a wrap for an unlisted recipient unless the KeyPlan has remove_unlisted_wraps, every listed recipient has a wrap of that data key, and the node opened its own listed wrap and one of its own of the same form."
+    rationale: "A deleted wrap comes back only from an archive, and two boards with two plans can have made two keys under one name (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unlisted_test.go
+    verification:
+      - {kind: integration-test, ref: "without the switch, with a lacking recipient, on an unlisted node and for a form of which the node has no wrap, nothing goes; else the older wraps go and the data still opens"}
+  - id: REQ-KEYS-297
+    area: KEYS
+    statement: "key@ MUST delete the wraps for unlisted recipients of a data key in a write that deletes nothing when the node's own listed wrap or one of the wraps to delete is no longer the one that was read."
+    rationale: "Two nodes that delete at the same time, or with two plans, then never leave a data key with no wrap (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unlisted_test.go
+      - actors/store/tests/bridge.rs
+    verification:
+      - {kind: integration-test, ref: "a wrap that changes or goes between the read and the write stops the whole write, two nodes race, two nodes with two plans both delete, and a pass that ended in the middle is finished by the next"}
+  - id: REQ-KEYS-298
+    area: KEYS
+    statement: "key@ MUST delete no wrap of a data key when two of the node's own wraps of it hold different keys or one of them does not open."
+    rationale: "The other key can be the one that sealed something, and its wraps are its only copies (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unlisted_test.go
+    verification:
+      - {kind: integration-test, ref: "wraps of two keys, and a damaged wrap: every wrap stays, the pass ends with an error that names the purpose and the generation, and the audit log has one key.refuse"}
+  - id: REQ-KEYS-299
+    area: KEYS
+    statement: "The deletion of a wrap for an unlisted recipient MUST be an audit fact of its own that a restore does not take for a withdrawal."
+    rationale: "The data key and what it sealed are still there, so a restore from an older archive has nothing to leave out (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unlisted_test.go
+      - actors/store/tests/restore_prepare/log.rs
+    verification:
+      - {kind: integration-test, ref: "one key.wrap.remove for each deleted wrap; prepare over a log that holds them leaves nothing out"}
+  - id: REQ-KEYS-300
+    area: KEYS
+    statement: "`key check --wraps` MUST print how many wraps are for unlisted recipients and how many data keys have one, and not fail for them."
+    rationale: "An operator sees when the older wraps are gone, and one that stays harms no request (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unlisted_test.go
+    verification:
+      - {kind: integration-test, ref: "the counts before the deletion, after it, and of the data keys that the node cannot compare; the check passes each time"}
   - id: REQ-KEYS-228
     area: KEYS
     statement: "The card driver MUST end any PIN verification the card holds before it reports itself locked, by resetting the card session at its start, when it finds the card verified while it holds no PIN, and on a clean exit, and refuse to start or to unlock, with a reason, when the reset fails, another process holds the card, or the PIN counter still cannot be read."
