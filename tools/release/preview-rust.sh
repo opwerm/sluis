@@ -41,6 +41,7 @@ config=$(mktemp)
 trap 'rm -f "$config"' EXIT
 tools/release/preview-config.sh "$arch" >"$config"
 version=$(tools/release/preview-version.sh)
+tools/release/zig-wrappers.sh
 GORELEASER_CURRENT_TAG="v$version" goreleaser build --config "$config" --clean --skip=validate "${ids[@]}"
 mkdir -p dist/preview-rust
 tar -cf "dist/preview-rust/$target-$part.tar" "${files[@]}"
