@@ -984,9 +984,19 @@ async fn a_run_that_dies_during_the_send_is_finished_by_the_next_one() {
     assert!(!w.state().pending.unwrap().stored);
 
     w.blob.hang.store(false, Ordering::SeqCst);
-    w.lease_ends();
-    let Outcome::Done(path) = w.job().tick(false).await else {
-        panic!("not finished");
+    // A renewal that was under way when the run was stopped may still be applied after this, and then the lease is held once
+    // more, as it is for a job that died: the next run waits for its end.
+    let mut outcome = Outcome::Held;
+    for _ in 0..100 {
+        w.lease_ends();
+        outcome = w.job().tick(false).await;
+        if outcome != Outcome::Held {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let Outcome::Done(path) = outcome else {
+        panic!("not finished: {outcome:?}");
     };
     assert_eq!(w.only_archive().0, path);
     w.completed_once(&path);
