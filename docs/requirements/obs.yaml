@@ -4,7 +4,7 @@ area: OBS
 requirements:
   - id: REQ-OBS-001
     area: OBS
-    statement: "sluis MUST export metrics, traces and logs over OTLP."
+    statement: "sluis MUST export its logs and metrics over OTLP, and its traces where a setting turns them on."
     rationale: "Telemetry loss must not stop service."
     level: MUST
     source: v1-parity
@@ -510,3 +510,55 @@ requirements:
     issues: [960]
     verification:
       - {kind: integration-test, ref: "a call adds 1 to the counter of its method and outcome, and no label holds a person"}
+  - id: REQ-OBS-038
+    area: OBS
+    statement: "Traces MUST be off unless a setting turns them on."
+    rationale: "Traces cost the most memory and say the most about a request, so an operator turns them on for the time they are needed (ADR 0016)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [836]
+    verification:
+      - {kind: integration-test, ref: "an executable started with an address and no setting for traces sends logs and metrics and no span; with the setting it sends spans"}
+  - id: REQ-OBS-039
+    area: OBS
+    statement: "An executable that holds an opened key MUST NOT link a telemetry library."
+    rationale: "A program that holds opened keys gets no way to send anything out (ADR 0016)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [836]
+    verification:
+      - {kind: integration-test, ref: "the builds of key@, signer and every key driver hold no module of a telemetry library"}
+  - id: REQ-OBS-040
+    area: OBS
+    statement: "The duration of a single key operation MUST NOT be readable from telemetry or from a log line."
+    rationale: "The time of an operation can help to attack a key, and a sum read before and after one operation gives its time (ADR 0016)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [836]
+    verification:
+      - {kind: integration-test, ref: "one signature and one opening leave no span, no sum of durations and no log line of their own, in the executables that hold keys and in their callers"}
+  - id: REQ-OBS-041
+    area: OBS
+    statement: "An executable MUST NOT send telemetry while no address is set."
+    rationale: "The libraries fall back to an address on the local machine, which nobody chose (ADR 0016)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [836]
+    verification:
+      - {kind: integration-test, ref: "with no address, an empty one and one that cannot be read, no connection is tried"}
