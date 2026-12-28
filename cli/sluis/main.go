@@ -103,15 +103,15 @@ commands:
   sessions list            print the sign-ins and agents of another person (--person UPSTREAM/VALUE)
   sessions end             end one of them or all (--person UPSTREAM/VALUE, and --session N or --agent N
                            of the last list, or --all)
-  persons hold             hold a person: no sign-in, refresh or exchange (--person UPSTREAM/VALUE, --reason TEXT;
-                           --end-sign-ins ends their sign-ins too)
+  persons hold             hold a person: no sign-in, refresh or exchange; then end their sign-ins (--person UPSTREAM/VALUE,
+                           --reason TEXT; --keep-sign-ins: only hold)
   persons release          take the hold of a person away (--person UPSTREAM/VALUE)
   persons holds            list who is held, by whom, since when and why
   persons passkeys         list the passkeys of a person (--person UPSTREAM/VALUE)
   persons remove-passkey   remove one passkey of a person, then end their sign-ins (--person UPSTREAM/VALUE, --passkey ID;
                            --keep-sign-ins: only remove)
                            every persons command with --local --boundary NAME: as root on a node where session runs,
-                           without a sign-in; hold then ends the sign-ins too (--keep-sign-ins: only hold)
+                           without a sign-in
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)

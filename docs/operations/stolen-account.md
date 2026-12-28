@@ -6,7 +6,7 @@ status: partial
 
 Somebody else can sign in as one of your people, and you want them out now. **Hold the person.** sluis then refuses them at every sign-in, refresh, exchange and step-up, on every node.
 
-An operator who can sign in, and whose own account is not the stolen one, does it [from their own machine](/reference/cli/#holding-a-person), with the same commands without `--local` and `--boundary`, and with `--end-sign-ins` for the hold. This page is for the other case: the stolen account is the only operator's, or no operator can sign in. It needs root on one node where `session` runs, and no sign-in ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)).
+An operator who can sign in, and whose own account is not the stolen one, does it [from their own machine](/reference/cli/#holding-a-person), with the same commands without `--local` and `--boundary`. That needs the rights to hold a person and to end their sign-ins. This page is for the other case: the stolen account is the only operator's, or no operator can sign in. It needs root on one node where `session` runs, and no sign-in ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)).
 
 1. **Connect to a node as root.** One node is enough, because the hold is in the shared store. You need the name of the boundary, and the person's account as the [policy files](/reference/policy/) name it, `<upstream>/<subject claim value>`.
 

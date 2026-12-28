@@ -36,7 +36,7 @@ func TestPersonsHoldAndRelease(t *testing.T) {
 	sessionStatus, sessionAnswer := 200, `{}`
 	ends := serveSessions(f, &sessionStatus, &sessionAnswer)
 
-	if code := ta.do("persons", "hold", "--person", "up/bob", "--reason", "a lost laptop"); code != 0 {
+	if code := ta.do("persons", "hold", "--person", "up/bob", "--reason", "a lost laptop", "--keep-sign-ins"); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
 	if got := ta.out.String(); got != "the person is held\n" {
@@ -46,17 +46,18 @@ func TestPersonsHoldAndRelease(t *testing.T) {
 		calls.bodies[0]["person"] != "up/bob" || calls.bodies[0]["reason"] != "a lost laptop" {
 		t.Errorf("sent %s %q %v", calls.methods[0], calls.auth[0], calls.bodies[0])
 	}
-	// A hold ends no sign-in by itself.
+	// --keep-sign-ins only holds.
 	if len(ends.methods) != 0 {
-		t.Fatalf("hold ended sign-ins: %v", ends.methods)
+		t.Fatalf("hold --keep-sign-ins ended sign-ins: %v", ends.methods)
 	}
 	answer = `{"alreadyHeld":true}`
 	ta.out.Reset()
 	if code := ta.do("persons", "hold", "--person", "up/bob", "--reason", "again"); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	if !strings.Contains(ta.out.String(), "held already") {
-		t.Errorf("text = %q", ta.out.String())
+	// The sign-ins of a person who was held already are ended too: the first hold may have kept them.
+	if !strings.Contains(ta.out.String(), "held already") || len(ends.methods) != 1 {
+		t.Errorf("text = %q, ends %v", ta.out.String(), ends.methods)
 	}
 
 	answer = `{}`
@@ -88,13 +89,8 @@ func TestPersonsSaysThatAHoldIsInPlaceWithoutItsRecord(t *testing.T) {
 		t.Fatalf("object = %v", o)
 	}
 	// The sign-ins are ended all the same, and the command still ends with an error.
-	ta.out.Reset()
-	ta.err.Reset()
-	if code := ta.do("persons", "hold", "--person", "up/bob", "--reason", "r", "--end-sign-ins"); code != 1 {
-		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
-	}
-	if len(ends.methods) != 1 || ends.bodies[0]["all"] != true || !strings.Contains(ta.err.String(), "audit record of the hold is missing") {
-		t.Fatalf("ends %v %v, stderr %q", ends.methods, ends.bodies, ta.err.String())
+	if len(ends.methods) != 1 || ends.bodies[0]["all"] != true || p["sign_ins_ended"] != float64(2) {
+		t.Fatalf("ends %v %v, object = %v", ends.methods, ends.bodies, o)
 	}
 }
 
@@ -105,7 +101,7 @@ func TestPersonsHoldEndsTheSignIns(t *testing.T) {
 	servePersons(f, &status, &answer)
 	sessionStatus, sessionAnswer := 200, `{"signInsEnded":2,"applicationsEnded":1}`
 	ends := serveSessions(f, &sessionStatus, &sessionAnswer)
-	hold := []string{"persons", "hold", "--person", "up/bob", "--reason", "r", "--end-sign-ins"}
+	hold := []string{"persons", "hold", "--person", "up/bob", "--reason", "r"}
 
 	if code := ta.do(hold...); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())

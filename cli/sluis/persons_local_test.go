@@ -232,8 +232,6 @@ func TestPersonsLocalNeverMixesWithASignIn(t *testing.T) {
 		append([]string{"persons", "hold", "--local", "--socket", sock, "--issuer", "https://id.example"}, who...),
 		{"persons", "release", "--local", "--socket", sock, "--issuer", "https://id.example", "--person", "up/alice"},
 		{"persons", "holds", "--local", "--socket", sock, "--issuer", "https://id.example"},
-		append([]string{"persons", "hold", "--keep-sign-ins"}, who...),
-		append([]string{"persons", "hold", "--local", "--socket", sock, "--keep-sign-ins", "--end-sign-ins"}, who...),
 		append([]string{"persons", "hold", "--socket", sock}, who...),
 		{"persons", "holds", "--socket", sock},
 		{"persons", "passkeys", "--socket", sock, "--person", "up/alice"},

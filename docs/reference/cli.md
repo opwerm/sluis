@@ -338,7 +338,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 
 | Command | Does | Exit codes |
 |---|---|---|
-| `sluis persons hold --person UPSTREAM/VALUE --reason TEXT [--end-sign-ins] [--issuer URL]` | Holds the person; with `--end-sign-ins`, then ends every sign-in of theirs | 0, 1, 2, 3 |
+| `sluis persons hold --person UPSTREAM/VALUE --reason TEXT [--keep-sign-ins] [--issuer URL]` | Holds the person, then ends every sign-in and agent session of theirs; with `--keep-sign-ins` it only holds | 0, 1, 2, 3 |
 | `sluis persons release --person UPSTREAM/VALUE [--issuer URL]` | Takes the hold away | 0, 1, 2, 3 |
 | `sluis persons holds [--issuer URL]` | Prints who is held, by whom, since when and why, the newest first | 0, 1, 2, 3 |
 
@@ -348,7 +348,8 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **A second hold changes nothing,** and the command says that the person was held already. The first reason stays.
 - **A hold is made even when it cannot be recorded.** The command then says that the person **is** held and that the audit record is missing, and exits 1.
 - **A release is recorded first.** When the record cannot be made, the person stays held.
-- **A hold ends no sign-in.** `--end-sign-ins` calls [`sessions end --all`](#the-sign-ins-of-another-person) after the hold is in place, again while not everything ended, up to a bound. It needs the right to end sessions too. When ending is refused or fails, the command says that the person is held and that the sign-ins were not all ended.
+- **It ends the sign-ins too,** because the hold may be for a stolen account. After the hold is in place it calls [`sessions end --all`](#the-sign-ins-of-another-person), again while not everything ended, up to a bound. This needs the right to end sessions, `session.end`, so give it to everybody who may hold. When ending is refused or fails, the command says that the person **is** held and that the sign-ins were not all ended (exit 3 or 1).
+- **`--keep-sign-ins` is for somebody who comes back soon:** the held person is refused all the same, and a release gives them back the sign-ins that have not run out.
 - **When the answer to `hold` is lost** or says that sluis cannot answer, the person may be held. Run `holds`.
 - **The list is bounded:** at most 1000 holds, and at most 1.5 MiB. The command then says that there are more. Past 1000 holds, the listed ones are not sure to be the newest.
 - **A hold that cannot be read** is counted and not listed. It still refuses its person.
@@ -384,10 +385,9 @@ With `--local` these commands run as root on a node where `session` runs, and ne
 | `sluis persons remove-passkey --local --boundary B --person UPSTREAM/VALUE --passkey ID [--keep-sign-ins] [--socket PATH]` | Removes the passkey, then ends every sign-in and agent session of the person | 0, 1, 2, 3 |
 
 - **It speaks to the admin socket of `session`,** `/run/sluis/session/BOUNDARY/admin.sock` (`--socket PATH` names another). The socket answers root alone. For another user the command exits 3 and says to run it as root. Where there is no socket it exits 1 and says to run it on a node where `session` runs.
-- **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so are `--socket` without it and `hold --keep-sign-ins` without it.
+- **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so is `--socket` without it.
 - **No policy rule is needed, and none can forbid it** ([Policy](/reference/policy/#root-on-a-node)).
 - **One node is enough.** The hold is in the shared store, so every node refuses the person.
-- **`--end-sign-ins` adds nothing here.** Together with `--keep-sign-ins` it is a usage error (exit 2).
 - **When the audit log cannot be written,** the person is held all the same and the command says so. Their sign-ins cannot be ended then, because `policy` records that decision before it gives the right. Run the same command again when the log is back: the hold and its first reason stay. A passkey is not removed without its record, here neither.
 - **`holds` shows a hold of root** as `by root on node "NAME"`, in this form and in the other one.
 - **It is there on bare metal and in the local installation.** On AWS Lambda there is no root on a node: use another operator, the identity provider or the policy files.

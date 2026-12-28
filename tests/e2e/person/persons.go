@@ -53,7 +53,8 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 		}
 	}
 
-	if _, err := op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason); err != nil {
+	// The sign-in is kept here, so that it is the hold that refuses the refresh.
+	if _, err := op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason, "--keep-sign-ins"); err != nil {
 		return err
 	}
 	if err := held.refused(ctx); err != nil {
@@ -75,8 +76,8 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	}
 	fmt.Println("released, the person signs in again")
 
-	// With --end-sign-ins the sign-ins end too, and stay ended after a release.
-	if _, err := op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason, "--end-sign-ins"); err != nil {
+	// Without --keep-sign-ins the sign-ins end too, and stay ended after a release.
+	if _, err := op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason); err != nil {
 		return err
 	}
 	if _, err := op.operate(ctx, "persons", "release", "--person", bob); err != nil {
