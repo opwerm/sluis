@@ -39,6 +39,10 @@ type fakeSession struct {
 	end     *sessionsv2alpha1.EndResponse
 	err     error
 	endErr  error
+
+	passkeys *personsv2alpha1.ListPasskeysResponse
+	removal  *personsv2alpha1.RemovePasskeyResponse
+	passkey  string
 }
 
 func (f *fakeSession) saw(method, person string, h http.Header) {
@@ -60,6 +64,17 @@ func (f *fakeSession) Release(_ context.Context, r *connect.Request[personsv2alp
 func (f *fakeSession) ListHolds(_ context.Context, r *connect.Request[personsv2alpha1.ListHoldsRequest]) (*connect.Response[personsv2alpha1.ListHoldsResponse], error) {
 	f.saw("ListHolds", "", r.Header())
 	return connect.NewResponse(f.holds), f.err
+}
+
+func (f *fakeSession) ListPasskeys(_ context.Context, r *connect.Request[personsv2alpha1.ListPasskeysRequest]) (*connect.Response[personsv2alpha1.ListPasskeysResponse], error) {
+	f.saw("ListPasskeys", r.Msg.GetPerson(), r.Header())
+	return connect.NewResponse(f.passkeys), f.err
+}
+
+func (f *fakeSession) RemovePasskey(_ context.Context, r *connect.Request[personsv2alpha1.RemovePasskeyRequest]) (*connect.Response[personsv2alpha1.RemovePasskeyResponse], error) {
+	f.saw("RemovePasskey", r.Msg.GetPerson(), r.Header())
+	f.passkey = r.Msg.GetPasskey()
+	return connect.NewResponse(f.removal), f.err
 }
 
 func (f *fakeSession) End(_ context.Context, r *connect.Request[sessionsv2alpha1.EndRequest]) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
@@ -221,6 +236,9 @@ func TestPersonsLocalNeverMixesWithASignIn(t *testing.T) {
 		append([]string{"persons", "hold", "--local", "--socket", sock, "--keep-sign-ins", "--end-sign-ins"}, who...),
 		append([]string{"persons", "hold", "--socket", sock}, who...),
 		{"persons", "holds", "--socket", sock},
+		{"persons", "passkeys", "--socket", sock, "--person", "up/alice"},
+		{"persons", "remove-passkey", "--local", "--socket", sock, "--issuer", "https://id.example", "--person", "up/alice", "--passkey", "abcdefgh"},
+		{"persons", "remove-passkey", "--local", "--person", "up/alice", "--passkey", "abcdefgh"},
 		{"persons", "hold", "--local", "--socket", sock, "--person", "up/alice"},
 		// Without --socket the boundary names the socket.
 		append([]string{"persons", "hold", "--local"}, who...),

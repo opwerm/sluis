@@ -870,7 +870,7 @@ kinds:
     backed_up: yes
     merge: tighten
     indexes: [by_credential, by_subject]
-    notes: "Sealed under the tenant's `credential` key (the only kind that is: signin opens it before it knows whose it is, ADR 0006). An operator's or staff member's passkey on the shared sign-in domain: the person's subject, the public key, the sign count, the class (hardware-attested, hardware or synced), the AAGUID and the outcome of the attestation check, sealed; the id is a keyed hash of the credential id (key@ Mac, purpose `mac`), and by_credential and by_subject hold keyed hashes of the credential id and of the subject, so an index value names no one. In the tenant of the person, the operator's own company for staff. End-user passkeys belong to the upstream."
+    notes: "Sealed under the tenant's `credential` key (the only kind that is: signin opens it before it knows whose it is, ADR 0006). An operator's or staff member's passkey on the shared sign-in domain: the person's subject, the public key, the sign count, the class (hardware-attested, hardware or synced), the AAGUID and the outcome of the attestation check, sealed; the id is a keyed hash of the credential id (key@ Mac, purpose `mac`), and by_credential and by_subject hold keyed hashes of the credential id and of the subject, so an index value names no one. In the tenant of the person, the operator's own company for staff. An operator, or root on a node, removes one: the item is deleted after the removal is recorded under its id, and a restore that reads the audit log leaves it out (ADR 0106). End-user passkeys belong to the upstream."
 
   - name: SigningRing
     serves: work

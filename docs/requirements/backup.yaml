@@ -1364,6 +1364,22 @@ requirements:
     tests: [actors/store/src/config/rules.rs, actors/exporter/tests/backup.rs]
     verification:
       - {kind: test-vectors, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json for the BackupPlan; exporter@ makes no archive under such a plan"}
+  - id: REQ-BACKUP-108
+    area: BACKUP
+    statement: "`store restore prepare` MUST withhold from an archive each passkey whose removal the audit log records as a success."
+    rationale: "A stolen passkey that an operator removed would sign in again after a restore from an older backup (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [885]
+    tests: [actors/store/tests/restore_prepare/log.rs, actors/store/tests/restore_board/mod.rs]
+    verification:
+      - {kind: integration-test, ref: "a passkey that was removed after the archive is withheld, one whose removal was refused and one of another tenant are not, and a removal record that names no passkey refuses the log"}
+      - {kind: integration-test, ref: "the board leaves a withheld passkey out and refuses a prepared document that withholds an item of a kind that is neither a KV item nor a passkey"}
   - id: REQ-BACKUP-096
     area: BACKUP
     statement: "`store restore prepare` MUST open the recovery file of a pair that ritueel makes, version 1."

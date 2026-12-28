@@ -1,8 +1,9 @@
-// The operator's service that holds a person, releases one and lists who is held (0099). A held person is refused at every
-// sign-in, refresh, exchange and step-up (0019 "States"). Unary calls only, like every public sluis API. `sluis persons` is
-// the only client outside the node: entry routes the service, `session` serves it, and the caller's access token for the
-// audience `sessions` travels in the Authorization header and never in a message. `policy` decides each call (person.hold,
-// person.release, person.holds); a token that an agent uses for a person is refused.
+// The operator's service that holds a person, releases one and lists who is held (0099), and that lists the passkeys of a
+// person and removes one (0106). A held person is refused at every sign-in, refresh, exchange and step-up (0019 "States").
+// Unary calls only, like every public sluis API. `sluis persons` is the only client outside the node: entry routes the
+// service, `session` serves it, and the caller's access token for the audience `sessions` travels in the Authorization header
+// and never in a message. `policy` decides each call (person.hold, person.release, person.holds, person.passkeys,
+// person.passkey_remove); a token that an agent uses for a person is refused.
 //
 // A person is named by an upstream account, `<upstream>/<subject claim value>`, as in the policy files. An account that is
 // not known and one the caller may not ask about get the same answer, `permission_denied`, unless policy allows the caller
@@ -10,8 +11,11 @@
 //
 // Each call leaves an audit record under the caller's name that names the person it is about by pseudonyms. The reason of a
 // hold is in no record and no log: it is stored sealed, and only ListHolds shows it. A hold is made even when its record
-// cannot be written, and its answer says so. A release and a list are recorded before they happen or are answered: when the
-// record cannot be made, the call fails with `unavailable`.
+// cannot be written, and its answer says so. A release, the removal of a passkey and a list are recorded before they happen or
+// are answered: when the record cannot be made, the call fails with `unavailable`.
+//
+// A passkey is named by its id in the store, a keyed hash of the credential id. The credential id, the public key and the
+// user handle are in no answer.
 //
 // `session` answers the same calls to root on its node, on a socket of its own (0105). There the caller is root on that node and
 // not a person: a token is refused, no policy file has a say, and every person can be named, the operator included.
@@ -407,6 +411,286 @@ func (x *ListHoldsResponse) GetUnreadable() uint32 {
 	return 0
 }
 
+type ListPasskeysRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Person        string                 `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"` // "<upstream>/<subject claim value>"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPasskeysRequest) Reset() {
+	*x = ListPasskeysRequest{}
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPasskeysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPasskeysRequest) ProtoMessage() {}
+
+func (x *ListPasskeysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPasskeysRequest.ProtoReflect.Descriptor instead.
+func (*ListPasskeysRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListPasskeysRequest) GetPerson() string {
+	if x != nil {
+		return x.Person
+	}
+	return ""
+}
+
+// Passkey is one passkey of a person, without anything that the authenticator or the browser would recognise it by.
+type Passkey struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                     // its id in the store: 52 characters, a keyed hash of the credential id
+	AddedAt    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=added_at,json=addedAt,proto3" json:"added_at,omitempty"`            // when it was added
+	LastUsedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"` // when it last signed the person in; absent when it never did
+	Class      string                 `protobuf:"bytes,4,opt,name=class,proto3" json:"class,omitempty"`                               // "hardware", or "synced" when it can leave its device
+	// The model that the authenticator names (AAGUID), as a UUID; empty when it names none. Nobody has checked it.
+	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Passkey) Reset() {
+	*x = Passkey{}
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Passkey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Passkey) ProtoMessage() {}
+
+func (x *Passkey) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Passkey.ProtoReflect.Descriptor instead.
+func (*Passkey) Descriptor() ([]byte, []int) {
+	return file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Passkey) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Passkey) GetAddedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AddedAt
+	}
+	return nil
+}
+
+func (x *Passkey) GetLastUsedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastUsedAt
+	}
+	return nil
+}
+
+func (x *Passkey) GetClass() string {
+	if x != nil {
+		return x.Class
+	}
+	return ""
+}
+
+func (x *Passkey) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+type ListPasskeysResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Passkeys      []*Passkey             `protobuf:"bytes,1,rep,name=passkeys,proto3" json:"passkeys,omitempty"` // the oldest first; a person has at most ten
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPasskeysResponse) Reset() {
+	*x = ListPasskeysResponse{}
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPasskeysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPasskeysResponse) ProtoMessage() {}
+
+func (x *ListPasskeysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPasskeysResponse.ProtoReflect.Descriptor instead.
+func (*ListPasskeysResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListPasskeysResponse) GetPasskeys() []*Passkey {
+	if x != nil {
+		return x.Passkeys
+	}
+	return nil
+}
+
+type RemovePasskeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Person        string                 `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"`   // "<upstream>/<subject claim value>"
+	Passkey       string                 `protobuf:"bytes,2,opt,name=passkey,proto3" json:"passkey,omitempty"` // the id of a passkey of that person, or the first 8 characters of it or more
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePasskeyRequest) Reset() {
+	*x = RemovePasskeyRequest{}
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePasskeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePasskeyRequest) ProtoMessage() {}
+
+func (x *RemovePasskeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePasskeyRequest.ProtoReflect.Descriptor instead.
+func (*RemovePasskeyRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *RemovePasskeyRequest) GetPerson() string {
+	if x != nil {
+		return x.Person
+	}
+	return ""
+}
+
+func (x *RemovePasskeyRequest) GetPasskey() string {
+	if x != nil {
+		return x.Passkey
+	}
+	return ""
+}
+
+// RemovePasskeyResponse says what became of the one passkey that the request fits. A request that fits none is `not_found`, as
+// an account that nobody has, and one that fits more than one is `aborted`: nothing is removed then.
+type RemovePasskeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Passkey       string                 `protobuf:"bytes,1,opt,name=passkey,proto3" json:"passkey,omitempty"`        // its whole id
+	Incomplete    bool                   `protobuf:"varint,2,opt,name=incomplete,proto3" json:"incomplete,omitempty"` // the removal is recorded and the passkey is still there: the same call again finishes it
+	Left          uint32                 `protobuf:"varint,3,opt,name=left,proto3" json:"left,omitempty"`             // how many other passkeys the person has
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePasskeyResponse) Reset() {
+	*x = RemovePasskeyResponse{}
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePasskeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePasskeyResponse) ProtoMessage() {}
+
+func (x *RemovePasskeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_persons_v2alpha1_persons_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePasskeyResponse.ProtoReflect.Descriptor instead.
+func (*RemovePasskeyResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RemovePasskeyResponse) GetPasskey() string {
+	if x != nil {
+		return x.Passkey
+	}
+	return ""
+}
+
+func (x *RemovePasskeyResponse) GetIncomplete() bool {
+	if x != nil {
+		return x.Incomplete
+	}
+	return false
+}
+
+func (x *RemovePasskeyResponse) GetLeft() uint32 {
+	if x != nil {
+		return x.Left
+	}
+	return 0
+}
+
 var File_sluis_persons_v2alpha1_persons_proto protoreflect.FileDescriptor
 
 const file_sluis_persons_v2alpha1_persons_proto_rawDesc = "" +
@@ -436,11 +720,33 @@ const file_sluis_persons_v2alpha1_persons_proto_rawDesc = "" +
 	"\x04more\x18\x02 \x01(\bR\x04more\x12\x1e\n" +
 	"\n" +
 	"unreadable\x18\x03 \x01(\rR\n" +
-	"unreadable2\xa1\x02\n" +
+	"unreadable\"-\n" +
+	"\x13ListPasskeysRequest\x12\x16\n" +
+	"\x06person\x18\x01 \x01(\tR\x06person\"\xba\x01\n" +
+	"\aPasskey\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x125\n" +
+	"\badded_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\x12<\n" +
+	"\flast_used_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastUsedAt\x12\x14\n" +
+	"\x05class\x18\x04 \x01(\tR\x05class\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\"S\n" +
+	"\x14ListPasskeysResponse\x12;\n" +
+	"\bpasskeys\x18\x01 \x03(\v2\x1f.sluis.persons.v2alpha1.PasskeyR\bpasskeys\"H\n" +
+	"\x14RemovePasskeyRequest\x12\x16\n" +
+	"\x06person\x18\x01 \x01(\tR\x06person\x12\x18\n" +
+	"\apasskey\x18\x02 \x01(\tR\apasskey\"e\n" +
+	"\x15RemovePasskeyResponse\x12\x18\n" +
+	"\apasskey\x18\x01 \x01(\tR\apasskey\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\x02 \x01(\bR\n" +
+	"incomplete\x12\x12\n" +
+	"\x04left\x18\x03 \x01(\rR\x04left2\xfa\x03\n" +
 	"\x0ePersonsService\x12Q\n" +
 	"\x04Hold\x12#.sluis.persons.v2alpha1.HoldRequest\x1a$.sluis.persons.v2alpha1.HoldResponse\x12Z\n" +
 	"\aRelease\x12&.sluis.persons.v2alpha1.ReleaseRequest\x1a'.sluis.persons.v2alpha1.ReleaseResponse\x12`\n" +
-	"\tListHolds\x12(.sluis.persons.v2alpha1.ListHoldsRequest\x1a).sluis.persons.v2alpha1.ListHoldsResponseB\xdc\x01\n" +
+	"\tListHolds\x12(.sluis.persons.v2alpha1.ListHoldsRequest\x1a).sluis.persons.v2alpha1.ListHoldsResponse\x12i\n" +
+	"\fListPasskeys\x12+.sluis.persons.v2alpha1.ListPasskeysRequest\x1a,.sluis.persons.v2alpha1.ListPasskeysResponse\x12l\n" +
+	"\rRemovePasskey\x12,.sluis.persons.v2alpha1.RemovePasskeyRequest\x1a-.sluis.persons.v2alpha1.RemovePasskeyResponseB\xdc\x01\n" +
 	"\x1acom.sluis.persons.v2alpha1B\fPersonsProtoP\x01Z6sluis.id/gen/go/sluis/persons/v2alpha1;personsv2alpha1\xa2\x02\x03SPX\xaa\x02\x16Sluis.Persons.V2alpha1\xca\x02\x16Sluis\\Persons\\V2alpha1\xe2\x02\"Sluis\\Persons\\V2alpha1\\GPBMetadata\xea\x02\x18Sluis::Persons::V2alpha1b\x06proto3"
 
 var (
@@ -455,7 +761,7 @@ func file_sluis_persons_v2alpha1_persons_proto_rawDescGZIP() []byte {
 	return file_sluis_persons_v2alpha1_persons_proto_rawDescData
 }
 
-var file_sluis_persons_v2alpha1_persons_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_sluis_persons_v2alpha1_persons_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_sluis_persons_v2alpha1_persons_proto_goTypes = []any{
 	(*HoldRequest)(nil),           // 0: sluis.persons.v2alpha1.HoldRequest
 	(*HoldResponse)(nil),          // 1: sluis.persons.v2alpha1.HoldResponse
@@ -464,22 +770,34 @@ var file_sluis_persons_v2alpha1_persons_proto_goTypes = []any{
 	(*ListHoldsRequest)(nil),      // 4: sluis.persons.v2alpha1.ListHoldsRequest
 	(*HeldPerson)(nil),            // 5: sluis.persons.v2alpha1.HeldPerson
 	(*ListHoldsResponse)(nil),     // 6: sluis.persons.v2alpha1.ListHoldsResponse
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*ListPasskeysRequest)(nil),   // 7: sluis.persons.v2alpha1.ListPasskeysRequest
+	(*Passkey)(nil),               // 8: sluis.persons.v2alpha1.Passkey
+	(*ListPasskeysResponse)(nil),  // 9: sluis.persons.v2alpha1.ListPasskeysResponse
+	(*RemovePasskeyRequest)(nil),  // 10: sluis.persons.v2alpha1.RemovePasskeyRequest
+	(*RemovePasskeyResponse)(nil), // 11: sluis.persons.v2alpha1.RemovePasskeyResponse
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_sluis_persons_v2alpha1_persons_proto_depIdxs = []int32{
-	7, // 0: sluis.persons.v2alpha1.HeldPerson.held_at:type_name -> google.protobuf.Timestamp
-	5, // 1: sluis.persons.v2alpha1.ListHoldsResponse.holds:type_name -> sluis.persons.v2alpha1.HeldPerson
-	0, // 2: sluis.persons.v2alpha1.PersonsService.Hold:input_type -> sluis.persons.v2alpha1.HoldRequest
-	2, // 3: sluis.persons.v2alpha1.PersonsService.Release:input_type -> sluis.persons.v2alpha1.ReleaseRequest
-	4, // 4: sluis.persons.v2alpha1.PersonsService.ListHolds:input_type -> sluis.persons.v2alpha1.ListHoldsRequest
-	1, // 5: sluis.persons.v2alpha1.PersonsService.Hold:output_type -> sluis.persons.v2alpha1.HoldResponse
-	3, // 6: sluis.persons.v2alpha1.PersonsService.Release:output_type -> sluis.persons.v2alpha1.ReleaseResponse
-	6, // 7: sluis.persons.v2alpha1.PersonsService.ListHolds:output_type -> sluis.persons.v2alpha1.ListHoldsResponse
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	12, // 0: sluis.persons.v2alpha1.HeldPerson.held_at:type_name -> google.protobuf.Timestamp
+	5,  // 1: sluis.persons.v2alpha1.ListHoldsResponse.holds:type_name -> sluis.persons.v2alpha1.HeldPerson
+	12, // 2: sluis.persons.v2alpha1.Passkey.added_at:type_name -> google.protobuf.Timestamp
+	12, // 3: sluis.persons.v2alpha1.Passkey.last_used_at:type_name -> google.protobuf.Timestamp
+	8,  // 4: sluis.persons.v2alpha1.ListPasskeysResponse.passkeys:type_name -> sluis.persons.v2alpha1.Passkey
+	0,  // 5: sluis.persons.v2alpha1.PersonsService.Hold:input_type -> sluis.persons.v2alpha1.HoldRequest
+	2,  // 6: sluis.persons.v2alpha1.PersonsService.Release:input_type -> sluis.persons.v2alpha1.ReleaseRequest
+	4,  // 7: sluis.persons.v2alpha1.PersonsService.ListHolds:input_type -> sluis.persons.v2alpha1.ListHoldsRequest
+	7,  // 8: sluis.persons.v2alpha1.PersonsService.ListPasskeys:input_type -> sluis.persons.v2alpha1.ListPasskeysRequest
+	10, // 9: sluis.persons.v2alpha1.PersonsService.RemovePasskey:input_type -> sluis.persons.v2alpha1.RemovePasskeyRequest
+	1,  // 10: sluis.persons.v2alpha1.PersonsService.Hold:output_type -> sluis.persons.v2alpha1.HoldResponse
+	3,  // 11: sluis.persons.v2alpha1.PersonsService.Release:output_type -> sluis.persons.v2alpha1.ReleaseResponse
+	6,  // 12: sluis.persons.v2alpha1.PersonsService.ListHolds:output_type -> sluis.persons.v2alpha1.ListHoldsResponse
+	9,  // 13: sluis.persons.v2alpha1.PersonsService.ListPasskeys:output_type -> sluis.persons.v2alpha1.ListPasskeysResponse
+	11, // 14: sluis.persons.v2alpha1.PersonsService.RemovePasskey:output_type -> sluis.persons.v2alpha1.RemovePasskeyResponse
+	10, // [10:15] is the sub-list for method output_type
+	5,  // [5:10] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_sluis_persons_v2alpha1_persons_proto_init() }
@@ -493,7 +811,7 @@ func file_sluis_persons_v2alpha1_persons_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_persons_v2alpha1_persons_proto_rawDesc), len(file_sluis_persons_v2alpha1_persons_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

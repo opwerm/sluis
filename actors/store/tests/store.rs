@@ -254,6 +254,64 @@ async fn a_tenant_write_without_a_good_grant_is_refused() {
     assert_eq!(f.durable_keys().await, ["dev/acme/person/p1"]);
 }
 
+/// The grant of the removal of a passkey deletes a passkey and nothing else that `session` writes for the tenant, and a grant of
+/// another action keeps what it had.
+///
+/// verifies: REQ-SUBJ-079
+#[tokio::test]
+async fn the_grant_of_a_passkey_removal_deletes_no_other_kind() {
+    let f = F::new().await;
+    f.as_("session");
+    let others = ["person", "person-hold", "upstream-link", "browser-session"];
+    let mut ops = vec![op(
+        Verb::CREATE,
+        "staff-passkey",
+        "acme",
+        "k1",
+        &sealed_for("staff-passkey"),
+    )];
+    for kind in others {
+        let o = op(Verb::CREATE, kind, "acme", "x1", &sealed_for(kind));
+        ops.push(if kind == "browser-session" {
+            with_ttl(o, 60)
+        } else {
+            o
+        });
+    }
+    for o in ops {
+        f.write(vec![o], &g(&f)).await.unwrap();
+    }
+    let removal = f.grant_with(|g| {
+        g.action = "person.passkey_remove".into();
+        g.store_verbs = vec!["delete".into(), "list".into()];
+    });
+    let passkey = || op(Verb::DELETE, "staff-passkey", "acme", "k1", b"");
+    for kind in others {
+        let other = || op(Verb::DELETE, kind, "acme", "x1", b"");
+        refused(
+            f.write(vec![other()], &removal).await,
+            ErrorCode::PermissionDenied,
+            "grant",
+        );
+        // Nor beside a passkey: the batch is refused whole.
+        refused(
+            f.write(vec![passkey(), other()], &removal).await,
+            ErrorCode::PermissionDenied,
+            "grant",
+        );
+        assert!(f.get(kind, "acme", "x1").await.is_ok(), "{kind}");
+    }
+    f.write(vec![passkey()], &removal).await.unwrap();
+    // The end of a person's sessions deletes a browser session as before.
+    let end = f.grant_with(|g| g.action = "session.end".into());
+    f.write(
+        vec![op(Verb::DELETE, "browser-session", "acme", "x1", b"")],
+        &end,
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn a_grant_expiring_between_two_requests_is_not_served_from_the_cache() {
     let f = F::new().await;

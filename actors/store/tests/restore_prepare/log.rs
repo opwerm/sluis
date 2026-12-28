@@ -87,6 +87,8 @@ struct Record {
     /// `class_uid` and `activity_id`, which the entry shows in clear: 4 is a delete.
     class: u16,
     activity: u8,
+    /// `status_id`: 1 is a success, 2 a failure.
+    status: u8,
     release: &'static str,
     members: Value,
 }
@@ -106,6 +108,7 @@ fn record(tenant: &'static str, action: &'static str, members: Value) -> Record 
         } else {
             1
         },
+        status: 1,
         release: "2.0.0",
         members,
     }
@@ -150,12 +153,12 @@ fn entry(n: usize, r: &Record) -> Vec<u8> {
         clear["tenant_uid"] = json!(r.tenant);
     }
     let text = json!({
-        "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": 1, "actor": { "user": { "type_id": 3 } },
+        "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": r.status, "actor": { "user": { "type_id": 3 } },
         "metadata": metadata, "unmapped": { "sluis": r.members },
     });
     let sealed = seal(r.tenant, &uid, text.to_string().as_bytes());
     json!({
-        "entry": "record", "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": 1,
+        "entry": "record", "time": r.at_ms, "class_uid": r.class, "activity_id": r.activity, "status_id": r.status,
         "actor": { "user": { "type_id": 3 } }, "metadata": clear, "sealed": STANDARD.encode(sealed),
         "writer": { "instance": "w", "recorded_at": r.at_ms },
     })
@@ -510,6 +513,132 @@ async fn a_removed_wrap_is_not_an_erasure() {
     let findings = made.findings.unwrap().to_json();
     assert_eq!(findings["unopened"], json!({ "newco": 1 }));
     assert_eq!(findings["possible_withdrawals"], json!({}));
+}
+
+/// The record of an operator, or of root on a node, who removed the passkey `id`. The pair of class and activity is the one that
+/// every refresh of a token has too.
+fn removal(tenant: &'static str, id: &str) -> Record {
+    Record {
+        class: 3002,
+        activity: 99,
+        ..record(tenant, "person.passkey_remove", json!({ "passkey": id }))
+    }
+}
+
+/// [`lost`] with passkeys in the archive, at these addresses after the boundary.
+fn lost_with_passkeys(passkeys: &[&str]) -> (Lost, Vec<u8>) {
+    let (mut lost, ..) = lost();
+    add(
+        &mut lost.content,
+        passkeys
+            .iter()
+            .map(|a| item(format!("{BOUNDARY}/{a}")))
+            .collect::<Vec<_>>(),
+    );
+    let archive = lost.archive();
+    (lost, archive)
+}
+
+/// A passkey that was removed after the archive is withheld: that one, of that tenant. One that is not in the archive is no
+/// error, and a removal that was refused withholds nothing.
+///
+/// verifies: REQ-BACKUP-108
+#[tokio::test]
+async fn a_passkey_that_was_removed_after_the_archive_is_withheld() {
+    let (lost, archive) = lost_with_passkeys(&[
+        "acme/staff-passkey/stolen",
+        "acme/staff-passkey/kept",
+        "globex/staff-passkey/stolen",
+    ]);
+    let signer = Signer::new();
+    let mut before = removal("acme", "kept");
+    before.at_ms = CREATED_MS - 120_000;
+    let mut refused = removal("acme", "kept");
+    refused.status = 2;
+    let mut nameless = removal("acme", "kept");
+    nameless.status = 2;
+    nameless.members = json!({});
+    let records = [
+        before,
+        completed(&archive),
+        removal("acme", "stolen"),
+        removal("acme", "stolen"),
+        removal("acme", "gone-before"),
+        refused,
+        nameless,
+    ];
+    let copy = Copy::new(&signer, &records);
+    let made = make(&lost, &archive, &copy.logs(&signer)).unwrap();
+    assert_eq!(
+        made.input.withhold,
+        [format!("{BOUNDARY}/acme/staff-passkey/stolen")]
+    );
+    let findings = made.findings.unwrap();
+    let said = findings.to_text();
+    for line in [
+        "passkeys withheld, which an operator removed: 2\n",
+        "  acme/gone-before (not in the archive)\n",
+        "  acme/stolen\n",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    assert_eq!(
+        findings.to_json()["passkeys_removed"],
+        json!([
+            { "tenant": "acme", "passkey": "gone-before", "items": 0 },
+            { "tenant": "acme", "passkey": "stolen", "items": 1 },
+        ])
+    );
+}
+
+/// A removal that does not say which passkey, and one of a release that this program does not know, refuse the log.
+///
+/// verifies: REQ-BACKUP-108
+#[tokio::test]
+async fn a_removal_that_is_not_understood_refuses_the_log() {
+    let (lost, archive) = lost_with_passkeys(&["acme/staff-passkey/stolen"]);
+    let signer = Signer::new();
+    let mut nameless = removal("acme", "stolen");
+    nameless.members = json!({});
+    let mut newer = removal("acme", "stolen");
+    newer.release = "2.1.0";
+    for (r, want) in [
+        (nameless, "does not say what its action needs"),
+        (newer, "of the release 2.1.0, which is newer"),
+    ] {
+        let copy = Copy::new(&signer, &[completed(&archive), r]);
+        let said = why(make(&lost, &archive, &copy.logs(&signer)));
+        assert!(said.contains(want), "{said}");
+    }
+}
+
+/// Every refresh of a token looks like a removal when it cannot be opened. It is said to be a possible one only where the
+/// archive has a passkey of the tenant that could have been removed.
+///
+/// verifies: REQ-BACKUP-108
+#[tokio::test]
+async fn an_unopened_record_is_a_possible_removal_only_where_there_is_a_passkey() {
+    let (lost, archive) = lost_with_passkeys(&["newco/staff-passkey/k1"]);
+    let signer = Signer::new();
+    let refresh = |tenant| Record {
+        class: 3002,
+        activity: 99,
+        ..record(tenant, "session.refresh", json!({}))
+    };
+    let records = [completed(&archive), refresh("newco"), refresh("other")];
+    let copy = Copy::new(&signer, &records);
+    let findings = make(&lost, &archive, &copy.logs(&signer))
+        .unwrap()
+        .findings
+        .unwrap();
+    let json = findings.to_json();
+    assert_eq!(json["unopened"], json!({ "newco": 1, "other": 1 }));
+    assert_eq!(json["possible_withdrawals"], json!({ "newco": 1 }));
+    let said = findings.to_text();
+    assert!(
+        said.contains("compare the secrets and the passkeys with that tenant"),
+        "{said}"
+    );
 }
 
 /// A tenant that is newer than the archive has no key there, so its records are not opened. One that may be a deletion

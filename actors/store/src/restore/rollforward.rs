@@ -1,6 +1,6 @@
 //! The roll-forward of `store restore prepare` (ADR 0091): a copy of the audit log is checked, its records since the
-//! archive are opened with the archive's `evidence` keys, and what each record takes away is collected: keys to revoke
-//! and KV secrets to withhold. What was written or changed since is only listed, to the operator's terminal.
+//! archive are opened with the archive's `evidence` keys, and what each record takes away is collected: keys to revoke,
+//! and KV secrets and passkeys to withhold. What was written or changed since is only listed, to the operator's terminal.
 //!
 //! The action table says what a restore does with a record (`roll_forward`), and this module has code for every action
 //! that it marks `withdraws` or `list` ([`HANDLED`]). An action without it refuses the log, and so does a newer release:
@@ -31,7 +31,7 @@ use sluis_store::revocation::thumbprint_label;
 
 use super::input::{Added, LogHead};
 use super::prepare::DataKeys;
-use super::prepared::{KV_SECRET_KIND, KV_VERSION_KIND, REVOCATION_KIND};
+use super::prepared::{KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND, REVOCATION_KIND};
 
 /// The kind of a log that the writer writes.
 const LOG_KIND: &str = "audit";
@@ -40,6 +40,8 @@ const BEFORE_MS: i64 = 60_000;
 /// The purpose of the data keys that the records are sealed under, and of the one that names a KV secret's item.
 const EVIDENCE_PURPOSE: &str = "evidence";
 const MAC_PURPOSE: &str = "mac";
+/// The action that removes a passkey (ADR 0106).
+const PASSKEY_REMOVE: &str = "person.passkey_remove";
 
 /// The copies of the audit log and the keys that their checkpoints are signed with. The origin of a log is the name of
 /// its key.
@@ -62,11 +64,13 @@ enum Act {
     Certificate,
     SignIn,
     Passkey,
+    PasskeyRemove,
 }
 
 /// Every action that the table marks `withdraws` or `list`, with that word.
-const HANDLED: [(&str, &str, Act); 10] = [
+const HANDLED: [(&str, &str, Act); 11] = [
     ("key.revoke", "withdraws", Act::Revoke),
+    (PASSKEY_REMOVE, "withdraws", Act::PasskeyRemove),
     ("kv.delete", "withdraws", Act::Delete),
     ("kv.destroy", "withdraws", Act::Destroy),
     ("kv.write", "list", Act::Write),
@@ -108,6 +112,8 @@ fn action(name: &str) -> anyhow::Result<Option<Act>> {
 enum Effect {
     Revoke { kids: Vec<String>, reason: String },
     Secret { store: String, path: String },
+    /// The id of a passkey's item.
+    PasskeyGone(String),
     StoreKey(String),
     Certificate(String),
     Counted,
@@ -153,8 +159,17 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
             text("purpose").ok_or_else(incomplete)?,
             text("key_id").ok_or_else(incomplete)?
         )),
+        // The removal is recorded as a success before it is made. A refused one took nothing away, and one that was recorded
+        // and then not made has the first record too.
+        Act::PasskeyRemove if success => {
+            Effect::PasskeyGone(text("passkey").ok_or_else(incomplete)?.to_owned())
+        }
         Act::SignIn | Act::Passkey if success => Effect::Counted,
-        Act::StoreKey | Act::Certificate | Act::SignIn | Act::Passkey => Effect::Nothing,
+        Act::StoreKey
+        | Act::Certificate
+        | Act::SignIn
+        | Act::Passkey
+        | Act::PasskeyRemove => Effect::Nothing,
     })
 }
 
@@ -175,6 +190,8 @@ pub struct Findings {
     revoked: BTreeMap<String, (i64, String)>,
     /// The secrets that were deleted or destroyed, as `store/path`, and how many items of the archive that withholds.
     withheld: BTreeMap<(String, String), (bool, u64)>,
+    /// The passkeys that were removed, as the tenant and the id of the item, and whether the archive has it.
+    removed: BTreeMap<(String, String), bool>,
     written: BTreeSet<String>,
     settings: BTreeSet<String>,
     undeleted: BTreeSet<String>,
@@ -265,6 +282,8 @@ struct Records<'a> {
     archive_sha384: &'a str,
     release: semver::Version,
     keys: &'a DataKeys<'a>,
+    /// The addresses of the archive's passkeys.
+    passkeys: &'a BTreeSet<&'a str>,
     /// The evidence keys that were opened, by tenant and generation; `None` for one that the archive does not have.
     opened: BTreeMap<(String, u32), Option<DataKey>>,
     /// The records that were read, by id: two copies of one log hold them twice.
@@ -308,7 +327,15 @@ impl Records<'_> {
                 ));
             }
             *self.findings.unopened.entry(tenant.to_owned()).or_insert(0) += 1;
-            if Emitter::may_withdraw(e.class_uid, e.activity_id) {
+            // The removal of a passkey shares its class and activity with every refresh of a token. It takes nothing away from
+            // an archive that has no passkey of the tenant, so it is not a possible one there.
+            let prefix = format!("{}/{tenant}/{PASSKEY_KIND}/", self.boundary);
+            let except: &[&str] = if self.passkeys.iter().any(|a| a.starts_with(&prefix)) {
+                &[]
+            } else {
+                &[PASSKEY_REMOVE]
+            };
+            if Emitter::may_withdraw(e.class_uid, e.activity_id, except) {
                 let of = &mut self.findings.possible_withdrawals;
                 *of.entry(tenant.to_owned()).or_insert(0) += 1;
             }
@@ -382,6 +409,11 @@ impl Records<'_> {
                     f.undeleted.insert(format!("{store}/{path}"));
                 }
             },
+            Effect::PasskeyGone(id) => {
+                let address = format!("{}/{}/{PASSKEY_KIND}/{id}", self.boundary, e.tenant);
+                let held = self.passkeys.contains(address.as_str());
+                f.removed.insert((e.tenant.clone(), id), held);
+            }
             Effect::StoreKey(store) => {
                 f.store_keys.insert(store);
             }
@@ -475,6 +507,8 @@ pub(super) struct Of<'a> {
     pub keys: &'a DataKeys<'a>,
     /// The KV items of the archive.
     pub kv: &'a [&'a Item],
+    /// The addresses of the archive's passkeys.
+    pub passkeys: BTreeSet<&'a str>,
 }
 
 /// Checks the copies of the log and reads what was withdrawn after the archive.
@@ -484,6 +518,7 @@ pub(super) fn forward(logs: &Logs, of: &Of<'_>) -> anyhow::Result<Forward> {
         archive_sha384: of.archive_sha384,
         release: version(of.release).ok_or_else(|| anyhow!("this release has no version"))?,
         keys: of.keys,
+        passkeys: &of.passkeys,
         opened: BTreeMap::new(),
         seen: BTreeSet::new(),
         covered: false,
@@ -507,7 +542,14 @@ pub(super) fn forward(logs: &Logs, of: &Of<'_>) -> anyhow::Result<Forward> {
     for (kid, (at_ms, reason)) in &findings.revoked {
         add.push(revocation(of.boundary, kid, reason, *at_ms)?);
     }
-    let withhold = withheld(of.keys, of.kv, &mut findings.withheld)?;
+    let mut withhold = withheld(of.keys, of.kv, &mut findings.withheld)?;
+    // A passkey that was added and removed after the archive is not in it, and `plan` refuses to withhold what is not there.
+    for ((tenant, id), held) in &findings.removed {
+        if *held {
+            withhold.push(format!("{}/{tenant}/{PASSKEY_KIND}/{id}", of.boundary));
+        }
+    }
+    withhold.sort();
     let mut heads: Vec<LogHead> = findings.logs.iter().map(|c| c.head.clone()).collect();
     heads.sort_by(|a, b| (&a.origin, a.size, &a.root).cmp(&(&b.origin, b.size, &b.root)));
     Ok(Forward {
@@ -583,6 +625,15 @@ impl Findings {
             };
             writeln!(s, "  {} ({how}{held})", shown(&secret))?;
         }
+        writeln!(
+            s,
+            "passkeys withheld, which an operator removed: {}",
+            self.removed.len()
+        )?;
+        for ((tenant, id), held) in &self.removed {
+            let held = if *held { "" } else { " (not in the archive)" };
+            writeln!(s, "  {}/{}{held}", shown(tenant), shown(id))?;
+        }
         for (title, of) in [
             (
                 "secrets written since, whose new value is not restored: write or rotate them",
@@ -613,7 +664,7 @@ impl Findings {
         for (tenant, n) in &self.possible_withdrawals {
             writeln!(
                 s,
-                "of those of the tenant {}, {n} may be deletions or revocations that were NOT applied: compare the secrets with that tenant before users are let in",
+                "of those of the tenant {}, {n} may be deletions or revocations that were NOT applied: compare the secrets and the passkeys with that tenant before users are let in",
                 shown(tenant)
             )?;
         }
@@ -639,8 +690,13 @@ impl Findings {
             .gone()
             .map(|(secret, how, items)| json!({ "secret": secret, "how": how, "items": items }))
             .collect();
+        let removed: Vec<Value> = self
+            .removed
+            .iter()
+            .map(|((tenant, id), held)| json!({ "tenant": tenant, "passkey": id, "items": u64::from(*held) }))
+            .collect();
         json!({
-            "logs": logs, "revoked": revoked, "withheld": gone, "written": self.written,
+            "logs": logs, "revoked": revoked, "withheld": gone, "passkeys_removed": removed, "written": self.written,
             "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
             "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,

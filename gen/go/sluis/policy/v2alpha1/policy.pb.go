@@ -75,9 +75,9 @@ func (Decision) EnumDescriptor() ([]byte, []int) {
 }
 
 // EntityRef names a Cedar entity. One principal is not a Cedar entity: `NodeRoot`, root on the node whose name is the id (0105).
-// `session` alone asks for it, about person.hold, person.release, person.holds and session.end; the answer is an allow that no
-// policy file gives or takes away, every other question of it is refused, and it carries no fact about a person, a client or an
-// actor.
+// `session` alone asks for it, about person.hold, person.release, person.holds, person.passkeys, person.passkey_remove (0106)
+// and session.end; the answer is an allow that no policy file gives or takes away, every other question of it is refused, and
+// it carries no fact about a person, a client or an actor.
 type EntityRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"` // the Cedar type, e.g. Person or Client

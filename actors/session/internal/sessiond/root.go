@@ -16,10 +16,11 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// The admin socket of session (ADR 0105): root on the node holds a person, releases one, lists who is held, and ends the sign-ins
-// and agent sessions of a person, without a sign-in. It is the way in when the only operator's account is stolen, so the
-// operator can be named as everybody else can. It is a socket of its own, mode 0600, that kits/go/adminsocket opens to root
-// alone before it reads a request, and it exists only when Options name it.
+// The admin socket of session (ADR 0105): root on the node holds a person, releases one, lists who is held, lists the passkeys of
+// a person and removes one (ADR 0106), and ends the sign-ins and agent sessions of a person, without a sign-in. It
+// is the way in when the only operator's account is stolen, so the operator can be named as everybody else can. It is a socket of
+// its own, mode 0600, that kits/go/adminsocket opens to root alone before it reads a request, and it exists only when Options name
+// it.
 //
 // The calls are those of the persons service and the end of the sessions service, with the same messages, steps, order of the
 // record and answers. Only the way in differs: there is no token, a request that carries one is refused, and policy is
@@ -111,6 +112,16 @@ func (r rootCalls) Release(ctx context.Context, req *connect.Request[personsv2al
 // ListHolds says who is held.
 func (r rootCalls) ListHolds(ctx context.Context, req *connect.Request[personsv2alpha1.ListHoldsRequest]) (*connect.Response[personsv2alpha1.ListHoldsResponse], error) {
 	return r.s.listHolds(ctx, r.s.asRoot(req.Header()))
+}
+
+// ListPasskeys says which passkeys a person has.
+func (r rootCalls) ListPasskeys(ctx context.Context, req *connect.Request[personsv2alpha1.ListPasskeysRequest]) (*connect.Response[personsv2alpha1.ListPasskeysResponse], error) {
+	return r.s.listPasskeys(ctx, req.Msg, r.s.asRoot(req.Header()))
+}
+
+// RemovePasskey removes one passkey of a person, whoever they are.
+func (r rootCalls) RemovePasskey(ctx context.Context, req *connect.Request[personsv2alpha1.RemovePasskeyRequest]) (*connect.Response[personsv2alpha1.RemovePasskeyResponse], error) {
+	return r.s.removePasskey(ctx, req.Msg, r.s.asRoot(req.Header()))
 }
 
 // End ends every sign-in and agent session of a person.

@@ -31,7 +31,7 @@ struct Spec {
     token: bool,
     /// What a KV action is asked about; `None` for every other action. The person's grant names are found first here too.
     kv: Option<Place>,
-    /// Whether the question is a person's about other people (ADR 0098, ADR 0099): the resource is one of them, named by
+    /// Whether the question is a person's about other people (ADR 0098, ADR 0099, ADR 0106): the resource is one of them, named by
     /// an account, or the boundary for [`HOLDS`], which is about everybody. The asker's grant names are found first here
     /// too.
     account: bool,
@@ -70,12 +70,16 @@ pub(crate) const HOLDS: &str = "person.holds";
 
 /// The action that holds a person, the one whose allow only tightens.
 pub(crate) const HOLD: &str = "person.hold";
+/// The action that lists the passkeys of another person (ADR 0106).
+pub(crate) const PASSKEYS: &str = "person.passkeys";
+/// The action that removes one passkey of another person (ADR 0106).
+pub(crate) const PASSKEY_REMOVE: &str = "person.passkey_remove";
 /// The action that ends sign-ins and agent sessions of another person.
 pub(crate) const SESSION_END: &str = "session.end";
 /// The second question about an exchange of an agent's token by the server in front of it (ADR 0097).
 const EXCHANGE_AGENT: &str = "token.exchange_agent";
 
-/// An operator's action on another person (ADR 0098, ADR 0099): a person's, asked by `session`.
+/// An operator's action on another person (ADR 0098, ADR 0099, ADR 0106): a person's, asked by `session`.
 ///
 /// Its grant names the operator's tenant, which is the person's. `open` is for the link from the account to the person
 /// and for a hold that is read; only a hold seals, and nothing is applied.
@@ -99,7 +103,7 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 20] = [
+const ACTIONS: [Spec; 22] = [
     // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
     // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
     // is refused. The allow hands out nothing: `exchange` uses no grant of it.
@@ -121,6 +125,10 @@ const ACTIONS: [Spec; 20] = [
     operator_action(HOLD, &["create", "update"], &["seal", "open"]),
     operator_action("person.release", &["update", "delete"], &["open"]),
     operator_action(HOLDS, &["list"], &["open"]),
+    // `session` opens a passkey by rule, so `open` is for the link alone here. A removal seals nothing and writes nothing: it
+    // deletes, and store@ takes this grant for the kind `StaffPasskey` and for no other (actors/store/src/grant.rs).
+    operator_action(PASSKEYS, &["list"], &["open"]),
+    operator_action(PASSKEY_REMOVE, &["list", "delete"], &["open"]),
     Spec {
         name: "token.issue",
         principals: &["Person"],

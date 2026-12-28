@@ -208,7 +208,7 @@ impl<G: GrantOpener> SluisRules<G> {
             return Err(Refusal::new(ErrorCode::NotFound, "absent", ""));
         }
         if write && self.needs_grant(caller, kind, call.tenant) {
-            self.grant(call, verb).await?;
+            self.grant(call, kind.segment, verb).await?;
         }
         Ok(allow)
     }
@@ -224,15 +224,18 @@ impl<G: GrantOpener> SluisRules<G> {
     }
 
     /// The sealed grant of a write (ADR 0007 "Sealed grants"), opened by key@ and held to the boundary, the caller, the tenant and
-    /// the verb. key@ that does not answer is `unavailable`: store@ fails closed.
-    async fn grant(&self, call: Call<'_>, verb: &str) -> Result<(), Refusal> {
+    /// the verb, and to the kind when its action is bound to one. key@ that does not answer is `unavailable`: store@ fails closed.
+    async fn grant(&self, call: Call<'_>, segment: &str, verb: &str) -> Result<(), Refusal> {
         let denied = || Refusal::new(ErrorCode::PermissionDenied, "grant", "grant");
         if call.authorization.is_empty() {
             return Err(denied());
         }
         let now = (self.clock)();
         match self.grants.open(call.authorization, now).await {
-            Ok(g) if grant::allows(&g, &self.boundary, call.caller, call.tenant, verb, now) => {
+            Ok(g)
+                if grant::allows(&g, &self.boundary, call.caller, call.tenant, verb, now)
+                    && grant::allows_kind(&g, segment) =>
+            {
                 Ok(())
             }
             Ok(_) | Err(OpenError::Refused) => Err(denied()),

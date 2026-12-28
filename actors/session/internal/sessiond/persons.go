@@ -22,9 +22,9 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// The persons service (ADR 0099): an operator holds and releases a person, and reads who is held. A call takes the steps of
-// the sessions service (operator.go) in the same order: the token, policy about the account, then the person of the account.
-// Root on the node makes the same calls on a socket of its own, without a token (root.go).
+// The persons service (ADR 0099): an operator holds and releases a person, and reads who is held. The passkeys of a person are
+// in persons_passkeys.go. A call takes the steps of the sessions service (operator.go) in the same order: the token, policy about
+// the account, then the person of the account. Root on the node makes the same calls on a socket of its own, without a token (root.go).
 //
 // A hold only tightens, so nothing about its audit record holds it back: the hold is written, and then recorded; a lost
 // record is said in the answer. A release and a reading of the holds are recorded first, and fail without the record.

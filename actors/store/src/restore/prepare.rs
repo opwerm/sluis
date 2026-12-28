@@ -27,7 +27,8 @@ use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 
 use super::input::{self, Added, Input};
 use super::prepared::{
-    KV_SECRET_KIND, KV_VERSION_KIND, WRAP_KIND, WrapForm, older_wraps_hint, quoted, wrap_form,
+    KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND, WRAP_KIND, WrapForm, older_wraps_hint, quoted,
+    wrap_form,
 };
 use super::rollforward::{self, Findings, Logs};
 use super::source::{ArchiveSource, KeyFile};
@@ -370,7 +371,10 @@ fn milliseconds(at: &str) -> anyhow::Result<i64> {
 /// `--identity` cannot open it or one of its data keys; a copy of the log does not verify, holds no `backup.completed` of
 /// the archive, or holds what this release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
 pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
-    let archive = read_archive(request, &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND])?;
+    let archive = read_archive(
+        request,
+        &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND],
+    )?;
     let mut input = Input {
         format: input::FORMAT.to_owned(),
         archive_sha384: request.expect_sha384.to_owned(),
@@ -409,6 +413,10 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
                 release: request.release,
                 keys: &keys,
                 kv: &kv,
+                passkeys: of_kind(PASSKEY_KIND)
+                    .iter()
+                    .map(|i| i.address.as_str())
+                    .collect(),
             },
         )?;
         input.add.extend(forward.add);

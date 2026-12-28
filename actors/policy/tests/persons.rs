@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! The decisions about holding a person (ADR 0099): who may hold, release and read the holds, what each question may say,
-//! and which allow only tightens.
+//! The decisions about holding a person (ADR 0099) and about their passkeys (ADR 0106): who may do each, what each question may
+//! say, and which allow only tightens.
 
 mod common;
 
@@ -8,11 +8,16 @@ use common::Rig;
 use connectrpc::ErrorCode;
 
 use common::{entity, fresh_mfa, local_inputs, token};
-use policy::decide::tightening;
+use policy::decide::{caps, tightening};
 use policy::engine::{Engine, Inputs, PolicyDoc};
 use sluis_proto::sluis::policy::v2alpha1::{Authentication, DecideRequest, PersonFacts};
 
-const ON_A_PERSON: [&str; 2] = ["person.hold", "person.release"];
+const ON_A_PERSON: [&str; 4] = [
+    "person.hold",
+    "person.release",
+    "person.passkeys",
+    "person.passkey_remove",
+];
 const OPERATOR: &str = "workforce/{{sub:alice}}";
 const OTHER: &str = "workforce/u-1001";
 
@@ -50,12 +55,14 @@ fn allows(e: &Engine, req: &DecideRequest) -> bool {
         .allow
 }
 
-/// The three questions of the person of `operator`.
-fn questions(operator: &str) -> [DecideRequest; 3] {
+/// The five questions of the person of `operator`.
+fn questions(operator: &str) -> [DecideRequest; 5] {
     [
         ask("person.hold", operator, ("Account", OTHER)),
         ask("person.release", operator, ("Account", OTHER)),
         ask("person.holds", operator, ("Boundary", "dev")),
+        ask("person.passkeys", operator, ("Account", OTHER)),
+        ask("person.passkey_remove", operator, ("Account", OTHER)),
     ]
 }
 
@@ -80,6 +87,7 @@ fn an_operator_whom_a_rule_names_may_and_nobody_else() {
     assert!(!allows(&e, &spare));
 }
 
+/// verifies: REQ-SUBJ-078
 #[test]
 fn without_a_rule_nobody_may_and_the_rule_of_sign_ins_gives_nothing() {
     let mut i = local_inputs();
@@ -92,6 +100,47 @@ fn without_a_rule_nobody_may_and_the_rule_of_sign_ins_gives_nothing() {
     for q in questions(OPERATOR) {
         assert!(!allows(&e, &q), "{}", q.action);
     }
+}
+
+/// The rules that were there before 0106 give nobody a passkey, and the right to read them is not the right to remove one.
+#[test]
+fn the_passkeys_need_a_rule_of_their_own_and_the_list_gives_no_removal() {
+    let with = |cedar: &str| {
+        let mut i = local_inputs();
+        i.policies = vec![PolicyDoc {
+            file: "rules".into(),
+            cedar: cedar.into(),
+        }];
+        engine(&i)
+    };
+    let one = |action| ask(action, OPERATOR, ("Account", OTHER));
+    let e = with(
+        "@id(\"hold\")\npermit (principal is Person, action in [Action::\"person.hold\", Action::\"person.release\"], resource is Account);",
+    );
+    assert!(allows(&e, &one("person.hold")));
+    assert!(!allows(&e, &one("person.passkeys")));
+    assert!(!allows(&e, &one("person.passkey_remove")));
+    let e = with(
+        "@id(\"list\")\npermit (principal is Person, action == Action::\"person.passkeys\", resource is Account);",
+    );
+    assert!(allows(&e, &one("person.passkeys")));
+    assert!(!allows(&e, &one("person.passkey_remove")));
+}
+
+/// The list writes nothing, and the removal creates and changes nothing and seals nothing. That it deletes one kind alone is
+/// store@'s rule (actors/store/src/grant.rs).
+///
+/// verifies: REQ-SUBJ-079
+#[test]
+fn the_grants_of_the_passkeys_are_narrow() {
+    assert_eq!(
+        caps("person.passkeys"),
+        Some((&["list"][..], &["open"][..]))
+    );
+    assert_eq!(
+        caps("person.passkey_remove"),
+        Some((&["list", "delete"][..], &["open"][..]))
+    );
 }
 
 #[test]
@@ -148,6 +197,8 @@ fn only_a_hold_is_handed_out_without_its_record() {
     for action in [
         "person.release",
         "person.holds",
+        "person.passkeys",
+        "person.passkey_remove",
         "session.end",
         "token.issue",
         "token.exchange",
@@ -168,13 +219,15 @@ async fn a_hold_is_allowed_while_the_audit_log_is_away_and_nothing_else_is() {
         r.grant_key_ops = ["seal", "open"].map(String::from).to_vec();
         r
     };
-    let [hold, release, holds] = questions(OPERATOR).map(wanting);
+    let [hold, release, holds, passkeys, removal] = questions(OPERATOR).map(wanting);
     let end = wanting(ask("session.end", OPERATOR, ("Account", OTHER)));
     let traded = token("token.exchange", &["workforce/u-1001"], "live", fresh_mfa());
     // With the log there, each of them is allowed.
     for (r, asker) in [
         (&release, &rig),
         (&holds, &rig),
+        (&passkeys, &rig),
+        (&removal, &rig),
         (&end, &rig),
         (&traded, &exchange),
     ] {
@@ -189,6 +242,8 @@ async fn a_hold_is_allowed_while_the_audit_log_is_away_and_nothing_else_is() {
     for (r, asker) in [
         (release, &rig),
         (holds, &rig),
+        (passkeys, &rig),
+        (removal, &rig),
         (end, &rig),
         (traded, &exchange),
     ] {

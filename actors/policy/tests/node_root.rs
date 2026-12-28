@@ -15,12 +15,14 @@ use sluis_proto::sluis::policy::v2alpha1::{
 };
 
 const PERSON: &str = "workforce/{{sub:alice}}";
-/// The four questions, each with the type of its resource.
-const QUESTIONS: [(&str, &str, &str); 4] = [
+/// The six questions, each with the type of its resource.
+const QUESTIONS: [(&str, &str, &str); 6] = [
     ("person.hold", "Account", PERSON),
     ("person.release", "Account", PERSON),
     ("person.holds", "Boundary", "dev"),
     ("session.end", "Account", PERSON),
+    ("person.passkeys", "Account", PERSON),
+    ("person.passkey_remove", "Account", PERSON),
 ];
 
 /// Root on `node1` asks `action` about `resource`, and wants every verb and operation there is.
@@ -37,7 +39,7 @@ fn ask(action: &str, resource: (&str, &str)) -> DecideRequest {
     }
 }
 
-fn questions() -> [DecideRequest; 4] {
+fn questions() -> [DecideRequest; 6] {
     QUESTIONS.map(|(action, ty, id)| ask(action, (ty, id)))
 }
 
@@ -181,6 +183,13 @@ fn a_question_with_a_person_or_any_other_caller_in_it_is_refused() {
         ("session.end", "Boundary", "dev", "resource.type"),
         ("person.holds", "Account", PERSON, "resource.type"),
         ("person.holds", "Boundary", "other", "resource.id"),
+        ("person.passkeys", "Boundary", "dev", "resource.type"),
+        (
+            "person.passkey_remove",
+            "Account",
+            "no-upstream",
+            "resource.id",
+        ),
     ] {
         let r = e.decide("session", &ask(action, (ty, id))).unwrap_err();
         assert_eq!(r.path, want, "{action} {ty} {id}");
@@ -223,7 +232,7 @@ async fn the_grant_is_no_wider_and_no_longer_than_an_operators() {
         assert!(end <= start + life, "{} lives {}", q.action, end - start);
     }
     let records = rig.around.spool.of("policy.decide");
-    assert_eq!(records.len(), 4);
+    assert_eq!(records.len(), QUESTIONS.len());
     for (r, _) in records {
         let s = &r["unmapped"]["sluis"];
         assert_eq!(s["principal_type"], "NodeRoot");

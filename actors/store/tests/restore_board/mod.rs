@@ -1,5 +1,6 @@
 //! What `plan` and `apply` take of a prepared document, and what they refuse of one. The board holds no key that could
-//! check a document against the audit log, so it takes additions of two kinds and KV items to withhold, and nothing else.
+//! check a document against the audit log, so it takes additions of two kinds, and KV items and passkeys to withhold, and nothing
+//! else.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -17,7 +18,7 @@ use store::restore::plan::{Plan, Request, plan};
 use store::restore::prepared::Prepared;
 use store::restore::source::Folder;
 
-use super::common::{BOUNDARY, sealed};
+use super::common::{BOUNDARY, sealed_for};
 use super::restore_apply::{Audit, run_with};
 use super::restore_prepare::{Lost, add, wrap_item};
 use super::{Key, NOW, RELEASE, World, sha384, thumbprint};
@@ -25,6 +26,19 @@ use super::{Key, NOW, RELEASE, World, sha384, thumbprint};
 const SECRET: &str = "dev/-/kv-secret/dev.abc";
 const VERSION: &str = "dev/-/kv-version/dev.abc.1";
 const KEPT: &str = "dev/-/kv-secret/dev.kept";
+const PASSKEY: &str = "dev/acme/staff-passkey/stolen";
+const PASSKEY_KEPT: &str = "dev/acme/staff-passkey/kept";
+
+/// An item of the archive with a sealed value of its kind.
+fn held(address: &str) -> Item {
+    Item {
+        address: address.to_owned(),
+        version: 1,
+        value: sealed_for(address.split('/').nth(2).unwrap()),
+        expires_at: None,
+        indexes: Vec::new(),
+    }
+}
 
 /// A lost node with two KV secrets, its archive and what `prepare` made of it for the new node, which the `KeyPlan`
 /// now lists.
@@ -37,18 +51,7 @@ async fn ready_with(more: Vec<Item>) -> (Lost, Vec<u8>, Input) {
     let mut lost = Lost::new();
     add(&mut lost.content, more);
     lost.w.parts.durable = atoom_store_memory::MemoryEngine::new().with_allow_restore(true);
-    let mut secret = sealed();
-    secret[1] = 7;
-    add(
-        &mut lost.content,
-        [SECRET, VERSION, KEPT].map(|address| Item {
-            address: address.to_owned(),
-            version: 1,
-            value: secret.clone(),
-            expires_at: None,
-            indexes: Vec::new(),
-        }),
-    );
+    add(&mut lost.content, [SECRET, VERSION, KEPT].map(held));
     let archive = lost.archive();
     let input = lost
         .prepare(
@@ -131,13 +134,14 @@ fn row<'a>(p: &'a Plan, kind: &str) -> &'a store::restore::plan::Row {
     p.kinds.iter().find(|r| r.kind == kind).unwrap()
 }
 
-/// verifies: REQ-BACKUP-047
+/// verifies: REQ-BACKUP-047, REQ-BACKUP-108
 #[tokio::test]
 async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
-    let (lost, archive, mut input) = ready().await;
+    let (lost, archive, mut input) =
+        ready_with([PASSKEY, PASSKEY_KEPT].map(held).to_vec()).await;
     let (revoked, added) = revocation();
     input.add.push(added);
-    input.withhold = vec![SECRET.to_owned(), VERSION.to_owned()];
+    input.withhold = [SECRET, VERSION, PASSKEY].map(str::to_owned).to_vec();
     // Revocations and withheld items are what a read log gives.
     input.without_log = false;
     let doc = document(input);
@@ -156,14 +160,19 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     assert_eq!(p.digest, again.digest);
 
     let w = &p.withdrawals;
-    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (3, 1, 2));
+    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (3, 1, 3));
     assert!(!w.without_log);
     assert_eq!(w.prepared_sha384.as_deref(), Some(doc.sha384.as_str()));
     assert_eq!(row(&p, "kv-secret").to_write(), 1);
     assert_eq!(row(&p, "kv-version").to_write(), 0);
     assert_eq!(row(&p, "key-revocation").to_write(), 1);
+    assert_eq!(row(&p, "staff-passkey").to_write(), 1);
     let said = format!("{}{}", p.to_text(), p.to_json());
-    for address in [SECRET, VERSION, KEPT, &revoked] {
+    assert!(
+        said.contains("2 items of the KV service and 1 passkeys withheld"),
+        "{said}"
+    );
+    for address in [SECRET, VERSION, KEPT, PASSKEY, PASSKEY_KEPT, &revoked] {
         assert!(!said.contains(address), "{said}");
     }
 
@@ -189,7 +198,8 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         .map(|(key, ..)| String::from_utf8(key).unwrap())
         .collect();
     assert!(held.iter().any(|k| k == KEPT) && held.contains(&revoked));
-    assert!(!held.iter().any(|k| k == SECRET || k == VERSION));
+    assert!(held.iter().any(|k| k == PASSKEY_KEPT));
+    assert!(!held.iter().any(|k| [SECRET, VERSION, PASSKEY].contains(&k.as_str())));
     let to = lost.node.label();
     assert_eq!(
         held.iter()
@@ -205,7 +215,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         assert_eq!(said["node_thumbprint"], lost.node.label());
         assert_eq!(said["wraps_added"], 3);
         assert_eq!(said["revocations_added"], 1);
-        assert_eq!(said["withheld"], 2);
+        assert_eq!(said["withheld"], 3);
         assert_eq!(said["without_log"], false);
     }
 }
@@ -263,6 +273,43 @@ async fn what_the_archive_has_is_not_added_again() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("has already"), "{e}");
+}
+
+/// A document withholds nothing but KV items and passkeys, also when the archive has the item: without a person's hold the
+/// person would be let in, and without a person's sessions or keys more is lost than the log says.
+///
+/// verifies: REQ-BACKUP-047, REQ-BACKUP-108
+#[tokio::test]
+async fn the_board_refuses_to_withhold_another_kind() {
+    let others = [
+        "dev/acme/person/p1",
+        "dev/acme/person-hold/p1",
+        "dev/acme/upstream-link/l1",
+    ];
+    let (lost, archive, mut input) = ready_with(others.map(held).to_vec()).await;
+    input.without_log = false;
+    let wrap = lost.content.items["data-key-wrap"][0].address.clone();
+    planned(
+        &lost.w,
+        &archive,
+        &lost.transport,
+        Some(&document(input.clone())),
+    )
+    .await
+    .unwrap();
+    for address in others.into_iter().chain([wrap.as_str()]) {
+        let mut input = input.clone();
+        input.withhold = vec![address.to_owned()];
+        let e = planned(&lost.w, &archive, &lost.transport, Some(&document(input)))
+            .await
+            .expect_err(address);
+        assert!(e.downcast_ref::<Refused>().is_some(), "{address}: {e:?}");
+        assert!(
+            e.to_string()
+                .contains("neither of the KV service nor a passkey"),
+            "{address}: {e}"
+        );
+    }
 }
 
 /// verifies: REQ-BACKUP-047

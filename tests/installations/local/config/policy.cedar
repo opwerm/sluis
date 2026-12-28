@@ -221,6 +221,16 @@ when { principal has grants && principal.grants.contains(Grant::"dev:persons:hol
 @id("never-hold-the-spare-operator")
 forbid (principal is Person, action == Action::"person.hold", resource == Account::"workforce/spare-operator");
 
+// The role `operator` also lists the passkeys of a person and removes one, with `sluis persons` (ADR 0106). Nobody removes a
+// passkey of their own with a token, whatever a rule says.
+@id("person-passkeys")
+permit (
+  principal is Person,
+  action in [Action::"person.passkeys", Action::"person.passkey_remove"],
+  resource is Account
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
+
 // ---- Signing a release ------------------------------------------------------------------
 
 // The release workflow of one repository, on a version tag, in the `release` environment, may

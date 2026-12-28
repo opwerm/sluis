@@ -22,7 +22,7 @@ You can restore only when you have all of these:
 - **Everything since the archive is gone**: values written, and accounts and clients added.
 - **The [holds of people](/reference/cli/#holding-a-person) are those of the archive.** A hold made after it is gone, and a person released after it is held again ([compare them with the audit log](#after-a-restore-compare-the-holds-with-the-audit-log)).
 - **A value that changed after the archive is the old one.** A secret that was made at its provider after the archive is not in sluis: rotate it. With [the audit log](#what-was-withdrawn-after-the-archive), `prepare` lists these secrets.
-- **Without the audit log, what was withdrawn since the archive comes back:** revoked keys and deleted secrets.
+- **Without the audit log, what was withdrawn since the archive comes back:** revoked keys, deleted secrets, and passkeys that an operator removed. A stolen passkey signs in again then. So give the log to `prepare`, or [compare the passkeys](#after-a-restore-without-the-log-compare-the-passkeys) before you let people in.
 
 ## One recovery key
 
@@ -101,7 +101,7 @@ store restore prepare --boundary NAME --from DIR --identity recovery-software.ag
 
 ## What was withdrawn after the archive
 
-An archive holds what was there when it was made. A key that was revoked later, and a KV secret that was deleted later, are in the audit log. Have [a copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) on your own machine and give it to [`store restore prepare`](/reference/cli/#store-restore-prepare), with or without a new node:
+An archive holds what was there when it was made. A key that was revoked later, a KV secret that was deleted later, and a passkey that [an operator removed](/reference/cli/#the-passkeys-of-a-person) later are in the audit log. Have [a copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) on your own machine and give it to [`store restore prepare`](/reference/cli/#store-restore-prepare), with or without a new node:
 
 ```
 store restore prepare --boundary NAME --from DIR --identity FILE --expect-sha384 HEX --log DIR/main --log-key main.vkey --out prepared.json
@@ -114,7 +114,7 @@ store restore prepare --boundary NAME --from DIR --identity FILE --expect-sha384
 - The list of what was written since starts 60 seconds before the archive, so a secret that was written just before it is named too, and is restored.
 - `prepare` cannot know what was recorded after the newest checkpoint of the copy. It prints the time of the newest record: compare it with the time you lost the service.
 
-The document then revokes the keys again and leaves the deleted secrets out. The lists that `prepare` prints are for you alone and are not in the document. Keep them: write the withheld secrets again, and write or rotate those that were written since the archive. Records of a tenant that is newer than the archive cannot be opened: when `prepare` says that some of them may be deletions or revocations, they were **not** applied, so compare the secrets with that tenant before users are let in.
+The document then revokes the keys again, and leaves the deleted secrets and the removed passkeys out. The lists that `prepare` prints are for you alone and are not in the document. Keep them: write the withheld secrets again, and write or rotate those that were written since the archive. Records of a tenant that is newer than the archive cannot be opened: when `prepare` says that some of them may be deletions or revocations, they were **not** applied, so compare the secrets and [the passkeys](#after-a-restore-without-the-log-compare-the-passkeys) with that tenant before users are let in.
 
 ## When the node's key is lost
 
@@ -183,7 +183,7 @@ The plan also shows how many wraps are left out, and `restore.started` records t
 8. **Give each KV store a new data key** with `sluis key rotate`.
 9. **Wait one hour** before users are let in, so that no spent grant or replayed request is accepted again.
 10. **Write again** the secrets that `prepare` listed. If no log was read, **revoke and delete again** what was revoked or deleted after the archive.
-11. **[Compare the holds with the audit log](#after-a-restore-compare-the-holds-with-the-audit-log).**
+11. **[Compare the holds with the audit log](#after-a-restore-compare-the-holds-with-the-audit-log).** If no log was read, [compare the passkeys](#after-a-restore-without-the-log-compare-the-passkeys) too.
 
 ## After a restore: compare the holds with the audit log
 
@@ -195,6 +195,16 @@ A restore brings back the holds as they were in the archive, and `prepare` does 
 4. **A person the log says was released, and the list still has:** release them again. The pseudonym of the release is that of the earlier `person.hold` record, whose operator and time are those of the entry in the list.
 
 The log is not a full list of the holds. A hold is made even when its record cannot be written, and a crash between the two leaves a hold with no record; `holds` shows it. A `person.release` record that is followed by a failed one for the same call is a release that did not happen.
+
+## After a restore without the log: compare the passkeys
+
+`store restore prepare --log` leaves out each passkey that an operator removed after the archive. With `--without-log` they are all back, and each one signs in again. Do this before users are let in.
+
+1. In the audit log, read the records `person.passkey_remove` with the outcome `success` that are newer than the archive. Each one names the operator, or root and its node, the person by a pseudonym, and the passkey by its id in the store.
+2. Ask the operator who the person is. The log does not say it by name.
+3. Run [`sluis persons passkeys`](/reference/cli/#the-passkeys-of-a-person) for that person. If the id of the record is in the list, remove the passkey again.
+
+**When you cannot read the log at all,** hold each person whose passkey was stolen until you have compared their list with them.
 
 ## Try it on the local installation
 

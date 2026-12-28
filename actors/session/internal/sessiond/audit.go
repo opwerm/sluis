@@ -31,6 +31,9 @@ const (
 	ActionPersonHold    = "person.hold"
 	ActionPersonRelease = "person.release"
 	ActionPersonHolds   = "person.holds"
+	// ActionPersonPasskeys and ActionPersonPasskeyRemove are an operator's calls over another person's passkeys (ADR 0106).
+	ActionPersonPasskeys      = "person.passkeys"
+	ActionPersonPasskeyRemove = "person.passkey_remove"
 	// ActionLogoutDelivery is a logout token delivered to a client, or given up (ADR 0060).
 	ActionLogoutDelivery = "session.logout_delivery"
 
@@ -74,6 +77,9 @@ var (
 	actionPersonHold    = audit.Action{Name: ActionPersonHold, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Hold"}
 	actionPersonRelease = audit.Action{Name: ActionPersonRelease, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Release"}
 	actionPersonHolds   = audit.Action{Name: ActionPersonHolds, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Holds"}
+
+	actionPersonPasskeys      = audit.Action{Name: ActionPersonPasskeys, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkeys"}
+	actionPersonPasskeyRemove = audit.Action{Name: ActionPersonPasskeyRemove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkey Remove"}
 
 	actionLogoutDelivery = audit.Action{Name: ActionLogoutDelivery, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Logout Delivery"}
 
@@ -147,10 +153,11 @@ const (
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer
 	reasonPasskeyClone    = "passkey_clone"    // the counter of a device-bound passkey did not rise
+	reasonPasskeyFits     = "passkey_fits"     // the beginning of an id that a removal names fits more than one passkey
 	reasonUpstreamRecheck = "upstream_recheck" // the person's last sign-in at the upstream is too long ago; the browser went there for the same request
 	reasonDeclined        = "declined"         // the person chose to stay signed in on the sign-out page
 	reasonIncomplete      = "incomplete"       // not every sign-in that was to end did: the person can press the button again
-	reasonSelf            = "self"             // an operator's hold or release of themselves
+	reasonSelf            = "self"             // an operator's hold or release of themselves, or the removal of a passkey of their own
 	reasonChanged         = "changed"          // the hold was changed while it was being released
 	reasonConsentRevoked  = "consent_revoked"  // the person or an operator ended an agent session
 
@@ -165,7 +172,7 @@ var reasons = []string{
 	reasonClient, reasonRedirectURI, reasonRequest, reasonPKCE, reasonACR, reasonMaxAge, reasonNoSession, reasonCookie, reasonState, reasonUpstream,
 	reasonDenied, reasonHeld, reasonCode, reasonReuse, reasonRefresh, reasonExpired, reasonStepUp, reasonScope,
 	reasonClientSecret, reasonNonce, reasonClientAuth, reasonClientMethods, reasonAssertion, reasonAssertionReplay, reasonHint, reasonPin, reasonTokenType, reasonRevoked,
-	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonUpstreamRecheck,
+	reasonPasskeysOff, reasonNoPerson, reasonPasskey, reasonPasskeyUnknown, reasonPasskeyClone, reasonPasskeyFits, reasonUpstreamRecheck,
 	reasonDeviceOff, reasonDeviceDenied, reasonSignedOut, reasonDeclined, reasonIncomplete, reasonLogoutRefused, reasonLogoutExhausted,
 	reasonResource, reasonResourceDenied, reasonSessionClass, reasonSelf, reasonChanged, reasonConsentRevoked, reasonLeavers, reasonSessionCap,
 }

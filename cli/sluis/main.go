@@ -1,7 +1,7 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release and holds, audit verify, config
-// check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and version; the rest of the tree belongs to later
-// milestones.
+// kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release, holds, passkeys and remove-passkey,
+// audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and
+// version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
 // the global flags --boundary, --output and --log-level. The kit's Run knows only serve, check, version and
@@ -107,7 +107,10 @@ commands:
                            --end-sign-ins ends their sign-ins too)
   persons release          take the hold of a person away (--person UPSTREAM/VALUE)
   persons holds            list who is held, by whom, since when and why
-                           persons hold, release and holds with --local --boundary NAME: as root on a node where session runs,
+  persons passkeys         list the passkeys of a person (--person UPSTREAM/VALUE)
+  persons remove-passkey   remove one passkey of a person, then end their sign-ins (--person UPSTREAM/VALUE, --passkey ID;
+                           --keep-sign-ins: only remove)
+                           every persons command with --local --boundary NAME: as root on a node where session runs,
                            without a sign-in; hold then ends the sign-ins too (--keep-sign-ins: only hold)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
@@ -201,9 +204,13 @@ func (a *app) run(ctx context.Context, args []string) int {
 				return a.exec(ctx, a.personsReleaseCommand(), args[2:])
 			case "holds":
 				return a.exec(ctx, a.personsHoldsCommand(), args[2:])
+			case "passkeys":
+				return a.exec(ctx, a.personsPasskeysCommand(), args[2:])
+			case "remove-passkey":
+				return a.exec(ctx, a.personsRemovePasskeyCommand(), args[2:])
 			}
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: persons: expected the command hold, release or holds\n\n%s", usageText)
+		_, _ = fmt.Fprintf(a.stderr, "sluis: persons: expected the command hold, release, holds, passkeys or remove-passkey\n\n%s", usageText)
 		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {

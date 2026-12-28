@@ -506,6 +506,26 @@ impl PersonsService for FakePersons {
         self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
         Response::ok(personspb::ListHoldsResponse::default())
     }
+    async fn list_passkeys(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::ListPasskeysRequest>,
+    ) -> ServiceResult<personspb::ListPasskeysResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::ListPasskeysResponse::default())
+    }
+    async fn remove_passkey(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::RemovePasskeyRequest>,
+    ) -> ServiceResult<personspb::RemovePasskeyResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::RemovePasskeyResponse {
+            incomplete: true,
+            left: 2,
+            ..personspb::RemovePasskeyResponse::default()
+        })
+    }
 }
 
 impl KvService for FakeKv {
@@ -6467,7 +6487,7 @@ async fn the_sessions_service_is_routed_as_kv_is() {
 /// record of the edge, and both services share one bucket for a source address.
 #[tokio::test]
 async fn the_persons_service_is_routed_and_shares_the_limit_of_the_sessions_service() {
-    let up = up_with(|b| b.sessions_address = lim(4, 3600)).await;
+    let up = up_with(|b| b.sessions_address = lim(6, 3600)).await;
     let path = |m: &str| format!("/sluis.persons.v2alpha1.PersonsService/{m}");
     let auth = ("Authorization", "Bearer not-checked-here");
     let h = [JSON, auth, (XFF, A)];
@@ -6482,8 +6502,17 @@ async fn the_persons_service_is_routed_and_shares_the_limit_of_the_sessions_serv
     assert_eq!(r.status, 200, "{}", r.text());
     let r = http(&up, "POST", &path("ListHolds"), &h, b"{}").await;
     assert_eq!(r.status, 200, "{}", r.text());
+    let r = http(&up, "POST", &path("ListPasskeys"), &h, release).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let remove = br#"{"person":"workforce/x","passkey":"abcdefgh"}"#;
+    let r = http(&up, "POST", &path("RemovePasskey"), &h, remove).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["incomplete"], true, "{v}");
+    assert_eq!(v["left"], 2, "{v}");
     let seen = up.fake.calls.lock().unwrap().sessions.clone();
-    assert_eq!(seen.len(), 3);
+    assert_eq!(seen.len(), 5);
+    assert!(seen[4].0.contains("abcdefgh"), "{}", seen[4].0);
     assert!(seen[0].0.contains("seen on a train"), "{}", seen[0].0);
     assert_eq!(seen[0].1.as_deref(), Some("Bearer not-checked-here"));
     let emitted = up.fake.emitted.lock().unwrap().clone();
@@ -6498,7 +6527,7 @@ async fn the_persons_service_is_routed_and_shares_the_limit_of_the_sessions_serv
 
     let r = http(&up, "POST", &path("Hold"), &h, br#"{"subject":"a"}"#).await;
     assert_eq!(r.status, 400);
-    // The fourth call was the last of the bucket, whichever service it names.
+    // The sixth call was the last of the bucket, whichever service it names.
     let r = http(&up, "POST", &sessions_path("List"), &h, b"{}").await;
     assert_eq!(r.status, 429);
 }

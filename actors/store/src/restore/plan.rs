@@ -6,8 +6,8 @@
 //! older wraps that are left out. No clock and no random value is in it, so two runs give one digest, and a restore that
 //! stopped can be resumed however late. What has expired is printed, and is fixed by the archive's digest.
 //!
-//! A prepared document ([`super::input`]) changes what is restored: it adds wraps and revocations and withholds KV items.
-//! It is held to the archive and to the target here; the rows say what the store holds after those changes.
+//! A prepared document ([`super::input`]) changes what is restored: it adds wraps and revocations and withholds KV items and
+//! passkeys. It is held to the archive and to the target here; the rows say what the store holds after those changes.
 //!
 //! The wraps of a node that was stolen are left out when the operator names it ([`Request::without`]). The archive's wraps
 //! of a node that only broke are restored as they are.
@@ -33,8 +33,8 @@ use sluis_proto::sluis::store::v2alpha1::{MaintenanceMode, MaintenanceState};
 
 use super::input::Input;
 use super::prepared::{
-    Changes, KV_SECRET_KIND, KV_VERSION_KIND, Prepared, REVOCATION_KIND, WRAP_KIND, WrapForm,
-    older_wraps_hint, wrap_form, wrap_label,
+    Changes, KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND, Prepared, REVOCATION_KIND, WRAP_KIND,
+    WrapForm, older_wraps_hint, wrap_form, wrap_label,
 };
 use super::source::ArchiveSource;
 use super::target::{self, Target};
@@ -816,13 +816,21 @@ impl Plan {
         ];
         if w.without_log {
             notes.push(format!(
-                "the audit log was not read: what was withdrawn after {} comes back, and secrets written since are not listed",
+                "the audit log was not read: what was withdrawn after {} comes back, removed passkeys too, and secrets written since are not listed",
                 self.manifest.created_at
             ));
         } else {
+            let passkeys: u64 = self
+                .kinds
+                .iter()
+                .filter(|r| r.kind == PASSKEY_KIND)
+                .map(|r| r.withheld)
+                .sum();
             notes.push(format!(
-                "from the audit log: {} key revocations added ({} already in the archive), {} items of the KV service withheld; records after the last copy of the log are not known",
-                w.revocations_added, w.revocations_held, w.withheld
+                "from the audit log: {} key revocations added ({} already in the archive), {} items of the KV service and {passkeys} passkeys withheld; records after the last copy of the log are not known",
+                w.revocations_added,
+                w.revocations_held,
+                w.withheld - passkeys
             ));
         }
         if let Some(node) = &w.node_thumbprint {

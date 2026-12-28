@@ -1,9 +1,9 @@
 package main
 
 // The --local form of `sluis persons` (docs/reference/cli.md, "The --local form"; ADR 0105): root on a node where `session`
-// runs holds a person, releases one or lists who is held, over the admin socket of `session` on that node. It is for the
-// day on which no operator can sign in, or the only operator's account is the stolen one. So this form reads no sign-in,
-// asks no issuer and opens no browser: nothing in this file has a token to send.
+// runs holds a person, releases one, lists who is held, or lists and removes the passkeys of a person, over the admin socket of
+// `session` on that node. It is for the day on which no operator can sign in, or the only operator's account is the stolen
+// one. So this form reads no sign-in, asks no issuer and opens no browser: nothing in this file has a token to send.
 
 import (
 	"context"
@@ -55,12 +55,16 @@ type personsWay interface {
 	hold(ctx context.Context, person, reason string) (*personsv2alpha1.HoldResponse, error)
 	release(ctx context.Context, person string) (*personsv2alpha1.ReleaseResponse, error)
 	holds(ctx context.Context) (*personsv2alpha1.ListHoldsResponse, error)
+	passkeys(ctx context.Context, person string) (*personsv2alpha1.ListPasskeysResponse, error)
+	removePasskey(ctx context.Context, person, passkey string) (*personsv2alpha1.RemovePasskeyResponse, error)
 	// end ends the sign-ins and agent sessions of the person once. The answer is nil when nothing is known of it.
 	end(ctx context.Context, person string) (*sessionsOut, error)
-	// endAgain says how a person ends what is left.
+	// endAgain says how a person ends what a hold left, and endAfterRemoval what the removal of a passkey left.
 	endAgain(person string) string
-	// listCommand is the command that shows who is held.
+	endAfterRemoval(person string) string
+	// listCommand is the command that shows who is held, and passkeysCommand the one that shows the passkeys of a person.
 	listCommand() string
+	passkeysCommand() string
 }
 
 // personsWay picks the way of the flags. The --local form never comes to the code that reads a sign-in.

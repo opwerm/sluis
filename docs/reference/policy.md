@@ -169,6 +169,14 @@ action "person.holds" appliesTo {
   context: Authentication,
 };
 
+// An operator asks for the passkeys of another person, or to remove one of them (ADR 0106). The resource is the other
+// person, named as above; no rule can name one passkey. Without a rule nobody may do either.
+action "person.passkeys", "person.passkey_remove" appliesTo {
+  principal: Person,
+  resource: Account,
+  context: Authentication,
+};
+
 // Whether a person holds a grant. The policy files bind accounts to grant names with this action.
 action "grant.hold" appliesTo {
   principal: Person,
@@ -229,7 +237,7 @@ The types follow the [actor registry](/reference/actors/) and the [kinds](/refer
 
 | Type | What it is | Facts sent by | Id |
 |---|---|---|---|
-| `Account` | An account of an upstream, named by the pair that links a person: the upstream's declared name and the value of its subject claim ([0019](/decisions/0019-person-and-upstream-link/#linking-an-upstream-account)) | `signin` or `exchange`, from the `UpstreamLink` of the person. As the resource of `session.list`, `session.end`, `person.hold` and `person.release` it is the account that the operator named, with the operator's tenant and nothing that says whether it exists | `<upstream>/<claim value>`, such as `workforce/u-1001`; never an e-mail address |
+| `Account` | An account of an upstream, named by the pair that links a person: the upstream's declared name and the value of its subject claim ([0019](/decisions/0019-person-and-upstream-link/#linking-an-upstream-account)) | `signin` or `exchange`, from the `UpstreamLink` of the person. As the resource of `session.list`, `session.end`, `person.hold`, `person.release`, `person.passkeys` and `person.passkey_remove` it is the account that the operator named, with the operator's tenant and nothing that says whether it exists | `<upstream>/<claim value>`, such as `workforce/u-1001`; never an e-mail address |
 | `Person` | A person who signed in, `in` the `Account` they are linked by | The asker, from the sign-in session and the `Person` item | The opaque subject ([0019](/decisions/0019-person-and-upstream-link/#the-records)) |
 | `Grant` | A grant name of the vocabulary, with its scope, thing, role and whether the scope is sensitive | `policy`, from the vocabulary | `<scope>:<thing>:<role>`, such as `dev:example-app:user` ([0020](/decisions/0020-grant-vocabulary-and-token-claims/#grant-names-and-the-vocabulary)), or five segments, such as `devel:shared:keycloak:example-a:act-as`, whose `thing` is `shared:keycloak:example-a` ([0055](/decisions/0055-a-grant-name-is-three-segments-or-five/)) |
 | `Client` | A client of an issuer, and the resource of a token request | The asker, from the `InstallationClient` or `TenantClient` it read ([0021](/decisions/0021-clients/#the-client-declaration)) | `<boundary>/<client id>`, such as `dev/example-app` |
@@ -292,16 +300,17 @@ Each of these is added by the record or pull request that first asks about it, a
 | `session.list`, `session.end` | `Person` (the one who asks) | `Account` | `session` | Whether this person may list, or end, the browser sign-ins and agent sessions of the person behind this account ([0098](/decisions/0098-an-operator-ends-a-persons-sign-ins-as-a-signed-in-person-whom-policy-allows/), [0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/)). The context says how old the asker's sign-in is. The asker's grants are those of their own accounts, whoever the other person is |
 | `person.hold`, `person.release` | `Person` (the one who asks) | `Account` | `session` | Whether this person may hold, or release, the person behind this account ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). The context says how old the asker's sign-in is. A rule can give the right to hold to more people than the right to release, and can forbid holding a named account. The grant of a hold is handed out even when its audit record cannot be written; every other action is then refused |
 | `person.holds` | `Person` (the one who asks) | `Boundary` | `session` | Whether this person may read who is held, by whom and why. The list is about everybody, so no rule can narrow it to some persons |
+| `person.passkeys`, `person.passkey_remove` | `Person` (the one who asks) | `Account` | `session` | Whether this person may list the passkeys of the person behind this account, or remove one ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)). No rule can name one passkey. The grant of a removal deletes passkeys and nothing else: `store@` refuses it for any other kind. Nobody can remove their own with a token, whatever a rule says. The end of the sign-ins that follows a removal is `session.end`, a question of its own |
 | `policy.link` | `Person` (the one who asks) | `Boundary` | `exchange`, for a write that `console` routed | Whether this person may link this template, with these slot values, in this boundary |
 
 There is no separate action for step-up. A request that needs a fresher or stronger authentication is denied by a policy that says so ([below](#step-up)), which keeps the one question "may this person have this token" in one place.
 
 ### Root on a node
 
-One question is not in the schema, because no policy file has a say in it: root on a node holds a person, releases one, reads who is held, or ends the sign-ins and agent sessions of a person ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). It is the way in when the only operator's account is stolen.
+One question is not in the schema, because no policy file has a say in it: root on a node holds a person, releases one, reads who is held, or ends the sign-ins and agent sessions of a person ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)), or lists the passkeys of a person and removes one ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)). It is the way in when the only operator's account is stolen.
 
 - **`policy` allows it whatever the files say.** No rule grants it, and a `forbid` for everybody does not take it away. The reason of the decision is `builtin-node-root`, in the built-in layer.
-- **Only `session` may ask,** and only for `person.hold`, `person.release`, `person.holds` and `session.end`. Any other actor or action is refused.
+- **Only `session` may ask,** and only for `person.hold`, `person.release`, `person.holds`, `person.passkeys`, `person.passkey_remove` and `session.end`. Any other actor or action is refused.
 - **The principal is `NodeRoot`, with the name of the node.** A question that also names a person, a context, a client or an actor is refused, so root and a signed-in operator are never one caller.
 - **The grant is that of an operator** for the same action: the same kinds, verbs and lifetime.
 - **`policy` must run.** A `policy` that cannot start, for example because its files do not load, answers nobody.
@@ -562,7 +571,7 @@ The local installation's boundary `dev` has a `Policy` document, [`policy/local.
 
 A binding names an account by the value of the upstream's subject claim, `sub` in the local installation, never by a user name or an e-mail address ([REQ-SUBJ-044](/requirements/subj/#REQ-SUBJ-044)). The identity provider of the local installation makes the `sub` of its test users `alice` and `bob` when it imports its realm, so the file names them `{{sub:alice}}` and `{{sub:bob}}` and the harness fills in the values it reads from the realm before it signs the document ([Sign-in](/contributing/local-harness/#sign-in)).
 
-The policy has the held-person rule, twelve bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself or for a resource named for it, one step-up rule for a client and one for a KV folder, three rules for the KV store `dev`, one for the sign-ins of other people, three for holding and releasing them and one that keeps a spare account from being held, the signing rule, two templates and two delegation policies.
+The policy has the held-person rule, twelve bindings, the standard rule, the rule that a confidential client that exchanges a person's token gets a token for itself or for a resource named for it, one step-up rule for a client and one for a KV folder, three rules for the KV store `dev`, one for the sign-ins of other people, three for holding and releasing them, one that keeps a spare account from being held, one for the passkeys of a person, the signing rule, two templates and two delegation policies.
 
 <!-- example: tests/installations/local/policy/local.cedar -->
 ```text
@@ -786,6 +795,16 @@ when { principal has grants && principal.grants.contains(Grant::"dev:persons:hol
 // an example: nobody of the local installation has it.
 @id("never-hold-the-spare-operator")
 forbid (principal is Person, action == Action::"person.hold", resource == Account::"workforce/spare-operator");
+
+// The role `operator` also lists the passkeys of a person and removes one, with `sluis persons` (ADR 0106). Nobody removes a
+// passkey of their own with a token, whatever a rule says.
+@id("person-passkeys")
+permit (
+  principal is Person,
+  action in [Action::"person.passkeys", Action::"person.passkey_remove"],
+  resource is Account
+)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
 
 // ---- Signing a release ------------------------------------------------------------------
 

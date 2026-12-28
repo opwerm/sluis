@@ -1,8 +1,9 @@
-// The operator's service that holds a person, releases one and lists who is held (0099). A held person is refused at every
-// sign-in, refresh, exchange and step-up (0019 "States"). Unary calls only, like every public sluis API. `sluis persons` is
-// the only client outside the node: entry routes the service, `session` serves it, and the caller's access token for the
-// audience `sessions` travels in the Authorization header and never in a message. `policy` decides each call (person.hold,
-// person.release, person.holds); a token that an agent uses for a person is refused.
+// The operator's service that holds a person, releases one and lists who is held (0099), and that lists the passkeys of a
+// person and removes one (0106). A held person is refused at every sign-in, refresh, exchange and step-up (0019 "States").
+// Unary calls only, like every public sluis API. `sluis persons` is the only client outside the node: entry routes the
+// service, `session` serves it, and the caller's access token for the audience `sessions` travels in the Authorization header
+// and never in a message. `policy` decides each call (person.hold, person.release, person.holds, person.passkeys,
+// person.passkey_remove); a token that an agent uses for a person is refused.
 //
 // A person is named by an upstream account, `<upstream>/<subject claim value>`, as in the policy files. An account that is
 // not known and one the caller may not ask about get the same answer, `permission_denied`, unless policy allows the caller
@@ -10,8 +11,11 @@
 //
 // Each call leaves an audit record under the caller's name that names the person it is about by pseudonyms. The reason of a
 // hold is in no record and no log: it is stored sealed, and only ListHolds shows it. A hold is made even when its record
-// cannot be written, and its answer says so. A release and a list are recorded before they happen or are answered: when the
-// record cannot be made, the call fails with `unavailable`.
+// cannot be written, and its answer says so. A release, the removal of a passkey and a list are recorded before they happen or
+// are answered: when the record cannot be made, the call fails with `unavailable`.
+//
+// A passkey is named by its id in the store, a keyed hash of the credential id. The credential id, the public key and the
+// user handle are in no answer.
 //
 // `session` answers the same calls to root on its node, on a socket of its own (0105). There the caller is root on that node and
 // not a person: a token is refused, no policy file has a say, and every person can be named, the operator included.
@@ -58,6 +62,12 @@ const (
 	// PersonsServiceListHoldsProcedure is the fully-qualified name of the PersonsService's ListHolds
 	// RPC.
 	PersonsServiceListHoldsProcedure = "/sluis.persons.v2alpha1.PersonsService/ListHolds"
+	// PersonsServiceListPasskeysProcedure is the fully-qualified name of the PersonsService's
+	// ListPasskeys RPC.
+	PersonsServiceListPasskeysProcedure = "/sluis.persons.v2alpha1.PersonsService/ListPasskeys"
+	// PersonsServiceRemovePasskeyProcedure is the fully-qualified name of the PersonsService's
+	// RemovePasskey RPC.
+	PersonsServiceRemovePasskeyProcedure = "/sluis.persons.v2alpha1.PersonsService/RemovePasskey"
 )
 
 // PersonsServiceClient is a client for the sluis.persons.v2alpha1.PersonsService service.
@@ -65,6 +75,8 @@ type PersonsServiceClient interface {
 	Hold(context.Context, *connect.Request[v2alpha1.HoldRequest]) (*connect.Response[v2alpha1.HoldResponse], error)
 	Release(context.Context, *connect.Request[v2alpha1.ReleaseRequest]) (*connect.Response[v2alpha1.ReleaseResponse], error)
 	ListHolds(context.Context, *connect.Request[v2alpha1.ListHoldsRequest]) (*connect.Response[v2alpha1.ListHoldsResponse], error)
+	ListPasskeys(context.Context, *connect.Request[v2alpha1.ListPasskeysRequest]) (*connect.Response[v2alpha1.ListPasskeysResponse], error)
+	RemovePasskey(context.Context, *connect.Request[v2alpha1.RemovePasskeyRequest]) (*connect.Response[v2alpha1.RemovePasskeyResponse], error)
 }
 
 // NewPersonsServiceClient constructs a client for the sluis.persons.v2alpha1.PersonsService
@@ -96,14 +108,28 @@ func NewPersonsServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(personsServiceMethods.ByName("ListHolds")),
 			connect.WithClientOptions(opts...),
 		),
+		listPasskeys: connect.NewClient[v2alpha1.ListPasskeysRequest, v2alpha1.ListPasskeysResponse](
+			httpClient,
+			baseURL+PersonsServiceListPasskeysProcedure,
+			connect.WithSchema(personsServiceMethods.ByName("ListPasskeys")),
+			connect.WithClientOptions(opts...),
+		),
+		removePasskey: connect.NewClient[v2alpha1.RemovePasskeyRequest, v2alpha1.RemovePasskeyResponse](
+			httpClient,
+			baseURL+PersonsServiceRemovePasskeyProcedure,
+			connect.WithSchema(personsServiceMethods.ByName("RemovePasskey")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // personsServiceClient implements PersonsServiceClient.
 type personsServiceClient struct {
-	hold      *connect.Client[v2alpha1.HoldRequest, v2alpha1.HoldResponse]
-	release   *connect.Client[v2alpha1.ReleaseRequest, v2alpha1.ReleaseResponse]
-	listHolds *connect.Client[v2alpha1.ListHoldsRequest, v2alpha1.ListHoldsResponse]
+	hold          *connect.Client[v2alpha1.HoldRequest, v2alpha1.HoldResponse]
+	release       *connect.Client[v2alpha1.ReleaseRequest, v2alpha1.ReleaseResponse]
+	listHolds     *connect.Client[v2alpha1.ListHoldsRequest, v2alpha1.ListHoldsResponse]
+	listPasskeys  *connect.Client[v2alpha1.ListPasskeysRequest, v2alpha1.ListPasskeysResponse]
+	removePasskey *connect.Client[v2alpha1.RemovePasskeyRequest, v2alpha1.RemovePasskeyResponse]
 }
 
 // Hold calls sluis.persons.v2alpha1.PersonsService.Hold.
@@ -121,11 +147,23 @@ func (c *personsServiceClient) ListHolds(ctx context.Context, req *connect.Reque
 	return c.listHolds.CallUnary(ctx, req)
 }
 
+// ListPasskeys calls sluis.persons.v2alpha1.PersonsService.ListPasskeys.
+func (c *personsServiceClient) ListPasskeys(ctx context.Context, req *connect.Request[v2alpha1.ListPasskeysRequest]) (*connect.Response[v2alpha1.ListPasskeysResponse], error) {
+	return c.listPasskeys.CallUnary(ctx, req)
+}
+
+// RemovePasskey calls sluis.persons.v2alpha1.PersonsService.RemovePasskey.
+func (c *personsServiceClient) RemovePasskey(ctx context.Context, req *connect.Request[v2alpha1.RemovePasskeyRequest]) (*connect.Response[v2alpha1.RemovePasskeyResponse], error) {
+	return c.removePasskey.CallUnary(ctx, req)
+}
+
 // PersonsServiceHandler is an implementation of the sluis.persons.v2alpha1.PersonsService service.
 type PersonsServiceHandler interface {
 	Hold(context.Context, *connect.Request[v2alpha1.HoldRequest]) (*connect.Response[v2alpha1.HoldResponse], error)
 	Release(context.Context, *connect.Request[v2alpha1.ReleaseRequest]) (*connect.Response[v2alpha1.ReleaseResponse], error)
 	ListHolds(context.Context, *connect.Request[v2alpha1.ListHoldsRequest]) (*connect.Response[v2alpha1.ListHoldsResponse], error)
+	ListPasskeys(context.Context, *connect.Request[v2alpha1.ListPasskeysRequest]) (*connect.Response[v2alpha1.ListPasskeysResponse], error)
+	RemovePasskey(context.Context, *connect.Request[v2alpha1.RemovePasskeyRequest]) (*connect.Response[v2alpha1.RemovePasskeyResponse], error)
 }
 
 // NewPersonsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -153,6 +191,18 @@ func NewPersonsServiceHandler(svc PersonsServiceHandler, opts ...connect.Handler
 		connect.WithSchema(personsServiceMethods.ByName("ListHolds")),
 		connect.WithHandlerOptions(opts...),
 	)
+	personsServiceListPasskeysHandler := connect.NewUnaryHandler(
+		PersonsServiceListPasskeysProcedure,
+		svc.ListPasskeys,
+		connect.WithSchema(personsServiceMethods.ByName("ListPasskeys")),
+		connect.WithHandlerOptions(opts...),
+	)
+	personsServiceRemovePasskeyHandler := connect.NewUnaryHandler(
+		PersonsServiceRemovePasskeyProcedure,
+		svc.RemovePasskey,
+		connect.WithSchema(personsServiceMethods.ByName("RemovePasskey")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.persons.v2alpha1.PersonsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PersonsServiceHoldProcedure:
@@ -161,6 +211,10 @@ func NewPersonsServiceHandler(svc PersonsServiceHandler, opts ...connect.Handler
 			personsServiceReleaseHandler.ServeHTTP(w, r)
 		case PersonsServiceListHoldsProcedure:
 			personsServiceListHoldsHandler.ServeHTTP(w, r)
+		case PersonsServiceListPasskeysProcedure:
+			personsServiceListPasskeysHandler.ServeHTTP(w, r)
+		case PersonsServiceRemovePasskeyProcedure:
+			personsServiceRemovePasskeyHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -180,4 +234,12 @@ func (UnimplementedPersonsServiceHandler) Release(context.Context, *connect.Requ
 
 func (UnimplementedPersonsServiceHandler) ListHolds(context.Context, *connect.Request[v2alpha1.ListHoldsRequest]) (*connect.Response[v2alpha1.ListHoldsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.persons.v2alpha1.PersonsService.ListHolds is not implemented"))
+}
+
+func (UnimplementedPersonsServiceHandler) ListPasskeys(context.Context, *connect.Request[v2alpha1.ListPasskeysRequest]) (*connect.Response[v2alpha1.ListPasskeysResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.persons.v2alpha1.PersonsService.ListPasskeys is not implemented"))
+}
+
+func (UnimplementedPersonsServiceHandler) RemovePasskey(context.Context, *connect.Request[v2alpha1.RemovePasskeyRequest]) (*connect.Response[v2alpha1.RemovePasskeyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.persons.v2alpha1.PersonsService.RemovePasskey is not implemented"))
 }
