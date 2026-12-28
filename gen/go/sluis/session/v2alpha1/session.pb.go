@@ -1682,15 +1682,16 @@ func (x *UpstreamPin) GetSubjectClaim() string {
 	return ""
 }
 
-// PersonHold is the kind PersonHold (0019 "The records", 0099): an operator holds a person. The id is the person's subject.
-// The value is sealed under the tenant's data key.
+// PersonHold is the kind PersonHold (0019 "The records", 0099, 0105): an operator, or root on a node, holds a person. The id is
+// the person's subject. The value is sealed under the tenant's data key.
 type PersonHold struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Account          string                 `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`                                           // the account by which the operator named the person
-	Operator         string                 `protobuf:"bytes,2,opt,name=operator,proto3" json:"operator,omitempty"`                                         // the subject of the operator who set the hold
+	Operator         string                 `protobuf:"bytes,2,opt,name=operator,proto3" json:"operator,omitempty"`                                         // the subject of the operator who set the hold; empty when root on a node did
 	OperatorAccounts []string               `protobuf:"bytes,3,rep,name=operator_accounts,json=operatorAccounts,proto3" json:"operator_accounts,omitempty"` // the accounts that operator had signed in with
 	HeldAt           *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=held_at,json=heldAt,proto3" json:"held_at,omitempty"`                               // when
 	Reason           string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`                                             // why: free text, 1 to 256 bytes
+	Node             string                 `protobuf:"bytes,6,opt,name=node,proto3" json:"node,omitempty"`                                                 // the node whose root set the hold (0105); empty when an operator did
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1756,6 +1757,13 @@ func (x *PersonHold) GetHeldAt() *timestamppb.Timestamp {
 func (x *PersonHold) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *PersonHold) GetNode() string {
+	if x != nil {
+		return x.Node
 	}
 	return ""
 }
@@ -4003,14 +4011,15 @@ const file_sluis_session_v2alpha1_session_proto_rawDesc = "" +
 	"\rsubject_claim\x18\x03 \x01(\tR\fsubjectClaim\"J\n" +
 	"\vUpstreamPin\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12#\n" +
-	"\rsubject_claim\x18\x02 \x01(\tR\fsubjectClaim\"\xbc\x01\n" +
+	"\rsubject_claim\x18\x02 \x01(\tR\fsubjectClaim\"\xd0\x01\n" +
 	"\n" +
 	"PersonHold\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x1a\n" +
 	"\boperator\x18\x02 \x01(\tR\boperator\x12+\n" +
 	"\x11operator_accounts\x18\x03 \x03(\tR\x10operatorAccounts\x123\n" +
 	"\aheld_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x06heldAt\x12\x16\n" +
-	"\x06reason\x18\x05 \x01(\tR\x06reason\"L\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x12\n" +
+	"\x04node\x18\x06 \x01(\tR\x04node\"L\n" +
 	"\vSignInFacts\x12\x1a\n" +
 	"\baccounts\x18\x01 \x03(\tR\baccounts\x12!\n" +
 	"\frefresh_salt\x18\x02 \x01(\fR\vrefreshSalt\"\xca\x05\n" +

@@ -12,6 +12,9 @@
 // hold is in no record and no log: it is stored sealed, and only ListHolds shows it. A hold is made even when its record
 // cannot be written, and its answer says so. A release and a list are recorded before they happen or are answered: when the
 // record cannot be made, the call fails with `unavailable`.
+//
+// `session` answers the same calls to root on its node, on a socket of its own (0105). There the caller is root on that node and
+// not a person: a token is refused, no policy file has a say, and every person can be named, the operator included.
 syntax = "proto3";
 
 package sluis.persons.v2alpha1;
@@ -49,9 +52,10 @@ message ListHoldsRequest {}
 // HeldPerson is one hold.
 message HeldPerson {
   string person = 1;                      // the account by which the operator who set it named the person
-  repeated string held_by = 2;            // the accounts of that operator
+  repeated string held_by = 2;            // the accounts of that operator; empty for a hold that root on a node set
   google.protobuf.Timestamp held_at = 3;  // since when
   string reason = 4;                      // why
+  string held_by_node = 5;                // the node whose root set the hold (0105); empty for a hold that an operator set
 }
 
 message ListHoldsResponse {

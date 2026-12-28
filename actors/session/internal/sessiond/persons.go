@@ -24,6 +24,7 @@ import (
 
 // The persons service (ADR 0099): an operator holds and releases a person, and reads who is held. A call takes the steps of
 // the sessions service (operator.go) in the same order: the token, policy about the account, then the person of the account.
+// Root on the node makes the same calls on a socket of its own, without a token (root.go).
 //
 // A hold only tightens, so nothing about its audit record holds it back: the hold is written, and then recorded; a lost
 // record is said in the answer. A release and a reading of the holds are recorded first, and fail without the record.
@@ -67,8 +68,12 @@ func (s *Service) self(ctx context.Context, c *operatorCall) error {
 
 // Hold holds another person: from the next request on they cannot sign in, refresh or exchange (held, sealed.go).
 func (s *Service) Hold(ctx context.Context, req *connect.Request[personsv2alpha1.HoldRequest]) (*connect.Response[personsv2alpha1.HoldResponse], error) {
-	r := req.Msg
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(),
+	return s.hold(ctx, req.Msg, s.asOperator(req.Header()))
+}
+
+// hold is Hold for a caller that enter lets in.
+func (s *Service) hold(ctx context.Context, r *personsv2alpha1.HoldRequest, enter letIn) (*connect.Response[personsv2alpha1.HoldResponse], error) {
+	c, err := enter(ctx, r.GetPerson(),
 		operatorAsk{action: actionPersonHold, verbs: []string{"create", "update"}, ops: []string{"seal", "open"}, tighten: true})
 	if err != nil {
 		return nil, err
@@ -77,7 +82,8 @@ func (s *Service) Hold(ctx context.Context, req *connect.Request[personsv2alpha1
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "reason", reasonRequest)
 	}
 	// Whichever of their own accounts the operator names: first the accounts of their sign-in, then the person the
-	// account belongs to, which may be one they did not sign in with.
+	// account belongs to, which may be one they did not sign in with. Root on a node is no person: it has no account and no
+	// subject, so nobody is itself.
 	if slices.Contains(c.ask.accounts, c.account) {
 		return nil, s.self(ctx, c)
 	}
@@ -90,6 +96,7 @@ func (s *Service) Hold(ctx context.Context, req *connect.Request[personsv2alpha1
 	}
 	already, err := s.placeHold(ctx, c, subject, &sessionv2alpha1.PersonHold{
 		Account: c.account, Operator: c.operator, OperatorAccounts: c.ask.accounts, HeldAt: timestamppb.New(s.now()), Reason: r.GetReason(),
+		Node: c.node(),
 	})
 	if err != nil {
 		_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
@@ -135,7 +142,12 @@ func (s *Service) placeHold(ctx context.Context, c *operatorCall, subject string
 
 // Release releases a held person. The record is made before the hold is removed: without it the person stays held.
 func (s *Service) Release(ctx context.Context, req *connect.Request[personsv2alpha1.ReleaseRequest]) (*connect.Response[personsv2alpha1.ReleaseResponse], error) {
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), req.Msg.GetPerson(),
+	return s.release(ctx, req.Msg, s.asOperator(req.Header()))
+}
+
+// release is Release for a caller that enter lets in.
+func (s *Service) release(ctx context.Context, r *personsv2alpha1.ReleaseRequest, enter letIn) (*connect.Response[personsv2alpha1.ReleaseResponse], error) {
+	c, err := enter(ctx, r.GetPerson(),
 		operatorAsk{action: actionPersonRelease, verbs: []string{"update", "delete"}, ops: []string{"open"}})
 	if err != nil {
 		return nil, err
@@ -254,8 +266,12 @@ func (s *Service) openHolds(ctx context.Context, tenant string, items []*storev2
 
 // ListHolds says who is held. The record is made before the answer.
 func (s *Service) ListHolds(ctx context.Context, req *connect.Request[personsv2alpha1.ListHoldsRequest]) (*connect.Response[personsv2alpha1.ListHoldsResponse], error) {
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), "",
-		operatorAsk{action: actionPersonHolds, verbs: []string{"list"}, ops: []string{"open"}, everybody: true})
+	return s.listHolds(ctx, s.asOperator(req.Header()))
+}
+
+// listHolds is ListHolds for a caller that enter lets in.
+func (s *Service) listHolds(ctx context.Context, enter letIn) (*connect.Response[personsv2alpha1.ListHoldsResponse], error) {
+	c, err := enter(ctx, "", operatorAsk{action: actionPersonHolds, verbs: []string{"list"}, ops: []string{"open"}, everybody: true})
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +300,7 @@ func (s *Service) ListHolds(ctx context.Context, req *connect.Request[personsv2a
 				continue
 			}
 			res.Holds = append(res.Holds, &personsv2alpha1.HeldPerson{
-				Person: h.GetAccount(), HeldBy: h.GetOperatorAccounts(), HeldAt: h.GetHeldAt(), Reason: h.GetReason(),
+				Person: h.GetAccount(), HeldBy: h.GetOperatorAccounts(), HeldByNode: h.GetNode(), HeldAt: h.GetHeldAt(), Reason: h.GetReason(),
 			})
 		}
 	}

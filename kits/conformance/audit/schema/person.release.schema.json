@@ -174,6 +174,9 @@
     "sluis": {
      "additionalProperties": false,
      "properties": {
+      "caller": {
+       "$ref": "defs.schema.json#/$defs/word"
+      },
       "client": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
@@ -183,8 +186,14 @@
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "not_held": {
        "$ref": "defs.schema.json#/$defs/bool"
+      },
+      "peer_uid": {
+       "$ref": "defs.schema.json#/$defs/uint"
       },
       "person": {
        "$ref": "defs.schema.json#/$defs/ident"

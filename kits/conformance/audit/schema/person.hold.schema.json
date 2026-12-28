@@ -177,6 +177,9 @@
       "already": {
        "$ref": "defs.schema.json#/$defs/bool"
       },
+      "caller": {
+       "$ref": "defs.schema.json#/$defs/word"
+      },
       "client": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
@@ -185,6 +188,12 @@
       },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "peer_uid": {
+       "$ref": "defs.schema.json#/$defs/uint"
       },
       "person": {
        "$ref": "defs.schema.json#/$defs/ident"

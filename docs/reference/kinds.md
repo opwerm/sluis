@@ -586,7 +586,7 @@ The subject claim first used for an issuer; a contradiction is refused.
 
 ### `PersonHold`
 
-An operator holds a person (who, when, why); the console routes the write to signin. The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person.
+An operator holds a person (who, when, why); the console routes the write to signin. A hold of root on a node names the node in place of an operator (ADR 0105). The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person.
 
 - **Class:** durable; scope boundary+tenant; sealed; profile Operable; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).

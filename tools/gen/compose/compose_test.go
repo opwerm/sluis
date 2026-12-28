@@ -370,6 +370,29 @@ func TestOnlyKeyMountsItsStateVolume(t *testing.T) {
 	}
 }
 
+// session's admin socket is in a directory that init gives to session, and session alone can write there: its callers mount the
+// volume read-only.
+//
+// verifies: REQ-SUBJ-075
+func TestSessionHasADirectoryForItsAdminSocket(t *testing.T) {
+	files := generate(t)
+	svcs := services(t, files["compose.yaml"])
+	if !strings.Contains(svcs["session"], `"--admin-socket", "/run/sluis/session/dev/admin.sock", "--node", "node-1"`) {
+		t.Errorf("session has no admin socket:\n%s", svcs["session"])
+	}
+	if !strings.Contains(files["init.sh"], "dir /v/run-session/dev 61001 61001 0751\n") {
+		t.Error("init makes no directory for the admin socket of session")
+	}
+	for name, body := range svcs {
+		if name == "init" || name == "session" || !strings.Contains(body, "run-session:") {
+			continue
+		}
+		if !strings.Contains(body, "- run-session:/run/sluis/session:ro\n") {
+			t.Errorf("%s can write where session has its sockets", name)
+		}
+	}
+}
+
 // TestAKeyDirectoryOpensToItsCallerAlone: each caller's directory of key@ has a group of its own
 // (registry.KeyCallerGID), and the caller is the only service that joins that group. The caller's own group would not
 // do: the callers of that caller join it to reach its socket (REQ-KEYS-044; the deny matrix shows it on the project).

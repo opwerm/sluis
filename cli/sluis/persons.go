@@ -2,10 +2,12 @@ package main
 
 // `sluis persons` (docs/reference/cli.md): an operator holds a person, releases one and lists who is held (ADR 0099). It
 // calls PersonsService of `entry` at the issuer as `sluis sessions` calls SessionsService (sessions.go), with the caller's
-// access token for the same audience. No error message holds a token, a reason or anything the other side wrote.
+// access token for the same audience. No error message holds a token, a reason or anything the other side wrote. With
+// --local the caller is root on a node and there is no token (persons_local.go).
 //
 // Without --end-sign-ins a hold ends no sign-in. With it, the command ends them all after the hold is in place, and says
-// which of the two was done when only one was.
+// which of the two was done when only one was. With --local it ends them unless --keep-sign-ins says otherwise: that form
+// is for a stolen account.
 
 import (
 	"context"
@@ -56,60 +58,129 @@ type personsOut struct {
 type holdOut struct {
 	Person string   `json:"person"`
 	HeldBy []string `json:"held_by,omitempty"`
-	HeldAt string   `json:"held_at,omitempty"`
-	Reason string   `json:"reason"`
+	// HeldByNode is the node whose root made the hold; then no operator did, and HeldBy is empty.
+	HeldByNode string `json:"held_by_node,omitempty"`
+	HeldAt     string `json:"held_at,omitempty"`
+	Reason     string `json:"reason"`
 }
 
 func (a *app) personsHoldCommand() command {
 	var issuer, person, reason string
-	var end bool
+	var end, keep bool
+	var l localFlags
 	return command{
 		name: "persons hold",
 		flags: func(fs *flag.FlagSet) {
 			kvIssuerFlag(fs, &issuer)
 			personFlag(fs, &person)
 			fs.StringVar(&reason, "reason", "", "why the person is held: up to 256 bytes, shown by sluis persons holds")
-			fs.BoolVar(&end, "end-sign-ins", false, "then end every sign-in and agent session of the person")
+			fs.BoolVar(&end, "end-sign-ins", false, "then end every sign-in and agent session of the person; --local does this by itself")
+			fs.BoolVar(&keep, "keep-sign-ins", false, "with --local, only hold: end no sign-in and no agent session")
+			l.add(fs)
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 || person == "" || reason == "" {
 				return cli.Usage(errors.New("persons hold takes --person <upstream>/<subject claim value> and --reason TEXT"))
 			}
-			return a.personsHold(ctx, issuer, person, reason, end, res)
+			if keep && !l.local {
+				return cli.Usage(errors.New("--keep-sign-ins is for --local: without it a hold ends no sign-in"))
+			}
+			if keep && end {
+				return cli.Usage(errors.New("--keep-sign-ins and --end-sign-ins contradict each other"))
+			}
+			way, err := a.personsWay(ctx, issuer, l)
+			if err != nil {
+				return err
+			}
+			return personsHold(ctx, way, person, reason, end || (l.local && !keep), res)
 		},
 	}
 }
 
 func (a *app) personsReleaseCommand() command {
 	var issuer, person string
+	var l localFlags
 	return command{
 		name: "persons release",
 		flags: func(fs *flag.FlagSet) {
 			kvIssuerFlag(fs, &issuer)
 			personFlag(fs, &person)
+			l.add(fs)
 		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 || person == "" {
 				return cli.Usage(errors.New("persons release takes --person <upstream>/<subject claim value>"))
 			}
-			return a.personsRelease(ctx, issuer, person, res)
+			way, err := a.personsWay(ctx, issuer, l)
+			if err != nil {
+				return err
+			}
+			return personsRelease(ctx, way, person, res)
 		},
 	}
 }
 
 func (a *app) personsHoldsCommand() command {
 	var issuer string
+	var l localFlags
 	return command{
-		name:  "persons holds",
-		flags: func(fs *flag.FlagSet) { kvIssuerFlag(fs, &issuer) },
+		name: "persons holds",
+		flags: func(fs *flag.FlagSet) {
+			kvIssuerFlag(fs, &issuer)
+			l.add(fs)
+		},
 		run: func(ctx context.Context, positional []string, res *result) error {
 			if len(positional) != 0 {
 				return cli.Usage(errors.New("persons holds takes no argument"))
 			}
-			return a.personsHolds(ctx, issuer, res)
+			way, err := a.personsWay(ctx, issuer, l)
+			if err != nil {
+				return err
+			}
+			return personsHolds(ctx, way, res)
 		},
 	}
 }
+
+// personsSignIn is an operator with a sign-in: PersonsService and SessionsService of `entry` at the issuer.
+type personsSignIn struct {
+	a      *app
+	issuer string
+	call   *sessionsCall
+}
+
+func (p *personsSignIn) hold(ctx context.Context, person, reason string) (*personsv2alpha1.HoldResponse, error) {
+	var reply personsv2alpha1.HoldResponse
+	err := p.call.do(ctx, personsv2alpha1connect.PersonsServiceHoldProcedure,
+		&personsv2alpha1.HoldRequest{Person: person, Reason: reason}, &reply)
+	return &reply, err
+}
+
+func (p *personsSignIn) release(ctx context.Context, person string) (*personsv2alpha1.ReleaseResponse, error) {
+	var reply personsv2alpha1.ReleaseResponse
+	err := p.call.do(ctx, personsv2alpha1connect.PersonsServiceReleaseProcedure,
+		&personsv2alpha1.ReleaseRequest{Person: person}, &reply)
+	return &reply, err
+}
+
+func (p *personsSignIn) holds(ctx context.Context) (*personsv2alpha1.ListHoldsResponse, error) {
+	var reply personsv2alpha1.ListHoldsResponse
+	err := p.call.do(ctx, personsv2alpha1connect.PersonsServiceListHoldsProcedure, &personsv2alpha1.ListHoldsRequest{}, &reply)
+	return &reply, err
+}
+
+// end is the call of `sluis sessions end --all`.
+func (p *personsSignIn) end(ctx context.Context, person string) (*sessionsOut, error) {
+	var ended result
+	err := p.a.sessionsEnd(ctx, p.issuer, person, 0, 0, &ended)
+	return ended.Sessions, err
+}
+
+func (p *personsSignIn) endAgain(person string) string {
+	return "run sluis sessions end --person " + strconv.Quote(person) + " --all"
+}
+
+func (p *personsSignIn) listCommand() string { return "sluis persons holds" }
 
 // personsSignedIn is the sign-in of the sessions commands, with the words of this service.
 func (a *app) personsSignedIn(ctx context.Context, issuer string) (*sessionsCall, error) {
@@ -154,22 +225,17 @@ func personsFailure(status int, answer []byte) error {
 }
 
 // unsure adds what to do to an error that does not say whether the call was done.
-func unsure(err error) error {
-	if errors.Is(err, cli.ErrRefused) || errors.Is(err, cli.ErrUsage) || errors.Is(err, errNoSuchPerson) {
+func unsure(way personsWay, err error) error {
+	if errors.Is(err, cli.ErrRefused) || errors.Is(err, cli.ErrUsage) || errors.Is(err, errNoSuchPerson) || errors.Is(err, errNoSessionSocket) {
 		return err
 	}
-	return fmt.Errorf("%w; run sluis persons holds to see whether the person is held", err)
+	return fmt.Errorf("%w; run %s to see whether the person is held", err, way.listCommand())
 }
 
-func (a *app) personsHold(ctx context.Context, issuer, person, reason string, end bool, res *result) error {
-	call, err := a.personsSignedIn(ctx, issuer)
+func personsHold(ctx context.Context, way personsWay, person, reason string, end bool, res *result) error {
+	reply, err := way.hold(ctx, person, reason)
 	if err != nil {
-		return err
-	}
-	var reply personsv2alpha1.HoldResponse
-	if err := call.do(ctx, personsv2alpha1connect.PersonsServiceHoldProcedure,
-		&personsv2alpha1.HoldRequest{Person: person, Reason: reason}, &reply); err != nil {
-		return unsure(err)
+		return unsure(way, err)
 	}
 	out := &personsOut{Person: person, Held: true, AlreadyHeld: reply.GetAlreadyHeld(), RecordMissing: reply.GetRecordMissing()}
 	res.Persons = out
@@ -181,7 +247,7 @@ func (a *app) personsHold(ctx context.Context, issuer, person, reason string, en
 	// The sign-ins are ended whether or not the hold was recorded: shutting somebody out does not wait for the audit log.
 	var endErr error
 	if end {
-		endErr = a.endAll(ctx, issuer, person, out)
+		endErr = endAll(ctx, way, person, out)
 		if endErr == nil {
 			said += "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded)
 		}
@@ -197,22 +263,19 @@ func (a *app) personsHold(ctx context.Context, issuer, person, reason string, en
 		if missing == "" {
 			missing = "the person IS held"
 		}
-		return fmt.Errorf("persons: %s; their sign-ins were NOT all ended (run sluis sessions end --person %s --all): %w",
-			missing, strconv.Quote(person), endErr)
+		return fmt.Errorf("persons: %s; their sign-ins were NOT all ended (%s): %w", missing, way.endAgain(person), endErr)
 	case missing != "":
 		return errors.New("persons: " + missing)
 	}
 	return nil
 }
 
-// endAll ends every sign-in and agent session of the person with the call of `sluis sessions end --all`, again while the service says that
-// some are left.
-func (a *app) endAll(ctx context.Context, issuer, person string, out *personsOut) error {
+// endAll ends every sign-in and agent session of the person, again while the service says that some are left.
+func endAll(ctx context.Context, way personsWay, person string, out *personsOut) error {
 	var err error
 	for range endRounds {
-		var ended result
-		err = a.sessionsEnd(ctx, issuer, person, 0, 0, &ended)
-		s := ended.Sessions
+		var s *sessionsOut
+		s, err = way.end(ctx, person)
 		if s == nil {
 			return err
 		}
@@ -227,15 +290,10 @@ func (a *app) endAll(ctx context.Context, issuer, person string, out *personsOut
 	return err
 }
 
-func (a *app) personsRelease(ctx context.Context, issuer, person string, res *result) error {
-	call, err := a.personsSignedIn(ctx, issuer)
+func personsRelease(ctx context.Context, way personsWay, person string, res *result) error {
+	reply, err := way.release(ctx, person)
 	if err != nil {
-		return err
-	}
-	var reply personsv2alpha1.ReleaseResponse
-	if err := call.do(ctx, personsv2alpha1connect.PersonsServiceReleaseProcedure,
-		&personsv2alpha1.ReleaseRequest{Person: person}, &reply); err != nil {
-		return unsure(err)
+		return unsure(way, err)
 	}
 	res.Persons = &personsOut{Person: person, NotHeld: reply.GetNotHeld()}
 	res.Text = "the person is released"
@@ -245,20 +303,15 @@ func (a *app) personsRelease(ctx context.Context, issuer, person string, res *re
 	return nil
 }
 
-func (a *app) personsHolds(ctx context.Context, issuer string, res *result) error {
-	call, err := a.personsSignedIn(ctx, issuer)
+func personsHolds(ctx context.Context, way personsWay, res *result) error {
+	reply, err := way.holds(ctx)
 	if err != nil {
-		return err
-	}
-	var reply personsv2alpha1.ListHoldsResponse
-	if err := call.do(ctx, personsv2alpha1connect.PersonsServiceListHoldsProcedure,
-		&personsv2alpha1.ListHoldsRequest{}, &reply); err != nil {
 		return err
 	}
 	out := &personsOut{More: reply.GetMore(), Unreadable: reply.GetUnreadable()}
 	for _, h := range reply.GetHolds() {
 		out.Holds = append(out.Holds, holdOut{
-			Person: h.GetPerson(), HeldBy: h.GetHeldBy(), HeldAt: kvTime(h.GetHeldAt()), Reason: h.GetReason(),
+			Person: h.GetPerson(), HeldBy: h.GetHeldBy(), HeldByNode: h.GetHeldByNode(), HeldAt: kvTime(h.GetHeldAt()), Reason: h.GetReason(),
 		})
 	}
 	res.Persons, res.Text = out, holdsText(out)
@@ -276,6 +329,9 @@ func holdsText(o *personsOut) string {
 		by := make([]string, len(h.HeldBy))
 		for i, x := range h.HeldBy {
 			by[i] = strconv.Quote(x)
+		}
+		if h.HeldByNode != "" {
+			by = append(by, "root on node "+strconv.Quote(h.HeldByNode))
 		}
 		lines = append(lines, fmt.Sprintf("%s  held since %s by %s: %s",
 			strconv.Quote(h.Person), h.HeldAt, strings.Join(by, ", "), strconv.Quote(h.Reason)))

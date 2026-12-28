@@ -5,6 +5,8 @@
 
 Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
+> **Amended 2026-12-28 by [0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/).** Under "Who may": root on a node that runs `session` holds and releases every person too, the operator included, without a sign-in and without a policy rule. For a signed-in operator nothing changes, so nobody holds or releases themselves with a token.
+
 ## Context
 
 A person who is held is refused at every sign-in, refresh, exchange and step-up ([0019](/decisions/0019-person-and-upstream-link/#states)). The hold is built: `signin` reads it on each of these, it is stored sealed, and it is in the backup. But 0019 says that an operator sets it on the console, and the console is planned for later. So today nobody can hold a person.

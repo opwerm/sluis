@@ -107,6 +107,34 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 	if r := q.requester; r != nil {
 		req.Requester = &policyv2alpha1.ClientFacts{Id: r.GetId(), Requires: r.GetRequires(), Kind: r.GetKind()}
 	}
+	// The gate of a resource asks for no grant and uses none.
+	return s.askPolicy(ctx, req, q.requester == nil)
+}
+
+// rootQuestion is the question of a call of root on the node (root.go). It holds nothing of a person who asks: such a
+// question and an operator's are never one.
+type rootQuestion struct {
+	node, tenant string
+	// action is person.hold, person.release, person.holds or session.end. account names the person the call is about; without it
+	// the question is about everybody.
+	action, account string
+	verbs, ops      []string
+}
+
+// decideRoot asks policy the question of root on the node, which no policy file answers (ADR 0105).
+func (s *Service) decideRoot(ctx context.Context, q rootQuestion) (verdict, error) {
+	res := &policyv2alpha1.EntityRef{Type: "Boundary", Id: s.opts.Boundary}
+	if q.account != "" {
+		res = &policyv2alpha1.EntityRef{Type: "Account", Id: q.account}
+	}
+	return s.askPolicy(ctx, &policyv2alpha1.DecideRequest{
+		Action: q.action, Principal: &policyv2alpha1.EntityRef{Type: "NodeRoot", Id: q.node}, Resource: res, Tenant: q.tenant,
+		GrantStoreVerbs: q.verbs, GrantKeyOps: q.ops,
+	}, true)
+}
+
+// askPolicy sends a question and reads the answer. granted says that an allow must come with a grant.
+func (s *Service) askPolicy(ctx context.Context, req *policyv2alpha1.DecideRequest, granted bool) (verdict, error) {
 	res, err := s.opts.Policy.Decide(ctx, connect.NewRequest(req))
 	if err != nil {
 		return verdict{}, fmt.Errorf("policy decide: %w", err)
@@ -118,8 +146,7 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 	}
 	switch m.GetDecision() {
 	case policyv2alpha1.Decision_ALLOW:
-		// The gate of a resource asks for no grant and uses none.
-		if len(m.GetSealedGrant()) == 0 && q.requester == nil {
+		if len(m.GetSealedGrant()) == 0 && granted {
 			// An allow with no grant cannot be carried out: fail closed.
 			return verdict{}, fmt.Errorf("policy decide: allow without a grant")
 		}
