@@ -6,6 +6,8 @@
 
 Proposal: [issue #2117](https://github.com/truvity/sluis/issues/2117).
 
+> **Amended 2026-12-28.** Agreed with the library that calls it. The scope of a key on the wire is `<program>.<key>`, and neither part may hold a dot, because the scope of atoom's seal contract takes only letters, digits, `.`, `_` and `-`, 1 to 128 of them. One request is at most 64 KiB, and the library checks that before it sends. While the actor starts, while its keys are locked and while the audit log cannot take a record, it answers `unavailable`, so that a program waits and asks again.
+
 ## Context
 
 A program that encrypts its own data needs a key that is not stored beside that data. In a cloud, a key service holds it. An installation on boards has no such service, although `key@` already does this work for sluis itself: its keys are locked by a key on a card ([0006](/decisions/0006-keys-and-sealing/)).

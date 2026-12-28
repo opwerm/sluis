@@ -397,9 +397,13 @@ async fn prepare_refuses_a_log_that_it_cannot_act_on() {
     newer.release = "2.1.0";
     let said = refused(&[completed(&archive), newer]);
     assert!(
-        said.contains("a release that this one does not know"),
+        said.contains("of the release 2.1.0, which is newer than this program ("),
         "{said}"
     );
+    let mut nameless = record("acme", "session.signin", json!({}));
+    nameless.release = "not a version";
+    let said = refused(&[completed(&archive), nameless]);
+    assert!(said.contains("names no release"), "{said}");
     let said = refused(&[completed(&archive), record("-", "key.revoke", json!({}))]);
     assert!(
         said.contains("does not say what its action needs"),

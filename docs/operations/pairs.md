@@ -7,7 +7,7 @@ status: partial
 A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names, for every board and for every recovery and restore key, a pair of an ML-KEM-1024 key and a P-384 key. Whoever wants to open a data key or an archive must then break both ([ADR 0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/)). This page moves an installation that runs on P-384 keys to such a plan.
 
 :::caution
-**Do not use a plan of pairs on an installation whose backup matters yet.** The move has not been run on a board yet. Before you move, make a recovery pair whose private half you can open again: `store restore prepare` takes [the locked file that ritueel makes](/operations/restore/#a-recovery-pair-as-a-locked-file).
+**Do not use a plan of pairs on an installation whose backup matters yet.** The move was run on one arm64 test board on 2026-12-28, and so was a restore after that board had lost its data and its keys. Both used test keys, and the recovery pair was a locked file: a recovery pair on a card has not been rehearsed. Before you move, make a recovery pair whose private half you can open again: `store restore prepare` takes [the locked file that ritueel makes](/operations/restore/#a-recovery-pair-as-a-locked-file).
 :::
 
 :::caution
