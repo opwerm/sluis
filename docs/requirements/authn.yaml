@@ -74,8 +74,8 @@ requirements:
       - {kind: integration-test, ref: "negative tests for plain and missing challenge"}
   - id: REQ-AUTHN-003
     area: AUTHN
-    statement: "A client redirect URI MUST be compared by exact string match, with only the port excluded from the comparison for a loopback IP-literal URI registered by a native client."
-    rationale: "Exact matching blocks open-redirect and code-leak attacks."
+    statement: "A client redirect URI MUST be compared by exact string match, with only the port excluded from the comparison for a URI that a native client registered without a port on a loopback IP literal or on the name `localhost`."
+    rationale: "Exact matching blocks open-redirect and code-leak attacks, and because the name and the IP literals never stand for one another, an answer goes only to an address the declaration shows (ADR 0104)."
     level: MUST
     source: v1-parity
     status: done
@@ -87,11 +87,11 @@ requirements:
     issues: [775]
     verification:
       - {kind: integration-test, ref: "redirect matrix (exact, prefix, case, userinfo, fragment, port)"}
-      - {kind: test-vectors, ref: "client-vectors.json (kits/conformance/token), redirects: exact match, a free port for a loopback IP literal registered without one, no plain http outside development but a native app's"}
+      - {kind: test-vectors, ref: "client-vectors.json (kits/conformance/token), redirects: exact match, free port on loopback and localhost, localhost for native only, no other plain http in production"}
   - id: REQ-AUTHN-004
     area: AUTHN
-    statement: "A policy that registers a non-loopback http redirect URI MUST be refused at load, for every client type and every installation profile."
-    rationale: "Cleartext redirects expose authorization codes to the network."
+    statement: "A policy that registers an http redirect URI whose host is neither a loopback IP literal nor, for a public client with the `native` profile, the name `localhost` MUST be refused at load, for every client type and every installation profile."
+    rationale: "Cleartext redirects expose authorization codes to the network, and the name is taken only from an app on the person's own computer because real programs send it (ADR 0104)."
     level: MUST
     source: security-review
     status: done

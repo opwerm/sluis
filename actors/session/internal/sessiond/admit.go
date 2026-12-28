@@ -89,7 +89,7 @@ func (s *Service) pendingClient(ctx context.Context, pending *sessionv2alpha1.Pe
 		}
 		return cl, "", nil
 	}
-	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !redirectRegistered(cl.GetRedirects(), pending.GetRedirectUri()) {
+	if k := cl.GetKind(); (k != kindPublic && k != kindConfidential) || !clientRedirectRegistered(cl, pending.GetRedirectUri()) {
 		return nil, reasonRedirectURI, nil
 	}
 	// A sign-in that began without PKCE was held by the nonce; it goes on only while the client is still set to it.

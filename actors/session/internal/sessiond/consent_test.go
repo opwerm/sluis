@@ -235,6 +235,31 @@ func checkbox(body []byte, scope string) string {
 	return regexp.MustCompile(`<input type="checkbox"[^>]* value="` + regexp.QuoteMeta(scope) + `"[^>]*>`).FindString(string(body))
 }
 
+// An agent that uses the name localhost (ADR 0104): the page names the host, and Allow sends the code there.
+//
+// verifies: REQ-AUTHN-003
+func TestAnAgentOnTheNameLocalhostIsNamedAndAnswered(t *testing.T) {
+	const redirect = "http://localhost:43210/callback"
+	e := agentEnv(t)
+	e.store.put("installation-client", "", testClient, &configv2alpha1.InstallationClient{
+		Id: testClient, Kind: "public", Profile: "native", Redirects: []string{"http://localhost/callback"}, Requires: []string{testGroup},
+		SessionClass: "agent", DisplayName: "Example agent",
+	})
+	c := e.show(&browser{e: e}, asked("openid offline_access "+scopeRead, rsURI), func(r *sessionv2alpha1.AuthorizeRequest) {
+		r.RedirectUri = redirect
+	})
+	e.wantPage(c.page, http.StatusOK, "agent-consent")
+	want := `data-sluis-field="redirect">an application on this computer (localhost:43210)</dd>`
+	if page := string(c.page.GetBody()); !strings.Contains(page, want) {
+		t.Errorf("the page lacks %q: %s", want, page)
+	}
+	a := e.consent(c.post("allow", scopeRead))
+	e.wantPage(a, http.StatusOK, "continue")
+	if m := refreshRe.FindSubmatch(a.GetBody()); m == nil || !strings.HasPrefix(string(m[1]), redirect+"?") || !strings.Contains(string(m[1]), "code=") {
+		t.Errorf("the answer: %s", a.GetBody())
+	}
+}
+
 // verifies: REQ-CIAM-004
 func TestTheConsentPageShowsWhatIsAsked(t *testing.T) {
 	e := agentEnv(t)
@@ -243,7 +268,7 @@ func TestTheConsentPageShowsWhatIsAsked(t *testing.T) {
 
 	for _, want := range []string{
 		`data-sluis-field="client">Example agent</dd>`,
-		`data-sluis-field="redirect">an application on this computer</dd>`,
+		`data-sluis-field="redirect">an application on this computer (127.0.0.1:43210)</dd>`,
 		`data-sluis-field="resource">Example database</dd>`,
 		`data-sluis-field="resource-uri">` + rsURI + `</dd>`,
 		`<form method="post" action="/login/agent-consent"`,

@@ -154,7 +154,7 @@
             "type": "string",
             "pattern": "^https?://."
           },
-          "description": "the allowed redirect URIs: https, or http on a loopback address"
+          "description": "the allowed redirect URIs: https, or http on a loopback address; a public client with the native profile may also use http on the name localhost (ADR 0104)"
         },
         "requires": {
           "type": [

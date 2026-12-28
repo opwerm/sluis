@@ -323,7 +323,7 @@ func safe(s string) string {
 func TestAuthorizeNeverRedirectsToAnAddressTheClientDidNotRegister(t *testing.T) {
 	cases := map[string]string{ //nolint:gosec // URLs with userinfo, to be refused; no credential
 		"other host":               "http://127.0.0.2:43210/callback",
-		"localhost is a name":      "http://localhost:43210/callback",
+		"localhost for 127.0.0.1":  "http://localhost:43210/callback",
 		"other path":               "http://127.0.0.1:43210/other",
 		"path prefix":              "http://127.0.0.1:43210/callback/x",
 		"trailing slash":           "http://127.0.0.1:43210/callback/",

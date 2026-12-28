@@ -11,6 +11,8 @@ Proposal: [issue #902](https://github.com/truvity/sluis/issues/902).
 
 > **Superseded (in part) by [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/).** Configuration is no longer signed. 0071 replaces, under "The local installation", "loads signed config documents from a directory and verifies them against a publisher key pinned in its bootstrap file": the local installation reads plain documents from a config directory that its readers have read-only. The rest of this record stands.
 
+> **Amended 2026-12-28 by [0104](/decisions/0104-an-app-on-the-persons-computer-may-use-the-name-localhost/).** Under "The local installation", "The plain-http floor accepts loopback only", a redirect is "never a name": a public client with the profile `native` may register an `http` redirect on the name `localhost`, in every environment. Everything else there stands.
+
 ## Context
 
 Earlier designs listed "deployment shapes": local, single node, cluster, a single virtual machine, a serverless function and Kubernetes. A shape mixed three things: the runtime kind, the number of nodes, and the outside services a deployment needs. Each new platform added shapes, and a name such as "board + cluster" hid which part differed.

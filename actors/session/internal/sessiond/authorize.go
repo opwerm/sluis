@@ -91,7 +91,7 @@ func (s *Service) Authorize(ctx context.Context, req *connect.Request[sessionv2a
 	if tenant, err = tenantOf(b, cl); err != nil {
 		return nil, internal("tenant", err)
 	}
-	if len(r.GetRedirectUri()) > maxRedirectURI || !redirectRegistered(cl.GetRedirects(), r.GetRedirectUri()) ||
+	if len(r.GetRedirectUri()) > maxRedirectURI || !clientRedirectRegistered(cl, r.GetRedirectUri()) ||
 		!plainRedirectAllowed(b.GetEnvironment(), cl, r.GetRedirectUri()) {
 		return page("invalid_request", reasonRedirectURI, cl.GetId(), true)
 	}
@@ -606,19 +606,37 @@ func scopeToken(s string) bool {
 	return true
 }
 
-// redirectRegistered reports whether got is one of the client's registered redirect URIs. The match is an exact string
-// comparison (RFC 6749 section 3.1.2.3, and the Security BCP: no pattern), with the one exception of RFC 8252 section
-// 7.3: a registered redirect on the loopback IP literal without a port matches any port, because a native app takes
-// a free one at run time. A URI with a fragment or userinfo never matches (RFC 6749 section 3.1.2).
+// clientRedirectRegistered reports whether got is one of the client's `redirects`: redirectRegistered, and for a public
+// client with the native profile also plain http on the name localhost (ADR 0104). Every other client is refused that
+// name in every environment, even when it registered it: store@ refuses such a registration at load, and this is the same
+// rule where the redirect is used.
+func clientRedirectRegistered(cl *configv2alpha1.InstallationClient, got string) bool {
+	return redirectMatches(cl.GetRedirects(), got, nativeApp(cl))
+}
+
+// redirectRegistered reports whether got is one of the registered redirect URIs, with no plain http on a name. It is the
+// rule of a post-logout redirect. The match is an exact string comparison (RFC 6749 section 3.1.2.3, and the Security
+// BCP: no pattern), with the one exception of RFC 8252 section 7.3: a registered redirect on this computer without a port
+// matches any port, because a native app takes a free one at run time. A URI with a fragment or userinfo never matches
+// (RFC 6749 section 3.1.2).
 //
 // A plain-http URI never matches unless its host is a loopback IP literal, even when the client registered it
 // (REQ-AUTHN-004): store@ refuses such a registration at load, and this is the same rule where the redirect is used.
 func redirectRegistered(registered []string, got string) bool {
+	return redirectMatches(registered, got, false)
+}
+
+// redirectMatches is the match of redirectRegistered. localhost says whether plain http on the name localhost may match
+// too. The name and the IP literals never stand for one another: the host is compared as written.
+func redirectMatches(registered []string, got string, localhost bool) bool {
 	u, err := url.Parse(got)
 	if err != nil || got == "" || u.Fragment != "" || u.User != nil || u.Opaque != "" || strings.Contains(got, "#") {
 		return false
 	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !loopbackIP(u.Hostname())) {
+	if strings.HasSuffix(u.Host, ":") { // a colon with no port: store@ registers no such address
+		return false
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || (!loopbackIP(u.Hostname()) && (!localhost || u.Hostname() != localhostName))) {
 		return false
 	}
 	for _, reg := range registered {
@@ -633,7 +651,7 @@ func redirectRegistered(registered []string, got string) bool {
 }
 
 // plainRedirectAllowed is store@'s https floor where the redirect is used: outside a development boundary, a
-// plain-http redirect (which redirectRegistered has already held to a loopback IP literal) is only a public client's
+// plain-http redirect (which the match has already held to the person's own computer) is only a public client's
 // with the native profile, an app on the person's own host (ADR 0011, "The local installation"; ADR 0021; RFC 8252
 // section 7.3).
 func plainRedirectAllowed(environment string, cl *configv2alpha1.InstallationClient, uri string) bool {
@@ -644,15 +662,22 @@ func plainRedirectAllowed(environment string, cl *configv2alpha1.InstallationCli
 	if u.Scheme != "http" || environment == "development" {
 		return true
 	}
-	return cl.GetKind() == "public" && cl.GetProfile() == "native"
+	return nativeApp(cl)
 }
 
+// nativeApp reports whether the client is a public one with the native profile: an app on the person's own computer.
+func nativeApp(cl *configv2alpha1.InstallationClient) bool {
+	return cl.GetKind() == kindPublic && cl.GetProfile() == "native"
+}
+
+// loopbackMatch is the free port: reg is plain http on this computer without a port, and got is it with any port. The
+// caller has already refused a got whose host the client may not use.
 func loopbackMatch(reg string, got *url.URL) bool {
 	r, err := url.Parse(reg)
 	if err != nil || r.Scheme != "http" || r.Port() != "" || got.Scheme != "http" {
 		return false
 	}
-	if !loopbackIP(r.Hostname()) {
+	if !loopbackIP(r.Hostname()) && r.Hostname() != localhostName {
 		return false
 	}
 	if got.Hostname() != r.Hostname() || got.EscapedPath() != r.EscapedPath() || got.RawQuery != r.RawQuery {
@@ -666,8 +691,11 @@ func loopbackMatch(reg string, got *url.URL) bool {
 }
 
 // loopbackIP reports whether host is a loopback IP literal of RFC 8252 section 7.3. Only the IP literals: "localhost"
-// is a name that may not resolve to loopback (RFC 8252 section 8.3).
+// is a name that may not resolve to loopback (RFC 8252 section 8.3), and only clientRedirectRegistered takes it.
 func loopbackIP(host string) bool { return host == "127.0.0.1" || host == "::1" }
+
+// localhostName is the one name a native app may use in a redirect (ADR 0104), in this spelling only.
+const localhostName = "localhost"
 
 func base64URLChar(ch byte) bool {
 	return ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_'

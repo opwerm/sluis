@@ -127,7 +127,8 @@ message InstallationClient {
   string id = 1;                              // the client id: the id of the item
   // "public", "confidential" or "exchange"
   string kind = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["public", "confidential", "exchange"]}];
-  // the allowed redirect URIs: https, or http on a loopback address
+  // the allowed redirect URIs: https, or http on a loopback address; a public client with the native profile may also use
+  // http on the name localhost (ADR 0104)
   repeated string redirects = 3 [(buf.validate.field).repeated.items.string.pattern = "^https?://."];
   // what the client requires of a sign-in: grant names, <scope>:<thing>:<role> or <scope>:<vendor>:<project>:<customer>:<role>
   // (ADR 0055), no wildcard
