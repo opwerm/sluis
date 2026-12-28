@@ -537,6 +537,8 @@ jobs:
       # A real Kubernetes API server and a fake STS take the tokens of a person's sign-in (tests/e2e/kube). About a minute, most of
       # it the three images.
       - run: devbox run -- just local-kube-smoke
+      # The Envoy file of deploy/envoy, with its own issuer and server (tests/e2e/envoy).
+      - run: devbox run -- just envoy-smoke
       # The browser proof of adding a passkey (tests/e2e/passkey/rig.mjs): Chrome is on the runner, and its NSS database needs certutil.
       - name: The passkey registration in a real browser
         run: |
