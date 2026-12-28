@@ -5,6 +5,15 @@
 
 Proposal: [issue #1003](https://github.com/truvity/sluis/issues/1003).
 
+> **Amended 2026-12-29.** Nothing of the kit's instrumentation is built yet, so these points replace what the record says where the two differ.
+>
+> - **Logs, metrics and traces are built into every executable** with the official OpenTelemetry library of its language, except the executables of the next point. Logs and metrics are on by default. **Traces are off by default;** a setting and a restart turn them on, with no other build. The sampling ratio of `LogSettings` counts only where traces are on.
+> - **`key@`, `signer` and the key drivers link no telemetry library and send nothing.** They hold opened keys, so they get no way out. They keep a few counters, which root reads on a read-only Unix socket of the node. No counter gives the sum of the times of key operations, because a sum read before and after one operation is the time of that operation.
+> - **There is no span for a key operation,** in these executables or in their callers. The time of one would be readable from it. This replaces "A key operation's span records the purpose and the outcome". A successful key operation writes no log line of its own either.
+> - **Nothing leaves an executable unless an address is set.** With no address nothing is sent, and that is no error. On a node the address is a collector on the same node. Logs always go to stderr too.
+> - **A list of allowed fields decides what a log record or a span may carry to a collector:** times, sizes, counts, outcomes and error types, and never a name, an address or free text. A test holds the list, because logs are on by default.
+> - **A span is named after the procedure it calls,** also a call through a port. This replaces the names `<port>.<operation>`. The label `atoom.driver` names the driver, in place of `sluis.driver`.
+
 ## Context
 
 Thirty executables in two languages drift apart quickly unless the names of their telemetry are fixed once. The generic conventions are the group's telemetry rules, kept in the group's architecture, which every product of the group follows:
