@@ -388,10 +388,12 @@ fn client_keys(c: &pb::InstallationClient) -> F {
     if c.keys.is_empty() {
         return Ok(());
     }
-    if c.kind != "confidential" {
+    // A resource client declares keys when it is a server in front of another, which proves itself with one (ADR 0097,
+    // "The second server"). It still has no secret (`has_secret`).
+    if c.kind != "confidential" && c.kind != "exchange" {
         return no(
             "keys",
-            "only a confidential client authenticates, so only one declares keys",
+            "a public client keeps no key: only a confidential or a resource client declares keys",
         );
     }
     if c.keys.len() > CLIENT_KEYS {

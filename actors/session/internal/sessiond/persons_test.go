@@ -228,7 +228,8 @@ func TestOnlyThePersonsOwnTokenMayHold(t *testing.T) {
 	o := newHolders(t)
 	o.another(otherWho)
 	agent := o.resign(o.token, "at+jwt", func(c map[string]any) { c["act"] = map[string]any{"sub": "spiffe://example.test/agent"} })
-	for _, token := range []string{"", agent} {
+	exchanged := o.resign(o.token, "at+jwt", ofAServerInFront(t))
+	for _, token := range []string{"", agent, exchanged} {
 		_, err := o.persons.Hold(context.Background(), ask(token, &personsv2alpha1.HoldRequest{Person: otherPerson, Reason: why}))
 		if code, word := refusalOf(t, err); code != connect.CodeUnauthenticated || word != "token" {
 			t.Fatalf("Hold: %v %v", code, word)

@@ -42,8 +42,8 @@ use sluis_proto::atoom::transport::v1alpha1::{
     TransportService, TransportServiceExt,
 };
 use sluis_proto::sluis::config::v2alpha1::{
-    Boundary, ClientResource, InstallationClient, KeyPlan, KeyPurposePlan, ResourceScope,
-    TokenLifetime,
+    Boundary, ClientKey, ClientResource, InstallationClient, KeyPlan, KeyPurposePlan,
+    ResourceScope, TokenLifetime,
 };
 use sluis_proto::sluis::exporter::v2alpha1::ExportReport;
 use sluis_proto::sluis::key::v2alpha1::{
@@ -4296,5 +4296,227 @@ async fn the_configured_lifetime_of_an_agent_token_is_its_cap() {
             assert_eq!(reason(&e), "claims", "{setting} {scope}");
             assert_eq!(refused_path(&w), "claims.exp", "{setting} {scope}");
         }
+    }
+}
+
+// ---------------------------------------------------------------- a server in front of an agent (ADR 0097)
+
+const FRONT: &str = "example-front";
+const BEHIND: &str = "example-behind";
+
+impl World {
+    /// The clients of `agents`, and two resource clients with a key and resources for agents: the server in front and the
+    /// server behind. `front` changes the declaration of the one in front.
+    fn servers(&self, front: impl FnOnce(&mut InstallationClient)) {
+        self.agents();
+        let server = |id: &str, scopes: &[(&str, bool)]| InstallationClient {
+            id: id.into(),
+            kind: "exchange".into(),
+            keys: vec![ClientKey {
+                kid: "k1".into(),
+                kty: "EC".into(),
+                crv: "P-256".into(),
+                x: "AAAA".into(),
+                y: "AAAA".into(),
+                ..ClientKey::default()
+            }],
+            resources: vec![ClientResource {
+                uri: format!("https://{id}.example.test/"),
+                agents: true,
+                scopes: scopes
+                    .iter()
+                    .map(|(name, changes)| ResourceScope {
+                        name: (*name).into(),
+                        text: "Example".into(),
+                        changes: *changes,
+                        ..ResourceScope::default()
+                    })
+                    .collect(),
+                ..ClientResource::default()
+            }],
+            ..InstallationClient::default()
+        };
+        let mut f = server(
+            FRONT,
+            &[
+                ("example.read", false),
+                ("example.write", true),
+                ("front.only", false),
+            ],
+        );
+        front(&mut f);
+        self.store
+            .put("installation-client", FRONT, f.encode_to_vec());
+        let b = server(
+            BEHIND,
+            &[
+                ("example.read", false),
+                ("example.write", true),
+                ("behind.only", false),
+            ],
+        );
+        self.store
+            .put("installation-client", BEHIND, b.encode_to_vec());
+    }
+
+    /// The claims of a good token that the server in front got for the agent, with `edit` applied.
+    fn exchanged_claims(&self, lifetime: i64, edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+        self.agent_claims("example.read", lifetime, |c| {
+            c["aud"] = json!(BEHIND);
+            c["client_id"] = json!(FRONT);
+            c["sid"] = json!("sid-0001");
+            edit(c);
+        })
+    }
+}
+
+/// Each caller has one form of token with `act`: `session` the one whose client is the agent, `exchange` the one of a server
+/// in front. Neither signs the other's.
+///
+/// verifies: REQ-EXCH-039
+#[tokio::test]
+async fn each_caller_signs_its_own_form_of_token_with_act() {
+    let w = World::new().await;
+    w.servers(|_| {});
+    let session = w.signer_as("signer-session", "session", 0).await;
+    let exchange = w.signer_as("signer-exchange", "exchange", 0).await;
+    let agents_own = || w.agent_claims("example.read", 300, |c| c["sid"] = json!("sid-0001"));
+    let fronts = || w.exchanged_claims(300, |_| {});
+    for (who, client, claims, path) in [
+        ("session, its own form", &session, agents_own(), None),
+        (
+            "session, the front's form",
+            &session,
+            fronts(),
+            Some("claims.act"),
+        ),
+        (
+            "exchange, session's form",
+            &exchange,
+            agents_own(),
+            Some("claims.act"),
+        ),
+        ("exchange, its own form", &exchange, fronts(), None),
+    ] {
+        let got = sign(client, "at+jwt", claims).await;
+        match path {
+            None => {
+                got.unwrap_or_else(|e| panic!("{who}: {e}"));
+            }
+            Some(path) => {
+                assert_eq!(reason(&got.unwrap_err()), "claims", "{who}");
+                assert_eq!(refused_path(&w), path, "{who}");
+            }
+        }
+    }
+}
+
+/// The form `exchange` may sign, held by `signer` to the declarations of the three clients.
+///
+/// verifies: REQ-EXCH-039
+#[tokio::test]
+async fn the_token_of_a_server_in_front_is_signed_only_as_its_rules_say() {
+    let w = World::new().await;
+    w.servers(|_| {});
+    let c = w.signer_as("signer", "exchange", 0).await;
+    let jwks = key_set(&c).await;
+    let got = sign(&c, "at+jwt", w.exchanged_claims(300, |_| {}))
+        .await
+        .unwrap();
+    verify(&w, &jwks, &got.token, BEHIND, "at+jwt").unwrap();
+    let signed = w.key.signed.lock().unwrap().len();
+
+    let at = |edit: fn(&mut Value)| w.exchanged_claims(300, edit);
+    for (what, claims, path) in [
+        (
+            "more than 300 seconds",
+            w.exchanged_claims(301, |_| {}),
+            "claims.exp",
+        ),
+        (
+            "an agent nobody registered",
+            at(|c| c["act"]["sub"] = json!("nobody")),
+            "claims.act",
+        ),
+        (
+            "an act of a person's client",
+            at(|c| c["act"]["sub"] = json!("sluis-cli")),
+            "claims.act",
+        ),
+        (
+            "an act of a client of an unknown class",
+            at(|c| c["act"]["sub"] = json!("odd-class")),
+            "claims.act",
+        ),
+        (
+            "a client that nobody registered",
+            at(|c| c["client_id"] = json!("nobody")),
+            "claims.client_id",
+        ),
+        (
+            "a client that is no resource client",
+            at(|c| c["client_id"] = json!("sluis-cli")),
+            "claims.client_id",
+        ),
+        (
+            "a resource client with no key",
+            at(|c| c["client_id"] = json!(RESOURCE_CLIENT)),
+            "claims.client_id",
+        ),
+        (
+            "the front as the audience",
+            at(|c| c["aud"] = json!(FRONT)),
+            "claims.aud",
+        ),
+        (
+            "an audience with no resource for agents",
+            at(|c| c["aud"] = json!("plain-server")),
+            "claims.aud",
+        ),
+        (
+            "a scope the front does not declare",
+            at(|c| c["scope"] = json!("example.read behind.only")),
+            "claims.scope",
+        ),
+        (
+            "a scope the audience does not declare",
+            at(|c| c["scope"] = json!("example.read front.only")),
+            "claims.scope",
+        ),
+        (
+            "no sid",
+            at(|c| {
+                c.as_object_mut().unwrap().remove("sid");
+            }),
+            "claims.sid",
+        ),
+    ] {
+        let e = sign(&c, "at+jwt", claims).await.unwrap_err();
+        assert_eq!(reason(&e), "claims", "{what}");
+        assert_eq!(refused_path(&w), path, "{what}");
+    }
+    assert_eq!(
+        w.key.signed.lock().unwrap().len(),
+        signed,
+        "a refusal reaches key@"
+    );
+
+    // A front that is not one: of the agents' class, and without a resource for agents.
+    for (what, change) in [
+        (
+            "a front of the class agent",
+            (|f| f.session_class = "agent".into()) as fn(&mut InstallationClient),
+        ),
+        (
+            "a front with no resource for agents",
+            (|f| f.resources[0].agents = false) as fn(&mut InstallationClient),
+        ),
+    ] {
+        w.servers(change);
+        let e = sign(&c, "at+jwt", w.exchanged_claims(300, |_| {}))
+            .await
+            .unwrap_err();
+        assert_eq!(reason(&e), "claims", "{what}");
+        assert_eq!(refused_path(&w), "claims.client_id", "{what}");
     }
 }

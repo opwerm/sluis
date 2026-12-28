@@ -171,6 +171,9 @@
     "sluis": {
      "additionalProperties": false,
      "properties": {
+      "agent": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "assurance": {
        "additionalProperties": false,
        "properties": {
@@ -210,10 +213,23 @@
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
+      "scopes": {
+       "items": {
+        "$ref": "defs.schema.json#/$defs/ident"
+       },
+       "maxItems": 16,
+       "type": "array"
+      },
       "token": {
        "additionalProperties": false,
        "properties": {
+        "agent_decision_id": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        },
         "audience": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        },
+        "exchange_decision_id": {
          "$ref": "defs.schema.json#/$defs/ident"
         },
         "subject_client": {

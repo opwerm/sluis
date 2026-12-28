@@ -72,6 +72,26 @@
       }
     ]
   },
+  "example-behind": {
+    "id": "example-behind",
+    "kind": "exchange",
+    "requires": [
+      "dev:example-app:user"
+    ],
+    "resources": [
+      {
+        "uri": "https://behind.example.test/",
+        "display_name": "Example server behind the database",
+        "agents": true,
+        "scopes": [
+          {
+            "name": "example.read",
+            "text": "Read the data of the example database"
+          }
+        ]
+      }
+    ]
+  },
   "kv": {
     "id": "kv",
     "kind": "exchange",

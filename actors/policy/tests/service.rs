@@ -695,6 +695,78 @@ fn subject_and_principal(
     subject(r, s)
 }
 
+// ---- the second question about a server in front of an agent (ADR 0097) ----
+
+/// `token.exchange_agent` is `exchange`'s alone, always names the server that asks, and is allowed only for a pair that a
+/// rule names: an installation with no such rule refuses every pair.
+///
+/// verifies: REQ-EXCH-036
+#[tokio::test]
+async fn a_pair_of_servers_may_exchange_for_an_agent_only_when_a_rule_names_it() {
+    let rig = Rig::new("exchange").await;
+    let ask = |behind: &str, front: Option<&str>| {
+        let mut r = token(
+            "token.exchange_agent",
+            &["workforce/u-1001"],
+            "live",
+            fresh_mfa(),
+        );
+        r.resource = common::entity("Client", behind).into();
+        let mut client = r.client.as_option().cloned().unwrap();
+        client.id = behind.into();
+        client.kind = "exchange".into();
+        r.client = client.into();
+        r.grant_store_verbs.clear();
+        r.grant_key_ops.clear();
+        match front {
+            Some(front) => with_requester(r, front, "exchange"),
+            None => r,
+        }
+    };
+    let r = rig
+        .client
+        .decide(ask("example-behind", Some("example-db")))
+        .await
+        .unwrap()
+        .into_owned();
+    assert!(allowed(r.decision.as_known().unwrap()));
+    assert_eq!(
+        r.reasons[0].policy_id,
+        "example-db-agents-to-example-behind"
+    );
+    let grant = open_sealed(&r.sealed_grant);
+    assert!(grant.store_verbs.is_empty() && grant.key_ops.is_empty());
+
+    // The pair the other way round, another front, and another server behind: no rule names them.
+    for (behind, front) in [
+        ("example-db", "example-behind"),
+        ("example-behind", "example-app"),
+        ("example-app", "example-db"),
+    ] {
+        let r = rig
+            .client
+            .decide(ask(behind, Some(front)))
+            .await
+            .unwrap()
+            .into_owned();
+        assert!(!allowed(r.decision.as_known().unwrap()), "{front} {behind}");
+    }
+    let e = rig
+        .client
+        .decide(ask("example-behind", None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied);
+
+    let rig = Rig::new("session").await;
+    let e = rig
+        .client
+        .decide(ask("example-behind", Some("example-db")))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::PermissionDenied);
+}
+
 // ---- the requester of an exchange (ADR 0022) ----
 
 fn with_requester(mut r: DecideRequest, id: &str, kind: &str) -> DecideRequest {

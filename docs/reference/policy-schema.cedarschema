@@ -162,6 +162,15 @@ action "token.exchange" appliesTo {
   context: Authentication,
 };
 
+// A server in front of another exchanges an agent's token for a token for the server behind it (ADR 0097). The resource
+// is the server behind, and `context.requester` the server in front. It is asked beside `token.exchange`, and both must
+// allow. Without a rule that names the pair nobody may.
+action "token.exchange_agent" appliesTo {
+  principal: Person,
+  resource: Client,
+  context: Authentication,
+};
+
 // A workload asks for a signature by a signing key (ADR 0024). The context is the SHA-384 of the
 // content in lower-case hex, and its length in bytes.
 action "artifact.sign" appliesTo {

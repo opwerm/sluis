@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
 	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/store"
 )
@@ -40,6 +41,22 @@ type attempt struct {
 	person   *Person
 	subject  *Subject
 	decision *decision
+
+	// Only on the path of a front (ADR 0097): the agent, the scopes of the new token once they are known, and the ids
+	// of policy's two answers.
+	agent            string
+	scopes           []string
+	exchangeDecision string
+	agentDecision    string
+}
+
+// decisionOf is the record's view of an answer of policy.
+func decisionOf(v *policyv2alpha1.DecideResponse) *decision {
+	d := &decision{id: v.GetDecisionId(), digest: v.GetDigest(), allowed: v.GetDecision() == policyv2alpha1.Decision_ALLOW}
+	for _, rs := range v.GetReasons() {
+		d.policies = append(d.policies, rs.GetPolicyId())
+	}
+	return d
 }
 
 // decision is the answer of policy, for the record of the action it gated.
@@ -89,8 +106,20 @@ func (a *attempt) event(err error) audit.Event {
 			token["subject_client"] = id
 		}
 	}
+	if a.exchangeDecision != "" {
+		token["exchange_decision_id"] = a.exchangeDecision
+	}
+	if a.agentDecision != "" {
+		token["agent_decision_id"] = a.agentDecision
+	}
 	if len(token) > 0 {
 		sluis["token"] = token
+	}
+	if a.agent != "" {
+		sluis["agent"] = a.agent
+	}
+	if len(a.scopes) > 0 {
+		sluis["scopes"] = append([]string{}, a.scopes...)
 	}
 	if s := a.subject; s != nil && (s.ACR != nil || s.AMRPresent) {
 		m := map[string]any{}

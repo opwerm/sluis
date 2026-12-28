@@ -32,6 +32,8 @@ use crate::ring::{RingError, RingKeeper, Timing};
 
 /// The one caller that may ask for a logout token: the actor of the call graph that owns the sign-in sessions.
 const LOGOUT_CALLER: &str = "session";
+/// The caller whose token with `act` is the one of a server in front of an agent (ADR 0097).
+const EXCHANGE_CALLER: &str = "exchange";
 
 /// The clock. Production passes `SystemTime::now`.
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
@@ -247,14 +249,35 @@ impl Signer {
             ),
             None => None,
         };
-        // An access token says by `client_id` whose it is; an ID token is for its audience.
-        let class = requester.as_ref().map_or(audience.class, |r| r.class);
-        let agent_cap = claims::check_class(
-            &c,
-            class,
-            audience.agent_scopes.as_ref(),
-            issuer.agent_access_token_secs,
-        )?;
+        // `exchange` has one form of token with `act`, the one a server in front gets for an agent (ADR 0097 "The second
+        // server"), and it is held to that form here whatever `exchange` checked. Every other caller's `act` is the token's
+        // own client, as `check_class` holds it.
+        let agent_cap = if caller == EXCHANGE_CALLER
+            && let Some(actor) = &c.actor
+        {
+            let agent = self.config.client(actor).await?;
+            let front = requester.as_ref();
+            Some(claims::check_exchanged(
+                &c,
+                &claims::Exchanged {
+                    agent: agent.map(|a| a.class),
+                    front_keyed: front
+                        .is_some_and(|f| f.keyed_server && f.class == claims::Class::Person),
+                    front: front.and_then(|f| f.agent_scopes.as_ref()),
+                    behind: audience.agent_scopes.as_ref(),
+                },
+                issuer.agent_access_token_secs,
+            )?)
+        } else {
+            // An access token says by `client_id` whose it is; an ID token is for its audience.
+            let class = requester.as_ref().map_or(audience.class, |r| r.class);
+            claims::check_class(
+                &c,
+                class,
+                audience.agent_scopes.as_ref(),
+                issuer.agent_access_token_secs,
+            )?
+        };
         // A logout token has a cap of its own, which a client's `ttl_cap` does not shorten: it is about how long the client's
         // sessions live, and a shorter value would only stop the client from being told that one ended.
         let cap = match typ {

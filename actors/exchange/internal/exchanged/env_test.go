@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -226,6 +227,18 @@ type fakeKey struct {
 	keyv2alpha1connect.UnimplementedKeyServiceHandler
 	mu   sync.Mutex
 	macs []*keyv2alpha1.MacRequest
+	// facts is what Open answers, and openDown makes it unavailable: for an env over the StoreDirectory.
+	facts    []byte
+	openDown bool
+}
+
+func (f *fakeKey) Open(context.Context, *connect.Request[keyv2alpha1.OpenRequest]) (*connect.Response[keyv2alpha1.OpenResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.openDown {
+		return nil, refusal.New(connect.CodeUnavailable, "engine", "")
+	}
+	return connect.NewResponse(&keyv2alpha1.OpenResponse{Plaintexts: [][]byte{slices.Clone(f.facts)}}), nil
 }
 
 func macOf(purpose, tenant, label string, input []byte) []byte {
@@ -384,6 +397,11 @@ func (d *fakeDirectory) Person(_ context.Context, tenant string, s *exchanged.Su
 	return d.person, d.err
 }
 
+// Agent answers no session: the tests of an agent's exchange run over the StoreDirectory (envOptions.stored).
+func (d *fakeDirectory) Agent(context.Context, string, exchanged.AgentQuery) (exchanged.AgentSession, error) {
+	return exchanged.AgentSession{}, exchanged.ErrSessionEnded
+}
+
 // ---- the env -------------------------------------------------------------------------------------------------------
 
 // envOptions describe the configuration of an env.
@@ -397,6 +415,7 @@ type envOptions struct {
 	groups      []string      // the groups override of example-app
 	delimiter   string        // the groups_delimiter of example-app
 	unbound     bool          // the directory is Unbound
+	stored      bool          // the directory is the StoreDirectory over the env's store@ and key@
 }
 
 // env is exchange, served on a Unix socket as entry calls it, with its dependencies as Connect services on sockets
@@ -491,6 +510,12 @@ func newEnv(t *testing.T, o envOptions) *env {
 	var directory exchanged.Directory = dir
 	if o.unbound {
 		directory = exchanged.Unbound{}
+	}
+	if o.stored {
+		if directory, err = exchanged.NewStoreDirectory(cfg, storev2alpha1connect.NewStoreServiceClient(sh, surl, rpc.ClientOptions()...), keys,
+			func() time.Time { return t0 }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	svc, err := exchanged.New(exchanged.Options{
 		Boundary: testBoundary, Config: cfg, Directory: directory,

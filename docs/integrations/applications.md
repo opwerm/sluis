@@ -183,6 +183,52 @@ The resource clients `kv` and `sessions`, whose tokens sluis takes itself, canno
 | `session_class` | `human` (the default, also when empty) or `agent`. An agent client is `public` or `confidential`, has no `device_authorization`, and is neither the boundary's `device_verification_client` nor the `registration_client` of `SignInMethods` |
 | `display_name` | The name a person is shown, at most 128 bytes, with no control or invisible character. Required for an agent client |
 
+### A server in front of another
+
+An MCP server is often a thin layer before the program that holds the data. That program has to apply rules about the person and the agent. The server in front therefore exchanges the agent's token for one for the server behind ([the request and the answer](/reference/contracts/#the-exchange-of-a-server-in-front)). Declare both as resource clients:
+
+```yaml
+# InstallationClient (example)
+clients:
+  example-db:                  # the server in front
+    kind: exchange
+    requires: [dev:example-app:user]
+    keys:                      # its public key; it has no secret
+      - {kid: db-1, kty: EC, crv: P-384, x: "…", y: "…"}
+    resources:
+      - uri: https://db.example.org/
+        display_name: Example database
+        agents: true
+        scopes:
+          - {name: example.read, text: Read the data of the example database}
+  example-behind:              # the server behind it
+    kind: exchange
+    requires: [dev:example-app:user]
+    resources:
+      - uri: https://behind.example.org/
+        display_name: Example server behind the database
+        agents: true
+        scopes:
+          - {name: example.read, text: Read the data of the example database}
+```
+
+Then name the pair in the policy. Without this rule every such exchange is refused:
+
+```text
+@id("example-db-agents-to-example-behind")
+permit (
+  principal is Person,
+  action == Action::"token.exchange_agent",
+  resource == Client::"dev/example-behind"
+)
+when { context has requester && context.requester == Client::"dev/example-db" };
+```
+
+- **The person allows the agent once, at the server in front.** The server behind gets only scope names that both declare. A name means the same at both.
+- **The keys** are made and declared as [for a client that signs](#a-client-that-signs-instead-of-sending-a-secret). The server in front signs a new assertion for every request.
+- **The server behind** verifies the token as in [Verifying tokens](#verifying-tokens): `aud` is its own client id. It then decides with `sub` (the person), `act.sub` (the agent) and `scope`, and can read in `client_id` which server asked. It does not trust a header that says who is calling.
+- **The token lives 300 seconds at most** and has no refresh token, so the server in front exchanges again for each active agent.
+
 ### The sign-in of an agent client
 
 An agent client asks at the authorization endpoint, with PKCE, and names:

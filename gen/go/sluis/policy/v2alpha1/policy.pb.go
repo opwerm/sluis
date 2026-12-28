@@ -440,7 +440,7 @@ func (x *KvTarget) GetPath() string {
 // DecideRequest asks a question of policy.
 type DecideRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// "token.issue", "token.exchange", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
+	// "token.issue", "token.exchange", "token.exchange_agent", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
 	// "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap"
 	Action          string          `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
 	Principal       *EntityRef      `protobuf:"bytes,2,opt,name=principal,proto3" json:"principal,omitempty"`                                      // who asks
@@ -452,7 +452,7 @@ type DecideRequest struct {
 	Actor           *ActorFacts     `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`                                              // facts about the actor, if the principal is one
 	GrantStoreVerbs []string        `protobuf:"bytes,9,rep,name=grant_store_verbs,json=grantStoreVerbs,proto3" json:"grant_store_verbs,omitempty"` // what the asker needs the grant to allow; policy narrows, never widens
 	GrantKeyOps     []string        `protobuf:"bytes,10,rep,name=grant_key_ops,json=grantKeyOps,proto3" json:"grant_key_ops,omitempty"`            // the key operations the asker needs the grant to allow
-	Requester       *ClientFacts    `protobuf:"bytes,11,opt,name=requester,proto3" json:"requester,omitempty"`                                     // token.exchange only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
+	Requester       *ClientFacts    `protobuf:"bytes,11,opt,name=requester,proto3" json:"requester,omitempty"`                                     // token.exchange and token.exchange_agent only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
 	Kv              *KvTarget       `protobuf:"bytes,12,opt,name=kv,proto3" json:"kv,omitempty"`                                                   // a KV action only, and required there: the store and the path
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache

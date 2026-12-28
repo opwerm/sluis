@@ -1290,8 +1290,12 @@ actions:
     subject: optional
     policy: optional
     fields: &exchange
+      # The two decision ids are only on the exchange of an agent's token by the server in front of it (ADR 0097), which
+      # asks policy two questions; so are the agent and the scopes of the new token.
       token:
-        fields: {audience: {type: ident}, subject_client: {type: ident}}
+        fields: {audience: {type: ident}, subject_client: {type: ident}, exchange_decision_id: {type: ident}, agent_decision_id: {type: ident}}
+      agent: {type: ident}
+      scopes: {items: ident, max: 16}
       assurance:
         fields: {acr: {type: text}, amr: {items: text, max: 16}}
       client:

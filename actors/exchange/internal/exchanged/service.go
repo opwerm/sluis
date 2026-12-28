@@ -152,12 +152,14 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 	if err != nil {
 		return nil, err
 	}
-	// An agent client asks for no exchange yet (ADR 0018, "The classes"). A request without credentials is the public
-	// client's own exchange, whose client is held to the same when its token is verified.
+	// An agent client asks for no exchange itself (ADR 0018, "The classes"; a server in front of it does, ADR 0097). A
+	// request without credentials is the public client's own exchange, whose client is held to the same when its token
+	// is verified.
 	if requester != nil && !humanSessions(requester) {
 		return nil, &refused{code: codeUnauthorizedClient, reason: reasonSessionClass}
 	}
-	if err := checkRequest(r); err != nil {
+	front := requester != nil && isFront(requester)
+	if err := checkRequest(r, front); err != nil {
 		return nil, err
 	}
 	b, err := s.opts.Config.Boundary(ctx)
@@ -187,12 +189,24 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 		}
 		return nil, err
 	}
+	// The token of an agent session is a subject for a server in front of the agent only. Every other caller, with
+	// credentials or without, gets the answer and the record it always got.
+	if subject.agent != nil && !front {
+		return nil, invalidRequest(reasonSessionClass)
+	}
 	a.subject = subject
 	if subject.Kind != KindOwn {
 		// A proof of a trusted issuer is verified above, and its replay guard is set. What a workload may have for it
 		// is a decision about a Workload, and policy's contract has no facts for one yet.
 		// planned: workload exchange, with the first workload consumer (#961)
 		return nil, invalidRequest(reasonProofKind)
+	}
+	if front {
+		// A front presents an agent's token and nothing else: it gets no token from a person's own.
+		if subject.agent == nil {
+			return nil, &refused{code: codeUnauthorizedClient, reason: reasonClientKind}
+		}
+		return s.runAgent(ctx, r, a, requester, subject, b, tenant, accessLife)
 	}
 	// An authenticated client is the one that asks. It need not be the client the subject token was issued to: the
 	// subject comes only from a public native client (REQ-EXCH-020, checked with the token) and the secret
@@ -249,12 +263,7 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 	if noTarget != "" {
 		return nil, invalidTarget(noTarget)
 	}
-	a.decision = &decision{
-		id: verdict.GetDecisionId(), digest: verdict.GetDigest(), allowed: verdict.GetDecision() == policyv2alpha1.Decision_ALLOW,
-	}
-	for _, rs := range verdict.GetReasons() {
-		a.decision.policies = append(a.decision.policies, rs.GetPolicyId())
-	}
+	a.decision = decisionOf(verdict)
 	if !a.decision.allowed {
 		return nil, invalidTarget(reasonPolicy)
 	}
@@ -281,7 +290,7 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 		slog.Error("exchange: signer refused or failed", "code", connect.CodeOf(err).String())
 		return nil, unavailable("signer", err)
 	}
-	return successReply(res.Msg.GetToken(), exp-iat), nil
+	return successReply(res.Msg.GetToken(), exp-iat, ""), nil
 }
 
 // publicSelfExchange says whether a request that carries no client authentication is served: it is the exchange of a
@@ -351,7 +360,9 @@ func (s *Service) assertedClient(ctx context.Context, creds clientauth.Credentia
 		return nil, unavailable("store", err)
 	}
 	var keys []*configv2alpha1.ClientKey
-	if client.GetKind() == "confidential" {
+	// Two kinds of client declare keys: a confidential one, and a resource client that is a server in front of another
+	// (ADR 0097), which has no secret at all.
+	if client.GetKind() == "confidential" || isFront(client) {
 		keys = client.GetKeys()
 	}
 	why, err := s.assertions.Authenticate(ctx, creds, b.GetIssuer(), keys)
@@ -370,7 +381,8 @@ func (s *Service) assertedClient(ctx context.Context, creds clientauth.Credentia
 }
 
 // checkRequest checks the parameters of RFC 8693 section 2.1 that need no other fact.
-func checkRequest(r *exchangev2alpha1.TokenExchangeRequest) error {
+// Only a front may name a `scope`, which narrows an agent's (ADR 0097).
+func checkRequest(r *exchangev2alpha1.TokenExchangeRequest, front bool) error {
 	switch {
 	case r.GetGrantType() != grantTokenExchange:
 		return &refused{code: codeUnsupportedGrant, reason: reasonGrantType}
@@ -384,8 +396,8 @@ func checkRequest(r *exchangev2alpha1.TokenExchangeRequest) error {
 		return invalidRequest(reasonSubjectToken)
 	case r.GetSubjectTokenType() != tokenTypeAccess && r.GetSubjectTokenType() != tokenTypeJWT:
 		return invalidRequest(reasonSubjectType)
-	case r.GetScope() != "":
-		// The claims of a token have no scope (ADR 0020), so a narrower scope has nothing to narrow.
+	case r.GetScope() != "" && (!front || len(r.GetScope()) > maxScope):
+		// The claims of a person's token have no scope (ADR 0020), so a narrower scope has nothing to narrow.
 		return &refused{code: codeInvalidScope, reason: reasonScope}
 	case r.GetResource() != "":
 		// A resource indicator selects a registered client (ADR 0017). A sign-in serves the declared ones (ADR 0021
@@ -401,9 +413,15 @@ func checkRequest(r *exchangev2alpha1.TokenExchangeRequest) error {
 // decide asks policy whether the person's token may become a token for the audience (action token.exchange). The
 // answer carries the full set of held grant names; exchange narrows it (policy.md, "How a person's grants are found").
 func (s *Service) decide(ctx context.Context, t Tenant, audience string, requires []string, kind string, requester *configv2alpha1.InstallationClient, sub *Subject, p *Person) (*policyv2alpha1.DecideResponse, error) {
+	return s.decideAction(ctx, policyExchange, t, audience, requires, kind, requester, sub, p)
+}
+
+// decideAction is decide for a named action: a front is also asked token.exchange_agent about the behind (ADR 0097),
+// with the same facts.
+func (s *Service) decideAction(ctx context.Context, action string, t Tenant, audience string, requires []string, kind string, requester *configv2alpha1.InstallationClient, sub *Subject, p *Person) (*policyv2alpha1.DecideResponse, error) {
 	amr := append([]string{}, sub.AMR...)
 	res, err := s.opts.Policy.Decide(ctx, connect.NewRequest(&policyv2alpha1.DecideRequest{
-		Action:    "token.exchange",
+		Action:    action,
 		Principal: &policyv2alpha1.EntityRef{Type: "Person", Id: p.ID},
 		Resource:  &policyv2alpha1.EntityRef{Type: "Client", Id: audience},
 		Tenant:    t.ID,

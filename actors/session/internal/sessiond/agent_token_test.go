@@ -700,6 +700,7 @@ type agentVectors struct {
 	AgentClient    string         `json:"agent_client"`
 	ResourceClient string         `json:"resource_client"`
 	Claims         map[string]any `json:"claims"`
+	Exchanged      map[string]any `json:"exchanged"`
 	PerToken       []string       `json:"per_token"`
 	Cases          []struct {
 		Name                 string `json:"name"`
@@ -712,6 +713,21 @@ type agentVectors struct {
 		Lifetime             int    `json:"lifetime"`
 		SignerCap            int    `json:"signer_cap"`
 	} `json:"cases"`
+}
+
+// ofAServerInFront gives claims the form of the token that exchange issues to a server in front for the server behind
+// it (the exchanged claims of the shared vectors): `act`, `scope`, another `client_id` than the actor, and its audience.
+func ofAServerInFront(t *testing.T) func(map[string]any) {
+	t.Helper()
+	x := loadAgentVectors(t).Exchanged
+	if x["act"] == nil || x["client_id"] == nil {
+		t.Fatalf("vectors: %v", x)
+	}
+	return func(c map[string]any) {
+		for _, name := range []string{"aud", "client_id", "act", "scope"} {
+			c[name] = x[name]
+		}
+	}
 }
 
 func loadAgentVectors(t *testing.T) agentVectors {

@@ -1,5 +1,5 @@
 {
-  "comment": "An access token of an agent session, as session asks signer to sign it. session's tests compare the first token of a really issued session, and the one of its refresh, with these claims; signer's tests accept them at each lifetime; exchange's and kv's tests refuse them. A lifetime is in seconds, 0 is a limit that is not set. signer_cap is the longest lifetime signer accepts under the same settings.",
+  "comment": "An access token of an agent session, as session asks signer to sign it. session's tests compare the first token of a really issued session, and the one of its refresh, with these claims; signer's tests accept them at each lifetime; exchange's and kv's tests refuse them for another audience than its own. exchanged is the token that exchange gives a server in front (resource_client) for the server behind it: exchange's tests compare theirs with it, and session's and kv's tests refuse it. A lifetime is in seconds, 0 is a limit that is not set. signer_cap is the longest lifetime signer accepts under the same settings.",
   "issuer": "https://sluis.dev.local.test",
   "agent_client": "sluis-cli",
   "resource_client": "example-db",
@@ -11,6 +11,15 @@
     "act": { "sub": "sluis-cli" },
     "amr": ["pwd", "mfa"],
     "groups": ["dev:other-app:user"]
+  },
+  "exchanged": {
+    "iss": "https://sluis.dev.local.test",
+    "aud": "example-behind",
+    "client_id": "example-db",
+    "act": { "sub": "sluis-cli" },
+    "scope": "example.read",
+    "amr": ["pwd", "mfa"],
+    "groups": ["dev:example-app:user"]
   },
   "cases": [
     { "name": "reads", "scope": "example.read", "access_token": 600, "agent_access_token": 0, "client_ttl_cap": 0, "resource_client_ttl_cap": 0, "resource_ttl_cap": 0, "lifetime": 600, "signer_cap": 600 },

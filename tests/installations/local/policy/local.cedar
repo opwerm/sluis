@@ -97,6 +97,19 @@ unless {
   context.requester == Client::"dev/example-app" && resource == Client::"dev/example-db"
 };
 
+// ---- A server in front of another --------------------------------------------------------
+
+// The example database, in front, may exchange an agent's token for a token for `example-behind` (ADR 0097). The person
+// must also hold what `example-behind` requires (`token-requires`). This rule names one pair: without it the pair is
+// refused.
+@id("example-db-agents-to-example-behind")
+permit (
+  principal is Person,
+  action == Action::"token.exchange_agent",
+  resource == Client::"dev/example-behind"
+)
+when { context has requester && context.requester == Client::"dev/example-db" };
+
 // ---- Step-up ---------------------------------------------------------------------------
 
 // `example-app` of the `dev` boundary and its database want multi-factor authentication no older

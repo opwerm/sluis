@@ -43,6 +43,15 @@ const (
 	reasonLifetime        = "lifetime"
 	// A client or a session chain that is not a person's own: an agent.
 	reasonSessionClass = "session_class"
+
+	// The path of a front that exchanges an agent's token (ADR 0097).
+	reasonDelegation    = "delegation"     // `act` is not one step by the token's own client
+	reasonFront         = "front"          // the token is not for the server that asks
+	reasonConsent       = "consent"        // no consent stands behind the token
+	reasonHeld          = "held"           // the person is held
+	reasonNoAgents      = "no_agents"      // the audience takes no agents
+	reasonFrontAudience = "front_audience" // the front asks for a token for itself
+	reasonPolicyAgent   = "policy_agent"   // policy does not name this pair of servers
 )
 
 // refused is an answer in the form of the token endpoint: a status 400 with an OAuth error code. The reason is for

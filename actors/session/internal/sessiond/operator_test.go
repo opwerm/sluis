@@ -408,6 +408,7 @@ func TestTheSessionsServiceTakesOnlyAPersonsTokenForItsAudience(t *testing.T) {
 		"an empty act":   {changed(func(c map[string]any) { c["act"] = nil }), "token_actor"},
 		"a scope":        {changed(func(c map[string]any) { c["scope"] = "example.read" }), "token_actor"},
 		"an empty scope": {changed(func(c map[string]any) { c["scope"] = nil }), "token_actor"},
+		"a front's":      {changed(ofAServerInFront(t)), "token_client"},
 		"another's sub":  {changed(func(c map[string]any) { c["sub"] = "somebody" }), "bearer_token"},
 		"another client": {changed(func(c map[string]any) { c["client_id"] = "nobody" }), "token_client"},
 	} {

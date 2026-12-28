@@ -3,6 +3,7 @@ package exchanged
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Person is what exchange knows about the person behind a subject token, from the person's records.
@@ -27,6 +28,32 @@ type Directory interface {
 	// ErrSessionEnded says the session chain that produced the token has ended (REQ-EXCH-005). ErrSessionClass says
 	// that chain is not a person's own session. Any other error is an outage.
 	Person(ctx context.Context, tenant string, c *Subject) (Person, error)
+	// Agent returns the session of an agent that stands behind its token (ADR 0097), and its person, held or not.
+	// ErrSessionEnded says the session has ended, ErrSessionClass that it is not an agent's, ErrConsent that no consent
+	// for this front and these scopes stands behind it, and ErrUnknownPerson that the session is not this token's or has
+	// no person. Any other error is an outage.
+	Agent(ctx context.Context, tenant string, q AgentQuery) (AgentSession, error)
+}
+
+// AgentQuery is what an agent's token and its caller say of the session behind the token.
+type AgentQuery struct {
+	SID    string
+	Agent  string   // the client of `act.sub`
+	Front  string   // the resource client that asks, the token's `aud`
+	Scopes []string // the token's `scope`
+	// Idle is how long a session of an agent may go without a refresh.
+	Idle time.Duration
+}
+
+// AgentSession is the session of an agent: what bounds a token made from it.
+type AgentSession struct {
+	Person Person
+	// Ends is when the session ends.
+	Ends time.Time
+	// ChangingScopes are the scopes the person was told change something when they allowed the agent.
+	ChangingScopes []string
+	// Resource is the URI of the front's resource the person allowed.
+	Resource string
 }
 
 // The answers of a Directory that are not outages.
@@ -34,6 +61,7 @@ var (
 	ErrUnknownPerson = errors.New("exchanged: unknown person")
 	ErrSessionEnded  = errors.New("exchanged: session ended")
 	ErrSessionClass  = errors.New("exchanged: not a person's own session")
+	ErrConsent       = errors.New("exchanged: no consent stands behind the token")
 )
 
 // ErrUnbound is the error of the Directory that is not bound to the kinds of session yet.
@@ -45,6 +73,11 @@ type Unbound struct{}
 // Person implements Directory.
 func (Unbound) Person(context.Context, string, *Subject) (Person, error) {
 	return Person{}, ErrUnbound
+}
+
+// Agent implements Directory.
+func (Unbound) Agent(context.Context, string, AgentQuery) (AgentSession, error) {
+	return AgentSession{}, ErrUnbound
 }
 
 // Check implements the check of a Directory: the unbound one is not ready.

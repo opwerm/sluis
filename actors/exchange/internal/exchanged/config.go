@@ -109,6 +109,30 @@ func (c *Config) AccessLifetime(ctx context.Context) (time.Duration, error) {
 	return hardCap, nil
 }
 
+// AgentLifetimes are the two lifetimes of agent sessions that an exchange holds to (ADR 0018, "Agent sessions"): that
+// of an agent's access token, and how long a session may go without a refresh. Each is capped at its built-in maximum,
+// and the idle limit never exceeds the absolute limit, as session does it.
+func (c *Config) AgentLifetimes(ctx context.Context) (access, idle time.Duration, err error) {
+	v := &configv2alpha1.TokenLifetime{}
+	it, err := c.life.Get(ctx, "", singleton)
+	switch {
+	case err == nil:
+		v = it.Value
+	case !errors.Is(err, store.ErrNotFound):
+		return 0, 0, err
+	}
+	capped := func(d, maximum, def time.Duration) time.Duration {
+		if d <= 0 {
+			return def
+		}
+		return min(d, maximum)
+	}
+	absolute := capped(v.GetAgentSessionAbsolute().AsDuration(), lifetimekit.AgentSessionMaximum, lifetimekit.AgentSession)
+	access = min(capped(v.GetAgentAccessToken().AsDuration(), lifetimekit.AgentAccessMaximum, lifetimekit.AgentAccess), absolute)
+	idle = min(capped(v.GetAgentRefreshIdle().AsDuration(), lifetimekit.AgentIdleMaximum, lifetimekit.AgentIdle), absolute)
+	return access, idle, nil
+}
+
 // Client reads the InstallationClient of an id. store.ErrNotFound says there is none; an id that is not an address
 // part is the same answer.
 func (c *Config) Client(ctx context.Context, id string) (*configv2alpha1.InstallationClient, error) {

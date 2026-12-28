@@ -118,6 +118,7 @@ mod tests {
             "grant.hold",
             "token.issue",
             "token.exchange",
+            "token.exchange_agent",
             "artifact.sign",
             "policy.link",
             "audit.seal",

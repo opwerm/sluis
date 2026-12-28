@@ -9,6 +9,8 @@ Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
 > **Amended 2026-12-27 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "The resource-proxy sidecar", where a program behind the server is configured, the sidecar exchanges the caller's token and forwards the call with the new one in its place. The outbound forwarder is then not used.
 
+> **Amended 2026-12-28 by [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/).** Under "The client declaration", a client of kind `exchange` may declare `keys` as well. It never has a secret, and its assertion authenticates it at the token exchange only, as a server in front of another.
+
 > **Amended 2026-12-27.** Under "Resources": a resource is declared on the resource client that it belongs to, in its field `resources`, and not in a map of its own. So the client is the `aud` and no entry names one. The entry has one more field, `agents`, for [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/). A resource at a person's sign-in is built.
 
 > **Amended 2026-12-27 by [0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/).** "The class of a session comes from policy, not from the client" means the reviewed configuration of the installation: `session_class` of a declared client, and `ClientDocumentGate` for a client known by its metadata document.
