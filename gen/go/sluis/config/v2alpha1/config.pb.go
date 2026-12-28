@@ -2378,8 +2378,8 @@ type BackupRecipient struct {
 	Role string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
 	// the public key: the SubjectPublicKeyInfo in DER of a P-384 key, or a joined public pair of 1,665 octets. One plan has
 	// one of the two forms. The loader refuses any other value, a key that is listed twice and a P-384 half that is listed
-	// twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file. It
-	// does not read a locked file of a pair yet
+	// twice. With pairs an archive is wrapped for every pair. A restore opens such an archive with an unlocked pair file, and
+	// `store restore prepare` also with the recovery file that ritueel makes
 	PublicKey     []byte `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

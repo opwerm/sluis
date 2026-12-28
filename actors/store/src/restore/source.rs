@@ -123,7 +123,7 @@ impl KeyFile {
         if pairfile::is_pair_file(&file) {
             return Self::pair(&file);
         }
-        if locked::is_locked(&file) {
+        if locked::is_locked(&file) || is_age_file(&file) {
             return Err(Refused(
                 "--identity: the key file is locked with a passphrase; plan and apply run on a node, where the recovery \
                  key is never used, and only `store restore prepare` opens such a file"
@@ -134,8 +134,9 @@ impl KeyFile {
         Self::unlocked(&file)
     }
 
-    /// Reads a private key for `prepare`: what [`KeyFile::read`] takes, or a P-384 key that is locked with a passphrase, in
-    /// PEM or DER. `ask` gives the passphrase; it is called once, and only for a locked file whose scheme is accepted.
+    /// Reads a private key for `prepare`: what [`KeyFile::read`] takes, a P-384 key that is locked with a passphrase, in PEM or
+    /// DER, or a pair in ritueel's locked file (ADR 0102). `ask` gives the passphrase; it is called once, and only for a locked
+    /// file whose scheme is accepted.
     ///
     /// # Errors
     ///
@@ -148,6 +149,9 @@ impl KeyFile {
         let file = contents(path)?;
         if pairfile::is_pair_file(&file) {
             return Self::pair(&file);
+        }
+        if is_age_file(&file) {
+            return Self::pair(&recovery_file(&file, ask)?);
         }
         if !locked::is_locked(&file) {
             return Self::unlocked(&file);
@@ -180,6 +184,15 @@ impl KeyFile {
         match &self.0 {
             Held::P384(key) => key.recipient.thumbprint(),
             Held::Pair(pair) => pair.recipient.label(),
+        }
+    }
+
+    /// The label of a pair; `None` for a P-384 key.
+    #[must_use]
+    pub fn pair_label(&self) -> Option<&str> {
+        match &self.0 {
+            Held::P384(_) => None,
+            Held::Pair(pair) => Some(pair.recipient.label()),
         }
     }
 
@@ -262,6 +275,27 @@ impl P384Key {
             open_p384(labels, stanza, boundary, secret).map(Some)
         })
     }
+}
+
+/// Whether a file says that it is of the format `age`, of any version, binary or armoured. Which of them is opened is for
+/// [`recovery_file`] to say.
+fn is_age_file(file: &[u8]) -> bool {
+    file.starts_with(b"age-encryption.org/")
+        || file.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----")
+}
+
+/// The content of ritueel's locked file of a recovery pair. This is the only use of `sluis-recovery` (ADR 0102), and only
+/// `prepare` comes here.
+fn recovery_file(
+    file: &[u8],
+    ask: impl FnOnce() -> anyhow::Result<Zeroizing<Vec<u8>>>,
+) -> anyhow::Result<Zeroizing<Vec<u8>>> {
+    sluis_recovery::open(file, ask).map_err(|e: anyhow::Error| {
+        match e.downcast::<sluis_recovery::Error>() {
+            Ok(why) => Refused(format!("--identity: {why}")).into(),
+            Err(e) => e,
+        }
+    })
 }
 
 /// The bytes of a key file, in a buffer that never grows and is wiped when it is dropped.

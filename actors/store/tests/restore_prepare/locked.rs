@@ -108,21 +108,21 @@ fn pem(der: &[u8]) -> Vec<u8> {
         .into_bytes()
 }
 
-fn written(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+pub(super) fn written(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();
     path
 }
 
-fn answer(passphrase: &str) -> anyhow::Result<Zeroizing<Vec<u8>>> {
+pub(super) fn answer(passphrase: &str) -> anyhow::Result<Zeroizing<Vec<u8>>> {
     Ok(Zeroizing::new(passphrase.as_bytes().to_vec()))
 }
 
-fn never() -> anyhow::Result<Zeroizing<Vec<u8>>> {
+pub(super) fn never() -> anyhow::Result<Zeroizing<Vec<u8>>> {
     panic!("the passphrase was asked for")
 }
 
-fn refusal(r: anyhow::Result<KeyFile>) -> String {
+pub(super) fn refusal(r: anyhow::Result<KeyFile>) -> String {
     let e = r.map(|_| ()).unwrap_err();
     assert!(e.downcast_ref::<Refused>().is_some(), "{e:?}");
     let said = format!("{e:#} {e:?}");
@@ -131,7 +131,7 @@ fn refusal(r: anyhow::Result<KeyFile>) -> String {
 }
 
 /// The document without what is made at random for each wrap.
-fn without_wraps(mut input: Input) -> Vec<u8> {
+pub(super) fn without_wraps(mut input: Input) -> Vec<u8> {
     input.archive_stanza = None;
     for a in &mut input.add {
         a.value.clear();
@@ -282,7 +282,7 @@ fn a_locked_file_is_refused_where_no_passphrase_is_asked() {
 }
 
 /// `store`, started by `setsid` as the leader of a new session.
-fn in_a_new_session(args: &[&str]) -> Command {
+pub(super) fn in_a_new_session(args: &[&str]) -> Command {
     let mut c = Command::new("setsid");
     c.arg("--wait");
     if args.first() == Some(&"--ctty") {
@@ -302,21 +302,23 @@ fn said(out: &Output) -> String {
 }
 
 /// The files and the flags of one `prepare` with a locked recovery key.
-struct Commanded {
+pub(super) struct Commanded {
     dir: tempfile::TempDir,
-    args: Vec<String>,
-    out: PathBuf,
+    pub(super) args: Vec<String>,
+    pub(super) out: PathBuf,
 }
 
 impl Commanded {
     fn new(lost: &Lost) -> Self {
-        let archive = lost.archive();
+        let identity = pem(&locked_pbkdf2(&lost.w.recovery));
+        Self::with(lost, &lost.archive(), &identity)
+    }
+
+    /// With this file as `--identity`, over an archive that is in the folder already.
+    pub(super) fn with(lost: &Lost, archive: &[u8], identity: &[u8]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let identity = written(
-            dir.path(),
-            "recovery.pem",
-            &pem(&locked_pbkdf2(&lost.w.recovery)),
-        );
+        // The name says nothing about what the file holds.
+        let identity = written(dir.path(), "recovery", identity);
         let out = dir.path().join("prepared.json");
         let text = |p: &Path| p.to_str().unwrap().to_owned();
         let args = [
@@ -329,7 +331,7 @@ impl Commanded {
             "--identity",
             &text(&identity),
             "--expect-sha384",
-            &sha384(&archive),
+            &sha384(archive),
             "--without-log",
             "--out",
             &text(&out),
@@ -339,7 +341,7 @@ impl Commanded {
         Self { dir, args, out }
     }
 
-    fn args(&self) -> Vec<&str> {
+    pub(super) fn args(&self) -> Vec<&str> {
         self.args.iter().map(String::as_str).collect()
     }
 }
@@ -396,6 +398,10 @@ async fn without_a_terminal_no_passphrase_is_taken_from_anywhere() {
 /// `plan` and `apply` as commands, with a bootstrap file that loads: they refuse the file before they dial anything.
 #[test]
 fn plan_and_apply_refuse_a_locked_key_file() {
+    assert_refused_on_a_node(&pem(&locked_pbkdf2(&Key::new())));
+}
+
+pub(super) fn assert_refused_on_a_node(identity: &[u8]) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
@@ -405,7 +411,7 @@ fn plan_and_apply_refuse_a_locked_key_file() {
         include_bytes!("../../../../tests/installations/local/bootstrap.yaml"),
     );
     std::fs::set_permissions(&bootstrap, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let identity = written(dir.path(), "key.pem", &pem(&locked_pbkdf2(&Key::new())));
+    let identity = written(dir.path(), "key", identity);
     let digest = "0".repeat(96);
     let plan_digest = ["--plan-digest", digest.as_str()];
     for (command, more) in [("plan", &[][..]), ("apply", &plan_digest[..])] {
@@ -435,7 +441,7 @@ fn plan_and_apply_refuse_a_locked_key_file() {
 
 /// Runs the command on a pseudo-terminal of its own, types `keys` when it asks, and gives how it ended with everything
 /// the terminal showed and everything the command printed. The terminal is checked to echo again afterwards.
-fn on_a_terminal(args: &[&str], keys: &[u8]) -> (Option<i32>, String, String) {
+pub(super) fn on_a_terminal(args: &[&str], keys: &[u8]) -> (Option<i32>, String, String) {
     let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
     grantpt(&master).unwrap();
     unlockpt(&master).unwrap();

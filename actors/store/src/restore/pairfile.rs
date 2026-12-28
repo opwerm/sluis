@@ -4,8 +4,8 @@
 //! The content is one JSON object in canonical form (RFC 8785) with no line end, at most 4 KiB, with these members and no
 //! other: `version` 1, `mlkem1024_seed` (64 octets, the seed of FIPS 203), `p384_private` (48 octets, big-endian),
 //! `mlkem1024` (1,568 octets) and `p384` (97 octets, an uncompressed point), the octets in standard base64 with padding.
-//! It is the content of ritueel's file of a recovery pair in software. [`read`] takes octets and not a path, so that a
-//! file that is locked with a passphrase can give it what it opens.
+//! It is the content of ritueel's file of a recovery pair in software, which is locked with a passphrase. [`read`] takes
+//! octets and not a path, so that it also reads what `sluis-recovery` opens.
 //!
 //! No refusal holds a part of the content, not even the name of a member that is not known.
 

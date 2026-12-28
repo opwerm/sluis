@@ -1,0 +1,24 @@
+[package]
+name = "sluis-recovery"
+description = "Opens ritueel's file of a recovery pair in software: an age file with one passphrase, and no other age file. Only `store restore prepare` uses it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = "1"
+# For src/scrypt.rs alone: aws-lc-rs has no scrypt. The requirement is that of atoom-key-pair, and the test one_library.rs of sluis-backup
+# holds the lock file to one copy.
+aws-lc-sys = "0.48"
+base64 = "0.23"
+thiserror = "2"
+zeroize = "1"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

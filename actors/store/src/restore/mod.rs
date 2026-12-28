@@ -4,7 +4,8 @@
 //!
 //! - [`prepare`](mod@prepare) does what needs a key of the operator and gives the document of [`input`].
 //! - [`source`] is where the archive comes from and the key that opens it: a P-384 key, or a pair in the file of
-//!   `pairfile`.
+//!   `pairfile`. `prepare` alone also opens a key that is locked with a passphrase: a P-384 key (`locked`), or a pair in the
+//!   file that ritueel makes (the crate `sluis-recovery`, ADR 0102).
 //! - [`target`] is what is read of the target: its config, through atoom's state block, and what its stores hold, asked of
 //!   the store port itself, because a listing of the block hides items.
 //! - [`plan`] checks the archive against the target and gives what a restore would write, with the plan digest.
@@ -120,7 +121,8 @@ pub fn command() -> Command {
             .mut_arg("identity", |a| {
                 a.help(
                     "The private key of a recipient of the archive: P-384 in PKCS#8, unlocked DER or locked with a \
-                     passphrase, which is asked on the terminal; or an unlocked pair file",
+                     passphrase; or a pair, in an unlocked pair file or in ritueel's recovery-software.age; a passphrase \
+                     is asked on the terminal",
                 )
             }),
         )
@@ -315,6 +317,13 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         &path("identity").context("--identity")?,
         terminal::ask_passphrase,
     )?;
+    if let Some(label) = identity.pair_label() {
+        // Before the archive is read, so that a person can compare it. Not on standard output, which `--output json` owns.
+        writeln!(
+            std::io::stderr(),
+            "--identity is the pair with the label {label}"
+        )?;
+    }
     let folder = source::Folder::new(path("from").context("--from")?);
     let logs = logs(args)?;
     let request = prepare::Request {

@@ -3675,6 +3675,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sluis-recovery"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "aws-lc-sys",
+ "base64 0.23.1",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "sluis-registry"
 version = "0.0.0"
 
@@ -3819,6 +3832,7 @@ dependencies = [
  "sluis-kit",
  "sluis-log",
  "sluis-proto",
+ "sluis-recovery",
  "sluis-registry",
  "sluis-schema",
  "sluis-store",

@@ -40,6 +40,8 @@ tests/testdata/audit-log/** -text
 third_party/audit/go-writer/** -text
 # Archives of the backup format: byte-exact, never normalised.
 kits/conformance/backup/*.archive -text
+# The public test files of the age format: byte-exact, never normalised.
+tests/testdata/key/age/testdata/** -text
 
 # Descriptor sets that `buf build` writes: byte-exact, never normalised.
 *.binpb -text
