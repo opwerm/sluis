@@ -242,7 +242,7 @@ terms:
     owner: ritueel
     status: decided
     not:
-      - "the backup recovery key of sluis, a P-384 key that opens the backups of sluis"
+      - "the backup recovery key of sluis, a pair of an ML-KEM-1024 key and a P-384 key that opens the backups of sluis"
       - "the unlock key, the age key whose private half a passkey on a root card unwraps"
 
   - term: recovery recipient
@@ -250,7 +250,7 @@ terms:
     owner: ritueel
     status: decided
     not:
-      - "the backup recovery key of sluis, a P-384 key that opens the backups of sluis"
+      - "the backup recovery key of sluis, a pair of an ML-KEM-1024 key and a P-384 key that opens the backups of sluis"
 
   - term: card
     definition: "A hardware token, such as a YubiKey. A card has one of four kinds and never changes it: root, day-to-day, server or rehearsal."
@@ -306,7 +306,7 @@ terms:
     see: ["https://sluis.id/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange"]
 
   - term: backup recovery key
-    definition: "A P-384 key kept off every node, at least one for each environment, for which every data key and every backup archive key is also wrapped. On AWS it is a cloud KMS key in the anchor account of a boundary; a self-hosted installation keeps it in a file locked with a passphrase, and may add keys on root cards. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
+    definition: "A pair of an ML-KEM-1024 key and a P-384 key kept off every node, at least one for each environment, for which every data key and every backup archive key is also wrapped. A self-hosted installation keeps it in a file locked with a passphrase, and may add pairs on root cards. It opens the backups when every card and wrapping key is lost. It is owned by sluis."
     owner: sluis
     status: decided
     not:
