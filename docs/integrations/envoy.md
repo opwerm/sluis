@@ -1,6 +1,6 @@
 ---
 title: Envoy in front of a server that checks no token
-description: "For an operator of an MCP server that cannot check a sluis token itself: a standard Envoy with a fixed file, what it checks, what the server must not do, and how to run it."
+description: "For an operator of an MCP server that cannot check a sluis token itself: a standard Envoy with a fixed file, what it checks and how to run it."
 status: partial
 sidebar:
   order: 12
