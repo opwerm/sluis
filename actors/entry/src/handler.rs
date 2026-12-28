@@ -34,7 +34,7 @@ use crate::discovery::Source;
 use crate::kv;
 use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip};
 use crate::params::{Bad, FORM_MAX, Params, QUERY_MAX};
-use crate::refuse::{self, Refuse};
+use crate::refuse::{self, Form, Refuse};
 use crate::routes::{self, Front};
 use crate::search;
 use crate::sessions;
@@ -176,7 +176,8 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
                 (r, s, "", relax)
             }
             Err(r) => (
-                refused(r),
+                // The one place where the form of a refusal is chosen: by the route, whoever refused and why.
+                refused(r, Form::of(trace.route)),
                 refuse::status_of(r.status),
                 r.reason,
                 crate::headers::Relax::None,
@@ -212,17 +213,12 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
     .await
 }
 
-fn refused(r: Refuse) -> Reply {
+fn refused(r: Refuse, form: Form) -> Reply {
     let status = refuse::status_of(r.status);
-    let mut resp = Response::new(Full::new(Bytes::from_static(
-        refuse::body_of(&r).as_bytes(),
-    )));
+    let mut resp = Response::new(Full::new(Bytes::from(refuse::body(&r, form))));
     *resp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let h = resp.headers_mut();
-    h.insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static("application/problem+json"),
-    );
+    h.insert(CONTENT_TYPE, HeaderValue::from_static(form.content_type()));
     if let Some(a) = r.allow {
         h.insert(ALLOW, HeaderValue::from_static(a));
     }
@@ -780,7 +776,7 @@ async fn kv_call(
     }
     let reply = kv::call(&state.kv, request, options)
         .await
-        .map_err(|e| Refuse::connect(e.code))?;
+        .map_err(|e| rpc(&e))?;
     Ok(Done::Json {
         body: Bytes::from(reply),
         public: false,
@@ -807,7 +803,7 @@ async fn sessions_call(
     }
     let reply = sessions::call(&state.operator, request, options)
         .await
-        .map_err(|e| Refuse::connect(e.code))?;
+        .map_err(|e| rpc(&e))?;
     Ok(Done::Json {
         body: Bytes::from(reply),
         public: false,

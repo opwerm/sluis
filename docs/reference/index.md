@@ -20,6 +20,7 @@ The three registries that generate the enforcement have a generated page each ([
 | [Bootstrap file](/reference/bootstrap-file/) | The file store@ reads at start: its keys, its checks, and the example for the local installation |
 | [Config documents](/reference/signed-config/) | The plain config document, the trusted source, the snapshot rules, declarations and the test vectors |
 | [Contracts and errors](/reference/contracts/) | How `proto/` is written and versioned, which services are public, and the error model |
+| [Problem types](/reference/problems/) | Every kind of error that sluis sends as problem details: its address, its status, what it means and what to do |
 | [Store API](/reference/store-api/) | The store service on the wire, the typed clients, the item contract of the drivers, the address encoding and the sealed envelope |
 | [Backup archive](/reference/backup-archive/) | The byte format of a backup archive: the header, the chunks, the tar, the manifest and the items, with test vectors |
 | [Policy](/reference/policy/) | The Cedar schema, its entity types and actions, template links, the grant vocabulary file, and a worked example with test vectors |

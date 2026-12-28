@@ -59,6 +59,22 @@ if [ -f "$dist/wrangler.json" ]; then
   jq -e '(.cache.enabled // false) == false' "$dist/wrangler.json" >/dev/null || bad "wrangler.json turns on Workers Cache, which bills static requests"
 fi
 
+# The addresses in the `type` of a problem of sluis: every heading of the page answers at /problems/<word>, with and
+# without a slash at the end, and no other address does.
+mapfile -t words < <(sed -n 's/^### //p' docs/reference/problems.md)
+[ "${#words[@]}" -gt 0 ] || bad "docs/reference/problems.md has no problem types"
+for w in "${words[@]}"; do
+  grep -q "id=\"$w\"" "$dist/reference/problems/index.html" 2>/dev/null || bad "reference/problems/ has no anchor #$w"
+  grep -qx "/problems/$w /reference/problems/#$w 301" "$dist/_redirects" 2>/dev/null || bad "site/public/_redirects does not redirect /problems/$w"
+  if [ -f "$dist/wrangler.json" ]; then
+    grep -qE "^/problems/$w/ +/reference/problems/#$w +301$" "$dist/_redirects" || bad "the Workers build does not redirect /problems/$w/"
+  else
+    grep -q "/reference/problems/#$w\"" "$dist/problems/$w/index.html" 2>/dev/null || bad "no redirect page at /problems/$w/"
+  fi
+done
+lines=$(grep -cE '^/problems/[^ /]+ ' "$dist/_redirects" 2>/dev/null || true)
+[ "$lines" = "${#words[@]}" ] || bad "_redirects has $lines addresses of problem types, the page has ${#words[@]}"
+
 # Mermaid: the diagram must be a <pre class="mermaid"> that the browser script
 # draws, never a code listing that merely looks like one.
 ctx="$dist/architecture/index.html"

@@ -139,7 +139,7 @@ judge() {
         docs/architecture/*.md) ;;
         docs/architecture/*) mark go tools rust -- "$said" ;;
         docs/distribution/dependencies.md | docs/concepts/audit.md) mark go tools -- "$said" ;;
-        docs/reference/bootstrap-file.md | docs/reference/policy-schema.cedarschema) mark go rust -- "$said" ;;
+        docs/reference/bootstrap-file.md | docs/reference/problems.md | docs/reference/policy-schema.cedarschema) mark go rust -- "$said" ;;
         docs/reference/cli.md | docs/reference/rules.md | docs/runtimes/bare-metal.md) mark go -- "$said" ;;
         docs/reference/approved-libraries.yaml) mark go -- "$said" ;;
         # Every other page, the website, and the prose at the top: no code job reads them.

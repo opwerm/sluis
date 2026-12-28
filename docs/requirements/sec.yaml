@@ -748,3 +748,37 @@ requirements:
     standards: []
     verification:
       - {kind: integration-test, ref: "a flood from one address on the key-value service is refused after its limit, without a call to kv"}
+  - id: REQ-SEC-052
+    area: SEC
+    statement: "The type of each problem details answer of the entry actor MUST be an address of the project's site that leads to the explanation of that kind of error."
+    rationale: "A client can tell one kind of error from another by an address that never changes its meaning, and a person who opens it reads what to do."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [entry]
+    standards:
+      - {id: ST-101, section: "3.1.1", depth: Partial}
+    features: [design]
+    tests: [actors/entry/src/refuse.rs, actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "every refusal outside the OAuth endpoints has such a type, and the types and the headings of the page are the same list"}
+  - id: REQ-SEC-053
+    area: SEC
+    statement: "The entry actor MUST answer each refusal at the token, device authorization and revocation endpoints that it makes itself as application/json with the members error and error_description and no other."
+    rationale: "A client of an OAuth endpoint reads the error of RFC 6749 whichever part of sluis refuses it, and does not read problem details."
+    level: MUST
+    source: standard
+    status: done
+    milestone: core
+    runtimes: all
+    actors: [entry]
+    standards:
+      - {id: ST-01, section: "5.2", depth: Partial}
+      - {id: ST-06, section: "3.2", depth: Partial}
+      - {id: ST-11, section: "2.2.1", depth: Partial}
+    features: [design]
+    tests: [actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "every kind of refusal at the three endpoints, by entry itself and by an actor that returns an error, has the media type, the two members and the status"}
