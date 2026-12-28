@@ -812,7 +812,7 @@ kinds:
     exportable: no
     backed_up: yes
     merge: tighten
-    notes: "An operator holds a person (who, when, why); the console routes the write to signin. The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person."
+    notes: "An operator holds a person (who, when, why); the console routes the write to signin. A hold of root on a node names the node in place of an operator (ADR 0105). The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person."
 
   - name: ErasureHold
     serves: work

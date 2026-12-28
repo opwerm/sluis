@@ -53,6 +53,8 @@ pub struct Outcome<'a> {
     /// The principal's type and, for a person, the subject (pseudonymised by the emitter).
     pub principal_type: &'a str,
     pub subject: Option<&'a str>,
+    /// The node whose root asked (ADR 0105).
+    pub node: Option<&'a str>,
     /// The Cedar action, or `unknown`: the text of an action the asker made up is not recorded.
     pub action: &'a str,
     pub tenant: &'a str,
@@ -90,6 +92,9 @@ pub fn decide(o: &Outcome<'_>) -> Event {
     }
     if !o.path.is_empty() {
         sluis.insert("path".into(), json!(o.path));
+    }
+    if let Some(node) = o.node {
+        sluis.insert("node".into(), json!(node));
     }
     let layers: Vec<Value> = {
         let mut l: Vec<&str> = o.reasons.iter().map(|r| r.layer.as_str()).collect();

@@ -22,6 +22,7 @@ use crate::audit::{self, Outcome};
 use crate::decide::{Refused, Verdict};
 use crate::engine::Engine;
 use crate::grant::{self, KEY_OPS, STORE_VERBS};
+use crate::node_root::{NODE_ROOT, node_of};
 
 /// What the service is made of.
 pub struct Deps {
@@ -149,9 +150,11 @@ impl Service {
             digest,
             asker: who.name,
             principal_type: principal
-                .filter(|t| matches!(*t, "Person" | "Actor"))
+                .filter(|t| matches!(*t, "Person" | "Actor" | NODE_ROOT))
                 .unwrap_or("unknown"),
             subject: None,
+            // A name that was refused is not recorded: it may be no name.
+            node: None,
             action,
             tenant: "",
             reasons: &[],
@@ -211,6 +214,8 @@ impl Service {
             .is_some_and(|p| p.r#type == "Person")
         {
             "Person"
+        } else if node_of(&req).is_some() {
+            NODE_ROOT
         } else {
             "Actor"
         };
@@ -220,6 +225,7 @@ impl Service {
             asker: who.name,
             principal_type,
             subject,
+            node: node_of(&req),
             action: verdict.action,
             tenant: &verdict.tenant,
             reasons: &verdict.reasons,

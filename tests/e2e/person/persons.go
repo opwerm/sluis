@@ -59,17 +59,8 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	if err := held.refused(ctx); err != nil {
 		return fmt.Errorf("the refresh of a held person: %w", err)
 	}
-	// The identity provider still knows the browser, so no one-time password is asked.
-	a, err := held.newAuthRequest(ctx, nil)
-	if err != nil {
+	if err := held.signInRefused(ctx); err != nil {
 		return err
-	}
-	back, err := held.driver.Authorize(ctx, a.url, held.creds)
-	if err != nil {
-		return fmt.Errorf("the sign-in of a held person: %w", err)
-	}
-	if q := back.Query(); q.Get("error") != "access_denied" || q.Get("code") != "" {
-		return fmt.Errorf("the sign-in of a held person: error %q, want access_denied and no code", q.Get("error"))
 	}
 	if err := op.holdShown(ctx, bob, alice, reason); err != nil {
 		return err
@@ -79,15 +70,7 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	if _, err := op.operate(ctx, "persons", "release", "--person", bob); err != nil {
 		return err
 	}
-	signIn := func() error {
-		// The CLI's cache is emptied, so that the next login is a new sign-in.
-		if err := os.RemoveAll(filepath.Join(held.home, "sluis", "tokens")); err != nil {
-			return err
-		}
-		_, err := held.login(ctx)
-		return err
-	}
-	if err := signIn(); err != nil {
+	if err := held.newLogin(ctx); err != nil {
 		return fmt.Errorf("the sign-in after the release: %w", err)
 	}
 	fmt.Println("released, the person signs in again")
@@ -102,10 +85,36 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	if err := held.refused(ctx); err != nil {
 		return fmt.Errorf("a sign-in that the hold ended: %w", err)
 	}
-	if err := signIn(); err != nil {
+	if err := held.newLogin(ctx); err != nil {
 		return fmt.Errorf("the sign-in after the second release: %w", err)
 	}
 	return nil
+}
+
+// signInRefused wants a new sign-in of a held person to end with access_denied and no code. The identity provider still knows
+// the browser, so no one-time password is asked.
+func (s *session) signInRefused(ctx context.Context) error {
+	a, err := s.newAuthRequest(ctx, nil)
+	if err != nil {
+		return err
+	}
+	back, err := s.driver.Authorize(ctx, a.url, s.creds)
+	if err != nil {
+		return fmt.Errorf("the sign-in of a held person: %w", err)
+	}
+	if q := back.Query(); q.Get("error") != "access_denied" || q.Get("code") != "" {
+		return fmt.Errorf("the sign-in of a held person: error %q, want access_denied and no code", q.Get("error"))
+	}
+	return nil
+}
+
+// newLogin empties the CLI's cache, so that the login is a new sign-in.
+func (s *session) newLogin(ctx context.Context) error {
+	if err := os.RemoveAll(filepath.Join(s.home, "sluis", "tokens")); err != nil {
+		return err
+	}
+	_, err := s.login(ctx)
+	return err
 }
 
 // holdShown wants `sluis persons holds` to show the hold of person, with who set it and why.

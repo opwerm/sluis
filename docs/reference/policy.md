@@ -296,6 +296,16 @@ Each of these is added by the record or pull request that first asks about it, a
 
 There is no separate action for step-up. A request that needs a fresher or stronger authentication is denied by a policy that says so ([below](#step-up)), which keeps the one question "may this person have this token" in one place.
 
+### Root on a node
+
+One question is not in the schema, because no policy file has a say in it: root on a node holds a person, releases one, reads who is held, or ends the sign-ins and agent sessions of a person ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). It is the way in when the only operator's account is stolen.
+
+- **`policy` allows it whatever the files say.** No rule grants it, and a `forbid` for everybody does not take it away. The reason of the decision is `builtin-node-root`, in the built-in layer.
+- **Only `session` may ask,** and only for `person.hold`, `person.release`, `person.holds` and `session.end`. Any other actor or action is refused.
+- **The principal is `NodeRoot`, with the name of the node.** A question that also names a person, a context, a client or an actor is refused, so root and a signed-in operator are never one caller.
+- **The grant is that of an operator** for the same action: the same kinds, verbs and lifetime.
+- **`policy` must run.** A `policy` that cannot start, for example because its files do not load, answers nobody.
+
 ### The audit reader
 
 audit decides who may read its logs with the shared Cedar library and its own schema, not with this actor ([audit 0013](https://github.com/truvity/audit/blob/master/docs/decisions/0013-access.md), [0007](/decisions/0007-policy-and-sealed-grants/#cedar-in-a-rust-actor)). The entity `AuditLog` and the action `audit.read` are what the audit reader of this repository still asks `policy` today, and the example installation binds them. They leave sluis's schema when the reader moves to audit (planned); a grant of sluis can then be one input to audit's decision.

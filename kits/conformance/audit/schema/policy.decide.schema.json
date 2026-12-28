@@ -213,6 +213,9 @@
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "path": {
        "$ref": "defs.schema.json#/$defs/text"
       },

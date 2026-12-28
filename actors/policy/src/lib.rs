@@ -15,6 +15,7 @@ pub mod decide;
 pub mod engine;
 pub mod grant;
 pub mod kv;
+pub mod node_root;
 pub mod run;
 pub mod schema;
 pub mod service;

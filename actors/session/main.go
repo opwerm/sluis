@@ -28,6 +28,7 @@ import (
 // socket is /run/sluis/<actor>/<boundary>.sock, and key@ opens one socket for each caller.
 type flags struct {
 	storeSocket, keySocket, policySocket, signerSocket, upstreamSocket, transportSocket, upstreamName string
+	adminSocket, node                                                                                 string
 }
 
 func (f *flags) add(fs *flag.FlagSet) {
@@ -38,6 +39,8 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.upstreamSocket, "upstream-socket", "", "the socket of adapter-upstream-oidc (default /run/sluis/adapter-upstream-oidc/<boundary>.sock)")
 	fs.StringVar(&f.transportSocket, "transport-socket", "", "the emit socket of the audit transport (default /run/sluis/audit/<boundary>/emit.sock)")
 	fs.StringVar(&f.upstreamName, "upstream", "", "the name of the Upstream to sign people in at (default: the only one the boundary declares)")
+	fs.StringVar(&f.adminSocket, "admin-socket", "", "a socket on which root on this node holds and releases a person without a sign-in, needs --node (default: no such socket)")
+	fs.StringVar(&f.node, "node", "", "the name of this node, which the audit log names for a call on --admin-socket")
 }
 
 func (f *flags) service(c cli.Flags) (*sessiond.Service, error) {
@@ -79,6 +82,7 @@ func (f *flags) service(c cli.Flags) (*sessiond.Service, error) {
 		Upstream:     integrationv2alpha1connect.NewUpstreamServiceClient(uh, uurl, rpc.ClientOptions()...),
 		Audit:        em,
 		UpstreamName: f.upstreamName,
+		AdminSocket:  f.adminSocket, Node: f.node,
 	})
 }
 

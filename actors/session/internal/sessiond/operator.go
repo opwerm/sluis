@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
@@ -59,8 +60,20 @@ type operatorCall struct {
 	claim    string
 	facts    map[string]any
 	ask      question
+	root     *rootQuestion // set for a call of root on the node (root.go), and then operator and ask are empty
 	v        verdict
 	unnamed  bool // a pseudonym of a tightening could not be made: its record does not name everybody
+}
+
+// letIn lets a call about an account in, or refuses it: an operator by the token (asOperator), or root on the node
+// (asRoot, root.go). What a call then does is the same for both.
+type letIn func(ctx context.Context, account string, a operatorAsk) (*operatorCall, error)
+
+// asOperator lets a signed-in operator in by the token in the header of the request.
+func (s *Service) asOperator(h http.Header) letIn {
+	return func(ctx context.Context, account string, a operatorAsk) (*operatorCall, error) {
+		return s.operatorCall(ctx, h.Get("Authorization"), account, a)
+	}
 }
 
 // operatorAsk is what a call needs from policy.
@@ -212,7 +225,15 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 // askOperator asks policy the question of the call, again when its grant is old.
 func (s *Service) askOperator(ctx context.Context, c *operatorCall) error {
 	c.ask.now = s.now()
-	v, err := s.decide(ctx, c.ask)
+	var (
+		v   verdict
+		err error
+	)
+	if c.root != nil {
+		v, err = s.decideRoot(ctx, *c.root)
+	} else {
+		v, err = s.decide(ctx, c.ask)
+	}
 	if err != nil {
 		return unavailable("policy", err)
 	}
@@ -359,13 +380,20 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 
 // End ends one sign-in or one agent session of another person, which a list of the same operator showed, or all of both.
 func (s *Service) End(ctx context.Context, req *connect.Request[sessionsv2alpha1.EndRequest]) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
-	r := req.Msg
-	c, err := s.operatorCall(ctx, req.Header().Get("Authorization"), r.GetPerson(),
-		operatorAsk{action: actionSessionEnd, verbs: []string{"delete"}, ops: []string{"open"}})
+	return s.end(ctx, req.Msg, s.asOperator(req.Header()))
+}
+
+// end is End for a caller that enter lets in.
+func (s *Service) end(ctx context.Context, r *sessionsv2alpha1.EndRequest, enter letIn) (*connect.Response[sessionsv2alpha1.EndResponse], error) {
+	c, err := enter(ctx, r.GetPerson(), operatorAsk{action: actionSessionEnd, verbs: []string{"delete"}, ops: []string{"open"}})
 	if err != nil {
 		return nil, err
 	}
 	c.facts["all"] = r.GetAll()
+	// Root on a node has no list, so it ends everything or nothing.
+	if c.root != nil && !r.GetAll() {
+		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "session", reasonRequest)
+	}
 	// Either everything, with no number and no list, or one entry: the number of a sign-in or of an agent session, with the list.
 	signIn, agent, listed := r.GetSession() != 0, r.GetAgent() != 0, r.GetList() != ""
 	if r.GetAll() && (signIn || agent || listed) || !r.GetAll() && (signIn == agent || !listed) {

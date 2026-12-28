@@ -107,6 +107,8 @@ commands:
                            --end-sign-ins ends their sign-ins too)
   persons release          take the hold of a person away (--person UPSTREAM/VALUE)
   persons holds            list who is held, by whom, since when and why
+                           persons hold, release and holds with --local --boundary NAME: as root on a node where session runs,
+                           without a sign-in; hold then ends the sign-ins too (--keep-sign-ins: only hold)
   audit verify DIR         check a tiled audit log offline
   config check DIR         validate the bootstrap file and the signed config documents in DIR offline,
                            with store@'s own rules (runs the store executable; Linux only)

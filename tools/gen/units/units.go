@@ -330,6 +330,9 @@ type actorSpec struct {
 	ReadOnly []string
 	// LockMemory is LockMemory of driverProc, for an actor: LimitMEMLOCK=infinity in the unit, and --lock-memory on its command line.
 	LockMemory bool
+	// AdminDir gives the actor a run directory of the boundary, /run/sluis/<actor>/<boundary>, 0700, for its admin socket. The
+	// socket reads the uid of its peer from the kernel, so the unit has no PrivateUsers=: with it, root would be "nobody".
+	AdminDir bool
 }
 
 // configDir is the boundary's config directory on a board: the plain documents of the config source, which the file driver of
@@ -383,6 +386,10 @@ var actorSpecs = map[string]actorSpec{
 	// short name, which keeps each board's token-signing key its own. The listener is the default group, signer's own,
 	// which session and exchange join.
 	"signer": {Args: []string{"--node", "%H"}},
+	// actors/session: the listener is the default. The admin socket is for root on the node alone (ADR 0105), in a directory that
+	// is session's own; the other actors have the listener's directory and not that one. --node is the board's name in the holds and
+	// the records of what root did there.
+	"session": {AdminDir: true, Args: []string{"--admin-socket", "/run/sluis/session/%i/admin.sock", "--node", "%H"}},
 	// actors/entry: the listener is /run/sluis/entry/<boundary>.sock (the default of --socket here), 0660 for the
 	// forwarder's group, which entry joins to be allowed to give the socket to it; --run-dir has the default /run/sluis.
 	"entry": {
@@ -981,6 +988,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	// removing another's socket).
 	sysusers = sysusersFor(o, u)
 	tmp := fmt.Sprintf("d /run/sluis/%s 0751 %s %s -\n", a.Name, u.User, u.User)
+	if spec.AdminDir {
+		tmp += fmt.Sprintf("d /run/sluis/%s/%s 0700 %s %s -\n", a.Name, o.Boundary, u.User, u.User)
+	}
 	if dirs := driverDirs(a.Name, o.Boundary); len(dirs) > 0 {
 		g := driversGroup(a.Name, o.Boundary)
 		if len(g) > maxName {
