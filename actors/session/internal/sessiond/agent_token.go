@@ -165,7 +165,7 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 		default:
 			gateVersion = gate.Version
 		}
-		full, err := s.agentSessionsFull(ctx, tc.tenant, subject, tc.client.GetId(), agentSessionsPerClient(tc.boundary), tc.life.AgentIdle, tc.now)
+		full, err := s.agentSessionsFull(ctx, tc.tenant, subject, tc.client.GetId(), res.uri(), agentSessionsPerClient(tc.boundary), tc.life.AgentIdle, tc.now)
 		if err != nil {
 			return nil, err
 		}

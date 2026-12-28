@@ -142,7 +142,7 @@ const (
 	reasonResourceDenied  = "resource_denied"         // policy denied the person the resource client or the resource
 	reasonSessionClass    = "session_class"           // the client's sessions are not a person's own: an agent client
 	reasonLeavers         = "leavers"                 // the upstream of the sign-in declares no way sluis learns that a person left
-	reasonSessionCap      = "session_cap"             // the person has as many agent sessions of the client as the cap allows
+	reasonSessionCap      = "session_cap"             // the person has as many agent sessions of the client at the resource as the cap allows
 
 	// A sign-in with a passkey names three more. The person sees one page for all of them (REQ-AUTHN-024).
 	reasonPasskeyUnknown  = "passkey_unknown"  // no credential of this id, or its user handle is not the one in the answer

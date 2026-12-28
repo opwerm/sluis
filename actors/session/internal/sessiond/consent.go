@@ -76,13 +76,14 @@ func (s *Service) leaversDeclared(ctx context.Context, account string) (bool, er
 	return up.GetName() == name && up.GetLeavers() == leaversHeld, nil
 }
 
-// agentSessionsFull says whether the person has at least most agent sessions of the client that can still be used: not
-// past their end, and not unused for longer than idle. A listing that was not read to its end is full, because what was
+// agentSessionsFull says whether the person has at least most agent sessions of the client at the resource that can still be
+// used: not past their end, and not unused for longer than idle. A session has one resource, so a client that works at many
+// servers needs one for each, and the sessions of one server do not count at another (0018). A listing that was not read to its end is full, because what was
 // not read cannot be counted.
 //
 // This is the check before the page. Two answers at once can pass it together: the cap is held again in the write that
 // makes a session (0100, agent_token.go).
-func (s *Service) agentSessionsFull(ctx context.Context, tenant, subject, clientID string, most int, idle time.Duration, now time.Time) (bool, error) {
+func (s *Service) agentSessionsFull(ctx context.Context, tenant, subject, clientID, resource string, most int, idle time.Duration, now time.Time) (bool, error) {
 	chains, more, err := s.allChainsOf(ctx, tenant, subject)
 	if err != nil {
 		return false, err
@@ -90,14 +91,14 @@ func (s *Service) agentSessionsFull(ctx context.Context, tenant, subject, client
 	n := 0
 	for _, c := range liveAgents(chains, now) {
 		used := c.rec.GetRefreshedAt()
-		if c.clientID == clientID && (used == nil || now.Before(used.AsTime().Add(idle))) {
+		if c.clientID == clientID && c.rec.GetResource() == resource && (used == nil || now.Before(used.AsTime().Add(idle))) {
 			n++
 		}
 	}
 	return more || n >= most, nil
 }
 
-// agentCapPage answers an agent's sign-in of a person who may have no further session of the client. It is a page and no
+// agentCapPage answers an agent's sign-in of a person who may have no further session of the client at the resource. It is a page and no
 // redirect: the client is told nothing, and the person ends a session and starts again. The browser session stays, so
 // that the page of the sign-ins opens.
 func (s *Service) agentCapPage(ctx context.Context, a *admission, c consentShown, headers []*typev2alpha1.Header) (*connect.Response[typev2alpha1.HttpReply], error) {
@@ -111,7 +112,7 @@ func (s *Service) agentCapPage(ctx context.Context, a *admission, c consentShown
 	}
 	sessions := html.EscapeString(strings.TrimSuffix(a.boundary.GetIssuer(), "/") + "/sessions")
 	return htmlPage(ctx, http.StatusForbidden, "agent-cap", "Too many agent sessions", `<p>You have as many agent sessions of `+
-		html.EscapeString(a.client.GetDisplayName())+` as you may have. Nothing was allowed.</p>
+		html.EscapeString(a.client.GetDisplayName())+` for `+html.EscapeString(c.resource.uri())+` as you may have. Nothing was allowed.</p>
 <p>End one on the page of your sign-ins, then start again in the program: <a href="`+sessions+`" data-sluis-action="sessions">`+sessions+`</a></p>
 `, headers...), nil
 }
@@ -288,7 +289,7 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	if err != nil {
 		return nil, unavailable("config", err)
 	}
-	full, err := s.agentSessionsFull(ctx, p.GetTenant(), c.subject, a.client.GetId(), agentSessionsPerClient(a.boundary), life.AgentIdle, now)
+	full, err := s.agentSessionsFull(ctx, p.GetTenant(), c.subject, a.client.GetId(), c.resource.uri(), agentSessionsPerClient(a.boundary), life.AgentIdle, now)
 	if err != nil {
 		return nil, err
 	}

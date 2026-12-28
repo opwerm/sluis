@@ -164,7 +164,7 @@ func (c *Config) Lifetimes(ctx context.Context) (Lifetimes, error) {
 	return l, nil
 }
 
-// agentSessionsPerClient is how many agent sessions one person may have at one client (Boundary, 0018): none said is the
+// agentSessionsPerClient is how many agent sessions of one client a person may have at one resource (Boundary, 0018): none said is the
 // default, and a value above the maximum is cut to it.
 func agentSessionsPerClient(b *configv2alpha1.Boundary) int {
 	n := int(b.GetAgentSessionsPerClient())

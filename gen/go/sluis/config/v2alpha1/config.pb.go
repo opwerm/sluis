@@ -61,8 +61,8 @@ type Boundary struct {
 	// It is a client of the installation that signs people in. Empty, which is the default: the page is off and discovery names
 	// neither the device authorization endpoint nor the grant.
 	DeviceVerificationClient string `protobuf:"bytes,11,opt,name=device_verification_client,json=deviceVerificationClient,proto3" json:"device_verification_client,omitempty"`
-	// how many agent sessions one person may have at one agent client at a time (ADR 0018 "Agent sessions"): 0 or absent is
-	// the default of 5, at most 20, which store@ checks at load
+	// how many agent sessions of one agent client a person may have at one resource at a time (ADR 0018 "Agent sessions"): 0
+	// or absent is the default of 5, at most 20, which store@ checks at load
 	AgentSessionsPerClient uint32 `protobuf:"varint,12,opt,name=agent_sessions_per_client,json=agentSessionsPerClient,proto3" json:"agent_sessions_per_client,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache

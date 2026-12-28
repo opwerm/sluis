@@ -216,7 +216,8 @@ func TestTheUnsetAgentLifetimesAreTheSharedOnes(t *testing.T) {
 	}
 }
 
-// agentSessions is an environment in which the person holds n agent sessions of the agent client, changed by the test.
+// agentSessions is an environment in which the person holds n agent sessions of the agent client at the resource it asks
+// for, changed by the test.
 func agentSessions(t *testing.T, n int, mutate ...func(e *env, c *sessionv2alpha1.SessionChain)) *env {
 	t.Helper()
 	e := agentEnv(t)
@@ -224,7 +225,7 @@ func agentSessions(t *testing.T, n int, mutate ...func(e *env, c *sessionv2alpha
 	p, _ := e.signedInWithToken("alice")
 	e.declareAgents("")
 	sid, _ := e.seedAgent(&sessionsTab{pageBrowser: p}, func(c *sessionv2alpha1.SessionChain) {
-		c.ClientId = testClient
+		c.ClientId, c.Resource, c.ResourceClient = testClient, rsURI, rsClient
 		c.RefreshedAt = timestamppb.New(e.clk.now())
 		for _, m := range mutate {
 			m(e, c)
@@ -243,7 +244,7 @@ func (e *env) capPage(c *consentTab) {
 	if c.pending != "" || len(headerOf(c.page, "Location")) != 0 || strings.Contains(body, "<form") || strings.Contains(body, "127.0.0.1") {
 		e.t.Errorf("more than a page: %v %s", headerOf(c.page, "Location"), body)
 	}
-	if !strings.Contains(body, `href="`+testIssuer+`/sessions"`) || !strings.Contains(body, "Example agent") {
+	if !strings.Contains(body, `href="`+testIssuer+`/sessions"`) || !strings.Contains(body, "Example agent") || !strings.Contains(body, rsURI) {
 		e.t.Errorf("no link to the sign-ins: %s", body)
 	}
 	if c.session == "" {
@@ -313,6 +314,8 @@ func TestWhatCountsTowardsTheCap(t *testing.T) {
 		}},
 		{"expired", false, func(e *env, c *sessionv2alpha1.SessionChain) { c.EndsAt = timestamppb.New(e.clk.now()) }},
 		{"of another client", false, func(_ *env, c *sessionv2alpha1.SessionChain) { c.ClientId = agentApp }},
+		{"at another resource of the same server", false, func(_ *env, c *sessionv2alpha1.SessionChain) { c.Resource = rsAdminURI }},
+		{"at another server", false, func(_ *env, c *sessionv2alpha1.SessionChain) { c.Resource, c.ResourceClient = mailURI, mailServer }},
 		{"a person's own", false, func(_ *env, c *sessionv2alpha1.SessionChain) { c.Class = "" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
