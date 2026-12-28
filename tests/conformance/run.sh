@@ -9,6 +9,13 @@
 # (tests/conformance/runner/gate_test.go). It needs Docker and an Internet route to registry.gitlab.com and Docker Hub for the
 # images, and no account. Exit 1 on any difference from the table, or on a gate test that fails or skips.
 #
+# The plan bclogout needs a way from sluis to the suite, for the logout token. In the local installation session has no network.
+# So for the time of the run, and only when that plan runs, session is started again on the project's network, and trusts one CA
+# made for the run; at the end it is started again as it was (`deploy/local/local.sh logout-window` and `logout-window-end`). A
+# relay gives the suite a name there (compose.local.yaml). No check of the product is changed: it delivers to https only, and
+# checks the certificate. An installation that was started with variables of its own (SLUIS_LOCAL_IMAGES, SLUIS_LOCAL_TAG and the
+# like) needs the same ones here.
+#
 # Inputs, from the environment (none of them in the repository):
 #   SLUIS_KEYCLOAK_SECRETS  the identity provider's secrets file, as for `just local-up` (alice's password and one-time key)
 #   COMPOSE_PROJECT_NAME    the installation's Compose project (default sluis-local)
@@ -23,11 +30,14 @@
 #   SLUIS_E2E_FRONT         address:port of its HTTPS forwarder (default 127.0.0.1:$SLUIS_LOCAL_PORT); elsewhere an IP address
 #                           that a container reaches, on port 443
 #   SLUIS_E2E_CA            the PEM file of its CA (default .cache/local/ca/ca.pem)
+# This script gives another installation no way to the suite, so its plan bclogout ends in a TIMEOUT: name the other plans in
+# SLUIS_OIDF_PLANS, or make https://oidf-suite.local.test:8443 reach the suite from there, with a certificate it trusts.
 #
-# The secrets of the two confidential clients of the certification plans, never printed. For the local installation they are
-# read from the files `just local-up` keeps (.cache/local/client-oidf-confidential and -2); another installation's must be given:
+# The secrets of the three confidential clients of the certification plans, never printed. For the local installation they are
+# read from the files `just local-up` keeps (.cache/local/client-<id>); another installation's must be given:
 #   SLUIS_E2E_OIDF_CLIENT_SECRET   the secret of oidf-confidential
 #   SLUIS_E2E_OIDF_CLIENT2_SECRET  the secret of oidf-confidential-2
+#   SLUIS_E2E_OIDF_LOGOUT_SECRET   the secret of oidf-logout
 # The suite keeps them, so its exports of the plans (the .zip files among the results) hold them: keep those as you keep the
 # secrets.
 set -euo pipefail
@@ -64,7 +74,10 @@ else
 	if [ -z "${SLUIS_E2E_OIDF_CLIENT2_SECRET:-}" ] && [ -r .cache/local/client-oidf-confidential-2 ]; then
 		SLUIS_E2E_OIDF_CLIENT2_SECRET=$(<.cache/local/client-oidf-confidential-2)
 	fi
-	export SLUIS_E2E_OIDF_CLIENT_SECRET SLUIS_E2E_OIDF_CLIENT2_SECRET
+	if [ -z "${SLUIS_E2E_OIDF_LOGOUT_SECRET:-}" ] && [ -r .cache/local/client-oidf-logout ]; then
+		SLUIS_E2E_OIDF_LOGOUT_SECRET=$(<.cache/local/client-oidf-logout)
+	fi
+	export SLUIS_E2E_OIDF_CLIENT_SECRET SLUIS_E2E_OIDF_CLIENT2_SECRET SLUIS_E2E_OIDF_LOGOUT_SECRET
 fi
 
 export SLUIS_OIDF_SUITE_NETWORK=${project}-oidf
@@ -75,30 +88,48 @@ case $ca in
 esac
 export SLUIS_OIDF_USER="$(id -u):$(id -g)"
 trust=$(mktemp -d)
+tls=
 export SLUIS_OIDF_TRUSTSTORE=$trust
 compose=(docker compose -p "${project}-oidf" -f "$here/compose.yaml")
 if [ -n "$remote" ]; then
 	export SLUIS_E2E_HOST=$host SLUIS_OIDF_FRONT_IP=$front_ip
 	compose+=(-f "$here/compose.remote.yaml")
 else
-	export SLUIS_OIDF_NETWORK=${project}_default
+	tls=$(mktemp -d)
+	export SLUIS_OIDF_NETWORK=${project}_default SLUIS_OIDF_TLS=$tls
 	compose+=(-f "$here/compose.local.yaml")
 fi
 
 mkdir -p "$out"
+window= # session has its way to the suite
 cleanup() {
+	if [ -n "$window" ] && ! deploy/local/local.sh logout-window-end; then
+		echo "::error::session still has a network; run 'deploy/local/local.sh logout-window-end', or 'just local-up'" >&2
+	fi
 	"${compose[@]}" logs --no-color >"$out/suite.log" 2>&1 || true
 	"${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
 	docker network rm "$SLUIS_OIDF_SUITE_NETWORK" >/dev/null 2>&1 || true
-	rm -rf "$trust"
+	rm -rf "$trust" ${tls:+"$tls"}
 }
 trap cleanup EXIT
 
 docker network rm "$SLUIS_OIDF_SUITE_NETWORK" >/dev/null 2>&1 || true
 docker network create ${SLUIS_OIDF_SUBNET:+--subnet "$SLUIS_OIDF_SUBNET"} "$SLUIS_OIDF_SUITE_NETWORK" >/dev/null
+if [ -z "$remote" ]; then
+	# The suite's certificate for the name that sluis delivers logout tokens to, from a CA that lives as long as the run.
+	go run ./tools/harness/ca -dir "$tls" -host oidf-suite.local.test
+	chmod 0644 "$tls/ca.pem" # session reads it as a uid of its own
+fi
 # The JDK's trust store of the suite's image, with the harness CA added: the suite trusts the installation's forwarder.
 "${compose[@]}" --profile tools run --rm truststore
 "${compose[@]}" up -d
+# The suite takes longer to start than session, so the first restart costs the run no time.
+case "$remote,${SLUIS_OIDF_PLANS:-bclogout}," in
+,*bclogout,*)
+	window=1
+	deploy/local/local.sh logout-window "$tls/ca.pem"
+	;;
+esac
 
 CGO_ENABLED=0 go build -o dist/local/oidf-runner ./tests/conformance/runner
 status=0

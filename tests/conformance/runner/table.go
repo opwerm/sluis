@@ -41,7 +41,7 @@ type suiteRef struct {
 // (mode driver) and the ones that end on a page of the authorization server, for which the suite's own scripted browser takes
 // the page (mode errorpage).
 type planExpectation struct {
-	Name    string            `yaml:"name"`              // ours: config, basic, formpost
+	Name    string            `yaml:"name"`              // ours: config, basic, rplogout, ...
 	Plan    string            `yaml:"plan"`              // the suite's plan name
 	Alias   string            `yaml:"alias"`             // the suite's alias for the plan; the redirect URIs of the client name it
 	Variant map[string]string `yaml:"variant"`           // the variant of the plan

@@ -160,9 +160,20 @@ func (r *runner) runPlan(ctx context.Context, p planExpectation, mode string, rf
 			rf.Version = i.Version
 		}
 	}
-	r.export(ctx, planID, p.Name, mode)
+	if len(out) > 0 { // the suite has no export of a plan of which no module ran
+		r.export(ctx, planID, p.Name, mode)
+	}
 	return out, nil
 }
+
+// What the runner saw before it gave the suite an image. The gate reads the second one (gate_test.go).
+const (
+	noteAskedAgain     = "the person was asked to sign in again"
+	noteStaysSignedOut = "the person was asked, signed out and was sent nowhere"
+)
+
+// noReturnWait is how long a module may go on after a sign-out that did not send the person back to the suite.
+const noReturnWait = 30 * time.Second
 
 // runModule runs one module to its end, or to the longest time it may take.
 func (r *runner) runModule(ctx context.Context, p planExpectation, planID string, m planModule, exp moduleExp) (*outcome, error) {
@@ -176,7 +187,7 @@ func (r *runner) runModule(ctx context.Context, p planExpectation, planID string
 	}
 	o := &outcome{Plan: p.Name, Module: m.Name, TestID: id}
 	visited := map[string]bool{}
-	askedAgain := false // a visit after the module's first one met the sign-in form
+	standInFor := "" // why the module may have a stand-in for the screenshot it asks for; empty: it may not
 	deadline := time.After(r.timeout)
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
@@ -188,7 +199,7 @@ loop:
 		case <-deadline:
 			_ = r.s.cancel(ctx, id)
 			o.Status, o.Result = "TIMEOUT", "TIMEOUT"
-			o.Note = "the module did not end in " + r.timeout.String()
+			o.Note = join(o.Note, "the module did not end in the time it had")
 			break loop
 		case <-tick.C:
 		}
@@ -219,9 +230,27 @@ loop:
 				continue
 			}
 			visited[u] = true
+			if isSignOut(u) {
+				returned, err := r.who.signOut(ctx, u)
+				switch {
+				case err != nil:
+					o.Note = join(o.Note, "the person could not sign out: "+err.Error())
+				case returned:
+					o.Note = join(o.Note, "the person signed out and was sent back to the suite")
+				default:
+					standInFor = noteStaysSignedOut
+				}
+				if !returned {
+					// All that can still come is the end after the stand-in. A module that waits for a return need not wait
+					// its whole time.
+					deadline = time.After(min(r.timeout, noReturnWait))
+				}
+				_ = r.s.markVisited(ctx, id, u)
+				continue
+			}
 			seen, err := r.who.visit(ctx, u)
 			if err == nil && len(visited) > 1 && r.who.drv.Asked {
-				askedAgain = true
+				standInFor = noteAskedAgain
 			}
 			switch {
 			case seen != "":
@@ -231,10 +260,11 @@ loop:
 			}
 			_ = r.s.markVisited(ctx, id, u)
 		}
-		// oidcc-prompt-login and oidcc-max-age-1 wait for a screenshot of the second sign-in. The runner has no screen: it
-		// hands the suite a blank stand-in, and only when the person was asked to sign in again. A module that asks for an
-		// image in any other case is left to time out.
-		if askedAgain {
+		// oidcc-prompt-login and oidcc-max-age-1 wait for a screenshot of the second sign-in, and the sign-outs that may not
+		// return to the client for one of the page the person ends on. The runner has no screen: it hands the suite a blank
+		// stand-in, and only when the person was asked to sign in again, or pressed "Sign out" and stayed on the page that says
+		// so. A module that asks for an image in any other case is left to time out.
+		if why := standInFor; why != "" {
 			entries, err := r.s.log(ctx, id)
 			if err != nil {
 				return o, fmt.Errorf("module %s: %w", m.Name, err)
@@ -246,8 +276,8 @@ loop:
 				if err := r.s.upload(ctx, id, e.Upload, standIn()); err != nil {
 					return o, fmt.Errorf("module %s: %w", m.Name, err)
 				}
-				o.Note = join(o.Note, "the person was asked to sign in again; the image is a blank stand-in, not a screenshot")
-				askedAgain = false
+				o.Note = join(o.Note, why+"; the image is a blank stand-in, not a screenshot")
+				standInFor = ""
 			}
 		}
 	}
