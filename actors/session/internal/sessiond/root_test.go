@@ -289,6 +289,14 @@ func TestAnOperatorsTokenNeverLeadsToTheQuestionOfRoot(t *testing.T) {
 			_, err := root.persons.ListHolds(ctx, ask(o.token, &personsv2alpha1.ListHoldsRequest{}))
 			return err
 		},
+		"person.passkeys": func() error {
+			_, err := root.persons.ListPasskeys(ctx, ask(o.token, &personsv2alpha1.ListPasskeysRequest{Person: otherPerson}))
+			return err
+		},
+		"person.passkey_remove": func() error {
+			_, err := root.persons.RemovePasskey(ctx, ask(o.token, &personsv2alpha1.RemovePasskeyRequest{Person: otherPerson, Passkey: "abcdefgh"}))
+			return err
+		},
 		"session.end": func() error {
 			_, err := root.sessions.End(ctx, ask(o.token, &sessionsv2alpha1.EndRequest{Person: otherPerson, All: true}))
 			return err
@@ -342,6 +350,14 @@ func TestTheOrdinarySocketHasNoWayInForRoot(t *testing.T) {
 			_, err := o.persons.ListHolds(ctx, ask("", &personsv2alpha1.ListHoldsRequest{}))
 			return err
 		},
+		"ListPasskeys": func() error {
+			_, err := o.persons.ListPasskeys(ctx, ask("", &personsv2alpha1.ListPasskeysRequest{Person: otherPerson}))
+			return err
+		},
+		"RemovePasskey": func() error {
+			_, err := o.persons.RemovePasskey(ctx, ask("", &personsv2alpha1.RemovePasskeyRequest{Person: otherPerson, Passkey: "abcdefgh"}))
+			return err
+		},
 		"End": func() error {
 			_, err := o.sessions.End(ctx, ask("", &sessionsv2alpha1.EndRequest{Person: otherPerson, All: true}))
 			return err
@@ -356,8 +372,8 @@ func TestTheOrdinarySocketHasNoWayInForRoot(t *testing.T) {
 	}
 }
 
-// The admin socket serves four calls. The list of a person's sign-ins, the sign-in service and every other path are not there,
-// and End ends everything or nothing.
+// The admin socket serves the persons service and the end of a person's sessions. The list of a person's sign-ins, the sign-in
+// service and every other path are not there, and End ends everything or nothing.
 //
 // verifies: REQ-SUBJ-075
 func TestTheAdminSocketServesNothingElse(t *testing.T) {
@@ -456,6 +472,14 @@ func TestTheCallsOfRootNeedThePeerOfTheAdminSocket(t *testing.T) {
 		},
 		"ListHolds": func() error {
 			_, err := persons.ListHolds(ctx, ask("", &personsv2alpha1.ListHoldsRequest{}))
+			return err
+		},
+		"ListPasskeys": func() error {
+			_, err := persons.ListPasskeys(ctx, ask("", &personsv2alpha1.ListPasskeysRequest{Person: otherPerson}))
+			return err
+		},
+		"RemovePasskey": func() error {
+			_, err := persons.RemovePasskey(ctx, ask("", &personsv2alpha1.RemovePasskeyRequest{Person: otherPerson, Passkey: "abcdefgh"}))
 			return err
 		},
 		"End": func() error {

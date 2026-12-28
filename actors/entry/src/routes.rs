@@ -273,10 +273,12 @@ pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
 pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
 pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list", "agent"];
 
-/// The requests of `PersonsService` (ADR 0099), by the proto names; `Authorization` is a header.
+/// The requests of `PersonsService` (ADR 0099, ADR 0106), by the proto names; `Authorization` is a header.
 pub(crate) const PERSONS_API_HOLD: &[&str] = &["person", "reason"];
 pub(crate) const PERSONS_API_RELEASE: &[&str] = &["person"];
 pub(crate) const PERSONS_API_LIST_HOLDS: &[&str] = &[];
+pub(crate) const PERSONS_API_LIST_PASSKEYS: &[&str] = &["person"];
+pub(crate) const PERSONS_API_REMOVE_PASSKEY: &[&str] = &["person", "passkey"];
 
 #[cfg(test)]
 mod tests {
@@ -432,6 +434,8 @@ mod tests {
             ("HoldRequest", PERSONS_API_HOLD),
             ("ReleaseRequest", PERSONS_API_RELEASE),
             ("ListHoldsRequest", PERSONS_API_LIST_HOLDS),
+            ("ListPasskeysRequest", PERSONS_API_LIST_PASSKEYS),
+            ("RemovePasskeyRequest", PERSONS_API_REMOVE_PASSKEY),
         ] {
             assert_eq!(fields(PERSONS, name), set(list, &[]), "{name}");
         }

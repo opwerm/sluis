@@ -480,7 +480,9 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	f.mu.Unlock()
 	// An operator's question is about another person, named by an account, and about no client.
 	// The holds are about everybody, so their resource is the boundary.
-	operator := slices.Contains([]string{"session.list", "session.end", "person.hold", "person.release", "person.holds"}, r.GetAction())
+	operator := slices.Contains([]string{
+		"session.list", "session.end", "person.hold", "person.release", "person.holds", "person.passkeys", "person.passkey_remove",
+	}, r.GetAction())
 	resource := "Account"
 	if r.GetAction() == "person.holds" {
 		resource = "Boundary"

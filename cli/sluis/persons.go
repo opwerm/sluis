@@ -7,7 +7,7 @@ package main
 //
 // Without --end-sign-ins a hold ends no sign-in. With it, the command ends them all after the hold is in place, and says
 // which of the two was done when only one was. With --local it ends them unless --keep-sign-ins says otherwise: that form
-// is for a stolen account.
+// is for a stolen account. The passkeys of a person are in persons_passkeys.go.
 
 import (
 	"context"
@@ -41,7 +41,7 @@ type personsOut struct {
 	Held          bool `json:"held,omitempty"`
 	AlreadyHeld   bool `json:"already_held,omitempty"`
 	RecordMissing bool `json:"record_missing,omitempty"`
-	// What --end-sign-ins ended.
+	// What `hold --end-sign-ins` or `remove-passkey` ended.
 	SignInsEnded       uint32 `json:"sign_ins_ended,omitempty"`
 	ApplicationsEnded  uint32 `json:"applications_ended,omitempty"`
 	Incomplete         bool   `json:"incomplete,omitempty"`
@@ -52,6 +52,12 @@ type personsOut struct {
 	Holds      []holdOut `json:"holds,omitempty"`
 	More       bool      `json:"more,omitempty"`
 	Unreadable uint32    `json:"unreadable,omitempty"`
+	// The member of `passkeys`: a list also when the person has none.
+	Passkeys []passkeyOut `json:"passkeys,omitzero"`
+	// The members of `remove-passkey`. Removed is true only when the passkey is gone.
+	Passkey      string  `json:"passkey,omitempty"`
+	Removed      bool    `json:"removed,omitempty"`
+	PasskeysLeft *uint32 `json:"passkeys_left,omitempty"`
 }
 
 // holdOut is one held person.

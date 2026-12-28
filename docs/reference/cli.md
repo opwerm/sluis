@@ -353,22 +353,42 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **The list is bounded:** at most 1000 holds, and at most 1.5 MiB. The command then says that there are more. Past 1000 holds, the listed ones are not sure to be the newest.
 - **A hold that cannot be read** is counted and not listed. It still refuses its person.
 
+### The passkeys of a person
+
+`sluis persons passkeys` lists the passkeys that a person added, and `sluis persons remove-passkey` takes one away, for an operator ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)). The next sign-in with that passkey is refused, and the others keep working. [Policy](/reference/policy/) decides with the actions `person.passkeys` and `person.passkey_remove`; without a rule both are refused.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis persons passkeys --person UPSTREAM/VALUE [--issuer URL]` | Prints the passkeys: id, when added, when last used, class, and the model when the authenticator names one | 0, 1, 2, 3 |
+| `sluis persons remove-passkey --person UPSTREAM/VALUE --passkey ID [--keep-sign-ins] [--issuer URL]` | Removes the passkey, then ends every sign-in and agent session of the person; with `--keep-sign-ins` it only removes | 0, 1, 2, 3 |
+
+- **`ID` is the id in the store,** as `passkeys` shows it. The list shows its first 12 characters, or more when two begin alike, and `--output json` shows all 52. `--passkey` takes the first 8 or more. If they fit two passkeys of the person, nothing is removed (exit 1).
+- **The class** is `hardware`, or `synced` for a passkey that can leave its device.
+- **You cannot remove a passkey of your own** (exit 3), because a thief who signs in with the stolen one could remove the good ones. Root on a node can ([below](#the---local-form)). You can list your own.
+- **A removal is recorded first.** When the record cannot be made, nothing is removed. When the removal is recorded and then not made, the command says so and exits 1: run it again.
+- **It ends the sign-ins too,** because sluis does not know which of them the thief started. This needs the right to end sessions, `session.end`. When ending is refused or fails, the command says that the passkey **is** removed and that the sign-ins were not all ended (exit 3 or 1).
+- **When the answer is lost,** run `passkeys` to see whether the passkey is still there.
+- **The last passkey can be removed.** The person then signs in at the identity provider, and can add a new one.
+- **An older backup still has the passkey.** [`store restore prepare`](#store-restore-prepare) leaves it out when it reads the audit log.
+
 ### The `--local` form
 
-With `--local` the three commands run as root on a node where `session` runs, and need no sign-in ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). This form is for the day on which the only operator's account is the stolen one, or on which no operator can sign in. It works for every person, the operator included. The steps are in [Shut out a stolen account](/operations/stolen-account/).
+With `--local` these commands run as root on a node where `session` runs, and need no sign-in ([0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). This form is for the day on which the only operator's account is the stolen one, or on which no operator can sign in. It works for every person, the operator included. The steps are in [Shut out a stolen account](/operations/stolen-account/).
 
 | Command | Does | Exit codes |
 |---|---|---|
 | `sluis persons hold --local --boundary B --person UPSTREAM/VALUE --reason TEXT [--keep-sign-ins] [--socket PATH]` | Holds the person, then ends every sign-in and agent session of theirs; with `--keep-sign-ins` it only holds | 0, 1, 2, 3 |
 | `sluis persons release --local --boundary B --person UPSTREAM/VALUE [--socket PATH]` | Takes the hold away | 0, 1, 2, 3 |
 | `sluis persons holds --local --boundary B [--socket PATH]` | Prints who is held | 0, 1, 2, 3 |
+| `sluis persons passkeys --local --boundary B --person UPSTREAM/VALUE [--socket PATH]` | Prints the passkeys of the person | 0, 1, 2, 3 |
+| `sluis persons remove-passkey --local --boundary B --person UPSTREAM/VALUE --passkey ID [--keep-sign-ins] [--socket PATH]` | Removes the passkey, then ends every sign-in and agent session of the person | 0, 1, 2, 3 |
 
 - **It speaks to the admin socket of `session`,** `/run/sluis/session/BOUNDARY/admin.sock` (`--socket PATH` names another). The socket answers root alone. For another user the command exits 3 and says to run it as root. Where there is no socket it exits 1 and says to run it on a node where `session` runs.
-- **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so are `--keep-sign-ins` and `--socket` without it.
+- **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so are `--socket` without it and `hold --keep-sign-ins` without it.
 - **No policy rule is needed, and none can forbid it** ([Policy](/reference/policy/#root-on-a-node)).
 - **One node is enough.** The hold is in the shared store, so every node refuses the person.
 - **`--end-sign-ins` adds nothing here.** Together with `--keep-sign-ins` it is a usage error (exit 2).
-- **When the audit log cannot be written,** the person is held all the same and the command says so. Their sign-ins cannot be ended then, because `policy` records that decision before it gives the right. Run the same command again when the log is back: the hold and its first reason stay.
+- **When the audit log cannot be written,** the person is held all the same and the command says so. Their sign-ins cannot be ended then, because `policy` records that decision before it gives the right. Run the same command again when the log is back: the hold and its first reason stay. A passkey is not removed without its record, here neither.
 - **`holds` shows a hold of root** as `by root on node "NAME"`, in this form and in the other one.
 - **It is there on bare metal and in the local installation.** On AWS Lambda there is no root on a node: use another operator, the identity provider or the policy files.
 
@@ -387,14 +407,15 @@ The passphrase is asked once on the terminal (`/dev/tty`), without echo; no flag
 Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
 
 - `--log DIR` is the folder of one log in [a copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log). The folder's name is the log's id. `--log-key FILE` holds the log's verifier key, as `sluis audit verify --key` takes it. Both may be given more than once, for more logs and copies;
-- `--without-log` says that the log is not read, so nothing that was withdrawn after the backup is withheld.
+- `--without-log` says that the log is not read, so nothing that was withdrawn after the backup is withheld. A passkey that an operator removed comes back and [signs in again](/operations/restore/#after-a-restore-without-the-log-compare-the-passkeys).
 
 With `--log`, `prepare` checks each copy (the signature of the newest checkpoint, the root hash and every entry bundle), requires the fact `backup.completed` with the archive's SHA-384, and opens the records from a minute before the archive on with the archive's `evidence` keys. The document then has:
 
 - a `KeyRevocation` for every key that a `key.revoke` record names;
-- every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions.
+- every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions;
+- every passkey with a `person.passkey_remove` record of the outcome `success` left out ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)).
 
-It prints, and does not write into the document: the keys to revoke; the secrets withheld; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
+It prints, and does not write into the document: the keys to revoke; the secrets withheld; the passkeys withheld, each with its tenant and its id; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
 
 The three flags of the new node are given together or not at all:
 
@@ -452,14 +473,14 @@ store restore plan --bootstrap FILE --from DIR [--archive NAME] --identity FILE 
 Exactly one of the last two is given ([ADR 0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
 
 - `--prepared` is the document of [`prepare`](#store-restore-prepare), and `--expect-prepared-sha384` is the SHA-384 that it printed. When the document wraps for a new node, `--identity` is the file of the pair given to `--for-archive`.
-- `--without-log` says that no audit log was read: what was withdrawn after the backup comes back.
+- `--without-log` says that no audit log was read: what was withdrawn after the backup comes back, removed passkeys too.
 - `--without-recipient LABEL` leaves out the data key wraps of the archive for one recipient, a node that was [stolen](/operations/restore/#when-the-node-was-stolen). `LABEL` is the label of its pair, which `key check` prints (`pair label:`). A thumbprint is refused (exit 2). The flag may be given 16 times. Without it every wrap is restored. It does not change the data keys, so it protects nothing that the holder of the node's key has already read.
 
 `--from` is a folder that holds `<boundary>/<name>.sluis-backup`; without `--archive` the greatest name of the boundary is taken. `--identity` is the unlocked [pair file](#store-restore-pair) of a recipient of the archive: a key on a card or in a KMS cannot be used yet. `--expect-sha384` is the SHA-384 of the archive, from the audit fact `backup.completed`. The durable and temp drivers, the config source and the secret source of the bootstrap file must run.
 
 It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys, what a prepared document adds and withholds, as counts, and the **plan digest**. When it would write data key wraps for recipients that the target's KeyPlan does not list and that are no recovery key, it also shows their labels, each with its number of wraps: at most 16 in the text, and all in the JSON member `unlisted_recipients`, which is there only then; this is a notice, which refuses nothing and is not in the digest. When the archive holds [older wraps](/operations/restore/#older-wraps-in-an-archive), for a P-384 key alone, the restore leaves them out, and the text and the JSON member `withdrawals.older_wraps_left_out` say how many. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785), of the form `restore-plan/3`, of the archive's SHA-384, the target's boundary, release, config digest and recipients, the items, tenants and digest of each kind, the number of older wraps left out, the SHA-384 of the prepared document and whether the audit log was left unread. No clock and no random value goes into it.
 
-**The board does not trust a prepared document.** It may add data key wraps and key revocations, and withhold KV secrets and versions, and nothing else. An added wrap is of a data key that the archive has, at an address that it does not have, for the node whose pair label the document names, which is a recipient of the target's KeyPlan and not the recovery key. It has the form of a wrap for a pair. A revocation that the archive has already is left as it is. A withheld address is in the archive. The kind's row and its digest are those of the store after these changes.
+**The board does not trust a prepared document.** It may add data key wraps and key revocations, and withhold KV secrets and versions and passkeys, and nothing else. An added wrap is of a data key that the archive has, at an address that it does not have, for the node whose pair label the document names, which is a recipient of the target's KeyPlan and not the recovery key. It has the form of a wrap for a pair. A revocation that the archive has already is left as it is. A withheld address is in the archive. The kind's row and its digest are those of the store after these changes.
 
 It refuses, with exit 3:
 
@@ -565,7 +586,7 @@ And these where they apply:
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `kv` | every `kv` command | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`); `versions`, a list of `{ "version", "state", "created_at", "deleted_at" }` with the state `live`, `deleted` or `destroyed` (`delete`, `undelete`, `destroy --versions`); `secret_destroyed` (`destroy --secret`); `rewrap`, `{ "versions_seen", "versions_rewrapped", "generation" }`, also when the command fails after the first page (`rewrap`). Text output of `get` is the value alone. |
 | `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `agent_sessions_ended`, `already_ended` and `incomplete`, the last also when the command fails; for `list` also `agents`, a list of `{ "agent", "client", "resource_client", "scopes", "changing_scopes", "started_at", "ends_at", "refreshed_at" }`, and `more_agents`. A member that is empty, zero or false is left out. |
-| `persons` | `persons hold`, `persons release`, `persons holds` | `{ "person" }` for `hold` and `release`. For `hold` also `held`, `already_held` and `record_missing`, and when it ends the sign-ins `sign_ins_ended`, `applications_ended`, `agent_sessions_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_by_node", "held_at", "reason" }`, with `held_by_node`, the node, for a hold of root in place of `held_by`, and `more` and `unreadable`. A member that is empty, zero or false is left out. |
+| `persons` | every `persons` command | `{ "person" }` for all but `holds`. For `hold` also `held`, `already_held` and `record_missing`, and when it ends the sign-ins `sign_ins_ended`, `applications_ended`, `agent_sessions_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_by_node", "held_at", "reason" }`, with `held_by_node`, the node, for a hold of root in place of `held_by`, and `more` and `unreadable`. For `passkeys`: `passkeys`, a list of `{ "id", "added_at", "last_used_at", "class", "model" }`, which is there also when it is empty. For `remove-passkey`: `passkey`, the full id; `removed`; `passkeys_left`, there once the passkey is gone, also when it is 0; and the members of the ended sign-ins, as for `hold`. A member that is empty, zero or false is left out. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |

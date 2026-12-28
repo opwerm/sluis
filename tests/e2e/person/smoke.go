@@ -31,7 +31,7 @@ var wanted = []string{
 	"session.device_show", "session.device_approve", "entry.signout", "session.signout", "entry.sessions", "entry.userinfo", "session.userinfo", "entry.revoke", "session.chain.end", "policy.decide", "signer.sign", "key.sign", "exchange.token", "exchange.refused",
 	"entry.agent_consent", "session.consent_show", "session.consent_deny", "session.consent_approve",
 	"entry.sessions_api", "session.list", "session.end",
-	"entry.persons_api", "person.hold", "person.release", "person.holds",
+	"entry.persons_api", "person.hold", "person.release", "person.holds", "person.passkeys", "person.passkey_remove",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -242,6 +242,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		skipped("2k. sluis persons --local", "it needs root on a node and holds the operator's account")
 	} else if err := rootHolds(ctx, cfg); err != nil {
 		return fmt.Errorf("sluis persons --local: %w", err)
+	}
+
+	// --- 2l. The operator removes one of two passkeys of another person, and root the last (sluis persons remove-passkey).
+	fmt.Println("\n== 2l. sluis persons remove-passkey: an operator removes one passkey of another person")
+	if remote {
+		skipped("2l. sluis persons remove-passkey", "it needs a second test user, whose passkeys it removes")
+	} else if err := operatorRemovesPasskey(ctx, cfg); err != nil {
+		return fmt.Errorf("sluis persons remove-passkey: %w", err)
 	}
 
 	if remote {

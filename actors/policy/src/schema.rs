@@ -129,6 +129,8 @@ mod tests {
             "person.hold",
             "person.release",
             "person.holds",
+            "person.passkeys",
+            "person.passkey_remove",
         ] {
             assert!(
                 actions.iter().any(|x| x == &format!("Action::\"{a}\"")),

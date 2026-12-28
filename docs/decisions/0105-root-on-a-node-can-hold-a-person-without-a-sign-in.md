@@ -6,6 +6,8 @@
 
 Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
+> **Amended 2026-12-28 by [0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/).** Under "Decision": the closed list of what `policy` allows root on a node has two calls more, to list the passkeys of a person and to remove one, and `sluis persons passkeys` and `remove-passkey` take `--local` too.
+
 ## Context
 
 [0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/) gives an operator the command that shuts a person out. The operator is a signed-in person, and cannot hold themselves.

@@ -141,7 +141,7 @@ Served at the root of the public host, for example `https://sluis.example.com`.
 | Sign-out started by a client | `GET\|POST /end_session` (OpenID Connect RP-Initiated Logout 1.0; `end_session_endpoint` in discovery) ([Sign-out started by a client](#sign-out-started-by-a-client)) | A browser |
 | The person's own sign-ins | `GET /sessions`, `POST /sessions` ([The person's own sign-ins](#the-persons-own-sign-ins)) | A browser with a sign-in session |
 | Another person's sign-ins | `POST /sluis.sessions.v2alpha1.SessionsService/List` and `/End`, Connect ([Commands](/reference/cli/#the-sign-ins-of-another-person)) | An operator with an access token for the audience `sessions`, whom `policy` allows |
-| Holding a person | `POST /sluis.persons.v2alpha1.PersonsService/Hold`, `/Release` and `/ListHolds`, Connect ([Commands](/reference/cli/#holding-a-person)) | The same |
+| Holding a person | `POST /sluis.persons.v2alpha1.PersonsService/Hold`, `/Release`, `/ListHolds`, `/ListPasskeys` and `/RemovePasskey`, Connect ([Commands](/reference/cli/#holding-a-person)) | The same |
 | Back-channel logout | A signed `logout+jwt` that sluis posts to the `backchannel_logout_uri` of a client (OpenID Connect Back-Channel Logout 1.0; `backchannel_logout_supported` in discovery) ([Telling applications of a sign-out](#telling-applications-of-a-sign-out)) | The relying party |
 | Recovery | `POST /login/recovery`, a passkey assertion | An operator, when no upstream can vouch: see [Break-glass recovery](/security/break-glass/) |
 | Agent consent | `POST /login/agent-consent`, the answer of the consent page; no `GET` shows the page ([Scopes and agent clients](/integrations/applications/#scopes-and-agent-clients)) | A person signed in with MFA at most 15 minutes ago ([0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/)) |
@@ -232,6 +232,8 @@ The functions behind the page find all sign-ins of a subject of a tenant, end on
 An operator also holds a person and releases them, with `sluis persons` ([Commands](/reference/cli/#holding-a-person); [ADR 0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). A hold is an item of the kind `PersonHold`, sealed, with who set it, when and why. `session` and `exchange` see that it exists at every sign-in, refresh, exchange and step-up, and `policy` refuses anybody who is not live. A hold ends no sign-in by itself.
 
 When the stolen account is the only operator's, root on a node holds the person with `sluis persons hold --local`, over a socket of `session` that answers root alone ([Shut out a stolen account](/operations/stolen-account/); [ADR 0105](/decisions/0105-root-on-a-node-can-hold-a-person-without-a-sign-in/)). It needs no sign-in and no policy rule, and it ends the person's sign-ins and agent sessions too.
+
+An operator, or root on a node, also lists the passkeys of a person and removes one ([Commands](/reference/cli/#the-passkeys-of-a-person); [ADR 0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)). The removal is recorded first and not made without its record, because a restore from an older backup reads that record and leaves the passkey out. The grant that `policy` gives for it deletes a passkey and no item of another kind.
 
 ##### Telling applications of a sign-out
 

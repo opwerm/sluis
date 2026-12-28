@@ -234,6 +234,14 @@ func TestOnlyThePersonsOwnTokenMayHold(t *testing.T) {
 		if code, word := refusalOf(t, err); code != connect.CodeUnauthenticated || word != "token" {
 			t.Fatalf("Hold: %v %v", code, word)
 		}
+		_, err = o.persons.ListPasskeys(context.Background(), ask(token, &personsv2alpha1.ListPasskeysRequest{Person: otherPerson}))
+		if code, word := refusalOf(t, err); code != connect.CodeUnauthenticated || word != "token" {
+			t.Fatalf("ListPasskeys: %v %v", code, word)
+		}
+		_, err = o.persons.RemovePasskey(context.Background(), ask(token, &personsv2alpha1.RemovePasskeyRequest{Person: otherPerson, Passkey: "abcdefgh"}))
+		if code, word := refusalOf(t, err); code != connect.CodeUnauthenticated || word != "token" {
+			t.Fatalf("RemovePasskey: %v %v", code, word)
+		}
 	}
 	if len(o.holds().GetHolds()) != 0 {
 		t.Fatal("held")
@@ -385,6 +393,8 @@ func TestAHeldOperatorDoesNothing(t *testing.T) {
 			_, err := o.persons.ListHolds(context.Background(), ask(o.token, &personsv2alpha1.ListHoldsRequest{}))
 			return err
 		},
+		"person.passkeys":       func() error { _, err := o.passkeys(otherPerson); return err },
+		"person.passkey_remove": func() error { _, err := o.removePasskey(otherPerson, "abcdefgh"); return err },
 	}
 	for name, call := range calls {
 		action, _, _ := strings.Cut(name, " ")

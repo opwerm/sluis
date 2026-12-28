@@ -349,7 +349,7 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
             Some(findings) => write!(out, "{}", findings.to_text())?,
             None => writeln!(
                 out,
-                "without the audit log: what was withdrawn after the backup comes back"
+                "without the audit log: what was withdrawn after the backup comes back: revoked keys, deleted secrets and removed passkeys"
             )?,
         }
     }

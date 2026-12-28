@@ -175,3 +175,18 @@ pub fn allows(
         && g.store_verbs.iter().any(|v| v == verb)
         && expiry(g).is_some_and(|e| e > now)
 }
+
+/// The actions whose grant is good for the writes of one kind alone, with the segment of that kind.
+///
+/// The removal of a passkey deletes, and `session` writes other kinds of the same tenant: holds, sign-ins, people. Its grant
+/// must not take any of those away (ADR 0106).
+const ONE_KIND: [(&str, &str); 1] = [("person.passkey_remove", "staff-passkey")];
+
+/// Whether an opened grant may write the kind at all: the action it was given for is not one that is bound to another kind.
+/// The action is sealed in the grant, so the caller cannot change it.
+#[must_use]
+pub fn allows_kind(g: &Grant, segment: &str) -> bool {
+    ONE_KIND
+        .iter()
+        .all(|(action, only)| g.action != *action || segment == *only)
+}

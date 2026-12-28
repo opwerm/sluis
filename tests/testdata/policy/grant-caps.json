@@ -33,6 +33,14 @@
    "verbs": ["list"],
    "ops": ["open"]
   },
+  "person.passkeys": {
+   "verbs": ["list"],
+   "ops": ["open"]
+  },
+  "person.passkey_remove": {
+   "verbs": ["delete", "list"],
+   "ops": ["open"]
+  },
   "audit.seal": {
    "verbs": [],
    "ops": ["seal"]

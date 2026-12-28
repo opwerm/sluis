@@ -1073,7 +1073,7 @@ requirements:
       - {kind: integration-test, ref: "sluis persons hold --local reads no saved sign-in, opens no browser and sends no token"}
   - id: REQ-SUBJ-077
     area: SUBJ
-    statement: "policy MUST allow root on a node to hold a person, release one, list who is held and end a person's sessions, and nothing else, whatever the policy files say."
+    statement: "policy MUST allow root on a node to hold a person, release one, list who is held, list a person's passkeys, remove one and end a person's sessions, and nothing else, whatever the policy files say."
     rationale: "A mistake in the policy files must not close the last way in, and root on a node must gain no other right through sluis (ADR 0105)."
     level: MUST
     source: design-decision
@@ -1083,4 +1083,72 @@ requirements:
     standards: []
     issues: [793]
     verification:
-      - {kind: integration-test, ref: "a policy set with a forbid for everybody still allows the four actions; another action, another asker and a question that also names a person are refused"}
+      - {kind: integration-test, ref: "a policy set with a forbid for everybody still allows the six actions; another action, another asker and a question that also names a person are refused"}
+  - id: REQ-SUBJ-078
+    area: SUBJ
+    statement: "session MUST remove one passkey of a person for an operator whom policy allows, or for root on a node, and leave the person's other passkeys as they are."
+    rationale: "A hold shuts out the whole person, and after its release a stolen passkey would sign in again (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [885]
+    verification:
+      - {kind: integration-test, ref: "of two passkeys one is removed: a sign-in with it is refused and one with the other works, and no passkey of another person can be named"}
+      - {kind: integration-test, ref: "an id that fits two passkeys, one that is too short and one that is unknown remove nothing"}
+      - {kind: integration-test, ref: "a sign-in at the same moment does not write the removed passkey back"}
+      - {kind: integration-test, ref: "sluis persons remove-passkey ends the person's sign-ins after the removal unless --keep-sign-ins is given, and says which of the two was done when one was refused"}
+  - id: REQ-SUBJ-079
+    area: SUBJ
+    statement: "store@ MUST refuse an item of another kind than a staff passkey under the grant of a passkey removal."
+    rationale: "The right to remove a passkey must not let session delete a hold, a link or any other item of the tenant (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [885]
+    verification:
+      - {kind: integration-test, ref: "with the grant of person.passkey_remove a staff passkey is deleted, and an item of each other kind that session writes is refused"}
+  - id: REQ-SUBJ-080
+    area: SUBJ
+    statement: "session MUST refuse to remove a passkey of the operator who asks with a token, whichever of their accounts they name."
+    rationale: "A thief who signs in with the stolen passkey has the operator's rights and would remove the good ones (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [885]
+    verification:
+      - {kind: integration-test, ref: "an operator is refused for the account they signed in with and for another account of the same subject, and may list their own passkeys"}
+  - id: REQ-SUBJ-081
+    area: SUBJ
+    statement: "session MUST record the removal of a passkey before it is made, and not make it without that record."
+    rationale: "A restore from an older backup knows only from this record that the passkey must stay out (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [885]
+    verification:
+      - {kind: integration-test, ref: "with an audit log that takes nothing the passkey stays, and a removal that is recorded and not made is answered as such and finished by the same call"}
+  - id: REQ-SUBJ-082
+    area: SUBJ
+    statement: "session MUST name a passkey by its id in the store, and give out no credential id, public key or user handle, in the calls and the records of an operator."
+    rationale: "The id is a keyed hash, so an answer or a record of it names no authenticator to anybody else (ADR 0106)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [885]
+    verification:
+      - {kind: integration-test, ref: "no answer, log line or audit record of the two calls holds the credential id, the public key or the user handle of a passkey"}

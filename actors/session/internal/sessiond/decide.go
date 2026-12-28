@@ -38,9 +38,9 @@ type question struct {
 	// is the one a token exchange asks. requires replaces the client's requires when it is set.
 	requester *configv2alpha1.InstallationClient
 	requires  []string
-	// action is set for an operator's question (session.list, session.end, person.hold, person.release, person.holds): the
-	// facts are the operator's and there is no client. account names the other person, who is the resource; without it the
-	// question is about everybody, and the resource is the boundary.
+	// action is set for an operator's question (session.list, session.end, person.hold, person.release, person.holds,
+	// person.passkeys, person.passkey_remove): the facts are the operator's and there is no client. account names the other
+	// person, who is the resource; without it the question is about everybody, and the resource is the boundary.
 	action, account string
 }
 
@@ -115,8 +115,8 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 // question and an operator's are never one.
 type rootQuestion struct {
 	node, tenant string
-	// action is person.hold, person.release, person.holds or session.end. account names the person the call is about; without it
-	// the question is about everybody.
+	// action is person.hold, person.release, person.holds, person.passkeys, person.passkey_remove or session.end. account names
+	// the person the call is about; without it the question is about everybody.
 	action, account string
 	verbs, ops      []string
 }

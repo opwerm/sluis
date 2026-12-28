@@ -19,7 +19,7 @@ use crate::routes;
 
 /// What every path of the service of sign-ins begins with.
 const SESSIONS: &str = "/sluis.sessions.v2alpha1.SessionsService/";
-/// What every path of the service of holds begins with.
+/// What every path of the service of holds and passkeys begins with.
 const PERSONS: &str = "/sluis.persons.v2alpha1.PersonsService/";
 
 // The routes of the two services, as the audit record names them: `entry.<route>`. The sweep of the audit catalogue reads
@@ -28,7 +28,7 @@ const SESSIONS_ROUTE: &str = "sessions_api";
 const PERSONS_ROUTE: &str = "persons_api";
 
 /// The largest body of a call: an account and the sealed handle of a list of at most 50 sign-ins, or an account and the
-/// reason of a hold.
+/// reason of a hold or the id of a passkey.
 pub(crate) const BODY_MAX: usize = 16 * 1024;
 
 /// The clients of the two services, both on the socket of `session`.
@@ -45,6 +45,8 @@ pub(crate) enum Method {
     Hold,
     Release,
     ListHolds,
+    ListPasskeys,
+    RemovePasskey,
 }
 
 /// The route of a path of one of the services, as the audit record names it, and the method the path names, if the service
@@ -62,6 +64,8 @@ pub(crate) fn route(path: &str) -> Option<(&'static str, Option<Method>)> {
         "Hold" => Some(Method::Hold),
         "Release" => Some(Method::Release),
         "ListHolds" => Some(Method::ListHolds),
+        "ListPasskeys" => Some(Method::ListPasskeys),
+        "RemovePasskey" => Some(Method::RemovePasskey),
         _ => None,
     };
     Some((PERSONS_ROUTE, method))
@@ -75,6 +79,8 @@ impl Method {
             Self::Hold => routes::PERSONS_API_HOLD,
             Self::Release => routes::PERSONS_API_RELEASE,
             Self::ListHolds => routes::PERSONS_API_LIST_HOLDS,
+            Self::ListPasskeys => routes::PERSONS_API_LIST_PASSKEYS,
+            Self::RemovePasskey => routes::PERSONS_API_REMOVE_PASSKEY,
         }
     }
 }
@@ -87,6 +93,8 @@ pub(crate) enum Request {
     Hold(persons::HoldRequest),
     Release(persons::ReleaseRequest),
     ListHolds(persons::ListHoldsRequest),
+    ListPasskeys(persons::ListPasskeysRequest),
+    RemovePasskey(persons::RemovePasskeyRequest),
 }
 
 /// The request of the body.
@@ -98,6 +106,8 @@ pub(crate) fn request(method: Method, raw: &[u8]) -> Result<Request, Bad> {
         Method::Hold => Request::Hold(typed(v)?),
         Method::Release => Request::Release(typed(v)?),
         Method::ListHolds => Request::ListHolds(typed(v)?),
+        Method::ListPasskeys => Request::ListPasskeys(typed(v)?),
+        Method::RemovePasskey => Request::RemovePasskey(typed(v)?),
     })
 }
 
@@ -124,6 +134,18 @@ pub(crate) async fn call(
         )),
         Request::ListHolds(r) => json(serde_json::to_vec(
             &persons.list_holds_with_options(r, opts).await?.into_owned(),
+        )),
+        Request::ListPasskeys(r) => json(serde_json::to_vec(
+            &persons
+                .list_passkeys_with_options(r, opts)
+                .await?
+                .into_owned(),
+        )),
+        Request::RemovePasskey(r) => json(serde_json::to_vec(
+            &persons
+                .remove_passkey_with_options(r, opts)
+                .await?
+                .into_owned(),
         )),
     }
 }
@@ -164,6 +186,14 @@ mod tests {
             Bad::Unknown
         );
         assert_eq!(bad(Method::ListHolds, r#"{"person":"a"}"#), Bad::Unknown);
+        assert_eq!(
+            bad(Method::ListPasskeys, r#"{"person":"a","passkey":"b"}"#),
+            Bad::Unknown
+        );
+        assert_eq!(
+            bad(Method::RemovePasskey, r#"{"person":"a","passkey":["b"]}"#),
+            Bad::Syntax
+        );
     }
 
     #[test]

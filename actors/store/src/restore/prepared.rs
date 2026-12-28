@@ -1,6 +1,6 @@
 //! What a prepared document ([`super::input`]) changes of an archive, as the board takes it. The board cannot trust the
-//! document: it may add data key wraps and key revocations only, and withhold KV items only. Each added item is held to
-//! the form that its kind has; [`super::plan`] then holds it to the archive and to the target's config.
+//! document: it may add data key wraps and key revocations only, and withhold KV items and passkeys only. Each added item is
+//! held to the form that its kind has; [`super::plan`] then holds it to the archive and to the target's config.
 //!
 //! No refusal names an address.
 
@@ -20,6 +20,10 @@ pub(super) const WRAP_KIND: &str = "data-key-wrap";
 pub(super) const REVOCATION_KIND: &str = "key-revocation";
 pub(super) const KV_SECRET_KIND: &str = "kv-secret";
 pub(super) const KV_VERSION_KIND: &str = "kv-version";
+pub(super) const PASSKEY_KIND: &str = "staff-passkey";
+/// The kinds that a document may withhold items of: what the audit log can say was taken away and the archive holds as an item of
+/// its own (ADR 0091, ADR 0106). The list is closed: a document that could withhold a hold would let a held person in.
+const WITHHELD_KINDS: [&str; 3] = [KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND];
 /// The bytes of a wrap for a pair: an ML-KEM-1024 ciphertext and an uncompressed P-384 point, and a 32-byte key with the tag
 /// of AES-256-GCM.
 const PAIR_ENC: usize = 1665;
@@ -215,10 +219,12 @@ impl Changes {
             changes.add.entry(kind.to_owned()).or_default().push(item);
         }
         for address in &input.withhold {
-            let kv = parts(boundary, address)
-                .is_some_and(|(_, kind, _)| kind == KV_SECRET_KIND || kind == KV_VERSION_KIND);
-            if !kv {
-                return Err(refused("withholds an item that is not of the KV service"));
+            let may = parts(boundary, address)
+                .is_some_and(|(_, kind, _)| WITHHELD_KINDS.contains(&kind));
+            if !may {
+                return Err(refused(
+                    "withholds an item that is neither of the KV service nor a passkey",
+                ));
             }
             if !changes.withhold.insert(address.clone()) {
                 return Err(refused("withholds an item twice"));

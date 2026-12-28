@@ -90,12 +90,14 @@ pub struct Emitter(audit_emitter::Emitter);
 
 impl Emitter {
     /// Whether a record with this class and activity may be one of an action that the table marks `withdraws`. A record
-    /// that cannot be opened shows these two and not its action, so another action with the same pair counts too.
+    /// that cannot be opened shows these two and not its action, so another action with the same pair counts too. `except`
+    /// names the actions that the caller knows took nothing away.
     #[must_use]
-    pub fn may_withdraw(class_uid: i64, activity_id: i64) -> bool {
+    pub fn may_withdraw(class_uid: i64, activity_id: i64, except: &[&str]) -> bool {
         generated::ROWS
             .iter()
             .filter(|r| Self::roll_forward(r.name) == Some("withdraws"))
+            .filter(|r| !except.contains(&r.name))
             .any(|r| {
                 i64::from(r.class) == class_uid
                     && r.activities.iter().any(|a| i64::from(a.id) == activity_id)
