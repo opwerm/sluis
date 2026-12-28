@@ -576,3 +576,60 @@ requirements:
     tests: [actors/signer/tests/sign.rs]
     verification:
       - {kind: integration-test, ref: "the whole table of caller and form of token, and each condition of the server in front's form"}
+  - id: REQ-EXCH-040
+    area: EXCH
+    statement: "The resource-server library MUST exchange only the token of the caller that it verified, as the server in front with a new assertion of its own, and send nothing for a caller that sluis would refuse."
+    rationale: "A server in front never speaks for another caller than the one it has (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards:
+      - {id: ST-07, section: "2.1", depth: Partial}
+    issues: [830]
+    tests: [sdk/resource/exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "the request and its assertion, and each caller for which nothing is sent"}
+  - id: REQ-EXCH-041
+    area: EXCH
+    statement: "The resource-server library MUST keep an exchanged token per incoming token, audience and scopes, in a bounded number, and give it never past its end or the end of the incoming token."
+    rationale: "A kept token saves a request and lives no longer than what it was made from."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "keeping, renewal, the bound, the two ends and many calls at once"}
+  - id: REQ-EXCH-042
+    area: EXCH
+    statement: "The resource-server library MUST answer a call for which it has no valid exchanged token with a typed refusal or a typed unavailability, and never with another identity."
+    rationale: "A server that falls back to an identity of its own would give a person rights that they do not have."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "a refusal, an outage, each wrong answer and a kept token during an outage"}
+  - id: REQ-EXCH-043
+    area: EXCH
+    statement: "The transport of the resource-server library MUST send an exchanged token only to the one web origin that it is set to."
+    rationale: "A redirect or a mistake in an address would else hand the token to another server."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [830]
+    tests: [sdk/resource/exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "another host, port, scheme, Host header, user information and a redirect"}

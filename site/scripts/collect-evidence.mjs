@@ -38,7 +38,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The source trees that hold tests. Files elsewhere (docs, site, the generated code) are not scanned.
-export const SCAN_DIRS = ['actors', 'cli', 'drivers', 'kits', 'tests', 'tools'];
+export const SCAN_DIRS = ['actors', 'cli', 'drivers', 'kits', 'sdk', 'tests', 'tools'];
 const SKIP_DIRS = new Set(['node_modules', 'target', 'dist', '.git', 'testdata']);
 
 const ID = 'REQ-[A-Z][A-Z0-9]{1,11}-[0-9]{3}';
