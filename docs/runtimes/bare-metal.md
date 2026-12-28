@@ -179,6 +179,10 @@ A lost board is restored with the backup recovery key only when every data key h
 
 In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose recovery key is not in `recovery_keys` is refused; elsewhere `sluis config check` warns (`recovery-keys`). A release before this field refuses a `KeyPlan` that has it, so the new executables and the new documents go to a board in the same deploy.
 
+### Pairs
+
+The keys of an installation can be pairs of an ML-KEM-1024 and a P-384 key in place of P-384 keys ([Move an installation to pairs](/operations/pairs/)). On the boards of the harness, `SLUIS_BOARDS_KEY_FORM=pair` says so to `boards-recipients` and `boards-prepare`. Unset, an installation keeps the form it has, and one with no record has P-384 keys. `boards-recipients` records each board's public pair, and writes a plan of pairs only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in `backup-pairs` in the state directory. **Do not use pairs where the backup matters yet,** and not while a board runs an older build.
+
 ### Backups to a bucket
 
 exporter@ writes two things through blob drivers: the backup job its archives, and the [copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log) its objects. The **folder driver** (`drivers/exporter/fs`) is the default for both. The **S3 driver** (`drivers/exporter/s3`, atoom's [S3 blob driver](https://github.com/opwerm/atoom/blob/master/blob/s3/docs/s3.md) in sluis's host) writes them to buckets. A board gets it from a deploy with `SLUIS_BOARDS_BACKUP_DRIVER=s3`; unset, a board keeps the driver it runs. The deploy installs two units of the driver, `sluis-drv-exporter-s3@.service` for the archives and `sluis-drv-exporter-s3-copy@.service` for the copy of the log, and an exporter@ unit that requires them in place of the two of the folder driver. The folder driver's unit that reads the audit log for the copy is installed and required with either. The packages ship the driver's units and not that variant of the exporter@ unit. What is in the folders is not moved.

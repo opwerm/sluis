@@ -108,7 +108,7 @@ func restoreSmoke() error {
 	}
 
 	fmt.Println("== 2. the backup, with two keys of the smoke's own")
-	keyFile, err := writePlan(cfg, tmp, "")
+	keyFile, err := writePlan(ctx, cfg, tmp, "")
 	if err != nil {
 		return err
 	}
@@ -139,7 +139,8 @@ func restoreSmoke() error {
 	// The folder that `--from` names, and the key: readable by store@'s uid, which the restore runs as. The directory above
 	// them on this host is this user's alone.
 	source := filepath.Join(tmp, "from")
-	identity := filepath.Join(tmp, "identity.der")
+	// A PKCS#8 file of the P-384 key, or a pair file; `store restore` tells them apart by their content.
+	identity := filepath.Join(tmp, "identity")
 	if err := layOut(source, identity, filepath.Join(tmp, "first", "archive"), path.Base(archive.path), keyFile); err != nil {
 		return err
 	}

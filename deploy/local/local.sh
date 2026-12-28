@@ -3,15 +3,26 @@
 #
 #   deploy/local/local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check
 #   deploy/local/local.sh owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end
-#   deploy/local/local.sh key-check | lose-node | new-node | list-recipient ID [LOST] | list-recovery-key ID PUB | vkey
+#   deploy/local/local.sh key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | vkey
+#   deploy/local/local.sh move-to-pairs [--restore PAIR] [RECOVERY_PAIR...]
 #
 # The third line is for a lost node (`just local-lost-node-smoke`). `key-check` prints what `key check` says in the running
-# key@. `lose-node` DELETES the containers and every volume: the keys, the stores, the archives and the audit log. What the
-# run keeps in $state stands for what is not on the node: the config and secret sources. `new-node` then starts, on empty
-# volumes, the drivers of key@ and of the audit transport, starts key@ once with store@ stopped and prints what `key check`
-# says. `list-recipient` adds ID to the recipients of the KeyPlan (and takes LOST out of them) and seeds the config again.
-# `list-recovery-key` lists a backup recovery key: its public key PUB (SubjectPublicKeyInfo, base64url without padding) in
-# `recovery_keys` and its thumbprint ID in the recipients. `vkey` gives the indexer the verifier key of the log that the new node's writer made.
+# key@; with --wraps it also counts the data keys that lack a wrap. `lose-node` DELETES the containers and every volume: the
+# keys, the stores, the archives and the audit log. What the run keeps in $state stands for what is not on the node: the
+# config and secret sources. `new-node` then starts, on empty volumes, the drivers of key@ and of the audit transport, starts
+# key@ once with store@ stopped and prints what `key check` says. `list-recipient` adds a node to the KeyPlan (and takes a
+# lost one out) and seeds the config again; `list-recovery-key` lists a backup recovery key. Their arguments depend on the
+# run's form (below):
+#   p384:  list-recipient ID [LOST_ID]                  list-recovery-key ID PUB
+#   pair:  list-recipient LABEL PAIR [LOST_LABEL]       list-recovery-key PAIR
+# ID is a thumbprint and PUB a SubjectPublicKeyInfo; PAIR is a public pair and LABEL its label, as `key check` prints them;
+# all keys are base64url without padding. `vkey` gives the indexer the verifier key of the log that the new node's writer made.
+#
+# The keys of a run have one form (ADR 0101, docs/reference/signed-config.md): pairs of an ML-KEM-1024 and a P-384 key, or
+# the older P-384 keys. SLUIS_LOCAL_KEY_FORM says it at the first `up`, `pair` by default, and $state/key-form keeps it: a
+# run keeps its form. `move-to-pairs` moves a p384 run to pairs: it lists key@'s pair and the given recovery pairs, puts
+# pairs into the BackupPlan, publishes both plans at once and waits until key@ says it is listed. Every P-384 recovery key
+# that is listed needs its replacement among the arguments. It removes no wrap.
 #
 # The four of the second line are a restore (ADR 0089, docs/operations/restore.md). `restore-window` stops every service
 # but the engine, the store drivers, the config and secret sources and the audit transport, DELETES what the durable and
@@ -44,6 +55,8 @@
 #                            host's firewall lets only some subnets reach the upstream
 #   SLUIS_LOCAL_CLI          the sluis command-line tool the hand-off runs (default dist/local/bin/cli/sluis, which the build
 #                            makes; a run from published images takes it from the release archive)
+#   SLUIS_LOCAL_KEY_FORM     pair (the default of a new run) or p384: the form of the keys of the run, above. Images of a
+#                            release that has no pairs need p384
 #   SLUIS_LOCAL_PRESET       unset or empty (default): the core, with the token certificate off, no intermediate, no hand-off
 #                            and no ca; `certificate`: the opt-in preset that turns the token certificate on (below). `up`
 #                            keeps the preset of the run in $state/preset, and handoff, handoff-check and keyset-check read it
@@ -79,6 +92,10 @@ preset=${SLUIS_LOCAL_PRESET:-}
 case "$preset" in
 '' | certificate) ;;
 *) echo "local: SLUIS_LOCAL_PRESET is '$preset', want certificate or nothing (the core)" >&2; exit 2 ;;
+esac
+case "${SLUIS_LOCAL_KEY_FORM:-}" in
+'' | pair | p384) ;;
+*) echo "local: SLUIS_LOCAL_KEY_FORM is '$SLUIS_LOCAL_KEY_FORM', want pair or p384" >&2; exit 2 ;;
 esac
 compose=(docker compose -f deploy/local/compose.yaml)
 # `restore-end` starts services, as `up` does, under the preset of the run.
@@ -237,7 +254,7 @@ default_subnet() {
 # Only `up`, `tamper` and the restore commands (which create containers) give the network its subnet; down, status and
 # logs read the project.
 case "${1:-}" in
-up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | vkey)
+up | tamper | restore | restore-window | restore-end | new-node | list-recipient | list-recovery-key | move-to-pairs | vkey)
 	subnet=${SLUIS_LOCAL_SUBNET:-$(default_subnet)}
 	mkdir -p "$state"
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$state/network.yaml"
@@ -282,12 +299,46 @@ config_source() {
 	fi
 }
 
+# run_form prints the form of the run's keys: what $state/key-form says; p384 for a run from before that file; for a new
+# run, SLUIS_LOCAL_KEY_FORM or pair.
+run_form() {
+	if [ -s "$state/key-form" ]; then
+		cat "$state/key-form"
+	elif [ -s "$state/preset" ] || [ -s "$state/recipients" ]; then
+		echo p384
+	else
+		echo "${SLUIS_LOCAL_KEY_FORM:-pair}"
+	fi
+}
+
+# is_thumbprint, is_label and is_pair say whether an argument has the form of an RFC 7638 thumbprint, of the label of a pair
+# or of a public pair (1,665 bytes are 2,220 characters of base64url).
+is_thumbprint() { [[ "$1" =~ ^[A-Za-z0-9_-]{43}$ ]]; }
+is_label() { [[ "$1" =~ ^[a-z2-7]{52}$ ]]; }
+is_pair() { [ "${#1}" -eq 2220 ] && [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; }
+
+# report_line prints the value of the line `NAME: value` of a report of `key check`.
+report_line() { sed -n "s/^$2: //p" <<<"$1"; } # report NAME
+
 # seed_config writes the config sources as plain documents, with the recipients of the KeyPlan when the run has learned them.
+# A run of pairs keeps the pair of each node in $state/node-keys (`LABEL PAIR` lines) and gets a BackupPlan of pairs from
+# $state/backup-keys (`ROLE PAIR` lines), made once: nobody holds those private halves, as nobody holds those of the committed
+# BackupPlan.
 seed_config() {
 	local extra=()
-	[ ! -s "$state/recipients" ] || extra=(-recipients "$state/recipients")
+	if [ "$(run_form)" = pair ]; then
+		if [ -s "$state/node-keys" ]; then
+			# The label of a line is for this script alone; config-seed computes its own from the pair.
+			awk '$1 !~ /^#/ && NF == 2 { print $2 }' "$state/node-keys" >"$state/node-keys.pub"
+			extra+=(-node-keys "$state/node-keys.pub")
+		fi
+		[ -s "$state/backup-keys" ] || go run ./tools/harness/config-seed -new-backup-keys "$state/backup-keys" || return 1
+		extra+=(-backup-keys "$state/backup-keys")
+	else
+		[ ! -s "$state/recipients" ] || extra+=(-recipients "$state/recipients")
+	fi
 	[ ! -s "$state/recovery-keys" ] || extra+=(-recovery-keys "$state/recovery-keys")
-	config_source
+	config_source || return 1
 	go run ./tools/harness/config-seed -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
 		-out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${extra[@]}"
 }
@@ -351,11 +402,21 @@ cmd_up() {
 		echo "local: this run was started as '$(<"$state/preset")' and SLUIS_LOCAL_PRESET says '${preset:-core}'; run 'just local-down' first" >&2
 		exit 1
 	fi
+	# The form of the keys is the run's too, and is read before anything makes the run look like an older one.
+	local form listed_file
+	form=$(run_form)
+	if [ -n "${SLUIS_LOCAL_KEY_FORM:-}" ] && [ "$SLUIS_LOCAL_KEY_FORM" != "$form" ]; then
+		echo "local: this run has keys of the form '$form' and SLUIS_LOCAL_KEY_FORM says '$SLUIS_LOCAL_KEY_FORM'; a run keeps its form. Move a p384 run with 'deploy/local/local.sh move-to-pairs', or run 'just local-down' first" >&2
+		exit 1
+	fi
 	mkdir -p "$state"
 	printf '%s\n' "${preset:-core}" >"$state/preset"
+	printf '%s\n' "$form" >"$state/key-form"
 	prepare
 	images
-	if [ ! -s "$state/recipients" ]; then
+	listed_file=$state/recipients
+	[ "$form" = p384 ] || listed_file=$state/node-keys
+	if [ ! -s "$listed_file" ]; then
 		"${compose[@]}" up -d --wait --wait-timeout 180 key || { echo "local: key@ and what it needs did not become healthy; see 'just local-logs key store'" >&2; exit 1; }
 		list_recipients
 	fi
@@ -379,35 +440,74 @@ need_preset() {
 
 # key_check runs key@'s check command inside its container, with the flags the container serves with, and prints its
 # report: the thumbprint of the wrapping key, whether the KeyPlan lists it, and how many recipients it lists. The exit
-# status is the check's.
+# status is the check's. Its arguments (--wraps) go before the flags of the container: the list of these ends with an empty
+# line, and a command reads no flag after an empty argument.
 key_check() {
 	local id args
 	id=$("${compose[@]}" ps -q key)
 	[ -n "$id" ] || { echo "local: key@ is not running" >&2; return 1; }
 	mapfile -t args < <(docker inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' "$id")
-	"${compose[@]}" exec -T key "$exec_key" check "${args[@]:1}"
+	"${compose[@]}" exec -T key "$exec_key" check "$@" "${args[@]:1}"
 }
 
-# list_recipients is the second phase of `up`: it reads the thumbprint of key@'s wrapping key, lists it in the
-# KeyPlan, and waits until key@ reports it as listed. It does nothing when the run already lists it.
-list_recipients() {
-	local id="" listed="" n
-	if [ ! -s "$state/recipients" ]; then
-		id=$(key_check 2>/dev/null | sed -n 's/^wrapping key id: //p')
-		[[ "$id" =~ ^[A-Za-z0-9_-]{43}$ ]] || { echo "local: key@'s check gave no wrapping key id" >&2; exit 1; }
-		printf '# the wrapping key of key@ on this run (key check)\n%s\n' "$id" >"$state/recipients"
-		seed_config >/dev/null
-		chmod 0644 "$seed"/config/*.jws
-		# The documents go into the config volume again; store@ sees the new KeyPlan and reloads it.
-		"${compose[@]}" run --rm --no-deps init >/dev/null
-	fi
+# publish_seed puts the seeded documents into the config volume again; store@ sees them and reloads.
+publish_seed() {
+	chmod 0644 "$seed"/config/*.jws
+	"${compose[@]}" run --rm --no-deps init >/dev/null
+}
+
+# publish_config seeds the config and puts it into the config volume: every document at once.
+publish_config() {
+	seed_config >/dev/null
+	publish_seed
+}
+
+# wait_listed waits until key@ reports its wrapping key, and in a run of pairs its pair, as listed by the KeyPlan.
+wait_listed() {
+	local report n form
+	form=$(run_form)
 	for n in $(seq 1 60); do
-		listed=$(key_check 2>/dev/null | sed -n 's/^wrapping key listed: //p' || true)
-		[ "$listed" != true ] || { echo "local: the KeyPlan lists key@'s wrapping key"; return 0; }
+		report=$(key_check 2>/dev/null || true)
+		if [ "$(report_line "$report" "wrapping key listed")" = true ]; then
+			[ "$form" = p384 ] || [ "$(report_line "$report" "pair listed")" = true ] || { sleep 1; continue; }
+			echo "local: the KeyPlan lists key@'s wrapping key"
+			return 0
+		fi
 		sleep 1
 	done
 	echo "local: key@ does not see its wrapping key in the KeyPlan after 60 s; see 'just local-logs store key'" >&2
 	exit 1
+}
+
+# list_recipients is the second phase of `up`: it reads the thumbprint of key@'s wrapping key, or in a run of pairs its
+# public pair, lists it in the KeyPlan, and waits until key@ reports it as listed. It does nothing when the run already
+# lists it.
+list_recipients() {
+	local id="" report="" label="" public="" n
+	if [ "$(run_form)" = p384 ]; then
+		if [ ! -s "$state/recipients" ]; then
+			id=$(key_check 2>/dev/null | sed -n 's/^wrapping key id: //p')
+			is_thumbprint "$id" || { echo "local: key@'s check gave no wrapping key id" >&2; exit 1; }
+			printf '# the wrapping key of key@ on this run (key check)\n%s\n' "$id" >"$state/recipients"
+			publish_config
+		fi
+	elif [ ! -s "$state/node-keys" ]; then
+		# The serving key@ makes its pair when it starts.
+		for n in $(seq 1 30); do
+			report=$(key_check 2>/dev/null || true)
+			label=$(report_line "$report" "pair label")
+			[ -z "$label" ] || break
+			sleep 1
+		done
+		public=$(report_line "$report" "pair public key")
+		if ! is_label "$label" || ! is_pair "$public"; then
+			echo "local: key@'s check gave no pair; see 'just local-logs key'. Images of a release without pairs need SLUIS_LOCAL_KEY_FORM=p384" >&2
+			exit 1
+		fi
+		printf '# the pair of key@ on this run (key check): LABEL PAIR\n%s %s\n' "$label" "$public" >"$state/node-keys"
+		publish_config
+	fi
+	wait_listed
 }
 
 # publish_vkey gives the indexer the verifier key of the audit log. The writer logs the public half of its log key when it
@@ -674,28 +774,125 @@ cmd_new_node() {
 	echo "local: key check ended with status $status"
 }
 
-cmd_list_recipient() { # id [lost-id]
-	local id=${1:-} lost=${2:-} line
-	[[ "$id" =~ ^[A-Za-z0-9_-]{43}$ ]] || { echo "usage: local.sh list-recipient ID [LOST]" >&2; exit 2; }
-	own_project
-	{
-		while IFS= read -r line; do
-			[ -n "$lost" ] && [ "$line" = "$lost" ] || printf '%s\n' "$line"
-		done <"$state/recipients"
-		printf '%s\n' "$id"
-	} >"$state/recipients.new"
-	mv "$state/recipients.new" "$state/recipients"
-	seed_config >/dev/null
-	chmod 0644 "$seed"/config/*.jws
-	"${compose[@]}" run --rm --no-deps init >/dev/null
+cmd_list_recipient() { # p384: id [lost-id]; pair: label pair [lost-label]
+	local form line id label public lost
+	form=$(run_form)
+	if [ "$form" = p384 ]; then
+		id=${1:-} lost=${2:-}
+		is_thumbprint "$id" || { echo "usage: local.sh list-recipient ID [LOST_ID] (this run has P-384 keys)" >&2; exit 2; }
+		own_project
+		{
+			while IFS= read -r line; do
+				[ -n "$lost" ] && [ "$line" = "$lost" ] || printf '%s\n' "$line"
+			done <"$state/recipients"
+			printf '%s\n' "$id"
+		} >"$state/recipients.new"
+		mv "$state/recipients.new" "$state/recipients"
+	else
+		label=${1:-} public=${2:-} lost=${3:-}
+		{ is_label "$label" && is_pair "$public" && { [ -z "$lost" ] || is_label "$lost"; }; } ||
+			{ echo "usage: local.sh list-recipient LABEL PAIR [LOST_LABEL] (this run has pairs)" >&2; exit 2; }
+		own_project
+		{
+			while IFS= read -r line; do
+				case "$line" in
+				"$label "*) ;;
+				*) [ -n "$lost" ] && [ "${line%% *}" = "$lost" ] || printf '%s\n' "$line" ;;
+				esac
+			done <"$state/node-keys"
+			printf '%s %s\n' "$label" "$public"
+		} >"$state/node-keys.new"
+		mv "$state/node-keys.new" "$state/node-keys"
+	fi
+	publish_config
 }
 
-cmd_list_recovery_key() { # id public-key
+cmd_list_recovery_key() { # p384: id public-key; pair: pair
 	local id=${1:-} public=${2:-}
-	[[ "$public" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: local.sh list-recovery-key ID PUB" >&2; exit 2; }
+	if [ "$(run_form)" = pair ]; then
+		is_pair "$id" && [ -z "$public" ] || { echo "usage: local.sh list-recovery-key PAIR (this run has pairs)" >&2; exit 2; }
+		own_project
+		printf '%s\n' "$id" >>"$state/recovery-keys"
+		publish_config
+		return
+	fi
+	[[ "$public" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: local.sh list-recovery-key ID PUB (this run has P-384 keys)" >&2; exit 2; }
 	own_project
 	printf '%s\n' "$public" >>"$state/recovery-keys"
 	cmd_list_recipient "$id"
+}
+
+# cmd_move_to_pairs moves a run of P-384 keys to pairs (ADR 0101; docs/operations/pairs.md): key@'s pair and the recovery
+# pairs go into the KeyPlan, pairs go into the BackupPlan, both are published at once, and the command waits until key@ says
+# it is listed. Every refusal is before anything is written, and no wrap is removed.
+cmd_move_to_pairs() {
+	local restore="" recovery=() usage="usage: local.sh move-to-pairs [--restore PAIR] [RECOVERY_PAIR...]"
+	while [ $# -gt 0 ]; do
+		if [ "$1" = --restore ]; then
+			[ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+			restore=$2
+			is_pair "$restore" || { echo "$usage: --restore is not a public pair (2220 characters of base64url)" >&2; exit 2; }
+			shift 2
+		else
+			is_pair "$1" || { echo "$usage: an argument is not a public pair (2220 characters of base64url)" >&2; exit 2; }
+			recovery+=("$1")
+			shift
+		fi
+	done
+	own_project
+	restore_env
+	[ "$(run_form)" = p384 ] || { echo "local: this run has pairs already; nothing was changed" >&2; exit 1; }
+	local listed_ids=0 older=0 report id label public
+	listed_ids=$(grep -cE '^[A-Za-z0-9_-]{43}$' "$state/recipients" || true)
+	[ ! -s "$state/recovery-keys" ] || older=$(grep -c . "$state/recovery-keys" || true)
+	if [ "${#recovery[@]}" -lt "$older" ]; then
+		echo "local: the KeyPlan lists $older P-384 recovery key(s): give each its replacement as a public pair ('store restore pair' makes one). Nothing was changed" >&2
+		exit 1
+	fi
+	report=$(key_check 2>/dev/null || true)
+	id=$(report_line "$report" "wrapping key id")
+	label=$(report_line "$report" "pair label")
+	public=$(report_line "$report" "pair public key")
+	if ! is_label "$label" || ! is_pair "$public"; then
+		echo "local: key@'s check gives no pair: is this a release with pairs, and does key@ run? Nothing was changed" >&2
+		exit 1
+	fi
+	if [ "$(report_line "$report" "wrapping key listed")" != true ] || ! grep -qxF -- "$id" "$state/recipients"; then
+		echo "local: the KeyPlan of this run does not list key@'s wrapping key; nothing was changed" >&2
+		exit 1
+	fi
+	if [ "$listed_ids" -ne $((older + 1)) ]; then
+		echo "local: the KeyPlan lists recipients that are neither this node nor its recovery keys (a lost node?): a plan of pairs has no pair for them. Nothing was changed" >&2
+		exit 1
+	fi
+	[ -s "$state/backup-keys" ] || go run ./tools/harness/config-seed -new-backup-keys "$state/backup-keys"
+	{
+		while IFS=' ' read -r role value; do
+			case "$role" in
+			restore) value=${restore:-$value} ;;
+			recovery) value=${recovery[0]:-$value} ;;
+			esac
+			printf '%s %s\n' "$role" "$value"
+		done <"$state/backup-keys"
+	} >"$state/backup-keys.new"
+	mv "$state/backup-keys.new" "$state/backup-keys"
+	# What the run had is put aside, and put back if the new plans cannot be made.
+	mv "$state/recipients" "$state/recipients.p384"
+	[ ! -e "$state/recovery-keys" ] || mv "$state/recovery-keys" "$state/recovery-keys.p384"
+	printf '# the pair of key@ on this run (key check): LABEL PAIR\n%s %s\n' "$label" "$public" >"$state/node-keys"
+	[ "${#recovery[@]}" -eq 0 ] || printf '%s\n' "${recovery[@]}" >"$state/recovery-keys"
+	printf 'pair\n' >"$state/key-form"
+	if ! seed_config >/dev/null; then
+		rm -f "$state/node-keys" "$state/recovery-keys"
+		mv "$state/recipients.p384" "$state/recipients"
+		[ ! -e "$state/recovery-keys.p384" ] || mv "$state/recovery-keys.p384" "$state/recovery-keys"
+		printf 'p384\n' >"$state/key-form"
+		echo "local: the plans of pairs could not be made; nothing was published" >&2
+		exit 1
+	fi
+	publish_seed
+	wait_listed
+	echo "local: the run has pairs. key@ adds the pair wraps within a few minutes: 'deploy/local/local.sh key-check --wraps' until no data key lacks one"
 }
 
 case "${1:-}" in
@@ -712,11 +909,18 @@ owns) own_project ;;
 restore-window) cmd_restore_window ;;
 restore) shift; cmd_restore "$@" ;;
 restore-end) cmd_restore_end ;;
-key-check) own_project; need_env_quiet; key_check ;;
+key-check)
+	shift
+	[ $# -eq 0 ] || [ "$*" = --wraps ] || { echo "usage: local.sh key-check [--wraps]" >&2; exit 2; }
+	own_project
+	need_env_quiet
+	key_check "$@"
+	;;
+move-to-pairs) shift; cmd_move_to_pairs "$@" ;;
 lose-node) cmd_lose_node ;;
 new-node) cmd_new_node ;;
 list-recipient) shift; cmd_list_recipient "$@" ;;
 list-recovery-key) shift; cmd_list_recovery_key "$@" ;;
 vkey) own_project; need_env_quiet; publish_vkey ;;
-*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check | lose-node | new-node | list-recipient ID [LOST] | list-recovery-key ID PUB | vkey" >&2; exit 2 ;;
+*) echo "usage: local.sh up | down | status | logs [service...] | reseed | tamper | handoff | handoff-check | keyset-check | owns | restore-window | restore plan|apply FROM KEY SHA384 [FLAG...] | restore-end | key-check [--wraps] | lose-node | new-node | list-recipient ... | list-recovery-key ... | move-to-pairs [--restore PAIR] [RECOVERY_PAIR...] | vkey" >&2; exit 2 ;;
 esac
