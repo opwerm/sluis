@@ -110,8 +110,14 @@ fn action(name: &str) -> anyhow::Result<Option<Act>> {
 /// What one record says, in the words of its members.
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
-    Revoke { kids: Vec<String>, reason: String },
-    Secret { store: String, path: String },
+    Revoke {
+        kids: Vec<String>,
+        reason: String,
+    },
+    Secret {
+        store: String,
+        path: String,
+    },
     /// The id of a passkey's item.
     PasskeyGone(String),
     StoreKey(String),
@@ -165,11 +171,9 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
             Effect::PasskeyGone(text("passkey").ok_or_else(incomplete)?.to_owned())
         }
         Act::SignIn | Act::Passkey if success => Effect::Counted,
-        Act::StoreKey
-        | Act::Certificate
-        | Act::SignIn
-        | Act::Passkey
-        | Act::PasskeyRemove => Effect::Nothing,
+        Act::StoreKey | Act::Certificate | Act::SignIn | Act::Passkey | Act::PasskeyRemove => {
+            Effect::Nothing
+        }
     })
 }
 

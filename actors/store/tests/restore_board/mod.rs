@@ -137,8 +137,7 @@ fn row<'a>(p: &'a Plan, kind: &str) -> &'a store::restore::plan::Row {
 /// verifies: REQ-BACKUP-047, REQ-BACKUP-108
 #[tokio::test]
 async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
-    let (lost, archive, mut input) =
-        ready_with([PASSKEY, PASSKEY_KEPT].map(held).to_vec()).await;
+    let (lost, archive, mut input) = ready_with([PASSKEY, PASSKEY_KEPT].map(held).to_vec()).await;
     let (revoked, added) = revocation();
     input.add.push(added);
     input.withhold = [SECRET, VERSION, PASSKEY].map(str::to_owned).to_vec();
@@ -199,7 +198,11 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         .collect();
     assert!(held.iter().any(|k| k == KEPT) && held.contains(&revoked));
     assert!(held.iter().any(|k| k == PASSKEY_KEPT));
-    assert!(!held.iter().any(|k| [SECRET, VERSION, PASSKEY].contains(&k.as_str())));
+    assert!(
+        !held
+            .iter()
+            .any(|k| [SECRET, VERSION, PASSKEY].contains(&k.as_str()))
+    );
     let to = lost.node.label();
     assert_eq!(
         held.iter()
