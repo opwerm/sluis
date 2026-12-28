@@ -15,6 +15,8 @@ Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
 > **Amended 2026-12-27 by [0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/).** "The class of a session comes from policy, not from the client" means the reviewed configuration of the installation: `session_class` of a declared client, and `ClientDocumentGate` for a client known by its metadata document.
 
+> **Amended 2026-12-28 by [0104](/decisions/0104-an-app-on-the-persons-computer-may-use-the-name-localhost/).** Under "The client declaration", a `public` client with the profile `native` may also register an `http` redirect on the name `localhost`. It never stands for a loopback address, and neither stands for it.
+
 ## Context
 
 A client is authority: it decides which redirects receive codes, which grants a token carries and how long a session lasts. So the question is who writes a client.

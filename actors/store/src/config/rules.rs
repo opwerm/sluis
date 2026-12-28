@@ -506,13 +506,37 @@ pub fn has_userinfo(after_scheme: &str) -> bool {
     after_scheme[..end].contains('@')
 }
 
-/// A client's redirect URI (REQ-AUTHN-004): `https`, or `http` on a loopback IP literal, `127.0.0.1` or `[::1]`, with
-/// any port or none (RFC 8252 section 7.3). `localhost` is a name that may not resolve to loopback (RFC 8252 section
-/// 8.3), so it is refused like any other host. This holds for every client kind and every environment.
+const NOT_A_REDIRECT: &str = "must be https, or http on a loopback IP literal";
+
+/// One of a client's `redirects` (ADR 0104): [`check_redirect`], and for a public client with the `native` profile also
+/// `http` on the name `localhost`, in every environment. Every other client is refused that name.
+fn check_client_redirect(s: &str, native: bool) -> Result<(), &'static str> {
+    if localhost_http(s) {
+        // The authority is `localhost` and a port, so there is nothing more to check of it.
+        check_url(s)?;
+        return if native {
+            Ok(())
+        } else {
+            Err("http on localhost is for a public client with the native profile only")
+        };
+    }
+    check_redirect(s).map_err(|rule| {
+        if native && rule == NOT_A_REDIRECT {
+            "must be https, or http on a loopback IP literal or on localhost"
+        } else {
+            rule
+        }
+    })
+}
+
+/// A redirect URI without the name (REQ-AUTHN-004), as a post-logout redirect and a back-channel logout address are held:
+/// `https`, or `http` on a loopback IP literal, `127.0.0.1` or `[::1]`, with any port or none (RFC 8252 section 7.3).
+/// `localhost` is a name that may not resolve to loopback (RFC 8252 section 8.3), so it is refused like any other host.
+/// This holds for every client kind and every environment.
 fn check_redirect(s: &str) -> Result<(), &'static str> {
     check_url(s)?;
     if !(s.starts_with("https://") || loopback_http(s)) {
-        return Err("must be https, or http on a loopback IP literal");
+        return Err(NOT_A_REDIRECT);
     }
     if !authority_is_an_origin(s) {
         return Err(
@@ -573,14 +597,23 @@ fn authority_is_an_origin(url: &str) -> bool {
 /// of 1 to 65535, followed by nothing, a path, a query or a fragment. A userinfo part or any other host is not.
 #[must_use]
 pub fn loopback_http(s: &str) -> bool {
+    http_on(s, &["127.0.0.1", "[::1]"])
+}
+
+/// [`loopback_http`] for the name `localhost`, in this spelling only. It is apart from it because only a native app's
+/// `redirects` may use the name (ADR 0104): an issuer, an upstream, a key set and a logout address never do.
+fn localhost_http(s: &str) -> bool {
+    http_on(s, &["localhost"])
+}
+
+/// Whether `s` is an `http` URL whose authority is one of `hosts` as written, with an optional port of 1 to 65535.
+fn http_on(s: &str, hosts: &[&str]) -> bool {
     let Some(rest) = s.strip_prefix("http://") else {
         return false;
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
-    let port = authority
-        .strip_prefix("127.0.0.1")
-        .or_else(|| authority.strip_prefix("[::1]"));
+    let port = hosts.iter().find_map(|h| authority.strip_prefix(h));
     match port {
         Some("") => true,
         Some(p) => p.strip_prefix(':').is_some_and(|n| {
@@ -1125,10 +1158,16 @@ fn grant_name(s: &str) -> bool {
     sluis_vocab::GrantName::split(s).is_some()
 }
 
+/// Whether the client is a public one with the `native` profile: an app on the person's own computer.
+fn native_app(c: &pb::InstallationClient) -> bool {
+    c.kind == "public" && c.profile == "native"
+}
+
 fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
     named(&c.id, id, "id")?;
     for (i, r) in c.redirects.iter().enumerate() {
-        check_redirect(r).or_else(|rule| no(format!("redirects[{i}]"), rule))?;
+        check_client_redirect(r, native_app(c))
+            .or_else(|rule| no(format!("redirects[{i}]"), rule))?;
     }
     // Where a browser may go back to after a sign-out that the client started: an address of the same kind as a redirect
     // (REQ-AUTHN-090).
@@ -1839,8 +1878,9 @@ fn declared(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
 /// HTTP is for a development boundary only, and there only on a loopback IP literal, `127.0.0.1` or `[::1]`, never a name such
 /// as `localhost` and never another address (REQ-SEC-037; RFC 8252 section 8.3). The one exception outside development is the
 /// loopback redirect of a public client with the `native` profile (ADR 0021; RFC 8252 section 7.3): an app on the person's
-/// own host. A browser, confidential or exchange client has no such case. The rule of one item has already refused every
-/// plain-http redirect that is not on loopback (REQ-AUTHN-004).
+/// own host. Its `redirects`, and only they, may use the name `localhost` too (ADR 0104). A browser, confidential or
+/// exchange client has no such case. The rule of one item has already refused every other plain-http redirect
+/// (REQ-AUTHN-004).
 fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     let development = b.environment == "development";
     let why = if development {
@@ -1881,14 +1921,15 @@ fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     }
     if !development {
         for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
-            let native = c.kind == "public" && c.profile == "native";
-            for (field, addresses) in [
-                ("redirects", &c.redirects),
-                ("post_logout_redirects", &c.post_logout_redirects),
+            let native = native_app(&c);
+            for (field, addresses, by_name) in [
+                ("redirects", &c.redirects, true),
+                ("post_logout_redirects", &c.post_logout_redirects, false),
             ] {
+                let own_host = |r: &str| loopback_http(r) || (by_name && localhost_http(r));
                 if let Some(i) = addresses
                     .iter()
-                    .position(|r| !r.starts_with("https://") && !(native && loopback_http(r)))
+                    .position(|r| !r.starts_with("https://") && !(native && own_host(r)))
                 {
                     return Err(at(
                         "InstallationClient",
@@ -3121,7 +3162,7 @@ mod tests {
             ),
             (
                 "http://localhost/cb",
-                "must be https, or http on a loopback IP literal",
+                "http on localhost is for a public client with the native profile only",
             ),
             (
                 "http://127.0.0.1:0/cb",
@@ -3151,6 +3192,76 @@ mod tests {
                 rule,
             );
             assert!(!e.contains("app.local.test"), "{e}");
+        }
+    }
+
+    /// A client of `kind` and `profile` with these `redirects`, in a set of `environment` that is otherwise sound.
+    fn redirecting(environment: &str, kind: &str, profile: &str, redirects: &[&str]) -> Set {
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = environment.into();
+        });
+        edit(&mut s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.issuer = "https://idp.example.com".into();
+        });
+        edit(
+            &mut s,
+            "InstallationClient",
+            "example-app",
+            |c: &mut pb::InstallationClient| {
+                c.kind = kind.into();
+                c.profile = profile.into();
+                c.redirects = strings(redirects);
+            },
+        );
+        s
+    }
+
+    /// verifies: REQ-AUTHN-004
+    #[test]
+    fn only_a_public_native_client_may_redirect_to_the_name_localhost() {
+        for environment in ["development", "staging", "production"] {
+            // The set rules that do not hold in production are not this test's: the item rule and the floor are.
+            if environment != "production" {
+                passes(&redirecting(
+                    environment,
+                    "public",
+                    "native",
+                    &[
+                        "http://localhost/cb",
+                        "http://localhost:8250/cb",
+                        "http://127.0.0.1/cb",
+                    ],
+                ));
+            }
+            for (kind, profile) in [("public", "browser"), ("public", ""), ("confidential", "")] {
+                let e = refused(
+                    &redirecting(environment, kind, profile, &["http://localhost/cb"]),
+                    "InstallationClient example-app: redirects[0]: ",
+                    "http on localhost is for a public client with the native profile only",
+                );
+                assert!(!e.contains("localhost/cb"), "{e}");
+            }
+        }
+        refused(
+            &exchange(|c| c.redirects = strings(&["http://localhost/cb"])),
+            "InstallationClient ci: redirects[0]: ",
+            "http on localhost is for a public client with the native profile only",
+        );
+        for bad in [
+            "http://localhost./cb",
+            "http://LOCALHOST/cb",
+            "http://app.localhost/cb",
+            "http://localhost.example.org/cb",
+            "http://localhost:0/cb",
+            "http://localhost:65536/cb",
+            "http://localhost:/cb",
+        ] {
+            refused(
+                &redirecting("development", "public", "native", &[bad]),
+                "InstallationClient example-app: redirects[0]: ",
+                "must be https, or http on a loopback IP literal or on localhost",
+            );
         }
     }
 

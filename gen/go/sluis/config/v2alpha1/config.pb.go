@@ -594,7 +594,8 @@ type InstallationClient struct {
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // the client id: the id of the item
 	// "public", "confidential" or "exchange"
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	// the allowed redirect URIs: https, or http on a loopback address
+	// the allowed redirect URIs: https, or http on a loopback address; a public client with the native profile may also use
+	// http on the name localhost (ADR 0104)
 	Redirects []string `protobuf:"bytes,3,rep,name=redirects,proto3" json:"redirects,omitempty"`
 	// what the client requires of a sign-in: grant names, <scope>:<thing>:<role> or <scope>:<vendor>:<project>:<customer>:<role>
 	// (ADR 0055), no wildcard

@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 )
 
 // Fuzz targets for the parameters that session takes from a client (REQ-SEC-007: authorization and token parameter
@@ -22,6 +24,8 @@ func FuzzAuthorizeParameters(f *testing.F) {
 		{"profile", "\n", "é", strings.Repeat("A", 44), "https://app.example.test/cb#f"},
 		{"openid\tprofile", strings.Repeat("s", 257), strings.Repeat("n", 257), "====", "https://u:p@app.example.test/cb"},
 		{"openid openid", "%", "~", strings.Repeat("-", 43), "HTTP://127.0.0.1/cb"},
+		{"openid", "s", "n", "", "http://localhost:43210/cb"},
+		{"openid", "s", "n", "", "http://LOCALHOST./cb"},
 		{"", "", "", "", ""},
 	} {
 		f.Add(s[0], s[1], s[2], s[3], s[4])
@@ -76,7 +80,34 @@ func FuzzAuthorizeParameters(f *testing.F) {
 				t.Fatalf("%q matched over plain http off loopback", redirect)
 			}
 		}
+		// A native app's redirects may also be on the name localhost, and nothing else widens (ADR 0104).
+		names := []string{"https://app.example.test/cb", "http://localhost/cb"}
+		native := &configv2alpha1.InstallationClient{Kind: "public", Profile: "native", Redirects: names}
+		if clientRedirectRegistered(native, redirect) && redirect != names[0] {
+			u, err := url.Parse(redirect)
+			if err != nil || u.Scheme != "http" || u.Hostname() != "localhost" || u.User != nil || strings.Contains(redirect, "#") {
+				t.Fatalf("%q matched the name localhost", redirect)
+			}
+		}
+		browser := &configv2alpha1.InstallationClient{Kind: "public", Profile: "browser", Redirects: names}
+		if clientRedirectRegistered(browser, redirect) && redirect != names[0] {
+			t.Fatalf("%q matched for a browser", redirect)
+		}
 	})
+}
+
+// The name localhost is for `redirects` only (ADR 0104): a post-logout redirect on it matches nothing, even registered.
+//
+// verifies: REQ-AUTHN-090
+func TestAPostLogoutRedirectIsNeverOnTheNameLocalhost(t *testing.T) {
+	cl := &configv2alpha1.InstallationClient{Kind: "public", Profile: "native", PostLogoutRedirects: []string{"http://localhost/bye"}}
+	for _, environment := range []string{"development", "production"} {
+		for _, uri := range []string{"http://localhost/bye", "http://localhost:43210/bye"} {
+			if mayReturn(environment, cl, uri) {
+				t.Errorf("%s: %s is allowed", environment, uri)
+			}
+		}
+	}
 }
 
 // FuzzTokenParameters holds the checks on what a client sends to the token endpoint: the code, the PKCE verifier, and the

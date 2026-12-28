@@ -329,9 +329,10 @@ func (s *Service) showConsent(ctx context.Context, a *admission, c consentShown,
 	if err != nil {
 		return nil, unavailable("boundary", err)
 	}
+	// An answer that stays on this computer says so, and names the host as the redirect has it (ADR 0104).
 	where := redirectTo.Host
-	if loopbackIP(redirectTo.Hostname()) {
-		where = "an application on this computer"
+	if host := redirectTo.Hostname(); loopbackIP(host) || (redirectTo.Scheme == "http" && host == localhostName) {
+		where = "an application on this computer (" + redirectTo.Host + ")"
 	}
 	body := consentBody(consentView{
 		client: a.client.GetDisplayName(), where: where, resource: c.resource.resource.GetDisplayName(), uri: c.resource.uri(),
@@ -511,7 +512,7 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 		return restart(reasonClient)
 	}
 	// The answer goes only where the client's declaration allows it now.
-	if !redirectRegistered(cl.GetRedirects(), p.GetRedirectUri()) || !plainRedirectAllowed(b.GetEnvironment(), cl, p.GetRedirectUri()) {
+	if !clientRedirectRegistered(cl, p.GetRedirectUri()) || !plainRedirectAllowed(b.GetEnvironment(), cl, p.GetRedirectUri()) {
 		return restart(reasonRedirectURI)
 	}
 	maxAge := int64(agentAuthMaxAge / time.Second)

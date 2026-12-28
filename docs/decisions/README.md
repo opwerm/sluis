@@ -95,6 +95,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0021](0021-clients.md) | Clients: installation clients are config, tenant clients are durable, and a self-described client is admitted only from allow-listed hosts | core | Accepted; partly superseded by 0051 |
 | [0097](0097-a-token-names-the-agent-beside-the-person.md) | A token names the agent beside the person, and a server behind another gets a token of its own | core | Accepted |
 | [0100](0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it.md) | A person allows an agent on a page of its own, once for each session, and an operator's hold ends it when the person leaves | core | Accepted |
+| [0104](0104-an-app-on-the-persons-computer-may-use-the-name-localhost.md) | An app on the person's own computer may use the name `localhost` in its redirect | core | Accepted |
 | [0038](0038-fapi-2-profile.md) | FAPI 2.0 is a profile a client declares, with PAR, DPoP, private-key client authentication and its own signing algorithm, and sender constraint is declared per audience | core | Accepted |
 | [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
 | [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
