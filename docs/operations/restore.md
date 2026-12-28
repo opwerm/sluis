@@ -158,6 +158,8 @@ store restore prepare --boundary NAME --from DIR --identity FILE --expect-sha384
 - `--identity` is a key that opens the data keys, so the backup recovery key will do.
 - `--log` is the folder of one log in the copy. **Its name is the log's id**, as `AuditLog` has it. `--log-key` is that log's `verifier_key`. Give both once for each log and each copy.
 - The log must hold the fact `backup.completed` of the archive, so take the copy after that fact was filed.
+- Take the `store` program of the release that the node ran, or a later one. An older one refuses the log, and a build without a version is older than every release.
+- The list of what was written since starts 60 seconds before the archive, so a secret that was written just before it is named too, and is restored.
 - `prepare` cannot know what was recorded after the newest checkpoint of the copy. It prints the time of the newest record: compare it with the time you lost the service.
 
 The document then revokes the keys again and leaves the deleted secrets out. The lists that `prepare` prints are for you alone and are not in the document. Keep them: write the withheld secrets again, and write or rotate those that were written since the archive. Records of a tenant that is newer than the archive cannot be opened: when `prepare` says that some of them may be deletions or revocations, they were **not** applied, so compare the secrets with that tenant before users are let in.

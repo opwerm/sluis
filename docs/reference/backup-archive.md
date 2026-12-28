@@ -42,7 +42,7 @@ There are two methods, and each has its own bounds. A reader refuses a header wi
 | `ECDH-P384-HKDF-SHA384-A256KW`, [for a P-384 key](#the-wrap-for-a-p-384-key) | The [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) thumbprint, 43 characters | At most 1024 bytes | 1 to 1024 bytes |
 | `atoom-key-pair-v1`, [for a pair](#the-wrap-for-a-pair) | The label of the pair, 52 characters | Exactly 1665 bytes | Exactly 48 bytes |
 
-**The backup job writes the method that its `BackupPlan` asks for:** the first for a plan of P-384 keys, the second for a [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan). One archive holds one method only. [A restore](/operations/restore/#a-restore-with-pairs) opens both. **Do not use a plan of pairs where the backup matters yet:** the move to pairs has not been run on a board yet.
+**The backup job writes the method that its `BackupPlan` asks for:** the first for a plan of P-384 keys, the second for a [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan). One archive holds one method only. [A restore](/operations/restore/#a-restore-with-pairs) opens both. **Do not use a plan of pairs where the backup matters yet:** it was run on one test board only ([Move an installation to pairs](/operations/pairs/)).
 
 - **The header is at most 64 KiB,** whatever its recipients are. A recipient that is a pair takes about 2.4 KB, so a header with 16 of them has about 39 KB.
 - **It is in clear.** Whoever holds an archive sees the name of the boundary and which public keys can open it, and nothing else.

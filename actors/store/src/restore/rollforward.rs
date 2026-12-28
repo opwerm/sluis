@@ -335,10 +335,17 @@ impl Records<'_> {
     fn apply(&mut self, e: &RecordEntry, record: &Value) -> anyhow::Result<()> {
         let metadata = &record["metadata"];
         let release = metadata["product"]["version"].as_str().and_then(version);
-        if metadata["product"]["name"] != PRODUCT || release.is_none_or(|r| r > self.release) {
+        let Some(release) = release.filter(|_| metadata["product"]["name"] == PRODUCT) else {
             return Err(refused(
-                "the log holds a record of another product, or of a release that this one does not know",
+                "the log holds a record of another product, or one that names no release",
             ));
+        };
+        if release > self.release {
+            return Err(refused(format!(
+                "the log holds a record of the release {release}, which is newer than this program ({}): run the \
+                 store program of the release that the node ran, or a later one",
+                self.release
+            )));
         }
         let name = metadata["event_code"]
             .as_str()
