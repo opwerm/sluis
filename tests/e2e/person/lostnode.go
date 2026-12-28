@@ -175,7 +175,11 @@ func (l *lostNode) before(ctx context.Context) error {
 		return errors.New("the published key set is empty")
 	}
 
-	// Now that the data keys of A, B and C have a wrap for the first recovery pair, another takes its place.
+	// key@ adds the wraps for a pair that is newly listed in its next pass. Only when the data keys of A, B and C have one for
+	// the first recovery pair does another take its place: without the wait there is nothing for step 4b to delete.
+	if err := l.allWrapped(ctx); err != nil {
+		return err
+	}
 	if err := l.replaceRecovery(ctx); err != nil {
 		return err
 	}
@@ -334,9 +338,14 @@ func (l *lostNode) replaceRecovery(ctx context.Context) error {
 	if err := l.recoveryListed(ctx, l.recovery.label); err != nil {
 		return err
 	}
+	return l.allWrapped(ctx)
+}
+
+// allWrapped waits until every data key has a wrap for every recipient that the KeyPlan lists.
+func (l *lostNode) allWrapped(ctx context.Context) error {
 	// The command fails while a data key lacks a wrap.
 	for deadline := time.Now().Add(2 * rewrapWait); ; time.Sleep(5 * time.Second) {
-		out, err := cfg.local(ctx, "key-check", "--wraps")
+		out, err := l.cfg.local(ctx, "key-check", "--wraps")
 		if err == nil && strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") {
 			break
 		}
