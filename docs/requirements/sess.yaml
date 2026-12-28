@@ -158,8 +158,7 @@ requirements:
     rationale: "The sid links tokens to a session for revocation."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -167,8 +166,9 @@ requirements:
       - {id: ST-31, section: "2.4", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [793]
+    tests: [actors/session/internal/sessiond/browser_session_test.go, tests/conformance/runner/gate_test.go]
     verification:
-      - {kind: conformance-suite, ref: "OIDF BCL OP"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4, Back-Channel Logout OP: the sid of the ID token is the sid of the logout token of that session. Job conformance of the required check; not a certification"}
       - {kind: integration-test, ref: "sid uniqueness test"}
   - id: REQ-SESS-017
     area: SESS
@@ -199,7 +199,7 @@ requirements:
     standards:
       - {id: ST-31, section: "2.4", depth: Full}
     issues: [793]
-    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/src/claims.rs]
+    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/src/claims.rs, tests/conformance/runner/gate_test.go]
     verification:
       - {kind: integration-test, ref: "sid presence test in logout tokens"}
   - id: REQ-SESS-005
@@ -285,17 +285,16 @@ requirements:
     rationale: "An expired hint is still proof of the session."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-30, section: "2", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [779]
-    tests: [actors/session/internal/sessiond/endsession_test.go]
+    tests: [actors/session/internal/sessiond/endsession_test.go, tests/conformance/runner/gate_test.go]
     verification:
-      - {kind: conformance-suite, ref: "OIDF RP-Initiated Logout OP"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4, RP-Initiated Logout OP: the hint alone names the client; a changed or foreign hint names none. No expired hint. Job conformance of the required check; not a certification"}
       - {kind: integration-test, ref: "expired-hint test"}
   - id: REQ-SESS-020
     area: SESS
@@ -304,17 +303,16 @@ requirements:
     rationale: "An expired hint is still proof of the session."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-30, section: "2", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [779]
-    tests: [actors/session/internal/sessiond/endsession_test.go]
+    tests: [actors/session/internal/sessiond/endsession_test.go, tests/conformance/runner/gate_test.go]
     verification:
-      - {kind: conformance-suite, ref: "OIDF RP-Initiated Logout OP"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4, RP-Initiated Logout OP: only the registered address is used, not one with a query added. Job conformance of the required check; not a certification"}
       - {kind: integration-test, ref: "redirect-URI tests"}
   - id: REQ-SESS-009
     area: SESS
@@ -322,8 +320,7 @@ requirements:
     rationale: "The logout token profile is what receivers verify."
     level: MUST
     source: v1-parity
-    status: partial
-    gap: external-suite-not-run
+    status: done
     milestone: core
     runtimes: all
     standards:
@@ -331,9 +328,10 @@ requirements:
       - {id: ST-52, section: "4", depth: Full}
       - {id: ST-104, section: "test plan", depth: Full}
     issues: [780]
-    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/tests/sign.rs]
+    tests: [actors/session/internal/sessiond/logout_test.go, actors/signer/tests/sign.rs, tests/conformance/runner/gate_test.go]
     verification:
-      - {kind: conformance-suite, ref: "OIDF BCL OP"}
+      - {kind: conformance-suite, ref: "OIDF v5.3.4, Back-Channel Logout OP: signature, iss, aud, iat, jti, sid, events, no nonce. Job conformance of the required check; not a certification"}
+      - {kind: integration-test, ref: "typ and exp of the logout token, which the suite does not check"}
   - id: REQ-SESS-010
     area: SESS
     statement: "Delivery of logout tokens MUST retry with exponential backoff."

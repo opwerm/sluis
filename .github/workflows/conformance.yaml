@@ -6,8 +6,9 @@
 #
 # The job fails on any difference from tests/conformance/expected.yaml, in either direction: a module that passed and does not
 # any more, one that was expected to fail and passes, or fails for another reason, a skip that was not expected, a module that
-# does not end. See tests/conformance/run.sh. The plans are the certification plans for Config, Basic and Form Post OP, with
-# confidential clients; some modules still fail or wait for a person, so a green run is not a claim of OpenID certification.
+# does not end. See tests/conformance/run.sh. The plans are the certification plans for Config, Basic, RP-Initiated Logout,
+# Back-Channel Logout and Form Post OP, with confidential clients; some modules still fail or wait for a person, so a green run
+# is not a claim of OpenID certification.
 #
 # When it runs: the job `conformance` of light.yaml calls it, with no condition, in every run of Light: every pull request,
 # whatever it changes (documents too), every push to main and every night. The required check `light` needs it, so a red,
@@ -29,7 +30,7 @@ permissions:
 
 jobs:
   conformance:
-    name: 'conformance (OIDF suite v5.3.4, Config, Basic and Form Post OP certification plans)'
+    name: 'conformance (OIDF suite v5.3.4, Config, Basic, RP-Initiated Logout, Back-Channel Logout and Form Post OP certification plans)'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -67,7 +68,7 @@ jobs:
       - name: The suite, the plans, the table and the gate
         run: devbox run -- just local-conformance
       # The results hold the suite's log of every module: the test clients' ids, the codes and tokens of alice, the test user, and,
-      # in the exports of the plans, the secrets of the two confidential test clients, all made for this run's throwaway
+      # in the exports of the plans, the secrets of the three confidential test clients, all made for this run's throwaway
       # installation. No secret of the repository or of an account is in them.
       - name: The results
         if: ${{ always() }}

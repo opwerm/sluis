@@ -131,7 +131,11 @@
       "https://localhost.emobix.co.uk:8443/test/a/sluis-basic/callback",
       "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost/callback",
       "https://localhost.emobix.co.uk:8443/test/a/sluis-basic-pages/callback",
-      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost-pages/callback"
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost-pages/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-rplogout/callback"
+    ],
+    "post_logout_redirects": [
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-rplogout/post_logout_redirect"
     ],
     "requires": [
       "dev:example-app:user"
@@ -147,6 +151,21 @@
       "https://localhost.emobix.co.uk:8443/test/a/sluis-basic-pages/callback",
       "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost-pages/callback"
     ],
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
+  "oidf-logout": {
+    "id": "oidf-logout",
+    "kind": "confidential",
+    "pkce": "nonce",
+    "redirects": [
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-bclogout/callback"
+    ],
+    "post_logout_redirects": [
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-bclogout/post_logout_redirect"
+    ],
+    "backchannel_logout_uri": "https://oidf-suite.local.test:8443/test/a/sluis-bclogout/backchannel_logout",
     "requires": [
       "dev:example-app:user"
     ]
