@@ -13,14 +13,14 @@ use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_store::revocation::thumbprint_label;
 use store::restore::input::{Added, FORMAT, Input};
-use store::restore::plan::{Plan, Request, plan, recipient_label};
+use store::restore::plan::{Plan, Request, plan};
 use store::restore::prepared::Prepared;
 use store::restore::source::Folder;
 
 use super::common::{BOUNDARY, sealed};
 use super::restore_apply::{Audit, run_with};
-use super::restore_prepare::{Lost, add, label, wrap_item};
-use super::{Key, NOW, RELEASE, World, sha384};
+use super::restore_prepare::{Lost, add, wrap_item};
+use super::{Key, NOW, RELEASE, World, sha384, thumbprint};
 
 const SECRET: &str = "dev/-/kv-secret/dev.abc";
 const VERSION: &str = "dev/-/kv-version/dev.abc.1";
@@ -58,13 +58,13 @@ async fn ready_with(more: Vec<Item>) -> (Lost, Vec<u8>, Input) {
             Some(lost.rewrap()),
         )
         .unwrap();
-    lost.w.recipients(&[&lost.node, &lost.w.recovery]);
+    lost.w.key_plan(&[&lost.node], &[&lost.w.recovery]);
     (lost, archive, input)
 }
 
 /// A revocation of a new key id, as `prepare` adds one.
 fn revocation() -> (String, Added) {
-    let kid = Key::new().recipient().thumbprint().to_owned();
+    let kid = thumbprint();
     let address = format!(
         "{BOUNDARY}/-/key-revocation/kid/{}",
         thumbprint_label(&kid).unwrap()
@@ -107,7 +107,7 @@ async fn planned_without(
     prepared: Option<&Prepared>,
     without: &[&Key],
 ) -> anyhow::Result<Plan> {
-    let without = without.iter().map(|k| label(k)).collect();
+    let without = without.iter().map(|k| k.label()).collect();
     let target = w.target().await;
     w.put_archive(BOUNDARY, archive);
     let folder = Folder::new(PathBuf::from(w.folder.path()));
@@ -190,7 +190,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         .collect();
     assert!(held.iter().any(|k| k == KEPT) && held.contains(&revoked));
     assert!(!held.iter().any(|k| k == SECRET || k == VERSION));
-    let to = label(&lost.node);
+    let to = lost.node.label();
     assert_eq!(
         held.iter()
             .filter(|k| k.contains("/data-key-wrap/") && k.ends_with(&to))
@@ -202,7 +202,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     for (fact, _) in &facts {
         let said = &fact["unmapped"]["sluis"];
         assert_eq!(said["prepared_sha384"], doc.sha384.as_str());
-        assert_eq!(said["node_thumbprint"], lost.node.recipient().thumbprint());
+        assert_eq!(said["node_thumbprint"], lost.node.label());
         assert_eq!(said["wraps_added"], 3);
         assert_eq!(said["revocations_added"], 1);
         assert_eq!(said["withheld"], 2);
@@ -241,7 +241,7 @@ async fn what_the_archive_has_is_not_added_again() {
     let (mut lost, _, _) = ready().await;
     add(&mut lost.content, [held.clone()]);
     lost.node = key;
-    lost.w.recipients(&[&lost.node, &lost.w.recovery]);
+    lost.w.key_plan(&[&lost.node], &[&lost.w.recovery]);
     let archive = lost.archive();
     let mut input = lost
         .prepare(
@@ -296,7 +296,7 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
     })
     .await;
     refused("a wrap of no data key of the archive", &|i| {
-        let to = label(&lost.node);
+        let to = lost.node.label();
         let mut a = i
             .add
             .iter()
@@ -308,7 +308,7 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
     })
     .await;
     refused("a wrap whose value is for another key", &|i| {
-        let to = label(&lost.w.node);
+        let to = lost.w.node.label();
         let a = &mut i.add[0];
         let at = a.address.rfind('/').unwrap();
         a.address = format!("{}/{to}", &a.address[..at]);
@@ -320,25 +320,13 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
     })
     .await;
     refused("a wrap with no index", &|i| i.add[0].indexes.clear()).await;
-    refused("a wrap of another form", &|i| {
-        use base64::Engine as _;
-        use buffa::Message as _;
-
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let mut wrap = sluis_proto::sluis::key::v2alpha1::DataKeyWrap::decode_from_slice(
-            &b64.decode(&i.add[0].value).unwrap(),
-        )
-        .unwrap();
-        wrap.form = "atoom-key-pair-v1".to_owned();
-        i.add[0].value = b64.encode(wrap.encode_to_vec());
-    })
-    .await;
+    // Each form that an added wrap can have is in `restore_prepare/pairs.rs`.
     refused("a node that the KeyPlan does not list", &|i| {
-        i.node_thumbprint = Some(Key::new().recipient().thumbprint().to_owned());
+        i.node_thumbprint = Some(Key::new().label());
     })
     .await;
     refused("the recovery key as the node", &|i| {
-        i.node_thumbprint = Some(lost.w.recovery.recipient().thumbprint().to_owned());
+        i.node_thumbprint = Some(lost.w.recovery.label());
     })
     .await;
     refused("wraps and no node", &|i| i.node_thumbprint = None).await;
@@ -377,7 +365,7 @@ fn stolen() -> (Lost, Key, Vec<u8>) {
     let kept = Key::new();
     add(&mut lost.content, (0..3).map(|of| wrap_item(of, &kept)));
     let archive = lost.archive();
-    lost.w.recipients(&[&kept, &lost.w.recovery]);
+    lost.w.key_plan(&[&kept], &[&lost.w.recovery]);
     (lost, kept, archive)
 }
 
@@ -400,13 +388,13 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
     let wraps = row(&p, "data-key-wrap");
     assert_eq!((wraps.left_out, wraps.to_write()), (3, 6));
     assert_ne!(wraps.expected_sha384, wraps.sha384);
-    assert_eq!(p.withdrawals.without_recipients, [label(stolen)]);
+    assert_eq!(p.withdrawals.without_recipients, [stolen.label()]);
     assert_eq!(p.withdrawals.wraps_left_out, 3);
     let said = p.to_text();
     assert!(said.contains("--without-recipient: 3;"), "{said}");
 
     let audit = Audit::up().await;
-    let without = BTreeSet::from([label(stolen)]);
+    let without = BTreeSet::from([stolen.label()]);
     let report = run_with(
         w,
         None,
@@ -428,9 +416,9 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         .filter(|k| k.contains("/data-key-wrap/"))
         .collect();
     assert_eq!(held.len(), 6);
-    assert!(!held.iter().any(|k| k.ends_with(&label(stolen))));
+    assert!(!held.iter().any(|k| k.ends_with(&stolen.label())));
     assert_eq!(
-        held.iter().filter(|k| k.ends_with(&label(&kept))).count(),
+        held.iter().filter(|k| k.ends_with(&kept.label())).count(),
         3
     );
     let facts = audit.facts();
@@ -439,7 +427,7 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         let said = &fact["unmapped"]["sluis"];
         assert_eq!(
             said["without_recipients"],
-            serde_json::json!([label(stolen)])
+            serde_json::json!([stolen.label()])
         );
         assert_eq!(said["wraps_left_out"], 3);
     }
@@ -480,20 +468,10 @@ async fn a_restore_refuses_to_leave_out_what_is_not_a_stolen_node() {
     let why = refused(&[&w.recovery]).await;
     assert!(why.contains("backup recovery key"), "{why}");
     let why = refused(&[&w.node, &Key::new()]).await;
-    assert!(why.contains("no data key wrap of the archive"), "{why}");
+    assert!(why.contains("that no data key wrap for a pair"), "{why}");
 
     // A new node that has no wrap: the stolen node's were the only ones that a node could open.
-    w.recipients(&[&Key::new(), &w.recovery]);
+    w.key_plan(&[&Key::new()], &[&w.recovery]);
     let why = refused(&[&w.node]).await;
     assert!(why.contains("data keys with no wrap"), "{why}");
-}
-
-/// The label of an address is taken as it is, and a thumbprint as `key check` prints it gives the same.
-#[test]
-fn a_recipient_is_named_by_its_label_or_its_thumbprint() {
-    let key = Key::new();
-    let named = label(&key);
-    assert_eq!(recipient_label(&named), Some(named.clone()));
-    assert_eq!(recipient_label(key.recipient().thumbprint()), Some(named));
-    assert_eq!(recipient_label("node-1"), None);
 }

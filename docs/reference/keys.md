@@ -21,7 +21,7 @@ The FIPS-approved set is the default; an exception says why ([algorithms](/decis
 | Algorithm | Family | Curve | Status | Purposes | Note |
 |---|---|---|---|---|---|
 | [`ES384`](#es384) | signature | P-384 | default | [`token-signing`](#token-signing), [`x509-intermediate`](#x509-intermediate), [`ssh-user`](#ssh-user), [`ssh-host`](#ssh-host), [`issuance-log`](#issuance-log), [`release-signing`](#release-signing), [`workload-issuer`](#workload-issuer), [`pin-release`](#pin-release) | ECDSA over P-384 with SHA-384, the default of everything sluis signs for itself, the checkpoints of the issuance log included. The audit checkpoints are the one exception (ES256). |
-| [`ECDH-P-384`](#ecdh-p-384) | key-agreement | P-384 | default | [`enrolment`](#enrolment) | ECDH over P-384 with HKDF-SHA384 and AES key wrap; the wrap of a data key on a board, the wrap of a backup archive key for each board and for the backup recovery key, and the HPKE enrolment key. |
+| [`ECDH-P-384`](#ecdh-p-384) | key-agreement | P-384 | default | [`enrolment`](#enrolment) | ECDH over P-384: the P-384 half of the pair, with ML-KEM-1024, that the wrap of a data key and of a backup archive key is for (ADR 0101), and the HPKE enrolment key. |
 | [`AES-256-GCM`](#aes-256-gcm) | aead | — | default | [`wrapping`](#wrapping), [`backup-archive`](#backup-archive) | The nonce comes from the cryptographic library. On AWS the symmetric key of the cloud key service; in software the data keys and the encryption of a backup archive. |
 | `HMAC-SHA384` | mac | — | default | — | The keyed hash behind key's Mac: pseudonyms, link ids and the hashed index entries of sealed kinds. |
 | [`PS256`](#ps256) | signature | — | exception | [`token-signing-ps256`](#token-signing-ps256) | FAPI 2.0. A dedicated key; PS256 on a card was not measured; it is the same RSA operation as RS256, which takes about 0.17 s on a YubiKey 5 with firmware 5.8 (measured 2026-11-08), so expect about that. |
@@ -51,7 +51,7 @@ ECDSA over P-384 with SHA-384, the default of everything sluis signs for itself,
 
 ### ECDH-P-384
 
-ECDH over P-384 with HKDF-SHA384 and AES key wrap; the wrap of a data key on a board, the wrap of a backup archive key for each board and for the backup recovery key, and the HPKE enrolment key.
+ECDH over P-384: the P-384 half of the pair, with ML-KEM-1024, that the wrap of a data key and of a backup archive key is for (ADR 0101), and the HPKE enrolment key.
 
 | Purpose | Kind | Ops | AWS key | Board | Used by | Notes |
 |---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@ The nonce comes from the cryptographic library. On AWS the symmetric key of the 
 | Purpose | Kind | Ops | AWS key | Board | Used by | Notes |
 |---|---|---|---|---|---|---|
 | <a id="wrapping"></a>`wrapping` | wrapping | `wrap`, `unwrap`, `public-key` | `SYMMETRIC_DEFAULT`, one per boundary | slot `9d`; algorithm `ECDH-P-384` | [`key`](/reference/actors/#key) | Protects the data keys. On AWS the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}. On a board the key-agreement key in slot 9d; a data key is wrapped for it and for the backup recovery key. Grants use the boundary data key `grant`, not this key. |
-| <a id="backup-archive"></a>`backup-archive` | wrapping | `wrap`, `unwrap` | `SYMMETRIC_DEFAULT`, one per boundary | no slot; algorithm `ECDH-P-384` | [`exporter`](/reference/actors/#exporter), [`store`](/reference/actors/#store) | The key of a backup archive: the tar is encrypted as a whole with AES-256-GCM under a key made for that archive, enabled on use. On AWS key calls GenerateDataKey for exporter under a dedicated KMS key that may live in another account and whose policy lets only the restore role decrypt; exporter encrypts the tar and writes the wrapped copy in the archive header, and the restore of store opens it. On a board exporter wraps the archive key by ECDH P-384 with public keys only, for the key-agreement keys named in the plan and for the backup recovery key; the restore asks key for the card's ECDH. No card slot of its own. |
+| <a id="backup-archive"></a>`backup-archive` | wrapping | `wrap`, `unwrap` | `SYMMETRIC_DEFAULT`, one per boundary | no slot; algorithm `ECDH-P-384` | [`exporter`](/reference/actors/#exporter), [`store`](/reference/actors/#store) | The key of a backup archive: the tar is encrypted as a whole with AES-256-GCM under a key made for that archive, enabled on use. On AWS key calls GenerateDataKey for exporter under a dedicated KMS key that may live in another account and whose policy lets only the restore role decrypt; exporter encrypts the tar and writes the wrapped copy in the archive header, and the restore of store opens it. On a board exporter wraps the archive key with public keys only, for each pair of an ML-KEM-1024 key and a P-384 key that the BackupPlan names, the backup recovery pair among them (ADR 0101). No card slot of its own. |
 
 ### PS256
 
@@ -174,8 +174,8 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 ### How a data key is wrapped
 
 - **AWS:** GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074).
-- **Board:** A software data key wrapped by ECDH P-384, HKDF-SHA384 and AES key wrap for each board's key-agreement key and for the backup recovery key; the full address is the authenticated data.
-- **Backup archive:** An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same ECDH P-384 wrap as a data key, for the key-agreement keys named in the plan and for the backup recovery key.
+- **Board:** A software data key wrapped in atoom's form atoom-key-pair-v1 for the pair of each board and of the backup recovery key: an ML-KEM-1024 key and a P-384 key, which on a board is the key-agreement key (ADR 0101). The wrap is bound to the full address.
+- **Backup archive:** An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same wrap for a pair as a data key, for each pair that the BackupPlan names.
 
 ## Board slot plan
 

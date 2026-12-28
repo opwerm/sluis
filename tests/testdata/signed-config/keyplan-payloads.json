@@ -34,14 +34,16 @@
    }
   },
   {
-   "name": "JSON, which is YAML, with two recipients",
+   "name": "two recipients that are thumbprints of P-384 keys, which an earlier release took",
    "payload": "{\"default\": {\"cache_ttl\": \"1h\", \"recipients\": [\"NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs\", \"S6so4ozvKppaEWY0wKql5mscesqW7SqnwqkfyQ_fabw\"], \"purposes\": [{\"purpose\": \"wrapping\", \"algorithm\": \"ECDH-P384\"}]}}",
+   "refused_path": "recipients[0]"
+  },
+  {
+   "name": "JSON, which is YAML, with a cache of one hour",
+   "payload": "{\"default\": {\"cache_ttl\": \"1h\", \"recipients\": [], \"purposes\": [{\"purpose\": \"wrapping\", \"algorithm\": \"ECDH-P384\"}]}}",
    "read": {
     "cache_ttl_seconds": 3600,
-    "recipients": [
-     "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
-     "S6so4ozvKppaEWY0wKql5mscesqW7SqnwqkfyQ_fabw"
-    ],
+    "recipients": [],
     "purposes": [
      {
       "purpose": "wrapping",

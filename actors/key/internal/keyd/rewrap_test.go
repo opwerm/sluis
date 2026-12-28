@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
@@ -52,10 +53,10 @@ func (i idleTenants) rewrap(t *testing.T) {
 }
 
 // opens says that the holder of a new recipient's key opens the value of a tenant.
-func (i idleTenants) opens(t *testing.T, o outsider, tenant string) {
+func (i idleTenants) opens(t *testing.T, o *wrap.PairPrivate, tenant string) {
 	t.Helper()
 	addr := envelope.Address{Boundary: testBoundary, Tenant: tenant, Kind: "person", ID: vecID}
-	pt, err := envelope.Open(unwrapAsOutsider(t, i.e, o, tenant, "data"), i.envs[tenant], addr)
+	pt, err := envelope.Open(openAsHolder(t, i.e, o, tenant, "data"), i.envs[tenant], addr)
 	if err != nil || string(pt) != "value of "+tenant {
 		t.Errorf("%s does not open with the new recipient's key: %q, %v", tenant, pt, err)
 	}
@@ -77,7 +78,7 @@ func (i idleTenants) check(t *testing.T, wraps bool) (string, error) {
 func TestRewrapReachesATenantThatNothingUsed(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
 	before := i.e.wrapsSnapshot()
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	board := i.e.startedNode(nodeOpts{name: "node-3"})
 	i.e.store.mu.Lock()
@@ -87,7 +88,7 @@ func TestRewrapReachesATenantThatNothingUsed(t *testing.T) {
 	i.rewrap(t)
 
 	for key, got := range i.e.keysOfWraps(t) {
-		if len(got) != 3 || !got[recovery.label] || !got[board.srv.recipient] {
+		if len(got) != 3 || !got[recovery.Public().Label()] || !got[board.srv.pairLabel] {
 			t.Errorf("%s has wraps for %v, want both boards and the recovery recipient", key, got)
 		}
 	}
@@ -111,7 +112,7 @@ func TestRewrapReachesATenantThatNothingUsed(t *testing.T) {
 // A pass over a complete wrap set opens no data key and writes nothing.
 func TestRewrapOfACompleteSetOpensNoKey(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	i.e.listRecovery(newOutsider(t))
+	i.e.listRecovery(recoveryPair(t))
 	i.rewrap(t)
 
 	ecdhs, writes, wraps := i.node.driver.ecdhs.Load(), i.e.store.wrapWriteCount(), i.e.wrapsSnapshot()
@@ -133,7 +134,7 @@ func TestRewrapOfACompleteSetOpensNoKey(t *testing.T) {
 // pass and not from the next. The other tenant gets its wrap.
 func TestRewrapDoesNotBringBackAnErasedTenant(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	erased := 0
 	i.e.store.mu.Lock()
@@ -165,13 +166,13 @@ func TestRewrapDoesNotBringBackAnErasedTenant(t *testing.T) {
 // verifies: REQ-KEYS-291
 func TestRewrapGoesOnAtTheNextPass(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{rewrapOpens: 1})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	keys := len(i.e.keysOfWraps(t))
 	ecdhs := i.node.driver.ecdhs.Load()
 	lacking := func() (n int) {
 		for _, got := range i.e.keysOfWraps(t) {
-			if !got[recovery.label] {
+			if !got[recovery.Public().Label()] {
 				n++
 			}
 		}
@@ -192,7 +193,7 @@ func TestRewrapGoesOnAtTheNextPass(t *testing.T) {
 // An interrupted pass is finished by the next one, and a key that does not open fails its tenant and no other.
 func TestRewrapSurvivesAFailureAndAnInterruption(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -203,14 +204,14 @@ func TestRewrapSurvivesAFailureAndAnInterruption(t *testing.T) {
 		t.Fatal("an interrupted pass said it was complete")
 	}
 
-	broken := ownWrapOf(t, i.e, "acme", "data", i.node.srv.recipient)
+	broken := ownWrapOf(t, i.e, "acme", "data", i.node.srv.pairLabel)
 	good := broken.GetWrappedKey()
 	broken.WrappedKey = append(bytes.Clone(good[:len(good)-1]), good[len(good)-1]^1)
-	id := "data/1/" + i.node.srv.recipient
+	id := "data/1/" + i.node.srv.pairLabel
 	i.e.store.put("data-key-wrap", "acme", id, broken)
 	// Should the interrupted pass have come as far as this tenant, its wrap goes, so that the broken key is met.
 	i.e.store.mu.Lock()
-	delete(i.e.store.items, "acme|data-key-wrap|data/1/"+recovery.label)
+	delete(i.e.store.items, "acme|data-key-wrap|data/1/"+recovery.Public().Label())
 	i.e.store.mu.Unlock()
 
 	err := i.node.srv.Rewrap(context.Background())
@@ -226,10 +227,10 @@ func TestRewrapSurvivesAFailureAndAnInterruption(t *testing.T) {
 }
 
 // lacking is the number of data keys that have no wrap for the recipient.
-func (i idleTenants) lacking(t *testing.T, o outsider) (n int) {
+func (i idleTenants) lacking(t *testing.T, o *wrap.PairPrivate) (n int) {
 	t.Helper()
 	for _, got := range i.e.keysOfWraps(t) {
-		if !got[o.label] {
+		if !got[o.Public().Label()] {
 			n++
 		}
 	}
@@ -237,17 +238,17 @@ func (i idleTenants) lacking(t *testing.T, o outsider) (n int) {
 }
 
 // dropWrap deletes the wrap of a tenant's data key for a recipient, which leaves a key that a pass has to write to.
-func (i idleTenants) dropWrap(tenant string, o outsider) {
+func (i idleTenants) dropWrap(tenant string, o *wrap.PairPrivate) {
 	i.e.store.mu.Lock()
 	defer i.e.store.mu.Unlock()
-	delete(i.e.store.items, tenant+"|data-key-wrap|data/1/"+o.label)
+	delete(i.e.store.items, tenant+"|data-key-wrap|data/1/"+o.Public().Label())
 }
 
 // Every tenant is walked at the start, then only when the recipient list changes or an hour after the last walk; the
 // passes in between visit the tenants that the process knows.
 func TestRewrapWalksEveryTenantHourlyAndWhenTheListChanges(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	i.rewrap(t)
 
@@ -264,8 +265,8 @@ func TestRewrapWalksEveryTenantHourlyAndWhenTheListChanges(t *testing.T) {
 		t.Fatalf("after an hour %d keys lack the wrap", got)
 	}
 
-	second := newOutsider(t)
-	i.e.listRecovery(second) // the plan now lists the second recovery key in the place of the first
+	second := recoveryPair(t)
+	i.e.listRecovery(second) // the plan now lists a second recovery key
 	i.rewrap(t)
 	if got := i.lacking(t, second); got != 0 {
 		t.Errorf("after a change of the list %d keys lack the wrap of the new recipient", got)
@@ -278,16 +279,16 @@ func TestRewrapWalksEveryTenantHourlyAndWhenTheListChanges(t *testing.T) {
 // verifies: REQ-KEYS-291
 func TestRewrapKeysThatDoNotOpenDoNotHoldUpTheRest(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	whole := len(i.e.keysOfWraps(t))
 	const broken = DefaultRewrapOpens + 1
-	own := ownWrapOf(t, i.e, "acme", "data", i.node.srv.recipient)
+	own := ownWrapOf(t, i.e, "acme", "data", i.node.srv.pairLabel)
 	for gen := uint32(2); gen < 2+broken; gen++ {
 		// A wrap that was moved to the address of another generation does not open there.
 		w := proto.Clone(own).(*keyv2alpha1.DataKeyWrap)
 		w.Generation = gen
-		i.e.store.put("data-key-wrap", "acme", wrapID(keyRef{purpose: "data", generation: gen}, i.node.srv.recipient), w)
+		i.e.store.put("data-key-wrap", "acme", wrapID(keyRef{purpose: "data", generation: gen}, i.node.srv.pairLabel), w)
 	}
 	ecdhs := i.node.driver.ecdhs.Load()
 
@@ -313,7 +314,7 @@ func TestRewrapKeysThatDoNotOpenDoNotHoldUpTheRest(t *testing.T) {
 // without the wait for the next walk.
 func TestRewrapGoesOnAfterTheDriverIsBack(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	keys := len(i.e.keysOfWraps(t))
 	lock := func(v bool) {
@@ -340,7 +341,7 @@ func TestRewrapGoesOnAfterTheDriverIsBack(t *testing.T) {
 // When the tenants cannot be listed, the pass says so and still does the tenants it knows.
 func TestRewrapWithoutTheListOfTenants(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
-	recovery := newOutsider(t)
+	recovery := recoveryPair(t)
 	i.e.listRecovery(recovery)
 	i.e.store.mu.Lock()
 	i.e.store.failTenants = true
@@ -350,7 +351,7 @@ func TestRewrapWithoutTheListOfTenants(t *testing.T) {
 		t.Fatalf("want the failure of the list, got %v", err)
 	}
 	for key, got := range i.e.keysOfWraps(t) {
-		if strings.HasPrefix(key, "|") && !got[recovery.label] {
+		if strings.HasPrefix(key, "|") && !got[recovery.Public().Label()] {
 			t.Errorf("the boundary's key %s was left out", key)
 		}
 	}
@@ -364,7 +365,7 @@ func TestRewrapWithoutTheListOfTenants(t *testing.T) {
 func TestRewrapPacesItsOpens(t *testing.T) {
 	const gap = 50 * time.Millisecond
 	i := newIdleTenants(t, nodeOpts{rewrapGap: gap})
-	i.e.listRecovery(newOutsider(t))
+	i.e.listRecovery(recoveryPair(t))
 	keys := len(i.e.keysOfWraps(t))
 	start := time.Now()
 	i.rewrap(t)
@@ -379,7 +380,7 @@ func TestRewrapPacesItsOpens(t *testing.T) {
 func TestCheckCountsTheWrapsOfEveryTenant(t *testing.T) {
 	i := newIdleTenants(t, nodeOpts{})
 	keys := len(i.e.keysOfWraps(t))
-	i.e.listRecovery(newOutsider(t))
+	i.e.listRecovery(recoveryPair(t))
 
 	out, err := i.check(t, true)
 	if err == nil {

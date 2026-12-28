@@ -9,11 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use buffa::Message as _;
-use sluis_backup::pair::{PAIR_METHOD, is_label};
+use sluis_backup::pair::PAIR_METHOD;
 use sluis_backup::{Index, Item};
 use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::{DataKeyWrap, KeyRevocation};
-use sluis_store::revocation::thumbprint_label;
 
 use super::input::{Added, Input};
 
@@ -21,10 +20,8 @@ pub(super) const WRAP_KIND: &str = "data-key-wrap";
 pub(super) const REVOCATION_KIND: &str = "key-revocation";
 pub(super) const KV_SECRET_KIND: &str = "kv-secret";
 pub(super) const KV_VERSION_KIND: &str = "kv-version";
-/// The bytes of a SEC1 uncompressed P-384 point, and of a 32-byte key under AES key wrap.
-const POINT: usize = 97;
-const WRAPPED: usize = 40;
-/// The same of a wrap for a pair: an ML-KEM-1024 ciphertext and a point, and a 32-byte key with the tag of AES-256-GCM.
+/// The bytes of a wrap for a pair: an ML-KEM-1024 ciphertext and an uncompressed P-384 point, and a 32-byte key with the tag
+/// of AES-256-GCM.
 const PAIR_ENC: usize = 1665;
 const PAIR_WRAPPED: usize = 48;
 
@@ -60,25 +57,14 @@ pub(super) fn wrap_label(id: &str) -> Option<&str> {
     id.rsplit_once('/').map(|(_, label)| label)
 }
 
-/// The label under which the data key wraps for a key stand, from the name that a `KeyPlan` or a document has for it: a pair
-/// has its label as its name, and the label of a P-384 key comes from its thumbprint.
-pub(super) fn label_of(name: &str) -> Option<String> {
-    if is_label(name) {
-        return Some(name.to_owned());
-    }
-    thumbprint_label(name)
-}
-
 /// What a data key wrap says it is, as far as that is seen without opening it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WrapForm {
-    /// For one P-384 key, and whole: its address and its lengths are those of the form.
-    Older,
-    /// For a pair, and whole.
+    /// For a pair, and whole: its address and its lengths are those of the form.
     Pair,
-    /// It names no form, and does not decode or is not whole.
-    Unread,
-    /// It names the form of a pair and is not whole, or it names a form that this release does not know.
+    /// It names no form, as the wraps of an older release for a P-384 key alone do. A restore leaves it out.
+    Older,
+    /// It does not decode, names the form of a pair and is not whole, or names a form that this release does not know.
     Unusable,
 }
 
@@ -98,20 +84,19 @@ fn wrap_id(id: &str) -> Option<(&str, &str, &str)> {
 /// and never guessed from a length.
 pub(super) fn wrap_form(id: &str, value: &[u8]) -> WrapForm {
     let Ok(wrap) = DataKeyWrap::decode_from_slice(value) else {
-        return WrapForm::Unread;
+        return WrapForm::Unusable;
     };
-    let whole = |enc: usize, wrapped: usize| {
+    let whole = || {
         wrap_id(id).is_some_and(|(purpose, generation, label)| {
             wrap.purpose == purpose
                 && generation == wrap.generation.to_string()
                 && wrap.recipient == label
-        }) && wrap.ephemeral_public.len() == enc
-            && wrap.wrapped_key.len() == wrapped
+        }) && wrap.ephemeral_public.len() == PAIR_ENC
+            && wrap.wrapped_key.len() == PAIR_WRAPPED
     };
     match wrap.form.as_str() {
-        "" if whole(POINT, WRAPPED) => WrapForm::Older,
-        "" => WrapForm::Unread,
-        PAIR_METHOD if whole(PAIR_ENC, PAIR_WRAPPED) => WrapForm::Pair,
+        "" => WrapForm::Older,
+        PAIR_METHOD if whole() => WrapForm::Pair,
         _ => WrapForm::Unusable,
     }
 }
@@ -122,14 +107,15 @@ fn unknown_form(value: &[u8]) -> Option<String> {
     (!form.is_empty() && form != PAIR_METHOD).then(|| quoted(&form))
 }
 
-/// Whether a data key wrap says that it is for a pair.
-pub(super) fn is_for_pair(value: &[u8]) -> bool {
-    DataKeyWrap::decode_from_slice(value).is_ok_and(|w| w.form == PAIR_METHOD)
-}
-
-/// Whether a data key wrap names a form, so that it is not one for a P-384 key alone.
-pub(super) fn names_a_form(value: &[u8]) -> bool {
-    DataKeyWrap::decode_from_slice(value).is_ok_and(|w| !w.form.is_empty())
+/// What a refusal says beside the data keys that nobody can open, when the archive has wraps of an older release.
+pub(super) fn older_wraps_hint(older: u64) -> String {
+    if older == 0 {
+        return String::new();
+    }
+    format!(
+        "; the archive has {older} older wraps for a P-384 key alone, which this release does not open: restore it with the \
+         store program of the release that made them"
+    )
 }
 
 /// The name of a form for a message: quoted, and at most 64 characters of it.
@@ -137,14 +123,9 @@ pub(super) fn quoted(form: &str) -> String {
     format!("{:?}", form.chars().take(64).collect::<String>())
 }
 
-/// Whether the value and the indexes of an added wrap are those of its address, in the form that its node's key has.
-fn wrap_ok(id: &str, item: &Item, for_pair: bool) -> bool {
-    let form = if for_pair {
-        WrapForm::Pair
-    } else {
-        WrapForm::Older
-    };
-    wrap_form(id, &item.value) == form
+/// Whether the value and the indexes of an added wrap are those of its address, in the form of a pair.
+fn wrap_ok(id: &str, item: &Item) -> bool {
+    wrap_form(id, &item.value) == WrapForm::Pair
         && wrap_id(id).is_some_and(|(purpose, _, label)| {
             indexes_are(item, &[("by_purpose", purpose), ("by_recipient", label)])
         })
@@ -192,20 +173,11 @@ impl Changes {
     ///
     /// # Errors
     ///
-    /// [`Refused`]: another boundary, a node and an archive key of two forms, an item of another kind than the document may
-    /// add or withhold, an added item that is not of the form of its kind and of its node's key, or an address that is there
-    /// twice.
+    /// [`Refused`]: another boundary, an item of another kind than the document may add or withhold, an added item that is not
+    /// of the form of its kind, or an address that is there twice.
     pub(super) fn of(input: &Input, boundary: &str) -> anyhow::Result<Self> {
         if input.boundary != boundary {
             return Err(refused("is of another boundary than the target"));
-        }
-        let for_pair = input.node_thumbprint.as_deref().is_some_and(is_label);
-        if let (Some(_), Some(stanza)) = (&input.node_thumbprint, &input.archive_stanza)
-            && for_pair != (stanza.method() == PAIR_METHOD)
-        {
-            return Err(refused(
-                "is for a node and an archive key of which one is a pair and one is not",
-            ));
         }
         let mut changes = Self::default();
         let mut seen = BTreeSet::new();
@@ -223,7 +195,12 @@ impl Changes {
                             "adds a data key wrap of the form {form}, which this release does not know"
                         )));
                     }
-                    wrap_ok(id, &item, for_pair)
+                    if wrap_form(id, &item.value) == WrapForm::Older {
+                        return Err(refused(
+                            "adds a data key wrap for a P-384 key alone, which this release does not write",
+                        ));
+                    }
+                    wrap_ok(id, &item)
                 }
                 REVOCATION_KIND => revocation_ok(&item),
                 _ => {

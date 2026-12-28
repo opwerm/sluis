@@ -210,8 +210,8 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 		{Action: keyd.ActionDataKeyMake, Tenant: "acme", Fields: map[string]any{"purpose": "data", "generation": int64(1), "recipients": int64(2)}},
 		{Action: keyd.ActionWrapWrite, Fields: map[string]any{"purpose": "cookie", "generation": int64(1), "recipient": "node-1-abc"}},
 		{Action: keyd.ActionWrapRemove, Tenant: "acme", Fields: map[string]any{"purpose": "data", "generation": int64(1), "recipient": "node-1-abc"}},
-		// The wraps of a data key that a rewrap pass did not remove, because they do not hold one key (unlisted.go).
-		{Action: keyd.ActionRefuse, Failure: true, Reason: "recipient", Tenant: "acme", Fields: map[string]any{"op": "rewrap", "what": "wraps-differ", "purpose": "data", "generation": int64(1), "recipient": "node-1-abc"}},
+		// The wraps of a data key that a rewrap pass did not remove, because the node cannot open its own (unlisted.go).
+		{Action: keyd.ActionRefuse, Failure: true, Reason: "recipient", Tenant: "acme", Fields: map[string]any{"op": "rewrap", "what": "wrap-does-not-open", "purpose": "data", "generation": int64(1), "recipient": "node-1-abc"}},
 		{Action: keyd.ActionSign, Blocking: true, Fields: map[string]any{"purpose": "token-signing", "key_id": "kid", "caller": "signer"}},
 		// The facts of the hand-off, as keyd makes them: a signature of a certification request names what it signed, and an
 		// installed chain its length and trust sequence.

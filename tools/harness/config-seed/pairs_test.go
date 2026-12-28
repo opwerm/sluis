@@ -14,8 +14,8 @@ import (
 	"sluis.id/kits/go/pinrelease"
 )
 
-// olderKey is the SubjectPublicKeyInfo of a new P-384 key, as recovery_keys holds it in the older form.
-func olderKey(t *testing.T) string {
+// p384Alone is the SubjectPublicKeyInfo of a new P-384 key, which no plan takes.
+func p384Alone(t *testing.T) string {
 	t.Helper()
 	k, err := ecdh.P384().GenerateKey(rand.Reader)
 	if err != nil {
@@ -107,29 +107,20 @@ func TestRunWritesBothPlansOfPairs(t *testing.T) {
 	}
 }
 
-// The switch that lets key@ delete wraps stands in the KeyPlan only when the run asks for it, in both forms, and a run that
-// lists nobody cannot ask for it.
+// The switch that lets key@ delete wraps stands in the KeyPlan only when the run asks for it, and a run that lists nobody
+// cannot ask for it.
 func TestTheRemovalOfUnlistedWrapsIsAskedFor(t *testing.T) {
 	node, _, _ := testPair(t)
-	restore, _, _ := testPair(t)
-	recovery, _, _ := testPair(t)
-	pairs := func(o *Options) {
-		o.NodeKeys, o.BackupKeys = []string{node}, []string{"restore " + restore, "recovery " + recovery}
-	}
-	older := func(o *Options) { o.Recipients = []string{idA} }
-	for name, list := range map[string]func(*Options){"pairs": pairs, "P-384 keys": older} {
-		for _, ask := range []bool{false, true} {
-			o := options(t.TempDir())
-			list(&o)
-			o.RemoveUnlistedWraps = ask
-			if _, err := Run(o); err != nil {
-				t.Fatalf("%s, asked %t: %v", name, ask, err)
-			}
-			var plan keyPlanDoc
-			readDoc(t, filepath.Join(o.Out, "key-plan.jws"), &plan)
-			if got := plan.Default.Remove; (got != nil) != ask || (ask && !*got) {
-				t.Errorf("%s, asked %t: the KeyPlan has the switch %v", name, ask, got)
-			}
+	for _, ask := range []bool{false, true} {
+		o := options(t.TempDir())
+		o.NodeKeys, o.RemoveUnlistedWraps = []string{node}, ask
+		if _, err := Run(o); err != nil {
+			t.Fatalf("asked %t: %v", ask, err)
+		}
+		var plan keyPlanDoc
+		readDoc(t, filepath.Join(o.Out, "key-plan.jws"), &plan)
+		if got := plan.Default.Remove; (got != nil) != ask || (ask && !*got) {
+			t.Errorf("asked %t: the KeyPlan has the switch %v", ask, got)
 		}
 	}
 	o := options(t.TempDir())
@@ -141,14 +132,14 @@ func TestTheRemovalOfUnlistedWrapsIsAskedFor(t *testing.T) {
 		t.Fatalf("%d documents were written by a refused run", len(left))
 	}
 	if _, err := fillJSON([]byte(`{"default":{"recipients":[],"remove_unlisted_wraps":false}}`), "key-plan",
-		Options{Recipients: []string{idA}, RemoveUnlistedWraps: true}, keyInput{form: formP384}, nil, nil); err == nil ||
+		Options{RemoveUnlistedWraps: true}, keyInput{}, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "sets \"remove_unlisted_wraps\" itself") {
 		t.Fatalf("a source that has the switch: %v", err)
 	}
 }
 
-// A first start names no key: the KeyPlan stays as it is, and a BackupPlan of pairs is written.
-func TestAFirstStartOfPairsHasAnEmptyKeyPlanAndABackupPlanOfPairs(t *testing.T) {
+// A first start names no key: the KeyPlan stays as it is, and the BackupPlan gets its pairs all the same.
+func TestAFirstStartHasAnEmptyKeyPlanAndABackupPlanOfPairs(t *testing.T) {
 	restore, _, _ := testPair(t)
 	recovery, _, _ := testPair(t)
 	o := options(t.TempDir())
@@ -163,7 +154,7 @@ func TestAFirstStartOfPairsHasAnEmptyKeyPlanAndABackupPlanOfPairs(t *testing.T) 
 	}
 }
 
-func TestRunRefusesEachMixedOrBrokenInputAndWritesNothing(t *testing.T) {
+func TestRunRefusesEachBrokenInputAndWritesNothing(t *testing.T) {
 	node, nodeLabel, spki := testPair(t)
 	other, _, _ := testPair(t)
 	recovery, _, recoverySPKI := testPair(t)
@@ -179,21 +170,17 @@ func TestRunRefusesEachMixedOrBrokenInputAndWritesNothing(t *testing.T) {
 		edit func(*Options)
 		want string
 	}{
-		{"a pair beside a thumbprint", func(o *Options) { o.Recipients = []string{idA} }, "one plan has one form"},
-		{"a pair beside a P-384 recovery key", func(o *Options) { o.RecoveryKeys = []string{olderKey(t)} }, "one plan has one form"},
-		{"a pair recovery key beside a thumbprint", func(o *Options) { o.NodeKeys, o.RecoveryKeys, o.Recipients = nil, []string{recovery}, []string{idA} }, "one plan has one form"},
-		{"a label among the thumbprints", func(o *Options) { o.NodeKeys, o.BackupKeys, o.Recipients = nil, nil, []string{nodeLabel} }, "not an RFC 7638 thumbprint"},
+		{"a recovery key that is a P-384 key alone", func(o *Options) { o.RecoveryKeys = []string{p384Alone(t)} }, "recovery key 0 has 120 octets, and a public pair has 1665"},
+		{"a node key that is a P-384 key alone", func(o *Options) { o.NodeKeys = []string{node, p384Alone(t)} }, "node key 1 has 120 octets, and a public pair has 1665"},
+		{"a backup key that is a P-384 key alone", func(o *Options) { o.BackupKeys = []string{"restore " + p384Alone(t)} }, "backup key 0 has 120 octets, and a public pair has 1665"},
 		{"a label beside its pair", func(o *Options) { o.NodeKeys = []string{nodeLabel + " " + node} }, "not one public pair"},
 		{"a label in place of a pair", func(o *Options) { o.NodeKeys = []string{nodeLabel} }, "a public pair has 1665"},
 		{"a node pair twice", func(o *Options) { o.NodeKeys = []string{node, node} }, "node key 1 is a pair that is listed twice"},
 		{"a node pair that is a recovery pair", func(o *Options) { o.RecoveryKeys = []string{node} }, "node key 0 is a pair that is listed twice"},
-		{"a recovery key that is not base64url", func(o *Options) { o.RecoveryKeys = []string{recovery + "="} }, "recovery key 0 is not base64url"},
+		{"a recovery key that is not base64url", func(o *Options) { o.RecoveryKeys = []string{recovery + "="} }, "recovery key 0 is not one public pair in base64url"},
 		{"a short node pair", func(o *Options) { o.NodeKeys = []string{short} }, "has 1664 octets"},
 		{"octets that are no pair", func(o *Options) { o.NodeKeys = []string{garbage} }, "not the public pair"},
 		{"a short recovery pair", func(o *Options) { o.RecoveryKeys = []string{short} }, "has 1664 octets"},
-		{"no backup keys beside node pairs", func(o *Options) { o.BackupKeys = nil }, "change together"},
-		{"one backup key of two", func(o *Options) { o.BackupKeys = backup[:1] }, "one plan has one form"},
-		{"backup pairs beside thumbprints", func(o *Options) { o.NodeKeys, o.Recipients = nil, []string{idA} }, "change together"},
 		{"a backup pair twice", func(o *Options) { o.BackupKeys = []string{"restore " + restore, "recovery " + restore} }, "listed twice"},
 		{"a role twice", func(o *Options) { o.BackupKeys = []string{"restore " + restore, "restore " + recovery} }, "names the role restore twice"},
 		{"an unknown role", func(o *Options) { o.BackupKeys = []string{"audit " + restore} }, "is not `restore"},
@@ -226,7 +213,7 @@ func TestASourceThatPairsCannotFillIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := keyInput{form: formPairs, nodes: [][]byte{b}, labels: []string{"label"}}
+	in := keyInput{nodes: [][]byte{b}, labels: []string{"label"}}
 	backup := map[string][]byte{"restore": b}
 	for name, c := range map[string]struct {
 		segment, source string
@@ -240,7 +227,7 @@ func TestASourceThatPairsCannotFillIsRefused(t *testing.T) {
 		"backup recipients no list":    {"backup-plan", `{"default":{"recipients":"x"}}`, in, backup, "are no list"},
 		"a backup recipient no object": {"backup-plan", `{"default":{"recipients":["x"]}}`, in, backup, "is not an object"},
 		"a public key that is not base64": {"backup-plan", `{"default":{"recipients":[{"role":"restore","public_key":"*"}]}}`,
-			in, backup, "is not base64"},
+			in, nil, "is not one public pair"},
 	} {
 		_, err := fillJSON([]byte(c.source), c.segment, Options{}, c.in, c.keys, map[string]bool{})
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -249,10 +236,9 @@ func TestASourceThatPairsCannotFillIsRefused(t *testing.T) {
 	}
 }
 
-// A BackupPlan of pairs does not go out beside a KeyPlan of P-384 keys, and a source that is half of each is refused.
-func TestTheFormOfTheBackupPlanSourceIsJudged(t *testing.T) {
+// A BackupPlan goes out only when every recipient is a pair, and the pairs that are given replace those of their roles alone.
+func TestTheRecipientsOfTheBackupPlanAreJudgedAndReplaced(t *testing.T) {
 	pair, _, _ := testPair(t)
-	older := olderKey(t)
 	plan := func(keys ...string) []byte {
 		var list []string
 		for i, k := range keys {
@@ -265,39 +251,50 @@ func TestTheFormOfTheBackupPlanSourceIsJudged(t *testing.T) {
 		return []byte(`{"default":{"recipients":[` + strings.Join(list, ",") + `]}}`)
 	}
 	other, _, _ := testPair(t)
+	fill := func(source []byte, keys map[string][]byte) ([]byte, error) {
+		return fillJSON(source, "backup-plan", Options{}, keyInput{}, keys, map[string]bool{})
+	}
 	for name, c := range map[string]struct {
 		source []byte
-		in     form
 		want   string
 	}{
-		"pairs beside a KeyPlan of P-384": {plan(pair, other), formP384, "change together"},
-		"half of each":                    {plan(pair, older), formNone, "one plan has one form"},
-		"a key of another length":         {plan("AQID", older), formNone, "neither a P-384 key nor a pair"},
+		"a P-384 key alone beside a pair": {plan(pair, p384Alone(t)), "recipient 1: the public key has 120 octets, and a public pair has 1665"},
+		"a key of another length":         {plan("AQID", pair), "recipient 0: the public key has 3 octets"},
 	} {
-		_, err := fillJSON(c.source, "backup-plan", Options{}, keyInput{form: c.in}, nil, map[string]bool{})
-		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v", name, err)
+		if _, err := fill(c.source, nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want a refusal that says %q", name, err, c.want)
 		}
 	}
-	// A source of pairs already, with backup keys given, stays as it is: a run's own plan is not replaced.
 	source := plan(pair, other)
+	if got, err := fill(source, nil); err != nil || string(got) != string(source) {
+		t.Fatalf("a BackupPlan changed although no backup key was given: %v", err)
+	}
 	given, _, _ := testPair(t)
-	third, _, _ := testPair(t)
-	keys, err := backupKeys([]string{"restore " + given, "recovery " + third})
+	keys, err := backupKeys([]string{"recovery " + given})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := fillJSON(source, "backup-plan", Options{}, keyInput{form: formPairs}, keys, map[string]bool{})
-	if err != nil || string(got) != string(source) {
-		t.Fatalf("a BackupPlan of pairs changed: %v", err)
+	got, err := fill(source, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc backupPlanDoc
+	if err := json.Unmarshal(got, &doc); err != nil || len(doc.Default.Recipients) != 2 {
+		t.Fatalf("the filled BackupPlan: %v", err)
+	}
+	for i, want := range []string{pair, given} {
+		b, err := base64.StdEncoding.DecodeString(doc.Default.Recipients[i].PublicKey)
+		if err != nil || base64.RawURLEncoding.EncodeToString(b) != want {
+			t.Errorf("recipient %d is not the pair it should be: %v", i, err)
+		}
 	}
 	// A role the plan does not have is not passed over.
-	if _, err := fillJSON(plan(pair), "backup-plan", Options{}, keyInput{form: formPairs}, keys, map[string]bool{}); err == nil {
+	if _, err := fill(plan(pair), keys); err == nil {
 		t.Error("a backup key for a role the plan lacks was accepted")
 	}
 }
 
-func TestBackupKeysNeedABackupPlanAndRefuseAP384KeyPlan(t *testing.T) {
+func TestBackupKeysNeedABackupPlan(t *testing.T) {
 	restore, _, _ := testPair(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -310,11 +307,6 @@ func TestBackupKeysNeedABackupPlanAndRefuseAP384KeyPlan(t *testing.T) {
 	if _, err := Run(Options{ConfigDir: src, Out: filepath.Join(dir, "out"), BackupKeys: []string{"restore " + restore}}); err == nil ||
 		!strings.Contains(err.Error(), "no backup-plan.json") {
 		t.Fatalf("backup keys without a BackupPlan: %v", err)
-	}
-	o := options(t.TempDir())
-	o.Recipients, o.BackupKeys = []string{idA}, []string{"restore " + restore}
-	if _, err := Run(o); err == nil || !strings.Contains(err.Error(), "the backup keys are pairs") {
-		t.Fatalf("backup keys beside thumbprints: %v", err)
 	}
 }
 

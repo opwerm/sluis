@@ -21,8 +21,8 @@ func TestTwoNodesShareADataKey(t *testing.T) {
 	e := newTestEnv(t, "development")
 	a := e.startedNode(nodeOpts{name: "node-1"})
 	b := e.startedNode(nodeOpts{name: "node-2"})
-	if a.srv.recipient == b.srv.recipient {
-		t.Fatal("two nodes have one recipient label")
+	if a.srv.pairLabel == b.srv.pairLabel {
+		t.Fatal("two nodes have one label")
 	}
 
 	grant := a.grant("session", []string{"acme"}, []string{"seal", "open"}, time.Minute)
@@ -116,9 +116,9 @@ func TestRestartOpensFromTheWrap(t *testing.T) {
 	writes := e.store.wrapWriteCount()
 	a.stop()
 
-	a2 := e.startedNode(nodeOpts{name: "node-1", driver: a.driver})
-	if a2.srv.recipient != a.srv.recipient {
-		t.Fatal("the same card gave another recipient label")
+	a2 := e.startedNode(nodeOpts{name: "node-1", driver: a.driver, stateDir: a.srv.cfg.StateDir})
+	if a2.srv.recipient != a.srv.recipient || a2.srv.pairLabel != a.srv.pairLabel {
+		t.Fatal("the same card and state gave another label")
 	}
 	ecdhs := a.driver.ecdhs.Load()
 	pt, err := open1(a2.client("session"), "cookie", "cookie", "", "s1", env, nil)

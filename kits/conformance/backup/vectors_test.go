@@ -2,8 +2,6 @@ package backup
 
 import (
 	"bytes"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,12 +13,12 @@ import (
 	"testing"
 )
 
-// vectorKey is a P-384 key; or a pair, when it has the seed of an ML-KEM-1024 key: then public is both halves and thumbprint its label.
+// vectorKey is a pair: private is its P-384 half, and public both public halves.
 type vectorKey struct {
-	MLKEM1024Seed string `json:"mlkem1024_seed,omitempty"`
+	MLKEM1024Seed string `json:"mlkem1024_seed"`
 	Private       string `json:"private"`
 	Public        []byte `json:"public"`
-	Thumbprint    string `json:"thumbprint"`
+	Label         string `json:"label"`
 }
 
 // archive is one whole archive: in the vectors, or in a file beside them.
@@ -55,11 +53,10 @@ type vectorFile struct {
 }
 
 const about = "The backup archive (docs/reference/backup-archive.md). An archive to read is the parts of a case, one after the other, " +
-	"opened with the private key of its key (a P-384 scalar, for tests only; a pair has the seed of an ML-KEM-1024 key beside it, public is then " +
-	"both public halves, and thumbprint the label of the pair). want is null for an archive that is whole, or the name of the " +
+	"opened with the pair of its key, for tests only: the seed of an ML-KEM-1024 key, and private, a P-384 scalar; public is both public " +
+	"halves, and label the label of the pair. want is null for an archive that is whole, or the name of the " +
 	"refusal. state is what the archive small holds, so that a writer can be held to its tar. Made by " +
-	"`go test ./kits/conformance/backup -update`; written-by-rust.archive and written-by-rust-pair.archive hold the same state, written by " +
-	"kits/rust/sluis-backup."
+	"`go test ./kits/conformance/backup -update`; written-by-rust.archive holds the same state, written by kits/rust/sluis-backup."
 
 func some(boundary, id string, version uint64, value string) item {
 	return item{Address: boundary + "/" + id, Value: []byte(value), Version: fmt.Sprint(version)}
@@ -121,16 +118,8 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	nonces = 0
 	v := vectorFile{About: about, Keys: map[string]vectorKey{}, State: smallState()}
 	for _, n := range []string{"restore", "recovery", "stranger"} {
-		k := seeded(n)
-		der, err := x509.MarshalPKIXPublicKey(k.PublicKey())
-		if err != nil {
-			t.Fatal(err)
-		}
-		v.Keys[n] = vectorKey{"", hex.EncodeToString(k.Bytes()), der, thumbprint(k.PublicKey())}
-	}
-	for _, n := range []string{"pair", "other-pair"} {
 		h := holderOf(n)
-		v.Keys[n] = vectorKey{hex.EncodeToString(mlkemSeed(n)), hex.EncodeToString(h.p384.Bytes()), h.public(), h.name()}
+		v.Keys[n] = vectorKey{hex.EncodeToString(mlkemSeed(n)), hex.EncodeToString(h.p384.Bytes()), h.public(), h.label()}
 	}
 	data := map[string][]byte{}
 	add := func(name, file string, b []byte) {
@@ -169,11 +158,23 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	one("an archive that the Rust library wrote", "restore", "", whole("written-by-rust")...)
 	one("the same with the recovery key", "recovery", "", whole("written-by-rust")...)
 	add("unknown-method", "", makeArchive("unknown-method", oneState(), change{stanzas: func(_ []byte, s []stanza) []stanza {
-		return []stanza{{[]byte{}, "ANOTHER-METHOD", thumbprint(seeded("stranger").PublicKey()), []byte("opaque")}, s[0]}
+		return []stanza{{[]byte{}, "ANOTHER-METHOD", holderOf("stranger").label(), []byte("opaque")}, s[0]}
 	}}))
 	one("a recipient of a method that the reader does not know is passed over", "restore", "", whole("unknown-method")...)
 	one("and its key does not open it", "stranger", "no-key", whole("unknown-method")...)
 	one("a key that is no recipient", "stranger", "no-key", whole("small")...)
+
+	// ---- An archive of a release before the pairs, whose recipients are P-384 keys alone: it is refused by name, whoever reads it
+	add("older-method", "", makeArchive("older-method", oneState(), change{stanzas: func([]byte, []stanza) []stanza {
+		return []stanza{olderStanza("restore"), olderStanza("recovery")}
+	}}))
+	add("older-method-beside-a-pair", "", makeArchive("older-method-beside-a-pair", oneState(), change{
+		recipients: []string{"restore"},
+		stanzas:    func(_ []byte, s []stanza) []stanza { return append(s, olderStanza("recovery")) },
+	}))
+	one("an archive of an older release", "restore", "older-method", whole("older-method")...)
+	one("an archive of an older release, read by a key that is no recipient", "stranger", "older-method", whole("older-method")...)
+	one("a recipient of an older release beside the reader's own", "restore", "older-method", whole("older-method-beside-a-pair")...)
 
 	// ---- The first line
 	n := len(data["small"])
@@ -220,8 +221,19 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	if err := parse(data["small"][len(magic):len(magic)+hl], &hd); err != nil {
 		t.Fatal(err)
 	}
+	// line puts b in the place of the header line. Only what differs is a part of its own.
 	line := func(b []byte) []part {
-		return []part{{Of: "small", To: len(magic)}, {Hex: hex.EncodeToString(b)}, {Of: "small", From: len(magic) + hl, To: n}}
+		was := data["small"][len(magic) : len(magic)+hl]
+		from := 0
+		for from < min(len(b), len(was)) && b[from] == was[from] {
+			from++
+		}
+		end := 0
+		for end < min(len(b), len(was))-from && b[len(b)-1-end] == was[len(was)-1-end] {
+			end++
+		}
+		return []part{{Of: "small", To: len(magic) + from}, {Hex: hex.EncodeToString(b[from : len(b)-end])},
+			{Of: "small", From: len(magic) + hl - end, To: n}}
 	}
 	changed := func(f func(*header)) []part {
 		h := hd
@@ -234,7 +246,7 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 		f(&h)
 		return line(canonical(h))
 	}
-	stranger := wrap("someone else", make([]byte, 32), "dev", seeded("stranger").PublicKey())
+	stranger := wrap("someone else", make([]byte, 32), "dev", holderOf("stranger"))
 	one("cut off in the header", "restore", "header", part{Of: "small", To: len(magic) + 40})
 	one("cut off in the MAC", "restore", "header", part{Of: "small", To: headLen(data["small"]) - 9})
 	one("another salt", "restore", "header-mac", changed(func(h *header) { h.Salt[0] ^= 1 })...)
@@ -248,7 +260,7 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	one("the reader's own wrap changed", "recovery", "unwrap", changed(func(h *header) { h.Recipients[1].Wrapped[0] ^= 1 })...)
 	one("another ephemeral key", "restore", "unwrap",
 		changed(func(h *header) { h.Recipients[0].Enc = h.Recipients[1].Enc })...)
-	one("an ephemeral key that is not on the curve", "restore", "unwrap", changed(func(h *header) { h.Recipients[0].Enc[96] ^= 1 })...)
+	one("an ephemeral key that is not on the curve", "restore", "unwrap", changed(func(h *header) { h.Recipients[0].Enc[1664] ^= 1 })...)
 	one("another boundary", "restore", "unwrap", changed(func(h *header) { h.Boundary = "prod" })...)
 	flip("a changed MAC", "restore", "header-mac", "small", headLen(data["small"])-20)
 	one("a header with a space", "restore", "header", line(slices.Concat([]byte("{ "), canonical(hd)[1:]))...)
@@ -259,10 +271,36 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 		changed(func(h *header) { h.Recipients = append(h.Recipients, h.Recipients[0]) })...)
 	one("seventeen recipients", "restore", "header", changed(func(h *header) {
 		for i := range 15 {
-			h.Recipients = append(h.Recipients, wrap("many", make([]byte, 32), "dev", seeded(fmt.Sprint(i)).PublicKey()))
+			h.Recipients = append(h.Recipients, stanza{[]byte{}, "ANOTHER-METHOD", fmt.Sprint(i), []byte("opaque")})
 		}
 	})...)
 	one("a salt of 16 bytes", "restore", "header", changed(func(h *header) { h.Salt = h.Salt[:16] })...)
+
+	// The one stanza of the restore key, in each of its parts.
+	mine := func(name, key, want string, f func(*stanza)) {
+		one("the wrap for a pair: "+name, key, want, changed(func(h *header) { f(&h.Recipients[0]) })...)
+	}
+	me, them := holderOf("restore").label(), holderOf("stranger").label()
+	mine("the first octet of enc changed", "restore", "unwrap", func(s *stanza) { s.Enc[0] ^= 1 })
+	mine("the first octet of wrapped changed", "restore", "unwrap", func(s *stanza) { s.Wrapped[0] ^= 1 })
+	mine("the last octet of wrapped changed", "restore", "unwrap", func(s *stanza) { s.Wrapped[len(s.Wrapped)-1] ^= 1 })
+	mine("another pair in its place", "restore", "no-key", func(s *stanza) { s.Recipient = them })
+	mine("another pair in its place, which cannot open it either", "stranger", "unwrap", func(s *stanza) { s.Recipient = them })
+	mine("a later form, which the reader does not know", "restore", "no-key", func(s *stanza) { s.Method = "atoom-key-pair-v2" })
+	mine("a later form, read by the other recipient", "recovery", "header-mac", func(s *stanza) { s.Method = "atoom-key-pair-v2" })
+	mine("the method of an older release", "restore", "older-method", func(s *stanza) { s.Method = olderMethod })
+	mine("the method of an older release, read by the other recipient", "recovery", "older-method",
+		func(s *stanza) { s.Method = olderMethod })
+	mine("enc without its last octet", "restore", "header", func(s *stanza) { s.Enc = s.Enc[:len(s.Enc)-1] })
+	mine("enc with one octet more", "restore", "header", func(s *stanza) { s.Enc = append(s.Enc, 0) })
+	mine("wrapped without its last octet", "restore", "header", func(s *stanza) { s.Wrapped = s.Wrapped[:len(s.Wrapped)-1] })
+	mine("wrapped with one octet more", "restore", "header", func(s *stanza) { s.Wrapped = append(s.Wrapped, 0) })
+	mine("a label without its last character", "restore", "header", func(s *stanza) { s.Recipient = me[:51] })
+	mine("a label with one character more", "restore", "header", func(s *stanza) { s.Recipient = me + "a" })
+	mine("a label in capitals", "restore", "header", func(s *stanza) { s.Recipient = strings.ToUpper(me) })
+	mine("a label in another spelling", "restore", "header", func(s *stanza) { s.Recipient = me[:51] + "b" })
+	mine("a thumbprint in the place of the label", "restore", "header",
+		func(s *stanza) { s.Recipient = olderStanza("restore").Recipient })
 
 	// ---- What only a holder of the archive key can write
 	faulty := func(name, want string, s state, ch change) {
@@ -274,7 +312,7 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 		one(name, "restore", want, whole(id)...)
 	}
 	add("two-archive-keys", "", makeArchive("two-archive-keys", oneState(), change{stanzas: func(_ []byte, s []stanza) []stanza {
-		return []stanza{s[0], wrap("two-archive-keys", make([]byte, 32), "dev", seeded("recovery").PublicKey())}
+		return []stanza{s[0], wrap("two-archive-keys", make([]byte, 32), "dev", holderOf("recovery"))}
 	}}))
 	one("the wraps hold two keys: the first opens", "restore", "", whole("two-archive-keys")...)
 	one("the wraps hold two keys: the second does not", "recovery", "header-mac", whole("two-archive-keys")...)
@@ -284,9 +322,9 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	m("the digest of a kind is wrong", "file", func(m *manifest) { m.Files[0].SHA384 = digest(nil) })
 	m("the size of a kind is wrong", "tar", func(m *manifest) { m.Files[0].Bytes-- })
 	m("the manifest names another boundary", "manifest", func(m *manifest) { m.Boundary = "prod" })
-	m("the manifest names another recipient", "manifest", func(m *manifest) { m.Recipients[0] = thumbprint(seeded("stranger").PublicKey()) })
+	m("the manifest names another recipient", "manifest", func(m *manifest) { m.Recipients[0] = them })
 	m("the manifest names one recipient too many", "manifest",
-		func(m *manifest) { m.Recipients = append(m.Recipients, thumbprint(seeded("stranger").PublicKey())) })
+		func(m *manifest) { m.Recipients = append(m.Recipients, them) })
 	m("the manifest has version 2", "version", func(m *manifest) { m.FormatVersion = 2 })
 	m("the manifest names a kind that is not in the tar", "tar",
 		func(m *manifest) { m.Files = append(m.Files, file{0, 0, "tombstone", digest(nil)}) })
@@ -363,64 +401,6 @@ func vectorsNow(t *testing.T) (vectorFile, map[string][]byte) {
 	i("an item has a time that is not in UTC", replace(`,"value"`, `,"expires_at":"2027-01-01T00:00:00+01:00","value"`))
 	i("the last item has no newline", func(b []byte) []byte { return b[:len(b)-1] })
 	i("an empty line", replace("\n", "\n\n"))
-
-	// ---- A recipient that is a pair of an ML-KEM-1024 key and a P-384 key
-	add("pair", "", makeArchive("pair", smallState(), change{recipients: []string{"pair", "recovery"}}))
-	if rust, err = os.ReadFile(rustPairArchive); err != nil {
-		t.Fatal(err)
-	}
-	add("written-by-rust-pair", rustPairArchive, rust)
-	for _, of := range []string{"pair", "written-by-rust-pair"} {
-		by := map[string]string{"pair": "an archive for a pair", "written-by-rust-pair": "one for a pair that the Rust library wrote"}[of]
-		one(by+": the pair opens it", "pair", "", whole(of)...)
-		one(by+": the P-384 key beside the pair opens it", "recovery", "", whole(of)...)
-		one(by+": another pair does not", "other-pair", "no-key", whole(of)...)
-		one(by+": a P-384 key that is no recipient does not", "restore", "no-key", whole(of)...)
-	}
-	b := data["pair"]
-	var ph header
-	if err := parse(b[len(magic):len(magic)+bytes.IndexByte(b[len(magic):], '\n')], &ph); err != nil {
-		t.Fatal(err)
-	}
-	own, me, them := ph.Recipients[0], holderOf("pair").name(), holderOf("other-pair").name()
-	text := base64.StdEncoding.EncodeToString
-	enc, wrapped := text(own.Enc), text(own.Wrapped)
-	// swap puts one text of the header in the place of another, by someone without the archive key.
-	swap := func(name, key, want, from, to string) {
-		at := bytes.Index(b, []byte(from))
-		if at < 0 || bytes.Count(b, []byte(from)) != 1 {
-			t.Fatalf("%s: %q does not stand once in the header", name, from)
-		}
-		one("an archive for a pair: "+name, key, want, part{Of: "pair", To: at}, part{Hex: hex.EncodeToString([]byte(to))},
-			part{Of: "pair", From: at + len(from), To: len(b)})
-	}
-	flipped := func(b []byte, at int) string {
-		b = slices.Clone(b)
-		b[at] ^= 1
-		return text(b)
-	}
-	const head = 32         // characters of a text that stand once in the header
-	tail := len(enc) - head // and those at its end: enc fills whole groups of base64
-	swap("the first octet of enc changed", "pair", "unwrap", enc[:head], flipped(own.Enc, 0)[:head])
-	swap("the last octet of enc changed", "pair", "unwrap", enc[tail:], flipped(own.Enc, len(own.Enc)-1)[tail:])
-	swap("the first octet of wrapped changed", "pair", "unwrap", wrapped, flipped(own.Wrapped, 0))
-	swap("the last octet of wrapped changed", "pair", "unwrap", wrapped, flipped(own.Wrapped, len(own.Wrapped)-1))
-	swap("the wrap for the pair changed, read by the other recipient", "recovery", "header-mac", wrapped, flipped(own.Wrapped, 0))
-	swap("another boundary", "pair", "unwrap", `"boundary":"dev"`, `"boundary":"prod"`)
-	swap("another pair in its place", "pair", "no-key", me, them)
-	swap("another pair in its place, which cannot open it either", "other-pair", "unwrap", me, them)
-	swap("a later form, which the reader does not know", "pair", "no-key", pairMethod, "atoom-key-pair-v2")
-	swap("a later form, read by the other recipient", "recovery", "header-mac", pairMethod, "atoom-key-pair-v2")
-	swap("the method of a P-384 key", "pair", "header", pairMethod, method)
-	swap("enc without its last octet", "pair", "header", enc[tail:], text(own.Enc[:len(own.Enc)-1])[tail:])
-	swap("enc with one octet more", "pair", "header", enc[tail:], text(append(slices.Clone(own.Enc), 0))[tail:])
-	swap("wrapped without its last octet", "pair", "header", wrapped, text(own.Wrapped[:len(own.Wrapped)-1]))
-	swap("wrapped with one octet more", "pair", "header", wrapped, text(append(slices.Clone(own.Wrapped), 0)))
-	swap("a label without its last character", "pair", "header", me, me[:51])
-	swap("a label with one character more", "pair", "header", me, me+"a")
-	swap("a label in capitals", "pair", "header", me, strings.ToUpper(me))
-	swap("a label in another spelling", "pair", "header", me, me[:51]+"b")
-	swap("a thumbprint in the place of the label", "pair", "header", me, thumbprint(holderOf("pair").p384.PublicKey()))
 	return v, data
 }
 
@@ -447,7 +427,7 @@ func TestTheVectorsAreTheOnesThisPackageMakes(t *testing.T) {
 	}
 	files := map[string][]byte{vectors: b.Bytes()}
 	for _, a := range v.Archives {
-		if a.File != "" && a.File != rustArchive && a.File != rustPairArchive {
+		if a.File != "" && a.File != rustArchive {
 			files[a.File] = data[a.Name]
 		}
 	}
@@ -490,7 +470,7 @@ func read(t *testing.T) (vectorFile, map[string][]byte) {
 
 // TestASecondReaderGivesEachVectorItsVerdict reads the vectors as a tool outside sluis would, with this package and archive/tar.
 //
-// verifies: REQ-BACKUP-006, REQ-BACKUP-040, REQ-BACKUP-044, REQ-BACKUP-049
+// verifies: REQ-BACKUP-006, REQ-BACKUP-040, REQ-BACKUP-044, REQ-BACKUP-049, REQ-BACKUP-105
 func TestASecondReaderGivesEachVectorItsVerdict(t *testing.T) {
 	v, data := read(t)
 	if len(v.Cases) < 80 {
@@ -577,7 +557,7 @@ func TestAStanzaIsHeldToTheBoundsOfItsMethod(t *testing.T) {
 		t.Fatalf("the archive is refused as %q", got)
 	}
 	line, rest, _ := bytes.Cut(whole[len(magic):], []byte("\n"))
-	me := thumbprint(seeded("restore").PublicKey())
+	me := holderOf("restore").label()
 	const unknown, own = 0, 1
 	for _, c := range []struct {
 		name string
@@ -601,13 +581,16 @@ func TestAStanzaIsHeldToTheBoundsOfItsMethod(t *testing.T) {
 		{"method too long", unknown, func(s *stanza) { s.Method = strings.Repeat("m", 65) }, "header"},
 		{"method with an underscore", unknown, func(s *stanza) { s.Method = "a_method" }, "header"},
 
-		{"P-384: enc too long", own, func(s *stanza) { s.Enc = make([]byte, 1025) }, "header"},
-		{"P-384: wrapped too long", own, func(s *stanza) { s.Wrapped = make([]byte, 1025) }, "header"},
-		{"P-384: wrapped empty", own, func(s *stanza) { s.Wrapped = []byte{} }, "header"},
-		{"P-384: a short thumbprint", own, func(s *stanza) { s.Recipient = me[1:] }, "header"},
-		{"P-384: a long thumbprint", own, func(s *stanza) { s.Recipient = me + "A" }, "header"},
-		{"P-384: a short enc", own, func(s *stanza) { s.Enc = s.Enc[:96] }, "unwrap"},
-		{"P-384: a short wrapped", own, func(s *stanza) { s.Wrapped = s.Wrapped[:39] }, "unwrap"},
+		{"a pair: a short enc", own, func(s *stanza) { s.Enc = s.Enc[:1664] }, "header"},
+		{"a pair: a long enc", own, func(s *stanza) { s.Enc = append(s.Enc, 0) }, "header"},
+		{"a pair: a short wrapped", own, func(s *stanza) { s.Wrapped = s.Wrapped[:47] }, "header"},
+		{"a pair: a long wrapped", own, func(s *stanza) { s.Wrapped = append(s.Wrapped, 0) }, "header"},
+		{"a pair: wrapped empty", own, func(s *stanza) { s.Wrapped = []byte{} }, "header"},
+		{"a pair: a short label", own, func(s *stanza) { s.Recipient = me[1:] }, "header"},
+		{"a pair: a long label", own, func(s *stanza) { s.Recipient = me + "a" }, "header"},
+
+		{"an older release", unknown, func(s *stanza) { *s = olderStanza("restore") }, "older-method"},
+		{"an older release: enc too long", unknown, func(s *stanza) { *s = olderStanza("restore"); s.Enc = make([]byte, 4097) }, "header"},
 	} {
 		var h header
 		if err := parse(line, &h); err != nil {
@@ -627,7 +610,6 @@ func TestTheArchiveOfTheRustLibraryHoldsTheState(t *testing.T) {
 	v, data := read(t)
 	for name, keys := range map[string][]string{
 		"small": {"restore", "recovery"}, "written-by-rust": {"restore", "recovery"},
-		"pair": {"pair", "recovery"}, "written-by-rust-pair": {"pair", "recovery"},
 	} {
 		for _, key := range keys {
 			o, err := open(data[name], holderOf(key))
@@ -637,7 +619,7 @@ func TestTheArchiveOfTheRustLibraryHoldsTheState(t *testing.T) {
 			m, s := o.manifest, v.State
 			if m.Boundary != s.Boundary || m.ConfigDigest != s.ConfigDigest || m.CreatedAt != s.CreatedAt || m.FormatVersion != 1 ||
 				m.ReadUntil != s.ReadUntil || m.Release != s.Release || m.SchemaVersion != s.SchemaVersion ||
-				!slices.Equal(m.Recipients, []string{v.Keys[keys[0]].Thumbprint, v.Keys[keys[1]].Thumbprint}) {
+				!slices.Equal(m.Recipients, []string{v.Keys[keys[0]].Label, v.Keys[keys[1]].Label}) {
 				t.Errorf("%s: the manifest is %+v", name, m)
 			}
 			if !reflect.DeepEqual(o.files, s.Files) {

@@ -31,9 +31,9 @@ use aws_lc_rs::digest::SHA384;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
-use sluis_backup::pair::{PAIR_PUBLIC_LEN, PairRecipient};
+use sluis_backup::pair::PairRecipient;
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION, backed_up_kinds};
-use sluis_backup::{About, ArchiveKey, Builder, P384Recipient, Recipient, wrap_for};
+use sluis_backup::{About, ArchiveKey, Builder, Recipient, wrap_for};
 use sluis_kit::{BACKUP_ARCHIVE_MAX, BACKUP_MESSAGE_MAX, Transport, dial};
 use sluis_proto::atoom::blob::v1alpha1::{BlobServiceClient, CreateRequest};
 use sluis_proto::sluis::config::v2alpha1::BackupPlan;
@@ -219,30 +219,14 @@ struct Plan {
     digest: String,
 }
 
-/// What the archive key is wrapped for: each recipient with the name that the header, the manifest, the job's state and
-/// the facts give it.
-type Recipients = Vec<(String, Box<dyn Recipient + Send>)>;
-
-/// The recipients of a plan, in its form (ADR 0101): with one key of the length of a pair every key is read as a pair.
-/// All of them, or `None`: an archive is never made for a part of a plan's recipients, and never for none.
-fn recipients(plan: &BackupPlan) -> Option<Recipients> {
-    let pairs = plan
-        .recipients
-        .iter()
-        .any(|r| r.public_key.len() == PAIR_PUBLIC_LEN);
+/// The recipients of a plan, each a pair (ADR 0101), whose label is its name in the header, the manifest, the job's state
+/// and the facts. All of them, or `None`: an archive is never made for a part of a plan's recipients, and never for none.
+fn recipients(plan: &BackupPlan) -> Option<Vec<PairRecipient>> {
     let all = plan
         .recipients
         .iter()
-        .map(|r| -> Option<(String, Box<dyn Recipient + Send>)> {
-            if pairs {
-                let pair = PairRecipient::from_bytes(&r.public_key).ok()?;
-                Some((pair.label().to_owned(), Box::new(pair)))
-            } else {
-                let key = P384Recipient::from_spki(&r.public_key).ok()?;
-                Some((key.thumbprint().to_owned(), Box::new(key)))
-            }
-        })
-        .collect::<Option<Recipients>>()?;
+        .map(|r| PairRecipient::from_bytes(&r.public_key).ok())
+        .collect::<Option<Vec<_>>>()?;
     (!all.is_empty()).then_some(all)
 }
 
@@ -675,7 +659,7 @@ impl Job {
         let boundary = self.boundary.clone();
         let tar = self.dir.work("tar").map_err(|_| reason::IO)?;
         let out = self.dir.work(ARCHIVE).map_err(|_| reason::IO)?;
-        let names: Vec<String> = recipients.iter().map(|(name, _)| name.clone()).collect();
+        let names: Vec<String> = recipients.iter().map(|r| r.label().to_owned()).collect();
         // Sealing reads and writes files and does not wait: it runs beside the renewal of the lease.
         let (sealed, data) = tokio::task::spawn_blocking(move || {
             seal(&boundary, kinds, &collected, &recipients, about, tar, out)
@@ -930,7 +914,7 @@ fn seal(
     boundary: &str,
     kinds: Vec<String>,
     collected: &read::Collected,
-    recipients: &[(String, Box<dyn Recipient + Send>)],
+    recipients: &[PairRecipient],
     about: About,
     tar: std::fs::File,
     mut out: std::fs::File,
@@ -946,10 +930,7 @@ fn seal(
         }
     }
     let key = ArchiveKey::generate().map_err(bad)?;
-    let all: Vec<&dyn Recipient> = recipients
-        .iter()
-        .map(|(_, r)| r.as_ref() as &dyn Recipient)
-        .collect();
+    let all: Vec<&dyn Recipient> = recipients.iter().map(|r| r as &dyn Recipient).collect();
     let stanzas = wrap_for(&LABELS, &key, boundary, &all).map_err(bad)?;
     let sealed = builder.seal(about, key, stanzas, &mut out).map_err(bad)?;
     out.sync_all().map_err(|_| reason::IO)?;

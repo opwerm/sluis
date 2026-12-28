@@ -221,14 +221,13 @@ func slotMapOf(t *testing.T, name string, d *fakeDriver) *configv2alpha1.NodeSlo
 }
 
 // boards makes a boundary of boards: the first unlocked, the others locked, all with the factory PIN of a test card.
-// The KeyPlan names the pin-release purpose and lists every board in the slot map; edit changes it before it is
-// signed. The key@ are made and initialised, not served.
+// The KeyPlan names the pin-release purpose, and lists every board by its pair and in the slot map; edit changes it before
+// it is published. The key@ are made and initialised, not served.
 func boards(t *testing.T, names []string, edit func(*configv2alpha1.KeyPlan)) (*testEnv, []*board) {
 	t.Helper()
 	e := newTestEnv(t, "development")
 	var out []*board
-	plan := defaultPlan()
-	plan.Purposes = append(plan.Purposes, &configv2alpha1.KeyPurposePlan{Purpose: "pin-release", Algorithm: "ES384", Slot: "87"})
+	var slotMap []*configv2alpha1.NodeSlotMap
 	for i, name := range names {
 		d := newFakeDriver("yubikey-piv")
 		d.now = e.clock.now
@@ -239,16 +238,19 @@ func boards(t *testing.T, names []string, edit func(*configv2alpha1.KeyPlan)) (*
 		} else {
 			d.locked = true
 		}
-		plan.SlotMap = append(plan.SlotMap, slotMapOf(t, name, d))
-		out = append(out, &board{name: name, d: d})
+		slotMap = append(slotMap, slotMapOf(t, name, d))
+		b := &board{name: name, d: d, n: e.newNode(nodeOpts{name: name, driver: d})} // this lists its pair
+		b.n.srv.cfg.PinReleaseScale = 0.01
+		out = append(out, b)
 	}
+	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
+	plan.Purposes = append(plan.Purposes, &configv2alpha1.KeyPurposePlan{Purpose: "pin-release", Algorithm: "ES384", Slot: "87"})
+	plan.SlotMap = slotMap
 	if edit != nil {
 		edit(plan)
 	}
 	e.putPlan(plan)
 	for _, b := range out {
-		b.n = e.newNode(nodeOpts{name: b.name, driver: b.d})
-		b.n.srv.cfg.PinReleaseScale = 0.01
 		if err := b.n.srv.Init(context.Background()); err != nil {
 			t.Fatalf("Init %s: %v", b.name, err)
 		}
@@ -651,9 +653,8 @@ func TestATamperedRequestIsRefused(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-093
-// The slot map decides: a board missing from it, one whose wrapping key the recipients do not list, one whose
-// pin-release key is not the attested key, one in another slot, and one whose attestation states PIN once all get no
-// PIN.
+// The slot map decides: a board missing from it, one whose pair the recipients do not list, one whose pin-release
+// key is not the attested key, one in another slot, and one whose attestation states PIN once all get no PIN.
 func TestTheSlotMapMustListAndMatchTheBoard(t *testing.T) {
 	for _, c := range []struct {
 		name, why string
@@ -689,7 +690,7 @@ func TestTheSlotMapMustListAndMatchTheBoard(t *testing.T) {
 	t.Run("not a recipient", func(t *testing.T) {
 		e, bs := boards(t, []string{"board-a", "board-b"}, nil)
 		plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
-		plan.Recipients = []string{bs[0].d.wrappingID()}
+		plan.Recipients, plan.NodeKeys, plan.SlotMap = plan.Recipients[:1], plan.NodeKeys[:1], plan.SlotMap[:1]
 		e.putPlan(plan)
 		id, _ := request(t, e, bs[1], testBoundary, e.clock.now())
 		release(t, bs[0])

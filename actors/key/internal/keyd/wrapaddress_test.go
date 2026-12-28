@@ -13,7 +13,7 @@ import (
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 )
 
-// verifies: REQ-KEYS-053
+// verifies: REQ-KEYS-301
 // A wrap that is copied to another address does not open there. key@ makes a data key of a tenant (a chain key) and the
 // store holds its wrap. The same bytes are then put, as a flaw that lets an actor write to the store would put them,
 // under the id of another tenant, under another purpose with the purpose field changed to match, and under the
@@ -27,8 +27,8 @@ func TestAWrapCopiedToAnotherAddressDoesNotOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := ownWrapOf(t, e, "acme", "chain", n.srv.recipient)
-	id := wrapID(keyRef{purpose: "chain", generation: 1}, n.srv.recipient)
+	w := ownWrapOf(t, e, "acme", "chain", n.srv.pairLabel)
+	id := wrapID(keyRef{purpose: "chain", generation: 1}, n.srv.pairLabel)
 
 	// To another tenant, same purpose and id.
 	e.store.put("data-key-wrap", "globex", id, w)
@@ -39,7 +39,7 @@ func TestAWrapCopiedToAnotherAddressDoesNotOpen(t *testing.T) {
 	// Another purpose: the id and the purpose field are rewritten, as an actor that writes the store could.
 	moved := proto.Clone(w).(*keyv2alpha1.DataKeyWrap)
 	moved.Purpose = "credential"
-	e.store.put("data-key-wrap", "acme", wrapID(keyRef{purpose: "credential", generation: 1}, n.srv.recipient), moved)
+	e.store.put("data-key-wrap", "acme", wrapID(keyRef{purpose: "credential", generation: 1}, n.srv.pairLabel), moved)
 	_, err = seal1(n.client("session"), "credential", "staff-passkey", "acme", vecID, []byte("x"), nil)
 	if err == nil || connect.CodeOf(err) != connect.CodeInternal {
 		t.Fatalf("Seal under a wrap copied to another purpose: %v, want a refusal", err)
@@ -47,7 +47,7 @@ func TestAWrapCopiedToAnotherAddressDoesNotOpen(t *testing.T) {
 	// To the boundary, as the cookie key.
 	asCookie := proto.Clone(w).(*keyv2alpha1.DataKeyWrap)
 	asCookie.Purpose = "cookie"
-	e.store.put("data-key-wrap", "", wrapID(keyRef{purpose: "cookie", generation: 1}, n.srv.recipient), asCookie)
+	e.store.put("data-key-wrap", "", wrapID(keyRef{purpose: "cookie", generation: 1}, n.srv.pairLabel), asCookie)
 	_, err = seal1(n.client("session"), "cookie", "cookie", "", vecID, []byte("x"), nil)
 	if err == nil || connect.CodeOf(err) != connect.CodeInternal {
 		t.Fatalf("Seal under a wrap copied to the boundary: %v, want a refusal", err)

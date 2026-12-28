@@ -1,6 +1,9 @@
-//! A recovery key file that is locked with a passphrase: `prepare` opens it and `plan` and `apply` refuse it. The command
-//! asks on the terminal alone; the tests of the command start it in a session of its own with `setsid`, with no terminal
-//! or with a pseudo-terminal, so that it can never reach the terminal of whoever runs the tests.
+//! How `prepare` asks for the passphrase of a locked recovery file, and what `--identity` is not. The command asks on the
+//! terminal alone; the tests of the command start it in a session of its own with `setsid`, with no terminal or with a
+//! pseudo-terminal, so that it can never reach the terminal of whoever runs the tests.
+//!
+//! The locked file is ritueel's, as in the tests of [`super::recovery`], and each opening takes 256 MiB. A file of one
+//! private key, locked or not, is of an older release and is refused by name.
 
 use std::cell::Cell;
 use std::fs::File;
@@ -11,102 +14,22 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use aws_lc_rs::cipher::{AES_256, EncryptionContext, PaddedBlockEncryptingKey, UnboundCipherKey};
-use aws_lc_rs::encoding::{AsDer as _, Pkcs8V1Der};
-use aws_lc_rs::iv::FixedLength;
-use aws_lc_rs::pbkdf2;
-use pkcs8::der::Encode as _;
-use pkcs8::der::asn1::OctetStringRef;
-use pkcs8::pkcs5::{EncryptionScheme, pbes1, pbes2};
-use pkcs8::{EncryptedPrivateKeyInfoRef, LineEnding};
+use aws_lc_rs::agreement::{ECDH_P384, PrivateKey};
+use aws_lc_rs::encoding::{AsDer as _, EcPrivateKeyRfc5915Der, Pkcs8V1Der};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
 use sluis_kit::cli::{Refused, Usage};
 use store::restore::input::Input;
-use store::restore::prepare::{self, Request};
-use store::restore::source::{Folder, KeyFile};
+use store::restore::source::KeyFile;
 use zeroize::Zeroizing;
 
-use super::{BOUNDARY, Key, Lost, RELEASE, sha384};
+use super::pairs::Case;
+use super::recovery::{locked, pair, passphrase};
+use super::{BOUNDARY, Lost, sha384};
 
-const PASSPHRASE: &str = "throw-away passphrase";
 const PROMPT: &str = "Passphrase of the key file: ";
-const SALT: [u8; 16] = [7; 16];
-const IV: [u8; 16] = [9; 16];
-
-fn pkcs8_of(key: &Key) -> Vec<u8> {
-    let der: Pkcs8V1Der<'_> = key.0.as_der().unwrap();
-    der.as_ref().to_vec()
-}
-
-/// `plain` encrypted with AES-256-CBC under `secret`.
-fn encrypted(plain: &[u8], secret: [u8; 32]) -> Vec<u8> {
-    let key = UnboundCipherKey::new(&AES_256, &secret).unwrap();
-    let mut buffer = plain.to_vec();
-    PaddedBlockEncryptingKey::cbc_pkcs7(key)
-        .unwrap()
-        .less_safe_encrypt(&mut buffer, EncryptionContext::Iv128(FixedLength::from(IV)))
-        .unwrap();
-    buffer
-}
-
-fn file(scheme: EncryptionScheme, data: &[u8]) -> Vec<u8> {
-    EncryptedPrivateKeyInfoRef {
-        encryption_algorithm: scheme,
-        encrypted_data: OctetStringRef::new(data).unwrap(),
-    }
-    .to_der()
-    .unwrap()
-}
-
-fn pbes2_of(kdf: pbes2::Kdf, encryption: pbes2::EncryptionScheme) -> EncryptionScheme {
-    EncryptionScheme::Pbes2(pbes2::Parameters { kdf, encryption })
-}
-
-fn pbkdf2_kdf(prf: pbes2::Pbkdf2Prf, rounds: u32) -> pbes2::Kdf {
-    pbes2::Pbkdf2Params {
-        salt: pbes2::Salt::new(SALT).unwrap(),
-        iteration_count: rounds,
-        key_length: None,
-        prf,
-    }
-    .into()
-}
-
-/// scrypt, which is not accepted, at a cost that others commonly use.
-fn scrypt_kdf() -> pbes2::Kdf {
-    pbes2::ScryptParams {
-        salt: pbes2::Salt::new(SALT).unwrap(),
-        cost_parameter: 1 << 17,
-        block_size: 8,
-        parallelization: 1,
-        key_length: None,
-    }
-    .into()
-}
-
-const CBC: pbes2::EncryptionScheme = pbes2::EncryptionScheme::Aes256Cbc { iv: IV };
-
-/// The key locked with PBKDF2-HMAC-SHA-256 at the floor, in DER.
-fn locked_pbkdf2(key: &Key) -> Vec<u8> {
-    let mut secret = [0; 32];
-    pbkdf2::derive(
-        pbkdf2::PBKDF2_HMAC_SHA256,
-        600_000.try_into().unwrap(),
-        &SALT,
-        PASSPHRASE.as_bytes(),
-        &mut secret,
-    );
-    let data = encrypted(&pkcs8_of(key), secret);
-    let kdf = pbkdf2_kdf(pbes2::Pbkdf2Prf::HmacWithSha256, 600_000);
-    file(pbes2_of(kdf, CBC), &data)
-}
-
-fn pem(der: &[u8]) -> Vec<u8> {
-    pkcs8::der::pem::encode_string("ENCRYPTED PRIVATE KEY", LineEnding::LF, der)
-        .unwrap()
-        .into_bytes()
-}
 
 pub(super) fn written(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = dir.join(name);
@@ -126,7 +49,7 @@ pub(super) fn refusal(r: anyhow::Result<KeyFile>) -> String {
     let e = r.map(|_| ()).unwrap_err();
     assert!(e.downcast_ref::<Refused>().is_some(), "{e:?}");
     let said = format!("{e:#} {e:?}");
-    assert!(!said.contains(PASSPHRASE), "{said}");
+    assert!(!said.contains(&passphrase()), "{said}");
     e.to_string()
 }
 
@@ -139,125 +62,19 @@ pub(super) fn without_wraps(mut input: Input) -> Vec<u8> {
     input.to_bytes().unwrap()
 }
 
-/// verifies: REQ-BACKUP-088
-#[tokio::test]
-async fn a_locked_key_file_gives_the_document_of_the_unlocked_key() {
-    let lost = Lost::new();
-    let dir = tempfile::tempdir().unwrap();
-    let plain = written(dir.path(), "plain.der", &pkcs8_of(&lost.w.recovery));
-    let unlocked = KeyFile::unlock(&plain, never).unwrap();
-    // One archive for every run: the digest of the archive is in the document.
-    let archive = lost.archive();
-    let run = |identity: &KeyFile, rewrap| {
-        prepare::prepare(&Request {
-            boundary: BOUNDARY,
-            source: &Folder::new(PathBuf::from(lost.w.folder.path())),
-            archive: None,
-            identity,
-            expect_sha384: &sha384(&archive),
-            rewrap,
-            log: None,
-            release: RELEASE,
-        })
-        .unwrap()
-        .input
-    };
-    let same = run(&unlocked, None).to_bytes().unwrap();
-    assert_eq!(run(&unlocked, Some(lost.rewrap())).add.len(), 3);
-    let wrapped = without_wraps(run(&unlocked, Some(lost.rewrap())));
-
-    let by_pbkdf2 = locked_pbkdf2(&lost.w.recovery);
-    for (name, bytes) in [
-        ("pbkdf2.der", by_pbkdf2.clone()),
-        ("pbkdf2.pem", pem(&by_pbkdf2)),
-    ] {
-        let path = written(dir.path(), name, &bytes);
-        let asked = Cell::new(0);
-        let identity = KeyFile::unlock(&path, || {
-            asked.set(asked.get() + 1);
-            answer(PASSPHRASE)
-        })
-        .unwrap();
-        assert_eq!(asked.get(), 1, "{name}");
-        assert_eq!(run(&identity, None).to_bytes().unwrap(), same, "{name}");
-        let got = without_wraps(run(&identity, Some(lost.rewrap())));
-        assert_eq!(got, wrapped, "{name}");
-    }
-}
-
-/// verifies: REQ-BACKUP-088
+/// verifies: REQ-BACKUP-096
 #[test]
 fn a_wrong_passphrase_is_refused_after_one_question() {
     let dir = tempfile::tempdir().unwrap();
-    let path = written(dir.path(), "key.pem", &pem(&locked_pbkdf2(&Key::new())));
+    let path = written(dir.path(), "key", &locked());
     let asked = Cell::new(0);
     let why = refusal(KeyFile::unlock(&path, || {
         asked.set(asked.get() + 1);
-        answer("another")
+        answer("another passphrase")
     }));
     assert!(why.contains("wrong passphrase"), "{why}");
     assert!(!why.contains("another"), "{why}");
     assert_eq!(asked.get(), 1);
-}
-
-/// A file that does not open with a weaker or a costlier scheme than accepted is refused before the question.
-#[test]
-fn another_scheme_or_cost_is_refused_without_a_question() {
-    use pbes2::EncryptionScheme as Cipher;
-    use pbes2::Pbkdf2Prf::{HmacWithSha1, HmacWithSha256};
-
-    let data = [0; 32];
-    let of = |kdf, cipher| file(pbes2_of(kdf, cipher), &data);
-    let pbes1 = EncryptionScheme::Pbes1(pbes1::Algorithm {
-        encryption: pbes1::EncryptionScheme::PbeWithSha1AndDesCbc,
-        parameters: pbes1::Parameters {
-            salt: [1; 8],
-            iteration_count: 60_000,
-        },
-    });
-    let cases = [
-        ("pbes1", file(pbes1, &data), "not accepted"),
-        (
-            "sha1",
-            of(pbkdf2_kdf(HmacWithSha1, 600_000), CBC),
-            "too weakly",
-        ),
-        (
-            "few rounds",
-            of(pbkdf2_kdf(HmacWithSha256, 599_999), CBC),
-            "too weakly",
-        ),
-        ("scrypt", of(scrypt_kdf(), CBC), "not accepted"),
-        (
-            "many rounds",
-            of(pbkdf2_kdf(HmacWithSha256, 10_000_001), CBC),
-            "more than is spent",
-        ),
-        (
-            "aes-128",
-            of(
-                pbkdf2_kdf(HmacWithSha256, 600_000),
-                Cipher::Aes128Cbc { iv: IV },
-            ),
-            "not accepted",
-        ),
-        (
-            "aes-gcm",
-            of(
-                pbkdf2_kdf(HmacWithSha256, 600_000),
-                Cipher::Aes256Gcm { nonce: [9; 12] },
-            ),
-            "not accepted",
-        ),
-    ];
-    let dir = tempfile::tempdir().unwrap();
-    for (name, der, word) in cases {
-        for bytes in [pem(&der), der] {
-            let path = written(dir.path(), "key", &bytes);
-            let why = refusal(KeyFile::unlock(&path, never));
-            assert!(why.contains(word), "{name}: {why}");
-        }
-    }
 }
 
 #[test]
@@ -268,17 +85,59 @@ fn a_file_far_larger_than_a_key_is_not_read() {
     assert!(e.downcast_ref::<Usage>().is_some(), "{e:?}");
 }
 
-/// `plan` and `apply` read their key with this: they run on a node, where the recovery key is never used.
+fn pem(label: &str, der: &[u8]) -> Vec<u8> {
+    let text = STANDARD.encode(der);
+    let lines: Vec<&str> = text
+        .as_bytes()
+        .chunks(64)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect();
+    format!(
+        "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+        lines.join("\n")
+    )
+    .into_bytes()
+}
+
+/// The files that an older release took as `--identity`: a P-384 key alone, each in DER and in PEM. No key is read and no
+/// passphrase is asked for: what a locked one holds is not known, and it would not be taken.
 #[test]
-fn a_locked_file_is_refused_where_no_passphrase_is_asked() {
+fn a_file_of_one_private_key_is_refused_by_name_without_a_question() {
+    let private = PrivateKey::generate(&ECDH_P384).unwrap();
+    let pkcs8: Pkcs8V1Der<'_> = private.as_der().unwrap();
+    let sec1: EcPrivateKeyRfc5915Der<'_> = private.as_der().unwrap();
+    // The beginning of a locked key in PKCS#8 (RFC 5958): two sequences and the identifier of PBES2.
+    let locked = [
+        0x30, 0x0f, 0x30, 0x0b, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d,
+        0x04, 0x00,
+    ];
     let dir = tempfile::tempdir().unwrap();
-    let key = Key::new();
-    let der = locked_pbkdf2(&key);
-    for bytes in [pem(&der), der] {
-        let why = refusal(KeyFile::read(&written(dir.path(), "key", &bytes)));
-        assert!(why.contains("plan and apply run on a node"), "{why}");
+    let why = "--identity: the file holds one private key, and this release does not take a P-384 key alone: give the \
+               file of a pair of an ML-KEM-1024 and a P-384 key";
+    for (label, der) in [
+        ("PRIVATE KEY", pkcs8.as_ref()),
+        ("EC PRIVATE KEY", sec1.as_ref()),
+        ("ENCRYPTED PRIVATE KEY", &locked),
+    ] {
+        for file in [der.to_vec(), pem(label, der)] {
+            let path = written(dir.path(), "key", &file);
+            assert_eq!(refusal(KeyFile::unlock(&path, never)), why, "{label}");
+            assert_eq!(refusal(KeyFile::read(&path)), why, "{label}");
+        }
     }
-    assert!(KeyFile::read(&written(dir.path(), "plain", &pkcs8_of(&key))).is_ok());
+    assert_refused_on_a_node(&pem("PRIVATE KEY", pkcs8.as_ref()), why);
+
+    // Another file is no pair, and is not said to be a key.
+    for file in [
+        &b""[..],
+        b"not a key",
+        b"-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n",
+    ] {
+        let path = written(dir.path(), "key", file);
+        let e = KeyFile::unlock(&path, never).map(|_| ()).unwrap_err();
+        assert!(e.downcast_ref::<Usage>().is_some(), "{e:?}");
+        assert_eq!(e.to_string(), "--identity: not the file of a pair");
+    }
 }
 
 /// `store`, started by `setsid` as the leader of a new session.
@@ -301,7 +160,7 @@ fn said(out: &Output) -> String {
     )
 }
 
-/// The files and the flags of one `prepare` with a locked recovery key.
+/// The files and the flags of one `prepare` with a recovery key.
 pub(super) struct Commanded {
     dir: tempfile::TempDir,
     pub(super) args: Vec<String>,
@@ -309,9 +168,12 @@ pub(super) struct Commanded {
 }
 
 impl Commanded {
-    fn new(lost: &Lost) -> Self {
-        let identity = pem(&locked_pbkdf2(&lost.w.recovery));
-        Self::with(lost, &lost.archive(), &identity)
+    /// With the locked file as `--identity`, over an archive that its pair opens. The case holds the folder of the archive.
+    fn new() -> (Case, Self) {
+        let c = Case::recovered_by(pair());
+        let archive = c.archive_for(&c.recovery().recipient);
+        let commanded = Self::with(&c.lost, &archive, &locked());
+        (c, commanded)
     }
 
     /// With this file as `--identity`, over an archive that is in the folder already.
@@ -349,10 +211,10 @@ impl Commanded {
 /// verifies: REQ-BACKUP-089
 #[tokio::test]
 async fn without_a_terminal_no_passphrase_is_taken_from_anywhere() {
-    let lost = Lost::new();
-    let commanded = Commanded::new(&lost);
+    let (_case, commanded) = Commanded::new();
+    let passphrase = passphrase();
     // The right passphrase everywhere it is not read: the environment, standard input and a file beside the key.
-    written(commanded.dir.path(), "passphrase", PASSPHRASE.as_bytes());
+    written(commanded.dir.path(), "passphrase", passphrase.as_bytes());
     let mut command = in_a_new_session(&commanded.args());
     for name in [
         "PASSPHRASE",
@@ -360,7 +222,7 @@ async fn without_a_terminal_no_passphrase_is_taken_from_anywhere() {
         "SLUIS_PASSPHRASE",
         "OPENSSL_PASSPHRASE",
     ] {
-        command.env(name, PASSPHRASE);
+        command.env(name, &passphrase);
     }
     let mut child = command
         .stdin(Stdio::piped())
@@ -373,19 +235,19 @@ async fn without_a_terminal_no_passphrase_is_taken_from_anywhere() {
         .stdin
         .take()
         .unwrap()
-        .write_all(format!("{PASSPHRASE}\n").as_bytes());
+        .write_all(format!("{passphrase}\n").as_bytes());
     let out = child.wait_with_output().unwrap();
     let said = said(&out);
     assert_eq!(out.status.code(), Some(3), "{said}");
     let no_terminal =
         "--identity: the key file is locked, and there is no terminal to ask its passphrase on";
     assert!(said.contains(no_terminal), "{said}");
-    assert!(!said.contains(PASSPHRASE), "{said}");
+    assert!(!said.contains(&passphrase), "{said}");
     assert!(!commanded.out.exists());
 
     // There is no argument for it.
     for flag in ["--passphrase", "--identity-passphrase"] {
-        let args = [&commanded.args()[..], &[flag, PASSPHRASE]].concat();
+        let args = [&commanded.args()[..], &[flag, &passphrase]].concat();
         let out = in_a_new_session(&args)
             .stdin(Stdio::null())
             .output()
@@ -395,13 +257,9 @@ async fn without_a_terminal_no_passphrase_is_taken_from_anywhere() {
     }
 }
 
-/// `plan` and `apply` as commands, with a bootstrap file that loads: they refuse the file before they dial anything.
-#[test]
-fn plan_and_apply_refuse_a_locked_key_file() {
-    assert_refused_on_a_node(&pem(&locked_pbkdf2(&Key::new())));
-}
-
-pub(super) fn assert_refused_on_a_node(identity: &[u8]) {
+/// `plan` and `apply` as commands, with a bootstrap file that loads: they refuse the file with these words before they dial
+/// anything.
+pub(super) fn assert_refused_on_a_node(identity: &[u8], why: &str) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
@@ -435,7 +293,7 @@ pub(super) fn assert_refused_on_a_node(identity: &[u8]) {
             .unwrap();
         let said = said(&out);
         assert_eq!(out.status.code(), Some(3), "{command}: {said}");
-        assert!(said.contains("plan and apply run on a node"), "{said}");
+        assert!(said.contains(why), "{said}");
     }
 }
 
@@ -472,7 +330,7 @@ pub(super) fn on_a_terminal(args: &[&str], keys: &[u8]) -> (Option<i32>, String,
 
     let args = [&["--ctty"][..], args].concat();
     let mut child = in_a_new_session(&args)
-        .env("STORE_PASSPHRASE", PASSPHRASE)
+        .env("STORE_PASSPHRASE", passphrase())
         .stdin(Stdio::from(terminal.try_clone().unwrap()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -504,17 +362,17 @@ pub(super) fn on_a_terminal(args: &[&str], keys: &[u8]) -> (Option<i32>, String,
     )
 }
 
-/// verifies: REQ-BACKUP-088, REQ-BACKUP-089
+/// verifies: REQ-BACKUP-089, REQ-BACKUP-096
 #[tokio::test]
 async fn the_passphrase_is_typed_on_the_terminal_without_echo() {
-    let lost = Lost::new();
-    let commanded = Commanded::new(&lost);
+    let (_case, commanded) = Commanded::new();
+    let passphrase = passphrase();
 
     // A wrong one, with the right one in the environment.
-    let (code, screen, said) = on_a_terminal(&commanded.args(), b"not it\r");
+    let (code, screen, said) = on_a_terminal(&commanded.args(), b"not the passphrase\r");
     assert_eq!(code, Some(3), "{said}");
     assert!(said.contains("wrong passphrase"), "{said}");
-    assert!(!screen.contains("not it"), "{screen}");
+    assert!(!screen.contains("not the"), "{screen}");
     assert_eq!(screen.matches(PROMPT).count(), 1, "{screen}");
     assert!(!commanded.out.exists());
 
@@ -526,11 +384,11 @@ async fn the_passphrase_is_typed_on_the_terminal_without_echo() {
     assert!(!commanded.out.exists());
 
     // The right one, typed with a mistake that is taken back and a line that is cleared.
-    let typed = format!("junk\x15{PASSPHRASE}é\x7f\r");
+    let typed = format!("junk\x15{passphrase}é\x7f\r");
     let (code, screen, said) = on_a_terminal(&commanded.args(), typed.as_bytes());
     assert_eq!(code, Some(0), "{said}");
-    assert!(!screen.contains(PASSPHRASE), "{screen}");
-    assert!(!said.contains(PASSPHRASE), "{said}");
+    assert!(!screen.contains(&passphrase), "{screen}");
+    assert!(!said.contains(&passphrase), "{said}");
     let document = std::fs::read(&commanded.out).unwrap();
     assert!(said.contains(&sha384(&document)), "{said}");
 }

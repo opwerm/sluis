@@ -149,41 +149,28 @@ A lost board is restored with the backup recovery key only when every data key h
 
 A production installation whose boards have no restore key names the recovery key alone in its `BackupPlan`, with `one_recovery_key_until`. Read [what that means](/operations/restore/#one-recovery-key) first.
 
-1. **Take the public key** as SubjectPublicKeyInfo in DER, the same key as the `role: recovery` entry of the `BackupPlan`. The private key stays off the boards.
-
-   ```sh
-   openssl pkey -in recovery-key.pem -pubout -outform DER -out recovery.der
-   basenc --base64url -w0 recovery.der | tr -d '='; echo
-   ```
-
-2. **Compute its thumbprint** (RFC 7638):
-
-   ```sh
-   b64() { basenc --base64url -w0 | tr -d '='; }
-   x=$(tail -c 96 recovery.der | head -c 48 | b64)
-   y=$(tail -c 48 recovery.der | b64)
-   printf '{"crv":"P-384","kty":"EC","x":"%s","y":"%s"}' "$x" "$y" | openssl dgst -sha256 -binary | b64; echo
-   ```
-
-3. **Add both to the `KeyPlan`**: the public key of step 1 to `recovery_keys`, and the thumbprint of step 2 to `recipients`. Several keys may be listed, each with its thumbprint.
+1. **Make the recovery pair** off the boards, and take its public pair and its label. [A recovery pair as a locked file](/operations/restore/#make-it-and-keep-it) has the commands. It is the same pair as the `role: recovery` entry of the `BackupPlan`.
+2. **Add both to the `KeyPlan`**: the public pair to `recovery_keys`, and the label to `recipients`. Several recovery pairs may be listed, each with its label.
 
    ```yaml
    default:
      recipients:
-       - "<thumbprint of each board, as before>"
-       - "<thumbprint of the recovery key>"
+       - "<label of each board's pair>"
+       - "<label of the recovery pair>"
+     node_keys:
+       - "<public pair of each board>"
      recovery_keys:
-       - "<public key of the recovery key>"
+       - "<public recovery pair>"
    ```
 
-4. **Run `sluis config check`, then deploy.** `boards-key-check` then prints `recovery recipients: 1` and the thumbprint as `recovery recipient id:`. The data keys that exist already get their wrap from the rewrap pass of a board that can open them; no sealed value changes. The boundary's own keys and the default tenant get it at once, and every other tenant from about a minute after the start, at most 60 keys a minute ([ADR 0096](/decisions/0096-key-lists-the-tenants-that-hold-data-key-wraps-so-that-a-new-recipient-reaches-every-one/)).
-5. **Run `boards-key-check` again** until it passes: `data keys without a wrap for a listed recipient: 0`. Until then `store restore prepare` refuses an archive that holds a key without the wrap.
+3. **Run `sluis config check`, then deploy.** `boards-key-check` then prints `recovery recipients: 1` and the label as `recovery recipient id:`. The data keys that exist already get their wrap from the rewrap pass of a board that can open them; no sealed value changes. The boundary's own keys and the default tenant get it at once, and every other tenant from about a minute after the start, at most 60 keys a minute ([ADR 0096](/decisions/0096-key-lists-the-tenants-that-hold-data-key-wraps-so-that-a-new-recipient-reaches-every-one/)).
+4. **Run `boards-key-check` again** until it passes: `data keys without a wrap for a listed recipient: 0`. Until then `store restore prepare` refuses an archive that holds a key without the wrap.
 
-In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose recovery key is not in `recovery_keys` is refused; elsewhere `sluis config check` warns (`recovery-keys`). A release before this field refuses a `KeyPlan` that has it, so the new executables and the new documents go to a board in the same deploy.
+In a production `Boundary`, a `KeyPlan` with recipients and a `BackupPlan` whose recovery key is not in `recovery_keys` is refused; elsewhere `sluis config check` warns (`recovery-keys`).
 
 ### Pairs
 
-The keys of an installation can be pairs of an ML-KEM-1024 and a P-384 key in place of P-384 keys ([Move an installation to pairs](/operations/pairs/)). On the boards of the harness, `SLUIS_BOARDS_KEY_FORM=pair` says so to `boards-recipients` and `boards-prepare`. Unset, an installation keeps the form it has, and one with no record has P-384 keys. `boards-recipients` records each board's public pair, and writes a plan of pairs only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in `backup-pairs` in the state directory. `SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1` for one `boards-prepare` makes a plan with which key@ [deletes the older wraps](/operations/pairs/#delete-the-older-wraps); it is never recorded. **Do not use pairs where the backup matters yet,** and not while a board runs an older build.
+The keys of an installation are [pairs](/operations/pairs/) of an ML-KEM-1024 key and a P-384 key. `boards-recipients` records each board's public pair, and writes a plan only when every board of the installation has given one. The pairs of the `BackupPlan` are the operator's, in the file `backup-pairs` in the state directory, which `boards-prepare` needs from the first time on ([Boards of the harness](/operations/pairs/#boards-of-the-harness)). `SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1` for one `boards-prepare` makes a plan with which key@ [deletes the wraps of a pair that left the plan](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan); it is never recorded. A state directory of an earlier build with P-384 keys alone is refused: make that installation new.
 
 ### Backups to a bucket
 

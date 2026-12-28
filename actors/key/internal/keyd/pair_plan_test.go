@@ -113,7 +113,7 @@ func expandPairCase(t *testing.T, payload string, pairs map[string]struct {
 // The cases of a KeyPlan that names pairs, which store@ reads too (actors/store/src/config/rules.rs): key@ accepts the
 // same plans and refuses the same ones, naming the same field and the same rule.
 //
-// verifies: REQ-KEYS-295
+// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303
 func TestPairPlanCases(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/testdata/signed-config/plan-pair-cases.json")
 	if err != nil {
@@ -165,17 +165,14 @@ func TestPairPlanCases(t *testing.T) {
 // A recipient listed twice is refused. The schema of the kind refuses it first in a document, with its own words, so the
 // rule of the loader is asked here by itself.
 func TestARecipientListedTwiceIsRefused(t *testing.T) {
-	o := newOutsider(t)
-	_, label := pairFor(t, vectorOwn, o.spki)
-	for _, id := range []string{o.id, label} {
-		err := spin.CheckRecipients([]string{id, id})
-		if err == nil || err.Error() != "recipients[1] is listed twice" {
-			t.Errorf("%s: %v", id, err)
-		}
+	label := recoveryPair(t).Public().Label()
+	if err := spin.CheckRecipients([]string{label, label}); err == nil || err.Error() != "recipients[1] is listed twice" {
+		t.Error(err)
 	}
 }
 
-// asPairPlan is the plan with every node of its slot map named by a pair, and with no other recipient.
+// asPairPlan is the plan with every node of its slot map named by a pair of the vectors, whose ML-KEM-1024 half is not the
+// node's own, and with no other recipient.
 func asPairPlan(t *testing.T, plan *configv2alpha1.KeyPlan) (*configv2alpha1.KeyPlan, map[string]string) {
 	t.Helper()
 	p := proto.Clone(plan).(*configv2alpha1.KeyPlan)
@@ -309,53 +306,45 @@ func (e *testEnv) wraps() map[string]string {
 	return out
 }
 
-// The form of a stored wrap says what its other fields hold: a wrap is opened only in the form of the label it stands
-// under, and a form this build does not know is refused by name.
+// The form of a stored wrap says what its other fields hold: a wrap is opened only when it names the form of a pair and
+// this node's label, and one that names no form or an unknown one is refused by name before the key store is asked.
+//
+// verifies: REQ-KEYS-304
 func TestAWrapOfAnotherFormIsNotOpened(t *testing.T) {
 	e := newTestEnv(t, "development")
-	s := e.startedNode(nodeOpts{}).srv
+	n := e.startedNode(nodeOpts{})
+	s := n.srv
 	ref := keyRef{purpose: "data", generation: 1, tenant: "acme"}
 	key := bytes.Repeat([]byte{7}, 32)
-	made, err := s.wrapFor(ref, recipient{id: s.wrappingID, label: s.recipient, pub: s.wrappingPub}, key)
+	made, err := s.wrapFor(ref, recipient{label: s.pairLabel, pub: s.pair.Public()}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	of := func(form string) *keyv2alpha1.DataKeyWrap {
-		w := proto.Clone(made.Wrap).(*keyv2alpha1.DataKeyWrap)
-		w.Form = form
-		return w
-	}
-	got, err := s.unwrap(context.Background(), ref, s.recipient, of(""))
-	if err != nil || !bytes.Equal(got, key) {
-		t.Fatalf("the older form: %v", err)
-	}
-	paired, err := s.wrapFor(ref, recipient{id: s.pairLabel, label: s.pairLabel, pq: s.pair.Public()}, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err = s.unwrap(context.Background(), ref, s.pairLabel, paired.Wrap)
+	got, err := s.unwrap(context.Background(), ref, made.Wrap)
 	if err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("the form of a pair: %v", err)
 	}
-	// Each form under the label of the other, and a wrap asked for under another label than it names.
-	wrong := proto.Clone(paired.Wrap).(*keyv2alpha1.DataKeyWrap)
-	wrong.Form = ""
-	underOlder := proto.Clone(paired.Wrap).(*keyv2alpha1.DataKeyWrap)
-	underOlder.Recipient = s.recipient
+	with := func(change func(*keyv2alpha1.DataKeyWrap)) *keyv2alpha1.DataKeyWrap {
+		w := proto.Clone(made.Wrap).(*keyv2alpha1.DataKeyWrap)
+		change(w)
+		return w
+	}
+	ecdhs := n.driver.ecdhs.Load()
 	for name, c := range map[string]struct {
-		label string
-		w     *keyv2alpha1.DataKeyWrap
-		want  string
+		w    *keyv2alpha1.DataKeyWrap
+		want string
 	}{
-		"the pair's form under the older label": {s.recipient, of("atoom-key-pair-v1"), "not the one of the label"},
-		"a pair wrap readdressed":               {s.recipient, underOlder, "not the one of the label"},
-		"the older form under the pair's label": {s.pairLabel, wrong, "not the one of the label"},
-		"another label than the wrap names":     {s.recipient, paired.Wrap, "does not match its address"},
-		"a form that is not known":              {s.recipient, of("atoom-key-pair-v9"), `the form "atoom-key-pair-v9", which this build does not know`},
+		"no form":                  {with(func(w *keyv2alpha1.DataKeyWrap) { w.Form = "" }), "the wrap names no form: it is for a P-384 key alone, which this release does not open"},
+		"a form that is not known": {with(func(w *keyv2alpha1.DataKeyWrap) { w.Form = "atoom-key-pair-v9" }), `the form "atoom-key-pair-v9", which this build does not know`},
+		"another label":            {with(func(w *keyv2alpha1.DataKeyWrap) { w.Recipient = s.recipient }), "does not match its address"},
+		"a wrap of the older form": {olderWrap(t, n, ref), "does not match its address"},
 	} {
-		if _, err := s.unwrap(context.Background(), ref, c.label, c.w); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := s.unwrap(context.Background(), ref, c.w); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+	}
+	if got := n.driver.ecdhs.Load(); got != ecdhs {
+		t.Errorf("the key store was asked %d times", got-ecdhs)
 	}
 }
 
@@ -367,12 +356,9 @@ func TestAWrappingKeyOfAPairIsNotRevokedAsASigningKey(t *testing.T) {
 	// The other node is known from the KeyPlan alone: it has put no KeyCertificate into the store.
 	other := newSPKIKid(t)
 	plan := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
-	plan.Recipients, plan.NodeKeys = nil, nil
-	for _, spki := range [][]byte{n.srv.keys[wrappingPurpose].spki, other.spki} {
-		public, label := pairFor(t, vectorOwn, spki)
-		plan.Recipients = append(plan.Recipients, label)
-		plan.NodeKeys = append(plan.NodeKeys, public)
-	}
+	public, label := pairFor(t, vectorOwn, other.spki)
+	plan.Recipients = append(plan.Recipients, label)
+	plan.NodeKeys = append(plan.NodeKeys, public)
 	e.putPlan(plan)
 	payload := string(declarationPayload(testBoundary, "lost-board", n.srv.keys["token-signing"].keyID, other.kid))
 	_, err := n.revoke([]byte(payload + "allow_unknown: true\n"))

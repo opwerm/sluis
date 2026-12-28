@@ -807,8 +807,8 @@ requirements:
       - {kind: integration-test, ref: "a data key opened with another tenant in the context; refused"}
   - id: REQ-KEYS-052
     area: KEYS
-    statement: "On boards key@ MUST wrap each data key for the key-agreement key of each board's card and for the backup recovery key."
-    rationale: "Any board opens it with its own card, and the loss of all cards does not lose the data (ADR 0006)."
+    statement: "On boards key@ MUST wrap each data key for the pair of each listed board and for the backup recovery key."
+    rationale: "Any board opens it with its own card and pair file, and the loss of all cards does not lose the data (ADR 0006, ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -825,10 +825,10 @@ requirements:
       - {kind: integration-test, ref: "a data key has one wrap per board and one for the backup recovery key; each opens it"}
       - {kind: integration-test, ref: "with the recovery key listed in the KeyPlan and nothing put into the store, its holder opens the wrap of a new and of an already existing data key"}
       - {kind: integration-test, ref: "a recovery key listed after key@ restarted gets the wraps of tenants that nothing has used since"}
-  - id: REQ-KEYS-285
+  - id: REQ-KEYS-302
     area: KEYS
-    statement: "In a KeyPlan whose recipients are thumbprints, the KeyPlan loaders MUST refuse an entry of recovery_keys that is not a P-384 public key, is listed twice, is the key of a node in the slot map or has a thumbprint that recipients does not list."
-    rationale: "The list of recipients stays the one answer to who may receive a wrap, and a node's own key is not a recovery key (ADR 0006)."
+    statement: "The KeyPlan loaders MUST refuse by name a recipient that is the thumbprint of a P-384 key alone and a public key that is a P-384 key alone."
+    rationale: "A wrap for such a key opens for whoever breaks P-384, and an operator of an older installation reads what to list instead (ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -836,11 +836,31 @@ requirements:
     runtimes: ["bare-metal"]
     actors: [key, store]
     standards: []
+    issues: [1029]
     tests:
-      - actors/key/internal/keyd/recovery_keys_test.go
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/key/internal/keyd/recipients_test.go
+      - drivers/key/yubikey-piv/keyplan_pair_test.go
       - actors/store/src/config/rules.rs
     verification:
-      - {kind: test-vectors, ref: "the shared cases of recovery_keys: key@ and store@ accept and refuse the same plans, naming the field and index"}
+      - {kind: test-vectors, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@, the card driver and store@ refuse thumbprints, P-384 keys alone and a mix, in the same words"}
+  - id: REQ-KEYS-303
+    area: KEYS
+    statement: "The KeyPlan loaders MUST refuse an entry of recovery_keys or node_keys that is not a public pair, is listed twice or has a label that recipients does not list, and a recovery pair whose P-384 half is a key of the slot map."
+    rationale: "The list of recipients stays the one answer to who may receive a wrap, and a node's own key is not a recovery key (ADR 0006, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/store/src/config/rules.rs
+    verification:
+      - {kind: test-vectors, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@ and store@ accept and refuse the same plans, naming the field and index"}
   - id: REQ-KEYS-286
     area: KEYS
     statement: "key@ MUST take the public key of a backup recovery recipient from recovery_keys of the KeyPlan and never from the store."
@@ -886,10 +906,10 @@ requirements:
       - actors/store/tests/validate.rs
     verification:
       - {kind: integration-test, ref: "store check --validate over a development set prints the recovery-keys warning and exits 0"}
-  - id: REQ-KEYS-053
+  - id: REQ-KEYS-301
     area: KEYS
-    statement: "A board wrap MUST use ECDH on P-384, HKDF-SHA384 and AES key wrap, bound to the wrap's own address."
-    rationale: "A wrap that is not bound to its address could be moved to another row or tenant (ADR 0006)."
+    statement: "A board wrap MUST be closed to both halves of its recipient's pair, an ML-KEM-1024 key and a P-384 key, and bound to the wrap's own address."
+    rationale: "Whoever breaks one of the two algorithms opens nothing, and a wrap that is not bound to its address could be moved to another row or tenant (ADR 0006, ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -897,9 +917,47 @@ requirements:
     runtimes: ["bare-metal"]
     actors: [key]
     standards: []
-    issues: [1208]
+    issues: [1029]
+    tests:
+      - actors/key/internal/wrap/pair_test.go
+      - actors/key/internal/keyd/wrapaddress_test.go
+      - actors/key/internal/keyd/kvstore_test.go
     verification:
-      - {kind: test-vectors, ref: "wrap vectors: a wrap copied to another address fails to unwrap"}
+      - {kind: test-vectors, ref: "tests/testdata/key/pair-wrap-vectors.json: a wrap opens for its own pair and address, and not with another half of either kind or at another address"}
+  - id: REQ-KEYS-304
+    area: KEYS
+    statement: "key@ MUST NOT open, copy or delete a data key wrap whose form is empty or unknown, and refuse by name the use of a data key that has no other wrap."
+    rationale: "An older wrap can be the only copy of a key, and a new key in its place would leave the sealed values closed with no notice (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/key/internal/keyd/pair_move_test.go
+      - actors/key/internal/keyd/unlisted_test.go
+    verification:
+      - {kind: integration-test, ref: "a store with older wraps beside pair wraps works and keeps them, also with remove_unlisted_wraps; a data key with older wraps alone is refused for each use and no new generation is made"}
+  - id: REQ-KEYS-305
+    area: KEYS
+    statement: "`key check --wraps` MUST count the wraps of a form that key@ does not open on a line of their own and not fail for them while each data key has a wrap for the pair of every listed recipient."
+    rationale: "An operator sees what an older release left, and it harms no request (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/pair_move_test.go
+    verification:
+      - {kind: integration-test, ref: "older wraps beside a complete set: the count is printed and the check passes; a data key with older wraps alone fails it"}
   - id: REQ-KEYS-054
     area: KEYS
     statement: "key@ MUST write all wraps of a new data key as conditional creates in one atomic write."
@@ -1305,7 +1363,7 @@ requirements:
       - tools/gen/compose/compose_test.go
     verification:
       - {kind: integration-test, ref: "a KeyCertificate for a node key id that the KeyPlan does not list is written to the store; a new data key has no wrap for it"}
-      - {kind: integration-test, ref: "a KeyCertificate whose thumbprint differs from the listed id is not used"}
+      - {kind: integration-test, ref: "a KeyCertificate with another key under a listed board's label changes nothing: the wrap is for the pair of the KeyPlan"}
       - {kind: integration-test, ref: "the generated units and the compose file give key@ the config directory read-only (ReadOnlyPaths=, :ro), and no unit or service writes it"}
   - id: REQ-KEYS-110
     area: KEYS
@@ -1455,11 +1513,11 @@ requirements:
       - actors/key/internal/keyd/pair_plan_test.go
       - actors/store/src/config/rules.rs
     verification:
-      - {kind: integration-test, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@ and store@ accept the switch in both forms and refuse it beside an empty list"}
+      - {kind: integration-test, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@ and store@ accept the switch beside a list and refuse it beside an empty one"}
   - id: REQ-KEYS-296
     area: KEYS
-    statement: "key@ MUST keep a wrap for an unlisted recipient unless the KeyPlan has remove_unlisted_wraps, every listed recipient has a wrap of that data key, and the node opened its own listed wrap and one of its own of the same form."
-    rationale: "A deleted wrap comes back only from an archive, and two boards with two plans can have made two keys under one name (ADR 0101)."
+    statement: "key@ MUST keep a wrap for an unlisted recipient unless the KeyPlan has remove_unlisted_wraps, every listed recipient has a wrap of that data key, and the node opened its own listed wrap."
+    rationale: "A deleted wrap comes back only from an archive (ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1471,7 +1529,7 @@ requirements:
     tests:
       - actors/key/internal/keyd/unlisted_test.go
     verification:
-      - {kind: integration-test, ref: "without the switch, with a lacking recipient, on an unlisted node and for a form of which the node has no wrap, nothing goes; else the older wraps go and the data still opens"}
+      - {kind: integration-test, ref: "without the switch, with a lacking recipient and on an unlisted node nothing goes; else the wraps of the pairs that left go and the data still opens"}
   - id: REQ-KEYS-297
     area: KEYS
     statement: "key@ MUST delete the wraps for unlisted recipients of a data key in a write that deletes nothing when the node's own listed wrap or one of the wraps to delete is no longer the one that was read."
@@ -1491,8 +1549,8 @@ requirements:
       - {kind: integration-test, ref: "a wrap that changes or goes between the read and the write stops the whole write, two nodes race, two nodes with two plans both delete, and a pass that ended in the middle is finished by the next"}
   - id: REQ-KEYS-298
     area: KEYS
-    statement: "key@ MUST delete no wrap of a data key when two of the node's own wraps of it hold different keys or one of them does not open."
-    rationale: "The other key can be the one that sealed something, and its wraps are its only copies (ADR 0101)."
+    statement: "key@ MUST delete no wrap of a data key when the node's own listed wrap of it does not open."
+    rationale: "A wrap for another recipient can then be the only good copy of the key (ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1504,7 +1562,7 @@ requirements:
     tests:
       - actors/key/internal/keyd/unlisted_test.go
     verification:
-      - {kind: integration-test, ref: "wraps of two keys, and a damaged wrap: every wrap stays, the pass ends with an error that names the purpose and the generation, and the audit log has one key.refuse"}
+      - {kind: integration-test, ref: "a damaged own wrap: every wrap stays, the pass ends with an error that names the purpose and the generation, and the audit log has one key.refuse"}
   - id: REQ-KEYS-299
     area: KEYS
     statement: "The deletion of a wrap for an unlisted recipient MUST be an audit fact of its own that a restore does not take for a withdrawal."
@@ -1525,7 +1583,7 @@ requirements:
   - id: REQ-KEYS-300
     area: KEYS
     statement: "`key check --wraps` MUST print how many wraps are for unlisted recipients and how many data keys have one, and not fail for them."
-    rationale: "An operator sees when the older wraps are gone, and one that stays harms no request (ADR 0101)."
+    rationale: "An operator sees when the wraps of a pair that left the plan are gone, and one that stays harms no request (ADR 0101)."
     level: MUST
     source: design-decision
     status: done

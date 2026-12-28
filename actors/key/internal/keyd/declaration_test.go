@@ -426,7 +426,7 @@ func TestAnotherNodeRevokesTheKeyOfANodeWhoseKeyIsDown(t *testing.T) {
 	}
 	// A comes back: its key signs nothing more, and the item is create-only for it as for everyone (REQ-KEYS-091 holds
 	// that in store@; here key@ finds the key listed).
-	a2 := e.startedNode(nodeOpts{name: "node-a", driver: a.driver})
+	a2 := e.startedNode(nodeOpts{name: "node-a", driver: a.driver, stateDir: a.srv.cfg.StateDir})
 	a2.refusal(t, a2.signFor("token-signing", aIn), connect.CodePermissionDenied, reasonRevoked, targetKid)
 }
 

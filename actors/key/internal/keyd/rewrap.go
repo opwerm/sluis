@@ -70,7 +70,6 @@ type pass struct {
 	list   wrapList
 	remove bool // it may delete unlisted wraps
 	paced  bool
-	budget int  // the data keys it could open at its start
 	opens  int  // the data keys it may still open
 	cut    bool // it left a key for the next pass
 	again  bool // something failed that may pass
@@ -190,7 +189,7 @@ func (s *Server) newPass(ctx context.Context, paced bool) (*pass, error) {
 	if opens <= 0 {
 		opens = DefaultRewrapOpens
 	}
-	return &pass{recips: set.wrap, list: set.list, remove: paced && set.list.remove, paced: paced, budget: opens, opens: opens}, nil
+	return &pass{recips: set.wrap, list: set.list, remove: paced && set.list.remove, paced: paced, opens: opens}, nil
 }
 
 // knownTenants is the boundary ("") and the tenants whose keys this process has used. A tenant that was erased is not
@@ -246,7 +245,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 		p.again = true
 		return err
 	}
-	s.warnLegacy(legacyLabels(all))
+	s.warnOtherForm(all)
 	have := wrapsByKey(tenant, all)
 	s.dropErased(tenant, have)
 	if tenant == "" {
@@ -254,14 +253,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	}
 	var errs []error
 	for ref, got := range have {
-		// This node's wrap under the label of its pair, then under the older label: a key that has only older wraps gets
-		// pair wraps under a plan of pairs, and the other way round.
-		ownLabel := s.pairLabel
-		own, ok := got[ownLabel]
-		if !ok {
-			ownLabel = s.recipient
-			own, ok = got[ownLabel]
-		}
+		own, ok := got[s.pairLabel]
 		if !ok {
 			continue // not ours to open: another node will wrap it for us
 		}
@@ -285,7 +277,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 			break
 		}
 		p.opens--
-		if err := s.rewrapKey(ctx, p, ref, ownLabel, own.ID, missing); err != nil {
+		if err := s.rewrapKey(ctx, p, ref, own.ID, missing); err != nil {
 			errs = append(errs, fmt.Errorf("%s/%d: %w", keyName(ref), ref.generation, err))
 		}
 	}
@@ -301,7 +293,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 //
 // A key that fails is left out until the next walk (walk.failed). A failure that may pass also asks for that walk at
 // once, and a key-store driver that does not answer ends the opens of the pass: the card is locked or away.
-func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownLabel, ownID string, missing []recipient) (err error) {
+func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownID string, missing []recipient) (err error) {
 	if p.paced {
 		if err := s.paceOpen(ctx); err != nil {
 			return err
@@ -322,7 +314,7 @@ func (s *Server) rewrapKey(ctx context.Context, p *pass, ref keyRef, ownLabel, o
 	}
 	octx, cancel := context.WithTimeout(ctx, s.openTimeout())
 	defer cancel()
-	key, err := s.unwrap(octx, ref, ownLabel, own.Value)
+	key, err := s.unwrap(octx, ref, own.Value)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			p.again, p.cut, p.opens = true, true, 0
@@ -379,18 +371,28 @@ func (s *Server) paceOpen(ctx context.Context) error {
 
 // wrapCount is what countWraps found.
 type wrapCount struct {
-	keys      int      // the data keys
-	lacking   int      // those that lack a wrap for a listed recipient
-	onlyOlder int      // those that have for a listed recipient only a wrap of the older form
-	unlisted  int      // the wraps for recipients that are not listed
-	leftover  int      // the data keys that have one
-	unproved  int      // those of them with one that this node cannot compare, so that it never removes it
-	legacy    []string // the labels of the old label format
+	keys      int // the data keys
+	lacking   int // those that lack a wrap for a listed recipient
+	closed    int // those of them that have no wrap for a pair at all, so that this release never opens them
+	unlisted  int // the wraps for pairs that are not listed
+	leftover  int // the data keys that have one
+	unproved  int // those of them with one that this node never removes: it is not listed itself, or the wrap does not fit its address
+	otherForm int // the wraps of a form that this release does not open
 }
 
-// countWraps looks at the wraps of every tenant. older gives the label of the older form for the label of a pair, and own
-// and other are the labels of this node (wrapList.ownLabels). It opens no key and names no tenant.
-func (s *Server) countWraps(ctx context.Context, list wrapList, older map[string]string, own, other string) (wrapCount, error) {
+// warnOtherForm logs, once while this process runs, that the store has wraps of a form that this release does not open. The
+// wraps for pairs beside them serve their keys; a key that has none is refused (errNotWrapped).
+func (s *Server) warnOtherForm(items []wrapItem) {
+	if !slices.ContainsFunc(items, func(it wrapItem) bool { return !it.forPair() }) {
+		return
+	}
+	if _, dup := s.reported.LoadOrStore("other-form", struct{}{}); !dup {
+		slog.Warn("the store has data key wraps of a form that this release does not open, which an older release made: they stay as they are, and `sluis key check --wraps` counts them")
+	}
+}
+
+// countWraps looks at the wraps of every tenant. own is the label of this node's pair. It opens no key and names no tenant.
+func (s *Server) countWraps(ctx context.Context, list wrapList, own string) (wrapCount, error) {
 	var n wrapCount
 	tenants, err := s.listTenants(ctx)
 	if err != nil {
@@ -401,27 +403,30 @@ func (s *Server) countWraps(ctx context.Context, list wrapList, older map[string
 		if err != nil {
 			return n, errors.New("store@: the wraps cannot be listed")
 		}
-		n.legacy = append(n.legacy, legacyLabels(items)...)
 		for ref, got := range wrapsByKey(t, items) {
 			n.keys++
-			lacks, onlyOlder := false, false
-			for l := range list.labels {
-				if _, ok := got[l]; !ok {
-					lacks = true
-					_, ok = got[older[l]]
-					onlyOlder = onlyOlder || ok
+			other := 0
+			for _, it := range got {
+				if !it.forPair() {
+					other++
 				}
+			}
+			n.otherForm += other
+			lacks := false
+			for l := range list.labels {
+				it, ok := got[l]
+				lacks = lacks || !ok || !it.forPair()
 			}
 			if lacks {
 				n.lacking++
-			}
-			if onlyOlder {
-				n.onlyOlder++
+				if other == len(got) {
+					n.closed++
+				}
 			}
 			if u := list.unlisted(got); u > 0 {
 				n.unlisted += u
 				n.leftover++
-				if len(list.removable(ref, got, own, other)) < u {
+				if len(list.removable(ref, got, own)) < u {
 					n.unproved++
 				}
 			}

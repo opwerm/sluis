@@ -37,7 +37,7 @@ func p384(t *testing.T) *ecdsa.PrivateKey {
 	return k
 }
 
-// node is a board of the KeyPlan: its pin-release key, slot 87, and its wrapping key, which is in recipients.
+// node is a board of the KeyPlan: its pin-release key, slot 87, and its wrapping key, the P-384 half of its pair.
 type node struct {
 	name string
 	key  *ecdsa.PrivateKey
@@ -85,14 +85,10 @@ func planOf(t *testing.T, recipients []string, nodes ...node) []byte {
 	return []byte(p.String())
 }
 
-// planWith lists the nodes as boards: in the slot map and in recipients.
+// planWith lists the nodes as boards: in the slot map, in recipients and in node_keys.
 func planWith(t *testing.T, nodes ...node) []byte {
 	t.Helper()
-	ids := make([]string, 0, len(nodes))
-	for _, n := range nodes {
-		ids = append(ids, kid(t, n.wrap))
-	}
-	return planOf(t, ids, nodes...)
+	return pairPlan(t, nodes, nodes, nodes...)
 }
 
 // configDir is a config directory that holds the KeyPlan, if there is one.
@@ -159,9 +155,8 @@ func TestThePlanKeysAnswerForOneBoardOfTheSource(t *testing.T) {
 	wantUnlisted(t, "a node that the plan does not list", k, other.name)
 	wantUnlisted(t, "no node", k, "")
 	wantUnlisted(t, "an empty slot map", reader(t, configDir(t, planWith(t))), a.name)
-
-	// A board whose wrapping key is not a recipient any more, and one with no wrapping key, is not a board.
-	wantUnlisted(t, "a board that is not in recipients", reader(t, configDir(t, planOf(t, []string{kid(t, b.wrap)}, a, b))), a.name)
+	// The plan of an installation before its first pair is listed: a slot map alone makes nobody a board.
+	wantUnlisted(t, "a plan with no recipient", reader(t, configDir(t, pairPlan(t, nil, nil, a))), a.name)
 }
 
 // The document is read on every call, not once: a KeyPlan that the source drops a node from stops the answer to it at the next call.

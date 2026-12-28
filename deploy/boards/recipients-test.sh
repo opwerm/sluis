@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016 # `A && ok || fail` pairs report a check either way; single quotes hold the code of `bash -c`
 # A test of `boards.sh recipients`, `check` and the one-board-at-a-time rule of `deploy`, against a stand-in for ssh: no board,
-# no host. The stand-in answers like a board: key@'s check prints the wrapping key id the test gives that board, and
+# no host. The stand-in answers like a board: key@'s check prints the wrapping key id the test gives that board and a pair, and
 # systemctl is-enabled prints the key driver the test gives it. Run from the repository root: deploy/boards/recipients-test.sh
 set -euo pipefail
 
@@ -123,10 +123,12 @@ case "$cmd" in
 	id_var="ID_$key"
 	[ -n "${!id_var:-}" ] || exit 1
 	echo "wrapping key id: ${!id_var}"
-	echo "wrapping key listed: ${LISTED:-true}"
+	# PAIR_<board> is the pair of the board; empty is a key@ that has made none yet; unset is a pair made of the id.
 	pair_var="PAIR_$key"
-	if [ -n "${!pair_var:-}" ]; then
-		echo "pair public key: ${!pair_var}"
+	printf -v pad '%*s' $((2220 - ${#ID_a_test})) ''
+	pair=${!pair_var-${!id_var}${pad// /A}}
+	if [ -n "$pair" ]; then
+		echo "pair public key: $pair"
 		echo "pair label: $(printf '%052d' 7 | tr 0-9 a-j)"
 		echo "pair listed: ${PAIRLISTED:-true}"
 	else
@@ -205,7 +207,7 @@ export ID_d_test
 refuses "the switch mode needs a record of the board's last id" env SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 deploy/boards/boards.sh recipients
 
 export SLUIS_BOARDS="a.test"
-LISTED=false refuses "check fails while the board's key is not in the KeyPlan" deploy/boards/boards.sh check
+PAIRLISTED=false refuses "check fails while the board's pair is not in the KeyPlan" deploy/boards/boards.sh check
 check "check passes when it is" deploy/boards/boards.sh check
 
 # The stand-in is systemd 249: is-enabled with two units stops at the first one that does not exist.
@@ -246,8 +248,8 @@ refuses "a second board does not switch while the first is not verified" ./deplo
 grep -q "has not been verified" "$work/out" || { echo "FAIL the refusal does not say why: $(cat "$work/out")"; fail=1; }
 SLUIS_BOARDS="b.test" refuses "nor does its id replace another's while one is pending" env SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 ./deploy/boards/boards.sh recipients
 grep -q "has not been verified" "$work/out" || { echo "FAIL the refusal does not say why: $(cat "$work/out")"; fail=1; }
-SLUIS_BOARDS="a.test" LISTED=false refuses "check keeps the board pending while its key is not listed" ./deploy/boards/boards.sh check
-[ -s "$work/state/switch-pending" ] || { echo "FAIL check cleared a board whose key is not listed"; fail=1; }
+SLUIS_BOARDS="a.test" PAIRLISTED=false refuses "check keeps the board pending while its pair is not listed" ./deploy/boards/boards.sh check
+[ -s "$work/state/switch-pending" ] || { echo "FAIL check cleared a board whose pair is not listed"; fail=1; }
 SLUIS_BOARDS="a.test" check "check passes for the switched board" ./deploy/boards/boards.sh check
 [ ! -s "$work/state/switch-pending" ] || { echo "FAIL the board is still pending after a passing check"; fail=1; }
 SLUIS_BOARDS="b.test" check "then the next board may switch" ./deploy/boards/boards.sh deploy
@@ -345,59 +347,63 @@ grep -q "^board d.test: lock state UNKNOWN" "$work/out" || { echo "FAIL status: 
 [ "$(grep '^board [a-d].test: ' "$work/out" | grep -vc 'rqlite firewall')" = 4 ] && echo "ok   status: one line for each board, from the card driver" || { echo "FAIL status: not one line each: $(cat "$work/out")"; fail=1; }
 LOCKSTATE_a_test=unknown refuses "status: a board whose lock cannot be read fails the run" env SLUIS_BOARDS=a.test ./deploy/boards/boards.sh status
 
-# The form of the keys (ADR 0101): a plan lists pairs only when the operator says so and every board of the installation has
-# given a pair. PAIR_<board> is the pair a stand-in board prints; a board without it is a release without pairs.
+# The pairs (ADR 0101): the files are written only when every board of the installation has given a pair, and the state of an
+# installation from before the pairs is refused.
 mkpair() { printf '%02220d' "$1" | tr 0-9 A-J; }
 says() { grep -qF -- "$1" "$work/out" || { echo "FAIL the output does not say '$1': $(cut -c1-300 "$work/out")"; fail=1; }; }
 snapshot() { (cd "$work/state" && for f in $(find . -type f | sort); do echo "$f"; cat "$f"; done) | sha256sum; }
 unchanged() { [ "$(snapshot)" = "$before" ] || { echo "FAIL a refused run changed the state"; fail=1; }; }
-form_is() { [ "$(cat "$work/state/key-form" 2>/dev/null)" = "$1" ] || { echo "FAIL the recorded form is '$(cat "$work/state/key-form" 2>/dev/null)', want $1"; fail=1; }; }
 pair_line() { grep -qxF "$1=$2 $3" "$work/state/pairs" || { echo "FAIL the pairs file lacks the pair of $1"; fail=1; }; }
 
 rm -rf "$work/state" "$work/log"
 mkdir -p "$work/state"
 ID_a_test=$(mkid 1) ID_b_test=$(mkid 2) ID_c_test=$(mkid 3)
-PAIR_a_test=$(mkpair 1) PAIR_b_test=$(mkpair 2)
-export ID_a_test ID_b_test ID_c_test PAIR_a_test PAIR_b_test
-# The state of an installation from before pairs: ids and the record of boards, no pairs and no form.
+PAIR_a_test=$(mkpair 1) PAIR_b_test=$(mkpair 2) PAIR_c_test=$(mkpair 3)
+export ID_a_test ID_b_test ID_c_test PAIR_a_test PAIR_b_test PAIR_c_test
+# The state of an installation from before the pairs: ids and the record of boards, and `p384` or nothing as the form. Every
+# board gives a pair, so that nothing else refuses it.
 printf '# old\n%s\n%s\n%s\n' "$(mkid 1)" "$(mkid 2)" "$(mkid 3)" | sort >"$work/state/recipients"
 printf 'a.test=%s\nb.test=%s\nc.test=%s\n' "$(mkid 1)" "$(mkid 2)" "$(mkid 3)" >"$work/state/recipients.boards"
+mkdir -p "$work/state/config" && : >"$work/state/config/kept"
 export SLUIS_BOARDS="a.test b.test c.test"
-check "with no record of a form the plan is of P-384 keys, whatever pairs the boards give" deploy/boards/boards.sh recipients
-form_is p384
-pair_line a.test "$(mkid 1)" "$(mkpair 1)"
-grep -q '^c.test=' "$work/state/pairs" && { echo "FAIL a board with no pair is in the pairs file"; fail=1; }
+for recorded in '' p384; do
+	[ -z "$recorded" ] || printf '%s\n' "$recorded" >"$work/state/key-form"
+	before=$(snapshot)
+	for command in "boards.sh recipients" "boards.sh check" prepare.sh; do
+		# shellcheck disable=SC2086 # the command is one or two words
+		refuses "$command refuses an installation from before the pairs (recorded form '${recorded:-none}')" deploy/boards/$command
+		says "make the installation new"
+		unchanged
+	done
+done
+rm -rf "$work/state/config"
 
+printf 'pair\n' >"$work/state/key-form"
+PAIR_c_test=''
 before=$(snapshot)
-refuses "pairs are not listed while one board of the run gives none" env SLUIS_BOARDS_KEY_FORM=pair deploy/boards/boards.sh recipients
+refuses "nothing is written while one board of the run gives no pair" deploy/boards/boards.sh recipients
 says "recipients:   board c.test"
 unchanged
 # A run in switch mode names one board; the others count all the same.
-SLUIS_BOARDS="b.test" refuses "nor while a board that the run does not name gave none" env SLUIS_BOARDS_KEY_FORM=pair SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 deploy/boards/boards.sh recipients
+SLUIS_BOARDS="b.test" refuses "nor while a board that the run does not name gave none" env SLUIS_BOARDS_RECIPIENTS_SWITCHED=1 deploy/boards/boards.sh recipients
 says "recipients:   board c.test"
 unchanged
-refuses "a form that is neither pair nor p384 is refused" env SLUIS_BOARDS_KEY_FORM=both deploy/boards/boards.sh recipients
-says "want pair or p384"
-unchanged
-refuses "check refuses such a form too" env SLUIS_BOARDS_KEY_FORM=both deploy/boards/boards.sh check
-says "want pair or p384"
 PAIR_c_test=abc refuses "a pair that is not one is refused" deploy/boards/boards.sh recipients
 says "a public pair that is not one"
 unchanged
 
 PAIR_c_test=$(mkpair 3)
-export PAIR_c_test
-check "pairs are listed when the operator says so and every board gave one" env SLUIS_BOARDS_KEY_FORM=pair deploy/boards/boards.sh recipients
-form_is pair
+rm "$work/state/key-form" "$work/state/recipients" "$work/state/recipients.boards"
+check "a new installation is written when every board gave a pair" deploy/boards/boards.sh recipients
+[ "$(cat "$work/state/key-form")" = pair ] || { echo "FAIL the form is not recorded"; fail=1; }
+pair_line a.test "$(mkid 1)" "$(mkpair 1)"
 pair_line c.test "$(mkid 3)" "$(mkpair 3)"
-check "a run of pairs stays one without the variable" deploy/boards/boards.sh recipients
-form_is pair
 
 before=$(snapshot)
-PAIR_b_test='' refuses "once of pairs, a board that gives no pair is refused" deploy/boards/boards.sh recipients
+PAIR_b_test='' refuses "a board that gives no pair any more is refused" deploy/boards/boards.sh recipients
 says "recipients:   board b.test"
 unchanged
-SLUIS_BOARDS="a.test" refuses "a left-out board is still refused with pairs" env ID_a_test="$(mkid 11)" deploy/boards/boards.sh recipients
+SLUIS_BOARDS="a.test" refuses "a left-out board is refused" env ID_a_test="$(mkid 11)" deploy/boards/boards.sh recipients
 says "a board left out, or a key that was replaced"
 unchanged
 
@@ -408,11 +414,8 @@ pair_line b.test "$(mkid 22)" "$(mkpair 22)"
 [ "$(grep -c '^b.test=' "$work/state/pairs")" = 1 ] || { echo "FAIL b.test has more than one pair"; fail=1; }
 ID_b_test=$(mkid 22) PAIR_b_test=$(mkpair 22)
 
-SLUIS_BOARDS="a.test b.test" check "REPLACE drops a board, and the plan of pairs no longer needs its pair" env SLUIS_BOARDS_RECIPIENTS_REPLACE=1 deploy/boards/boards.sh recipients
+SLUIS_BOARDS="a.test b.test" check "REPLACE drops a board, and the plan no longer needs its pair" env SLUIS_BOARDS_RECIPIENTS_REPLACE=1 deploy/boards/boards.sh recipients
 [ "$(ids)" = "$(want "$(mkid 1)" "$(mkid 22)")" ] || { echo "FAIL after REPLACE the ids are: $(ids)"; fail=1; }
-
-SLUIS_BOARDS="a.test" LISTED=true PAIRLISTED=false refuses "check fails while the board's pair is not listed" deploy/boards/boards.sh check
-SLUIS_BOARDS="a.test" check "check passes when the pair is listed too" deploy/boards/boards.sh check
 
 # prepare refuses before it removes anything: a pair that is missing, then the BackupPlan's pairs. (A prepare that passes is
 # in handoff-test.sh, which has the repository's sources.)
@@ -425,7 +428,7 @@ says "prepare:   board b.test"
 unchanged
 cp "$work/pairs.kept" "$work/state/pairs"
 before=$(snapshot)
-refuses "prepare refuses a plan of pairs without the BackupPlan's pairs" deploy/boards/prepare.sh
+refuses "prepare refuses to go on without the BackupPlan's pairs" deploy/boards/prepare.sh
 says "backup-pairs"
 unchanged
 printf 'restore %s\n' "$(mkpair 5)" >"$work/state/backup-pairs"
@@ -433,12 +436,4 @@ before=$(snapshot)
 refuses "prepare refuses backup pairs without the recovery line" deploy/boards/prepare.sh
 says "backup-pairs"
 unchanged
-rm -rf "$work/state/config" "$work/state/backup-pairs"
-
-# The way back (section 4 of the plan): only p384, said by the operator.
-export SLUIS_BOARDS="a.test b.test"
-check "p384 given by the operator goes back" env SLUIS_BOARDS_KEY_FORM=p384 deploy/boards/boards.sh recipients
-form_is p384
-check "and stays so" deploy/boards/boards.sh recipients
-form_is p384
 exit "$fail"

@@ -4,17 +4,15 @@
 # `boards-unlock` and `boards-avc`. rqlite, which the units need, is installed by `just boards-rqlite` (rqlite.sh) before the
 # first deploy; undeploy and status look after it too.
 #
-# The KeyPlan lists the wrapping keys that may receive a wrap of a data key (ADR 0006, "Who may receive a wrap"), and a
-# board's software key is made at its first start, so the first deploy is two-phase, as `local.sh up` is:
-#   1. just boards-prepare && just boards-deploy      the KeyPlan lists nobody; key@ runs, and no actor has a data key
-#   2. just boards-recipients                         runs key@'s check on each board and reads its wrapping key id
-#                                                     into $SLUIS_BOARDS_STATE/recipients (default .cache/boards)
-#   3. just boards-prepare && just boards-deploy      seeds the KeyPlan with those ids and puts it on the boards
-# A board that joins later takes the same three steps.
-#
-# The keys of an installation have one form (ADR 0101): P-384 keys, or pairs of an ML-KEM-1024 and a P-384 key
-# (SLUIS_BOARDS_KEY_FORM, form-lib.sh). `recipients` records both for each board. It writes a plan of pairs only when every
-# board of the installation has given a pair. The move of an installation to pairs is in docs/operations/pairs.md.
+# The KeyPlan lists the pairs of an ML-KEM-1024 and a P-384 key that may receive a wrap of a data key (ADR 0101; ADR 0006, "Who
+# may receive a wrap"), and a board's pair is made at its first start, so the first deploy is two-phase, as `local.sh up` is:
+#   1. just boards-prepare && just boards-deploy      the KeyPlan lists no board; key@ runs, and no actor has a data key
+#   2. just boards-recipients                         runs key@'s check on each board and reads its wrapping key id and its
+#                                                     pair into $SLUIS_BOARDS_STATE/recipients and pairs (default .cache/boards)
+#   3. just boards-prepare && just boards-deploy      seeds the KeyPlan with those pairs and puts it on the boards
+# A board that joins later takes the same three steps. `recipients` writes only when every board of the installation has given
+# a pair; the wrapping key id is that of the pair's P-384 half and names the pair here. The state of an installation from
+# before the pairs is refused (form-lib.sh).
 #
 # Switching the key driver of a board (software to the card, or back) changes its wrapping key, and a data key is wrapped
 # only to the keys the KeyPlan lists (D-24), so the switch is a rewrap and goes ONE board at a time, with the others
@@ -33,14 +31,14 @@
 #      key driver it runs, so no other board switches. The prepare seeds the KeyPlan again with the new id
 #      and the boards load it.
 #   4. The other boards' key@ wrap the data keys for the new id. Verify with `SLUIS_BOARDS=<board> just boards-key-check`
-#      (key@'s own check: "wrapping key listed: true", and it fails while the wrap set is incomplete). A pass is the only
+#      (key@'s own check: "pair listed: true", and it fails while the wrap set is incomplete). A pass is the only
 #      thing that clears the board's mark.
 #   5. Only then the next board: a deploy that would switch another board, and a switch-mode `recipients` for another board,
 #      are refused while a board is pending.
 # Rollback is the same five steps with SLUIS_BOARDS_KEY_DRIVER=software. The software key of a board stays in its state
 # directory when the card is taken, so the board comes back with the same id. The wraps for the id that left the KeyPlan stay
 # in the store, unused until the id is listed again; this script deletes none (key@ deletes them when the KeyPlan has the switch
-# `remove_unlisted_wraps`: docs/operations/pairs.md, step 7, and SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS in prepare.sh). The signer pre-publishes the new token key of the board for 30 minutes before it signs, so a
+# `remove_unlisted_wraps`: docs/operations/pairs.md, and SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS in prepare.sh). The signer pre-publishes the new token key of the board for 30 minutes before it signs, so a
 # smoke right after the switch says the earliest time at which the key is active.
 #
 # The repository names no host. The boards come from the environment (the run.env of the build):
@@ -69,8 +67,6 @@
 #                               it the file is refused when a board's id is gone. Rollback uses it too.
 #   SLUIS_BOARDS_STATE          the directory of the harness state (default .cache/boards); `recipients` writes its file
 #                               recipients there and `just boards-prepare` seeds the KeyPlan with it
-#   SLUIS_BOARDS_KEY_FORM       pair or p384, for `recipients`, `check` and `just boards-prepare`. Unset: the form that the
-#                               installation has (recorded in $SLUIS_BOARDS_STATE/key-form), p384 with no record
 #   SLUIS_RQLITE_PORT_HTTP      the port of the board's rqlite node (default 4001)
 #   SLUIS_RQLITE_PORT_RAFT      its Raft port (default 4002); status needs it for the node id, which is the Raft address
 #   SLUIS_BOARDS_KEY_DRIVER     the key driver of key@ for every board of the run: software or yubikey-piv. UNSET, each board keeps
@@ -786,7 +782,7 @@ unlock)
 	exit "$rc"
 	;;
 recipients | check)
-	# recipients: the wrapping key id of each board, from the `check` command of its key@. Every board must give one. The
+	# recipients: the wrapping key id and the pair of each board, from the `check` command of its key@. Every board must give both. The
 	# file is written only then, and only if it drops no board that the file already holds, unless the run says that a board
 	# switched its key driver (SLUIS_BOARDS_RECIPIENTS_SWITCHED). check: key@'s own check on each board, printed as it is.
 	state=${SLUIS_BOARDS_STATE:-.cache/boards}
@@ -794,7 +790,7 @@ recipients | check)
 		echo "dry run: would run key@'s check on ${boards[*]}"
 		exit 0
 	fi
-	form=$(boards_key_form "$state") || exit 2
+	refuse_older_installation "$state" || exit 1
 	if [ "$mode" = check ]; then
 		rc=0
 		for b in "${boards[@]}"; do
@@ -806,9 +802,7 @@ recipients | check)
 				continue
 			fi
 			printf '%s\n' "$out"
-			# With a plan of pairs the board's pair must be listed too.
-			if printf '%s\n' "$out" | grep -q '^wrapping key listed: true' &&
-				{ [ "$form" != pair ] || printf '%s\n' "$out" | grep -q '^pair listed: true'; }; then
+			if printf '%s\n' "$out" | grep -q '^pair listed: true'; then
 				# Verified: a board that switched its key driver is no longer pending, on the board and in the cache.
 				had=$(board_marker_get "$b" || true)
 				if [ -n "$had" ] || { [ -s "$pending_file" ] && grep -qxF "$b" "$pending_file"; }; then
@@ -820,7 +814,7 @@ recipients | check)
 					echo "board $b: verified; the next board may switch"
 				fi
 			else
-				echo "board $b: its wrapping key is not in the KeyPlan yet" >&2
+				echo "board $b: its pair is not in the KeyPlan yet" >&2
 				rc=1
 			fi
 		done
@@ -851,7 +845,7 @@ recipients | check)
 		echo "board $b: wrapping key id $id"
 		printf '%s\n' "$id" >>"$tmp/ids"
 		printf '%s=%s\n' "$b" "$id" >>"$tmp/pairs"
-		# The board's public pair (ADR 0101), which key@ of a release with pairs prints once it has made its file. A label is
+		# The board's public pair (ADR 0101), which key@ prints once it has made its file. A label is
 		# printed for a person to compare with the board; nothing here takes one.
 		public=$(printf '%s\n' "$out" | sed -n 's/^pair public key: //p' | head -1)
 		if [ -n "$public" ]; then
@@ -934,23 +928,21 @@ recipients | check)
 		fi
 		cat "$tmp/pairlines"
 	} >"$tmp/pairlines.new"
-	# A plan of pairs lists a pair for every board of the installation, not only for those of this run, or nothing is written.
-	if [ "$form" = pair ]; then
-		unpaired=$(missing_pairs "$tmp/ids.new" "$tmp/boards.new" "$tmp/pairlines.new")
-		if [ -n "$unpaired" ]; then
-			echo "recipients: a plan of pairs lists the pair of every board of the installation, and there is none for:" >&2
-			printf '%s\n' "$unpaired" | sed 's/^/recipients:   /' >&2
-			echo "recipients: nothing was written. Name that board in SLUIS_BOARDS once its release prints 'pair public key:' in key@'s check (its key@ must have run), or set SLUIS_BOARDS_KEY_FORM=p384." >&2
-			exit 1
-		fi
+	# The KeyPlan lists a pair for every board of the installation, not only for those of this run, or nothing is written.
+	unpaired=$(missing_pairs "$tmp/ids.new" "$tmp/boards.new" "$tmp/pairlines.new")
+	if [ -n "$unpaired" ]; then
+		echo "recipients: the KeyPlan lists the pair of every board of the installation, and there is none for:" >&2
+		printf '%s\n' "$unpaired" | sed 's/^/recipients:   /' >&2
+		echo "recipients: nothing was written. Name that board in SLUIS_BOARDS once key@'s check prints 'pair public key:' there (its key@ must have run)." >&2
+		exit 1
 	fi
 	mkdir -p "$state"
 	{ echo "# the wrapping keys of the boards (boards.sh recipients)"; cat "$tmp/ids.new"; } >"$state/recipients"
 	{ echo "# the id each board gave last time (boards.sh recipients)"; sort "$tmp/boards.new"; } >"$boards_file"
 	{ echo "# the public pair of each board, after its id (boards.sh recipients)"; sort "$tmp/pairlines.new"; } >"$state/pairs"
 	cp "$tmp/slot-map.new" "$state/slot-map"
-	printf '%s\n' "$form" >"$state/key-form"
-	echo "recipients: $(wc -l <"$tmp/ids.new") ids in $state/recipients and $(grep -c '^{' "$state/slot-map") slot map entries in $state/slot-map; the KeyPlan will list $form keys; run 'just boards-prepare' and 'just boards-deploy' to list them"
+	printf 'pair\n' >"$state/key-form"
+	echo "recipients: $(wc -l <"$tmp/ids.new") ids in $state/recipients, each with its pair, and $(grep -c '^{' "$state/slot-map") slot map entries in $state/slot-map; run 'just boards-prepare' and 'just boards-deploy' to list them"
 	;;
 undeploy | status | avc)
 	bare_stage "$tmp"

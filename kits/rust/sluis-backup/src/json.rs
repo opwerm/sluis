@@ -1,7 +1,7 @@
 //! Canonical JSON (RFC 8785): the header, the manifest and every item have exactly one spelling.
 
 use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -31,10 +31,6 @@ pub fn base64(b: &[u8]) -> String {
 /// Reads standard base64, in its one canonical spelling.
 pub fn unbase64(s: &str) -> Option<Vec<u8>> {
     STANDARD.decode(s).ok()
-}
-
-pub fn base64url(b: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(b)
 }
 
 pub fn hex(b: &[u8]) -> String {

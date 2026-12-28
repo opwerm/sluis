@@ -23,7 +23,7 @@ use tempfile::TempDir;
 use zeroize::Zeroizing;
 
 use super::{Lost, add, assert_no_key, key_file, store, wrap_of};
-use crate::{BOUNDARY, Key, sha384};
+use crate::{BOUNDARY, sha384, thumbprint};
 
 const ORIGIN: &str = "example.test/dev/sluis/audit/main";
 /// The id of the log, which is the name of the folder that holds its copy.
@@ -297,7 +297,7 @@ fn why(r: anyhow::Result<Made>) -> String {
 #[tokio::test]
 async fn the_log_since_the_archive_revokes_withholds_and_lists() {
     let (lost, archive, gone) = lost();
-    let kid = Key::new().recipient().thumbprint().to_owned();
+    let kid = thumbprint();
     let signer = Signer::new();
     let mut before = record("acme", "kv.delete", kv("api/token"));
     before.at_ms = CREATED_MS - 120_000;

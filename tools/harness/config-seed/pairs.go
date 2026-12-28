@@ -1,9 +1,8 @@
 package main
 
-// The pairs of a KeyPlan and a BackupPlan (ADR 0101, docs/reference/signed-config.md, "The two forms of a KeyPlan and a
-// BackupPlan"). One plan has one form, and the two plans change together: an input that gives one of them a pair and the
-// other a P-384 key is an error. A pair is given as its public halves only, and its label is computed here: no label that
-// somebody gives is believed.
+// The pairs of a KeyPlan and a BackupPlan (ADR 0101, docs/reference/signed-config.md): every key that either plan names is a
+// public pair of an ML-KEM-1024 and a P-384 key. A pair is given as its public halves only, and its label is computed here:
+// no label that somebody gives is believed.
 
 import (
 	"crypto/ecdh"
@@ -23,23 +22,13 @@ import (
 	"sluis.id/tools/internal/jsondoc"
 )
 
-// form is which keys the input of the KeyPlan names.
-type form int
-
-const (
-	formNone  form = iota // the input names no key: a first start
-	formP384              // thumbprints and SubjectPublicKeyInfo of P-384 keys
-	formPairs             // public pairs
-)
-
 // The roles of a recipient of a BackupPlan.
 var backupRoles = []string{"restore", "recovery"}
 
-// keyInput is the KeyPlan's part of the options, read and judged.
+// keyInput is the KeyPlan's part of the options, read and judged. It is empty at a first start, which names no key.
 type keyInput struct {
-	form            form
-	recovery, nodes [][]byte // formPairs: the joined public pairs
-	labels          []string // formPairs: the labels of recovery and then of nodes
+	recovery, nodes [][]byte // the joined public pairs
+	labels          []string // the labels of recovery and then of nodes
 }
 
 // publicPair reads one public pair: base64url without padding, 1,665 octets, one word on its line.
@@ -58,36 +47,9 @@ func publicPair(s string) ([]byte, pinrelease.Pair, error) {
 	return b, p, nil
 }
 
-// readKeyInput judges the KeyPlan's input of the options: one form, each key of its form's length, no pair twice.
+// readKeyInput judges the KeyPlan's input of the options: each key is a public pair, and none is there twice.
 func readKeyInput(o Options) (keyInput, error) {
 	var in keyInput
-	older := len(o.Recipients) > 0
-	var pairRecovery []string
-	for i, k := range o.RecoveryKeys {
-		b, err := base64.RawURLEncoding.Strict().DecodeString(k)
-		switch {
-		case err != nil:
-			return in, fmt.Errorf("recovery key %d is not base64url without padding", i)
-		case len(b) == p384SPKISize:
-			older = true
-		case len(b) == pinrelease.PairSize:
-			pairRecovery = append(pairRecovery, k)
-		default:
-			return in, fmt.Errorf("recovery key %d has %d octets: a P-384 SubjectPublicKeyInfo has %d and a public pair %d",
-				i, len(b), p384SPKISize, pinrelease.PairSize)
-		}
-	}
-	pairs := len(o.NodeKeys) > 0 || len(pairRecovery) > 0
-	switch {
-	case pairs && older:
-		return in, errors.New("one plan has one form: the input of the KeyPlan has pairs beside P-384 keys or thumbprints (with pairs, the recipients are computed and none is given)")
-	case older:
-		in.form = formP384
-		return in, nil
-	case !pairs:
-		return in, nil
-	}
-	in.form = formPairs
 	seen := map[string]bool{}
 	read := func(what string, list []string) ([][]byte, error) {
 		var out [][]byte
@@ -106,17 +68,12 @@ func readKeyInput(o Options) (keyInput, error) {
 		return out, nil
 	}
 	var err error
-	if in.recovery, err = read("recovery pair", pairRecovery); err != nil {
+	if in.recovery, err = read("recovery key", o.RecoveryKeys); err != nil {
 		return in, err
 	}
-	if in.nodes, err = read("node key", o.NodeKeys); err != nil {
-		return in, err
-	}
-	return in, nil
+	in.nodes, err = read("node key", o.NodeKeys)
+	return in, err
 }
-
-// p384SPKISize is the length of the SubjectPublicKeyInfo of an uncompressed P-384 key.
-const p384SPKISize = 120
 
 // withPairs fills the KeyPlan with pairs: the recipients (their labels, computed), node_keys and recovery_keys.
 func withPairs(doc jsondoc.Value, in keyInput) error {
@@ -152,8 +109,8 @@ func withPairs(doc jsondoc.Value, in keyInput) error {
 	return nil
 }
 
-// checkPairPlan holds the filled KeyPlan to the rules that key@ and the card driver have for a plan of pairs, with their own
-// code, the slot map included.
+// checkPairPlan holds the filled KeyPlan to the rules that key@ and the card driver have for it, with their own code, the
+// slot map included.
 func checkPairPlan(doc jsondoc.Value, in keyInput) error {
 	item, err := defaultItem(doc)
 	if err != nil {
@@ -178,7 +135,7 @@ func checkPairPlan(doc jsondoc.Value, in keyInput) error {
 	return err
 }
 
-// backupKeys reads the lines `<role> <public pair>` that replace the P-384 keys of the BackupPlan.
+// backupKeys reads the lines `<role> <public pair>` that replace the pairs of the BackupPlan.
 func backupKeys(lines []string) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	for i, l := range lines {
@@ -203,10 +160,9 @@ func backupKeys(lines []string) (map[string][]byte, error) {
 	return out, nil
 }
 
-// fillBackupPlan puts the given pairs in place of the P-384 keys of their roles, and then judges the form of the plan
-// against the KeyPlan's: every recipient of one form, and the same form as the keys of the KeyPlan, when the input names any.
-// It reports whether it changed the document.
-func fillBackupPlan(doc jsondoc.Value, keys map[string][]byte, plan form) (bool, error) {
+// fillBackupPlan puts the given pairs in place of those of their roles, and refuses a plan with a recipient that is then no
+// public pair. It reports whether it changed the document.
+func fillBackupPlan(doc jsondoc.Value, keys map[string][]byte) (bool, error) {
 	item, err := defaultItem(doc)
 	if err != nil {
 		return false, err
@@ -216,9 +172,7 @@ func fillBackupPlan(doc jsondoc.Value, keys map[string][]byte, plan form) (bool,
 	if ok && !isList {
 		return false, errors.New("the item default's recipients are no list")
 	}
-	changed := false
 	used := map[string]bool{}
-	var pairs, older int
 	for i, e := range list {
 		r, _ := e.(*jsondoc.Object)
 		if r == nil {
@@ -226,26 +180,16 @@ func fillBackupPlan(doc jsondoc.Value, keys map[string][]byte, plan form) (bool,
 		}
 		role, _ := r.Get("role")
 		name, _ := role.(string)
-		key, _ := r.Get("public_key")
-		text, _ := key.(string)
-		b, err := base64.RawStdEncoding.DecodeString(strings.NewReplacer("-", "+", "_", "/", "=", "").Replace(text))
-		if err != nil {
-			return false, fmt.Errorf("recipient %d: the public key is not base64", i)
-		}
 		if given, ok := keys[name]; ok {
 			used[name] = true
-			if len(b) == p384SPKISize {
-				b, changed = given, true
-				r.Set("public_key", base64.StdEncoding.EncodeToString(b))
-			}
+			r.Set("public_key", base64.StdEncoding.EncodeToString(given))
+			continue
 		}
-		switch len(b) {
-		case pinrelease.PairSize:
-			pairs++
-		case p384SPKISize:
-			older++
-		default:
-			return false, fmt.Errorf("recipient %d: the public key has %d octets, neither a P-384 key nor a pair", i, len(b))
+		key, _ := r.Get("public_key")
+		text, _ := key.(string)
+		// The Protobuf JSON mapping takes both alphabets of base64, with and without padding.
+		if _, _, err := publicPair(strings.NewReplacer("+", "-", "/", "_", "=", "").Replace(text)); err != nil {
+			return false, fmt.Errorf("recipient %d: the public key %w", i, err)
 		}
 	}
 	for role := range keys {
@@ -253,15 +197,7 @@ func fillBackupPlan(doc jsondoc.Value, keys map[string][]byte, plan form) (bool,
 			return false, fmt.Errorf("a backup key is given for the role %s, and the BackupPlan has no recipient of it", role)
 		}
 	}
-	switch {
-	case pairs > 0 && older > 0:
-		return false, errors.New("one plan has one form: the BackupPlan has pairs beside P-384 keys")
-	case plan == formPairs && older > 0:
-		return false, errors.New("the BackupPlan and the KeyPlan change together: the KeyPlan gets pairs, and the BackupPlan has P-384 keys (-backup-keys)")
-	case plan == formP384 && pairs > 0:
-		return false, errors.New("the BackupPlan and the KeyPlan change together: the KeyPlan gets P-384 keys, and the BackupPlan has pairs")
-	}
-	return changed, nil
+	return len(used) > 0, nil
 }
 
 // newPublicPair makes a pair and gives its public halves. The private halves are kept nowhere.
@@ -277,9 +213,9 @@ func newPublicPair() ([]byte, error) {
 	return pinrelease.JoinPair(kem.EncapsulationKey().Bytes(), p384.PublicKey().Bytes())
 }
 
-// NewBackupKeys writes a file of backup keys for a run that has none, one new pair for each role. Nobody holds the private
-// halves, as nobody holds those of the committed BackupPlan's P-384 keys: an installation that wants to open its archives
-// names keys of its own. A file that is there is never written over.
+// NewBackupKeys writes a file of backup keys for a run whose archives nobody will open, one new pair for each role: nobody
+// holds the private halves, as nobody holds those of the committed BackupPlan. An installation that wants to open its
+// archives names pairs of its own. A file that is there is never written over.
 func NewBackupKeys(path string) error {
 	var out strings.Builder
 	for _, role := range backupRoles {

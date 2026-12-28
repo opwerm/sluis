@@ -60,27 +60,17 @@ func (e *testEnv) keysOfWraps(t *testing.T) map[string]map[string]bool {
 	return out
 }
 
-// unwrapAsOutsider opens the wrap of a data key for an outsider, as the holder of a recovery key would, and returns the key.
-func unwrapAsOutsider(t *testing.T, e *testEnv, o outsider, tenant, purpose string) []byte {
+// openAsHolder opens the wrap of a data key as the holder of a recovery pair would, outside key@, and returns the key.
+func openAsHolder(t *testing.T, e *testEnv, o *wrap.PairPrivate, tenant, purpose string) []byte {
 	t.Helper()
-	w := ownWrapOf(t, e, tenant, purpose, o.label)
-	eph, err := wrap.ParsePublic(w.GetEphemeralPublic())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ek, err := o.priv.ECDH()
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret, err := ek.ECDH(eph)
-	if err != nil {
-		t.Fatal(err)
-	}
+	label := o.Public().Label()
+	w := ownWrapOf(t, e, tenant, purpose, label)
 	ctxTenant := tenant
 	if ctxTenant == "" {
 		ctxTenant = envelope.NoTenant
 	}
-	key, err := wrap.Unwrap(wrap.Context{Boundary: testBoundary, Tenant: ctxTenant, Purpose: purpose, Generation: 1, Recipient: o.label}, secret, w.GetWrappedKey())
+	c := wrap.Context{Boundary: testBoundary, Tenant: ctxTenant, Purpose: purpose, Generation: 1, Recipient: label}
+	key, err := wrap.OpenPair(context.Background(), c, o, w.GetEphemeralPublic(), w.GetWrappedKey())
 	if err != nil {
 		t.Fatalf("the recovery holder cannot open the wrap of %s/%s: %v", tenant, purpose, err)
 	}
@@ -88,20 +78,19 @@ func unwrapAsOutsider(t *testing.T, e *testEnv, o outsider, tenant, purpose stri
 }
 
 // verifies: REQ-KEYS-052
-// On a board a data key has one wrap for the key-agreement key of each board's card and one for the recovery recipient,
+// On a board a data key has one wrap for the pair of each board and one for the recovery recipient,
 // and every one of them opens it to the key that sealed the value. Three boards are listed and a recovery key that the
 // test holds (the way the ceremony's holder does); the keys are the boundary's cookie key, the grant key and a tenant's
 // data key. For each key the set of recipients with a wrap is exactly the boards and the recovery recipient, each board
 // opens the value, and the recovery holder's own unwrap gives the key that opens it too.
 func TestEveryDataKeyHasOneWrapPerBoardAndOneForTheRecoveryRecipient(t *testing.T) {
 	e := newTestEnv(t, "development")
-	recovery := newOutsider(t)
-	e.list(recovery.id)
-	e.inject(recovery)
+	recovery := recoveryPair(t)
+	e.listRecovery(recovery)
 	a := e.startedNode(nodeOpts{name: "node-1"})
 	b := e.startedNode(nodeOpts{name: "node-2"})
 	c := e.startedNode(nodeOpts{name: "node-3"})
-	boards := map[string]*node{a.srv.recipient: a, b.srv.recipient: b, c.srv.recipient: c}
+	boards := map[string]*node{a.srv.pairLabel: a, b.srv.pairLabel: b, c.srv.pairLabel: c}
 	if len(boards) != 3 {
 		t.Fatal("three boards have fewer than three recipient labels")
 	}
@@ -121,7 +110,7 @@ func TestEveryDataKeyHasOneWrapPerBoardAndOneForTheRecoveryRecipient(t *testing.
 	}
 	for _, k := range want {
 		got := keys[k]
-		if len(got) != 4 || !got[recovery.label] {
+		if len(got) != 4 || !got[recovery.Public().Label()] {
 			t.Errorf("%s has wraps for %v, want the three boards and the recovery recipient", k, got)
 		}
 		for label := range boards {
@@ -144,11 +133,11 @@ func TestEveryDataKeyHasOneWrapPerBoardAndOneForTheRecoveryRecipient(t *testing.
 	}
 	// The recovery holder's wrap gives the key that sealed the values.
 	addrCookie := envelope.Address{Boundary: testBoundary, Tenant: envelope.NoTenant, Kind: "cookie", ID: "s1"}
-	if pt, err := envelope.Open(unwrapAsOutsider(t, e, recovery, "", "cookie"), cookie, addrCookie); err != nil || string(pt) != "cookie value" {
+	if pt, err := envelope.Open(openAsHolder(t, e, recovery, "", "cookie"), cookie, addrCookie); err != nil || string(pt) != "cookie value" {
 		t.Errorf("the recovery key does not open the cookie: %q, %v", pt, err)
 	}
 	addrData := envelope.Address{Boundary: testBoundary, Tenant: "acme", Kind: "person", ID: vecID}
-	if pt, err := envelope.Open(unwrapAsOutsider(t, e, recovery, "acme", "data"), data, addrData); err != nil || string(pt) != "tenant value" {
+	if pt, err := envelope.Open(openAsHolder(t, e, recovery, "acme", "data"), data, addrData); err != nil || string(pt) != "tenant value" {
 		t.Errorf("the recovery key does not open the tenant value: %q, %v", pt, err)
 	}
 }
@@ -161,9 +150,8 @@ func TestEveryDataKeyHasOneWrapPerBoardAndOneForTheRecoveryRecipient(t *testing.
 // writes nothing else, and the values sealed before still open, byte for byte as they were, on the new card.
 func TestAddingACardRewrapsEveryDataKeyAndChangesNoSealedValue(t *testing.T) {
 	e := newTestEnv(t, "development")
-	recovery := newOutsider(t)
-	e.list(recovery.id)
-	e.inject(recovery)
+	recovery := recoveryPair(t)
+	e.listRecovery(recovery)
 	a := e.startedNode(nodeOpts{name: "node-1"})
 	gAcme := a.grant("session", []string{"acme", "globex"}, []string{"seal", "open"}, time.Minute)
 	sealed := map[string][]byte{}
@@ -192,7 +180,7 @@ func TestAddingACardRewrapsEveryDataKeyAndChangesNoSealedValue(t *testing.T) {
 		t.Fatal("a card that is not listed opened a value")
 	}
 	othersBefore := e.otherItemsSnapshot()
-	e.list(b.driver.wrappingID())
+	e.listNodes(b.pair())
 	b.srv.cache.wipeAll()
 	if err := a.srv.Rewrap(context.Background()); err != nil {
 		t.Fatalf("Rewrap: %v", err)
@@ -203,7 +191,7 @@ func TestAddingACardRewrapsEveryDataKeyAndChangesNoSealedValue(t *testing.T) {
 		t.Fatalf("data keys with a wrap: %d, was %d", len(keysAfter), len(keysBefore))
 	}
 	for k, got := range keysAfter {
-		if len(got) != len(keysBefore[k])+1 || !got[b.srv.recipient] {
+		if len(got) != len(keysBefore[k])+1 || !got[b.srv.pairLabel] {
 			t.Errorf("%s: wraps for %v, was %v: want the new card added and no other change", k, got, keysBefore[k])
 		}
 	}

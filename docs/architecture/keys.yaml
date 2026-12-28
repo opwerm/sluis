@@ -54,7 +54,7 @@ algorithms:
     family: key-agreement
     curve: P-384
     status: default
-    note: "ECDH over P-384 with HKDF-SHA384 and AES key wrap; the wrap of a data key on a board, the wrap of a backup archive key for each board and for the backup recovery key, and the HPKE enrolment key."
+    note: "ECDH over P-384: the P-384 half of the pair, with ML-KEM-1024, that the wrap of a data key and of a backup archive key is for (ADR 0101), and the HPKE enrolment key."
   AES-256-GCM:
     family: aead
     status: default
@@ -207,7 +207,7 @@ purposes:
     aws: { key_spec: SYMMETRIC_DEFAULT, per: boundary, baseline: false }
     board: { slot: none, algorithm: ECDH-P-384 }
     users: [exporter, store]
-    notes: "The key of a backup archive: the tar is encrypted as a whole with AES-256-GCM under a key made for that archive, enabled on use. On AWS key calls GenerateDataKey for exporter under a dedicated KMS key that may live in another account and whose policy lets only the restore role decrypt; exporter encrypts the tar and writes the wrapped copy in the archive header, and the restore of store opens it. On a board exporter wraps the archive key by ECDH P-384 with public keys only, for the key-agreement keys named in the plan and for the backup recovery key; the restore asks key for the card's ECDH. No card slot of its own."
+    notes: "The key of a backup archive: the tar is encrypted as a whole with AES-256-GCM under a key made for that archive, enabled on use. On AWS key calls GenerateDataKey for exporter under a dedicated KMS key that may live in another account and whose policy lets only the restore role decrypt; exporter encrypts the tar and writes the wrapped copy in the archive header, and the restore of store opens it. On a board exporter wraps the archive key with public keys only, for each pair of an ML-KEM-1024 key and a P-384 key that the BackupPlan names, the backup recovery pair among them (ADR 0101). No card slot of its own."
 
   - name: workload-issuer
     kind: signing
@@ -373,5 +373,5 @@ data_keys:
 
 wrapping:
   aws: "GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074)."
-  board: "A software data key wrapped by ECDH P-384, HKDF-SHA384 and AES key wrap for each board's key-agreement key and for the backup recovery key; the full address is the authenticated data."
-  backup_archive: "An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same ECDH P-384 wrap as a data key, for the key-agreement keys named in the plan and for the backup recovery key."
+  board: "A software data key wrapped in atoom's form atoom-key-pair-v1 for the pair of each board and of the backup recovery key: an ML-KEM-1024 key and a P-384 key, which on a board is the key-agreement key (ADR 0101). The wrap is bound to the full address."
+  backup_archive: "An archive key is not a data key of a boundary and is not wrapped under the boundary's symmetric key. On AWS: GenerateDataKey under the dedicated archive KMS key, which may live in another account and which only the restore role decrypts. On a board: the same wrap for a pair as a data key, for each pair that the BackupPlan names."

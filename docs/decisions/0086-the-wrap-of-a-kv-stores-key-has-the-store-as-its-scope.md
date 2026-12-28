@@ -5,6 +5,8 @@
 
 Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
 
+> **Amended 2026-12-28 by [0101](/decisions/0101-stored-keys-are-closed-to-a-pair-of-a-post-quantum-key-and-a-p-384-key/).** Under "Consequences": the fixed vector is now the row `kv-store` of `tests/testdata/key/pair-wrap-vectors.json`, for a pair. The file named there held the older form and is gone.
+
 ## Context
 
 A wrap of a data key is bound to the boundary, the tenant, the purpose, the generation and the recipient ([DataKeyWrap](/decisions/0006-keys-and-sealing/#datakeywrap)). [0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#what-kv-is) declares the purpose `secret` to atoom's `seal` block with the store as its scope, and that block binds a key with its scope in the place of the tenant. key@ bound a store's key in another way: no tenant, and the purpose `secret/<store>`. The block could not have opened such a wrap.

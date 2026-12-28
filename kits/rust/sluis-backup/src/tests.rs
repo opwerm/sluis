@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
-use aws_lc_rs::agreement::{ECDH_P384, PrivateKey, UnparsedPublicKey, agree};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
@@ -12,43 +11,23 @@ use super::*;
 use crate::chunks::{ChunkReader, ChunkWriter, Sink, Source};
 use crate::header::Header;
 use crate::json::{B64, hex, is_sha384_hex};
-use crate::pair::{PairKey, PairRecipient, open_pair};
+use crate::pair::{PAIR_METHOD, PairKey, PairRecipient, open_pair};
 use crate::sluis::LABELS;
 
-/// A private key in software, for tests: what a card or a cloud key is behind the same trait.
-struct Software {
-    key: PrivateKey,
-    recipient: P384Recipient,
-}
-
-impl Identity for Software {
-    fn open(
-        &self,
-        labels: &Labels,
-        stanza: &Stanza,
-        boundary: &str,
-    ) -> Result<Option<ArchiveKey>, Error> {
-        if !self.recipient.is_recipient_of(stanza) {
-            return Ok(None);
-        }
-        let peer = UnparsedPublicKey::new(&ECDH_P384, stanza.enc());
-        agree(&self.key, peer, Error::Unwrap, |secret| {
-            open_p384(labels, stanza, boundary, secret).map(Some)
-        })
-    }
-}
+/// The method of the releases before the pairs, whose recipients were P-384 keys alone.
+const OLDER_METHOD: &str = "ECDH-P384-HKDF-SHA384-A256KW";
 
 /// What agrees with the P-384 half of a pair.
 pub(crate) type Agree =
     Box<dyn Fn(&[u8; 97]) -> std::result::Result<Zeroizing<Vec<u8>>, crate::pair::AgreeError>>;
 
-/// A pair in software, for tests.
-struct SoftwarePair {
+/// A pair in software, for tests: what a card or a cloud key is behind the same trait.
+struct Software {
     key: PairKey<Agree>,
     recipient: PairRecipient,
 }
 
-impl SoftwarePair {
+impl Software {
     fn new(seed: &[u8; 64], scalar: &[u8; 48]) -> Self {
         let half = atoom_key_pair::Software::new(scalar).unwrap();
         let point = half.public_key();
@@ -59,7 +38,7 @@ impl SoftwarePair {
     }
 }
 
-impl Identity for SoftwarePair {
+impl Identity for Software {
     fn open(
         &self,
         labels: &Labels,
@@ -83,11 +62,10 @@ struct Vectors {
 
 #[derive(Deserialize)]
 struct VectorKey {
-    /// With it the key is a pair.
-    mlkem1024_seed: Option<String>,
+    mlkem1024_seed: String,
     private: String,
     public: B64,
-    thumbprint: String,
+    label: String,
 }
 
 #[derive(Deserialize)]
@@ -166,31 +144,13 @@ impl Vectors {
 
     fn key(&self, name: &str) -> Software {
         let k = &self.keys[name];
-        Software {
-            key: PrivateKey::from_private_key(&ECDH_P384, &unhex(&k.private)).unwrap(),
-            recipient: P384Recipient::from_spki(&k.public.0).unwrap(),
-        }
-    }
-
-    fn pair(&self, name: &str) -> SoftwarePair {
-        let k = &self.keys[name];
-        let seed = unhex(k.mlkem1024_seed.as_ref().unwrap());
-        let pair = SoftwarePair::new(
-            &seed.try_into().unwrap(),
+        let pair = Software::new(
+            &unhex(&k.mlkem1024_seed).try_into().unwrap(),
             &unhex(&k.private).try_into().unwrap(),
         );
         assert_eq!(pair.key.public().as_bytes().as_slice(), k.public.0);
-        assert_eq!(pair.recipient.label(), k.thumbprint);
+        assert_eq!(pair.recipient.label(), k.label);
         pair
-    }
-
-    /// The holder of the key `name`, of either kind.
-    fn identity(&self, name: &str) -> Box<dyn Identity> {
-        if self.keys[name].mlkem1024_seed.is_some() {
-            Box::new(self.pair(name))
-        } else {
-            Box::new(self.key(name))
-        }
     }
 
     fn about(&self) -> About {
@@ -229,17 +189,10 @@ impl Vectors {
     /// The same, with the kinds added in the order of `files`.
     fn write_in(&self, files: Vec<(String, Vec<Item>)>) -> (Vec<u8>, Sealed) {
         let (restore, recovery) = (self.key("restore"), self.key("recovery"));
-        self.write_for(files, &[&restore.recipient, &recovery.recipient])
-    }
-
-    fn write_for(
-        &self,
-        files: Vec<(String, Vec<Item>)>,
-        recipients: &[&dyn Recipient],
-    ) -> (Vec<u8>, Sealed) {
+        let to: [&dyn Recipient; 2] = [&restore.recipient, &recovery.recipient];
         let b = self.collect(files);
         let key = ArchiveKey::generate().unwrap();
-        let wraps = wrap_for(&LABELS, &key, &self.state.boundary, recipients).unwrap();
+        let wraps = wrap_for(&LABELS, &key, &self.state.boundary, &to).unwrap();
         let mut out = Vec::new();
         let sealed = b.seal(self.about(), key, wraps, &mut out).unwrap();
         (out, sealed)
@@ -258,7 +211,7 @@ impl Vectors {
         b
     }
 
-    /// The state as a later release may write it: `with` gets the stanza of the restore key, and gives those of the archive.
+    /// The state as another release may write it: `with` gets the stanza of the restore key, and gives those of the archive.
     fn write_later(&self, with: impl FnOnce(Stanza) -> Vec<Stanza>) -> Vec<u8> {
         let key = ArchiveKey::generate().unwrap();
         let restore = self.key("restore").recipient;
@@ -275,6 +228,11 @@ impl Vectors {
 fn later(recipient: usize, enc: usize, wrapped: usize) -> Result<Stanza, Error> {
     let recipient = "A_later-key.".replace('.', &"x".repeat(recipient - 11));
     Stanza::new("LATER-METHOD", &recipient, vec![1; enc], vec![2; wrapped])
+}
+
+/// A stanza as a release before the pairs wrote it for a P-384 key, by its form: the octets wrap nothing.
+fn older() -> Stanza {
+    Stanza::new(OLDER_METHOD, &"A".repeat(43), vec![4; 97], vec![1; 40]).unwrap()
 }
 
 /// `archive` with its header changed by someone without the archive key: the MAC stays.
@@ -315,13 +273,20 @@ fn each_vector_gets_its_verdict() {
             }
             b.extend(unhex(&p.hex));
         }
-        let got = verify(b.as_slice(), &LABELS, &*v.identity(&c.key));
+        let got = verify(b.as_slice(), &LABELS, &v.key(&c.key));
         let code = got.as_ref().err().map(|e| e.code().to_owned());
         assert_eq!(code, c.want, "{}: {got:?}", c.name);
         codes.extend(code);
-        // The version that is not supported is named.
-        if let Err(e @ Error::Version(_)) = &got {
-            assert!(e.to_string().contains("format version 2"), "{e}");
+        // The version that is not supported is named, and what to do with an archive of an older release.
+        match &got {
+            Err(e @ Error::Version(_)) => {
+                assert!(e.to_string().contains("format version 2"), "{e}");
+            }
+            Err(e @ Error::OlderMethod) => assert_eq!(
+                e.to_string(),
+                "the archive was made by an older release: restore it with the store program of that release"
+            ),
+            _ => {}
         }
     }
     // Every refusal that a reader can give has a vector.
@@ -334,6 +299,7 @@ fn each_vector_gets_its_verdict() {
         "manifest",
         "no-key",
         "not-an-archive",
+        "older-method",
         "read-window",
         "tar",
         "unwrap",
@@ -346,15 +312,14 @@ fn each_vector_gets_its_verdict() {
 #[test]
 fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
     let (v, data) = Vectors::load();
-    for (name, first, with) in [
-        ("small", "restore", "recovery"),
-        ("written-by-rust", "restore", "recovery"),
-        ("pair", "pair", "pair"),
-        ("written-by-rust-pair", "pair", "pair"),
-        ("written-by-rust-pair", "pair", "recovery"),
+    for (name, with) in [
+        ("small", "restore"),
+        ("small", "recovery"),
+        ("written-by-rust", "restore"),
+        ("written-by-rust", "recovery"),
     ] {
         let b = &data[name];
-        let mut r = Reader::new(b.as_slice(), &LABELS, &*v.identity(with)).unwrap();
+        let mut r = Reader::new(b.as_slice(), &LABELS, &v.key(with)).unwrap();
         let mut got = Vec::new();
         while let Some(i) = r.next_item().unwrap() {
             assert!(r.archive().is_none(), "not whole yet");
@@ -374,7 +339,7 @@ fn a_whole_archive_gives_back_its_items_its_manifest_and_its_digest() {
         assert_eq!(m.read_until, v.state.read_until);
         assert_eq!(
             m.recipients,
-            [first, "recovery"].map(|k| v.keys[k].thumbprint.clone())
+            ["restore", "recovery"].map(|k| v.keys[k].label.clone())
         );
         let counts: Vec<_> = m.files.iter().map(|f| (f.kind.as_str(), f.items)).collect();
         assert_eq!(
@@ -467,25 +432,13 @@ fn write_the_archive_of_the_vectors() {
     std::fs::write(dir().join("written-by-rust.archive"), v.write().0).unwrap();
 }
 
-/// The same for the archive with a pair among its recipients.
-#[test]
-#[ignore = "writes a file of the vectors"]
-fn write_the_archive_for_a_pair_of_the_vectors() {
-    let (v, _) = Vectors::load();
-    let (pair, recovery) = (v.pair("pair"), v.key("recovery"));
-    let (b, _) = v.write_for(v.items(), &[&pair.recipient, &recovery.recipient]);
-    std::fs::write(dir().join("written-by-rust-pair.archive"), b).unwrap();
-}
-
-/// An archive may have 16 recipients. When all of them are pairs, the header line of this small state has 38,552 bytes with its newline,
+/// An archive may have 16 recipients. The header line of this small state then has 38,552 bytes with its newline,
 /// of the 65,536 that it may have.
 #[test]
 fn a_header_has_room_for_sixteen_pairs() {
     let (v, _) = Vectors::load();
     let scalar = [9; 48];
-    let pairs: Vec<_> = (0..17)
-        .map(|i| SoftwarePair::new(&[i; 64], &scalar))
-        .collect();
+    let pairs: Vec<_> = (0..17).map(|i| Software::new(&[i; 64], &scalar)).collect();
     let seal = |n: usize| {
         let key = ArchiveKey::generate().unwrap();
         let to: Vec<&dyn Recipient> = pairs[..n].iter().map(|p| &p.recipient as _).collect();
@@ -515,19 +468,27 @@ fn a_header_has_room_for_sixteen_pairs() {
 #[test]
 fn a_pair_whose_p384_half_does_not_answer_is_told_so() {
     let (v, data) = Vectors::load();
-    let good = v.pair("pair");
-    let seed = unhex(v.keys["pair"].mlkem1024_seed.as_ref().unwrap());
-    let silent: Agree = Box::new(|_| Err("the card was not touched".into()));
-    let key = PairKey::new(&seed.try_into().unwrap(), good.key.public().p384(), silent).unwrap();
-    let card = SoftwarePair {
-        key,
-        recipient: good.recipient,
+    let silent = |name: &str| {
+        let good = v.key(name);
+        let seed = unhex(&v.keys[name].mlkem1024_seed).try_into().unwrap();
+        let silent: Agree = Box::new(|_| Err("the card was not touched".into()));
+        Software {
+            key: PairKey::new(&seed, good.key.public().p384(), silent).unwrap(),
+            recipient: good.recipient,
+        }
     };
-    let e = verify(data["pair"].as_slice(), &LABELS, &card).unwrap_err();
-    assert_eq!(e.code(), "agree");
-    // An archive that is not for it asks the card for nothing.
-    let e = verify(data["small"].as_slice(), &LABELS, &card).unwrap_err();
-    assert_eq!(e.code(), "no-key");
+    let code = |archive: &str, with: &str| {
+        verify(data[archive].as_slice(), &LABELS, &silent(with))
+            .unwrap_err()
+            .code()
+    };
+    assert_eq!(code("small", "restore"), "agree");
+    // An archive that is not for it asks the card for nothing, and neither does one of an older release.
+    assert_eq!(code("small", "stranger"), "no-key");
+    assert_eq!(
+        code("older-method-beside-a-pair", "restore"),
+        "older-method"
+    );
 }
 
 /// verifies: REQ-BACKUP-049
@@ -594,9 +555,9 @@ fn a_stanza_of_an_unknown_method_is_passed_over_before_and_after_the_readers_own
                 .contains(&unknown.recipient().to_owned())
         );
     }
-    // The shortest ones, and one stanza of a known method for another key whose `enc` is no point: no ECDH is done with it.
+    // The shortest ones, and one stanza for another pair whose `enc` is no point: no key agreement is done with it.
     let other = v.key("stranger").recipient;
-    let not_ours = Stanza::new(P384_METHOD, other.thumbprint(), vec![], vec![1]).unwrap();
+    let not_ours = Stanza::new(PAIR_METHOD, other.label(), vec![0; 1665], vec![1; 48]).unwrap();
     let short = Stanza::new("m", "a", vec![], vec![1]).unwrap();
     let b = v.write_later(|own| vec![short, not_ours, own]);
     verify(b.as_slice(), &LABELS, &restore).unwrap();
@@ -615,11 +576,47 @@ fn a_key_that_no_stanza_is_for_is_told_the_recipients_and_their_methods() {
     let listed = "A_later-keyxxxxxxxxx (LATER-METHOD)";
     assert!(only.ends_with(&format!("which lists: {listed}")), "{only}");
     let both = refused(&v.write_later(|own| vec![unknown.clone(), own]));
-    let known = format!("{} ({P384_METHOD})", v.keys["restore"].thumbprint);
+    let known = format!("{} ({PAIR_METHOD})", v.keys["restore"].label);
     assert!(
         both.ends_with(&format!("which lists: {listed}, {known}")),
         "{both}"
     );
+}
+
+/// An archive with a P-384 key alone among its recipients is of an older release. No key opens it, and not the pair beside it either.
+///
+/// verifies: REQ-BACKUP-105
+#[test]
+fn an_archive_of_an_older_release_is_refused_by_name_for_every_reader() {
+    let (v, _) = Vectors::load();
+    let code = |b: &[u8], with: &str| verify(b, &LABELS, &v.key(with)).unwrap_err().code();
+    let only = v.write_later(|_| vec![older()]);
+    let first = v.write_later(|own| vec![older(), own]);
+    let last = v.write_later(|own| vec![own, older()]);
+    for b in [&only, &first, &last] {
+        for with in ["restore", "stranger"] {
+            assert_eq!(code(b, with), "older-method", "{with}");
+        }
+    }
+    // The name of the method alone says it. Another version of the format is refused before it, and a header that is not one too.
+    assert_eq!(
+        code(
+            &edited(&last, |h| h["recipients"][1]["method"] = "OLDER".into()),
+            "restore"
+        ),
+        "header-mac"
+    );
+    assert_eq!(
+        code(
+            &edited(&last, |h| h["recipients"][1]["wrapped"] = "".into()),
+            "restore"
+        ),
+        "header"
+    );
+    let mut version = last.clone();
+    let digit = version.iter().position(|c| *c == b'\n').unwrap() - 1;
+    version[digit] = b'2';
+    assert_eq!(code(&version, "restore"), "version");
 }
 
 /// verifies: REQ-BACKUP-090
@@ -694,29 +691,25 @@ fn a_stanza_is_held_to_the_bounds_of_its_method() {
         assert_eq!(code(0, field, to), "header", "{field}, {len} long");
     }
 
-    // The P-384 method is as strict as it was: nothing of the wider bounds is for it.
-    let me = restore.recipient.thumbprint();
+    // Each part of the pair's method has one length: nothing of the wider bounds is for it.
+    let me = restore.recipient.label();
     for (field, to) in [
-        ("enc", bytes(1025)),
+        ("enc", bytes(0)),
+        ("enc", bytes(1664)),
+        ("enc", bytes(1666)),
         ("wrapped", bytes(0)),
-        ("wrapped", bytes(1025)),
+        ("wrapped", bytes(47)),
+        ("wrapped", bytes(49)),
         ("recipient", me[1..].to_owned()),
-        ("recipient", format!("{me}A")),
+        ("recipient", format!("{me}a")),
         ("recipient", "a".into()),
     ] {
         let len = to.len();
         assert_eq!(code(1, field, to), "header", "{field}, {len} long");
     }
-    // Within the bounds and of a wrong length, it is the reader's own stanza that does not open, and no missing recipient.
-    for (field, to) in [
-        ("enc", bytes(0)),
-        ("enc", bytes(96)),
-        ("enc", bytes(98)),
-        ("wrapped", bytes(39)),
-        ("wrapped", bytes(41)),
-    ] {
-        let len = to.len();
-        assert_eq!(code(1, field, to), "unwrap", "{field}, {len} long");
+    // Of the right lengths, it is the reader's own stanza that does not open, and no missing recipient.
+    for (field, to) in [("enc", bytes(1665)), ("wrapped", bytes(48))] {
+        assert_eq!(code(1, field, to), "unwrap", "{field}");
     }
 
     // The bound of the whole header stays: stanzas that are each within theirs do not widen it.
@@ -738,23 +731,20 @@ fn a_stanza_is_held_to_the_bounds_of_its_method() {
 fn the_writer_writes_no_method_that_it_does_not_know() {
     let (v, _) = Vectors::load();
     let restore = v.key("restore").recipient;
-    let key = ArchiveKey::generate().unwrap();
-    let own = restore.wrap(&LABELS, &key, "dev").unwrap();
-    let mut out = Vec::new();
-    let e = v
-        .collect(v.items())
-        .seal(
-            v.about(),
-            key,
-            vec![own, later(20, 0, 40).unwrap()],
-            &mut out,
-        )
-        .unwrap_err();
-    assert!(
-        e.to_string().contains("not one that this release writes"),
-        "{e}"
-    );
-    assert!(out.is_empty());
+    for other in [later(20, 0, 40).unwrap(), older()] {
+        let key = ArchiveKey::generate().unwrap();
+        let own = restore.wrap(&LABELS, &key, "dev").unwrap();
+        let mut out = Vec::new();
+        let e = v
+            .collect(v.items())
+            .seal(v.about(), key, vec![own, other], &mut out)
+            .unwrap_err();
+        assert!(
+            e.to_string().contains("not one that this release writes"),
+            "{e}"
+        );
+        assert!(out.is_empty());
+    }
 }
 
 /// The shared secret is the key itself: the fuzz tests below open many archives, and the wrap is not their subject.
@@ -814,7 +804,7 @@ fn no_tar_that_a_key_holder_writes_makes_the_reader_panic_or_changes_an_item() {
     let raw = [3; 32];
     let key = ArchiveKey::from_bytes(raw);
     let wraps = ["restore", "recovery"]
-        .map(|k| Stanza::new("BARE", &v.keys[k].thumbprint, Vec::new(), raw.to_vec()).unwrap());
+        .map(|k| Stanza::new("BARE", &v.keys[k].label, Vec::new(), raw.to_vec()).unwrap());
     let header = Header::new("dev", wraps.to_vec()).unwrap();
     let head = header.encode(&LABELS, &key).unwrap();
     let seal = |tar: &[u8]| {
@@ -1245,31 +1235,28 @@ fn a_header_needs_recipients_and_a_manifest_its_fields() {
     let mut a = v.about();
     a.read_until = "later".into();
     assert!(seal(a, 1).unwrap_err().contains("read_until is not a time"));
-    assert!(Stanza::new(P384_METHOD, "not-a-thumbprint", vec![], vec![1]).is_err());
-    let me = restore.recipient.thumbprint();
-    assert!(Stanza::new("", me, vec![], vec![1]).is_err());
-    assert!(Stanza::new(P384_METHOD, me, vec![], vec![]).is_err());
-    assert!(Stanza::new(P384_METHOD, me, vec![0; 1025], vec![1]).is_err());
+    let me = restore.recipient.label();
+    let (enc, wrapped) = (vec![0; 1665], vec![1; 48]);
+    assert!(Stanza::new(PAIR_METHOD, "not-a-label", enc.clone(), wrapped.clone()).is_err());
+    assert!(Stanza::new("", me, enc.clone(), wrapped.clone()).is_err());
+    assert!(Stanza::new(PAIR_METHOD, me, vec![], wrapped.clone()).is_err());
+    assert!(Stanza::new(PAIR_METHOD, me, enc.clone(), vec![]).is_err());
+    Stanza::new(PAIR_METHOD, me, enc, wrapped).unwrap();
 }
 
+/// The two halves of `public` are the recipient, whose label is that of the vectors: `Vectors::key` looks. The P-384 half alone is none,
+/// as a point and in SubjectPublicKeyInfo.
 #[test]
-fn a_recipient_is_a_p384_key_with_the_thumbprint_of_the_vectors() {
+fn a_recipient_is_a_pair_with_the_label_of_the_vectors() {
     let (v, _) = Vectors::load();
+    let prefix = unhex("3076301006072a8648ce3d020106052b81040022036200");
     for k in v.keys.values() {
-        let der = &k.public.0;
-        if k.mlkem1024_seed.is_some() {
-            // A pair is no P-384 key, and its P-384 half alone is no recipient of either kind.
-            assert!(P384Recipient::from_spki(der).is_err());
-            assert!(PairRecipient::from_bytes(&der[1568..]).is_err());
-            continue;
-        }
-        assert!(PairRecipient::from_bytes(der).is_err());
-        let r = P384Recipient::from_spki(der).unwrap();
-        assert_eq!(r.thumbprint(), k.thumbprint);
-        assert!(P384Recipient::from_spki(&der[23..]).is_err());
-        let mut bad = der.clone();
-        bad[119] ^= 1;
-        assert!(P384Recipient::from_spki(&bad).is_err());
+        let public = &k.public.0;
+        let recipient = PairRecipient::from_bytes(public).unwrap();
+        assert_eq!(recipient.label(), k.label);
+        let point = &public[1568..];
+        assert!(PairRecipient::from_bytes(point).is_err());
+        assert!(PairRecipient::from_bytes(&[&prefix, point].concat()).is_err());
     }
 }
 
@@ -1289,7 +1276,7 @@ fn a_wrap_opens_for_its_boundary_and_recipient_alone() {
     assert!(recovery.open(&LABELS, &s, "dev").unwrap().is_none());
     let relabelled = Stanza::new(
         s.method(),
-        recovery.recipient.thumbprint(),
+        recovery.recipient.label(),
         s.enc().to_vec(),
         s.wrapped().to_vec(),
     )

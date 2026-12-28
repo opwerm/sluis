@@ -3,9 +3,9 @@
 //! pair` makes the pair that one restore opens its archive with.
 //!
 //! - [`prepare`](mod@prepare) does what needs a key of the operator and gives the document of [`input`].
-//! - [`source`] is where the archive comes from and the key that opens it: a P-384 key, or a pair in the file of
-//!   `pairfile`. `prepare` alone also opens a key that is locked with a passphrase: a P-384 key (`locked`), or a pair in the
-//!   file that ritueel makes (the crate `sluis-recovery`, ADR 0102).
+//! - [`source`] is where the archive comes from and the key that opens it: a pair in the file of `pairfile`. `prepare` alone
+//!   also opens a pair that is locked with a passphrase, in the file that ritueel makes (the crate `sluis-recovery`, ADR
+//!   0102).
 //! - [`target`] is what is read of the target: its config, through atoom's state block, and what its stores hold, asked of
 //!   the store port itself, because a listing of the block hides items.
 //! - [`plan`] checks the archive against the target and gives what a restore would write, with the plan digest.
@@ -18,7 +18,6 @@
 
 pub mod apply;
 pub mod input;
-mod locked;
 mod pairfile;
 pub mod plan;
 pub mod prepare;
@@ -39,12 +38,13 @@ use atoom_blocks_state::Binding;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
-use sluis_backup::pair::PairRecipient;
+use sluis_backup::pair::is_label;
 use sluis_kit::cli::{Flags, Refused, Usage};
 use sluis_kit::dial;
 use sluis_log::note::LogKey;
 
 use crate::bootstrap::Bootstrap;
+use crate::config::rules::is_thumbprint;
 
 /// The subcommand `restore` of the store binary.
 #[must_use]
@@ -62,8 +62,8 @@ pub fn command() -> Command {
                     .help("The file name of the archive; default the newest of the boundary"),
             )
             .arg(value("identity", "FILE").help(
-                "The private key of a recipient of the archive: P-384 in PKCS#8 DER, or the pair file of `store restore \
-                 pair`; made for this restore, never the recovery key",
+                "The private pair of a recipient of the archive, in the pair file of `store restore pair`; made for this \
+                 restore, never the recovery key",
             ))
             .arg(
                 value("expect-sha384", "HEX").help(
@@ -105,11 +105,8 @@ pub fn command() -> Command {
                 .action(ArgAction::Append)
                 // A thumbprint may begin with `-`. So a forgotten value takes the next flag, which the form check refuses.
                 .allow_hyphen_values(true)
-                .value_parser(recipient)
-                .help(
-                    "Leave out the data key wraps of a stolen node: its recipient label or thumbprint; for a node with a \
-                     pair, give both its pair label and its thumbprint",
-                ),
+                .value_parser(label)
+                .help("Leave out the data key wraps of a stolen node: the label of its pair"),
         )
     };
     Command::new("restore")
@@ -120,9 +117,8 @@ pub fn command() -> Command {
             )))
             .mut_arg("identity", |a| {
                 a.help(
-                    "The private key of a recipient of the archive: P-384 in PKCS#8, unlocked DER or locked with a \
-                     passphrase; or a pair, in an unlocked pair file or in ritueel's recovery-software.age; a passphrase \
-                     is asked on the terminal",
+                    "The private pair of a recipient of the archive, in an unlocked pair file or in ritueel's \
+                     recovery-software.age; a passphrase is asked on the terminal",
                 )
             }),
         )
@@ -197,40 +193,42 @@ fn prepare_flags(c: Command) -> Command {
         (
             "for-archive",
             "PUB",
-            "The public key made on the board to open the archive with: a P-384 key, or a pair when --for-node is one",
+            "The public pair made on the board to open the archive with, as `store restore pair` prints it",
         ),
         (
             "for-node",
             "PUB",
-            "The wrapping public key of the new node, or its public pair, as `key check` prints it",
+            "The public pair of the new node, as `key check` prints it",
         ),
         (
             "for-node-thumbprint",
-            "T",
-            "The thumbprint of that key, or the label of that pair, typed from the board's console",
+            "LABEL",
+            "The label of that pair, typed from the board's console",
         ),
     ] {
         let mut arg = value(name, hint)
             .requires_all(together.into_iter().filter(|o| *o != name))
             .help(help);
         if name == "for-node-thumbprint" {
-            arg = arg.allow_hyphen_values(true).value_parser(thumbprint);
+            // A thumbprint may begin with `-`, and is refused by name.
+            arg = arg.allow_hyphen_values(true).value_parser(label);
         }
         c = c.arg(arg);
     }
     c
 }
 
-/// The value of `--for-node-thumbprint`: an RFC 7638 thumbprint or the label of a pair, as it was typed.
-fn thumbprint(of: &str) -> Result<String, &'static str> {
-    prepared::label_of(of).map(|_| of.to_owned()).ok_or(
-        "not a thumbprint: 43 characters of base64url; nor the label of a pair: 52 of base32",
-    )
-}
-
-/// The value of `--without-recipient`: the recipient's label.
-fn recipient(of: &str) -> Result<String, &'static str> {
-    plan::recipient_label(of).ok_or("neither a recipient label nor a thumbprint")
+/// The value of `--for-node-thumbprint` and `--without-recipient`: the label of a pair. The thumbprint of a P-384 key, which an
+/// older release took, is refused by name.
+fn label(of: &str) -> Result<String, &'static str> {
+    if is_label(of) {
+        return Ok(of.to_owned());
+    }
+    Err(if is_thumbprint(of) {
+        "the thumbprint of a P-384 key alone, which this release does not take: give the label of a pair"
+    } else {
+        "not the label of a pair: 52 characters of base32"
+    })
 }
 
 /// Runs `restore prepare` or `restore pair`, which read no bootstrap file and dial nothing; None for another command.
@@ -264,42 +262,21 @@ fn run_pair(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The public keys of the new node, both of one form.
-enum NewNode {
-    P384(prepare::Rewrap),
-    Pair(prepare::Rewrap<PairRecipient>),
-}
-
-/// Reads the public keys of the new node, and compares the name of its key with the one that was typed.
-fn new_node(node: &Path, archive: &Path, typed: Option<&str>) -> anyhow::Result<NewNode> {
-    use prepare::PublicKey;
-
-    let node = prepare::read_public_key("for-node", node)?;
-    if Some(node.name()) != typed {
+/// Reads the public pairs of the new node, and compares the label of its pair with the one that was typed.
+fn new_node(node: &Path, archive: &Path, typed: Option<&str>) -> anyhow::Result<prepare::Rewrap> {
+    let node = prepare::read_public_pair("for-node", node)?;
+    if Some(node.label()) != typed {
         return Err(Refused(
-            "--for-node holds a key with another thumbprint than --for-node-thumbprint gives"
-                .into(),
+            "--for-node holds a pair with another label than --for-node-thumbprint gives".into(),
         )
         .into());
     }
-    match (node, prepare::read_public_key("for-archive", archive)?) {
-        (PublicKey::P384(node), PublicKey::P384(archive)) => {
-            Ok(NewNode::P384(prepare::Rewrap { node, archive }))
-        }
-        (PublicKey::Pair(node), PublicKey::Pair(archive)) => {
-            Ok(NewNode::Pair(prepare::Rewrap { node, archive }))
-        }
-        _ => Err(Refused(
-            "--for-archive and --for-node are not of one form: give two pairs or two P-384 keys, because an archive key \
-             that is closed to a P-384 key alone would undo the pair"
-                .into(),
-        )
-        .into()),
-    }
+    let archive = prepare::read_public_pair("for-archive", archive)?;
+    Ok(prepare::Rewrap { node, archive })
 }
 
 /// `store restore prepare`: offline, over files of the operator's machine. Its errors are those of [`prepare::prepare`] and
-/// [`input::Input::write_new`], and [`Refused`] for another thumbprint than given and for two keys of two forms.
+/// [`input::Input::write_new`], and [`Refused`] for another label than given and for a P-384 key alone.
 fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
     let flag = |name: &str| args.get_one::<String>(name).map(String::as_str);
     let path = |name: &str| flag(name).map(PathBuf::from);
@@ -317,13 +294,12 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         &path("identity").context("--identity")?,
         terminal::ask_passphrase,
     )?;
-    if let Some(label) = identity.pair_label() {
-        // Before the archive is read, so that a person can compare it. Not on standard output, which `--output json` owns.
-        writeln!(
-            std::io::stderr(),
-            "--identity is the pair with the label {label}"
-        )?;
-    }
+    // Before the archive is read, so that a person can compare it. Not on standard output, which `--output json` owns.
+    writeln!(
+        std::io::stderr(),
+        "--identity is the pair with the label {}",
+        identity.label()
+    )?;
     let folder = source::Folder::new(path("from").context("--from")?);
     let logs = logs(args)?;
     let request = prepare::Request {
@@ -332,15 +308,15 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         archive: flag("archive"),
         identity: &identity,
         expect_sha384: expect,
-        rewrap: None::<prepare::Rewrap>,
+        rewrap,
         log: logs.as_ref(),
         release: sluis_version::VERSION,
     };
-    let prepare::Made { input, findings } = match rewrap {
-        None => prepare::prepare(&request),
-        Some(NewNode::P384(keys)) => prepare::prepare(&request.with(keys)),
-        Some(NewNode::Pair(keys)) => prepare::prepare(&request.with(keys)),
-    }?;
+    let prepare::Made {
+        input,
+        findings,
+        older_wraps_left_out,
+    } = prepare::prepare(&request)?;
     let sha384 = input.write_new(&path("out").context("--out")?)?;
     let added = input.added_by_kind();
     let mut out = std::io::stdout().lock();
@@ -349,6 +325,7 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
             "prepared_sha384": sha384, "without_log": input.without_log,
             "node_thumbprint": input.node_thumbprint, "identity_thumbprint": input.identity_thumbprint,
             "added": added, "withheld": input.withhold.len(),
+            "older_wraps_left_out": older_wraps_left_out,
             "log": findings.as_ref().map(rollforward::Findings::to_json),
         });
         writeln!(out, "{json}")?;
@@ -361,6 +338,12 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
                 plan::by_kind(&added)
             )?,
             None => writeln!(out, "no data key was wrapped anew")?,
+        }
+        if older_wraps_left_out > 0 {
+            writeln!(
+                out,
+                "older data key wraps in the archive, for a P-384 key alone: {older_wraps_left_out}; a restore leaves them out"
+            )?;
         }
         match &findings {
             Some(findings) => write!(out, "{}", findings.to_text())?,

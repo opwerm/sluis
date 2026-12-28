@@ -111,6 +111,7 @@ if contains "$plan" "accept-unanchored-list"; then bad "plan: an unanchored root
 
 # --- the KeyPlan: the key of the intermediate only when asked ---
 mkdir -p "$work/prep"
+go run ./tools/harness/config-seed -new-backup-keys "$work/prep/backup-pairs" # prepare.sh makes no plan without them
 run_prepare() { SLUIS_BOARDS_STATE=$work/prep "$@" deploy/boards/prepare.sh >"$work/prep.out" 2>&1 || { cat "$work/prep.out"; return 1; }; }
 run_prepare env || bad "prepare"
 purposes() { jq -c '[.default.purposes[].purpose]' "$1"; }
@@ -122,7 +123,8 @@ jq -e '.default.token_certificate == true' "$work/prep/config/boundary.json" >/d
 [ "$(purposes "$work/prep/config/key-plan.json")" = '["wrapping","token-signing","audit-log","pin-release","x509-intermediate","data"]' ] && ok "prepare: the rest of the plan is as it was" || bad "prepare: the plan changed otherwise: $(purposes "$work/prep/config/key-plan.json")"
 grep -q 'x509-intermediate' tests/installations/local/config/key-plan.json && bad "the committed plan lists the intermediate" || ok "the committed plan does not list the intermediate"
 
-# --- the KeyPlan and the BackupPlan of pairs (ADR 0101): a board's pair and the operator's backup pairs ---
+# --- the keys of the KeyPlan and of the BackupPlan (ADR 0101): a board's pair and the operator's backup pairs ---
+[ "$(jq -r '.default.recipients | length' "$work/prep/seed/config/key-plan.jws")" = 1 ] && jq -e '.default | has("node_keys") | not' "$work/prep/seed/config/key-plan.jws" >/dev/null && ok "prepare: before the first deploy the KeyPlan lists the recovery pair and no board" || bad "prepare: the KeyPlan of a new installation: $(jq -c '.default.recipients' "$work/prep/seed/config/key-plan.jws")"
 pairs_state=$work/pairs-state
 mkdir -p "$pairs_state"
 go run ./tools/harness/config-seed -new-backup-keys "$pairs_state/backup-pairs"
@@ -132,11 +134,12 @@ node=$(awk '$1 == "restore" { print $2 }' "$work/node-pairs")
 printf '%s\n' "$id" >"$pairs_state/recipients"
 printf 'b1=%s\n' "$id" >"$pairs_state/recipients.boards"
 printf 'b1=%s %s\n' "$id" "$node" >"$pairs_state/pairs"
-if SLUIS_BOARDS_STATE=$pairs_state SLUIS_BOARDS_KEY_FORM=pair deploy/boards/prepare.sh >"$work/pairs.out" 2>&1; then
-	ok "prepare: a plan of pairs is made"
+printf 'pair\n' >"$pairs_state/key-form" # as `boards.sh recipients` records it with these files
+if SLUIS_BOARDS_STATE=$pairs_state deploy/boards/prepare.sh >"$work/pairs.out" 2>&1; then
+	ok "prepare: the plans are made"
 else
 	cat "$work/pairs.out"
-	bad "prepare with pairs"
+	bad "prepare with the pair of a board"
 fi
 plan_of() { jq -r "$2" "$pairs_state/seed/config/$1.jws"; } # the plain documents that the boards get
 std() { tr -- '-_' '+/' <<<"$1" | sed 's/=*$//'; }
@@ -144,18 +147,20 @@ std() { tr -- '-_' '+/' <<<"$1" | sed 's/=*$//'; }
 [ "$(plan_of key-plan '.default.recovery_keys | length')" = 1 ] && [ "$(plan_of key-plan '.default.recipients | length')" = 2 ] && ok "prepare: the recovery pair is listed, and the recipients are the two labels" || bad "prepare: recovery_keys or recipients"
 [ "$(plan_of backup-plan '[.default.recipients[].public_key | length] | unique | join(" ")')" = 2220 ] && ok "prepare: every recipient of the BackupPlan is a pair" || bad "prepare: the BackupPlan: $(plan_of backup-plan '[.default.recipients[].public_key | length] | join(" ")')"
 [ "$(plan_of backup-plan '.default.recipients[] | select(.role == "recovery") | .public_key' | sed 's/=*$//')" = "$(std "$(awk '$1 == "recovery" { print $2 }' "$pairs_state/backup-pairs")")" ] && ok "prepare: the BackupPlan has the operator's recovery pair" || bad "prepare: the recovery pair of the BackupPlan"
-[ "$(<"$pairs_state/key-form")" = pair ] && ok "prepare: the form is recorded" || bad "prepare: no recorded form"
+[ "$(<"$work/prep/key-form")" = pair ] && ok "prepare: the form is recorded" || bad "prepare: no recorded form"
 
 # --- the switch by which key@ deletes the wraps for unlisted recipients: asked for in each run, never remembered ---
 switch() { plan_of key-plan '.default.remove_unlisted_wraps'; } # null: the plan does not name it
 prepare_pairs() { SLUIS_BOARDS_STATE=$pairs_state "$@" deploy/boards/prepare.sh >"$work/remove.out" 2>&1; }
-[ "$(switch)" = null ] && ok "prepare: a plan of pairs has no switch by default" || bad "prepare: the switch by default is $(switch)"
+[ "$(switch)" = null ] && ok "prepare: the plan has no switch by default" || bad "prepare: the switch by default is $(switch)"
 prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 && [ "$(switch)" = true ] && ok "prepare: the variable sets the switch" || { cat "$work/remove.out"; bad "prepare: the variable did not set the switch"; }
 contains "$(<"$work/remove.out")" "DELETES" && ok "prepare: the output says that wraps are deleted" || bad "prepare: the output does not say that wraps are deleted"
 if grep -rlq 'REMOVE_UNLISTED\|remove_unlisted' --exclude-dir=seed "$pairs_state"; then bad "prepare: the state remembers the switch"; else ok "prepare: the state does not remember the switch"; fi
 # Each refusal is before the seed is touched, so the plan of the last run stays.
 prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=yes && bad "prepare: another value than 1" || { contains "$(<"$work/remove.out")" "want 1 or unset" && [ "$(switch)" = true ] && ok "prepare: another value than 1 is refused" || bad "prepare: the text for another value: $(<"$work/remove.out")"; }
-prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 SLUIS_BOARDS_KEY_FORM=p384 && bad "prepare: the switch in a plan of P-384 keys" || { contains "$(<"$work/remove.out")" "is for a plan of pairs" && [ "$(switch)" = true ] && ok "prepare: the switch is refused in a plan of P-384 keys" || bad "prepare: the text for P-384 keys: $(<"$work/remove.out")"; }
+printf 'p384\n' >"$pairs_state/key-form"
+prepare_pairs env && bad "prepare: an installation from before the pairs" || { contains "$(<"$work/remove.out")" "make the installation new" && [ "$(switch)" = true ] && ok "prepare: an installation from before the pairs is refused, and its seed stays" || bad "prepare: the text for an older installation: $(<"$work/remove.out")"; }
+printf 'pair\n' >"$pairs_state/key-form"
 mv "$pairs_state/recipients" "$work/recipients.kept"
 prepare_pairs env SLUIS_BOARDS_REMOVE_UNLISTED_WRAPS=1 && bad "prepare: the switch in a plan that lists no board" || { contains "$(<"$work/remove.out")" "lists the boards" && [ "$(switch)" = true ] && ok "prepare: the switch is refused while no board is listed" || bad "prepare: the text for no board: $(<"$work/remove.out")"; }
 mv "$work/recipients.kept" "$pairs_state/recipients"

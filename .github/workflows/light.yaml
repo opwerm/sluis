@@ -516,11 +516,6 @@ jobs:
       - run: devbox run -- just rqlite-fetch local-up
       - run: devbox run -- just local-backup-smoke
       - run: devbox run -- just local-restore-smoke
-      # The lost node run begins with P-384 keys and moves to pairs (see the job `smokes` of checks.yaml).
-      - run: devbox run -- just local-down
-      - run: devbox run -- just local-up
-        env:
-          SLUIS_LOCAL_KEY_FORM: p384
       - run: devbox run -- just local-lost-node-smoke stolen
       - name: What the project did (on a failure only)
         if: ${{ failure() }}

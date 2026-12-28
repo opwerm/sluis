@@ -1027,14 +1027,13 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
         .position(|r| r["role"] == "recovery")
         .unwrap();
     let key = recipients[at]["public_key"].as_str().unwrap().to_owned();
-    let id = sluis_backup::P384Recipient::from_spki(
+    let recovery = label_of(
         &base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(&key)
             .unwrap(),
-    )
-    .unwrap()
-    .thumbprint()
-    .to_owned();
+    );
+    let node = a_pair();
+    let node_key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&node);
     let warnings = |checks: &[Value]| -> Vec<String> {
         checks
             .iter()
@@ -1044,7 +1043,8 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
     };
 
     e.edit("key-plan", |v| {
-        v["default"]["recipients"] = serde_json::json!([id]);
+        v["default"]["recipients"] = serde_json::json!([label_of(&node)]);
+        v["default"]["node_keys"] = serde_json::json!([node_key]);
     });
     let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{all}");
@@ -1057,7 +1057,8 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
     );
 
     e.edit("key-plan", |v| {
-        v["default"]["recipients"] = serde_json::json!([id]);
+        v["default"]["recipients"] = serde_json::json!([label_of(&node), recovery]);
+        v["default"]["node_keys"] = serde_json::json!([node_key]);
         v["default"]["recovery_keys"] = serde_json::json!([key]);
     });
     let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
@@ -1065,23 +1066,31 @@ fn a_recovery_key_that_no_data_key_is_wrapped_for_is_a_warning_outside_productio
     assert!(warnings(&checks).is_empty(), "{all}");
 }
 
-/// A `KeyPlan` that names a pair is read as the block reads every document, with its `node_keys`, and the rules of the form
-/// are applied to it.
-#[test]
-fn a_key_plan_that_names_a_pair_is_read_and_held_to_its_form() {
-    use base64::Engine as _;
+/// The joined public pair of a test vector.
+fn a_pair() -> Vec<u8> {
     let vectors: Value = serde_json::from_str(include_str!(
         "../../../tests/testdata/key/pair-wrap-vectors.json"
     ))
     .unwrap();
     let hex = vectors["keys"][0]["public"].as_str().unwrap();
-    let public: Vec<u8> = (0..hex.len() / 2)
+    (0..hex.len() / 2)
         .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
-        .collect();
-    let label = sluis_backup::pair::PairRecipient::from_bytes(&public)
+        .collect()
+}
+
+fn label_of(public: &[u8]) -> String {
+    sluis_backup::pair::PairRecipient::from_bytes(public)
         .unwrap()
         .label()
-        .to_owned();
+        .to_owned()
+}
+
+/// A `KeyPlan` is read as the block reads every document, with its `node_keys`, and is held to pairs: the thumbprint of a
+/// P-384 key alone is refused by name.
+#[test]
+fn a_key_plan_that_names_a_pair_is_read_and_a_thumbprint_is_refused() {
+    let public = a_pair();
+    let label = label_of(&public);
     let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&public);
     let e = env();
 
@@ -1099,7 +1108,12 @@ fn a_key_plan_that_names_a_pair_is_read_and_held_to_its_form() {
     });
     let (code, _, all) = run(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(3), "{all}");
-    assert!(all.contains("one plan has one form"), "{all}");
+    assert!(
+        all.contains(
+            "recipients[1]: is the thumbprint of a P-384 key alone, which this release does not take: list the label of a pair"
+        ),
+        "{all}"
+    );
 }
 
 /// `--against OLD` is a warning for each setting of the bootstrap file that differs from the previous file, with the

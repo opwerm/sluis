@@ -1473,16 +1473,13 @@ type DataKeyWrap struct {
 	Purpose    string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`        // the purpose the data key belongs to
 	Generation uint32                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"` // the data key's generation
 	Recipient  string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`    // the key@ that may unwrap it
-	// In the older form, `form` empty: the SEC1 uncompressed P-384 point of the ECDH-ES sender key, 97 octets. In the form
-	// `atoom-key-pair-v1`: what the sender adds for a pair, the ML-KEM-1024 ciphertext and a P-384 point, 1,665 octets.
+	// What the sender adds for a pair: the ML-KEM-1024 ciphertext, then a P-384 point, 1,665 octets.
 	EphemeralPublic []byte `protobuf:"bytes,4,opt,name=ephemeral_public,json=ephemeralPublic,proto3" json:"ephemeral_public,omitempty"`
-	// In the older form: AES-KW (RFC 3394) of the 32-byte data key under HKDF-SHA384(shared secret), 40 octets. In the form
-	// `atoom-key-pair-v1`: the sealed data key, 48 octets.
+	// The sealed data key, 48 octets.
 	WrappedKey []byte `protobuf:"bytes,5,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
-	// The form of fields 4 and 5 (ADR 0101). Empty is the older form, for one P-384 key. `atoom-key-pair-v1` is for a pair of
-	// an ML-KEM-1024 key and a P-384 key. A reader refuses any other value by name and never reads it as a form it knows.
-	// key@ makes and opens a wrap of the pair form under a KeyPlan of pairs. A restore opens one with a pair file, and makes
-	// one for a new node that has a pair.
+	// The form of fields 4 and 5 (ADR 0101): `atoom-key-pair-v1`, for a pair of an ML-KEM-1024 key and a P-384 key. A reader
+	// refuses any other value by name. An empty value is refused too: an earlier release wrote it for a P-384 key alone. key@
+	// leaves a wrap that it refuses in the store as it is, and a restore leaves out one with an empty value.
 	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -165,10 +165,10 @@ type Server struct {
 	tokenCertificate bool
 
 	keys        map[string]purposeKey // the asymmetric purposes of the KeyPlan
-	recipient   string                // this node's label in a plan of thumbprints: of its wraps of the older form and of its certificate
+	recipient   string                // the label of this node's wrapping key: of its certificate
 	wrappingPub *ecdh.PublicKey
-	wrappingID  string // the RFC 7638 thumbprint of this node's wrapping key: its id in a KeyPlan of thumbprints
-	// pair is this node's pair (pairfile.go), and pairLabel its label: its id in a KeyPlan of pairs and in its pair wraps.
+	wrappingID  string // the RFC 7638 thumbprint of this node's wrapping key
+	// pair is this node's pair (pairfile.go), and pairLabel its label: its id in the KeyPlan and in its wraps.
 	pair      *wrap.PairPrivate
 	pairLabel string
 
@@ -276,10 +276,9 @@ func validNode(node string) bool {
 	return pinrelease.ValidNode(node)
 }
 
-// recipientLabel is the recipient part of a wrap's id and of its certificate's id: the lower-case base32, without
-// padding, of the thumbprint's 32 bytes (52 characters, which fit the id rules of an address). It depends on the
-// listed id alone, so that every node derives the same label for a recipient and the store cannot choose it: a
-// certificate is used only under the label of its own key, and a stray certificate for the same key is ignored.
+// recipientLabel names a key in an address, as in the id of its certificate: the lower-case base32, without padding, of the
+// 32 bytes of its thumbprint (52 characters, which fit the id rules of an address). It depends on the key alone. The
+// recipient of a data key wrap is named by the label of its pair instead.
 func recipientLabel(id string) string {
 	b, err := base64.RawURLEncoding.DecodeString(id)
 	if err != nil {

@@ -1,16 +1,14 @@
-//! A data key of key@ (ADR 0006 "DataKeyWrap"; ADR 0086 for a KV store's): the wrap of one for a P-384 key, and its two
-//! uses outside key@, opening an envelope ([`crate::envelope`]) and making a keyed hash.
+//! A data key of key@ (ADR 0006 "DataKeyWrap"; ADR 0086 for a KV store's): what its wrap is bound to, and its two uses
+//! outside key@, opening an envelope ([`crate::envelope`]) and making a keyed hash. [`crate::pair`] has the wrap itself.
 //!
-//! What a restore does on the operator's machine: it opens the wraps with a key that the operator holds, and wraps the
+//! What a restore does on the operator's machine: it opens the wraps with a pair that the operator holds, and wraps the
 //! data keys again for the new node. The bytes are what key@ makes; `tests/testdata/key` holds both to them.
 
-use aws_lc_rs::agreement::{ECDH_P384, PrivateKey, UnparsedPublicKey, agree};
 use aws_lc_rs::hmac;
 use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
-use crate::key::{KEY, P384Recipient, unwrap_key, wrap_key};
-use crate::sluis::LABELS;
+use crate::key::KEY;
 
 /// What a wrap is bound to, and what therefore has to be given again to open it.
 #[derive(Clone, Copy, Debug)]
@@ -21,7 +19,7 @@ pub struct WrapContext<'a> {
     pub tenant: &'a str,
     pub purpose: &'a str,
     pub generation: u32,
-    /// The label of the recipient key, as the wrap's address names it.
+    /// The label of the recipient pair, as the wrap's address names it.
     pub recipient: &'a str,
 }
 
@@ -35,7 +33,7 @@ impl std::fmt::Debug for DataKey {
 }
 
 impl DataKey {
-    /// A key that another component holds, such as an [`crate::open_p384`] by a card.
+    /// A key that another component holds, or that [`crate::pair::open_data_key_with_pair`] opened.
     #[must_use]
     pub fn from_bytes(key: Zeroizing<[u8; KEY]>) -> Self {
         Self(key)
@@ -59,48 +57,6 @@ impl DataKey {
         h.update(input);
         h.sign().as_ref().try_into().map_err(|_| Error::Crypto)
     }
-}
-
-/// Opens a wrap with the recipient's private key and the wrap's ephemeral public key, a SEC1 point.
-///
-/// # Errors
-///
-/// [`Error::Unwrap`]: another key or context, or a changed wrap.
-pub fn open_data_key(
-    private: &PrivateKey,
-    ephemeral: &[u8],
-    wrapped: &[u8],
-    context: &WrapContext<'_>,
-) -> Result<DataKey> {
-    agree(
-        private,
-        UnparsedPublicKey::new(&ECDH_P384, ephemeral),
-        Error::Unwrap,
-        |secret| unwrap_key(LABELS.wrap, context, secret, wrapped).map(DataKey),
-    )
-}
-
-/// A wrap of a data key.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DataKeyWrap {
-    /// The ephemeral public key, a SEC1 uncompressed point.
-    pub ephemeral: Vec<u8>,
-    pub wrapped: Vec<u8>,
-}
-
-/// Wraps a data key for a public key, under a new ephemeral key.
-///
-/// # Errors
-///
-/// The library failed, or a part of the context is too long.
-pub fn wrap_data_key(
-    recipient: &P384Recipient,
-    key: &DataKey,
-    context: &WrapContext<'_>,
-) -> Result<DataKeyWrap> {
-    let ephemeral = PrivateKey::generate(&ECDH_P384)?;
-    let (ephemeral, wrapped) = wrap_key(LABELS.wrap, context, &ephemeral, recipient, &key.0)?;
-    Ok(DataKeyWrap { ephemeral, wrapped })
 }
 
 #[cfg(test)]

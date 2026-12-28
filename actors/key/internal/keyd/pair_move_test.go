@@ -2,9 +2,9 @@
 
 package keyd
 
-// The wraps of a KeyPlan that names pairs (ADR 0101): the move from a plan of thumbprints, the way back, two nodes and a
-// recovery pair, erasure, a lost pair file, a key store that fails, and that the seed of a pair is said nowhere. The
-// recovery pair is made in software by each test.
+// The wraps of a KeyPlan (ADR 0101): a node and a recovery pair, two nodes and a recovery pair, erasure, a lost pair file, a
+// key store that fails, the wraps of the older form that this release leaves alone, and that the seed of a pair is said
+// nowhere. The recovery pair is made in software by each test.
 
 import (
 	"bytes"
@@ -114,7 +114,17 @@ func (e *testEnv) drop(which func(storedWrap) bool) int {
 	return n
 }
 
-func olderForm(s storedWrap) bool { return s.w.GetForm() == "" }
+// olderWrap is a wrap as an older release left it for this node: under the label of its P-384 key, with no form, the 97
+// octets of a point and the 40 octets of an AES key wrap. Nothing in this release opens one, so what it holds is no key.
+func olderWrap(t *testing.T, n *node, ref keyRef) *keyv2alpha1.DataKeyWrap {
+	t.Helper()
+	point, err := ecdh.P384().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.recipient,
+		EphemeralPublic: point.PublicKey().Bytes(), WrappedKey: bytes.Repeat([]byte{7}, 40)}
+}
 
 // opened is the data keys that the holder of a pair opens from its pair wraps.
 func (e *testEnv) opened(n *node, p *wrap.PairPrivate) map[keyRef]string {
@@ -184,24 +194,19 @@ func runPass(t *testing.T, n *node) {
 	}
 }
 
-// The move of an installation to a plan of pairs and the plan put back.
-func TestTheMoveToAPlanOfPairs(t *testing.T) {
+// A recovery pair that is listed after the first keys were made: the pass adds its wraps, the check counts them, and a node
+// that starts anew opens every value from its own.
+func TestANodeAndARecoveryPair(t *testing.T) {
 	e := newTestEnv(t, "development")
 	a := e.startedNode(nodeOpts{})
-	older := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
 	before := sealThree(t, a, "acme")
-	for _, f := range e.forms() {
-		if len(f) != 1 || f[a.srv.recipient] != "" {
-			t.Fatalf("under a plan of thumbprints: %v", f)
-		}
-	}
 	recovery := recoveryPair(t)
 	e.putPairs([]*wrap.PairPrivate{recovery}, a)
 	mine, theirs := a.srv.pairLabel, recovery.Public().Label()
 
 	out, err := checkOf(t, a)
 	// Four keys: of the tenant, of the cookie boundary, of the KV store and the one that seals grants.
-	if err == nil || !strings.Contains(out, "data keys with only an older wrap for a listed recipient: 4\n") {
+	if err == nil || !strings.Contains(out, "data keys without a wrap for a listed recipient: 4\n") {
 		t.Errorf("check before the pass: %v\n%s", err, out)
 	}
 	runPass(t, a)
@@ -210,8 +215,7 @@ func TestTheMoveToAPlanOfPairs(t *testing.T) {
 		t.Fatalf("%d keys", len(forms))
 	}
 	for ref, f := range forms {
-		// The older wrap stays beside the two new ones.
-		if len(f) != 3 || f[a.srv.recipient] != "" || f[mine] != wrap.PairForm || f[theirs] != wrap.PairForm {
+		if len(f) != 2 || f[mine] != wrap.PairForm || f[theirs] != wrap.PairForm {
 			t.Fatalf("%+v: %v", ref, f)
 		}
 	}
@@ -226,9 +230,9 @@ func TestTheMoveToAPlanOfPairs(t *testing.T) {
 	}
 	out, err = checkOf(t, a)
 	for _, want := range []string{
-		"wrapping key listed: true\n", "pair label: " + mine + "\n", "pair listed: true\n", "recipients listed: 2\n", "recovery recipients: 1\n",
-		"recovery recipient id: " + theirs + "\n", "data keys without a wrap for a listed recipient: 0\n",
-		"data keys with only an older wrap for a listed recipient: 0\n",
+		"wrapping key id: " + a.srv.wrappingID + "\n", "pair label: " + mine + "\n", "pair listed: true\n", "recipients listed: 2\n",
+		"recovery recipients: 1\n", "recovery recipient id: " + theirs + "\n", "data keys without a wrap for a listed recipient: 0\n",
+		"wraps of a form that this release does not open: 0\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("check does not say %q:\n%s", want, out)
@@ -238,13 +242,9 @@ func TestTheMoveToAPlanOfPairs(t *testing.T) {
 		t.Errorf("check after the pass: %v", err)
 	}
 
-	// Without the older wraps, a node that starts anew opens every value from its pair wraps.
-	if n := e.drop(olderForm); n != 4 {
-		t.Fatalf("%d older wraps", n)
-	}
 	b := a.restarted()
-	openThree(t, b, "acme", before, "from the pair wraps")
-	// A new key is made with pair wraps only.
+	openThree(t, b, "acme", before, "from the wraps")
+	// A new key is made with a wrap for each of them.
 	sealThree(t, b, "globex")
 	for ref, f := range e.forms() {
 		if len(f) != 2 || f[mine] != wrap.PairForm || f[theirs] != wrap.PairForm {
@@ -262,26 +262,147 @@ func TestTheMoveToAPlanOfPairs(t *testing.T) {
 			t.Errorf("a wrap's fact names %v", ev.Fields["recipient"])
 		}
 	}
+}
 
-	// The plan is put back: the pair wraps still open, and new wraps are of the older form, for the older label.
-	e.putPlan(older)
-	c := b.restarted()
-	openThree(t, c, "acme", before, "from the pair wraps under the older plan")
-	runPass(t, c)
-	for ref, f := range e.forms() {
-		if form, ok := f[c.srv.recipient]; !ok || form != "" || f[mine] != wrap.PairForm {
-			t.Fatalf("after the pass under the older plan, %+v: %v", ref, f)
+// The wraps that an older release left beside those for pairs do no harm: key@ opens none, copies none and deletes none, also
+// with remove_unlisted_wraps, says once that they are there, and the check counts them on a line of their own and passes.
+//
+// verifies: REQ-KEYS-304, REQ-KEYS-305
+func TestOlderWrapsBesidePairWrapsAreLeftAlone(t *testing.T) {
+	logs := captureLog(t)
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	values := sealThree(t, a, "acme")
+	older := map[string]string{}
+	for ref := range e.forms() {
+		w := olderWrap(t, a, ref)
+		e.setWrap(ref, w)
+		older[ref.tenant+"|data-key-wrap|"+wrapID(ref, w.GetRecipient())] = string(mustMarshal(w))
+	}
+	recovery := recoveryPair(t)
+	e.putPairs([]*wrap.PairPrivate{recovery}, a)
+	e.putPlan(removing(e.plan))
+	again := a.restarted()
+	for range 3 {
+		runPass(t, again)
+		e.clock.advance(DefaultRewrapWalkEvery)
+	}
+	have := e.wraps()
+	for at, w := range older {
+		if have[at] != w {
+			t.Errorf("the older wrap at %s was changed or deleted", at)
 		}
 	}
-	// Under the older plan a key that has only pair wraps is still opened on demand, by the second label it looks under.
-	e.drop(olderForm)
-	c.srv.cache.wipeAll()
-	openThree(t, c, "acme", before, "on demand from a pair wrap under the older plan")
-	sealThree(t, c, "initech")
-	if f := e.forms()[keyRef{tenant: "initech", purpose: "data", generation: 1}]; len(f) != 1 || f[c.srv.recipient] != "" {
-		t.Fatalf("a new key under the older plan: %v", f)
+	if len(older) != 4 || len(have) != 3*len(older) {
+		t.Errorf("%d wraps, want %d older ones and two for pairs of each key", len(have), len(older))
 	}
-	openThree(t, c.restarted(), "acme", before, "with both forms in the store")
+	openThree(t, again, "acme", values, "beside the older wraps")
+	if got := len(e.opened(again, recovery)); got != 4 {
+		t.Errorf("the recovery pair opens %d of 4 keys", got)
+	}
+	out, err := checkOf(t, again)
+	if err != nil || !strings.Contains(out, "wraps of a form that this release does not open: 4\n") ||
+		!strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") || !strings.Contains(out, "wraps for unlisted recipients: 0\n") {
+		t.Errorf("check: %v\n%s", err, out)
+	}
+	if n := strings.Count(logs.String(), "data key wraps of a form that this release does not open"); n != 1 {
+		t.Errorf("the log says %d times that older wraps are there, want once", n)
+	}
+	if got := again.refusals(); len(got) != 0 {
+		t.Errorf("facts of refusals: %+v", got)
+	}
+}
+
+// A data key that has only wraps of the older form is lost to this release, and nothing pretends otherwise: every use is
+// refused, no second key of the name is made, the start and the passes go on for the other keys, and the check fails.
+//
+// verifies: REQ-KEYS-304, REQ-KEYS-305
+func TestADataKeyWithOnlyOlderWrapsIsRefusedAndNotMadeAgain(t *testing.T) {
+	logs := captureLog(t)
+	e := newTestEnv(t, "development")
+	a := e.startedNode(nodeOpts{})
+	values := sealThree(t, a, "acme")
+	lost := map[keyRef]bool{acme: true, {purpose: "cookie", generation: 1}: true, {purpose: secretPurpose, generation: 1, store: "team"}: true}
+	e.drop(func(s storedWrap) bool { return lost[s.ref] })
+	for ref := range lost {
+		e.setWrap(ref, olderWrap(t, a, ref))
+	}
+	// A recipient that every key lacks, so that the pass has work, and the switch, so that it could delete.
+	recovery := recoveryPair(t)
+	e.putPairs([]*wrap.PairPrivate{recovery}, a)
+	e.putPlan(removing(e.plan))
+	n := a.restarted() // it starts
+
+	ecdhs, before := n.driver.ecdhs.Load(), e.wraps()
+	g := n.grant("session", []string{"acme", "globex"}, sealOpen, time.Minute)
+	kv := n.storeGrant("kv", []string{"team"}, sealOpen, time.Minute)
+	for _, c := range []struct {
+		what string
+		call func() error
+	}{
+		{"open for the tenant", func() error {
+			_, err := open1(n.client("session"), "data", "person", "acme", vecID, values.tenant, g)
+			return err
+		}},
+		{"seal for the tenant", func() error {
+			_, err := seal1(n.client("session"), "data", "person", "acme", vecID, []byte("x"), g)
+			return err
+		}},
+		{"open for the boundary", func() error {
+			_, err := open1(n.client("session"), "cookie", "cookie", "", "s1", values.cookie, nil)
+			return err
+		}},
+		{"seal for the boundary", func() error {
+			_, err := seal1(n.client("session"), "cookie", "cookie", "", "s2", []byte("x"), nil)
+			return err
+		}},
+		{"open for the KV store", func() error {
+			_, err := open1(n.client("kv"), "secret", "kv-version", "", kvOne, values.kv, kv)
+			return err
+		}},
+		{"seal for the KV store", func() error {
+			_, err := seal1(n.client("kv"), "secret", "kv-version", "", kvOne, []byte("x"), kv)
+			return err
+		}},
+	} {
+		wantRefusalNamed(t, c.what, c.call(), connect.CodeUnavailable, reasonWrap)
+	}
+	// The key that seals grants still has its wrap for this node, which is opened once.
+	if got := n.driver.ecdhs.Load() - ecdhs; got > 1 {
+		t.Errorf("%d key agreements, want none for an older wrap", got)
+	}
+	for at, w := range e.wraps() {
+		if before[at] != w {
+			t.Errorf("a wrap was written at %s", at)
+		}
+	}
+
+	// Another key goes on: it is made, and the pass gives it what it lacks.
+	if _, err := seal1(n.client("session"), "data", "person", "globex", vecID, []byte("x"), g); err != nil {
+		t.Fatalf("another tenant: %v", err)
+	}
+	for range 2 {
+		runPass(t, n)
+	}
+	for ref, f := range e.forms() {
+		switch {
+		case lost[ref]:
+			if form, ok := f[n.srv.recipient]; len(f) != 1 || !ok || form != "" {
+				t.Errorf("%+v: %v, want its older wrap alone", ref, f)
+			}
+		case len(f) != 2 || f[n.srv.pairLabel] != wrap.PairForm || f[recovery.Public().Label()] != wrap.PairForm:
+			t.Errorf("%+v: %v, want two wraps for pairs", ref, f)
+		}
+	}
+
+	out, err := checkOf(t, n)
+	if err == nil || !strings.Contains(err.Error(), "3 data keys have no wrap that this release opens: open them with the release that made their wraps") ||
+		!strings.Contains(out, "data keys without a wrap for a listed recipient: 3\n") || !strings.Contains(out, "wraps of a form that this release does not open: 3\n") {
+		t.Errorf("check: %v\n%s", err, out)
+	}
+	if got := strings.Count(logs.String(), "data key wraps of a form that this release does not open"); got != 1 {
+		t.Errorf("the log says %d times that older wraps are there, want once", got)
+	}
 }
 
 func TestTwoNodesAndARecoveryPair(t *testing.T) {
@@ -341,34 +462,26 @@ func TestTwoNodesAndARecoveryPair(t *testing.T) {
 	}
 }
 
-// A key leaves the cache when no wrap for this node is left, under either label.
-func TestErasureUnderBothLabels(t *testing.T) {
-	ref := keyRef{tenant: "acme", purpose: "data", generation: 1}
-	for name, keep := range map[string]struct{ older, paired bool }{
-		"only older": {true, false}, "only the pair": {false, true}, "both": {true, true}, "none": {},
+// A key leaves the cache when no wrap that this node opens is left: an older wrap does not keep it there.
+func TestErasureDropsTheKeyFromTheCache(t *testing.T) {
+	for name, c := range map[string]struct{ older, pair bool }{
+		"the wrap is there": {pair: true}, "the wrap is gone": {}, "only an older wrap is left": {older: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newTestEnv(t, "development")
 			a := e.startedNode(nodeOpts{})
-			older := proto.Clone(e.plan).(*configv2alpha1.KeyPlan)
 			sealThree(t, a, "acme")
-			e.putPairs(nil, a)
-			runPass(t, a)
-			e.drop(func(s storedWrap) bool {
-				if s.ref != ref {
-					return false
-				}
-				return olderForm(s) && !keep.older || !olderForm(s) && !keep.paired
-			})
-			// The plan must not make again what was dropped before the pass looks.
-			if !keep.paired {
-				e.putPlan(older)
+			if !c.pair {
+				e.drop(func(s storedWrap) bool { return s.ref == acme })
 			}
-			if a.srv.cache.get(ref) == nil {
+			if c.older {
+				e.setWrap(acme, olderWrap(t, a, acme))
+			}
+			if a.srv.cache.get(acme) == nil {
 				t.Fatal("the key is not in the cache")
 			}
 			runPass(t, a)
-			if got := a.srv.cache.get(ref) != nil; got != (keep.older || keep.paired) {
+			if got := a.srv.cache.get(acme) != nil; got != c.pair {
 				t.Fatalf("in the cache: %v", got)
 			}
 		})
@@ -403,7 +516,7 @@ func TestALostPairFile(t *testing.T) {
 	_, err := again.rotate("team", 0)
 	wantRefusal(t, err, connect.CodeFailedPrecondition, reasonRecipient)
 	out, _ := checkOf(t, again)
-	for _, want := range []string{"wrapping key listed: false\n", "pair label: " + fresh + "\n", "pair listed: false\n"} {
+	for _, want := range []string{"pair label: " + fresh + "\n", "pair listed: false\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("check does not say %q:\n%s", want, out)
 		}
@@ -415,34 +528,28 @@ func TestALostPairFile(t *testing.T) {
 	openThree(t, again, "acme", values, "with the new pair")
 }
 
-// A key that another node makes between this node's read of its own wrap and the listing is opened, under both forms of
-// plan: its wrap for this node stands under the first label that is looked under.
+// A key that another node makes between this node's read of its own wrap and the listing is opened, and not made twice.
 func TestAKeyMadeBetweenTheReadAndTheListing(t *testing.T) {
-	for _, pairs := range []bool{false, true} {
-		e := newTestEnv(t, "development")
-		a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
-		if pairs {
-			e.putPairs(nil, a, b)
+	e := newTestEnv(t, "development")
+	a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
+	var ran, racing atomic.Bool
+	var theirs []byte
+	e.store.mu.Lock()
+	e.store.beforeList = func(kind string) bool {
+		if kind != "data-key-wrap" || racing.Swap(true) {
+			return false
 		}
-		var ran, racing atomic.Bool
-		var theirs []byte
-		e.store.mu.Lock()
-		e.store.beforeList = func(kind string) bool {
-			if kind != "data-key-wrap" || racing.Swap(true) {
-				return false
-			}
-			theirs = e.cookieEnvelope(a, "theirs")
-			ran.Store(true)
-			return true
-		}
-		e.store.mu.Unlock()
-		e.cookieEnvelope(b, "s1")
-		if !ran.Load() {
-			t.Fatalf("pairs %v: nothing was made between the read and the listing", pairs)
-		}
-		if _, err := open1(b.client("session"), "cookie", "cookie", "", "theirs", theirs, nil); err != nil {
-			t.Errorf("pairs %v: %v", pairs, err)
-		}
+		theirs = e.cookieEnvelope(a, "theirs")
+		ran.Store(true)
+		return true
+	}
+	e.store.mu.Unlock()
+	e.cookieEnvelope(b, "s1")
+	if !ran.Load() {
+		t.Fatal("nothing was made between the read and the listing")
+	}
+	if _, err := open1(b.client("session"), "cookie", "cookie", "", "theirs", theirs, nil); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -499,7 +606,7 @@ func TestAKeyStoreThatFailsAPairWrap(t *testing.T) {
 	ref := keyRef{purpose: "cookie", generation: 1}
 	w := ownWrapOf(t, e, "", "cookie", n.srv.pairLabel)
 	w.WrappedKey[0] ^= 1
-	if _, err := n.srv.unwrap(context.Background(), ref, n.srv.pairLabel, w); err == nil || !strings.Contains(err.Error(), "does not open") {
+	if _, err := n.srv.unwrap(context.Background(), ref, w); err == nil || !strings.Contains(err.Error(), "does not open") {
 		t.Errorf("a changed wrap: %v", err)
 	}
 }

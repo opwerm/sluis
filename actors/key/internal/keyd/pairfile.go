@@ -212,9 +212,9 @@ func (s *Server) agree(ctx context.Context, peer *ecdh.PublicKey) ([]byte, error
 	return res.Msg.GetSharedSecret(), nil
 }
 
-// warnOwnPair warns, once for each planned label, when a KeyPlan of pairs lists this node's P-384 key with another
+// warnOwnPair warns, once for each planned label, when the KeyPlan lists this node's P-384 key with another
 // ML-KEM-1024 half than the one of its pair file: the file was lost or replaced, or the plan is wrong. Both labels are public.
-func (s *Server) warnOwnPair(pairs *spin.PlanPairs) {
+func (s *Server) warnOwnPair(pairs spin.PlanPairs) {
 	planned, ok := pairs.NodeOf(s.keys[wrappingPurpose].spki)
 	if !ok || planned.Label == s.pairLabel {
 		return

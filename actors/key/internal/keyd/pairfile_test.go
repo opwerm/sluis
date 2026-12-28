@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"os"
@@ -65,7 +66,8 @@ func (n *node) startError() error {
 
 func TestThePairFileIsMadeOnceAndReadAgain(t *testing.T) {
 	e := newTestEnv(t, "development")
-	n := e.newNode(nodeOpts{})
+	n := e.newNode(nodeOpts{unlisted: true})
+	n.driver.wrappingSPKI() // the key store has the key of the P-384 half already
 
 	// The check makes nothing, before the key store has a key and after.
 	var out bytes.Buffer
@@ -125,7 +127,7 @@ func TestThePairFileIsMadeOnceAndReadAgain(t *testing.T) {
 	if b.srv.pairLabel != label || !bytes.Equal(readFileT(t, path), made) {
 		t.Fatal("a restart made another pair")
 	}
-	if got := check(); !strings.Contains(got, "pair label: "+label+"\n") || !strings.Contains(got, "pair listed: false\n") ||
+	if got := check(); !strings.Contains(got, "pair label: "+label+"\n") || !strings.Contains(got, "pair listed: true\n") ||
 		!strings.Contains(got, "pair public key: "+base64.RawURLEncoding.EncodeToString(b.srv.pair.Public().Bytes())+"\n") {
 		t.Errorf("check after the start:\n%s", got)
 	}
@@ -133,27 +135,19 @@ func TestThePairFileIsMadeOnceAndReadAgain(t *testing.T) {
 
 func TestTwoStartsAtOnceMakeOnePair(t *testing.T) {
 	dir := shortDir(t)
-	o := newOutsider(t)
-	point, err := o.priv.PublicKey.ECDH()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ek, err := o.priv.ECDH()
-	if err != nil {
-		t.Fatal(err)
-	}
-	agree := wrap.SoftwareAgree(ek)
+	k, id := p384Half(t)
+	point, agree := k.PublicKey(), wrap.SoftwareAgree(k)
 	var wg sync.WaitGroup
 	labels := make(chan string, 16)
 	start := make(chan struct{})
 	for range cap(labels) {
 		wg.Go(func() {
 			<-start
-			if err := makePair(dir, o.id, point, agree); err != nil {
+			if err := makePair(dir, id, point, agree); err != nil {
 				t.Error(err)
 				return
 			}
-			p, err := readPair(dir, o.id, point, agree, os.Getuid())
+			p, err := readPair(dir, id, point, agree, os.Getuid())
 			if err != nil {
 				t.Error(err)
 				return
@@ -175,9 +169,9 @@ func TestTwoStartsAtOnceMakeOnePair(t *testing.T) {
 		t.Fatalf("the directory holds %v (%v)", names, err)
 	}
 	// Making it again, as the second of two processes does after the first, never replaces the file.
-	path := filepath.Join(dir, pairFileName(o.id))
+	path := filepath.Join(dir, pairFileName(id))
 	first := readFileT(t, path)
-	if err := makePair(dir, o.id, point, agree); err != nil {
+	if err := makePair(dir, id, point, agree); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(readFileT(t, path), first) {
@@ -185,21 +179,35 @@ func TestTwoStartsAtOnceMakeOnePair(t *testing.T) {
 	}
 }
 
-// otherPairFile is the content of a good pair file of another wrapping key.
-func otherPairFile(t *testing.T) (thumb string, content []byte) {
+// p384Half is a new P-384 key and its thumbprint, by which a pair file names it.
+func p384Half(t *testing.T) (*ecdh.PrivateKey, string) {
 	t.Helper()
 	k, err := ecdh.P384().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := newOutsider(t)
+	spki, err := x509.MarshalPKIXPublicKey(k.PublicKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := spkiThumbprint(spki)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k, id
+}
+
+// otherPairFile is the content of a good pair file of another wrapping key.
+func otherPairFile(t *testing.T) (thumb string, content []byte) {
+	t.Helper()
+	k, id := p384Half(t)
 	seed := make([]byte, wrap.PairSeedSize)
 	_, _ = rand.Read(seed)
 	p, err := wrap.NewPairPrivate(seed, k.PublicKey(), wrap.SoftwareAgree(k))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return o.id, pairText(o.id, seed, p.Public().Label())
+	return id, pairText(id, seed, p.Public().Label())
 }
 
 func TestAPairFileThatIsNotAsWrittenStopsTheStart(t *testing.T) {
@@ -337,12 +345,8 @@ func TestTheFileOfAnotherCardAndAnOlderCopy(t *testing.T) {
 }
 
 func TestAMissingPairFileIsToldFromADamagedOne(t *testing.T) {
-	o := newOutsider(t)
-	point, err := o.priv.PublicKey.ECDH()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readPair(shortDir(t), o.id, point, nil, os.Getuid()); !errors.Is(err, errNoPair) {
+	k, id := p384Half(t)
+	if _, err := readPair(shortDir(t), id, k.PublicKey(), nil, os.Getuid()); !errors.Is(err, errNoPair) {
 		t.Fatalf("got %v", err)
 	}
 }

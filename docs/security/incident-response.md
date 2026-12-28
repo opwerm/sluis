@@ -94,7 +94,7 @@ An archive keeps the wraps and the values it held. Re-sealing cannot reach it, a
 1. **Remove the board.** `sluis key revoke --node NODE --reason compromise` removes its recipient and keys at once. `key@` makes no new wrap for it and deletes its existing wraps; its token-signing key is revoked as above; the other boards go on signing with theirs.
 2. **Check that its PIN is not given away.** A peer releases a PIN only to a board that the `KeyPlan` lists and `KeyRevocation` does not revoke, so a stolen board that reconnects gets nothing.
 3. **Replace the board.** A new board has a new card and a new key, and the other boards rewrap every data key for it. ritueel revokes the old certificate in the CRL of the root key that issued it ([ADR 0024](/decisions/0024-root-custody-and-the-signing-api/#lifetimes-and-the-warning)).
-4. **Make the removal visible.** A reviewed `KeyPlan` commit drops the board from the list of recipients. The revocation is permanent: a board comes back only as a new key, listed in the `KeyPlan` by its new thumbprint.
+4. **Make the removal visible.** A reviewed `KeyPlan` commit drops the board from the list of recipients. The revocation is permanent: a board comes back only as a new key, listed in the `KeyPlan` by the label of its new pair.
 5. **A suspected PIN** is changed with `sluis node pin`, which delivers the new PIN to the board over the unlock channel. Until that command exists, replace the board.
 
 ## An audit, issuance or witness log key

@@ -12,13 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
-
-	keyv1alpha1 "atoom.id/key/gen/atoom/key/v1alpha1"
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
-	spin "sluis.id/kits/go/pinrelease"
 	"sluis.id/kits/go/rpc"
 	"sluis.id/kits/go/store"
 )
@@ -27,8 +23,9 @@ import (
 var errNoKey = errors.New("keyd: no such data key")
 
 // errNotWrapped says the data key exists but no wrap of it is for this node yet: another node made it and the
-// rewrap pass has not reached us. A new key is never made then, because it would lose the CREATE race at best and
-// split the tenant's data across two keys at worst.
+// rewrap pass has not reached us, or an older release made it and no wrap of it is of the form that this release opens
+// (warnOtherForm says so). A new key is never made then, because it would lose the CREATE race at best and split the
+// tenant's data across two keys at worst.
 var errNotWrapped = errors.New("keyd: the data key has no wrap for this node yet")
 
 // wrapContext is what a wrap is bound to. The key of a KV store is bound with the store in the place of the tenant and
@@ -263,30 +260,18 @@ func (s *Server) loadLocked(ctx context.Context, ref keyRef, create bool) (*entr
 	return s.cache.put(ref, key), events, nil
 }
 
-// ownLabels are the two labels that a wrap for this node may stand under, in the order openOwn looks: the label of its
-// pair and the older one under a plan of pairs, and the other way round under a plan of thumbprints, where asking for the
-// pair wrap first would be a refusal that store@ audits for every key that has none. A wrap under either opens to the
-// same data key.
-func (s *Server) ownLabels(ctx context.Context) (first, second string) {
-	plan, err := readKind(ctx, s, s.plan)
-	if err == nil && spin.NamesPairs(plan.GetRecipients(), plan.GetRecoveryKeys(), plan.GetNodeKeys()) {
-		return s.pairLabel, s.recipient
-	}
-	return s.recipient, s.pairLabel
-}
-
 // openOwn reads this node's wrap of ref and opens it. errNoKey when there is no wrap of the key at all,
-// errNotWrapped when there are wraps and none is ours.
+// errNotWrapped when there are wraps and none is ours. A wrap of any form says that the key exists.
 func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
-	first, second := s.ownLabels(ctx)
-	w, found, err := s.getWrap(ctx, ref.tenant, wrapID(ref, first))
+	own := wrapID(ref, s.pairLabel)
+	w, found, err := s.getWrap(ctx, ref.tenant, own)
 	if err != nil {
 		return nil, unavailable(reasonStore)
 	}
 	if found {
-		return s.unwrap(ctx, ref, first, w)
+		return s.unwrap(ctx, ref, w)
 	}
-	// The listing is linearizable: a key has wraps at other addresses in each form, so one that is not seen here would
+	// The listing is linearizable: the wraps of a key for others are at other addresses, so one that is not seen here would
 	// not stop a second key of the same name from being made.
 	others, err := s.listWraps(ctx, ref.tenant, ref.purpose, store.Linearizable())
 	if err != nil {
@@ -295,66 +280,37 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 	prefix := wrapID(ref, "")
 	var ofKey []wrapItem
 	for _, o := range others {
+		if o.ID == own { // another node made the key since the read above, with its wrap for this one
+			return s.unwrap(ctx, ref, o.Wrap)
+		}
 		if strings.HasPrefix(o.ID, prefix) {
 			ofKey = append(ofKey, o)
 		}
 	}
-	// Under the first label too: another node may have made the key, with its wrap for this one, since the read above.
-	for _, label := range []string{first, second} {
-		for _, o := range ofKey {
-			if o.ID == wrapID(ref, label) {
-				return s.unwrap(ctx, ref, label, o.Wrap)
-			}
-		}
-	}
 	if len(ofKey) > 0 {
-		s.warnLegacy(legacyLabels(ofKey))
+		s.warnOtherForm(ofKey)
 		return nil, errNotWrapped
 	}
 	return nil, errNoKey
 }
 
-// unwrap opens a wrap addressed to this node under label, one of its two. The form that the item names decides how: the
-// older form under the older label, or a wrap for a pair under the pair's label. For both the key store does one ECDH
-// with the wrapping key. For the older form key@ derives the key-encryption key from the shared secret, which is zeroed
-// after use, and unwraps; for a pair it opens with its ML-KEM half too.
-func (s *Server) unwrap(ctx context.Context, ref keyRef, label string, w *keyv2alpha1.DataKeyWrap) ([]byte, error) {
+// unwrap opens a wrap for this node's pair. The key store does one ECDH with the wrapping key, which is the P-384 half, and
+// key@ opens with its ML-KEM half too. A key store that does not answer, or answers with what is no shared secret, is
+// "unavailable"; a wrap that does not open is told apart from that.
+func (s *Server) unwrap(ctx context.Context, ref keyRef, w *keyv2alpha1.DataKeyWrap) ([]byte, error) {
 	// The key of a store is at no tenant's address. The context does not say so (the store stands where a tenant would),
 	// so it is checked here.
-	if ref.store != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != label {
+	if ref.store != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.pairLabel {
 		return nil, errors.New("keyd: the wrap does not match its address")
 	}
-	// The form says what the other fields hold, so one form is never read as the other.
-	switch form := w.GetForm(); {
-	case form == "" && label == s.recipient:
-	case form == wrap.PairForm && label == s.pairLabel && s.pair != nil:
-		return s.unwrapPair(ctx, ref, w)
-	case form == "" || form == wrap.PairForm:
-		return nil, errors.New("keyd: the form of the wrap is not the one of the label it stands under")
+	// The form says what the other fields hold, so another form is never read as this one.
+	switch form := w.GetForm(); form {
+	case wrap.PairForm:
+	case "":
+		return nil, errors.New("keyd: the wrap names no form: it is for a P-384 key alone, which this release does not open")
 	default:
 		return nil, fmt.Errorf("keyd: the wrap has the form %.64q, which this build does not know", form)
 	}
-	if _, err := wrap.ParsePublic(w.GetEphemeralPublic()); err != nil {
-		return nil, errors.New("keyd: the wrap has a bad ephemeral key")
-	}
-	res, err := s.driver.Ecdh(ctx, connect.NewRequest(&keyv1alpha1.EcdhRequest{
-		Purpose: wrappingPurpose, PeerPublic: w.GetEphemeralPublic(),
-	}))
-	if err != nil {
-		return nil, unavailable(reasonDriver)
-	}
-	secret := res.Msg.GetSharedSecret()
-	defer clear(secret)
-	key, err := wrap.Unwrap(s.wrapContext(ref, s.recipient), secret, w.GetWrappedKey())
-	if err != nil {
-		return nil, errors.New("keyd: the wrap does not open")
-	}
-	return key, nil
-}
-
-// unwrapPair opens a wrap for this node's pair. A key store that does not answer, or answers with what is no shared
-// secret, is "unavailable", as for the older form; a wrap that does not open is told apart from that.
-func (s *Server) unwrapPair(ctx context.Context, ref keyRef, w *keyv2alpha1.DataKeyWrap) ([]byte, error) {
 	key, err := wrap.OpenPair(ctx, s.wrapContext(ref, s.pairLabel), s.pair, w.GetEphemeralPublic(), w.GetWrappedKey())
 	switch {
 	case errors.Is(err, wrap.ErrAgree):
@@ -365,17 +321,11 @@ func (s *Server) unwrapPair(ctx context.Context, ref keyRef, w *keyv2alpha1.Data
 	return key, nil
 }
 
-// wrapFor wraps dataKey for one recipient, in the form of the recipient's key.
+// wrapFor wraps dataKey for one recipient.
 func (s *Server) wrapFor(ref keyRef, r recipient, dataKey []byte) (wrapItem, error) {
-	w := &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Recipient: r.label}
+	w := &keyv2alpha1.DataKeyWrap{Purpose: ref.purpose, Generation: ref.generation, Recipient: r.label, Form: wrap.PairForm}
 	var err error
-	if r.pq != nil {
-		w.Form = wrap.PairForm
-		w.EphemeralPublic, w.WrappedKey, err = wrap.SealPair(s.wrapContext(ref, r.label), r.pq, dataKey)
-	} else {
-		w.EphemeralPublic, w.WrappedKey, err = wrap.Wrap(s.wrapContext(ref, r.label), r.pub, dataKey)
-	}
-	if err != nil {
+	if w.EphemeralPublic, w.WrappedKey, err = wrap.SealPair(s.wrapContext(ref, r.label), r.pub, dataKey); err != nil {
 		return wrapItem{}, err
 	}
 	return wrapItem{ID: wrapID(ref, r.label), Wrap: w}, nil
@@ -391,7 +341,7 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 	}
 	if !set.self {
 		// A key this node could not open again would be lost with its cache entry, and the tenant's data with it.
-		slog.Warn("no data key is made: this node is not in the KeyPlan recipients", "wrapping_key_id", s.wrappingID, "pair_label", s.pairLabel)
+		slog.Warn("no data key is made: this node's pair is not in the KeyPlan recipients", "pair_label", s.pairLabel)
 		return nil, set.events, unavailable(reasonWrap)
 	}
 	recips := set.wrap
@@ -457,10 +407,7 @@ func (s *Server) auditWrap(ctx context.Context, ref keyRef, recipient string) {
 // is seen at the next rewrap pass, which is DefaultRewrapEvery at the most. ADR 0006 ("The cache") says watch; this is the bound until the client exists.
 func (s *Server) dropErased(tenant string, have map[keyRef]map[string]wrapItem) {
 	for _, ref := range s.cache.refsOf(tenant) {
-		// A wrap under either label of this node keeps the key: the older one or the one of its pair.
-		_, older := have[ref][s.recipient]
-		_, paired := have[ref][s.pairLabel]
-		if !older && !paired {
+		if _, ok := have[ref][s.pairLabel]; !ok {
 			s.cache.drop(ref)
 			slog.Info("data key dropped: its wrap is gone", "purpose", ref.purpose, "generation", ref.generation)
 		}

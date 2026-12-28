@@ -11,8 +11,8 @@ A restore writes a [backup archive](/reference/backup-archive/) into an **empty*
 You can restore only when you have all of these:
 
 - **A node that can open the data keys.** Either a node that the target's KeyPlan lists still has its private key, or you [wrap the data keys for a new node](#when-the-nodes-key-is-lost) with the backup recovery key.
-- **The archive**, in a folder as `<boundary>/<name>.sluis-backup`. It is at most 8 MiB, of the same boundary, and of this release or an older one.
-- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. For an archive of [pairs](#a-restore-with-pairs) it is an unlocked pair file. On your own machine, `prepare` also takes a file that is locked with a passphrase: [of a P-384 key](#the-recovery-key-as-a-locked-file) or [of a pair](#a-recovery-pair-as-a-locked-file). `plan` and `apply` take only an unlocked key, and never the recovery key.
+- **The archive**, in a folder as `<boundary>/<name>.sluis-backup`. It is at most 8 MiB, of the same boundary, and of this release or an older one. An archive that is wrapped for a P-384 key alone is refused by name: only [the build that made it](/operations/pairs/#move-an-older-installation) restores it.
+- **The pair of a recipient** of the archive, in a file. A key on a card or in a KMS cannot be used yet, so a restore needs a software pair that was a recipient when the archive was made. For `plan` and `apply` it is an unlocked pair file, and never the recovery pair. On your own machine, `prepare` also takes [a file that is locked with a passphrase](#a-recovery-pair-as-a-locked-file).
 - **The SHA-384 of the archive**, from the audit fact `backup.completed` that names it. Take it from the audit log, not from the file: the archive does not say who wrote it.
 - **The target's configuration**, its secrets and the same release or a newer one.
 
@@ -29,73 +29,13 @@ You can restore only when you have all of these:
 A `BackupPlan` with [`one_recovery_key_until`](/reference/signed-config/#one-recovery-key) names the backup recovery key and no other recipient. Know what that means before you use it:
 
 - **If you lose the key, or its passphrase, every archive is lost with it.** Nothing else opens them. Only the boards that still run hold the data.
-- **Then act at once:** make a new recovery key, put its public key in the `BackupPlan` and in the `recovery_keys` of the `KeyPlan`, publish the plans, and make a new archive. Do this while a board still runs.
-- **Every restore needs the recovery key,** also when no node is lost: `plan` and `apply` never take it, and there is no restore key. So follow [the steps for a lost node](#when-the-nodes-key-is-lost) and give `prepare` `--for-archive`, `--for-node` and `--for-node-thumbprint`, with the key of the node that you restore to.
+- **Then act at once:** make a new recovery pair, put its public pair in the `BackupPlan` and in the `recovery_keys` of the `KeyPlan` and its label in `recipients`, publish the plans, and make a new archive. Do this while a board still runs.
+- **Every restore needs the recovery key,** also when no node is lost: `plan` and `apply` never take it, and there is no restore key. So follow [the steps for a lost node](#when-the-nodes-key-is-lost) and give `prepare` `--for-archive`, `--for-node` and `--for-node-thumbprint`, with the pair of the node that you restore to.
 - **The date is a reminder, not a limit.** No metric gives it yet, so put it in your calendar some weeks early. An installation runs and starts after it. store@ warns in its log, and `sluis config check` refuses the plan until you add a second key or give a later date.
-
-## The recovery key as a locked file
-
-A self-hosted installation can hold the backup recovery key as a software key in a file that is locked with a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.
-
-This is for a P-384 key. For a pair see [A recovery pair as a locked file](#a-recovery-pair-as-a-locked-file).
-
-### Make it
-
-sluis does not make the key. Use OpenSSL 3, on your own machine:
-
-1. Make the key and lock it. The unlocked key goes through the pipe and is never written to a disk. `openssl` asks for the new passphrase twice.
-
-   ```sh
-   umask 077
-   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 |
-     openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -iter 5000000 -out recovery.pem
-   ```
-
-2. Write the public key, which is all that the installation gets. `openssl` asks for the passphrase.
-
-   ```sh
-   openssl pkey -in recovery.pem -pubout -outform DER | openssl base64 -A
-   ```
-
-3. Put that value in the `BackupPlan`, as the `public_key` of the recipient with `role: recovery`. To open the data keys, the key has to be [a recipient of their wraps](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap) too.
-4. Keep the file and the passphrase apart, so that whoever finds one does not have the other. Without both, the key is gone.
-
-A key opens only what was made after it was listed. When you replace one, keep the old file until the last archive from before is gone.
-
-### What `prepare` opens
-
-A PKCS#8 `EncryptedPrivateKeyInfo` in PEM or DER, with PBES2 (RFC 8018), AES-256-CBC and this key derivation, so that `openssl pkcs8` opens the same file without sluis:
-
-| Key derivation | At least | At most |
-|---|---|---|
-| PBKDF2 with HMAC-SHA-256, -384 or -512 | 600,000 rounds | 10,000,000 rounds |
-
-Anything else is refused before the passphrase is asked for. A PKCS#8 file locked with scrypt is not accepted, because scrypt is outside the [approved set of algorithms](/decisions/0006-keys-and-sealing/#algorithms). The one exception is [the file of a pair](#a-recovery-pair-as-a-locked-file).
-
-If the command is killed while it asks for the passphrase, `stty sane` gives the echo of the terminal back.
-
-### Keep the open key off the disk
-
-While `prepare` works, the passphrase and the open key are in its memory. It wipes them when it is done, but it does not keep that memory out of swap or out of a core file. This holds for both kinds of locked file, so do this before you run it:
-
-1. Turn swap off: `sudo swapoff -a`. Then `swapon --show` prints nothing. `sudo swapon -a` turns it on again.
-2. Put `prlimit --core=1` before the command, so that a crash writes no core file: `prlimit --core=1 store restore prepare …`. A limit of 0 is not enough: a system that hands core files to a program, such as `systemd-coredump`, still gives it the memory.
-3. Do not let the machine hibernate meanwhile: that writes the memory to the disk.
-
-### Check that it opens
-
-Do this after you make the key, and again from time to time.
-
-1. Run the command of step 2 above and compare its output with the `public_key` in the `BackupPlan`. This needs `openssl` alone.
-2. Run `prepare` with the file over a recent archive, without the three flags of a new node. It writes a document that you can delete. It shows that sluis opens the file and that the key is a recipient of the archive.
-
-   ```sh
-   store restore prepare --boundary NAME --from DIR --identity recovery.pem --expect-sha384 HEX --without-log --out drill.json
-   ```
 
 ## A recovery pair as a locked file
 
-A recovery key that is a [pair](#a-restore-with-pairs) is kept in one file, `recovery-software.age`, which holds both private halves under a passphrase. [ritueel](https://github.com/opwerm/ritueel) makes it, and not sluis. `store restore prepare` opens the file as it is and asks for the passphrase in the same way as [for a P-384 key](#the-recovery-key-as-a-locked-file).
+A self-hosted installation can hold the backup recovery key as a software pair in one file, `recovery-software.age`, which holds both private halves under a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). [ritueel](https://github.com/opwerm/ritueel) makes it, and not sluis. Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.
 
 ### Make it and keep it
 
@@ -106,16 +46,18 @@ A recovery key that is a [pair](#a-restore-with-pairs) is kept in one file, `rec
    for half in mlkem1024 p384; do
      jq -r ".$half" recovery-software-pair.json | base64 -d
    done > recovery-pair.pub
-   base64 -w0 recovery-pair.pub; echo
+   basenc --base64url -w0 recovery-pair.pub; echo
    openssl dgst -sha256 -binary recovery-pair.pub | basenc --base32 -w0 | tr -d '=' | tr 'A-Z' 'a-z'; echo
    ```
 
-   The public pair goes into the `BackupPlan`, as the `public_key` of the recipient with `role: recovery`. In the `KeyPlan` it goes into `recovery_keys`, and the label into `recipients` ([The two forms](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan)).
+   The public pair goes into the `BackupPlan`, as the `public_key` of the recipient with `role: recovery`. In the `KeyPlan` it goes into `recovery_keys`, and the label into `recipients` ([The pairs of the plans](/reference/signed-config/#the-pairs-of-a-keyplan-and-a-backupplan)).
 3. Keep the file and the passphrase apart. The file may lie in a password manager. The passphrase is on paper, and never in that password manager.
 4. Do not keep the file only inside a backup that this pair opens.
 5. Keep the public record and the label too, apart from the file.
 
-Whoever has the file can try passphrases on a machine of their own, so the passphrase is all that protects it.
+Whoever has the file can try passphrases on a machine of their own, so the passphrase is all that protects it. Without both, the pair is gone.
+
+A pair opens only what was made after it was listed. When you replace one, keep the old file until the last archive from before is gone.
 
 ### What `prepare` opens of a pair
 
@@ -133,7 +75,17 @@ Any other age file is refused before the passphrase is asked for, also one that 
 
 **It takes memory:** a little more than 256 MiB at a work factor of 18, twice as much for each step more, and 4 GiB at 22. When less is available, the command says so with both numbers before it asks for the passphrase. When other programs take the memory meanwhile, the system may end the command instead: close them and run it again. The file is not changed.
 
-[Keep the open key off the disk](#keep-the-open-key-off-the-disk) here too.
+If the command is killed while it asks for the passphrase, `stty sane` gives the echo of the terminal back.
+
+A locked file of one private key alone, such as the PKCS#8 file that `openssl` makes, is refused without a question for its passphrase.
+
+### Keep the open key off the disk
+
+While `prepare` works, the passphrase and the open pair are in its memory. It wipes them when it is done, but it does not keep that memory out of swap or out of a core file. So do this before you run it:
+
+1. Turn swap off: `sudo swapoff -a`. Then `swapon --show` prints nothing. `sudo swapon -a` turns it on again.
+2. Put `prlimit --core=1` before the command, so that a crash writes no core file: `prlimit --core=1 store restore prepare …`. A limit of 0 is not enough: a system that hands core files to a program, such as `systemd-coredump`, still gives it the memory.
+3. Do not let the machine hibernate meanwhile: that writes the memory to the disk.
 
 ### Check that the pair opens
 
@@ -175,49 +127,31 @@ Keep these off the node while it works, beside the archive and the copy of the l
 - the log's `verifier_key`;
 - the `kid`s of the issuer's published key set (`jwks_uri`): step 6 needs those of the node's token keys.
 
-1. **On the new node**, with store@ stopped, start key@ once. It makes its keys, then fails because it cannot reach the store, and has written nothing to it. `key check` then prints `wrapping public key:` and `wrapping key id:`, and after them fails for the same reason (`check: refused`, exit 3). Both failures are expected here.
-2. **List that thumbprint** as a recipient in the target's KeyPlan.
-3. **On the node, make a P-384 key pair for this restore alone.** Its public half goes to your machine; its private half, in PKCS#8 DER, stays on the node.
-4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the recovery key, the two public keys, the thumbprint typed from the node's console and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
-5. **Copy the document to the node.** In the steps below, `--identity` is then the private key of step 3, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
-6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete the private key of step 3.
-
-The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
-
-### A restore with pairs
-
-A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key; [Move an installation to pairs](/operations/pairs/) has the steps. **Do not use one where the backup matters yet:** the move has not been run on a board yet.
-
-The steps for a lost node are the same, with these differences:
-
-1. `key check` also prints `pair public key:` and `pair label:`. These two are what you need of the node.
-2. List the label in `recipients` of the target's KeyPlan and the public pair in `node_keys`. The node's wrapping key goes into the slot map, as for every node.
+1. **On the new node**, with store@ stopped, start key@ once. It makes its keys and its pair, then fails because it cannot reach the store, and has written nothing to it. `key check` then prints `wrapping public key:`, `pair public key:` and `pair label:`, and after them fails for the same reason (`check: refused`, exit 3). Both failures are expected here.
+2. **List that pair in the target's KeyPlan:** the label in `recipients`, the public pair in `node_keys`, and the wrapping public key in the slot map, as for every node. The slot map has one entry for a node name. So when the new node has the name of the lost one, its key takes the place of the old one there, and the old pair leaves the other two lists.
 3. **On the node, make a pair for this restore alone.** Its public half goes to your machine; the file stays on the node.
 
    ```sh
    store restore pair --out restore-pair.json
    ```
 
-4. Give `prepare` the [locked file of the recovery pair](#a-recovery-pair-as-a-locked-file) as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, and its label as `--for-node-thumbprint`.
-5. `--identity` of `plan` and `apply` is `restore-pair.json`.
-6. Delete `restore-pair.json` when the restore is done.
+4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the [locked file of the recovery pair](#a-recovery-pair-as-a-locked-file) as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, its label, typed from the node's console, as `--for-node-thumbprint`, and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
+5. **Copy the document to the node.** In the steps below, `--identity` is then `restore-pair.json`, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
+6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete `restore-pair.json`.
 
-**An older archive can be restored for a node with a pair.** Then `--identity` in step 4 is the P-384 recovery key as before, and the target's KeyPlan is one of pairs. Every data key gets a pair wrap for the new node, and the older wraps of the archive are restored too, also those that key@ [deleted](/operations/pairs/#delete-the-older-wraps) after the archive was made. With `remove_unlisted_wraps` in the target's KeyPlan, the next pass of key@ deletes them again, but only on a node that has an older wrap itself. A new node has none and leaves them. To keep them out, name each older label with [`--without-recipient`](#when-the-node-was-stolen), or make a new archive after the older wraps are gone. The other way is refused: an archive for pairs is not opened up to a P-384 key alone.
+The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
+
+### Older wraps in an archive
+
+An archive of an installation that [moved to pairs](/operations/pairs/#move-an-older-installation) can still hold wraps of data keys for a P-384 key alone. **A restore leaves them out**, because nothing in this release opens one. `prepare`, `plan` and `apply` print how many there are. When a data key has no other wrap, the restore is refused: restore such an archive with the build that made its wraps.
 
 ## When the node was stolen
 
-A restore keeps the data key wraps of the archive as they are, also those of a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave its wraps out:
+A restore keeps the data key wraps for pairs as they are in the archive, also those of a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave its wraps out:
 
-1. Take the node's recipient out of the target's KeyPlan.
-2. Add `--without-recipient T` to `plan` and `apply`, where `T` is the thumbprint that the KeyPlan listed for it (the `wrapping key id:` of `key check`), or the recipient label that the ids of its wraps end with. Give it once for each stolen node. It works with `--prepared` and with `--without-log`.
-3. **For a node with a pair, give it twice:** with the `pair label:` and with the `wrapping key id:`. A node that moved to pairs keeps its older wraps, and its key opens those too. When the archive has wraps under one of them only, the commands refuse the two together. Then run `plan` without the flag: the list of the next step shows which labels the archive has.
-4. **Run `plan` again and read its list** `data key wraps for recipients that the target's KeyPlan does not list`. It has the labels whose wraps the restore would write, each with the number of wraps. The commands cannot tell which labels belong to one node, so check that no label of the stolen node is left in it: neither its `pair label:` nor the label of its `wrapping key id:`. A node that only broke may stay in the list. When the list is empty, the plan does not print it.
-
-The list names a P-384 key by its recipient label. To get it from a `wrapping key id:`, put the id in `T`:
-
-```sh
-printf '%s=' "$T" | basenc --base64url -d | basenc --base32 -w0 | tr -d '=' | tr 'A-Z' 'a-z'; echo
-```
+1. Take the node's pair out of the target's KeyPlan: out of `recipients`, `node_keys` and the slot map.
+2. Add `--without-recipient LABEL` to `plan` and `apply`, where `LABEL` is the label of its pair, as the KeyPlan listed it (the `pair label:` of `key check`). Give it once for each stolen node. It works with `--prepared` and with `--without-log`.
+3. **Run `plan` again and read its list** `data key wraps for recipients that the target's KeyPlan does not list`. It has the labels whose wraps the restore would write, each with the number of wraps. Check that no label of the stolen node is left in it: a board that lost its pair and made a new one has two. A node that only broke may stay in the list. When the list is empty, the plan does not print it.
 
 The plan also shows how many wraps are left out, and `restore.started` records the labels.
 
@@ -266,4 +200,4 @@ The log is not a full list of the holds. A hold is made even when its record can
 
 `just local-restore-smoke` does the [steps](#steps) on the [local installation](/contributing/local-harness/), with the node's key kept: it **deletes the data of the local run's stores**, restores them from an archive it made and compares every item. The same steps by hand are `deploy/local/local.sh restore-window`, `restore plan`, `restore apply` and `restore-end`.
 
-`just local-lost-node-smoke` does [the path of a lost node](#when-the-nodes-key-is-lost): it **deletes every volume of the local run**, brings up a node with a new key, restores onto it and checks the values, the revoked keys, a sign-in and the audit log. `just local-lost-node-smoke stolen` also [leaves the old node's wraps out](#when-the-node-was-stolen). It needs a run of P-384 keys (`SLUIS_LOCAL_KEY_FORM=p384 just local-up`), and [moves that run to pairs](/operations/pairs/#the-local-installation) before the node is lost. After the archive it also [deletes the older wraps](/operations/pairs/#delete-the-older-wraps), so it shows what an older archive brings back. The other smokes run on pairs, which is what a new local run has.
+`just local-lost-node-smoke` does [the path of a lost node](#when-the-nodes-key-is-lost): it **deletes every volume of the local run**, brings up a node with a new key, restores onto it and checks the values, the revoked keys, a sign-in and the audit log. `just local-lost-node-smoke stolen` also [leaves the old node's wraps out](#when-the-node-was-stolen). Before the node is lost, it replaces the recovery pair, and after the archive it [deletes the wraps for the first one](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan). So it also shows that an archive brings back wraps that were deleted.

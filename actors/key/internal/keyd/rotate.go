@@ -26,8 +26,8 @@ const (
 
 // RotateStoreKey makes the next generation of the key of a KV store.
 //
-// It is refused while a listed recipient has no key: the new key would open on fewer nodes than the old one, and a value
-// sealed under it could be lost with this node.
+// It is refused while the KeyPlan does not list this node: the new key would have no wrap that this node opens. Every
+// listed recipient has its key in the plan, so the new key opens for all of them.
 func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2alpha1.RotateStoreKeyRequest]) (*connect.Response[keyv2alpha1.RotateStoreKeyResponse], error) {
 	name, want := req.Msg.GetStore(), req.Msg.GetGeneration()
 	of := owner{}
@@ -52,8 +52,8 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	for _, ev := range set.events {
 		s.audit(wctx, ev)
 	}
-	if !set.self || len(set.missing) > 0 {
-		slog.Warn("no new key is made for a KV store: a listed recipient has no key, or this node is not listed", "kv_store", name, "missing", len(set.missing), "listed", set.self)
+	if !set.self {
+		slog.Warn("no new key is made for a KV store: this node's pair is not in the KeyPlan recipients", "kv_store", name, "pair_label", s.pairLabel)
 		return nil, refuse(connect.CodeFailedPrecondition, reasonRecipient, "keyplan.recipients")
 	}
 	items, err := s.listWraps(wctx, "", secretPurpose)

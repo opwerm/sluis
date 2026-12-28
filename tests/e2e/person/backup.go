@@ -5,17 +5,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"crypto/sha512"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -96,10 +92,10 @@ func backupSmoke() error {
 		return err
 	}
 
-	fmt.Println("== 2. a BackupPlan with two keys of the smoke's own")
+	fmt.Println("== 2. a BackupPlan with two pairs of the smoke's own")
 	// The plan asks for the copy of the audit log too; its interval is the shortest there is, so within this run a copy
 	// after the first one can only be the one that follows an archive.
-	keyFile, err := writePlan(ctx, cfg, tmp, "300s")
+	key, _, err := writePlan(ctx, cfg, tmp, "300s")
 	if err != nil {
 		return err
 	}
@@ -115,7 +111,7 @@ func backupSmoke() error {
 	}
 
 	fmt.Println("== 3. SIGUSR1 to exporter@, and the archive it makes")
-	items, archive, err := cfg.newArchive(ctx, tmp, keyFile)
+	items, archive, err := cfg.newArchive(ctx, tmp, key.file)
 	if err != nil {
 		return err
 	}
@@ -185,37 +181,27 @@ func backupSmoke() error {
 	return auditTrail(cfg, logCopy, from, []string{"backup.completed"}, "the backup smoke passed")
 }
 
-// writePlan writes the run's own BackupPlan with two new keys of the run's form, and their private keys into dir
-// (<role>.pair.json, or <role>.pkcs8.der). It returns the file of the key of the restore role. A non-empty copyEvery asks
+// madePair is a pair of the operator: the file with its private halves, its public pair (base64url without padding) and its
+// label.
+type madePair struct{ file, public, label string }
+
+// writePlan writes the run's own BackupPlan with two new pairs, and their private halves into dir. A non-empty copyEvery asks
 // for the copy of the audit log at that interval.
-func writePlan(ctx context.Context, cfg *config, dir, copyEvery string) (keyFile string, err error) {
-	form, err := cfg.keyForm()
-	if err != nil {
-		return "", err
-	}
+func writePlan(ctx context.Context, cfg *config, dir, copyEvery string) (restore, recovery madePair, err error) {
 	var list []map[string]string
-	for _, role := range []string{"restore", "recovery"} {
-		var file string
-		var pub []byte
-		if form == formPair {
-			file = filepath.Join(dir, role+".pair.json")
-			public, _, err := cfg.restorePair(ctx, file)
-			if err != nil {
-				return "", err
-			}
-			if pub, err = base64.RawURLEncoding.DecodeString(public); err != nil {
-				return "", err
-			}
-		} else {
-			file = filepath.Join(dir, role+".pkcs8.der")
-			if pub, err = p384Key(file); err != nil {
-				return "", err
-			}
+	for _, k := range []struct {
+		role string
+		made *madePair
+	}{{"restore", &restore}, {"recovery", &recovery}} {
+		k.made.file = filepath.Join(dir, k.role+".pair.json")
+		if k.made.public, k.made.label, err = cfg.restorePair(ctx, k.made.file); err != nil {
+			return restore, recovery, err
 		}
-		if role == "restore" {
-			keyFile = file
+		pub, err := base64.RawURLEncoding.DecodeString(k.made.public)
+		if err != nil {
+			return restore, recovery, err
 		}
-		list = append(list, map[string]string{"role": role, "public_key": base64.StdEncoding.EncodeToString(pub)})
+		list = append(list, map[string]string{"role": k.role, "public_key": base64.StdEncoding.EncodeToString(pub)})
 	}
 	doc := map[string]any{"interval": "86400s", "retention": "2592000s", "recipients": list}
 	if copyEvery != "" {
@@ -223,25 +209,9 @@ func writePlan(ctx context.Context, cfg *config, dir, copyEvery string) (keyFile
 	}
 	plan, err := json.Marshal(map[string]any{"default": doc})
 	if err != nil {
-		return "", err
+		return restore, recovery, err
 	}
-	return keyFile, os.WriteFile(filepath.Join(cfg.root, ".cache", "local", "backup-plan.json"), plan, 0o600)
-}
-
-// p384Key makes a P-384 key, writes its private half to file (PKCS#8) and returns its public half (SubjectPublicKeyInfo).
-func p384Key(file string) ([]byte, error) {
-	k, err := ecdh.P384().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(k)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(file, der, 0o600); err != nil {
-		return nil, err
-	}
-	return x509.MarshalPKIXPublicKey(k.PublicKey())
+	return restore, recovery, os.WriteFile(filepath.Join(cfg.root, ".cache", "local", "backup-plan.json"), plan, 0o600)
 }
 
 func (c *config) reseed(ctx context.Context) error {
@@ -251,28 +221,6 @@ func (c *config) reseed(ctx context.Context) error {
 		return fmt.Errorf("local.sh reseed: %w: %s", err, firstLine(string(out)))
 	}
 	return nil
-}
-
-// The forms of the keys of a run (SLUIS_LOCAL_KEY_FORM; ADR 0101).
-const (
-	formPair = "pair"
-	formP384 = "p384"
-)
-
-// keyForm is the form of the keys of the run, which local.sh keeps in its state. A run with no record is of P-384 keys.
-func (c *config) keyForm() (string, error) {
-	b, err := os.ReadFile(filepath.Join(c.root, ".cache", "local", "key-form"))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return formP384, nil
-	case err != nil:
-		return "", err
-	}
-	form := strings.TrimSpace(string(b))
-	if form != formPair && form != formP384 {
-		return "", fmt.Errorf("the run's key form is %q", form)
-	}
-	return form, nil
 }
 
 // restorePair runs `store restore pair`: a pair whose private halves are written to file, and whose public pair, as it

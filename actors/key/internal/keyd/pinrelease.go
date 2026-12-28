@@ -181,23 +181,13 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 	if err != nil {
 		return nil, refused("slot-map")
 	}
-	listed, err := plannedRecipients(plan)
-	if err != nil {
-		return nil, refused("unlisted")
-	}
 	pairs, err := planPairs(plan)
 	if err != nil {
 		return nil, refused("unlisted")
 	}
-	// In a plan that names pairs, the node is listed by the entry of node_keys whose P-384 half is its wrapping key.
-	pairLabel := ""
-	if pairs != nil {
-		p, ok := pairs.NodeOf(wrap.GetPublicKey())
-		if !ok {
-			return nil, refused("unlisted")
-		}
-		pairLabel = p.Label
-	} else if !slices.Contains(listed, recipientID) {
+	// The node is listed by the entry of node_keys whose P-384 half is its wrapping key.
+	pair, ok := pairs.NodeOf(wrap.GetPublicKey())
+	if !ok {
 		return nil, refused("unlisted")
 	}
 	pub, err := parseP384(rel.GetPublicKey())
@@ -208,7 +198,7 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 	if err != nil {
 		return nil, refused("slot-map")
 	}
-	if why, err := s.peerRevoked(ctx, rc, kid, recipientID, pairLabel); err != nil {
+	if why, err := s.peerRevoked(ctx, rc, kid, recipientID, pair.Label); err != nil {
 		return nil, err
 	} else if why != "" {
 		return nil, refused("revoked")
@@ -236,10 +226,10 @@ func (s *Server) peerKey(ctx context.Context, rc *revCache, plan *configv2alpha1
 // recipient (ADR 0041, "Boards"). An unreadable store@ is an error: "not revoked" is verified, never assumed.
 //
 // recipientID is the thumbprint of the wrapping key, the P-384 key in the card. pairLabels are the labels of the node's
-// pairs that are known here: the one a plan of pairs lists, and for this node the one of its own file; an empty one is
+// pairs that are known here: the one that the plan lists, and for this node the one of its own file; an empty one is
 // none. A revocation names a node's recipient by either of two: recipient/<the label made from the thumbprint>, which
-// stands for the card key in both forms, or recipient/<pair label>, which stands for that pair and, for a peer, stops
-// nothing once the plan lists it with another one.
+// stands for the card key, or recipient/<pair label>, which stands for that pair and, for a peer, stops nothing once the
+// plan lists it with another one.
 func (s *Server) peerRevoked(ctx context.Context, rc *revCache, kid, recipientID string, pairLabels ...string) (string, error) {
 	// One listing for all the ids: a Get of an id that is not revoked is a refusal that store@ audits.
 	ids, err := s.revocationSet(ctx, rc)
@@ -279,13 +269,8 @@ func (s *Server) selfRevoked(ctx context.Context, rc *revCache) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	pairLabel := ""
-	if pairs != nil {
-		if p, ok := pairs.NodeOf(wrap.spki); ok {
-			pairLabel = p.Label
-		}
-	}
-	why, err := s.peerRevoked(ctx, rc, rel.keyID, wrap.keyID, pairLabel, s.pairLabel)
+	planned, _ := pairs.NodeOf(wrap.spki) // its label is empty when the plan does not list this node
+	why, err := s.peerRevoked(ctx, rc, rel.keyID, wrap.keyID, planned.Label, s.pairLabel)
 	if err != nil {
 		return "", err
 	}

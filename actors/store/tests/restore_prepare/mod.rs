@@ -4,17 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use aws_lc_rs::agreement::PrivateKey;
-use aws_lc_rs::encoding::{AsDer as _, Pkcs8V1Der};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
-use sluis_backup::datakey::{DataKey, WrapContext, open_data_key, wrap_data_key};
+use sluis_backup::datakey::{DataKey, WrapContext};
+use sluis_backup::pair::{PAIR_METHOD, open_data_key_with_pair, wrap_data_key_for_pair};
 use sluis_backup::sluis::LABELS;
-use sluis_backup::{
-    ArchiveKey, Error, Identity as _, Index, Item, P384_METHOD, P384Recipient, Recipient as _,
-    Stanza, verify,
-};
+use sluis_backup::{ArchiveKey, Error, Identity as _, Index, Item, Stanza, verify};
 use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_store::revocation::thumbprint_label;
@@ -24,7 +20,7 @@ use store::restore::rollforward::Logs;
 use store::restore::source::{Folder, KeyFile};
 use zeroize::Zeroizing;
 
-use super::{BOUNDARY, Content, Key, RELEASE, World, sha384};
+use super::{BOUNDARY, Content, Key, RELEASE, World, sha384, thumbprint};
 
 mod locked;
 mod log;
@@ -38,10 +34,6 @@ const KEYS: [(&str, &str, &str, &str, [u8; 32]); 3] = [
     ("-", "mac", "-", "mac", [0xa2; 32]),
     ("-", "secret/dev", "dev", "secret", [0xa3; 32]),
 ];
-
-pub(super) fn label(k: &Key) -> String {
-    thumbprint_label(k.recipient().thumbprint()).unwrap()
-}
 
 fn context<'a>(tenant: &'a str, purpose: &'a str, recipient: &'a str) -> WrapContext<'a> {
     WrapContext {
@@ -67,19 +59,37 @@ pub(super) fn wrap_of(
     key: [u8; 32],
     holder: &Key,
 ) -> Item {
-    let to = label(holder);
-    let made = wrap_data_key(
-        &holder.recipient(),
+    let to = holder.label();
+    let made = wrap_data_key_for_pair(
+        &holder.recipient,
         &DataKey::from_bytes(Zeroizing::new(key)),
         &context(scope, purpose, &to),
     )
     .unwrap();
+    item_of(tenant, name, &to, PAIR_METHOD, made.enc, made.wrapped)
+}
+
+/// The label under which the wrap of a P-384 key alone stands. It looks as the label of a pair does.
+fn older_label() -> String {
+    thumbprint_label(&thumbprint()).unwrap()
+}
+
+/// The wrap of one data key for a P-384 key alone, as an older release wrote it: no form, a point and a key of 40 octets.
+fn older_wrap(of: usize, to: &str) -> Item {
+    let (tenant, name, ..) = KEYS[of];
+    item_of(tenant, name, to, "", vec![4; 97], vec![7; 40])
+}
+
+/// The item of a wrap with these fields, right or wrong.
+fn item_of(tenant: &str, name: &str, to: &str, form: &str, enc: Vec<u8>, wrapped: Vec<u8>) -> Item {
+    let purpose = name.split('/').next().unwrap();
     let value = DataKeyWrap {
         purpose: purpose.to_owned(),
         generation: 1,
-        recipient: to.clone(),
-        ephemeral_public: made.ephemeral,
-        wrapped_key: made.wrapped,
+        recipient: to.to_owned(),
+        ephemeral_public: enc,
+        wrapped_key: wrapped,
+        form: form.to_owned(),
         ..DataKeyWrap::default()
     };
     let index = |name: &str, value: &str| Index {
@@ -91,7 +101,7 @@ pub(super) fn wrap_of(
         version: 1,
         value: value.encode_to_vec(),
         expires_at: None,
-        indexes: vec![index("by_purpose", purpose), index("by_recipient", &to)],
+        indexes: vec![index("by_purpose", purpose), index("by_recipient", to)],
     }
 }
 
@@ -106,7 +116,7 @@ pub(super) fn add(content: &mut Content, items: impl IntoIterator<Item = Item>) 
     }
 }
 
-/// A lost node: the world, the archive of its data keys and the two keys of the new node.
+/// A lost node: the world, the archive of its data keys and the two pairs of the new node.
 pub(super) struct Lost {
     pub(super) w: World,
     pub(super) content: Content,
@@ -134,8 +144,8 @@ impl Lost {
 
     pub(super) fn rewrap(&self) -> Rewrap {
         Rewrap {
-            node: self.node.recipient(),
-            archive: self.transport.recipient(),
+            node: self.node.recipient.clone(),
+            archive: self.transport.recipient.clone(),
         }
     }
 
@@ -165,14 +175,23 @@ impl Lost {
         rewrap: Option<Rewrap>,
         log: Option<&Logs>,
     ) -> anyhow::Result<Made> {
-        let dir = tempfile::tempdir().unwrap();
-        let identity = KeyFile::read(&key_file(dir.path(), identity)).unwrap();
+        self.make_with(&held(identity), boundary, expect, rewrap, log)
+    }
+
+    pub(super) fn make_with(
+        &self,
+        identity: &KeyFile,
+        boundary: &str,
+        expect: &str,
+        rewrap: Option<Rewrap>,
+        log: Option<&Logs>,
+    ) -> anyhow::Result<Made> {
         let folder = Folder::new(PathBuf::from(self.w.folder.path()));
         prepare::prepare(&Request {
             boundary,
             source: &folder,
             archive: None,
-            identity: &identity,
+            identity,
             expect_sha384: expect,
             rewrap,
             log,
@@ -182,9 +201,9 @@ impl Lost {
 }
 
 fn key_file(dir: &Path, key: &Key) -> PathBuf {
-    let der: Pkcs8V1Der<'_> = key.0.as_der().unwrap();
+    // The name says nothing about what the file holds.
     let path = dir.join("identity.der");
-    std::fs::write(&path, der.as_ref()).unwrap();
+    std::fs::write(&path, key.file()).unwrap();
     path
 }
 
@@ -212,15 +231,19 @@ fn assert_no_key(text: &str) {
     }
 }
 
-/// Opens the wrap a document adds, with the private key of its recipient.
-fn opened(private: &PrivateKey, value: &str, scope: &str, to: &str) -> (String, Vec<u8>) {
-    let held = DataKeyWrap::decode_from_slice(&STANDARD.decode(value).unwrap()).unwrap();
-    assert_eq!((held.recipient.as_str(), held.generation), (to, 1));
-    let key = open_data_key(
-        private,
+/// Opens a stored wrap, or one that a document adds, with the pair of its recipient.
+fn opened(holder: &Key, value: &[u8], scope: &str) -> (String, Vec<u8>) {
+    let held = DataKeyWrap::decode_from_slice(value).unwrap();
+    let to = holder.label();
+    assert_eq!(
+        (held.form.as_str(), &held.recipient, held.generation),
+        (PAIR_METHOD, &to, 1)
+    );
+    let key = open_data_key_with_pair(
+        &holder.pair,
         &held.ephemeral_public,
         &held.wrapped_key,
-        &context(scope, &held.purpose, to),
+        &context(scope, &held.purpose, &to),
     )
     .unwrap();
     (held.purpose, key.as_bytes().to_vec())
@@ -241,17 +264,14 @@ async fn every_data_key_is_wrapped_for_the_new_node() {
         .unwrap();
 
     assert_eq!(input.archive_sha384, sha384(&archive));
-    assert_eq!(
-        input.node_thumbprint.as_deref(),
-        Some(lost.node.recipient().thumbprint())
-    );
+    let to = lost.node.label();
+    assert_eq!(input.node_thumbprint.as_ref(), Some(&to));
     assert_eq!(input.add.len(), KEYS.len());
-    let to = label(&lost.node);
     for (tenant, name, scope, purpose, key) in KEYS {
         let address = format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{to}");
         let item = input.add.iter().find(|a| a.address == address).unwrap();
         assert_eq!(
-            opened(&lost.node.0, &item.value, scope, &to),
+            opened(&lost.node, &STANDARD.decode(&item.value).unwrap(), scope),
             (purpose.to_owned(), key.to_vec())
         );
         let indexes: Vec<_> = item.indexes.iter().map(|i| i.name.as_str()).collect();
@@ -259,7 +279,7 @@ async fn every_data_key_is_wrapped_for_the_new_node() {
     }
     // The archive key, for the key of the board alone.
     let stanza = input.archive_stanza.clone().unwrap();
-    assert_eq!(stanza.recipient(), lost.transport.recipient().thumbprint());
+    assert_eq!(stanza.recipient(), lost.transport.label());
     assert!(
         lost.transport
             .open(&LABELS, &stanza, BOUNDARY)
@@ -343,43 +363,6 @@ fn a_key_file_passes_over_a_recipient_of_an_unknown_method() {
     assert!(why.to_string().contains("(ANOTHER-METHOD)"), "{why}");
 }
 
-/// verifies: REQ-BACKUP-090
-#[test]
-fn a_key_file_is_used_for_its_own_stanza_alone_and_says_when_that_does_not_open() {
-    let (mine, other) = (Key::new(), Key::new());
-    let key = ArchiveKey::generate().unwrap();
-    let wrap = |k: &Key| k.recipient().wrap(&LABELS, &key, BOUNDARY).unwrap();
-    let file = held(&mine);
-    let own = wrap(&mine);
-    let opened = file.open(&LABELS, &own, BOUNDARY).unwrap().unwrap();
-    assert_eq!(opened.as_bytes(), key.as_bytes());
-
-    let me = mine.recipient().thumbprint().to_owned();
-    let of = |method: &str, to: &str, enc: &[u8], wrapped: &[u8]| {
-        let s = Stanza::new(method, to, enc.to_vec(), wrapped.to_vec()).unwrap();
-        file.open(&LABELS, &s, BOUNDARY)
-    };
-    // With an `enc` that is no point a key agreement would fail, so none is done.
-    let not_mine = other.recipient().thumbprint().to_owned();
-    assert!(of(P384_METHOD, &not_mine, b"", &[1]).unwrap().is_none());
-    assert!(of("LATER-METHOD", &me, b"", &[1]).unwrap().is_none());
-    let theirs = wrap(&other);
-    assert!(file.open(&LABELS, &theirs, BOUNDARY).unwrap().is_none());
-
-    // Its own stanza, damaged: no key that is missing, but a wrap that does not open.
-    let mut wrapped = own.wrapped().to_vec();
-    wrapped[0] ^= 1;
-    for r in [
-        of(P384_METHOD, &me, own.enc(), &wrapped),
-        of(P384_METHOD, &me, own.enc(), &wrapped[1..]),
-        of(P384_METHOD, &me, &own.enc()[1..], own.wrapped()),
-        of(P384_METHOD, &me, theirs.enc(), own.wrapped()),
-        file.open(&LABELS, &own, "stage"),
-    ] {
-        assert!(matches!(r, Err(Error::Unwrap)), "{r:?}");
-    }
-}
-
 /// verifies: REQ-BACKUP-047
 #[tokio::test]
 async fn prepare_refuses_a_wrong_key_digest_boundary_or_archive() {
@@ -406,32 +389,6 @@ async fn prepare_refuses_a_wrong_key_digest_boundary_or_archive() {
     // The same archive in the folder of another boundary.
     lost.w.put_archive("stage", &archive);
     refused(&lost.w.recovery, "stage", &digest);
-}
-
-/// A wrap of the form of a pair, or of one this build does not know, is not opened as the older form, though its other
-/// fields would open.
-#[tokio::test]
-async fn prepare_refuses_a_wrap_of_another_form() {
-    for form in ["atoom-key-pair-v1", "atoom-key-pair-v9"] {
-        let mut lost = Lost::new();
-        for item in lost.content.items.get_mut("data-key-wrap").unwrap() {
-            let mut wrap = DataKeyWrap::decode_from_slice(&item.value).unwrap();
-            wrap.form = form.to_owned();
-            item.value = wrap.encode_to_vec();
-        }
-        let archive = lost.archive();
-        let why = words(lost.prepare(
-            &lost.w.recovery,
-            BOUNDARY,
-            &sha384(&archive),
-            Some(lost.rewrap()),
-        ));
-        assert!(
-            why.contains("a form that this restore does not open"),
-            "{why}"
-        );
-        assert_no_key(&why);
-    }
 }
 
 /// A key that opens the archive and not one of its data keys: nothing is made for a part of the keys.
@@ -468,10 +425,14 @@ fn store(args: &[&str]) -> (Option<i32>, String) {
 /// A thumbprint that begins with a hyphen, as one in 64 does.
 const HYPHEN_THUMBPRINT: &str = "-AECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
-/// `--without-recipient` on `plan` and `apply` takes a thumbprint that begins with a hyphen.
+/// What is said of a thumbprint where a label is taken.
+const NOT_A_THUMBPRINT: &str = "the thumbprint of a P-384 key alone, which this release does not take: give the label of a pair";
+
+/// `--without-recipient` on `plan` and `apply` takes the label of a pair. The thumbprint of a P-384 key, also one that begins
+/// with a hyphen, is refused by name.
 #[test]
-fn a_recipient_thumbprint_may_begin_with_a_hyphen() {
-    let label = thumbprint_label(HYPHEN_THUMBPRINT).unwrap();
+fn a_recipient_is_named_by_the_label_of_its_pair_and_not_by_a_thumbprint() {
+    let label = Key::new().label();
     let parse = |command: &str, more: &[&str]| {
         let mut args = vec![
             "restore",
@@ -491,24 +452,28 @@ fn a_recipient_thumbprint_may_begin_with_a_hyphen() {
         store::restore::command().try_get_matches_from(args)
     };
     let joined = format!("--without-recipient={HYPHEN_THUMBPRINT}");
+    let plain = thumbprint();
+    let not_one = "not the label of a pair: 52 characters of base32";
     for command in ["plan", "apply"] {
-        for more in [&["--without-recipient", HYPHEN_THUMBPRINT][..], &[&joined]] {
-            let matches = parse(command, more).unwrap();
-            let (_, args) = matches.subcommand().unwrap();
-            let got: Vec<&String> = args.get_many("without-recipient").unwrap().collect();
-            assert_eq!(got, [&label], "{command} {more:?}");
-        }
-        for more in [
-            &["--without-recipient", "--archive", "a"][..],
-            &["--without-recipient", "--without-log"],
+        let matches = parse(command, &["--without-recipient", &label]).unwrap();
+        let (_, args) = matches.subcommand().unwrap();
+        let got: Vec<&String> = args.get_many("without-recipient").unwrap().collect();
+        assert_eq!(got, [&label], "{command}");
+        for (more, why) in [
+            (
+                &["--without-recipient", HYPHEN_THUMBPRINT][..],
+                NOT_A_THUMBPRINT,
+            ),
+            (&[&joined], NOT_A_THUMBPRINT),
+            (&["--without-recipient", &plain], NOT_A_THUMBPRINT),
+            (&["--without-recipient", &label[1..]], not_one),
+            // A forgotten value names its own flag.
+            (&["--without-recipient", "--archive", "a"], not_one),
+            (&["--without-recipient", "--without-log"], not_one),
         ] {
             let said = parse(command, more).unwrap_err().to_string();
-            assert!(
-                said.contains(
-                    "for '--without-recipient <LABEL>': neither a recipient label nor a thumbprint"
-                ),
-                "{said}"
-            );
+            let why = format!("for '--without-recipient <LABEL>': {why}");
+            assert!(said.contains(&why), "{said}");
         }
     }
 }
@@ -523,13 +488,13 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = |p: &Path| p.to_str().unwrap().to_owned();
     let identity = path(&key_file(dir.path(), &lost.w.recovery));
-    // What `key check` prints, and the SubjectPublicKeyInfo as openssl writes it.
+    // What `key check` prints, and the joined octets.
     let node = dir.path().join("node.pub");
-    std::fs::write(&node, URL_SAFE_NO_PAD.encode(lost.node.spki()) + "\n").unwrap();
+    std::fs::write(&node, URL_SAFE_NO_PAD.encode(lost.node.public()) + "\n").unwrap();
     let transport = dir.path().join("transport.pub");
-    std::fs::write(&transport, lost.transport.spki()).unwrap();
+    std::fs::write(&transport, lost.transport.public()).unwrap();
     let out = dir.path().join("prepared.json");
-    let thumbprint: P384Recipient = lost.node.recipient();
+    let (label, other) = (lost.node.label(), Key::new().label());
     let sha = sha384(&archive);
     let (from, node, transport, out_arg) = (
         path(lost.w.folder.path()),
@@ -566,7 +531,16 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
     assert_eq!(code, Some(2), "{said}");
     let (code, said) = with(&["--without-log", "--for-node", &node]);
     assert_eq!(code, Some(2), "{said}");
-    // Another key's thumbprint, one that begins with a hyphen: in both spellings it is taken as the value.
+    // Another pair's label.
+    let (code, said) = with(&[&keys[..], &[&other]].concat());
+    assert_eq!(code, Some(3), "{said}");
+    assert!(
+        said.contains(
+            "--for-node holds a pair with another label than --for-node-thumbprint gives"
+        ),
+        "{said}"
+    );
+    // A thumbprint, one that begins with a hyphen: in both spellings it is taken as the value, and refused by name.
     for spelled in [
         [&keys[..], &[HYPHEN_THUMBPRINT]].concat(),
         [
@@ -576,8 +550,9 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
         .concat(),
     ] {
         let (code, said) = with(&spelled);
-        assert_eq!(code, Some(3), "{said}");
-        assert!(said.contains("another thumbprint"), "{said}");
+        assert_eq!(code, Some(2), "{said}");
+        let why = format!("for '--for-node-thumbprint <LABEL>': {NOT_A_THUMBPRINT}");
+        assert!(said.contains(&why), "{said}");
     }
     // A forgotten value names its own flag, not the one that was taken for it.
     for more in [
@@ -588,13 +563,13 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
         let (code, said) = with(&[&keys[..], more].concat());
         assert_eq!(code, Some(2), "{said}");
         assert!(
-            said.contains("for '--for-node-thumbprint <T>': not a thumbprint"),
+            said.contains("for '--for-node-thumbprint <LABEL>': not the label of a pair"),
             "{said}"
         );
     }
     assert!(!out.exists());
 
-    let all = [&keys[..], &[thumbprint.thumbprint()]].concat();
+    let all = [&keys[..], &[&label]].concat();
     let (code, said) = with(&all);
     assert_eq!(code, Some(0), "{said}");
     let written = std::fs::read(&out).unwrap();

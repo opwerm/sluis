@@ -16,11 +16,11 @@ import (
 	"sluis.id/kits/go/configpayload"
 )
 
-// The KeyPlan has one of two forms (ADR 0101). In the older form every recipient is the RFC 7638 thumbprint of a P-384
-// key. In the form that names pairs every recipient is the label of a pair of an ML-KEM-1024 key and a P-384 key, and
-// recovery_keys and node_keys hold the public halves. key@ and the card driver apply the rules of the second form with
-// this one code, and store@ applies the same rules in Rust (actors/store/src/config/rules.rs), with the same paths and
-// the same words. tests/testdata/signed-config/plan-pair-cases.json holds the two together.
+// The recipients of a KeyPlan are pairs (ADR 0101): every recipient is the label of a pair of an ML-KEM-1024 key and a
+// P-384 key, and recovery_keys and node_keys hold the public halves. An earlier release took P-384 keys alone; such a
+// plan is refused by name. key@ and the card driver apply the rules with this one code, and store@ applies the same
+// rules in Rust (actors/store/src/config/rules.rs), with the same paths and the same words.
+// tests/testdata/signed-config/plan-pair-cases.json holds the two together.
 
 // PairSize is the length of the joined public pair: the ML-KEM-1024 half, then the uncompressed P-384 point.
 const PairSize = pair.PublicSize
@@ -85,13 +85,6 @@ func IsPairLabel(s string) bool {
 	return !strings.ContainsFunc(s, func(c rune) bool { return (c < 'a' || c > 'z') && (c < '2' || c > '7') })
 }
 
-// NamesPairs says whether a KeyPlan is of the form that names pairs: it has node_keys, or a recipient that is the label
-// of a pair, or a recovery key of the length of a pair.
-func NamesPairs(recipients []string, recoveryKeys, nodeKeys [][]byte) bool {
-	return len(nodeKeys) > 0 || slices.ContainsFunc(recipients, IsPairLabel) ||
-		slices.ContainsFunc(recoveryKeys, func(k []byte) bool { return len(k) == PairSize })
-}
-
 // PlanRefusal is a rule of the KeyPlan that a field breaks. It names the field and never a key.
 type PlanRefusal struct{ Path, Rule string }
 
@@ -101,13 +94,16 @@ func refuse(rule, format string, at ...any) error {
 	return &PlanRefusal{Path: fmt.Sprintf(format, at...), Rule: rule}
 }
 
-// CheckRecipients applies the rules of the list `recipients` in both forms: each entry is a thumbprint or the label of a
-// pair, and none is listed twice.
+// CheckRecipients applies the rules of the list `recipients`: each entry is the label of a pair, and none is listed
+// twice.
 func CheckRecipients(recipients []string) error {
 	seen := map[string]bool{}
 	for i, id := range recipients {
-		if !IsThumbprint(id) && !IsPairLabel(id) {
-			return refuse("is not an RFC 7638 thumbprint or the label of a pair", "recipients[%d]", i)
+		if IsThumbprint(id) {
+			return refuse("is the thumbprint of a P-384 key alone, which this release does not take: list the label of a pair", "recipients[%d]", i)
+		}
+		if !IsPairLabel(id) {
+			return refuse("is not the label of a pair", "recipients[%d]", i)
 		}
 		if seen[id] {
 			return refuse("is listed twice", "recipients[%d]", i)
@@ -130,25 +126,25 @@ func (p PlanPairs) NodeOf(spki []byte) (Pair, bool) {
 	return Pair{}, false
 }
 
-// CheckPairPlan applies the rules of a KeyPlan that names pairs (NamesPairs). Every recipient is a label. The labels of
-// recovery_keys and node_keys together are exactly the recipients. No P-384 half appears twice. A recovery key's half is
-// no key of the slot map, and every wrapping key of the slot map is the half of one entry of node_keys, of one node
-// only.
+// CheckPairPlan applies the rules of the recipients of a KeyPlan. Every recipient is a label. The labels of recovery_keys
+// and node_keys together are exactly the recipients. No P-384 half appears twice. A recovery key's half is no key of the
+// slot map, and every wrapping key of the slot map is the half of one entry of node_keys, of one node only.
+//
+// A plan with no recipient and no key is the plan of an installation before its first pair is listed. It has no pairs,
+// and its slot map is not judged here.
 func CheckPairPlan(recipients []string, recoveryKeys, nodeKeys [][]byte, slotMap []*configv2alpha1.NodeSlotMap) (PlanPairs, error) {
 	var out PlanPairs
+	if len(recipients)+len(recoveryKeys)+len(nodeKeys) == 0 {
+		return out, nil
+	}
 	if err := CheckRecipients(recipients); err != nil {
 		return out, err
-	}
-	for i, id := range recipients {
-		if !IsPairLabel(id) {
-			return out, refuse("is a thumbprint in a plan that names pairs: one plan has one form", "recipients[%d]", i)
-		}
 	}
 	labels, points := map[string]bool{}, map[string]bool{}
 	read := func(list string, i int, public []byte) (Pair, error) {
 		no := func(rule string) (Pair, error) { return Pair{}, refuse(rule, "%s[%d]", list, i) }
 		if len(public) == len(p384SPKIHead)+pair.P384Size && bytes.HasPrefix(public, p384SPKIHead) {
-			return no("is a key of the older form in a plan that names pairs: one plan has one form")
+			return no("is a P-384 key alone, which this release does not take: give the public pair of an ML-KEM-1024 and a P-384 key")
 		}
 		p, err := PairOf(public)
 		if err != nil {

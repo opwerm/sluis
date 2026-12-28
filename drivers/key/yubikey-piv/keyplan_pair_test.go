@@ -91,16 +91,26 @@ func TestThePlanKeysAnswerForABoardOfAPlanThatNamesPairs(t *testing.T) {
 	// node_keys names the board by another P-384 half than the slot map's wrapping key.
 	other := node{name: a.name, key: a.key, wrap: p384(t)}
 	wantRefusedSource(t, "another P-384 half", reader(t, configDir(t, pairPlan(t, []node{other, b}, []node{other, b}, a, b))), b)
+}
 
-	// One plan has one form: a thumbprint beside the pairs refuses the document.
+// A plan of an earlier release lists the thumbprints of the wrapping keys. The driver refuses the whole document, alone or
+// beside pairs, and says what to do.
+//
+// verifies: REQ-KEYS-302
+func TestAPlanOfThumbprintsAnswersForNobody(t *testing.T) {
+	a, b := board(t, "node-a"), board(t, "node-b")
+	all := []node{a, b}
 	mixed := strings.Replace(string(pairPlan(t, all, all, a, b)), "recipients: [", "recipients: ["+kid(t, a.wrap)+", ", 1)
-	wantRefusedSource(t, "a mixture", reader(t, configDir(t, []byte(mixed))), b)
-
-	// A revoked pin-release key gets no answer under this form too.
-	dir := configDir(t, pairPlan(t, all, all, a, b))
-	revoked := reader(t, dir)
-	wantKey(t, revoked, a)
-	put(t, dir, pinrelease.DeclarationFile, []byte("boundary: "+testBoundary+"\nkids: ["+kid(t, a.key)+"]\nreason: lost-board\n"))
-	wantUnlisted(t, "a revoked key", revoked, a.name)
-	wantKey(t, revoked, b)
+	for name, doc := range map[string][]byte{
+		"of the earlier form": planOf(t, []string{kid(t, a.wrap), kid(t, b.wrap)}, a, b),
+		"a mixture":           []byte(mixed),
+	} {
+		k := reader(t, configDir(t, doc))
+		wantRefusedSource(t, name, k, a)
+		wantRefusedSource(t, name, k, b)
+		if _, err := k.PeerKey(t.Context(), a.name); !strings.Contains(err.Error(), "recipients[0] is the thumbprint of a P-384 key alone") ||
+			!strings.Contains(err.Error(), "list the label of a pair") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

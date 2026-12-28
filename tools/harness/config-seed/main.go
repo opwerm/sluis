@@ -12,11 +12,10 @@
 // but for the fills below. The recipients, the slot map and the subjects are filled into the JSON sources structurally; a
 // source that nothing fills is copied byte for byte.
 //
-// The keys of the KeyPlan and of the BackupPlan have one form (ADR 0101): P-384 keys (-recipients, -recovery-keys as
-// SubjectPublicKeyInfo), or pairs (-node-keys, -recovery-keys as public pairs, -backup-keys), whose labels this tool
-// computes. Mixed input is refused, and nothing is written. -remove-unlisted-wraps sets the switch of the KeyPlan by which
-// key@ deletes the wraps for recipients that the plan no longer lists (docs/operations/pairs.md). -new-backup-keys writes a
-// file for -backup-keys with new pairs.
+// The keys of the KeyPlan (-node-keys, -recovery-keys) and of the BackupPlan (-backup-keys) are public pairs (ADR 0101), whose
+// labels this tool computes. Anything else is refused, and nothing is written. -remove-unlisted-wraps sets the switch of the
+// KeyPlan by which key@ deletes the wraps for recipients that the plan no longer lists (docs/operations/pairs.md).
+// -new-backup-keys writes a file for -backup-keys with new pairs.
 //
 // A source names a test user's account by the placeholder {{sub:<user>}}, and `-subjects` gives the values: the local
 // installation binds its test users by `sub` (REQ-SUBJ-044), and the identity provider makes a user's `sub` when it
@@ -44,10 +43,9 @@ func main() {
 	template := flag.String("bootstrap", "tests/installations/local/bootstrap.yaml", "the bootstrap file that is copied to -bootstrap-out")
 	out := flag.String("out", "", "the directory that receives the plain documents <segment>.jws")
 	bootstrapOut := flag.String("bootstrap-out", "", "the path of the bootstrap file to write (a copy of -bootstrap); none when empty")
-	recipients := flag.String("recipients", "", "a file with the thumbprints of the wrap recipients, one per line (# starts a comment); they fill the empty list of the KeyPlan source")
-	recoveryKeys := flag.String("recovery-keys", "", "a file with the public keys of the backup recovery recipients, one per line in base64url without padding (# starts a comment); they become recovery_keys of the KeyPlan: each a SubjectPublicKeyInfo, whose thumbprint goes in -recipients, or a public pair")
-	nodeKeys := flag.String("node-keys", "", "a file with the public pairs of the nodes, one per line as key@'s check prints it after \"pair public key: \" (# starts a comment); they become node_keys of the KeyPlan, and the recipients are computed (not with -recipients)")
-	backupKeysFile := flag.String("backup-keys", "", "a file with lines `<role> <public pair>` that replace the P-384 keys of the BackupPlan (# starts a comment)")
+	recoveryKeys := flag.String("recovery-keys", "", "a file with the public pairs of the backup recovery recipients, one per line in base64url without padding (# starts a comment); they become recovery_keys of the KeyPlan, and their labels are listed as recipients")
+	nodeKeys := flag.String("node-keys", "", "a file with the public pairs of the nodes, one per line as key@'s check prints it after \"pair public key: \" (# starts a comment); they become node_keys of the KeyPlan, and their labels are listed as recipients")
+	backupKeysFile := flag.String("backup-keys", "", "a file with lines `<role> <public pair>` that replace the pairs of the BackupPlan (# starts a comment)")
 	removeUnlisted := flag.Bool("remove-unlisted-wraps", false, "set remove_unlisted_wraps of the KeyPlan: key@ then DELETES the wraps for recipients that the plan does not list; it needs recipients in the input")
 	newBackup := flag.String("new-backup-keys", "", "make a new pair for each role of a BackupPlan, write the public halves to this new file as -backup-keys reads it, and seed nothing; the private halves are kept nowhere")
 	subjectsFile := flag.String("subjects", "", "a file with the subjects of the test users, a user and its sub on each line (# starts a comment); each fills the placeholder {{sub:<user>}} of a source")
@@ -86,14 +84,6 @@ func main() {
 	if flag.NArg() != 0 || *out == "" {
 		fmt.Fprintln(os.Stderr, "config-seed: -out is required, and there are no arguments")
 		os.Exit(2)
-	}
-	var ids []string
-	if *recipients != "" {
-		var err error
-		if ids, err = readRecipients(*recipients); err != nil {
-			fmt.Fprintf(os.Stderr, "config-seed: %v\n", err)
-			os.Exit(1)
-		}
 	}
 	var subjects map[string]string
 	if *subjectsFile != "" {
@@ -136,7 +126,7 @@ func main() {
 	}
 	docs, err := Run(Options{
 		ConfigDir: *configDir, BootstrapTemplate: *template, Out: *out, BootstrapOut: *bootstrapOut,
-		Recipients: ids, RecoveryKeys: recovery, NodeKeys: nodes, BackupKeys: backup, Subjects: subjects, SlotMap: entries,
+		RecoveryKeys: recovery, NodeKeys: nodes, BackupKeys: backup, Subjects: subjects, SlotMap: entries,
 		RemoveUnlistedWraps: *removeUnlisted,
 	})
 	if err != nil {
@@ -151,22 +141,6 @@ type multi []string
 
 func (m *multi) String() string     { return strings.Join(*m, " ") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
-
-// readRecipients reads the thumbprints of a file: one per line, blank lines and # comments left out. A file that
-// holds none lists none.
-func readRecipients(path string) ([]string, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // the harness's own state file
-	if err != nil {
-		return nil, fmt.Errorf("recipients: %w", err)
-	}
-	var ids []string
-	for l := range strings.SplitSeq(string(b), "\n") {
-		if l, _, _ = strings.Cut(l, "#"); strings.TrimSpace(l) != "" {
-			ids = append(ids, strings.TrimSpace(l))
-		}
-	}
-	return ids, nil
-}
 
 // readSubjects reads the subjects of the test users: `<user> <sub>` a line, blank lines and # comments left out. A user
 // named twice is an error.
