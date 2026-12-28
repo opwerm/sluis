@@ -1605,6 +1605,13 @@ local-kube-smoke:
     CGO_ENABLED=0 go build -o dist/local/kube-smoke ./tests/e2e/kube
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/kube-smoke
 
+# The smoke of deploy/envoy/mcp.yaml, the standard Envoy in front of an MCP server that checks no token
+# (docs/integrations/envoy.md): the test reads that file, replaces addresses, ports and the issuer only, and runs the pinned
+# Envoy image on the host's network against an issuer, a server and a data store in the test. It needs no local installation.
+# Exits non-zero on any failure. Needs Docker on Linux. The job `smokes` of CI runs it. About half a minute, plus the image.
+envoy-smoke:
+    SLUIS_ENVOY_SMOKE=1 go test -count=1 -v ./tests/e2e/envoy/
+
 # The OpenID Foundation conformance suite against the running local installation (`just local-up` first, with the identity
 # provider of `just local-idp`): the suite in containers, every image pinned by digest, alice signing in where it asks a person to,
 # each module judged against tests/conformance/expected.yaml, then the gate of requirement tests. The plans are the certification

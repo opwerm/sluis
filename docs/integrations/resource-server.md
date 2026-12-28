@@ -8,7 +8,7 @@ sidebar:
 
 The package `sluis.id/sdk/resource` is for a server that takes sluis access tokens: an MCP server, or the program behind one. It checks the token of each caller, serves the server's [protected resource metadata](https://www.rfc-editor.org/rfc/rfc9728), and exchanges the token when the server stands in front of another ([0021](/decisions/0021-clients/#mcp-authorization), [0097](/decisions/0097-a-token-names-the-agent-beside-the-person/#the-second-server)). It imports the standard library and go-jose only, and no MCP SDK.
 
-The interface may change until sluis 1.0.0 ([0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). The sidecar in front of a stock server is planned.
+The interface may change until sluis 1.0.0 ([0087](/decisions/0087-the-module-path-is-sluis-id-and-releases-restart-at-0-1-0/)). For a server that you cannot change, use [Envoy in front of it](/integrations/envoy/).
 
 ## What you declare
 

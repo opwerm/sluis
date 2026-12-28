@@ -17,6 +17,8 @@ Proposal: [issue #789](https://github.com/truvity/sluis/issues/789).
 
 > **Amended 2026-12-28 by [0104](/decisions/0104-an-app-on-the-persons-computer-may-use-the-name-localhost/).** Under "The client declaration", a `public` client with the profile `native` may also register an `http` redirect on the name `localhost`. It never stands for a loopback address, and neither stands for it.
 
+> **Amended 2026-12-28.** Under "The resource-proxy sidecar": a standard Envoy with a fixed configuration takes the place of a sidecar of our own, so there is no release image. The outbound token comes from a file, which Envoy reads again when it is renewed, and not from a token exchange. A server written in Go uses [the library](/integrations/resource-server/). The configuration and its test are described in [Envoy in front of a server that checks no token](/integrations/envoy/).
+
 ## Context
 
 A client is authority: it decides which redirects receive codes, which grants a token carries and how long a session lasts. So the question is who writes a client.

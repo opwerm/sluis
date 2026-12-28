@@ -13,7 +13,7 @@ These are **client profiles**: things that sign in to sluis or ask it for a toke
 - **A deployment console signs people in** (a GitOps UI, a promotion tool). It is configured with sluis's issuer URL and a client; the `groups` claim decides who administers and who only views.
 - **An application has its own sign-in.** It speaks OpenID Connect to sluis directly and reads the `groups` claim from the token.
 - **A console with no sign-in of its own** sits behind a gateway with OIDC support, or a reverse proxy that runs the flow and forwards a bearer token.
-- **An MCP server asks who is calling it.** An AI agent discovers sluis as the authorization server for a resource, signs in on a person's behalf through a consent page that is never silent, and presents a token for that resource. A stock server sits behind a sidecar that verifies tokens and serves the protected-resource metadata ([0021](/decisions/0021-clients/#mcp-authorization)).
+- **An MCP server asks who is calling it.** An AI agent discovers sluis as the authorization server for a resource, signs in on a person's behalf through a consent page that is never silent, and presents a token for that resource. A stock server sits behind a [standard Envoy](/integrations/envoy/) that verifies tokens and serves the protected-resource metadata ([0021](/decisions/0021-clients/#mcp-authorization)).
 - **cert-manager obtains certificates** for workloads from the `ca` actor of the PKI add-on through an external issuer, so the cluster needs no CA key of its own ([0023](/decisions/0023-certificate-authorities/#x509)).
 - **An infrastructure-as-code program gets provider tokens** (a GitHub token, a Cloudflare token) by token exchange with the identity of its CI job, instead of a stored credential. The tokens come from the minters of the [GitHub](/integrations/github/) and [Cloudflare](/integrations/cloudflare/) connections.
 
@@ -321,5 +321,5 @@ On a board, the secret is an encrypted credential of the secret driver, which a 
 
 1. Declare the client and its groups.
 2. Copy the secret when sluis generates it: it is shown once. `sluis clients show gitops-ui` lists its versions, never a value. Give the secret to the console as a secret of its own.
-3. For an MCP server, declare the resource on its resource client. A server written in Go serves its metadata and checks tokens with the Go library ([A resource server in Go](/integrations/resource-server/)). The sidecar in front of a stock server is planned.
+3. For an MCP server, declare the resource on its resource client. A server written in Go serves its metadata and checks tokens with the Go library ([A resource server in Go](/integrations/resource-server/)). A server that you cannot change has [Envoy in front of it](/integrations/envoy/).
 4. Check the sign-in with an allowed and a disallowed account.

@@ -1,0 +1,9 @@
+# The token of the optional way out of mcp.yaml: put this file at /etc/envoy/store-token.yaml.
+#
+# Envoy reads the file named below again when it is replaced by a move, which is how Kubernetes renews a mounted token.
+# A file that is changed in place is not read again. The file holds the token alone, with no line end.
+resources:
+- "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+  name: store-token
+  generic_secret:
+    secret: { filename: /var/run/secrets/store/token }
