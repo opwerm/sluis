@@ -31,6 +31,15 @@ const (
 
 // keyedDeclaration writes the InstallationClient document with the keyed client added, holding the public key only.
 func keyedDeclaration(cfg *config, file string, pub *ecdsa.PublicKey) error {
+	return declaration(cfg, file, pub, func(clients, jwk map[string]any) error {
+		clients[keyedClient] = map[string]any{"id": keyedClient, "kind": "confidential", "redirects": []string{keyedRedirect},
+			"requires": []string{"dev:example-app:user"}, "keys": []any{jwk}}
+		return nil
+	})
+}
+
+// declaration writes the committed InstallationClient document to file, as edit changes it with the public key.
+func declaration(cfg *config, file string, pub *ecdsa.PublicKey, edit func(clients, jwk map[string]any) error) error {
 	raw, err := os.ReadFile(filepath.Join(cfg.root, "tests", "installations", "local", "config", "installation-client.json"))
 	if err != nil {
 		return err
@@ -48,8 +57,9 @@ func keyedDeclaration(cfg *config, file string, pub *ecdsa.PublicKey) error {
 		return err
 	}
 	jwk["kid"] = keyedKid
-	clients[keyedClient] = map[string]any{"id": keyedClient, "kind": "confidential", "redirects": []string{keyedRedirect},
-		"requires": []string{"dev:example-app:user"}, "keys": []any{jwk}}
+	if err := edit(clients, jwk); err != nil {
+		return err
+	}
 	out, err := json.Marshal(clients)
 	if err != nil {
 		return err
@@ -57,14 +67,14 @@ func keyedDeclaration(cfg *config, file string, pub *ecdsa.PublicKey) error {
 	return os.WriteFile(file, out, 0o644) //nolint:gosec // public keys only, read by the seeding container
 }
 
-// assertionForm adds to the parameters an assertion of the keyed client, with a jti of its own.
-func assertionForm(signer jose.Signer, form url.Values) (url.Values, error) {
+// assertionForm adds to the parameters an assertion of the client, with a jti of its own.
+func assertionForm(signer jose.Signer, client string, form url.Values) (url.Values, error) {
 	jti, err := randomB64(18)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().Unix()
-	claims, err := json.Marshal(map[string]any{"iss": keyedClient, "sub": keyedClient, "aud": issuer, "iat": now, "exp": now + 50, "jti": jti})
+	claims, err := json.Marshal(map[string]any{"iss": client, "sub": client, "aud": issuer, "iat": now, "exp": now + 50, "jti": jti})
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +126,7 @@ func (s *session) assertionClient(ctx context.Context, loginAT string) error {
 
 	// send posts the parameters with a fresh assertion, and returns the form as sent, for a replay.
 	send := func(endpoint string, form url.Values) (int, map[string]any, url.Values, error) {
-		form, err := assertionForm(signer, form)
+		form, err := assertionForm(signer, keyedClient, form)
 		if err != nil {
 			return 0, nil, nil, err
 		}

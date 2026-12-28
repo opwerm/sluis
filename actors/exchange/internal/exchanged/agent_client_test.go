@@ -13,8 +13,9 @@ import (
 	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
 )
 
-// No agent token is built (ADR 0018, "The classes"): an agent client neither asks for an exchange nor has its token
-// exchanged, and a session that is not a person's own backs none. Policy allows every request here, so each refusal is
+// An agent client asks for no exchange itself and its token is not exchanged as a person's is (ADR 0018, "The
+// classes"; a server in front exchanges it, agent_exchange_test.go), and a session that is not a person's own backs no
+// exchange of a person's token. Policy allows every request here, so each refusal is
 // exchange's own. A class that this build does not know is refused as an agent's is.
 func TestAnAgentClientHasNoExchange(t *testing.T) {
 	agent := func(id, kind, class string) *configv2alpha1.InstallationClient {
@@ -113,8 +114,8 @@ func TestTheTokenSessionIssuesForAnAgentIsNoSubject(t *testing.T) {
 	}
 }
 
-// A subject token of an agent session is refused whatever its claims hold and whatever its audience (ADR 0097): nothing
-// exchanges one yet. Without the two claims the same token is exchanged.
+// A subject token of an agent session is refused whatever its claims hold and whatever its audience, from every client
+// that is not a server in front (ADR 0097). Without the two claims the same token is exchanged.
 func TestATokenOfAnAgentSessionIsNoSubject(t *testing.T) {
 	act := map[string]any{"sub": "sluis-cli"}
 	for name, over := range map[string]map[string]any{

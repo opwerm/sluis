@@ -61,13 +61,14 @@ func errorReply(r *refused) *typev2alpha1.HttpReply {
 	return reply(401, body, &typev2alpha1.Header{Name: "WWW-Authenticate", Value: `Basic realm="sluis", charset="UTF-8"`})
 }
 
-// successReply is the answer to an exchange (RFC 8693 section 2.2.1). It carries no refresh token (REQ-EXCH-010) and
-// no scope: the access token carries the claims of ADR 0020 and nothing else.
-func successReply(token string, expiresIn int64) *typev2alpha1.HttpReply {
+// successReply is the answer to an exchange (RFC 8693 section 2.2.1). It carries no refresh token (REQ-EXCH-010). The
+// scope is that of a token made for an agent (ADR 0097); a person's token has none, and its reply names none.
+func successReply(token string, expiresIn int64, scope string) *typev2alpha1.HttpReply {
 	return reply(200, struct {
 		AccessToken     string `json:"access_token"`
 		IssuedTokenType string `json:"issued_token_type"`
 		TokenType       string `json:"token_type"`
 		ExpiresIn       int64  `json:"expires_in"`
-	}{token, tokenTypeAccess, "Bearer", expiresIn})
+		Scope           string `json:"scope,omitempty"`
+	}{token, tokenTypeAccess, "Bearer", expiresIn, scope})
 }

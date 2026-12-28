@@ -534,6 +534,60 @@ pub fn check_class(
     }
 }
 
+/// What `signer` read of the three clients of a token that a server in front got for an agent (ADR 0097, "The second
+/// server").
+pub struct Exchanged<'a> {
+    /// The class of the client of `act.sub`; `None` when nobody registered it.
+    pub agent: Option<Class>,
+    /// Whether the client of `client_id` can be a server in front: a resource client that declares keys and is a person's
+    /// class.
+    pub front_keyed: bool,
+    /// The scopes of the resources with `agents` of the client of `client_id`, `None` when it has none.
+    pub front: Option<&'a BTreeMap<String, bool>>,
+    /// The same of the audience.
+    pub behind: Option<&'a BTreeMap<String, bool>>,
+}
+
+/// Holds a token with `act` that `exchange` asks for to the one form it may sign: a server in front got it for an agent,
+/// for the server behind it. It is never the form `session` asks for, whose `client_id` is the agent, so `exchange` cannot
+/// make a token of an agent session, and `signer` does not take `exchange`'s word for who the parties are. `setting` is as
+/// for [`check_class`]. The answer is the cap of the token: at most 300 seconds, whatever its scopes are.
+///
+/// # Errors
+///
+/// `claims.act` when `act.sub` is the token's own client or not an agent; `claims.client_id` when that client is no server
+/// in front; `claims.aud` when the audience is that client or takes no agents; `claims.scope` for a scope that either of the
+/// two does not declare; `claims.sid` when there is no session.
+pub fn check_exchanged(
+    c: &Shaped,
+    parties: &Exchanged<'_>,
+    setting: Option<i64>,
+) -> Result<i64, Bad> {
+    if c.actor.is_none() || c.actor == c.client_id || parties.agent != Some(Class::Agent) {
+        return Err(Bad("claims.act"));
+    }
+    let front = parties
+        .front
+        .filter(|_| parties.front_keyed)
+        .ok_or(Bad("claims.client_id"))?;
+    if c.client_id.as_deref() == Some(c.audience.as_str()) {
+        return Err(Bad("claims.aud"));
+    }
+    let behind = parties.behind.ok_or(Bad("claims.aud"))?;
+    if c.scopes
+        .iter()
+        .any(|s| !front.contains_key(s) || !behind.contains_key(s))
+    {
+        return Err(Bad("claims.scope"));
+    }
+    if !c.members.contains_key("sid") {
+        return Err(Bad("claims.sid"));
+    }
+    Ok(setting
+        .unwrap_or(AGENT_CAP_SECS)
+        .min(AGENT_CHANGES_CAP_SECS))
+}
+
 /// Checks that `iss` is the issuer URL of the boundary (ADR 0017 "Issuers": `iss` is the issuer URL).
 ///
 /// # Errors

@@ -332,15 +332,22 @@ mod tests {
             "../../../tests/testdata/token/agent-token-vectors.json"
         ))
         .unwrap();
-        for case in v["cases"].as_array().unwrap() {
-            for audience in [v["claims"]["aud"].clone(), json!(AUDIENCE)] {
+        // Also the token that a server in front got by an exchange for the server behind it.
+        for (claims, scope) in v["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|case| (&v["claims"], &case["scope"]))
+            .chain([(&v["exchanged"], &v["exchanged"]["scope"])])
+        {
+            for audience in [claims["aud"].clone(), json!(AUDIENCE)] {
                 let mut c = payload();
-                for (name, value) in v["claims"].as_object().unwrap() {
+                for (name, value) in claims.as_object().unwrap() {
                     c[name] = value.clone();
                 }
                 c["iss"] = json!(ISSUER);
                 c["aud"] = audience;
-                c["scope"] = case["scope"].clone();
+                c["scope"] = scope.clone();
                 assert_eq!(
                     verify(&token(&p, &header(), &c), &ks, ISSUER, NOW),
                     Err("claims")

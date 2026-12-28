@@ -623,9 +623,10 @@ type InstallationClient struct {
 	// http on a loopback address in a development boundary; no user information and no fragment; never for an exchange client.
 	// The logout token always carries the sid, so there is no "session required" setting
 	BackchannelLogoutUri string `protobuf:"bytes,14,opt,name=backchannel_logout_uri,json=backchannelLogoutUri,proto3" json:"backchannel_logout_uri,omitempty"`
-	// the public keys a confidential client authenticates with: a signed assertion in place of its secret (private_key_jwt,
-	// RFC 7523 section 2.2). A client that declares keys has no secret, and only the assertion is accepted from it. Up to
-	// four, so that a client changes its key without a gap. Only for a confidential client
+	// the public keys a client authenticates with: a signed assertion (private_key_jwt, RFC 7523 section 2.2). A client
+	// that declares keys has no secret, and only the assertion is accepted from it. Up to four, so that a client changes its
+	// key without a gap. For a confidential client, in place of its secret; and for an exchange client that is a server in
+	// front of another, which proves itself with it to exchange an agent's token and may do nothing else with it (ADR 0097)
 	Keys []*ClientKey `protobuf:"bytes,15,rep,name=keys,proto3" json:"keys,omitempty"`
 	// the resources behind this client that a sign-in may name with the `resource` parameter (RFC 8707): the access token of
 	// such a sign-in has this client as its `aud`. Only for an exchange client, which is a resource client (ADR 0051)

@@ -9,6 +9,10 @@
    "verbs": ["create", "get", "list", "update"],
    "ops": ["open", "seal"]
   },
+  "token.exchange_agent": {
+   "verbs": [],
+   "ops": []
+  },
   "session.list": {
    "verbs": ["get"],
    "ops": ["open"]

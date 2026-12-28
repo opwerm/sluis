@@ -69,6 +69,8 @@ const HOLDS: &str = "person.holds";
 
 /// The action that holds a person, the one whose allow only tightens.
 const HOLD: &str = "person.hold";
+/// The second question about an exchange of an agent's token by the server in front of it (ADR 0097).
+const EXCHANGE_AGENT: &str = "token.exchange_agent";
 
 /// An operator's action on another person (ADR 0098, ADR 0099): a person's, asked by `session`.
 ///
@@ -94,7 +96,21 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 19] = [
+const ACTIONS: [Spec; 20] = [
+    // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
+    // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
+    // is refused. The allow hands out nothing: `exchange` uses no grant of it.
+    Spec {
+        name: EXCHANGE_AGENT,
+        principals: &["Person"],
+        askers: &["exchange"],
+        every_tenant: false,
+        token: true,
+        kv: None,
+        account: false,
+        verbs: &[],
+        ops: &[],
+    },
     operator_action("session.list", &["get"], &["open"]),
     operator_action("session.end", &["delete"], &["open"]),
     // A hold is created under the tenant's data key. A second one writes the same value again, so that a release that is
@@ -377,9 +393,9 @@ impl Engine {
         if !spec.askers.contains(&caller) {
             return Err(forbidden("action"));
         }
-        // `session` has no exchange of its own: without a requester its question would pass the rules that limit one.
-        if spec.name == "token.exchange"
-            && caller == "session"
+        // `session` has no exchange of its own: without a requester its question would pass the rules that limit one. A
+        // question about an agent's exchange is about a pair of servers, so it always names the one that asks.
+        if ((spec.name == "token.exchange" && caller == "session") || spec.name == EXCHANGE_AGENT)
             && req.requester.as_option().is_none()
         {
             return Err(forbidden("requester"));
@@ -524,7 +540,7 @@ impl Engine {
         // The client that asks for an exchange (ADR 0022): a Client entity of the boundary, named in the context.
         // The audience client's own entity is reused when they are the same client.
         if let Some(rq) = req.requester.as_option() {
-            if spec.name != "token.exchange" {
+            if spec.name != "token.exchange" && spec.name != EXCHANGE_AGENT {
                 return Err(invalid("requester"));
             }
             if !text_ok(&rq.id) || rq.id.contains('/') {

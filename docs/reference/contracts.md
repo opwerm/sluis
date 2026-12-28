@@ -71,12 +71,16 @@ Every major component of sluis is a ConnectRPC contract, written in Protobuf und
 
 A request that carries two of `authorization`, `client_secret` and an assertion is refused with `invalid_request`, because a client uses one method in a request (RFC 6749, section 2.3). The same fields are on `TokenRequest`, `RevokeRequest` and `DeviceAuthorizationRequest` of `session`; [Client authentication](#client-authentication) says what is accepted. A public client sends `client_id` and no secret, and is served only when it is a client of the `native` profile exchanging a token issued to itself: the `client_id` must be the client of the subject token, and any other request without credentials is `invalid_client`. A confidential client authenticates, and its subject token may be a public native client's. The rules, and the restriction on which tokens may be subjects (lifting it needs a guard against exchanging an exchanged token first), are in [0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange); a failed authentication is `invalid_client` with the uniform answer of [Uniform refusals at the edge](#uniform-refusals-at-the-edge). Discovery advertises `token_endpoint_auth_methods_supported` for the endpoint as a whole, because RFC 8414 has no list per grant: `none`, `client_secret_basic`, `client_secret_post` and `private_key_jwt`. A public client uses `none` for `authorization_code` and `refresh_token`; a confidential client uses one of the other three for every grant.
 
+One more client authenticates here and nowhere else: a resource client that declares `keys`, which is a [server in front](#the-exchange-of-a-server-in-front) of another. It alone may send `scope`.
+
 ### Client authentication
 
 A confidential client authenticates at `/token` (every grant it uses, the token exchange and the device grant included), at `/revoke` and at `/device_authorization`. Which way is its declaration's, never the request's:
 
 - A client that declares no `keys` authenticates with its secret, by HTTP Basic or in the body. An assertion from it is refused.
 - A client that declares `keys` authenticates with a signed assertion only. Its secret is refused, and it needs no `InstallationClientSecret`; one that the secret source holds anyway is read by nobody. There is no fallback from one way to the other.
+
+A resource client (kind `exchange`) may declare `keys` too. It never has a secret. Its assertion authenticates it at the token exchange only, as a [server in front](#the-exchange-of-a-server-in-front); at every other endpoint it is refused as before.
 
 The assertion (RFC 7523 section 3; OpenID Connect Core section 9):
 
@@ -157,11 +161,77 @@ An access token of an agent session has two claims more than another one:
 
 - It is an access token. An ID token and a logout token never have `act` or `scope`.
 - Both are there.
-- `act.sub` is the `client_id`, and that client has `session_class: agent`. An agent client gets no access token without the two claims and no ID token.
+- `act.sub` is a client with `session_class: agent`. An agent client gets no access token without the two claims and no ID token.
+- `act.sub` is the `client_id`, from every caller but `exchange`. From `exchange` the two differ, and the token has the form of [a server in front](#the-exchange-of-a-server-in-front): `signer` holds it to that form itself.
 - The audience is a resource client with a resource that has `agents`, and its resources with `agents` declare every scope.
 - It lives `TokenLifetime.agent_access_token` at most (30 minutes unset, 1 hour at most), and 300 seconds at most when a scope changes something. The other caps of a lifetime hold too.
 
-UserInfo and the sessions service of `session`, `exchange` for a subject token, and KV refuse a token that has `act` or `scope`, whatever its audience and whatever the claim holds. A resource client with the id `kv` or `sessions` cannot declare a resource with `agents`.
+UserInfo and the sessions service of `session` and KV refuse a token that has `act` or `scope`, whatever its audience and whatever the claim holds. So does `exchange` for a subject token, from every client but the server in front that the token is for. A resource client with the id `kv` or `sessions` cannot declare a resource with `agents`.
+
+### The exchange of a server in front
+
+A server that stands in front of another, such as an MCP server before the program that holds the data, exchanges the agent's token for a token for the program behind it ([0097](/decisions/0097-a-token-names-the-agent-beside-the-person/#the-second-server)). Both are resource clients. The server in front declares `keys`; the server behind has a resource with `agents`.
+
+The request is a token exchange at `/token`:
+
+```http
+POST /token HTTP/1.1
+Host: sluis.example.test
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=eyJ...the agent's token...
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&audience=example-behind
+&scope=example.read
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=eyJ...signed by the server in front...
+```
+
+`scope` is optional and narrows the new token. `actor_token` and `resource` are refused, as in every exchange. The answer:
+
+```json
+{
+  "access_token": "eyJ...",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "token_type": "Bearer",
+  "expires_in": 300,
+  "scope": "example.read"
+}
+```
+
+There is no refresh token. The new token has these claims:
+
+| Claim | Value |
+|---|---|
+| `sub`, `act`, `sid`, `auth_time`, `acr`, `amr` | As in the agent's token |
+| `client_id` | The server in front |
+| `aud` | The server behind |
+| `scope` | See below |
+| `groups` | What the person holds, narrowed to the server behind |
+| `exp` | At most 300 seconds ahead, and never past the agent's token or the session. `ttl_cap` of the server behind and of its resources, the issuer's lifetime and `TokenLifetime.agent_access_token` hold too |
+
+A scope is in the new token when all of this holds: the agent's token has it, and the request when it names any; the resource that the person allowed still declares it; a resource of the server behind with `agents` declares it; the person holds what every such resource and scope requires; and if it changes something, at either server, the person was told so when they allowed it.
+
+`exchange` refuses unless all of this holds:
+
+- The server in front authenticates with its assertion, and is the audience of the agent's token. It presents an agent's token only, never a person's.
+- The token has `act` with the one member `sub`, the client is its own `client_id` and has `session_class: agent`, and the token has `scope` and `sid`. A token that this exchange issued is therefore never exchanged again.
+- The session of the agent is alive: it exists, is not past its end and has not paused longer than `agent_refresh_idle`. The person's consent names this server and every scope of the token, and no operator holds the person.
+- The audience is another resource client with a resource that has `agents`.
+- `policy` allows two questions about the server behind, with the server in front as the requester: `token.exchange` and [`token.exchange_agent`](/reference/policy/#actions). No rule permits the second until you write it, so a pair of servers that no rule names is refused.
+
+| Refusal | `error` |
+|---|---|
+| No assertion, a secret, a replayed or a wrong assertion | `invalid_client` (401) |
+| A person's token from a server in front | `unauthorized_client` |
+| The token or the session does not fit | `invalid_request` |
+| The audience is unknown, is no server behind, is the server in front, or `policy` refuses the pair | `invalid_target`, the same for all |
+| A requested scope that the token does not have, or no scope is left | `invalid_scope` |
+
+A store, `policy`, `key@`, `signer` or audit that does not answer gives no token. Each exchange and each refusal is an audit fact with the person, the agent, the server in front, the server behind and the scopes.
+
+The server behind verifies the token offline, as every resource server does, and decides with `sub`, `act` and `scope`. `client_id` tells it which server asked.
 
 ## Errors
 

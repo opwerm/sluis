@@ -337,6 +337,44 @@ func TestAStoreThatCannotTakeTheMarkIsAnOutage(t *testing.T) {
 	}
 }
 
+// A resource client that declares a key is a server in front at the exchange and nothing else: its assertion, which
+// the exchange takes, authenticates it at none of this actor's endpoints (ADR 0097).
+//
+// verifies: REQ-EXCH-033
+func TestTheKeyOfAServerInFrontOpensNoEndpointOfSession(t *testing.T) {
+	const front = "front-keyed"
+	k := newClientKey(t, "k1")
+	e := newEnv(t, func(o *options) {
+		o.extra = []*configv2alpha1.InstallationClient{{
+			Id: front, Kind: "exchange", Keys: []*configv2alpha1.ClientKey{k.declared(t)}, Requires: []string{testGroup},
+			Redirects: []string{confRedirect}, DeviceAuthorization: true,
+		}}
+	})
+	e.store.put("installation-client-secret", "", front, &configv2alpha1.InstallationClientSecret{Client: front, Secret: []byte(confSecret)})
+
+	for _, grant := range []*sessionv2alpha1.TokenRequest{
+		{GrantType: "authorization_code", Code: "none.none", RedirectUri: confRedirect, CodeVerifier: newAuthorize().verifier},
+		{GrantType: "refresh_token", RefreshToken: "none.none"},
+		{GrantType: "urn:ietf:params:oauth:grant-type:device_code", DeviceCode: "none.none"},
+	} {
+		grant.ClientId = front
+		assertOAuth(t, e.token(asserting(grant, k.assertion(e, front))), http.StatusUnauthorized, "invalid_client")
+		grant.ClientAssertionType, grant.ClientAssertion = "", ""
+		assertOAuth(t, e.token(withPost(grant, confSecret)), http.StatusUnauthorized, "invalid_client")
+	}
+	rev := &sessionv2alpha1.RevokeRequest{
+		Token: "none.none", ClientId: front, ClientAssertionType: clientauth.AssertionType,
+		ClientAssertion: k.assertion(e, front),
+	}
+	assertOAuth(t, e.revoke(rev), http.StatusUnauthorized, "invalid_client")
+	device := deviceRequest(front)
+	device.ClientAssertionType, device.ClientAssertion = clientauth.AssertionType, k.assertion(e, front)
+	assertOAuth(t, e.device(device), http.StatusUnauthorized, "invalid_client")
+	if n := e.store.count("replay-guard", ""); n != 0 {
+		t.Errorf("refused assertions left %d marks", n)
+	}
+}
+
 // A spent code presented with an assertion that does not authenticate is evidence of its sender only: the chain that
 // the code made goes on (ADR 0021, "A spent code").
 //

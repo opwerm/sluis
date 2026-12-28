@@ -71,6 +71,9 @@ type Subject struct {
 	Client *configv2alpha1.InstallationClient
 	JTI    string
 	SID    string // sid, the session chain that backs the token
+	// agent is the verified payload of a token of an agent session, nil for every other token. Only the path of
+	// agent.go reads it.
+	agent []byte
 
 	ACR         *string
 	AMR         []string
@@ -173,10 +176,12 @@ func (v *Verifier) verifyOwn(ctx context.Context, tok *jose.JSONWebSignature) (*
 		return nil, err
 	}
 	s.Kind = KindOwn
-	// A token of an agent session is no subject, whatever its audience and its client: nothing exchanges one yet
-	// (ADR 0097, "The second server").
+	// A token of an agent session is a subject for the server in front of it and for no other caller (ADR 0097, "The
+	// second server"). What kind it is comes from the verified payload, and nothing else of it is checked here: run
+	// refuses it unless the caller is a front, and agent.go then holds it to the whole shape.
 	if agentToken(payload) {
-		return nil, invalidRequest(reasonSessionClass)
+		s.agent = payload
+		return s, nil
 	}
 	if s.JTI == "" || s.ClientID == "" || s.Audience == "" || s.Audience != s.ClientID {
 		// A token that the boundary issued to a client carries that client as aud and client_id (ADR 0020). One that

@@ -293,8 +293,8 @@ requirements:
       - {kind: integration-test, ref: "a wrong secret, an unknown client and a client with no secret give the same answer and the same calls to store@; a retired secret joins when rotation exists (#790)"}
   - id: REQ-EXCH-020
     area: EXCH
-    statement: "Until private_key_jwt client authentication is supported, exchange MUST accept as a subject token only a token issued to a public client of the native profile, and lifting this needs a marker guard against re-exchange first."
-    rationale: "Exchange cannot yet check how every client authenticates (ADR 0022), and cannot tell its own tokens from sign-in tokens because the claim set is fixed (ADR 0020), so lifting the rule needs a marker guard first."
+    statement: "exchange MUST accept, as a subject token of its own issuer that has neither act nor scope, only a token issued to a public client of the native profile, and lifting this needs a marker guard against re-exchange first."
+    rationale: "A token that exchange issued to a confidential client for itself has the shape of a sign-in token and no marker (ADR 0020, ADR 0022), so the client's kind keeps it from being exchanged again, while an agent's token has its own rules (ADR 0097)."
     level: MUST
     source: design-decision
     status: done
@@ -314,8 +314,9 @@ requirements:
     level: SHOULD
     source: design-decision
     # Withdrawn 2026-11-12: D1 B and D7 A (owner, 2026-11-12), ADR 0032: the customer-facing profile (FAPI, PAR, DPoP) is the upstream's.
+    # private_key_jwt returned for the core issuer as REQ-CLIENT-058 (ADR 0038, amendment of 2026-11-18), which covers the exchange.
     status: withdrawn
-    superseded_by: [REQ-AUTHN-112]
+    superseded_by: [REQ-CLIENT-058]
     runtimes: all
     standards: [{id: ST-07, section: "2.1", depth: Partial}]
     issues: [912]
@@ -473,3 +474,105 @@ requirements:
     verification:
       - {kind: integration-test, ref: "a confidential private_key_jwt client's live sign-in token, from that client, is exchanged for a resource client and refused for a sign-in client"}
       - {kind: integration-test, ref: "its ID token, a token that exchange issued, an ended sign-in's token and a token presented by another client are refused with a closed reason"}
+  - id: REQ-EXCH-033
+    area: EXCH
+    statement: "A server in front, a resource client of kind exchange, MUST authenticate an exchange by its private_key_jwt assertion and by nothing else."
+    rationale: "An agent's token gets a token for another server only for a front that proves itself with a key, and a resource client has no secret and no other use of the key (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards:
+      - {id: ST-20, section: "7523 2.2", depth: Partial}
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go, actors/session/internal/sessiond/token_assertion_test.go]
+    verification:
+      - {kind: integration-test, ref: "no credential, a secret, a replayed assertion and a confidential client are refused"}
+      - {kind: integration-test, ref: "the front's assertion is refused at the token, revocation and device authorization endpoints"}
+  - id: REQ-EXCH-034
+    area: EXCH
+    statement: "exchange MUST refuse a subject token with act or scope unless it is one step of delegation by a declared agent client, presented by the server in front that is its audience."
+    rationale: "What kind of subject a token is comes from its verified payload only, so an exchange never adds a step of delegation and a token of this exchange is not exchanged again (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards:
+      - {id: ST-07, section: "4.1", depth: Partial}
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "a token with one of the two claims, a second step, another front, no sid, a person's token from a front and the product of this exchange are refused"}
+  - id: REQ-EXCH-035
+    area: EXCH
+    statement: "exchange MUST issue no token for an agent unless the agent's session is alive, its consent stands for the server in front and every scope of the token, and the person is not held."
+    rationale: "An agent's token outlives a revocation by its lifetime, so the server behind gets nothing from a session that has ended or lost its consent (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards: []
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "an ended, expired, idle or unconsented session, another front's consent, a scope outside the consent and a held person are refused"}
+  - id: REQ-EXCH-036
+    area: EXCH
+    statement: "exchange MUST issue an agent's token for a server behind only when policy allows both token.exchange and token.exchange_agent for the server in front and that audience."
+    rationale: "A pair of servers that may exchange for a person may not exchange for an agent until a rule names the pair, and every refusal of an audience looks the same (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards: []
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go, actors/policy/tests/service.rs]
+    verification:
+      - {kind: integration-test, ref: "no rule for the pair, a denial of either question, a sign-in client, an audience without agents and the front itself give one invalid_target"}
+  - id: REQ-EXCH-037
+    area: EXCH
+    statement: "exchange MUST give an agent's token for a server behind only scopes that the subject token has, that the audience declares for agents, whose requirements the person holds and whose changes the person consented to."
+    rationale: "The consent was given for the server in front, so the exchange only narrows it and never turns a reading consent into a change (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards:
+      - {id: ST-07, section: "2.1", depth: Partial}
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "narrower, wider, unknown, newly changing and lost requirements each give the narrowed scope or invalid_scope and no token"}
+  - id: REQ-EXCH-038
+    area: EXCH
+    statement: "exchange MUST issue an agent's token for a server behind with the subject token's sub, act and sid, the server in front as client_id, and a lifetime of at most 300 seconds."
+    rationale: "The server behind sees who acts, for whom and through which front, and the token never outlives the subject token, the session or the limits of an agent's access token (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    actors: [exchange]
+    standards:
+      - {id: ST-07, section: "4.1", depth: Partial}
+    tests: [actors/exchange/internal/exchanged/agent_exchange_test.go]
+    verification:
+      - {kind: integration-test, ref: "the claims of the new token, no refresh token, and each limit of the lifetime"}
+  - id: REQ-EXCH-039
+    area: EXCH
+    statement: "signer MUST NOT sign a token with act for exchange unless it has the form of a server in front: another client than the actor, both servers declared for agents, every scope declared by both, and at most 300 seconds."
+    rationale: "signer does not trust what exchange checked, and every other caller keeps the rule that the actor and the client are the same (ADR 0097)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: customer-identity
+    runtimes: all
+    standards: []
+    tests: [actors/signer/tests/sign.rs]
+    verification:
+      - {kind: integration-test, ref: "the whole table of caller and form of token, and each condition of the server in front's form"}

@@ -174,6 +174,11 @@ func TestABearerEndpointRefusesWhatIsNotALiveAccessToken(t *testing.T) {
 		{"a token of an agent session for a resource", e.resign(at, "at+jwt", func(c map[string]any) {
 			c["aud"], c["act"], c["scope"] = "other-app", map[string]any{"sub": testClient}, "example.read"
 		}), "token_client"},
+		{"the token a server in front got by an exchange", e.resign(at, "at+jwt", ofAServerInFront(t)), "token_client"},
+		{"that token with the audience of this client", e.resign(at, "at+jwt", func(c map[string]any) {
+			ofAServerInFront(t)(c)
+			c["aud"] = testClient
+		}), "token_client"},
 		{"a token of another issuer", e.resign(at, "at+jwt", func(c map[string]any) { c["iss"] = "https://other.example.test" }), "bearer_token"},
 		{"an expired token", e.resign(at, "at+jwt", func(c map[string]any) { c["exp"] = e.clk.now().Add(-time.Second).Unix() }), "bearer_token"},
 		{"a token with no exp", e.resign(at, "at+jwt", func(c map[string]any) { delete(c, "exp") }), "bearer_token"},

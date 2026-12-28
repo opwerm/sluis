@@ -58,7 +58,7 @@ message KvTarget {
 
 // DecideRequest asks a question of policy.
 message DecideRequest {
-  // "token.issue", "token.exchange", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
+  // "token.issue", "token.exchange", "token.exchange_agent", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
   // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap"
   string action = 1;
   EntityRef principal = 2;                  // who asks
@@ -70,7 +70,7 @@ message DecideRequest {
   ActorFacts actor = 8;                     // facts about the actor, if the principal is one
   repeated string grant_store_verbs = 9;    // what the asker needs the grant to allow; policy narrows, never widens
   repeated string grant_key_ops = 10;       // the key operations the asker needs the grant to allow
-  ClientFacts requester = 11;               // token.exchange only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
+  ClientFacts requester = 11;               // token.exchange and token.exchange_agent only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
   KvTarget kv = 12;                         // a KV action only, and required there: the store and the path
 }
 

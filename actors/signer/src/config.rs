@@ -106,6 +106,8 @@ pub struct Registered {
     pub groups_delimiter: String,
     /// Whose sessions the client has.
     pub class: Class,
+    /// Whether it is a resource client (kind `exchange`) that declares keys: a server that can be in front of another.
+    pub keyed_server: bool,
     /// The scopes of the client's resources that have `agents`, each with whether it changes something; `None` when the
     /// client is not a resource client or has no such resource, so that no token of an agent session is for it.
     pub agent_scopes: Option<BTreeMap<String, bool>>,
@@ -234,6 +236,7 @@ impl Config {
                 signing_alg: signing_alg(&item.value.signing_alg),
                 groups_delimiter: item.value.groups_delimiter.clone(),
                 class: class(&item.value.session_class),
+                keyed_server: item.value.kind == "exchange" && !item.value.keys.is_empty(),
                 agent_scopes: agent_scopes(&item.value),
             })),
             Ok(Err(StoreError::NotFound | StoreError::Address(_))) => Ok(None),

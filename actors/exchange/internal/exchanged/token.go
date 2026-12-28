@@ -43,14 +43,27 @@ type accessClaims struct {
 	AMR      *[]string `json:"amr,omitempty"`
 	SID      string    `json:"sid,omitempty"`
 	Groups   []string  `json:"groups"`
+	// Act and Scope are on the token a front gets for an agent, and on no other (ADR 0097).
+	Act   *actClaim `json:"act,omitempty"`
+	Scope string    `json:"scope,omitempty"`
+}
+
+// actClaim names the party that acts for the person (RFC 8693 section 4.1): one step, the agent.
+type actClaim struct {
+	Sub string `json:"sub"`
 }
 
 // claimsOf builds the claims of the new token. `client_id` is the client the token is issued to (RFC 9068 section 2.2):
 // the client that asked, authenticated or the public client's own. It is not the client of the subject token when a
-// confidential client exchanges a public client's token; exchange adds no `act` claim, since a standard's core comes
-// before its extensions (principle 5) and the audit record names both clients. `acr`, `amr`, `auth_time` and `sid` pass from the subject token as
-// they are, and an absent one stays absent (ADR 0020): exchange fills in nothing the upstream did not send.
+// confidential client exchanges a public client's token; exchange adds no `act` claim for a person's token, since a
+// standard's core comes before its extensions (principle 5) and the audit record names both clients. The one exception
+// is an agent's token (agent.go). `acr`, `amr`, `auth_time` and `sid` pass from the subject token as they are, and an
+// absent one stays absent (ADR 0020): exchange fills in nothing the upstream did not send.
 func claimsOf(issuer, sub, audience, clientID string, iat, exp int64, jti string, s *Subject, groups []string) ([]byte, error) {
+	return json.Marshal(accessClaimsOf(issuer, sub, audience, clientID, iat, exp, jti, s, groups))
+}
+
+func accessClaimsOf(issuer, sub, audience, clientID string, iat, exp int64, jti string, s *Subject, groups []string) accessClaims {
 	c := accessClaims{
 		Iss: issuer, Sub: sub, Aud: audience, Exp: exp, Iat: iat, JTI: jti, ClientID: clientID,
 		AuthTime: s.AuthTime, ACR: s.ACR, SID: s.SID, Groups: groups,
@@ -59,7 +72,7 @@ func claimsOf(issuer, sub, audience, clientID string, iat, exp int64, jti string
 		amr := append([]string{}, s.AMR...)
 		c.AMR = &amr
 	}
-	return json.Marshal(c)
+	return c
 }
 
 // newJTI is a random id for the token: 128 bits from the operating system's generator.

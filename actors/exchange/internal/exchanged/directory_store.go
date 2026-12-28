@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -96,6 +98,57 @@ func (d *StoreDirectory) Person(ctx context.Context, tenant string, c *Subject) 
 	if chain.GetClass() != classHuman {
 		return Person{}, ErrSessionClass
 	}
+	return d.person(ctx, tenant, c.SID, chain)
+}
+
+// Agent implements Directory.
+func (d *StoreDirectory) Agent(ctx context.Context, tenant string, q AgentQuery) (AgentSession, error) {
+	if q.SID == "" || store.ValidateID(q.SID) != nil {
+		return AgentSession{}, ErrUnknownPerson
+	}
+	it, err := d.chains.Get(ctx, tenant, q.SID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return AgentSession{}, ErrSessionEnded
+	case err != nil:
+		return AgentSession{}, err
+	}
+	chain := it.Value
+	now := d.now()
+	if ends := chain.GetEndsAt(); ends == nil || !now.Before(ends.AsTime()) {
+		return AgentSession{}, ErrSessionEnded
+	}
+	if chain.GetClass() != classAgent {
+		return AgentSession{}, ErrSessionClass
+	}
+	// A session that has idled out is over, as at a refresh, although its item is still there.
+	if last := chain.GetRefreshedAt(); last == nil || !now.Before(last.AsTime().Add(q.Idle)) {
+		return AgentSession{}, ErrSessionEnded
+	}
+	if chain.GetClientId() == "" || chain.GetClientId() != q.Agent {
+		return AgentSession{}, ErrUnknownPerson
+	}
+	consent := chain.GetConsent()
+	if consent.GetConsentedAt() == nil || chain.GetResourceClient() != q.Front || chain.GetResource() == "" {
+		return AgentSession{}, ErrConsent
+	}
+	granted := strings.Fields(chain.GetScope())
+	for _, name := range q.Scopes {
+		if !slices.Contains(granted, name) {
+			return AgentSession{}, ErrConsent
+		}
+	}
+	person, err := d.person(ctx, tenant, q.SID, chain)
+	if err != nil {
+		return AgentSession{}, err
+	}
+	return AgentSession{
+		Person: person, Ends: chain.GetEndsAt().AsTime(), ChangingScopes: consent.GetChangingScopes(), Resource: chain.GetResource(),
+	}, nil
+}
+
+// person is the person of a chain: the records, the hold and the facts the chain holds.
+func (d *StoreDirectory) person(ctx context.Context, tenant, sid string, chain *sessionv2alpha1.SessionChain) (Person, error) {
 	subject := chain.GetSubject()
 	if store.ValidateID(subject) != nil {
 		return Person{}, ErrUnknownPerson
@@ -112,12 +165,12 @@ func (d *StoreDirectory) Person(ctx context.Context, tenant string, c *Subject) 
 	if err != nil {
 		return Person{}, err
 	}
-	state := "live"
+	state := stateLive
 	if held {
 		state = "held"
 	}
 
-	facts, err := d.facts(ctx, tenant, c.SID, chain.GetSealedFacts())
+	facts, err := d.facts(ctx, tenant, sid, chain.GetSealedFacts())
 	if err != nil {
 		return Person{}, err
 	}

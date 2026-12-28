@@ -245,8 +245,8 @@ fn lock_mode(docs: &[Document]) -> Option<Check> {
     Some(c)
 }
 
-/// How each confidential client of the set authenticates, a line each: `private_key_jwt` or `client_secret`. A client of
-/// another kind presents no credentials and has no line.
+/// How each client of the set that authenticates does so, a line each: `private_key_jwt` or `client_secret`. A client that
+/// presents no credentials has no line.
 fn client_authentication(docs: &[Document]) -> Vec<Check> {
     let Some(d) = docs.iter().find(|d| d.kind.name == "InstallationClient") else {
         return Vec::new();

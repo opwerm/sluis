@@ -73,19 +73,33 @@ func (s *session) agentSession(ctx context.Context, jwks *jose.JSONWebKeySet) er
 	}
 	fmt.Println("agent session: Allow gives a code, redeemed for an access token with act and scope and no ID token")
 
+	// The database, in front of another server, exchanges the agent's token for one for that server.
+	var db *front
+	if exchangeRuns() {
+		var restore func()
+		if db, restore, err = s.declareFront(ctx, a.token); err != nil {
+			return err
+		}
+		defer restore()
+		if err := db.served(ctx, at, jwks); err != nil {
+			return err
+		}
+		fmt.Println("server in front: " + audience + " exchanges the agent's token for one for " + behindID + ", which is not exchanged again")
+	}
+
 	refresh := func(what, scope string) error {
 		form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt}, "client_id": {agentID}}
 		if scope != both {
 			form.Set("scope", scope)
 		}
-		_, next, err := s.agentTokens(ctx, a.token, form, jwks, scope)
+		last, next, err := s.agentTokens(ctx, a.token, form, jwks, scope)
 		switch {
 		case err != nil:
 			return fmt.Errorf("the refresh %s: %w", what, err)
 		case next == rt:
 			return fmt.Errorf("the refresh %s gave the same refresh token", what)
 		}
-		rt = next
+		at, rt = last, next
 		return nil
 	}
 	if err := refresh("for one scope", "example.read"); err != nil {
@@ -136,6 +150,13 @@ func (s *session) agentSession(ctx context.Context, jwks *jose.JSONWebKeySet) er
 		return fmt.Errorf("the refresh of an ended session answered %d, want 400 invalid_grant: %w", status, err)
 	}
 	fmt.Println("agent session: listed on the page of the person's sign-ins and ended there, and its refresh is refused")
+	if db != nil {
+		// The access token has not ended yet, and the server behind gets nothing from it.
+		if err := db.refused(ctx, at, "the token of an ended session"); err != nil {
+			return err
+		}
+		fmt.Println("server in front: the token of the ended session is not exchanged")
+	}
 	return nil
 }
 

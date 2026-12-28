@@ -633,8 +633,9 @@ fn items(payload: &[u8]) -> std::collections::BTreeMap<String, Value> {
 }
 
 /// How each client of an `InstallationClient` document authenticates, by id: `private_key_jwt` for a confidential client
-/// that declares keys, `client_secret` for one that declares none, and `none` for a client that presents no credentials
-/// (public, or an exchange client, which is an audience and nothing else).
+/// that declares keys and for a resource client that does (a server in front of another, ADR 0097), `client_secret` for a
+/// confidential client that declares none, and `none` for a client that presents no credentials (public, or a resource
+/// client that is an audience and nothing else).
 #[must_use]
 pub(crate) fn client_authentication(payload: &[u8]) -> Vec<(String, &'static str)> {
     items(payload)
@@ -642,7 +643,9 @@ pub(crate) fn client_authentication(payload: &[u8]) -> Vec<(String, &'static str
         .map(|(id, c)| {
             let keys = c.get("keys").and_then(Value::as_array);
             let how = match c.get("kind").and_then(Value::as_str) {
-                Some("confidential") if keys.is_some_and(|k| !k.is_empty()) => "private_key_jwt",
+                Some("confidential" | "exchange") if keys.is_some_and(|k| !k.is_empty()) => {
+                    "private_key_jwt"
+                }
                 Some("confidential") => "client_secret",
                 _ => "none",
             };

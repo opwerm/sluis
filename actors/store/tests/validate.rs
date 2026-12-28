@@ -174,11 +174,11 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
     // One line with the class of each client that signs a person in, and one for each resource with agents.
     let count = |want: &str| names.iter().filter(|n| **n == want).count();
     assert_eq!(count(offline::CLIENT_CLASS), 8, "{all}");
-    assert_eq!(count(offline::RESOURCE_SCOPES), 1, "{all}");
+    assert_eq!(count(offline::RESOURCE_SCOPES), 2, "{all}");
     // The local set has an agent client and one upstream that declares how sluis learns that a person has left.
     assert_eq!(count(offline::AGENT_LIMITS), 1, "{all}");
     assert_eq!(count(offline::AGENT_LEAVERS), 1, "{all}");
-    assert_eq!(checks.len(), kinds.len() + 4 + 4 + 8 + 1 + 2, "{all}");
+    assert_eq!(checks.len(), kinds.len() + 4 + 4 + 8 + 2 + 2, "{all}");
 
     let (code, text) = run_text(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{text}");
@@ -455,7 +455,19 @@ fn a_clients_keys_are_public_ec_keys_and_nothing_else_loads() {
             "{what}: a value was printed: {all}"
         );
     }
-    // Only a client that authenticates declares keys.
+    // A resource client declares keys when it is a server in front of another (ADR 0097), and it still has no secret.
+    let e = env();
+    e.edit("installation-client", |v| {
+        v["example-db"]["keys"] = serde_json::json!([jwk("k1", "P-256")]);
+    });
+    let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert!(
+        checks.iter().any(|c| c["path"] == "InstallationClient.example-db"
+            && c["rule"] == "private_key_jwt"),
+        "{all}"
+    );
+    // A public client keeps no key.
     let e = env();
     e.edit("installation-client", |v| {
         v["sluis-cli"]["keys"] = serde_json::json!([jwk("k1", "P-256")]);
@@ -732,7 +744,10 @@ fn check_and_explain_say_the_class_of_a_client_and_the_scopes_of_a_resource() {
     );
     assert_eq!(
         lines(&checks, offline::RESOURCE_SCOPES),
-        ["InstallationClient.example-db.resources[0]: example.read, example.write (changes)"]
+        [
+            "InstallationClient.example-behind.resources[0]: example.read",
+            "InstallationClient.example-db.resources[0]: example.read, example.write (changes)",
+        ]
     );
 
     let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
