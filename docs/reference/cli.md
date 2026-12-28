@@ -361,7 +361,7 @@ It runs on the operator's machine, before [`plan`](#store-restore-plan). It read
 store restore prepare --boundary NAME --from DIR [--archive NAME] --identity FILE --expect-sha384 HEX (--log DIR... --log-key FILE... | --without-log) [--for-archive PUB --for-node PUB --for-node-thumbprint T] --out FILE
 ```
 
-`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`, but here `--identity` may also be [a key file that is locked with a passphrase](/operations/restore/#the-recovery-key-as-a-locked-file), PKCS#8 in PEM or DER. The passphrase is asked once on the terminal (`/dev/tty`), without echo; no flag, environment variable or standard input gives it. Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
+`--from`, `--archive`, `--identity` and `--expect-sha384` are those of `plan`, but here `--identity` may also be [a key file that is locked with a passphrase](/operations/restore/#the-recovery-key-as-a-locked-file), PKCS#8 in PEM or DER. The passphrase is asked once on the terminal (`/dev/tty`), without echo; no flag, environment variable or standard input gives it. A [pair file](#store-restore-pair) is read unlocked only. Exactly one of these says what becomes of the audit log ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)):
 
 - `--log DIR` is the folder of one log in [a copy of the audit log](/reference/backup-archive/#the-copy-of-the-audit-log). The folder's name is the log's id. `--log-key FILE` holds the log's verifier key, as `sluis audit verify --key` takes it. Both may be given more than once, for more logs and copies;
 - `--without-log` says that the log is not read, so nothing that was withdrawn after the backup is withheld.
@@ -375,13 +375,22 @@ It prints, and does not write into the document: the keys to revoke; the secrets
 
 The three flags of the new node are given together or not at all:
 
-- `--for-node` is the wrapping public key of the node's key@, as `key check` prints it (`wrapping public key:`), or its SubjectPublicKeyInfo in DER;
-- `--for-node-thumbprint` is that key's thumbprint (`wrapping key id:`), typed from the node's console and not copied with the file: whoever replaces the key would get every data key. A value that is not a thumbprint is a usage error (exit 2);
-- `--for-archive` is a P-384 public key made on the board for this restore. The archive key is wrapped for it, and the board opens the archive with its private key.
+- `--for-node` is a file with the wrapping public key of the node's key@, as `key check` prints it (`wrapping public key:`), or its SubjectPublicKeyInfo in DER. For a node with a [pair](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) it holds the public pair (`pair public key:`), or its 1,665 bytes;
+- `--for-node-thumbprint` is that key's thumbprint (`wrapping key id:`), or for a pair its label (`pair label:`), typed from the node's console and not copied with the file: whoever replaces the key would get every data key. A value that is neither is a usage error (exit 2);
+- `--for-archive` is a P-384 public key made on the board for this restore, or the public pair of [`store restore pair`](#store-restore-pair). The archive key is wrapped for it, and the board opens the archive with its private key.
 
-The document (`restore-input/1`, canonical JSON) holds the archive's SHA-384, the wrap of the archive key, and one wrap for each data key that has none for the node. It holds no KV path, no secret's name, no value and no unwrapped key; the address of a wrap names a tenant or a KV store by its id. The file is made with mode 0600 and is never written over. The command prints the SHA-384 of the document.
+**The two public keys are of one form:** two P-384 keys or two pairs. What is closed to pairs is not closed again to a P-384 key alone, so an archive for pairs, and a data key that has pair wraps only, need two pairs. An archive for P-384 keys can be prepared for a node with a pair.
 
-It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, another thumbprint than the key of `--for-node` has, and an `--out` that exists. For a locked key file it also refuses, with exit 3, a [scheme or a cost that is not accepted](/operations/restore/#what-prepare-opens), a passphrase that does not open the file, and a run without a terminal. With `--log` it also refuses:
+The document (canonical JSON) holds the archive's SHA-384, the wrap of the archive key, and one wrap for each data key that has none for the node. It holds no KV path, no secret's name, no value and no unwrapped key; the address of a wrap names a tenant or a KV store by its id. The file is made with mode 0600 and is never written over. The command prints the SHA-384 of the document. The document has one of two forms:
+
+| Form | When | At most |
+|---|---|---|
+| `restore-input/1` | Nothing in it is of a pair | 8 MiB |
+| `restore-input/2` | The identity, the node, the archive key's wrap or an added wrap is of a pair | 64 MiB |
+
+The fields are the same in both. Under `restore-input/2`, `identity_thumbprint` and `node_thumbprint` hold the label of a pair, 52 characters, where the key is a pair. An added wrap names its own form in `DataKeyWrap.form`.
+
+It refuses, with exit 3, an archive that `--identity` does not open or whose SHA-384, boundary or schema version is another, a data key that `--identity` cannot open, a data key wrap of a form that it does not know, another thumbprint or label than the key of `--for-node` has, two public keys that are not of one form, a P-384 key for what is closed to pairs, a document above its limit, and an `--out` that exists. For a locked key file it also refuses, with exit 3, a [scheme or a cost that is not accepted](/operations/restore/#what-prepare-opens), a passphrase that does not open the file, and a run without a terminal. With `--log` it also refuses:
 
 - a copy that does not verify, or whose newest checkpoint no `--log-key` signed;
 - a log that holds no `backup.completed` of the archive;
@@ -389,6 +398,30 @@ It refuses, with exit 3, an archive that `--identity` does not open or whose SHA
 - a record that does not open (the name of the `--log` folder is not the log's id), that disagrees with its entry, or that lacks what its action needs.
 
 No document is written then.
+
+## `store restore pair`
+
+It makes a pair of an ML-KEM-1024 key and a P-384 key for one restore, on the node that is restored. Its public half is the `--for-archive` of [`prepare`](#store-restore-prepare), and its file the `--identity` of `plan` and `apply`. It reads no bootstrap file and dials nothing.
+
+```
+store restore pair --out FILE
+```
+
+It prints the public pair (`pair public key:`, base64url without padding) and its label (`pair label:`), as text or with `--output json` (`pair_public_key`, `pair_label`). The file has mode 0600 and is never written over (exit 3).
+
+**The file is not locked.** It is for one restore: delete it afterwards. Do not make a recovery key with this command.
+
+A pair file is one JSON object, in canonical form ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)), with no newline and at most 4 KiB. The keys are in standard base64 with padding:
+
+| Member | Content |
+|---|---|
+| `version` | `1` |
+| `mlkem1024_seed` | The seed of the ML-KEM-1024 key, 64 bytes |
+| `p384_private` | The P-384 private key, 48 bytes |
+| `mlkem1024` | The ML-KEM-1024 encapsulation key, 1,568 bytes |
+| `p384` | The P-384 public key, an uncompressed point, 97 bytes |
+
+A file with another version, another, missing or repeated member, another spelling, or a public half that is not that of the private one is refused. The refusal shows nothing of the content.
 
 ## `store restore plan`
 
@@ -402,22 +435,22 @@ Exactly one of the last two is given ([ADR 0091](/decisions/0091-a-restore-appli
 
 - `--prepared` is the document of [`prepare`](#store-restore-prepare), and `--expect-prepared-sha384` is the SHA-384 that it printed. When the document wraps for a new node, `--identity` is the private key of the key given to `--for-archive`.
 - `--without-log` says that no audit log was read: what was withdrawn after the backup comes back.
-- `--without-recipient LABEL` leaves out the data key wraps of the archive for one recipient, a node that was [stolen](/operations/restore/#when-the-node-was-stolen). `LABEL` is the label that the ids of its wraps end with, or the thumbprint that `key check` prints. It may be given 16 times. Without it every wrap is restored. It does not change the data keys, so it protects nothing that the holder of the node's key has already read.
+- `--without-recipient LABEL` leaves out the data key wraps of the archive for one recipient, a node that was [stolen](/operations/restore/#when-the-node-was-stolen). `LABEL` is the label that the ids of its wraps end with, or the thumbprint that `key check` prints. A node with a pair can have wraps under two labels: give both its `pair label:` and its `wrapping key id:`. The command does not know that the two are of one node. The flag may be given 16 times. Without it every wrap is restored. It does not change the data keys, so it protects nothing that the holder of the node's key has already read.
 
-`--from` is a folder that holds `<boundary>/<name>.sluis-backup`; without `--archive` the greatest name of the boundary is taken. `--identity` is the private key of a recipient of the archive, P-384 in PKCS#8 DER, a test key: a key on a card or in a KMS cannot be used yet. `--expect-sha384` is the SHA-384 of the archive, from the audit fact `backup.completed`. The durable and temp drivers, the config source and the secret source of the bootstrap file must run.
+`--from` is a folder that holds `<boundary>/<name>.sluis-backup`; without `--archive` the greatest name of the boundary is taken. `--identity` is the private key of a recipient of the archive, P-384 in PKCS#8 DER or an unlocked [pair file](#store-restore-pair), a test key: a key on a card or in a KMS cannot be used yet. The content of the file says which of the two it is, not its name. `--expect-sha384` is the SHA-384 of the archive, from the audit fact `backup.completed`. The durable and temp drivers, the config source and the secret source of the bootstrap file must run.
 
-It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys, what a prepared document adds and withholds, as counts, and the **plan digest**. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785), of the form `restore-plan/2`, of the archive's SHA-384, the target's boundary, release, config digest and recipients, the items, tenants and digest of each kind, the SHA-384 of the prepared document and whether the audit log was left unread. No clock and no random value goes into it.
+It writes nothing and records no audit fact. It prints, as text or with `--output json` (one object of the plan itself, not the object of [`sluis`](#json-output)), the archive, the target, one line for each backed-up kind (also a kind the archive does not have), the data keys, what a prepared document adds and withholds, as counts, and the **plan digest**. When it would write data key wraps for recipients that the target's KeyPlan does not list and that are no recovery key, it also shows their labels, each with its number of wraps: at most 16 in the text, and all in the JSON member `unlisted_recipients`, which is there only then; this is a notice, which refuses nothing and is not in the digest. It prints no value, person, tenant name or address. The digest is the SHA-384 of the canonical JSON (RFC 8785), of the form `restore-plan/2`, of the archive's SHA-384, the target's boundary, release, config digest and recipients, the items, tenants and digest of each kind, the SHA-384 of the prepared document and whether the audit log was left unread. No clock and no random value goes into it.
 
-**The board does not trust a prepared document.** It may add data key wraps and key revocations, and withhold KV secrets and versions, and nothing else. An added wrap is of a data key that the archive has, at an address that it does not have, for the node whose thumbprint the document names, which is a recipient of the target's KeyPlan and not the recovery key. A revocation that the archive has already is left as it is. A withheld address is in the archive. The kind's row and its digest are those of the store after these changes.
+**The board does not trust a prepared document.** It may add data key wraps and key revocations, and withhold KV secrets and versions, and nothing else. An added wrap is of a data key that the archive has, at an address that it does not have, for the node whose thumbprint or pair label the document names, which is a recipient of the target's KeyPlan and not the recovery key. It has the form of that node's key. A revocation that the archive has already is left as it is. A withheld address is in the archive. The kind's row and its digest are those of the store after these changes.
 
 It refuses, with exit 3:
 
 - an archive larger than 8 MiB, one that does not open with the key or does not pass its checks, or one whose SHA-384 is not the expected one;
 - an archive of another boundary or schema version, of a newer release, or with a kind that this release does not back up;
-- a prepared document that does not have the expected SHA-384, is not of the form `restore-input/1`, is of another archive or boundary, or does more than the board takes (above);
+- a prepared document that does not have the expected SHA-384, is not of the form `restore-input/1` or `restore-input/2`, has something of a pair under the first or nothing of a pair under the second, is of another archive or boundary, wraps for a P-384 key what is closed to pairs, or does more than the board takes (above);
 - a `--without-recipient` that names the backup recovery key, a recipient that the target's KeyPlan lists, or one that no data key wrap of the archive is for;
 - a target in which a restore of this plan has finished;
-- a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count), and KV items of a store that no KvStore document declares;
+- a target whose config does not load, data keys that no node of the target's KeyPlan can open (the recovery key of the BackupPlan does not count; under a KeyPlan of pairs, an older wrap for the P-384 half of a listed node counts, because key@ opens it), and KV items of a store that no KvStore document declares;
 - a target that is not empty: its durable or temp store holds an item. An item past its expiry is absent to the store port and does not count; `apply` would be told that its key is taken;
 - an archive with an item that the store would not take, by kind: a value or an index that is not of the kind, or a version above 2^62. This is checked last, so this refusal says that the archive passed every check before it.
 
@@ -447,7 +480,7 @@ It does this, in this order:
 6. It reads all items back from the drivers. The count and the digest of each kind must be those of the plan. An item that the plan does not hold is a mismatch.
 7. It records `restore.completed`, and then sets `MaintenanceMode` to `open`. The mark stays.
 
-The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. `restore.started` and `restore.completed` also say whether the log was left unread (`without_log`) or how many entries the copies held (`log_size`), and hold the SHA-384 of the prepared document, the node's thumbprint and the counts of the wraps and revocations added and of the items withheld; with `--without-recipient`, the labels (`without_recipients`) and the number of wraps left out (`wraps_left_out`). They hold no person, tenant name or address.
+The facts hold the archive's SHA-384, the plan digest, and the items of each kind or a reason. `restore.started` and `restore.completed` also say whether the log was left unread (`without_log`) or how many entries the copies held (`log_size`), and hold the SHA-384 of the prepared document, the node's thumbprint or the label of its pair (`node_thumbprint`), and the counts of the wraps and revocations added and of the items withheld; with `--without-recipient`, the labels (`without_recipients`) and the number of wraps left out (`wraps_left_out`). They hold no person, tenant name or address.
 
 It prints, for each kind, the items, how many were written, were already there or had expired, and how many were read back with their digest. It does not print the mark. It then says what to do next:
 

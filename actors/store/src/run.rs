@@ -416,9 +416,9 @@ impl Commands for Store {
         if name != "restore" {
             return None;
         }
-        // Before any bootstrap: `restore prepare` runs on the operator's machine and dials nothing.
-        if crate::restore::is_prepare(&f) {
-            return Some(crate::restore::run_prepare(&f));
+        // Before any bootstrap: `restore prepare` runs on the operator's machine, and it and `restore pair` dial nothing.
+        if let Some(done) = crate::restore::run_offline(&f) {
+            return Some(done);
         }
         Some(match load(&f) {
             Ok(b) => Box::pin(crate::restore::run(&b, &f)).await,

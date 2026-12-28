@@ -1169,6 +1169,81 @@ requirements:
     tests: [kits/rust/sluis-backup/src/tests.rs, kits/conformance/backup/vectors_test.go, actors/store/tests/restore_prepare/mod.rs]
     verification:
       - {kind: test-vectors, ref: "an archive whose first recipient has an unknown method opens with the key of the second"}
+  - id: REQ-BACKUP-091
+    area: BACKUP
+    statement: "`store restore prepare`, `plan` and `apply` MUST restore an archive whose data keys are wrapped for pairs onto a new node that has a pair."
+    rationale: "An installation that closes its keys to pairs needs the way back after a loss too (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "an archive of pairs, an older archive and one with both kinds of wraps are restored, and the pair of the new node opens every data key"}
+  - id: REQ-BACKUP-092
+    area: BACKUP
+    statement: "A restore MUST refuse a pair file whose content is not canonical or whose public halves are not those of its private halves."
+    rationale: "A file with two readings, or with the public key of someone else, would close data keys to a pair that the operator does not hold (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/src/restore/pairfile/tests.rs]
+    verification:
+      - {kind: test-vectors, ref: "two public pair files open to the public halves they name; each changed member, spelling, length and version is refused in its own words"}
+  - id: REQ-BACKUP-093
+    area: BACKUP
+    statement: "A restore MUST refuse by its name a data key wrap of a form that it does not know."
+    rationale: "A form that is guessed from the length of a wrap could be read as another one (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "a wrap with an unknown form is refused by that name, and a wrap of one form under the name of the other does not open"}
+  - id: REQ-BACKUP-094
+    area: BACKUP
+    statement: "A restore MUST NOT wrap for a P-384 key alone a key that is wrapped for pairs only."
+    rationale: "One wrap for a P-384 key alone undoes what the pair protects (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "prepare refuses P-384 keys for an archive of pairs and for a data key with pair wraps only; plan refuses a prepared document that has such a wrap"}
+  - id: REQ-BACKUP-095
+    area: BACKUP
+    statement: "A prepared document that holds something of a pair MUST have the form `restore-input/2`."
+    rationale: "A reader that knows the first form only then refuses the document instead of misreading a label as a thumbprint (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [835]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "a document of pairs has the second form and one without pairs the first; each under the name of the other is refused"}
 
   # ---- the buckets and the copy of the audit log (decision 0090)
   - id: REQ-BACKUP-071

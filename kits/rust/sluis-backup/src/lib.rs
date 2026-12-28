@@ -18,7 +18,7 @@
 //! seals: [`datakey`] and [`envelope`], for a restore on the operator's machine.
 //!
 //! [`pair`] has a second wrap of both keys, for a pair of an ML-KEM-1024 key and a P-384 key (ADR 0101). The backup job of exporter@
-//! makes it under a `BackupPlan` of pairs; no restore opens one yet.
+//! makes it under a `BackupPlan` of pairs, and `store restore` opens it and makes it for a new node.
 //!
 //! The mechanics know no program: the caller gives the [`Labels`] and the kinds. sluis's own are in [`sluis`].
 //!

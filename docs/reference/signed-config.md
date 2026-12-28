@@ -89,7 +89,7 @@ With pairs, the rules of a `KeyPlan` are:
 
 key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of a plan of pairs leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` of pairs names each pair and each P-384 half once.
 
-**Data keys and archives can be for pairs. A restore cannot yet.** With a `KeyPlan` of pairs, key@ wraps each data key for every listed pair, and opens such a wrap. With a `BackupPlan` of pairs, exporter@ wraps each archive for every listed pair. A restore opens neither an archive of pairs nor a pair wrap, and makes none, and a data key that is made under a plan of pairs has pair wraps only. So do not use a plan of pairs on an installation whose backup matters. Pair wraps also make archives larger: see [what fits](/reference/backup-archive/#the-backup-job).
+**Do not use a plan of pairs where the backup matters yet.** With a `KeyPlan` of pairs, key@ wraps each data key for every listed pair, and opens such a wrap. With a `BackupPlan` of pairs, exporter@ wraps each archive for every listed pair. [A restore](/operations/restore/#a-restore-with-pairs) opens both, and wraps for a new node with a pair, but only with a pair in an **unlocked** file. A recovery key that is a pair cannot be kept in a locked file yet (planned), and a data key that is made under a plan of pairs has pair wraps only. Pair wraps also make archives larger: see [what fits](/reference/backup-archive/#the-backup-job).
 
 #### The pair of a board
 

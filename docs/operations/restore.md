@@ -12,7 +12,7 @@ You can restore only when you have all of these:
 
 - **A node that can open the data keys.** Either a node that the target's KeyPlan lists still has its private key, or you [wrap the data keys for a new node](#when-the-nodes-key-is-lost) with the backup recovery key.
 - **The archive**, in a folder as `<boundary>/<name>.sluis-backup`. It is at most 8 MiB, of the same boundary, and of this release or an older one.
-- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. On your own machine, `prepare` also takes [a file that is locked with a passphrase](#the-recovery-key-as-a-locked-file); `plan` and `apply` take only an unlocked key, and never the recovery key.
+- **A private key of a recipient** of the archive, P-384 in PKCS#8 DER. A key on a card or in a KMS cannot be used yet, so a restore needs a software key that was a recipient when the archive was made. For an archive of [pairs](#a-restore-with-pairs) it is an unlocked pair file. On your own machine, `prepare` also takes [a file that is locked with a passphrase](#the-recovery-key-as-a-locked-file); `plan` and `apply` take only an unlocked key, and never the recovery key.
 - **The SHA-384 of the archive**, from the audit fact `backup.completed` that names it. Take it from the audit log, not from the file: the archive does not say who wrote it.
 - **The target's configuration**, its secrets and the same release or a newer one.
 
@@ -27,6 +27,8 @@ You can restore only when you have all of these:
 ## The recovery key as a locked file
 
 A self-hosted installation can hold the backup recovery key as a software key in a file that is locked with a passphrase ([ADR 0006](/decisions/0006-keys-and-sealing/#the-backup-recovery-key)). Only `store restore prepare` opens it: it asks for the passphrase once, on your terminal, without echo. It takes the passphrase from nowhere else, so it refuses without a terminal.
+
+This is for a P-384 key. **A locked file of a [pair](#a-restore-with-pairs) is not read yet** (planned).
 
 ### Make it
 
@@ -109,14 +111,42 @@ Keep these off the node while it works, beside the archive and the copy of the l
 
 The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
 
+### A restore with pairs
+
+A [plan of pairs](/reference/signed-config/#the-two-forms-of-a-keyplan-and-a-backupplan) names pairs of an ML-KEM-1024 key and a P-384 key. **Do not use one where the backup matters yet:** `prepare` opens a recovery key that is a pair only from an unlocked [pair file](/reference/cli/#store-restore-pair).
+
+The steps for a lost node are the same, with these differences:
+
+1. `key check` also prints `pair public key:` and `pair label:`. These two are what you need of the node.
+2. List the label in `recipients` of the target's KeyPlan and the public pair in `node_keys`. The node's wrapping key goes into the slot map, as for every node.
+3. **On the node, make a pair for this restore alone.** Its public half goes to your machine; the file stays on the node.
+
+   ```sh
+   store restore pair --out restore-pair.json
+   ```
+
+4. Give `prepare` the pair file of the recovery key as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, and its label as `--for-node-thumbprint`.
+5. `--identity` of `plan` and `apply` is `restore-pair.json`.
+6. Delete `restore-pair.json` when the restore is done.
+
+**An older archive can be restored for a node with a pair.** Then `--identity` in step 4 is the P-384 recovery key as before, and the target's KeyPlan is one of pairs. Every data key gets a pair wrap for the new node, and the older wraps stay. The other way is refused: an archive for pairs is not opened up to a P-384 key alone.
+
 ## When the node was stolen
 
 A restore keeps the data key wraps of the archive as they are, also those of a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave its wraps out:
 
 1. Take the node's recipient out of the target's KeyPlan.
 2. Add `--without-recipient T` to `plan` and `apply`, where `T` is the thumbprint that the KeyPlan listed for it (the `wrapping key id:` of `key check`), or the recipient label that the ids of its wraps end with. Give it once for each stolen node. It works with `--prepared` and with `--without-log`.
+3. **For a node with a pair, give it twice:** with the `pair label:` and with the `wrapping key id:`. A node that moved to pairs keeps its older wraps, and its key opens those too. When the archive has wraps under one of them only, the commands refuse the two together. Then run `plan` without the flag: the list of the next step shows which labels the archive has.
+4. **Run `plan` again and read its list** `data key wraps for recipients that the target's KeyPlan does not list`. It has the labels whose wraps the restore would write, each with the number of wraps. The commands cannot tell which labels belong to one node, so check that no label of the stolen node is left in it: neither its `pair label:` nor the label of its `wrapping key id:`. A node that only broke may stay in the list. When the list is empty, the plan does not print it.
 
-The plan shows how many wraps are left out, and `restore.started` records the labels.
+The list names a P-384 key by its recipient label. To get it from a `wrapping key id:`, put the id in `T`:
+
+```sh
+printf '%s=' "$T" | basenc --base64url -d | basenc --base32 -w0 | tr -d '=' | tr 'A-Z' 'a-z'; echo
+```
+
+The plan also shows how many wraps are left out, and `restore.started` records the labels.
 
 **This protects nothing that the thief has already read.** Whoever has the stolen node's key and an older copy of its wraps, from the node or from an earlier archive, can still use the data keys, which are the same after the restore. New generations of the data keys are the other half of the answer and are not built yet: only the data key of a KV store can be rotated (`sluis key rotate`), and that protects what is written afterwards. Treat every secret that the node could read as known to the thief: rotate it at its provider, and revoke the node's token keys.
 
