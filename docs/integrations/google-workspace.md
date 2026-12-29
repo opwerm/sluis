@@ -14,6 +14,15 @@ Google Workspace is the corporate directory in the common case. People sign in w
 - **Policy talks about groups that already exist.** "Members of `platform-engineers@example.org` may assume this role" needs the group's membership, which the adapter supplies and keeps fresh.
 - **A leaver loses access when the directory says so.** Membership changes reach sluis on the next refresh. A failed read is an error, never an empty answer that would remove everyone.
 
+## When you do not need the directory
+
+An installation with a few people can sign them in with Google and leave the directory out. sluis then holds no credential for your Workspace directory.
+
+- **Groups are bindings in the configuration.** A binding names a person by the account they sign in with, never by an e-mail address ([Policy](/reference/policy/)). A change to a Google group has no effect in sluis.
+- **An operator holds a person who leaves,** with `sluis persons hold`, which also ends their sign-ins ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). sluis does not see that a Google account was closed. Without a hold, the person's own session lasts until its absolute limit, 24 hours by default ([0018](/decisions/0018-sign-in-sessions/)), and an agent they allowed goes on until the limit of its session, 30 days by default ([The sign-in of an agent client](/integrations/applications/#the-sign-in-of-an-agent-client)). A passkey they added at sluis signs them in until their last sign-in at Google is older than `upstream_recheck`, 14 days by default. So the hold is a required step when somebody leaves, not a precaution.
+
+The directory is worth its credential when people come and go often, or when Google groups must decide who may do what.
+
 ## Integration kinds
 
 | Kind | What it does for Google |
