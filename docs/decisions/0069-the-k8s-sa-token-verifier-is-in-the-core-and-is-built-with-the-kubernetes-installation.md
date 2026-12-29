@@ -1,9 +1,11 @@
 # 0069 — The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0109
 **Date:** 2026-12-15
 
 Proposal: [issue #2094](https://github.com/truvity/sluis/issues/2094).
+
+> **Superseded (in part) by [0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/).** The verifier is built with the first program that needs it, on every installation, and not with the Kubernetes installation. The rest stands.
 
 ## Context
 

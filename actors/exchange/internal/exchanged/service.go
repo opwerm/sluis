@@ -178,6 +178,7 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 
 	subject, err := s.verifier.Verify(ctx, r.GetSubjectToken(), b)
 	if err != nil {
+		a.subject = subject // the workload of a token that verified and is refused; nil for every other refusal
 		// A public client that presents no credentials is known by the token it holds. The signature and the claims
 		// of that token have verified when its client turns out to be gone, so a deleted or revoked client gets the
 		// answer of one: invalid_client, as at the token endpoint of session (REQ-CLIENT-006). The audit reason stays
@@ -196,7 +197,7 @@ func (s *Service) run(ctx context.Context, r *exchangev2alpha1.TokenExchangeRequ
 	}
 	a.subject = subject
 	if subject.Kind != KindOwn {
-		// A proof of a trusted issuer is verified above, and its replay guard is set. What a workload may have for it
+		// A proof of a trusted issuer is verified above, and marked as used where its kind is. What a workload may have for it
 		// is a decision about a Workload, and policy's contract has no facts for one yet.
 		// planned: workload exchange, with the first workload consumer (#961)
 		return nil, invalidRequest(reasonProofKind)
@@ -468,6 +469,12 @@ func (s *Service) Check(ctx context.Context) []string {
 		path := "exchange_trust.issuers[" + strconv.Itoa(i) + "]"
 		if ti.GetIssuer() == "" || ti.GetProofKind() == "" || ti.GetProofKind() == KindOwn || len(ti.GetAudiences()) == 0 {
 			bad = append(bad, path)
+			continue
+		}
+		if len(ti.GetKeys()) > 0 {
+			if _, err := declaredKeys(ti.GetKeys()); err != nil {
+				bad = append(bad, path+".keys")
+			}
 			continue
 		}
 		if _, err := CheckURL(ti.GetJwksUri(), development(b)); err != nil {

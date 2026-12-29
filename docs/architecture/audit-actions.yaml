@@ -1377,6 +1377,10 @@ actions:
         fields: {acr: {type: text}, amr: {items: text, max: 16}}
       client:
         fields: {id: {type: text, required: true}, method: {type: word, required: true}, authenticated: {type: bool, required: true}}
+      # The workload whose Kubernetes token verified (ADR 0109): its SPIFFE ID, the pod that showed the token, and the digest of
+      # the token's issuer and jti, by which two uses of one token are found.
+      workload:
+        fields: {id: {type: text, required: true}, pod: {type: ident, required: true}, pod_uid: {type: ident, required: true}, proof_sha384: {type: hex96, required: true}}
     example:
       tenant: acme
       subject: true

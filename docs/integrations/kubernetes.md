@@ -20,9 +20,9 @@ Kubernetes appears twice here. A **workload** in a cluster proves itself to slui
 
 | Kind | What it does for Kubernetes |
 |---|---|
-| `WorkloadVerifier` | The `k8s-sa-token` verifier driver of `exchange` checks a projected ServiceAccount token against the issuing cluster's published key set and returns `cluster`, `namespace` and `name` as attributes. It holds no secret ([0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). It is planned and is a core part of its own, built with the Kubernetes installation and not tied to [KV](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/) ([0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)). |
+| `WorkloadVerifier` | The `k8s-sa-token` verifier driver of `exchange` checks a projected ServiceAccount token against the issuing cluster's published key set and returns `cluster`, `namespace` and `name` as attributes. It holds no secret ([0022](/decisions/0022-workload-identity-and-host-enrolment/#proofs-and-the-exchange)). It is built in part: a token is checked and recorded ([The token of a workload](#the-token-of-a-workload)), and what a workload may get for it is planned ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)). |
 
-Kubernetes has no adapter and no connection: nothing of a cluster is stored in sluis, and no credential for a cluster exists. The published key set is cached as the temp kind `VerifierKeyCache`, for as long as HTTP caching allows and 24 hours at most.
+Kubernetes has no adapter and no connection: nothing of a cluster is stored in sluis, and no credential for a cluster exists. The keys of a cluster stand in the configuration, or its published key set is cached as the temp kind `VerifierKeyCache`, for as long as HTTP caching allows and 24 hours at most.
 
 Signing in to the API server is a client profile: each cluster is one OIDC client (`k8s:<cluster>`) that reads the `groups` claim, and sluis lists those clusters for the person. sluis has no minter for Kubernetes: the API server trusts sluis as an issuer, so a service-account token is not minted ([0025](/decisions/0025-integrations/#credential-minters)).
 
@@ -30,11 +30,48 @@ sluis does **not** call `TokenReview`, which would need a kubeconfig per cluster
 
 ## What sluis asks the vendor for
 
-**For the verifier:** the cluster's issuer URL and the address of its public key set. A cluster is declared once in `ExchangeTrust`; a row that is malformed is refused when the configuration loads, and `sluis config check` reports it before it is published.
+**For the verifier:** the cluster's issuer URL and its public keys, or the address of its key set. A cluster is declared once in `ExchangeTrust`; an entry that is malformed is refused when the configuration loads, and `sluis config check` reports it before it is published.
 
 **For the API server sign-in:** nothing from the cluster. The cluster's owner points the API server at sluis's issuer URL, the client id, the username claim and the `groups` claim, and binds RBAC to the group names.
 
 The signing algorithm has to match, so the API server must accept ES384. An `AuthenticationConfiguration` file does; with the older flags, set `--oidc-signing-algs=ES384`. Access and exchanged tokens are always ES384, and the per-audience RS256 exception changes only the ID tokens of a client, so it does not help an API server that accepts nothing but RS256 ([0006](/decisions/0006-keys-and-sealing/#named-exceptions)).
+
+## The token of a workload
+
+A pod asks Kubernetes for a token whose audience is sluis, with a [projected volume](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#serviceaccount-token-volume-projection), and Kubernetes keeps a valid one in the file:
+
+```yaml
+volumes:
+  - name: sluis-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: token
+            audience: https://sluis.example.com
+            expirationSeconds: 3600
+```
+
+The same token stays in the file for most of its life, so the program may show it more than once. In exchange sluis refuses a token that
+
+- is for any audience beside the one that the entry names;
+- lives longer than an hour from `iat` to `exp`, or has no `iat`;
+- names no pod, as an old token from a Secret does, or has no `jti`.
+
+**Whoever copies the token of a pod can use it at sluis until it ends.** Every use of a token that verified is in the audit log, with the workload, the pod and a digest that is the same for each use of one token.
+
+The cluster is an entry of `ExchangeTrust`, and the `Boundary` has a `trust_domain`, the first part of the name of each workload: `spiffe://prod.example.com/k8s/main/ns/storage/sa/backups`.
+
+```json
+{"default": {"issuers": [{
+  "issuer": "https://k8s.example.com",
+  "proof_kind": "k8s-sa-token",
+  "cluster": "main",
+  "audiences": ["https://sluis.example.com"],
+  "keys": [{"kid": "...", "kty": "RSA", "alg": "RS256", "use": "sig", "n": "...", "e": "AQAB"}]
+}]}}
+```
+
+`keys` holds the public keys of the cluster, member by member as `kubectl get --raw /openid/v1/jwks` prints them. sluis then needs no network to check a token, and only who may write the configuration can add a key. **Add a new key before the cluster signs with it:** until then the tokens of the new key are refused, and the log names the unknown key id. For a cluster that somebody else runs, use `jwks_uri`, the address of the key set, in place of `keys`; an entry has one of the two ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
 
 ## What policy controls
 
@@ -53,7 +90,7 @@ The signing algorithm has to match, so the API server must accept ES384. An `Aut
 
 Names and keys are [illustrative](/integrations/#examples-are-illustrative).
 
-1. Declare the cluster for the verifier.
+1. Declare the cluster for the verifier ([The token of a workload](#the-token-of-a-workload)).
 2. Point the API server at sluis: an EKS identity-provider configuration, the `--oidc-*` flags, or an `AuthenticationConfiguration` file.
 3. Write the groups and the client in the policy.
 4. A person runs `sluis login`, then [`sluis kubeconfig`](/reference/cli/#credentials-for-kubectl-and-the-aws-tools) with the cluster's audience, server and CA; `kubectl` then runs `sluis kube` for each token. A CI job uses the exchange action (planned) with `audiences: k8s:<cluster>`.
@@ -65,11 +102,7 @@ KUBECONFIG=prod.kubeconfig kubectl auth whoami
 ```
 
 ```yaml
-# ExchangeTrust and InstallationClient, config kinds (example)
-clusters:
-  prod:
-    issuer: https://oidc.cluster.example.org/id/EXAMPLE
-    jwks_uri: https://oidc.cluster.example.org/id/EXAMPLE/keys
+# InstallationClient, a config kind (example)
 client:
   id: k8s:prod
   groups_claim: groups

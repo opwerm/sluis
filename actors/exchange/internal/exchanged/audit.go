@@ -115,6 +115,10 @@ func (a *attempt) event(err error) audit.Event {
 	if len(token) > 0 {
 		sluis["token"] = token
 	}
+	if a.subject != nil && a.subject.K8s != nil {
+		w := a.subject.K8s
+		sluis["workload"] = map[string]any{"id": w.ID, "pod": w.Pod, "pod_uid": w.PodUID, "proof_sha384": w.Proof}
+	}
 	if a.agent != "" {
 		sluis["agent"] = a.agent
 	}

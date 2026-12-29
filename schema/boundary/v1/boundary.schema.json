@@ -96,6 +96,14 @@
           "minimum": 0,
           "maximum": 4294967295,
           "description": "how many agent sessions of one agent client a person may have at one resource at a time (ADR 0018 \"Agent sessions\"): 0 or absent is the default of 5, at most 20, which store@ checks at load"
+        },
+        "trust_domain": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^$|^[a-z0-9._-]{1,255}$",
+          "description": "the SPIFFE trust domain of the boundary, the first part of the name of each of its workloads (0022, 0109): lower-case letters, digits, `.`, `-` and `_`, such as \"prod.example.com\". Empty is a boundary that names no workload."
         }
       },
       "required": [
