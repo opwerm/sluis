@@ -105,6 +105,8 @@ func Targets(boundary string) []Target {
 			Procedure: policyv2alpha1connect.PolicyServiceDecideProcedure, Rule: CallGraph, Who: "policy"},
 		{ID: "adapter", Service: "adapter-upstream-oidc", Socket: fmt.Sprintf("/run/sluis/adapter-upstream-oidc/%s.sock", b), Kind: Connect,
 			Procedure: integrationv2alpha1connect.UpstreamServiceBeginProcedure, Rule: CallGraph, Who: "adapter-upstream-oidc"},
+		{ID: "adapter-r2", Service: "adapter-cloudflare", Socket: fmt.Sprintf("/run/sluis/adapter-cloudflare/%s.sock", b), Kind: Connect,
+			Procedure: integrationv2alpha1connect.CredentialMinterServiceMintProcedure, Rule: CallGraph, Who: "adapter-cloudflare"},
 		// The console refuses a call that no page of its host sent, so the probe that gets past the guard is answered and changes nothing.
 		{ID: "console", Service: "console", Socket: fmt.Sprintf("/run/sluis/console/%s.sock", b), Kind: Connect,
 			Procedure: consolev2alpha1connect.OperatorServiceWhoAmIProcedure, Rule: CallGraph, Who: "console",
