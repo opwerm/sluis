@@ -9,10 +9,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"sluis.id/gen/go/sluis/sessions/v2alpha1/sessionsv2alpha1connect"
 )
 
+// noPrograms is what a command that ended something adds when no program had a session.
+const noPrograms = "no session of this person ended at a program in the last 24 hours\n"
+
 // serveSessions gives the fake issuer a SessionsService that answers each call with status and body, and records the
-// method and the request.
+// method and the request. ListLogouts, the call that every end makes after it, has an answer of its own (f.logouts) and is not
+// among the calls.
 func serveSessions(f *fakeIDP, status *int, answer *string) *kvCalls {
 	calls := &kvCalls{}
 	f.mu.Lock()
@@ -23,6 +29,18 @@ func serveSessions(f *fakeIDP, status *int, answer *string) *kvCalls {
 		_ = json.Unmarshal(b, &body)
 		calls.mu.Lock()
 		defer calls.mu.Unlock()
+		if r.URL.Path == sessionsv2alpha1connect.SessionsServiceListLogoutsProcedure {
+			person, _ := body["person"].(string)
+			listed, list := 200, `{}`
+			f.mu.Lock()
+			if f.logouts != nil {
+				listed, list = f.logouts(f.logoutCalls, person)
+			}
+			f.logoutCalls++
+			f.mu.Unlock()
+			kvAnswer(w, listed, list)
+			return
+		}
 		calls.methods = append(calls.methods, strings.TrimPrefix(r.URL.Path, "/sluis.sessions.v2alpha1.SessionsService/"))
 		calls.auth = append(calls.auth, r.Header.Get("Authorization"))
 		calls.bodies = append(calls.bodies, body)
@@ -78,7 +96,7 @@ func TestSessionsEndByNumberSendsTheHandleOfTheListThatWasShown(t *testing.T) {
 	if code := ta.do("sessions", "end", "--person", "up/bob", "--session", "2"); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	if got := ta.out.String(); got != "ended: 1 browser sign-ins, 2 sessions of applications and devices, 0 agent sessions\n" {
+	if got := ta.out.String(); got != "ended: 1 browser sign-ins, 2 sessions of applications and devices, 0 agent sessions\n"+noPrograms {
 		t.Errorf("text = %q", got)
 	}
 	sent := calls.bodies[1]

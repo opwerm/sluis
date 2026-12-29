@@ -24,7 +24,8 @@ const (
 	ActionChainEnd  = "session.chain.end"
 	ActionUserInfo  = "session.userinfo"
 	ActionRevoke    = "session.revoke"
-	// ActionSessionList and ActionSessionEnd are an operator's calls over another person's sign-ins (ADR 0098).
+	// ActionSessionList and ActionSessionEnd are an operator's calls over another person's sign-ins (ADR 0098). The first is also
+	// the reading of which programs were told that one ended (ADR 0108).
 	ActionSessionList = "session.list"
 	ActionSessionEnd  = "session.end"
 	// ActionPersonHold, ActionPersonRelease and ActionPersonHolds are an operator's calls over another person's hold (ADR 0099).

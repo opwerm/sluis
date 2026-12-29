@@ -8,6 +8,8 @@ Proposal: [issue #793](https://github.com/truvity/sluis/issues/793).
 
 > **Amended 2026-12-28 by [0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/).** Under "Decision": the closed list of what `policy` allows root on a node has two calls more, to list the passkeys of a person and to remove one, and `sluis persons passkeys` and `remove-passkey` take `--local` too.
 
+> **Amended 2026-12-29 by [0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/).** Under "Decision": the closed list also has `session.list`, for one call: root on a node reads at which programs a session of a person ended and whether each was told, with `sluis persons logouts --local`. The list of a person's sign-ins themselves is not on the socket.
+
 ## Context
 
 [0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/) gives an operator the command that shuts a person out. The operator is a signed-in person, and cannot hold themselves.

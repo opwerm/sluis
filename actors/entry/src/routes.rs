@@ -269,9 +269,10 @@ pub(crate) const KV_PUT_METADATA: &[&str] = &[
 pub(crate) const KV_CUSTOM_METADATA: &[&str] = &["pairs"];
 pub(crate) const KV_REWRAP: &[&str] = &["store", "page_size", "page_token"];
 
-/// The requests of `SessionsService` (ADR 0098), by the proto names; `Authorization` is a header.
+/// The requests of `SessionsService` (ADR 0098, ADR 0108), by the proto names; `Authorization` is a header.
 pub(crate) const SESSIONS_API_LIST: &[&str] = &["person"];
 pub(crate) const SESSIONS_API_END: &[&str] = &["person", "all", "session", "list", "agent"];
+pub(crate) const SESSIONS_API_LIST_LOGOUTS: &[&str] = &["person"];
 
 /// The requests of `PersonsService` (ADR 0099, ADR 0106), by the proto names; `Authorization` is a header.
 pub(crate) const PERSONS_API_HOLD: &[&str] = &["person", "reason"];
@@ -427,6 +428,7 @@ mod tests {
         for (name, list) in [
             ("ListRequest", SESSIONS_API_LIST),
             ("EndRequest", SESSIONS_API_END),
+            ("ListLogoutsRequest", SESSIONS_API_LIST_LOGOUTS),
         ] {
             assert_eq!(fields(SESSIONS, name), set(list, &[]), "{name}");
         }

@@ -6,8 +6,8 @@ package main
 // --local the caller is root on a node and there is no token (persons_local.go).
 //
 // `hold` ends every sign-in and agent session of the person after the hold is in place, unless --keep-sign-ins says
-// otherwise, and says which of the two was done when only one was. It is the same with and without --local. The passkeys
-// of a person are in persons_passkeys.go.
+// otherwise, and says which of the two was done when only one was. Then it says which programs were told (persons_logouts.go).
+// It is the same with and without --local. The passkeys of a person are in persons_passkeys.go.
 
 import (
 	"context"
@@ -46,6 +46,8 @@ type personsOut struct {
 	ApplicationsEnded  uint32 `json:"applications_ended,omitempty"`
 	Incomplete         bool   `json:"incomplete,omitempty"`
 	AgentSessionsEnded uint32 `json:"agent_sessions_ended,omitempty"`
+	// The members of `logouts`, and of the two commands above after they ended sign-ins.
+	programsOut
 	// The member of `release`.
 	NotHeld bool `json:"not_held,omitempty"`
 	// The members of `holds`.
@@ -91,7 +93,7 @@ func (a *app) personsHoldCommand() command {
 			if err != nil {
 				return err
 			}
-			return personsHold(ctx, way, person, reason, !keep, res)
+			return a.personsHold(ctx, way, person, reason, !keep, res)
 		},
 	}
 }
@@ -231,7 +233,7 @@ func unsure(way personsWay, err error) error {
 	return fmt.Errorf("%w; run %s to see whether the person is held", err, way.listCommand())
 }
 
-func personsHold(ctx context.Context, way personsWay, person, reason string, end bool, res *result) error {
+func (a *app) personsHold(ctx context.Context, way personsWay, person, reason string, end bool, res *result) error {
 	reply, err := way.hold(ctx, person, reason)
 	if err != nil {
 		return unsure(way, err)
@@ -248,7 +250,9 @@ func personsHold(ctx context.Context, way personsWay, person, reason string, end
 	if end {
 		endErr = endAll(ctx, way, person, out)
 		if endErr == nil {
-			said += "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded)
+			var programs string
+			programs, out.programsOut = a.told(ctx, way, person)
+			said += "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded) + "\n" + programs
 		}
 	}
 	res.Text = said
@@ -256,6 +260,8 @@ func personsHold(ctx context.Context, way personsWay, person, reason string, end
 	var missing string
 	if out.RecordMissing {
 		missing = "the person IS held, but the audit record of the hold is missing"
+		// The error is about the record. What was ended, and which programs know it, is still true.
+		res.TextWithError = endErr == nil
 	}
 	switch {
 	case endErr != nil:

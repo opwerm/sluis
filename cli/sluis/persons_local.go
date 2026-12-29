@@ -1,9 +1,10 @@
 package main
 
 // The --local form of `sluis persons` (docs/reference/cli.md, "The --local form"; ADR 0105): root on a node where `session`
-// runs holds a person, releases one, lists who is held, or lists and removes the passkeys of a person, over the admin socket of
-// `session` on that node. It is for the day on which no operator can sign in, or the only operator's account is the stolen
-// one. So this form reads no sign-in, asks no issuer and opens no browser: nothing in this file has a token to send.
+// runs holds a person, releases one, lists who is held, lists and removes the passkeys of a person, or lists the programs that were
+// told of the end of a session (persons_logouts.go), over the admin socket of `session` on that node. It is for the day on which
+// no operator can sign in, or the only operator's account is the stolen one. So this form reads no sign-in, asks no issuer and
+// opens no browser: nothing in this file has a token to send.
 
 import (
 	"context"
@@ -59,6 +60,9 @@ type personsWay interface {
 	removePasskey(ctx context.Context, person, passkey string) (*personsv2alpha1.RemovePasskeyResponse, error)
 	// end ends the sign-ins and agent sessions of the person once. The answer is nil when nothing is known of it.
 	end(ctx context.Context, person string) (*sessionsOut, error)
+	// logouts lists where a session of the person ended, and logoutsCommand is the command that shows it.
+	logouts(ctx context.Context, person string) (*sessionsv2alpha1.ListLogoutsResponse, error)
+	logoutsCommand(person string) string
 	// endAgain says how a person ends what a hold left, and endAfterRemoval what the removal of a passkey left.
 	endAgain(person string) string
 	endAfterRemoval(person string) string
@@ -79,23 +83,27 @@ func (a *app) personsWay(ctx context.Context, issuer string, l localFlags) (pers
 		}
 		return &personsSignIn{a: a, issuer: issuer, call: call}, nil
 	}
+	boundary := "" // stays empty with --socket, which then names the node's session by itself
 	if l.socket == "" {
 		if a.boundary == "" || !validBoundary(a.boundary) {
 			return nil, cli.Usage(errors.New("name the boundary with --boundary"))
 		}
-		l.socket = filepath.Join(sessionRunPrefix, a.boundary, "admin.sock")
+		boundary = a.boundary
+		l.socket = filepath.Join(sessionRunPrefix, boundary, "admin.sock")
 	}
 	hc, url := rpc.Dial(l.socket)
 	return &personsRoot{
 		socket:   l.socket,
+		boundary: boundary,
 		persons:  personsv2alpha1connect.NewPersonsServiceClient(hc, url, rpc.ClientOptions()...),
 		sessions: sessionsv2alpha1connect.NewSessionsServiceClient(hc, url, rpc.ClientOptions()...),
 	}, nil
 }
 
-// personsRoot is root on a node.
+// personsRoot is root on a node. The boundary is empty when the command line named the socket.
 type personsRoot struct {
 	socket   string
+	boundary string
 	persons  personsv2alpha1connect.PersonsServiceClient
 	sessions sessionsv2alpha1connect.SessionsServiceClient
 }

@@ -42,6 +42,7 @@ pub(crate) struct Clients {
 pub(crate) enum Method {
     List,
     End,
+    ListLogouts,
     Hold,
     Release,
     ListHolds,
@@ -56,6 +57,7 @@ pub(crate) fn route(path: &str) -> Option<(&'static str, Option<Method>)> {
         let method = match name {
             "List" => Some(Method::List),
             "End" => Some(Method::End),
+            "ListLogouts" => Some(Method::ListLogouts),
             _ => None,
         };
         return Some((SESSIONS_ROUTE, method));
@@ -76,6 +78,7 @@ impl Method {
         match self {
             Self::List => routes::SESSIONS_API_LIST,
             Self::End => routes::SESSIONS_API_END,
+            Self::ListLogouts => routes::SESSIONS_API_LIST_LOGOUTS,
             Self::Hold => routes::PERSONS_API_HOLD,
             Self::Release => routes::PERSONS_API_RELEASE,
             Self::ListHolds => routes::PERSONS_API_LIST_HOLDS,
@@ -90,6 +93,7 @@ impl Method {
 pub(crate) enum Request {
     List(pb::ListRequest),
     End(pb::EndRequest),
+    ListLogouts(pb::ListLogoutsRequest),
     Hold(persons::HoldRequest),
     Release(persons::ReleaseRequest),
     ListHolds(persons::ListHoldsRequest),
@@ -103,6 +107,7 @@ pub(crate) fn request(method: Method, raw: &[u8]) -> Result<Request, Bad> {
     Ok(match method {
         Method::List => Request::List(typed(v)?),
         Method::End => Request::End(typed(v)?),
+        Method::ListLogouts => Request::ListLogouts(typed(v)?),
         Method::Hold => Request::Hold(typed(v)?),
         Method::Release => Request::Release(typed(v)?),
         Method::ListHolds => Request::ListHolds(typed(v)?),
@@ -125,6 +130,12 @@ pub(crate) async fn call(
         )),
         Request::End(r) => json(serde_json::to_vec(
             &sessions.end_with_options(r, opts).await?.into_owned(),
+        )),
+        Request::ListLogouts(r) => json(serde_json::to_vec(
+            &sessions
+                .list_logouts_with_options(r, opts)
+                .await?
+                .into_owned(),
         )),
         Request::Hold(r) => json(serde_json::to_vec(
             &persons.hold_with_options(r, opts).await?.into_owned(),
@@ -182,6 +193,10 @@ mod tests {
         assert_eq!(bad(Method::End, r#"{"session":-1}"#), Bad::Syntax);
         assert_eq!(bad(Method::End, "[]"), Bad::Syntax);
         assert_eq!(
+            bad(Method::ListLogouts, r#"{"person":"a","all":true}"#),
+            Bad::Unknown
+        );
+        assert_eq!(
             bad(Method::Release, r#"{"person":"a","reason":"b"}"#),
             Bad::Unknown
         );
@@ -205,6 +220,10 @@ mod tests {
         assert_eq!(
             route("/sluis.sessions.v2alpha1.SessionsService/Hold"),
             Some(("sessions_api", None))
+        );
+        assert_eq!(
+            route("/sluis.sessions.v2alpha1.SessionsService/ListLogouts"),
+            Some(("sessions_api", Some(Method::ListLogouts)))
         );
         assert_eq!(route("/sluis.kv.v2alpha1.KvService/Get"), None);
     }

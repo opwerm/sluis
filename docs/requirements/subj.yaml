@@ -1073,7 +1073,7 @@ requirements:
       - {kind: integration-test, ref: "sluis persons hold --local reads no saved sign-in, opens no browser and sends no token"}
   - id: REQ-SUBJ-077
     area: SUBJ
-    statement: "policy MUST allow root on a node to hold a person, release one, list who is held, list a person's passkeys, remove one and end a person's sessions, and nothing else, whatever the policy files say."
+    statement: "policy MUST allow root on a node to hold a person, release one, list who is held, list a person's passkeys, remove one, end a person's sessions and read which programs were told, and nothing else, whatever the policy files say."
     rationale: "A mistake in the policy files must not close the last way in, and root on a node must gain no other right through sluis (ADR 0105)."
     level: MUST
     source: design-decision
@@ -1083,7 +1083,7 @@ requirements:
     standards: []
     issues: [793]
     verification:
-      - {kind: integration-test, ref: "a policy set with a forbid for everybody still allows the six actions; another action, another asker and a question that also names a person are refused"}
+      - {kind: integration-test, ref: "a policy set with a forbid for everybody still allows the seven actions; another action, another asker and a question that also names a person are refused"}
   - id: REQ-SUBJ-078
     area: SUBJ
     statement: "session MUST remove one passkey of a person for an operator whom policy allows, or for root on a node, and leave the person's other passkeys as they are."
@@ -1152,3 +1152,18 @@ requirements:
     issues: [885]
     verification:
       - {kind: integration-test, ref: "no answer, log line or audit record of the two calls holds the credential id, the public key or the user handle of a passkey"}
+  - id: REQ-SUBJ-083
+    area: SUBJ
+    statement: "After it ended a person's sign-ins, the command MUST show for each program whether it was told, and a list that fails changes neither what it says was done nor its exit code."
+    rationale: "After a theft the next question is where the thief is still signed in, and an operator without the right to list must still trust that the hold is in place (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    verification:
+      - {kind: integration-test, ref: "persons hold, persons remove-passkey and sessions end print one line for each program, the worst state first, and ask again until no program waits or ten seconds have passed"}
+      - {kind: integration-test, ref: "with a list that is refused, not served, not available or never answered, the command says what was ended, why the programs are not shown and which command shows them, and exits as before"}
+      - {kind: integration-test, ref: "with --keep-sign-ins, after sessions end --agent and after an end that found nothing, no program is asked for"}

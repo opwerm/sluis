@@ -933,7 +933,7 @@ State with a time to live, kept in the temp engine.
 | [`AgentSessionGate`](#agentsessiongate) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`DeviceCode`](#devicecode) | boundary | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`SessionChain`](#sessionchain) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
-| [`LogoutDelivery`](#logoutdelivery) | boundary | plain | none | [`signin`](/reference/actors/#signin) |
+| [`LogoutDelivery`](#logoutdelivery) | boundary | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`BrowserSession`](#browsersession) | boundary+tenant | sealed | none | [`signin`](/reference/actors/#signin) |
 | [`WebAuthnChallenge`](#webauthnchallenge) | boundary | hashed | none | [`signin`](/reference/actors/#signin) |
 | [`UpstreamSession`](#upstreamsession) | boundary+tenant | hashed | none | [`signin`](/reference/actors/#signin) |
@@ -1006,13 +1006,14 @@ Interactive or agent chain: the hash of the current refresh token and its genera
 
 ### `LogoutDelivery`
 
-A logout token that signin still owes a client (ADR 0060): the client, the sid, the number of attempts, the time of the next one and whether it is dead. It holds no subject, no token and no address, so it is plain. Boundary-scoped: the sender loop acts with no person, so there is no grant. It is written in the same batch as the delete of the SessionChain, claimed by a conditional update before each attempt, deleted when delivered, and a dead one stays until it expires.
+A session of a client that ended, and whether the client was told (ADR 0060, ADR 0108): the client, the sid, the tenant, the number of attempts, the time of the next one, and the state: pending, done, untold (the client declares no address) or dead. The person is a keyed hash of the subject, the same as in by_subject of a BrowserSession; it holds no subject, no account, no token and no address. Boundary-scoped: the sender loop acts with no person, so there is no grant. It is written in the same batch as the delete of the SessionChain and claimed by a conditional update before each attempt, and it stays until it expires, 24 hours after the end of the session. by_state holds the state, so that the loop reads only what is pending.
 
-- **Class:** temp; scope boundary; plain; profile none; product layer core; serves the work family.
+- **Class:** temp; scope boundary; hashed; profile none; product layer core; serves the work family. Holds personal data.
 - **Writer:** [`signin`](/reference/actors/#signin).
 - **Readers:** [`signin`](/reference/actors/#signin).
 - **Exportable:** no; **backed up:** no.
 - **Lifetime:** default 24h; maximum 24h.
+- **Indexes:** `by_subject`, `by_state`, besides listing by tenant.
 
 ### `BrowserSession`
 

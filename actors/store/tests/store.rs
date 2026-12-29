@@ -409,10 +409,17 @@ async fn a_chain_ends_and_its_logout_delivery_is_written_in_one_batch() {
         3600,
     );
     f.write(vec![chain], &g(&f)).await.unwrap();
+    let indexed = |o, state: &[u8]| {
+        with_index(
+            with_index(with_ttl(o, 86_400), "by_state", state),
+            "by_subject",
+            &[7; 32],
+        )
+    };
     let delivery = || {
-        with_ttl(
+        indexed(
             op(Verb::CREATE, "logout-delivery", "", "s1", b"owed"),
-            86_400,
+            b"pending",
         )
     };
     let end = |version| {
@@ -441,6 +448,29 @@ async fn a_chain_ends_and_its_logout_delivery_is_written_in_one_batch() {
         f.get("logout-delivery", "", "s1").await.unwrap().item.value,
         b"owed"
     );
+    // The kind has no tenant and its indexes work all the same (ADR 0108). The sender loop has no grant, so it writes with
+    // none, and an item whose state changed is found under the new one alone.
+    let found = async |index: &str, value: &[u8]| {
+        f.list(ListRequest {
+            kind: "logout-delivery".into(),
+            index: index.into(),
+            index_value: value.to_vec(),
+            ..ListRequest::default()
+        })
+        .await
+        .unwrap()
+        .items
+        .len()
+    };
+    assert_eq!(found("by_state", b"pending").await, 1);
+    let done = op(Verb::UPDATE, "logout-delivery", "", "s1", b"told");
+    f.write(vec![with_version(indexed(done, b"done"), 1)], b"")
+        .await
+        .unwrap();
+    assert_eq!(found("by_state", b"pending").await, 0);
+    assert_eq!(found("by_state", b"done").await, 1);
+    assert_eq!(found("by_subject", &[7; 32]).await, 1);
+    assert_eq!(found("by_subject", &[8; 32]).await, 0);
 }
 
 /// A release of a person removes the version of the hold that it wrote itself (ADR 0099), so a write of the very same bytes

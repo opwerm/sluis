@@ -17,13 +17,14 @@ import (
 )
 
 // The admin socket of session (ADR 0105): root on the node holds a person, releases one, lists who is held, lists the passkeys of
-// a person and removes one (ADR 0106), and ends the sign-ins and agent sessions of a person, without a sign-in. It
+// a person and removes one (ADR 0106), ends the sign-ins and agent sessions of a person, and reads which programs were told
+// of such an end (ADR 0108), without a sign-in. It
 // is the way in when the only operator's account is stolen, so the operator can be named as everybody else can. It is a socket of
 // its own, mode 0600, that kits/go/adminsocket opens to root alone before it reads a request, and it exists only when Options name
 // it.
 //
-// The calls are those of the persons service and the end of the sessions service, with the same messages, steps, order of the
-// record and answers. Only the way in differs: there is no token, a request that carries one is refused, and policy is
+// The calls are those of the persons service, and End and ListLogouts of the sessions service, with the same messages, steps,
+// order of the record and answers. Only the way in differs: there is no token, a request that carries one is refused, and policy is
 // asked the question of root on this node, which no policy file answers. Nothing else is served there, and a call on the
 // socket of entry never comes here: rootCalls is mounted on the admin socket alone, and asRoot takes no call without the peer
 // that the admin socket read.
@@ -129,7 +130,13 @@ func (r rootCalls) End(ctx context.Context, req *connect.Request[sessionsv2alpha
 	return r.s.end(ctx, req.Msg, r.s.asRoot(req.Header()))
 }
 
-// adminHandler is everything the admin socket serves. Of the sessions service it is End alone.
+// ListLogouts says which programs were told that a session of a person ended.
+func (r rootCalls) ListLogouts(ctx context.Context, req *connect.Request[sessionsv2alpha1.ListLogoutsRequest]) (*connect.Response[sessionsv2alpha1.ListLogoutsResponse], error) {
+	return r.s.listLogouts(ctx, req.Msg, r.s.asRoot(req.Header()))
+}
+
+// adminHandler is everything the admin socket serves. Of the sessions service it is End and ListLogouts: the list of sign-ins
+// is not served, because its handle is sealed for an operator.
 func (s *Service) adminHandler() http.Handler {
 	// The end of sessions stops before the deadline of its call, so a call without one gets the default of every socket.
 	opts := adminsocket.HandlerOptions(adminReadLimit, connect.WithInterceptors(rpc.DefaultDeadline(rpc.DefaultDeadlineValue)))
@@ -138,6 +145,8 @@ func (s *Service) adminHandler() http.Handler {
 	mux.Handle(path, h)
 	mux.Handle(sessionsv2alpha1connect.SessionsServiceEndProcedure,
 		connect.NewUnaryHandler(sessionsv2alpha1connect.SessionsServiceEndProcedure, rootCalls{s}.End, opts...))
+	mux.Handle(sessionsv2alpha1connect.SessionsServiceListLogoutsProcedure,
+		connect.NewUnaryHandler(sessionsv2alpha1connect.SessionsServiceListLogoutsProcedure, rootCalls{s}.ListLogouts, opts...))
 	return mux
 }
 

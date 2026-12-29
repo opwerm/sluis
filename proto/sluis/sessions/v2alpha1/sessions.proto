@@ -14,8 +14,11 @@
 // order; End takes the handle and the number of one of them, so a number never names a session other than the one that was shown
 // under it. The two kinds are numbered apart.
 //
-// `session` also answers End, with `all` alone, to root on its node, on a socket of its own (0105): there a token is refused and
-// no policy file has a say.
+// ListLogouts says at which programs a session of the person ended in the last 24 hours, and whether each was told (0108). Its right
+// is that of List, `session.list`, and so is its record. It never waits for a program.
+//
+// `session` also answers End, with `all` alone, and ListLogouts to root on its node, on a socket of its own (0105): there a token is
+// refused and no policy file has a say.
 syntax = "proto3";
 
 package sluis.sessions.v2alpha1;
@@ -26,6 +29,7 @@ import "google/protobuf/timestamp.proto";
 service SessionsService {
   rpc List(ListRequest) returns (ListResponse);  // the browser sign-ins and agent sessions of a person (session.list)
   rpc End(EndRequest) returns (EndResponse);     // ends one of them, or all (session.end)
+  rpc ListLogouts(ListLogoutsRequest) returns (ListLogoutsResponse);  // the programs where a session of the person ended, and whether each was told (session.list)
 }
 
 // Application is an application that was signed in under a browser sign-in and still renews its tokens.
@@ -82,4 +86,23 @@ message EndResponse {
   bool already_ended = 3;         // the one sign-in or agent session that was named had ended before
   bool incomplete = 4;            // a bound was reached with sessions left: the same call again goes on
   uint32 agent_sessions_ended = 5;  // agent sessions that this call ended
+}
+
+message ListLogoutsRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+}
+
+// Logout is one session of the person that ended at a program. A program where several ended has several.
+message Logout {
+  string client = 1;                           // the client id of the program
+  string state = 2;                            // "told": it answered with success. "not_reached": session goes on trying. "given_up": it refused the notice, or never answered. "no_address": it declares no logout address, and nobody told it
+  uint32 attempts = 3;                         // how many times session has called the program
+  google.protobuf.Timestamp ended_at = 4;      // when the session ended at sluis
+  google.protobuf.Timestamp decided_at = 5;    // when the state became told, given_up or no_address
+  google.protobuf.Timestamp next_attempt = 6;  // with not_reached: not before this
+}
+
+message ListLogoutsResponse {
+  repeated Logout logouts = 1;  // the session that ended last comes first; each is listed for 24 hours after its end
+  bool more = 2;                // not every one is listed
 }

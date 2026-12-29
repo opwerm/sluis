@@ -177,6 +177,9 @@
       "agents_listed": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
+      "caller": {
+       "$ref": "defs.schema.json#/$defs/word"
+      },
       "client": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
@@ -186,8 +189,17 @@
       "listed": {
        "$ref": "defs.schema.json#/$defs/uint"
       },
+      "logouts_listed": {
+       "$ref": "defs.schema.json#/$defs/uint"
+      },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
+      },
+      "node": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "peer_uid": {
+       "$ref": "defs.schema.json#/$defs/uint"
       },
       "person": {
        "$ref": "defs.schema.json#/$defs/ident"

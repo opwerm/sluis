@@ -327,6 +327,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **`--person` alone does not say who exists.** An account that nobody has, and one of another tenant, is refused like any other that policy does not give the caller. Only a caller who may act on the account is told that no person has it (exit 1).
 - **The number is of the list you saw.** `list` stores a sealed handle of its answer, and `end --session N` or `end --agent N` sends it: a session that began or ended since cannot move another one under the number. Sign-ins and agent sessions are numbered apart. A handle works for ten minutes and only for its caller. Without a list, or with one that is too old, `end --session` and `end --agent` are refused (exit 3): list again. The stored file is in `$XDG_CONFIG_HOME/sluis/sessions` and holds no token and no session id.
 - **Ending does what "sign out everywhere" does** to each sign-in it ends: its refresh tokens are refused, and the applications that asked for it are told by back-channel logout. An access token that was already issued stays valid until it expires.
+- **After `--all` and `--session` it says which programs were told,** and waits up to ten seconds for them ([Which programs were told](#which-programs-were-told)). After `--agent` it does not: an agent session has no session at a program.
 - **One of `--session` and `--all` is required,** and not both.
 - **Not everything may end in one call.** When a bound is reached, the command says `not everything ended, run it again` and exits 1.
 - Text output names no session id. A step-up rule in policy may ask for a fresh `sluis login` (exit 3).
@@ -349,6 +350,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **A hold is made even when it cannot be recorded.** The command then says that the person **is** held and that the audit record is missing, and exits 1.
 - **A release is recorded first.** When the record cannot be made, the person stays held.
 - **It ends the sign-ins too,** because the hold may be for a stolen account. After the hold is in place it calls [`sessions end --all`](#the-sign-ins-of-another-person), again while not everything ended, up to a bound. This needs the right to end sessions, `session.end`, so give it to everybody who may hold. When ending is refused or fails, the command says that the person **is** held and that the sign-ins were not all ended (exit 3 or 1).
+- **Then it says which programs were told,** and waits up to ten seconds for them ([Which programs were told](#which-programs-were-told)). The person is out before the wait begins.
 - **`--keep-sign-ins` is for somebody who comes back soon:** the held person is refused all the same, and a release gives them back the sign-ins that have not run out.
 - **When the answer to `hold` is lost** or says that sluis cannot answer, the person may be held. Run `holds`.
 - **The list is bounded:** at most 1000 holds, and at most 1.5 MiB. The command then says that there are more. Past 1000 holds, the listed ones are not sure to be the newest.
@@ -367,10 +369,37 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **The class** is `hardware`, or `synced` for a passkey that can leave its device.
 - **You cannot remove a passkey of your own** (exit 3), because a thief who signs in with the stolen one could remove the good ones. Root on a node can ([below](#the---local-form)). You can list your own.
 - **A removal is recorded first.** When the record cannot be made, nothing is removed. When the removal is recorded and then not made, the command says so and exits 1: run it again.
-- **It ends the sign-ins too,** because sluis does not know which of them the thief started. This needs the right to end sessions, `session.end`. When ending is refused or fails, the command says that the passkey **is** removed and that the sign-ins were not all ended (exit 3 or 1).
+- **It ends the sign-ins too,** because sluis does not know which of them the thief started. This needs the right to end sessions, `session.end`. When ending is refused or fails, the command says that the passkey **is** removed and that the sign-ins were not all ended (exit 3 or 1). Then it says [which programs were told](#which-programs-were-told).
 - **When the answer is lost,** run `passkeys` to see whether the passkey is still there.
 - **The last passkey can be removed.** The person then signs in at the identity provider, and can add a new one.
 - **An older backup still has the passkey.** [`store restore prepare`](#store-restore-prepare) leaves it out when it reads the audit log.
+
+### Which programs were told
+
+A program that keeps a session of its own goes on until it hears that the sign-in ended. `sluis persons logouts` lists the programs where a session of a person ended in the last 24 hours, and says whether sluis told each of them ([0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/)). `persons hold`, `persons remove-passkey` and `sessions end` print the same lines after they ended sign-ins.
+
+| Command | Does | Exit codes |
+|---|---|---|
+| `sluis persons logouts --person UPSTREAM/VALUE [--issuer URL]` | Prints one line for each program, the ones to look at first on top | 0, 1, 2, 3 |
+
+```text
+programs where a session of this person ended in the last 24 hours:
+  shop  given up 2026-12-28T10:00:03Z, attempts 1: end the session at the program
+  chat  no logout address: it was not told, and its session lives until its own limit
+  mail  not reached yet: attempts 1, the next one at 2026-12-28T10:00:16Z
+  wiki  told 2026-12-28T10:00:03Z (2 sessions)
+```
+
+- **`given up`:** the program refused the notice, or did not answer after 20 attempts. End the session at the program ([A logout that was not delivered](/operations/logout-delivery/)).
+- **`no logout address`:** the program declares no `backchannel_logout_uri`, so nobody told it. End the session at the program, or wait for its own limit.
+- **`not reached yet`:** sluis goes on trying, for about eleven hours.
+- **`told`:** the program answered with success. That does not prove that it ended its session.
+- **One line for each program.** Where several sessions ended, the line shows the worst of them, in the order above, and how many there are: `(2 sessions)`, or `(1 of 3 sessions)` when the others are better off.
+- **It lists every end of the last 24 hours,** also a sign-out of the person themselves. When there is none, it says `no session of this person ended at a program in the last 24 hours`. An access token of an agent is not in it: it has no session at a program, and it ends by itself.
+- **The commands that end sign-ins wait up to ten seconds,** and ask at most five times while a program is not reached yet. Then they name the command that shows the rest. `sluis persons logouts` itself does not wait.
+- **It needs the right to list sign-ins,** `session.list`, and is recorded as such a list. An operator without it still holds and ends: the command says that it may not show the programs, and its exit code does not change. The same goes for a list that fails for another reason.
+- **An account that nobody has** is answered as for [`sluis sessions`](#the-sign-ins-of-another-person). No session id is shown.
+- **The answer is bounded:** at most 1000 ended sessions. The command then says that not every program is listed.
 
 ### The `--local` form
 
@@ -383,6 +412,7 @@ With `--local` these commands run as root on a node where `session` runs, and ne
 | `sluis persons holds --local --boundary B [--socket PATH]` | Prints who is held | 0, 1, 2, 3 |
 | `sluis persons passkeys --local --boundary B --person UPSTREAM/VALUE [--socket PATH]` | Prints the passkeys of the person | 0, 1, 2, 3 |
 | `sluis persons remove-passkey --local --boundary B --person UPSTREAM/VALUE --passkey ID [--keep-sign-ins] [--socket PATH]` | Removes the passkey, then ends every sign-in and agent session of the person | 0, 1, 2, 3 |
+| `sluis persons logouts --local --boundary B --person UPSTREAM/VALUE [--socket PATH]` | Prints [which programs were told](#which-programs-were-told) that a session of the person ended | 0, 1, 2, 3 |
 
 - **It speaks to the admin socket of `session`,** `/run/sluis/session/BOUNDARY/admin.sock` (`--socket PATH` names another). The socket answers root alone. For another user the command exits 3 and says to run it as root. Where there is no socket it exits 1 and says to run it on a node where `session` runs.
 - **It uses no token:** it reads no saved sign-in, asks no issuer and opens no browser. `--issuer` with `--local` is a usage error (exit 2), and so is `--socket` without it.
@@ -585,8 +615,8 @@ And these where they apply:
 | `kubeconfig` | `kubeconfig` | The kubeconfig, as one string of YAML. Text output prints it alone. |
 | `aws` | `aws` | `{ "Version", "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration" }`, the names of `credential_process`. Text output prints it alone; an AWS profile needs the text form. |
 | `kv` | every `kv` command | `{ "store" }`, with `path` or `folder`; `version` and `created_at` (`get`, `put`); `data`, the value as JSON, and `custom_metadata` (`get`); `names` (`list`); `metadata`, the `Metadata` of the contract in proto3 JSON with the proto names (`metadata`); `versions`, a list of `{ "version", "state", "created_at", "deleted_at" }` with the state `live`, `deleted` or `destroyed` (`delete`, `undelete`, `destroy --versions`); `secret_destroyed` (`destroy --secret`); `rewrap`, `{ "versions_seen", "versions_rewrapped", "generation" }`, also when the command fails after the first page (`rewrap`). Text output of `get` is the value alone. |
-| `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `agent_sessions_ended`, `already_ended` and `incomplete`, the last also when the command fails; for `list` also `agents`, a list of `{ "agent", "client", "resource_client", "scopes", "changing_scopes", "started_at", "ends_at", "refreshed_at" }`, and `more_agents`. A member that is empty, zero or false is left out. |
-| `persons` | every `persons` command | `{ "person" }` for all but `holds`. For `hold` also `held`, `already_held` and `record_missing`, and when it ends the sign-ins `sign_ins_ended`, `applications_ended`, `agent_sessions_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_by_node", "held_at", "reason" }`, with `held_by_node`, the node, for a hold of root in place of `held_by`, and `more` and `unreadable`. For `passkeys`: `passkeys`, a list of `{ "id", "added_at", "last_used_at", "class", "model" }`, which is there also when it is empty. For `remove-passkey`: `passkey`, the full id; `removed`; `passkeys_left`, there once the passkey is gone, also when it is 0; and the members of the ended sign-ins, as for `hold`. A member that is empty, zero or false is left out. |
+| `sessions` | `sessions list`, `sessions end` | `{ "person" }`; for `list` also `sign_ins`, a list of `{ "session", "started_at", "ends_at", "proved_at", "passkey", "applications": [{ "client", "refreshed_at" }] }`, and `more`, `more_applications`, `unreadable`; for `end` also `sign_ins_ended`, `applications_ended`, `agent_sessions_ended`, `already_ended` and `incomplete`, the last also when the command fails; for `list` also `agents`, a list of `{ "agent", "client", "resource_client", "scopes", "changing_scopes", "started_at", "ends_at", "refreshed_at" }`, and `more_agents`. `end` also has the members of `persons logouts` below, after `--all` and `--session`. A member that is empty, zero or false is left out. |
+| `persons` | every `persons` command | `{ "person" }` for all but `holds`. For `hold` also `held`, `already_held` and `record_missing`, and when it ends the sign-ins `sign_ins_ended`, `applications_ended`, `agent_sessions_ended` and `incomplete`; these are also there when the command fails after the hold. For `release` also `not_held`. For `holds`: `holds`, a list of `{ "person", "held_by", "held_by_node", "held_at", "reason" }`, with `held_by_node`, the node, for a hold of root in place of `held_by`, and `more` and `unreadable`. For `passkeys`: `passkeys`, a list of `{ "id", "added_at", "last_used_at", "class", "model" }`, which is there also when it is empty. For `remove-passkey`: `passkey`, the full id; `removed`; `passkeys_left`, there once the passkey is gone, also when it is 0; and the members of the ended sign-ins, as for `hold`. For `logouts`, and for `hold` and `remove-passkey` after they ended the sign-ins: `programs`, a list of `{ "client", "state", "sessions", "sessions_in_state", "attempts", "ended_at", "decided_at", "next_attempt" }`, which is there also when it is empty, with the state `given_up`, `no_address`, `not_reached` or `told`, the worst of the sessions that ended there; and `more_programs`. When the list cannot be had after an end, `programs_not_shown` says why in place of `programs`. A member that is empty, zero or false is left out. |
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |

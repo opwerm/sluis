@@ -106,7 +106,7 @@ func TestPersonsHoldEndsTheSignIns(t *testing.T) {
 	if code := ta.do(hold...); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	want := "the person is held\nended: 2 browser sign-ins, 1 sessions of applications and devices, 0 agent sessions\n"
+	want := "the person is held\nended: 2 browser sign-ins, 1 sessions of applications and devices, 0 agent sessions\n" + noPrograms
 	if ta.out.String() != want || len(ends.methods) != 1 || ends.methods[0] != "End" || ends.bodies[0]["person"] != "up/bob" {
 		t.Fatalf("out %q, ends %v %v", ta.out.String(), ends.methods, ends.bodies)
 	}

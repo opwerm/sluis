@@ -972,3 +972,92 @@ requirements:
     tests: [actors/session/internal/sessiond/agent_refresh_test.go]
     verification:
       - {kind: integration-test, ref: "an agent session whose consent names a scope that the person does not hold gets a token without it; a scope that the person loses is gone at the next refresh"}
+  - id: REQ-SESS-065
+    area: SESS
+    statement: "session MUST keep the item of a logout delivery until 24 hours after the end of its session, whatever became of it, and never longer."
+    rationale: "An operator asks after the program answered, and the item is data about a person, so it must also go (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go]
+    verification:
+      - {kind: integration-test, ref: "a delivery that is answered, given up, or left without an address keeps its item and the expiry that the item was made with"}
+      - {kind: integration-test, ref: "a finished item is never sent again"}
+  - id: REQ-SESS-066
+    area: SESS
+    statement: "When a session ends in a way that its client is told of, and the client declares no logout address, session MUST store that the client was not told."
+    rationale: "A program that nobody tells is where a thief stays signed in the longest, so silence about it would mislead the operator (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go]
+    verification:
+      - {kind: integration-test, ref: "a person with two programs that have an address and one that has none: the third is stored as not told, in the write that ends the session"}
+      - {kind: integration-test, ref: "a client whose declaration cannot be read is decided later by the loop, and one that loses its address while it waits is stored as not told"}
+      - {kind: integration-test, ref: "an agent session of a client without an address stores nothing"}
+  - id: REQ-SESS-067
+    area: SESS
+    statement: "The item of a logout delivery MUST name the person by a keyed hash alone, and hold no subject, account or name."
+    rationale: "The item is stored as it is, without a seal, so whoever reads the store must not learn who was signed in where (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go]
+    verification:
+      - {kind: integration-test, ref: "no byte of an item of any state holds the subject or the account of the person"}
+  - id: REQ-SESS-068
+    area: SESS
+    statement: "session MUST list at which programs a session of a person ended only to a caller whom policy gives session.list on the account that was named, after the reading was recorded."
+    rationale: "It says as much about a person as the list of their sign-ins, so it has the same right and the same record (ADR 0098, ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go, actors/entry/tests/edge.rs]
+    verification:
+      - {kind: integration-test, ref: "a caller without the right and an account that nobody has get the answers of a list of sign-ins, and items of another person or another tenant are never shown"}
+      - {kind: integration-test, ref: "with an audit log that takes nothing there is no answer, and the call returns while a program is still waiting"}
+  - id: REQ-SESS-069
+    area: SESS
+    statement: "The list of the programs where a session ended MUST NOT hold the sid of a session, in its answer or in its record."
+    rationale: "The sid names a session at the program, and an operator needs the program and not the session (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go]
+    verification:
+      - {kind: integration-test, ref: "no answer, log line or audit record of the call holds the sid or the subject"}
+  - id: REQ-SESS-070
+    area: SESS
+    statement: "The loop that sends logout tokens MUST read only the deliveries that wait, but for a pass over all of them when session starts and every five minutes."
+    rationale: "Finished items stay for a day, so a loop that read them every few seconds would slow down with every sign-out, and an older session writes items that no index finds (ADR 0108)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [780]
+    tests: [actors/session/internal/sessiond/logouts_test.go]
+    verification:
+      - {kind: integration-test, ref: "with finished items in the store the rounds of the loop read none of them"}
+      - {kind: integration-test, ref: "an item that an older session wrote, without a person and without an index, is found and delivered"}

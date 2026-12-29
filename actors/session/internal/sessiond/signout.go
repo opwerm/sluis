@@ -62,10 +62,18 @@ func (s *Service) sessionAlive(ctx context.Context, tenant, id string) (bool, er
 	return true, nil
 }
 
-// sessionChain is a human chain under one browser session, as the listing found it.
+// sessionChain is a chain of a person, as the listing found it.
 type sessionChain struct {
-	id, clientID string
-	version      uint64
+	id, clientID, subject string
+	agent                 bool
+	version               uint64
+}
+
+// listedChain is the sessionChain of an item.
+func listedChain(it store.Item[*sessionv2alpha1.SessionChain]) sessionChain {
+	return sessionChain{
+		id: it.ID, clientID: it.Value.GetClientId(), subject: it.Value.GetSubject(), agent: it.Value.GetClass() == chainClassAgent, version: it.Version,
+	}
 }
 
 // chainsUnder lists the person's human chains that name the browser session.
@@ -84,7 +92,7 @@ func (s *Service) chainsUnder(ctx context.Context, tenant, subject, session stri
 		for _, it := range items {
 			c := it.Value
 			if c.GetClass() == chainClassHuman && c.GetBrowserSession() == session && equal(c.GetSubject(), subject) {
-				out = append(out, sessionChain{id: it.ID, clientID: c.GetClientId(), version: it.Version})
+				out = append(out, listedChain(it))
 			}
 		}
 		if token = next; token == "" {
@@ -140,10 +148,15 @@ func (s *Service) endChains(ctx context.Context, tenant string, chains []session
 // endChainsFor is endChains with the reason that each record names.
 func (s *Service) endChainsFor(ctx context.Context, tenant string, chains []sessionChain, grant []byte, now time.Time, reason string) (int, error) {
 	n := 0
-	for _, c := range chains {
+	var index []byte
+	for i, c := range chains {
 		tc := &tokenCtx{tenant: tenant, client: &configv2alpha1.InstallationClient{Id: c.clientID}, now: now, action: actionSignout}
-		// The client of each chain that ends here is told (ADR 0060).
-		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reason, true)
+		// The chains are of one person, so key@ is asked once.
+		if i == 0 || c.subject != chains[i-1].subject {
+			index = s.logoutIndex(ctx, c.subject)
+		}
+		// The client of each chain that ends here is told, or the item says that it declares no address (ADR 0060, ADR 0108).
+		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reason, true, &logoutPerson{index: index, agent: c.agent})
 		if err != nil {
 			return n, err
 		}

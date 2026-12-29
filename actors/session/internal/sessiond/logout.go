@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	commonv1alpha1 "atoom.id/common/gen/atoom/common/v1alpha1"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
@@ -29,16 +31,24 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// Back-channel logout (OpenID Connect Back-Channel Logout 1.0, ADR 0060).
+// Back-channel logout (OpenID Connect Back-Channel Logout 1.0, ADR 0060, ADR 0108).
 //
-// A chain that the person's sign-out ends, or that the reuse of a code or of a refresh token ends, leaves a LogoutDelivery
-// item, written in the same batch as the delete of the chain, when its client declares a backchannel_logout_uri. Nothing
-// else writes one: the client that revokes a token knows, a chain that expires ends at the client by the same limit, and a
-// client learns at its refresh that a chain is dead.
+// A chain that a sign-out, an operator, or the reuse of a code or of a refresh token ends, leaves a LogoutDelivery item,
+// written in the same batch as the delete of the chain. The item is pending when its client declares a
+// backchannel_logout_uri, and untold when it declares none. Nothing else writes one: the client that revokes a token knows,
+// a chain that expires ends at the client by the same limit, and a client learns at its refresh that a chain is dead. An
+// agent session leaves none at a client without an address: it is no session at a program.
 //
-// The loop (RunLogouts) delivers the items. A replica claims an item by a conditional update before it sends, so two
+// The loop (RunLogouts) delivers what is pending. A replica claims an item by a conditional update before it sends, so two
 // replicas do not send one attempt; a replica that dies after its claim leaves the item to be claimed again when the claim
 // has run out. A request never waits for the loop.
+//
+// An item stays until 24 hours after the end of its session, whatever became of it, so that an operator can see which
+// programs were told (logouts.go). The loop does not read what is finished: it lists by the index by_state. Every write gives
+// an item its indexes again, because store@ replaces them all at each write. A replica of a version before the indexes writes
+// items without them, and takes them away from an item that it claims; it keeps the fields that it does not know. So
+// each replica reads every item once when it starts and every logoutFullPass after that, and sooner while it knows of a
+// pending item without an index. The older replica lists every item and skips the states that it does not know.
 //
 // The address and the answer of a client are in no log line and no record.
 
@@ -55,6 +65,7 @@ const (
 	logoutClaim          = time.Minute      // how long a claimed item is left alone; longer than an attempt
 	logoutDeadAtLeast    = time.Hour        // an item is given up no later than this before it expires
 	logoutPoll           = 5 * time.Second  // how often the loop looks for due items when nothing wakes it
+	logoutFullPass       = 5 * time.Minute  // how often it reads every item, and not only those the index calls pending
 	logoutConcurrent     = 32               // attempts at one time in a replica
 	logoutPerClient      = 4                // of them to one client, so that a slow client holds no more
 	logoutTokenLifetime  = 2 * time.Minute  // the exp of a logout token (REQ-SESS-009)
@@ -62,11 +73,16 @@ const (
 	logoutPage           = 100
 )
 
-// The states of a LogoutDelivery.
+// The states of a LogoutDelivery. Every one but pending is the end: such an item is never sent again.
 const (
 	logoutPending = "pending"
-	logoutDead    = "dead"
+	logoutDone    = "done"   // the client answered with success
+	logoutUntold  = "untold" // the client declares no address
+	logoutDead    = "dead"   // the client refused, or never answered
 )
+
+// indexByState is the index that the loop reads by; its value is the state.
+const indexByState = "by_state"
 
 // logoutKind is the address segment of the kind LogoutDelivery.
 const logoutKind = "logout-delivery"
@@ -83,7 +99,8 @@ type logoutSender struct {
 	mu       sync.Mutex
 	items    map[string]string // sid to client, of the attempts in flight
 	clients  map[string]int
-	starved  bool // an item was left out for a limit: the next attempt to end wakes the loop
+	starved  bool      // an item was left out for a limit: the next attempt to end wakes the loop
+	fullAt   time.Time // when the loop reads every item again; zero at the start
 	wg       sync.WaitGroup
 	wake     chan struct{}
 	dead     atomic.Uint64
@@ -155,28 +172,57 @@ func (l *logoutSender) poke() {
 	}
 }
 
-// logoutNotice is the operation that writes the delivery of a chain that ends, nil when its client registered no address.
-// When the declaration cannot be read it is written all the same: the loop reads the declaration again before each
-// attempt and deletes what nobody asked for, so an outage costs an item too many and never one too few.
-func (s *Service) logoutNotice(ctx context.Context, clientID, sid string, now time.Time) (*storev2alpha1.Operation, error) {
+// logoutPerson is what the notice of a chain that ends says about whose it was.
+type logoutPerson struct {
+	index []byte // the person's by_subject value of a BrowserSession; nil when key@ could not make it
+	agent bool   // an agent held the chain
+}
+
+// logoutIndex names the person of a delivery: the keyed hash under which their browser sessions are found. Without key@ there
+// is none, and the end of a session does not wait for it: the client is told all the same, and the item is in no list.
+func (s *Service) logoutIndex(ctx context.Context, subject string) []byte {
+	ix, err := s.sessionSubjectIndex(ctx, subject)
+	if err != nil {
+		return nil // logged where it failed
+	}
+	return ix
+}
+
+// logoutIndexes are the index entries of an item, which every write of it gives again.
+func logoutIndexes(v *sessionv2alpha1.LogoutDelivery) []*commonv1alpha1.IndexEntry {
+	out := []*commonv1alpha1.IndexEntry{{Name: indexByState, Value: []byte(v.GetState())}}
+	if len(v.GetPersonIndex()) > 0 {
+		out = append(out, &commonv1alpha1.IndexEntry{Name: indexBySubject, Value: v.GetPersonIndex()})
+	}
+	return out
+}
+
+// logoutNotice is the operation that writes the delivery of a chain that ends: pending when its client declares an address,
+// and untold when it declares none. For an agent session at a client with no address it is nil. When the declaration cannot be
+// read the item is pending: the loop reads the declaration again before each attempt, so an outage never leaves a client untold
+// that has an address.
+func (s *Service) logoutNotice(ctx context.Context, tenant, clientID, sid string, p logoutPerson, now time.Time) (*storev2alpha1.Operation, error) {
+	d := &sessionv2alpha1.LogoutDelivery{
+		ClientId: clientID, Sid: sid, Tenant: tenant, PersonIndex: p.index, State: logoutPending,
+		NextAttempt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(logoutTTL)),
+	}
 	cl, err := s.opts.Config.Client(ctx, clientID)
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, nil
-	case err != nil:
+	case err != nil && !errors.Is(err, store.ErrNotFound):
 		slog.Error("dependency failed", "dependency", "client", "code", connect.CodeOf(err).String())
-	case cl.GetBackchannelLogoutUri() == "":
-		return nil, nil
+	case err != nil || cl.GetBackchannelLogoutUri() == "":
+		if p.agent {
+			return nil, nil
+		}
+		d.State, d.NextAttempt, d.DecidedAt = logoutUntold, nil, timestamppb.New(now)
 	}
-	v, err := proto.MarshalOptions{Deterministic: true}.Marshal(&sessionv2alpha1.LogoutDelivery{
-		ClientId: clientID, Sid: sid, State: logoutPending,
-		NextAttempt: timestamppb.New(now), ExpiresAt: timestamppb.New(now.Add(logoutTTL)),
-	})
+	v, err := proto.MarshalOptions{Deterministic: true}.Marshal(d)
 	if err != nil {
 		return nil, internal("logout_delivery", err)
 	}
 	return &storev2alpha1.Operation{
 		Verb: storev2alpha1.Verb_CREATE, Address: &typev2alpha1.Address{Kind: logoutKind, Id: sid}, Value: v, Ttl: durationpb.New(logoutTTL),
+		Indexes: logoutIndexes(d),
 	}, nil
 }
 
@@ -225,27 +271,83 @@ func (s *Service) RunLogouts(ctx context.Context) {
 	}
 }
 
-// dispatchLogouts starts an attempt for each item that is due, within the limits. It does not wait for them.
+// logoutItem is a LogoutDelivery as a listing found it. indexed says that the listing by state finds it.
+type logoutItem struct {
+	id      string
+	version uint64
+	v       *sessionv2alpha1.LogoutDelivery
+	indexed bool
+}
+
+// logoutItems reads one page of the items: those that the index maps to the value, or every one without an index.
+func (s *Service) logoutItems(ctx context.Context, req *storev2alpha1.ListRequest) ([]logoutItem, string, error) {
+	req.Kind = logoutKind
+	res, err := s.opts.Store.List(ctx, connect.NewRequest(req))
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]logoutItem, 0, len(res.Msg.GetItems()))
+	for _, it := range res.Msg.GetItems() {
+		v := &sessionv2alpha1.LogoutDelivery{}
+		if err := proto.Unmarshal(it.GetValue(), v); err != nil {
+			_ = internal("logout_delivery", err) // Logged here; one item that cannot be read does not stop the others.
+			continue
+		}
+		out = append(out, logoutItem{
+			id: it.GetAddress().GetId(), version: it.GetVersion(), v: v,
+			indexed: slices.ContainsFunc(it.GetIndexes(), func(e *commonv1alpha1.IndexEntry) bool { return e.GetName() == indexByState }),
+		})
+	}
+	return out, res.Msg.GetNextPageToken(), nil
+}
+
+// dispatchLogouts starts an attempt for each item that is due, within the limits. It does not wait for them. It reads what the
+// index calls pending, and when a full pass is due every item.
 func (s *Service) dispatchLogouts(ctx context.Context) {
 	now := s.now()
+	full := !now.Before(s.out.fullAt)
+	nextFull := now.Add(logoutFullPass)
 	token := ""
 	for ctx.Err() == nil {
-		items, next, err := s.deliveries.List(ctx, "", store.PageSize(logoutPage), store.PageToken(token))
+		req := &storev2alpha1.ListRequest{PageSize: logoutPage, PageToken: token}
+		if !full {
+			req.Index, req.IndexValue = indexByState, []byte(logoutPending)
+		}
+		items, next, err := s.logoutItems(ctx, req)
 		if err != nil {
 			slog.Error("dependency failed", "dependency", "store", "code", connect.CodeOf(err).String())
 			return
 		}
 		for _, it := range items {
-			v := it.Value
-			if v.GetState() != logoutPending || now.Before(v.GetNextAttempt().AsTime()) || !s.out.acquire(it.ID, v.GetClientId()) {
+			due := it.v.GetNextAttempt().AsTime()
+			switch {
+			case it.v.GetState() != logoutPending:
+				// An older replica gave it up and wrote it without the index that names its person.
+				if !it.indexed && len(it.v.GetPersonIndex()) > 0 {
+					s.putLogout(ctx, it.id, it.v, it.version)
+				}
+				continue
+			case !it.indexed:
+				// Only a full pass finds it, until an attempt writes it back with its index. It is not written before that: a
+				// replica that has claimed it writes the outcome at the version of its claim.
+				if again := now.Add(logoutPoll); due.Before(again) {
+					nextFull = again
+				} else if due.Before(nextFull) {
+					nextFull = due
+				}
+			}
+			if now.Before(due) || !s.out.acquire(it.id, it.v.GetClientId()) {
 				continue
 			}
 			go func() {
-				defer s.out.release(it.ID)
+				defer s.out.release(it.id)
 				s.deliverLogout(ctx, it)
 			}()
 		}
 		if token = next; token == "" {
+			if full {
+				s.out.fullAt = nextFull
+			}
 			return
 		}
 	}
@@ -256,30 +358,28 @@ type logoutOutcome int
 
 const (
 	logoutRetry   logoutOutcome = iota // no 2xx and no 400
-	logoutDone                         // 2xx
+	logoutTaken                        // 2xx
 	logoutRefused                      // 400: the client refused the token, and would refuse the next
 	logoutUnsent                       // sluis could not make the token: the client was not asked
 )
 
 // deliverLogout makes one attempt for an item as it was listed.
-func (s *Service) deliverLogout(ctx context.Context, it store.Item[*sessionv2alpha1.LogoutDelivery]) {
-	v := it.Value
+func (s *Service) deliverLogout(ctx context.Context, it logoutItem) {
+	v := it.v
 	cl, err := s.opts.Config.Client(ctx, v.GetClientId())
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-		s.dropLogout(ctx, it.ID, it.Version)
-		return
-	case err != nil:
+	case err != nil && !errors.Is(err, store.ErrNotFound):
 		// No attempt is counted for an outage of sluis's own.
 		slog.Error("dependency failed", "dependency", "client", "code", connect.CodeOf(err).String())
 		return
-	case cl.GetBackchannelLogoutUri() == "":
-		s.dropLogout(ctx, it.ID, it.Version)
+	case err != nil || cl.GetBackchannelLogoutUri() == "":
+		// The client declares no address any more. That is no alarm: the configuration says so.
+		s.decideLogout(ctx, it.id, it.version, v, logoutUntold)
 		return
 	}
 	if v.GetAttempts() >= logoutAttempts {
 		// The replica that made the last attempt died before it could say so.
-		s.giveUpLogout(ctx, it.ID, it.Version, v, reasonLogoutExhausted)
+		s.giveUpLogout(ctx, it.id, it.version, v, reasonLogoutExhausted)
 		return
 	}
 	b, err := s.opts.Config.Boundary(ctx)
@@ -290,7 +390,7 @@ func (s *Service) deliverLogout(ctx context.Context, it store.Item[*sessionv2alp
 	claimed := proto.Clone(v).(*sessionv2alpha1.LogoutDelivery)
 	claimed.Attempts++
 	claimed.NextAttempt = timestamppb.New(s.now().Add(logoutClaim))
-	version, ok := s.putLogout(ctx, it.ID, claimed, it.Version)
+	version, ok := s.putLogout(ctx, it.id, claimed, it.version)
 	if !ok {
 		return // another replica has it, or it is gone
 	}
@@ -299,31 +399,31 @@ func (s *Service) deliverLogout(ctx context.Context, it store.Item[*sessionv2alp
 		return // this replica stops: the claim runs out and the attempt is made again
 	}
 	switch outcome {
-	case logoutDone:
-		s.dropLogout(ctx, it.ID, version)
+	case logoutTaken:
+		s.decideLogout(ctx, it.id, version, claimed, logoutDone)
 		s.recordLogout(ctx, claimed, "")
 	case logoutRefused:
-		s.giveUpLogout(ctx, it.ID, version, claimed, reasonLogoutRefused)
+		s.giveUpLogout(ctx, it.id, version, claimed, reasonLogoutRefused)
 	case logoutUnsent:
 		// An outage of sluis's own (a node that waits to be unlocked, say) uses up no attempt of the client, however long it
 		// lasts. The item is given up all the same in the last hour before it expires, so that it is counted.
 		if s.now().Add(logoutClaim).After(claimed.GetExpiresAt().AsTime().Add(-logoutDeadAtLeast)) {
-			s.giveUpLogout(ctx, it.ID, version, v, reasonLogoutExhausted)
+			s.giveUpLogout(ctx, it.id, version, v, reasonLogoutExhausted)
 			return
 		}
 		again := proto.Clone(v).(*sessionv2alpha1.LogoutDelivery)
 		again.NextAttempt = claimed.GetNextAttempt()
-		s.putLogout(ctx, it.ID, again, version)
+		s.putLogout(ctx, it.id, again, version)
 	default:
 		slog.Info("logout not delivered", "client_id", claimed.GetClientId(), "sid", claimed.GetSid(), "attempt", claimed.GetAttempts())
 		next := s.now().Add(logoutWait(claimed.GetAttempts()))
 		if claimed.GetAttempts() >= logoutAttempts || next.After(claimed.GetExpiresAt().AsTime().Add(-logoutDeadAtLeast)) {
-			s.giveUpLogout(ctx, it.ID, version, claimed, reasonLogoutExhausted)
+			s.giveUpLogout(ctx, it.id, version, claimed, reasonLogoutExhausted)
 			return
 		}
 		again := proto.Clone(claimed).(*sessionv2alpha1.LogoutDelivery)
 		again.NextAttempt = timestamppb.New(next)
-		s.putLogout(ctx, it.ID, again, version)
+		s.putLogout(ctx, it.id, again, version)
 	}
 }
 
@@ -375,20 +475,25 @@ func (s *Service) attemptLogout(ctx context.Context, issuer string, development 
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, logoutAnswerRead))
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
-		return logoutDone
+		return logoutTaken
 	case res.StatusCode == http.StatusBadRequest:
 		return logoutRefused
 	}
 	return logoutRetry
 }
 
-// putLogout writes an item back at the version, keeping its end. ok is false when another writer moved it, or it is gone.
+// putLogout writes an item back at the version, keeping its end and giving it its indexes. ok is false when another writer
+// moved it, or it is gone.
 func (s *Service) putLogout(ctx context.Context, id string, v *sessionv2alpha1.LogoutDelivery, version uint64) (uint64, bool) {
 	ttl := v.GetExpiresAt().AsTime().Sub(s.now())
 	if ttl <= 0 {
 		return 0, false
 	}
-	it, err := s.deliveries.Update(ctx, "", id, v, version, store.WithTTL(ttl))
+	opts := []store.WriteOption{store.WithTTL(ttl)}
+	for _, e := range logoutIndexes(v) {
+		opts = append(opts, store.WithIndex(e.GetName(), e.GetValue()))
+	}
+	it, err := s.deliveries.Update(ctx, "", id, v, version, opts...)
 	if err != nil {
 		if !errors.Is(err, store.ErrVersion) && !errors.Is(err, store.ErrNotFound) {
 			slog.Error("dependency failed", "dependency", "store", "code", connect.CodeOf(err).String())
@@ -398,19 +503,18 @@ func (s *Service) putLogout(ctx context.Context, id string, v *sessionv2alpha1.L
 	return it.Version, true
 }
 
-func (s *Service) dropLogout(ctx context.Context, id string, version uint64) {
-	err := s.deliveries.Delete(ctx, "", id, version)
-	if err != nil && !errors.Is(err, store.ErrVersion) && !errors.Is(err, store.ErrNotFound) {
-		slog.Error("dependency failed", "dependency", "store", "code", connect.CodeOf(err).String())
-	}
+// decideLogout writes the end of a delivery: its state, and when that was. The item stays until it expires, so that an
+// operator can find it. False when another writer moved it.
+func (s *Service) decideLogout(ctx context.Context, id string, version uint64, v *sessionv2alpha1.LogoutDelivery, state string) bool {
+	end := proto.Clone(v).(*sessionv2alpha1.LogoutDelivery)
+	end.State, end.NextAttempt, end.DecidedAt = state, nil, timestamppb.New(s.now())
+	_, ok := s.putLogout(ctx, id, end, version)
+	return ok
 }
 
-// giveUpLogout marks the item dead, records it and counts it, once: only the replica whose write succeeds does. The item
-// stays until it expires, so that an operator can find it.
+// giveUpLogout marks the item dead, records it and counts it, once: only the replica whose write succeeds does.
 func (s *Service) giveUpLogout(ctx context.Context, id string, version uint64, v *sessionv2alpha1.LogoutDelivery, reason string) {
-	dead := proto.Clone(v).(*sessionv2alpha1.LogoutDelivery)
-	dead.State = logoutDead
-	if _, ok := s.putLogout(ctx, id, dead, version); !ok {
+	if !s.decideLogout(ctx, id, version, v, logoutDead) {
 		return
 	}
 	s.out.dead.Add(1)

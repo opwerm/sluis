@@ -43,6 +43,10 @@ type fakeSession struct {
 	passkeys *personsv2alpha1.ListPasskeysResponse
 	removal  *personsv2alpha1.RemovePasskeyResponse
 	passkey  string
+
+	// logouts and logoutsErr are the answer of ListLogouts; nil is an empty list.
+	logouts    *sessionsv2alpha1.ListLogoutsResponse
+	logoutsErr error
 }
 
 func (f *fakeSession) saw(method, person string, h http.Header) {
@@ -81,6 +85,14 @@ func (f *fakeSession) End(_ context.Context, r *connect.Request[sessionsv2alpha1
 	f.saw("End", r.Msg.GetPerson(), r.Header())
 	f.all = r.Msg.GetAll()
 	return connect.NewResponse(f.end), f.endErr
+}
+
+func (f *fakeSession) ListLogouts(_ context.Context, r *connect.Request[sessionsv2alpha1.ListLogoutsRequest]) (*connect.Response[sessionsv2alpha1.ListLogoutsResponse], error) {
+	f.saw("ListLogouts", r.Msg.GetPerson(), r.Header())
+	if f.logouts == nil {
+		return connect.NewResponse(&sessionsv2alpha1.ListLogoutsResponse{}), f.logoutsErr
+	}
+	return connect.NewResponse(f.logouts), f.logoutsErr
 }
 
 // onANode is an app on a node whose session answers with f. The app has a sign-in in its cache; the test fails when the
@@ -145,8 +157,8 @@ func TestPersonsLocalHoldsEndsAndReleasesWithoutASignIn(t *testing.T) {
 	if code := ta.do(hold...); code != 0 {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
-	want := "the person is held\nended: 2 browser sign-ins, 1 sessions of applications and devices, 3 agent sessions\n"
-	if ta.out.String() != want || strings.Join(f.calls, " ") != "Hold End" || f.reason != "a stolen laptop" || !f.all ||
+	want := "the person is held\nended: 2 browser sign-ins, 1 sessions of applications and devices, 3 agent sessions\n" + noPrograms
+	if ta.out.String() != want || strings.Join(f.calls, " ") != "Hold End ListLogouts" || f.reason != "a stolen laptop" || !f.all ||
 		f.persons[0] != "up/alice" || f.persons[1] != "up/alice" {
 		t.Fatalf("out %q, sent %v %v", ta.out.String(), f.calls, f.persons)
 	}

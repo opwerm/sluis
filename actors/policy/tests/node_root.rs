@@ -15,12 +15,13 @@ use sluis_proto::sluis::policy::v2alpha1::{
 };
 
 const PERSON: &str = "workforce/{{sub:alice}}";
-/// The six questions, each with the type of its resource.
-const QUESTIONS: [(&str, &str, &str); 6] = [
+/// The seven questions, each with the type of its resource.
+const QUESTIONS: [(&str, &str, &str); 7] = [
     ("person.hold", "Account", PERSON),
     ("person.release", "Account", PERSON),
     ("person.holds", "Boundary", "dev"),
     ("session.end", "Account", PERSON),
+    ("session.list", "Account", PERSON),
     ("person.passkeys", "Account", PERSON),
     ("person.passkey_remove", "Account", PERSON),
 ];
@@ -39,7 +40,7 @@ fn ask(action: &str, resource: (&str, &str)) -> DecideRequest {
     }
 }
 
-fn questions() -> [DecideRequest; 6] {
+fn questions() -> [DecideRequest; 7] {
     QUESTIONS.map(|(action, ty, id)| ask(action, (ty, id)))
 }
 
@@ -89,7 +90,6 @@ fn a_policy_that_names_root_on_a_node_is_refused_at_load() {
 fn every_other_action_and_every_other_peer_is_refused() {
     let e = Engine::build(&local_inputs()).unwrap_or_else(|e| panic!("{e}"));
     for (action, ty, id) in [
-        ("session.list", "Account", PERSON),
         ("token.issue", "Client", "example-app"),
         ("token.exchange", "Client", "example-app"),
     ] {
@@ -181,6 +181,7 @@ fn a_question_with_a_person_or_any_other_caller_in_it_is_refused() {
         ("person.hold", "Person", "p-1", "resource.type"),
         ("person.hold", "Account", "no-upstream", "resource.id"),
         ("session.end", "Boundary", "dev", "resource.type"),
+        ("session.list", "Boundary", "dev", "resource.type"),
         ("person.holds", "Account", PERSON, "resource.type"),
         ("person.holds", "Boundary", "other", "resource.id"),
         ("person.passkeys", "Boundary", "dev", "resource.type"),

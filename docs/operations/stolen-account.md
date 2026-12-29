@@ -18,12 +18,36 @@ An operator who can sign in, and whose own account is not the stolen one, does i
 
    ```text
    the person is held
-   ended: 2 browser sign-ins, 1 sessions of applications and devices, 1 agent sessions
+   ended: 2 browser sign-ins, 3 sessions of applications and devices, 1 agent sessions
+   programs where a session of this person ended in the last 24 hours:
+     chat  no logout address: it was not told, and its session lives until its own limit
+     mail  not reached yet: attempts 1, the next one at 2026-12-28T10:00:16Z
+     wiki  told 2026-12-28T10:00:03Z
+   sluis goes on trying; this command shows the rest: sluis persons logouts --local --boundary prod --person "workforce/u-1001"
    ```
+
+   The person is out at once. After that the command waits up to ten seconds for the programs to answer.
 
    When the command says that the person IS held but that something else failed, the person is out. Run the same command again for the rest.
 
-3. **Check it.**
+3. **Go to the programs where the thief may still be signed in.** A program that keeps a session of its own goes on until it hears that the sign-in ended. Work from the top of the list to its end:
+
+   | Line | What to do |
+   |---|---|
+   | `given up` | The program refused the notice, or did not answer for hours. End the person's session in the program, with its own means. Then look at [why it was not told](/operations/logout-delivery/). |
+   | `no logout address` | Nobody told the program. End the person's session there too. It ends by itself only at the program's own limit. |
+   | `not reached yet` | The program did not answer yet. sluis tries again for about eleven hours. Do not wait for it when the program matters: end the session there. |
+   | `told` | The program answered that it took the notice. That does not prove that it ended the session, so check a program that matters. |
+
+   Ask again later, until no line says `not reached yet`:
+
+   ```bash
+   sluis persons logouts --local --boundary prod --person workforce/u-1001
+   ```
+
+   The list holds every session of the person that ended in the last 24 hours, also one that they ended themselves. A program where the person had no session is not in it.
+
+4. **Check the hold.**
 
    ```bash
    sluis persons holds --local --boundary prod
@@ -33,14 +57,13 @@ An operator who can sign in, and whose own account is not the stolen one, does i
    "workforce/u-1001"  held since 2026-12-28T10:00:00Z by root on node "node1": "stolen laptop"
    ```
 
-4. **Know what still works, and until when.**
+5. **Know what else still works, and until when.**
    - An access token that is already out works until it expires, after one hour at most, and sooner where a shorter lifetime is declared.
    - Credentials that another system gave for such a token, for example those of AWS, last as long as that system says.
-   - An application with a session of its own keeps it until it ends there. An application that asked for it [is told](/architecture/#telling-applications-of-a-sign-out) that the sign-in ended. End the others in the application.
 
-5. **Replace what was stolen at the identity provider.** Change the password there, and remove the lost device and its sessions. Then look in the audit log for what the account did since the theft, such as a hold, a release or a new passkey.
+6. **Replace what was stolen at the identity provider.** Change the password there, and remove the lost device and its sessions. Then look in the audit log for what the account did since the theft, such as a hold, a release or a new passkey.
 
-6. **Look at the passkeys of the person.** A passkey that was added at sluis signs in without the identity provider, so a new password does not stop it.
+7. **Look at the passkeys of the person.** A passkey that was added at sluis signs in without the identity provider, so a new password does not stop it.
 
    ```bash
    sluis persons passkeys --local --boundary prod --person workforce/u-1001
@@ -53,7 +76,7 @@ An operator who can sign in, and whose own account is not the stolen one, does i
 
    Ask the person when they added each one, and on which device.
 
-7. **Remove the stolen passkey.** When it is not clear which one was stolen, remove all of them, one after the other.
+8. **Remove the stolen passkey.** When it is not clear which one was stolen, remove all of them, one after the other.
 
    ```bash
    sluis persons remove-passkey --local --boundary prod --person workforce/u-1001 --passkey k3vqm7x2a5bd
@@ -62,11 +85,15 @@ An operator who can sign in, and whose own account is not the stolen one, does i
    ```text
    the passkey k3vqm7x2a5bdfhjlnprtuwyac4eg6ik7moqsuwy2a4ce6gikmoqs is removed; the person has 1 left
    ended: 0 browser sign-ins, 0 sessions of applications and devices, 0 agent sessions
+   programs where a session of this person ended in the last 24 hours:
+     chat  no logout address: it was not told, and its session lives until its own limit
+     mail  told 2026-12-28T10:00:17Z
+     wiki  told 2026-12-28T10:00:03Z
    ```
 
    When the command says that the passkey is NOT removed, run it again. It is not removed either when the removal cannot be recorded: the hold is what keeps the thief out until then. A person who has no passkey left signs in at the identity provider, and can then add a new one.
 
-8. **Release the person** when what was stolen no longer signs in.
+9. **Release the person** when what was stolen no longer signs in.
 
    ```bash
    sluis persons release --local --boundary prod --person workforce/u-1001

@@ -451,16 +451,19 @@ message SessionChain {
   AgentConsent consent = 20;                       // what the person allowed the agent; only on a chain of the class "agent", which names no browser_session
 }
 
-// LogoutDelivery is the kind LogoutDelivery (0060): one logout token that signin still owes a client for a session that ended.
-// Its id is the sid. It holds no subject, no token and no address: the address is read from the client's declaration before
-// each attempt.
+// LogoutDelivery is the kind LogoutDelivery (0060, 0108): a session of a client that ended, and whether the client was told. Its
+// id is the sid. It holds no subject, no account, no token and no address: the person is a keyed index, and the address is read
+// from the client's declaration before each attempt.
 message LogoutDelivery {
   string client_id = 1;                        // the client to tell
   string sid = 2;                              // the session that ended
   uint32 attempts = 3;                         // how many attempts a replica has claimed
   google.protobuf.Timestamp next_attempt = 4;  // not before this; a claim moves it past the attempt, so two replicas do not send one
-  string state = 5;                            // "pending", or "dead" when sluis gave up (kept until it expires)
-  google.protobuf.Timestamp expires_at = 6;    // when the item ends; every write keeps this end, so a retry never extends it
+  string state = 5;                            // "pending", "done" (the client answered), "untold" (it declares no address) or "dead" (sluis gave up); all but the first are the end
+  google.protobuf.Timestamp expires_at = 6;    // when the item ends; every write keeps this end, so neither a retry nor a state extends it
+  google.protobuf.Timestamp decided_at = 7;    // when the state became "done", "untold" or "dead"; unset while it is pending, and on an item that an older version decided
+  bytes person_index = 8;                      // the person, as the by_subject index value of a BrowserSession: a keyed hash of the subject. Empty when an older version wrote the item, or when key@ could not make it
+  string tenant = 9;                           // the tenant of the session, because the kind has none in its address
 }
 
 // BrowserSession is the kind BrowserSession (0059): a person's sign-in in one browser, from the sign-in that began it to its

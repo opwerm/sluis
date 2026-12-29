@@ -81,7 +81,7 @@ func TestPersonsRemovePasskeyEndsTheSignIns(t *testing.T) {
 		t.Fatalf("exit = %d, stderr %q", code, ta.err.String())
 	}
 	want := "the passkey " + idA + " is removed; the person has 2 left\n" +
-		"ended: 2 browser sign-ins, 1 sessions of applications and devices, 0 agent sessions\n"
+		"ended: 2 browser sign-ins, 1 sessions of applications and devices, 0 agent sessions\n" + noPrograms
 	if ta.out.String() != want || calls.methods[0] != "RemovePasskey" || calls.bodies[0]["passkey"] != "abcdefgh2345a" ||
 		len(ends.methods) != 1 || ends.bodies[0]["all"] != true || ends.bodies[0]["person"] != "up/bob" {
 		t.Fatalf("out %q, sent %v %v, ends %v", ta.out.String(), calls.methods, calls.bodies, ends.bodies)
@@ -205,7 +205,7 @@ func TestPersonsLocalRemovesAPasskeyWithoutASignIn(t *testing.T) {
 	}
 	remove := []string{"persons", "remove-passkey", "--local", "--socket", sock, "--person", "up/alice", "--passkey", "abcdefgh2345"}
 	f.calls = nil
-	if code := ta.do(remove...); code != 0 || strings.Join(f.calls, " ") != "RemovePasskey End" || !f.all || f.passkey != "abcdefgh2345" {
+	if code := ta.do(remove...); code != 0 || strings.Join(f.calls, " ") != "RemovePasskey End ListLogouts" || !f.all || f.passkey != "abcdefgh2345" {
 		t.Fatalf("exit = %d, stderr %q, sent %v", code, ta.err.String(), f.calls)
 	}
 	f.calls = nil

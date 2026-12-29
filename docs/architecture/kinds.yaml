@@ -1350,14 +1350,16 @@ kinds:
     serves: work
     scope: boundary
     class: temp
-    treatment: plain
+    treatment: hashed
+    personal: true
     profile: "-"
     writer: signin
     readers: [signin]
     exportable: no
     backed_up: no
     ttl: {default: 24h, max: 24h}
-    notes: "A logout token that signin still owes a client (ADR 0060): the client, the sid, the number of attempts, the time of the next one and whether it is dead. It holds no subject, no token and no address, so it is plain. Boundary-scoped: the sender loop acts with no person, so there is no grant. It is written in the same batch as the delete of the SessionChain, claimed by a conditional update before each attempt, deleted when delivered, and a dead one stays until it expires."
+    indexes: [by_subject, by_state]
+    notes: "A session of a client that ended, and whether the client was told (ADR 0060, ADR 0108): the client, the sid, the tenant, the number of attempts, the time of the next one, and the state: pending, done, untold (the client declares no address) or dead. The person is a keyed hash of the subject, the same as in by_subject of a BrowserSession; it holds no subject, no account, no token and no address. Boundary-scoped: the sender loop acts with no person, so there is no grant. It is written in the same batch as the delete of the SessionChain and claimed by a conditional update before each attempt, and it stays until it expires, 24 hours after the end of the session. by_state holds the state, so that the loop reads only what is pending."
 
   - name: BrowserSession
     serves: work

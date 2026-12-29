@@ -5,6 +5,8 @@
 
 Proposal: [issue #780](https://github.com/truvity/sluis/issues/780).
 
+> **Amended 2026-12-29 by [0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/).** Under "Decision": a 2xx answer does not delete the item. The item becomes `done`, and like every other it stays until it expires, 24 hours after the end of the session. It names the person by the keyed index that a browser session has, and still holds no subject. A client without a logout address leaves an item too, `untold`, which is never sent. So an operator can see which programs were told.
+
 ## Context
 
 [0018](/decisions/0018-sign-in-sessions/#human-sessions) says that the person's sign-out ends the browser session and every human session under it, "with back-channel logout to the clients that registered for it (planned)". [0059](/decisions/0059-a-browser-sign-in-is-a-stored-browser-session-named-in-one-sealed-cookie/) gives the browser session its shape. What is left is who sends the logout tokens.

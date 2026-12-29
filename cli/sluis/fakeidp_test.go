@@ -64,6 +64,10 @@ type fakeIDP struct {
 	kv http.HandlerFunc
 	// sessions serves the paths of SessionsService, when a test set it (serveSessions).
 	sessions http.HandlerFunc
+	// logouts answers ListLogouts of SessionsService in place of sessions: it gets the number of the call from 0 and the request. Nil
+	// is an empty list. logoutCalls counts the calls.
+	logouts     func(n int, person string) (status int, answer string)
+	logoutCalls int
 	// persons serves the paths of PersonsService, when a test set it (servePersons).
 	persons http.HandlerFunc
 }

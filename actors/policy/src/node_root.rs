@@ -7,8 +7,8 @@
 use sluis_proto::sluis::policy::v2alpha1::DecideRequest;
 
 use crate::decide::{
-    HOLD, HOLDS, PASSKEY_REMOVE, PASSKEYS, Refused, SESSION_END, Verdict, account_upstream,
-    forbidden, invalid, tenant_ok,
+    HOLD, HOLDS, PASSKEY_REMOVE, PASSKEYS, Refused, SESSION_END, SESSION_LIST, Verdict,
+    account_upstream, forbidden, invalid, tenant_ok,
 };
 use crate::engine::{Engine, LAYER_BUILTIN, Reason};
 
@@ -21,13 +21,14 @@ pub const RULE: &str = "builtin-node-root";
 /// The only actor that has a socket for root on its node and asks for it.
 const ASKER: &str = "session";
 
-/// What root on a node may do: hold a person, release one, read who is held, end the sessions of a person, and list the
-/// passkeys of a person and remove one (ADR 0106).
-const ALLOWED: [&str; 6] = [
+/// What root on a node may do: hold a person, release one, read who is held, end the sessions of a person, read at which
+/// programs one ended (`session.list`, ADR 0108), and list the passkeys of a person and remove one (ADR 0106).
+const ALLOWED: [&str; 7] = [
     HOLD,
     "person.release",
     HOLDS,
     SESSION_END,
+    SESSION_LIST,
     PASSKEYS,
     PASSKEY_REMOVE,
 ];

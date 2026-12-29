@@ -473,6 +473,23 @@ impl SessionsService for FakeSessions {
         self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
         Response::ok(sessionspb::EndResponse::default())
     }
+    async fn list_logouts(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, sessionspb::ListLogoutsRequest>,
+    ) -> ServiceResult<sessionspb::ListLogoutsResponse> {
+        self.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(sessionspb::ListLogoutsResponse {
+            logouts: vec![sessionspb::Logout {
+                client: "app-a".into(),
+                state: "not_reached".into(),
+                attempts: 3,
+                ..sessionspb::Logout::default()
+            }],
+            more: true,
+            ..sessionspb::ListLogoutsResponse::default()
+        })
+    }
 }
 
 /// The calls of `PersonsService` are recorded with those of the sessions service: one socket, one actor.
@@ -6481,6 +6498,31 @@ async fn the_sessions_service_is_routed_as_kv_is() {
     let r = http(&audit, "POST", &sessions_path("List"), &[JSON], list).await;
     assert_eq!(r.status, 404);
     assert!(audit.fake.calls.lock().unwrap().sessions.is_empty());
+}
+
+/// verifies: REQ-SESS-068
+///
+/// Which programs were told is asked the same way, and the answer of `session` goes back as it is.
+#[tokio::test]
+async fn the_list_of_told_programs_is_a_call_of_the_sessions_service() {
+    let up = up().await;
+    let auth = ("Authorization", "Bearer not-checked-here");
+    let path = sessions_path("ListLogouts");
+    let body = br#"{"person":"workforce/x"}"#;
+    let r = http(&up, "POST", &path, &[JSON, auth], body).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["more"], true, "{v}");
+    let first = &v["logouts"][0];
+    assert_eq!(first["client"], "app-a", "{v}");
+    assert_eq!(first["state"], "not_reached", "{v}");
+    assert_eq!(first["attempts"], 3, "{v}");
+    let seen = up.fake.calls.lock().unwrap().sessions.clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer not-checked-here"));
+    let r = http(&up, "POST", &path, &[JSON], br#"{"sid":"a"}"#).await;
+    assert_eq!(r.status, 400);
 }
 
 /// The calls of the persons service reach `session` typed, its answer goes back as it is, the reason of a hold is in no

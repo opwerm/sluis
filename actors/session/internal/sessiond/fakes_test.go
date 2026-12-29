@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -28,6 +29,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"google.golang.org/protobuf/proto"
 
+	commonv1alpha1 "atoom.id/common/gen/atoom/common/v1alpha1"
 	"atoom.id/common/refusal"
 	transportv1alpha1 "atoom.id/transport/gen/atoom/transport/v1alpha1"
 	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
@@ -314,9 +316,13 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 		if ix := req.Msg.GetIndex(); ix != "" && !bytes.Equal(it.indexes[ix], req.Msg.GetIndexValue()) {
 			continue
 		}
-		items = append(items, &storev2alpha1.Item{
+		listed := &storev2alpha1.Item{
 			Address: &typev2alpha1.Address{Kind: req.Msg.GetKind(), Tenant: req.Msg.GetTenant(), Id: id}, Version: it.version, Value: it.value,
-		})
+		}
+		for _, name := range slices.Sorted(maps.Keys(it.indexes)) {
+			listed.Indexes = append(listed.Indexes, &commonv1alpha1.IndexEntry{Name: name, Value: it.indexes[name]})
+		}
+		items = append(items, listed)
 	}
 	return connect.NewResponse(&storev2alpha1.ListResponse{Items: items, NextPageToken: next}), nil
 }
@@ -490,7 +496,7 @@ func (f *fakePolicy) Decide(ctx context.Context, req *connect.Request[policyv2al
 	// Root on a node (ADR 0105): the rules (decide) are not asked, and the question holds nothing about any other caller.
 	root := r.GetPrincipal().GetType() == "NodeRoot"
 	switch {
-	case root && (!operator || r.GetAction() == "session.list"):
+	case root && !operator:
 		return nil, refusal.New(connect.CodePermissionDenied, "rule", "action")
 	case root && (r.GetPerson() != nil || r.GetContext() != nil || r.GetClient() != nil || r.GetRequester() != nil || r.GetActor() != nil || r.GetKv() != nil):
 		return nil, refusal.New(connect.CodeInvalidArgument, "schema", "person")
@@ -578,7 +584,9 @@ type fakeKey struct {
 	macHook func(label string)
 	// macDown makes every Mac for the pseudonym purpose fail, as key@ does in an outage.
 	macDown atomic.Bool
-	made    map[string]bool
+	// failLabel, when it holds a string, makes every Mac with that label fail.
+	failLabel atomic.Value
+	made      map[string]bool
 }
 
 // makes says whether the call may have the tenant's key of the purpose: it exists, or the grant names the tenant and the
@@ -725,7 +733,7 @@ func (f *fakeKey) Mac(_ context.Context, req *connect.Request[keyv2alpha1.MacReq
 		f.macHook(m.GetLabel())
 	}
 	f.record("mac " + m.GetPurpose())
-	if f.macDown.Load() && m.GetPurpose() == "pseudonym" {
+	if f.macDown.Load() && m.GetPurpose() == "pseudonym" || f.failLabel.Load() == m.GetLabel() {
 		return nil, refusal.New(connect.CodeUnavailable, "key", "")
 	}
 	switch m.GetPurpose() {
