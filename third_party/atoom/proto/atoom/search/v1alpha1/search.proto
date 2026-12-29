@@ -26,7 +26,7 @@ service SearchWriteService {
 
 // SearchReadService is the read side, for the reader only. Every query names its scopes and its tenants.
 service SearchReadService {
-  rpc Search(SearchRequest) returns (SearchResponse);  // documents that match, newest first
+  rpc Search(SearchRequest) returns (SearchResponse);  // documents that match, newest first or best match first
   rpc Facets(FacetsRequest) returns (FacetsResponse);  // how many documents match, in all and for each value of a field
   rpc Mark(MarkRequest) returns (MarkResponse);        // where the words of a query are in a text the caller has; reads no data
 }
@@ -72,6 +72,9 @@ message CapabilitiesResponse {
   uint64 request_bytes = 6;          // what an Apply of several documents writes at most, counted in bytes over its words as written,
                                      // their base forms, the words beside, places and values (docs/search-port.md, "Limits"); more
                                      // is refused, and the feeder sends fewer documents. An Apply of one document is not held to it
+  uint64 ranked_documents = 7;       // ORDER_BEST_MATCH ranks at most this many documents, the newest that match; 0: the driver
+                                     // does not serve that order
+  bool vectors = 8;                  // the driver serves the vector services (vector.proto); false for one without a vector index
 }
 
 // Value is one value.
@@ -168,7 +171,7 @@ message Filter {
 }
 
 message ValueSet {
-  repeated Value values = 1;  // at least one, at most 100
+  repeated Value values = 1;  // at least one, at most 2000, and at most 25600 in all filters of a query together
 }
 
 // Range is from at_least up to and without below; either may be left out. Both are int values.
@@ -202,15 +205,26 @@ message Query {
   Range time_ms = 6;              // the document's time
 }
 
+// Order is the order of the answers (docs/search-port.md, "The order").
+enum Order {
+  ORDER_UNSPECIFIED = 0;  // newest first
+  ORDER_NEWEST = 1;       // newest first: by time, then scope, then id, each from the largest down
+  ORDER_BEST_MATCH = 2;   // documents with more and rarer words of the query first; equal ones newest first. A query without
+                          // words has no better match, and is newest first
+}
+
 message SearchRequest {
   Query query = 1;
   int32 page_size = 2;   // hits per page; 0 is the driver's default, at most its largest page
-  bytes page_token = 3;  // from the previous page; opaque, and good for this query and this build only
+  bytes page_token = 3;  // from the previous page; opaque, and good for this query, this order and this build only
+  Order order = 4;
 }
 
 message SearchResponse {
-  repeated Hit hits = 1;      // newest first
+  repeated Hit hits = 1;      // in the order asked
   bytes next_page_token = 2;  // empty on the last page
+  bool ranking_cut = 3;       // ORDER_BEST_MATCH: more documents matched than are ranked (Capabilities.ranked_documents). Only the
+                              // newest of them are in the order, and the pages end with them; the older ones are found newest first
 }
 
 // Hit is one document that matches. The host reads the document itself in its own store.

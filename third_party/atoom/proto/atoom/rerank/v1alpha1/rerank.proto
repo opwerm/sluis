@@ -1,0 +1,143 @@
+// The rerank port: a question and candidate texts go in, a score for each candidate comes out, to order the hits of a search
+// (record 0078). The rules a host and a driver need are in rerank/docs/rerank-port.md.
+//
+// A score means only its order within one answer. The driver holds the model and the checks; the host owns the candidates, the
+// cutting of long texts and the sorting. A driver keeps nothing between calls.
+//
+// One candidate can be refused in its Score while the others are scored: bound, broken, declined, unfit or killed. A call that
+// fails as a whole is a Connect error with the atoom.common.v1alpha1.Refusal detail. Neither holds a byte of a question, of a
+// candidate or of a server's message. When the driver sent a request to the model, the error also has an Attempt detail.
+//
+//   reason    code                 meaning
+//   bound     failed_precondition  over a limit of a whole call, or a question that is too long: there is no score
+//   reach     failed_precondition  the driver sends further, or to other regions, than the call allows
+//   declined  failed_precondition  the model or a filter of the service would not answer: not again with this build
+//   unfit     aborted              the answer of the server cannot be used: a limited number of times
+//   slow      deadline_exceeded    it took longer than the driver's limit: a limited number of times
+//   quota     resource_exhausted   the service takes no more calls now; see Attempt.retry_after_ms
+//   busy      resource_exhausted   no free place: nothing was sent
+//   denied    permission_denied    the service refuses the account, or the server does not order plain texts right: a person must act
+//   engine    unavailable          the driver or its model server cannot work now (not reached, loading): pause, never counted
+//   killed    aborted              it failed with nothing to say why: check a known sample, then a limited number of times
+//   schema    invalid_argument     the request is wrong: the host's fault; field_path says where
+syntax = "proto3";
+
+package atoom.rerank.v1alpha1;
+
+// RerankService scores candidate texts against a question.
+service RerankService {
+  // Capabilities says what the driver takes, which model it asks and where the texts go.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Rerank gives one score for each candidate, in the order of the request.
+  rpc Rerank(RerankRequest) returns (RerankResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  Engine engine = 1;  // what does the work
+  // Changes with the model, the server, its version, the quantisation and the driver's own rules.
+  string build = 2;
+  ScoreCheck score_check = 3;
+  Limits limits = 4;
+  DataFlow data = 5;  // where the texts go
+  Price price = 6;    // unset: not known, or no charge
+}
+
+// ScoreCheck says whether the server ordered a few very plain candidates right. A driver checks again after a call that failed in
+// a way that may mean another server, and when its last pass is older than a setting of the driver. A server that is replaced
+// while no call fails is noticed only then.
+enum ScoreCheck {
+  SCORE_CHECK_UNSPECIFIED = 0;  // never said by a driver
+  SCORE_CHECK_CHECKED = 1;      // the last check passed and no call failed since, however old the pass is
+  // No questions to check with, no check has passed yet, or a call failed since the last pass.
+  SCORE_CHECK_UNCHECKED = 2;
+  SCORE_CHECK_FAILED = 3;  // every call is denied until a check passes
+}
+
+// Reach is how far the input of a call travels. The values are in order: each is wider than the one before.
+enum Reach {
+  REACH_UNSPECIFIED = 0;  // never said by a driver; a host that reads it treats it as REACH_HOSTED
+  REACH_MACHINE = 1;      // it stays on the machine of the driver
+  REACH_NETWORK = 2;      // it goes to another machine that the host's owner runs
+  REACH_HOSTED = 3;       // it goes to a service that another party runs
+}
+
+// DataFlow says where the input goes, as the driver's settings state it.
+message DataFlow {
+  Reach reach = 1;
+  string destination = 2;       // the host and port, or the hosted service; no credential, path or query
+  repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
+}
+
+// Engine is the model that answers, and the program that runs it.
+message Engine {
+  string name = 1;     // the serving program or service
+  string version = 2;  // as it reports itself; a host's setting when it cannot say
+  string model = 3;    // the exact model, with its own version or digest
+  string service = 4;  // where it ran, as the host named it in the driver's settings, such as "local"
+  reserved 5, 6;       // instructions and generated of the other AI ports: no model writes anything here
+}
+
+// Limits are the driver's settings. A message of a request and one of an answer stay below 4 MiB on the binary wire. A pair is
+// the question with one candidate, which the model reads together.
+message Limits {
+  uint32 candidates = 1;      // candidates in a call
+  uint64 question_bytes = 2;  // the question, as UTF-8
+  uint64 pair_bytes = 3;      // the question and one candidate
+  uint32 pair_tokens = 4;     // the question and one candidate as the model counts them; 0: the driver cannot count
+  uint64 call_bytes = 5;      // the question and all candidates of a call
+  uint64 wall_ms = 6;         // the longest one call may take
+  uint32 concurrency = 7;     // calls at once
+}
+
+// Price is per million tokens, in millionths of the currency.
+message Price {
+  string currency = 1;  // ISO 4217, such as "EUR"
+  uint64 input_per_million_micros = 2;
+  uint64 output_per_million_micros = 3;
+}
+
+message RerankRequest {
+  string question = 1;            // not empty
+  repeated string candidates = 2;  // at least one
+  // Required: the widest reach the host allows for these texts. A driver with a wider reach refuses with reach and sends nothing.
+  Reach allowed_reach = 3;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 4;
+}
+
+message RerankResponse {
+  repeated Score scores = 1;  // score i belongs to candidate i; the driver sorts nothing
+  Engine engine = 2;
+  string build = 3;
+  Usage usage = 4;  // of every request of this call together
+}
+
+// Score is the score of one candidate, or why it has none.
+message Score {
+  oneof result {
+    // Finite. Higher is nearer to the question. Only the order within one answer means anything: no range is promised.
+    float score = 1;
+    // bound (too long: never cut or split), broken (empty), declined, unfit (no usable score) or killed.
+    string refused = 2;
+  }
+}
+
+// Usage is what the service counted. Unset fields are not known.
+message Usage {
+  optional uint64 input_tokens = 1;
+  optional uint64 output_tokens = 2;
+  optional uint64 reasoning_tokens = 3;
+  optional uint64 cost_micros = 4;  // from the tokens and Price: an estimate, not the bill
+  string currency = 5;
+}
+
+// Attempt is the second detail of a refusal whose request left the driver for the model. A host counts it against its money limit
+// also when usage is empty: that means not known.
+message Attempt {
+  Engine engine = 1;
+  string build = 2;
+  Usage usage = 3;
+  optional uint64 retry_after_ms = 4;  // with quota, when the service says
+}

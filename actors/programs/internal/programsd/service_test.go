@@ -506,6 +506,10 @@ func TestTheOtherCallsAreUnimplemented(t *testing.T) {
 			_, err := c.RevokeWrapped(ctx, connect.NewRequest(&sealv1alpha1.RevokeWrappedRequest{}))
 			return err
 		},
+		"CheckWrapped": func() error {
+			_, err := c.CheckWrapped(ctx, connect.NewRequest(&sealv1alpha1.CheckWrappedRequest{}))
+			return err
+		},
 		"Rotate": func() error { _, err := c.Rotate(ctx, connect.NewRequest(&sealv1alpha1.RotateRequest{})); return err },
 		"Erase":  func() error { _, err := c.Erase(ctx, connect.NewRequest(&sealv1alpha1.EraseRequest{})); return err },
 		"Rewrap": func() error { _, err := c.Rewrap(ctx, connect.NewRequest(&sealv1alpha1.RewrapRequest{})); return err },
@@ -521,7 +525,7 @@ func TestTheOtherCallsAreUnimplemented(t *testing.T) {
 			t.Errorf("%s: the records are %+v", name, records)
 		}
 	}
-	if len(methods) != 12 {
+	if len(methods) != 13 {
 		t.Errorf("the contract has %d calls: is the new one refused?", len(methods))
 	}
 }

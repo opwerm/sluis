@@ -1,12 +1,13 @@
-// The embed port: texts go in, a vector for each comes out, for a search by meaning (record 0078). The rules a host and a driver
-// need are in embed/docs/embed-port.md.
+// The embed port: texts go in, a vector for each comes out, for a search by meaning (record 0078). A driver may also take a picture
+// into the same space (record 0088). The rules a host and a driver need are in embed/docs/embed-port.md.
 //
 // The driver holds the model, the prefixes of a role and the checks; the host owns the vectors, the cutting of long texts, the
 // queue and the search. A driver keeps nothing between calls.
 //
-// One text can be refused in its Item while the others have vectors: bound, broken, declined, unfit or killed. A call that fails
-// as a whole is a Connect error with the atoom.common.v1alpha1.Refusal detail. Neither holds a byte of a text, of a vector or of a
-// server's message. When the driver sent a request to the model, the error also has an Attempt detail.
+// One text can be refused in its Item while the others have vectors: bound, broken, declined, unfit or killed. So can a picture, in
+// the one Item of its call. A call that fails as a whole is a Connect error with the atoom.common.v1alpha1.Refusal detail.
+// Neither holds a byte of a text, of a picture, of a vector or of a server's message. When the driver sent a request to the model,
+// the error also has an Attempt detail.
 //
 //   reason    code                 meaning
 //   bound     failed_precondition  over a limit of a whole call: nothing is done
@@ -30,6 +31,9 @@ service EmbedService {
   rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
   // Embed gives one item for each text, in the order of the request.
   rpc Embed(EmbedRequest) returns (EmbedResponse);
+  // EmbedPicture gives one item for one picture, in the space of the texts. The first message is the source, the next ones the bytes
+  // of the picture. It takes a place of concurrency, as a document does. A driver that takes no pictures answers unimplemented.
+  rpc EmbedPicture(stream EmbedPictureRequest) returns (EmbedPictureResponse);
 }
 
 message CapabilitiesRequest {}
@@ -44,6 +48,11 @@ message CapabilitiesResponse {
   Limits limits = 6;
   DataFlow data = 7;  // where the texts go
   Price price = 8;    // unset: not known, or no charge
+  // The media types of the pictures the driver takes; empty: it takes none, and picture_check is unspecified.
+  repeated string picture_types = 9;
+  // Whether the server was compared with the reference pictures of its space. A failed check denies pictures only; a failed
+  // space_check denies texts and pictures.
+  SpaceCheck picture_check = 10;
 }
 
 // SpaceCheck says whether the server was compared with the reference vectors of its space. A driver checks again after a call that
@@ -90,6 +99,10 @@ message Limits {
   uint64 wall_ms = 5;      // the longest one call may take
   uint32 concurrency = 6;           // calls with documents at once
   uint32 question_concurrency = 7;  // calls with questions at once
+  // Of a picture; 0 where the driver takes none.
+  uint64 picture_bytes = 8;      // one picture as the host sends it
+  uint64 picture_pixels = 9;     // width times height of one picture as the host sends it
+  uint32 send_pixels_side = 10;  // the longer side a picture is shrunk to before it leaves the driver
 }
 
 // Price is per million tokens, in millionths of the currency.
@@ -124,11 +137,48 @@ message EmbedResponse {
   Usage usage = 6;  // of every request of this call together
 }
 
-// Item is the vector of one text, or why it has none.
+message EmbedPictureRequest {
+  oneof content {
+    Source source = 1;  // the first message, once
+    bytes chunk = 2;    // the bytes of the picture, in order; a message stays below 4 MiB
+  }
+}
+
+// Source says what the bytes are and what the call may do. It holds no name and no path.
+message Source {
+  uint64 size = 1;        // the length of the picture; a stream of another length is schema
+  string media_type = 2;  // one of picture_types, what the host believes it is; the driver checks the bytes
+  // Required: the widest reach the host allows for this picture. A driver with a wider reach refuses with reach and sends
+  // nothing.
+  Reach allowed_reach = 3;
+  // Not empty: a hosted driver refuses with reach unless every region it states is in this list.
+  repeated string allowed_regions = 4;
+}
+
+message EmbedPictureResponse {
+  Item item = 1;
+  string space = 2;  // the space of the texts
+  uint32 dimensions = 3;
+  Engine engine = 4;
+  string build = 5;
+  Usage usage = 6;    // of every request of this call together
+  Shrunk shrunk = 7;  // unset: the picture was sent in the size it came in
+}
+
+// Shrunk says that the picture was made smaller.
+message Shrunk {
+  uint32 width = 1;  // as the host sent it, turned upright
+  uint32 height = 2;
+  uint32 sent_width = 3;  // as the model got it
+  uint32 sent_height = 4;
+}
+
+// Item is the vector of one text or picture, or why it has none.
 message Item {
   oneof result {
     Vector vector = 1;
-    // bound (too long: never cut or split), broken (empty), declined, unfit (no usable vector) or killed.
+    // bound (too long or too large: never cut or split), broken (empty, no picture or a very small one), declined, unfit (no
+    // usable vector) or killed.
     string refused = 2;
   }
 }

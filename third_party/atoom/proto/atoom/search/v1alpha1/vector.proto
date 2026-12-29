@@ -1,0 +1,108 @@
+// Vectors beside the word search (docs/search-port.md, "Vectors"; record 0090): a host stores the vectors of its documents, as the `embed`
+// port makes them, and asks for the documents nearest to the vector of a question, under the grant and the filters of a word search.
+//
+// Optional: a driver says Capabilities.vectors, and one without it refuses these calls or does not serve them. The write side and the
+// read side are two services, on the sockets of the search's two sides. Every refusal is a Connect error with the
+// atoom.common.v1alpha1.Refusal detail.
+syntax = "proto3";
+
+package atoom.search.v1alpha1;
+
+import "atoom/search/v1alpha1/search.proto";
+
+// SearchVectorWriteService is the write side, for the program that embeds.
+service SearchVectorWriteService {
+  // Pending gives documents of a scope that have no vector in a space, each with its stamp, in the order of their ids. Ask it
+  // before reading the texts: the stamp keeps the vector of an old text from a new one.
+  rpc Pending(PendingRequest) returns (PendingResponse);
+  // PutVectors writes the vectors of documents in one space, in place of those they have in it.
+  rpc PutVectors(PutVectorsRequest) returns (PutVectorsResponse);
+  // DropSpace removes a space with all its vectors, in every scope.
+  rpc DropSpace(DropSpaceRequest) returns (DropSpaceResponse);
+}
+
+// SearchVectorReadService is the read side.
+service SearchVectorReadService {
+  rpc Nearest(NearestRequest) returns (NearestResponse);  // the documents nearest to a vector
+}
+
+// VectorKind is what a vector was made from. Vectors of two kinds are never compared: their similarities lie in different ranges.
+enum VectorKind {
+  VECTOR_KIND_UNSPECIFIED = 0;
+  VECTOR_KIND_TEXT = 1;
+  VECTOR_KIND_PICTURE = 2;
+}
+
+// VectorSpace says which vectors may be compared.
+message VectorSpace {
+  string name = 1;      // the `space` that embed answers with; from 1 to 256 bytes, no control character
+  VectorKind kind = 2;  // required
+}
+
+message PendingRequest {
+  string scope = 1;
+  VectorSpace space = 2;
+  string after_id = 3;  // only documents whose id comes after this one, byte by byte; empty from the first
+  int32 limit = 4;      // 0 is 100, and never more than 1000
+}
+
+message PendingResponse {
+  repeated PendingDocument documents = 1;  // none when no id after after_id is pending
+}
+
+message PendingDocument {
+  string id = 1;
+  bytes stamp = 2;  // opaque: of the document as it is now
+}
+
+// PartVector is the vector of one part of a document that the host cut.
+message PartVector {
+  string name = 1;           // as Part.name; at most 128 bytes
+  int64 position = 2;        // as Part.position
+  repeated float values = 3; // from 1 to 16000 finite numbers, not all zero; every vector of a space has as many
+}
+
+message DocumentVectors {
+  string id = 1;
+  bytes stamp = 2;                  // from Pending
+  repeated PartVector vectors = 3;  // at most 1000; none takes the document's vectors of the space away
+}
+
+message PutVectorsRequest {
+  string scope = 1;
+  VectorSpace space = 2;
+  repeated DocumentVectors documents = 3;  // at most 1000, each id once; all are written or, on a refusal, none
+}
+
+message PutVectorsResponse {
+  repeated string moved_ids = 1;  // not written: removed, or put again since the stamp was given; they are pending if they are there
+}
+
+message DropSpaceRequest {
+  VectorSpace space = 1;
+}
+
+message DropSpaceResponse {}
+
+message NearestRequest {
+  Query query = 1;             // scopes, tenants, filters and time_ms, as for a word search; text and languages are empty
+  VectorSpace space = 2;
+  repeated float vector = 3;   // of the question, as many numbers as the space has
+  int32 limit = 4;             // documents; 0 is 10, and never more than 200. There are no pages
+  bool exact = 5;              // compare every admitted vector, also where the driver has an approximate index
+}
+
+message NearestResponse {
+  repeated Nearby hits = 1;  // the nearest first; equal ones newest first
+  bool approximate = 2;      // the approximate index answered: some of the nearest may be missing
+}
+
+// Nearby is one document, with its nearest vector.
+message Nearby {
+  string scope = 1;
+  string id = 2;
+  string tenant = 3;
+  int64 time_ms = 4;
+  Place place = 5;       // the part of the nearest vector
+  double similarity = 6; // the cosine, from -1 to 1. It orders one answer; between spaces and kinds it does not compare
+}

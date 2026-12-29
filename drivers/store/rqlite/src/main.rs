@@ -1,8 +1,8 @@
 //! `rqlite`: the host of the rqlite driver of store@ for the durable and the temp port.
 //!
 //! The driver is atoom's (github.com/opwerm/atoom, `store/rqlite`, pinned by release: `third_party/atoom/README.md`): the item contract
-//! over rqlite, the sweeper and the flags. This file is what is sluis's: the socket with the peer credentials of its caller, the owner
-//! check of the registry (only store@ may open it), the command line (`serve`, `check`, `version`) and `--socket-gid`.
+//! over rqlite and the sweeper. These files are what is sluis's: the socket with the peer credentials of its caller, the owner check of
+//! the registry (only store@ may open it), and the command line (`serve`, `check`, `version`, its flags and `--socket-gid`).
 //!
 //! ```text
 //! rqlite serve --socket P --rqlite-url URL --namespace durable|temp [--sweep-interval 30s]
@@ -15,11 +15,12 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use atoom_store_rqlite::client::Level;
-use atoom_store_rqlite::config::{self, Settings};
 use atoom_store_rqlite::sweeper;
 use clap::Arg;
 use sluis_kit::cli::{self, Commands, Flags, Refused};
 use sluis_kit::{Allow, ServerConfig};
+
+mod flags;
 
 /// The registry name of this driver's user (docs/architecture/actors.yaml, drivers).
 const DRIVER: &str = "driver-store-rqlite";
@@ -46,7 +47,7 @@ impl Commands for Rqlite {
         anyhow::ensure!(!f.socket.as_os_str().is_empty(), "--socket is required");
         // Checked before rqlite is waited for: a bad flag fails at once.
         let gid = socket_gid(&f)?;
-        let settings = Settings::from_matches(&f.matches)?;
+        let settings = flags::settings(&f.matches)?;
         let driver = settings.driver;
         // The unit starts after rqlite, but rqlite may still be electing a leader.
         driver.ensure_schema_within(READY).await?;
@@ -80,7 +81,7 @@ impl Commands for Rqlite {
 /// Connects, reads `SELECT 1`-level proof at `linearizable` (the schema version read is one), and
 /// verifies the schema version. A failure is a refusal: exit 3.
 async fn check(f: &Flags) -> anyhow::Result<()> {
-    let settings = Settings::from_matches(&f.matches)?;
+    let settings = flags::settings(&f.matches)?;
     settings
         .driver
         .verify_schema(Level::Linearizable)
@@ -90,7 +91,7 @@ async fn check(f: &Flags) -> anyhow::Result<()> {
 
 fn main() {
     cli::main("rqlite", Rqlite, |c| {
-        config::flags(c).arg(
+        flags::flags(c).arg(
             Arg::new("socket-gid")
                 .long("socket-gid")
                 .value_name("GID")
