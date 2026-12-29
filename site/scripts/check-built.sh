@@ -125,6 +125,17 @@ if grep -q 'data-project="available"' "$dist/status/index.html"; then
 fi
 grep -q 'one sign-in for people, programs and AI agents' "$dist/index.html" || bad "the landing page lacks the tagline"
 
+# Every page leads to /about/ (header) and to who maintains sluis (footer). Not the pages that only redirect, and not the
+# v1 documentation, which is another site under the same name.
+pages=0
+while IFS= read -r -d '' f; do
+  grep -qi 'http-equiv="refresh"' "$f" && continue
+  pages=$((pages + 1))
+  grep -q 'class="sluis-about[^>]*href="/about/"' "$f" || bad "${f#"$dist"/}: no link to /about/ in the header"
+  grep -q 'class="sluis-maintained.*href="https://tsarev.id"' <(tr '\n' ' ' <"$f") || bad "${f#"$dist"/}: no link to tsarev.id in the footer"
+done < <(find "$dist" -path "$dist/v1" -prune -o -name '*.html' -print0)
+[ "$pages" -gt 100 ] || bad "only $pages pages were looked at for the link to /about/"
+
 # The v1 documentation, when it was built in.
 if [ -d "$dist/v1" ]; then
   [ -s "$dist/v1/index.html" ] || bad "v1/index.html missing"

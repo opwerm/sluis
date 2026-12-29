@@ -230,11 +230,14 @@ export default defineConfig({
       ],
       // The status badge beside each page title, its colours and the rule that
       // hides the status paragraph on the page (it stays in llms.txt). Footer
-      // is the default one plus the diagram Expand script. TwoColumnContent and
+      // is the default one plus who maintains sluis and the diagram Expand script. TwoColumnContent and
       // PageSidebar drop the right-hand "On this page" column for the dropdown
       // at the top of the content (src/styles/layout.css sets the wide column).
       components: {
         PageTitle: './src/components/PageTitle.astro',
+        // The link to /about/ in the header and in the phone's menu.
+        SiteTitle: './src/components/SiteTitle.astro',
+        SocialIcons: './src/components/SocialIcons.astro',
         Footer: './src/components/Footer.astro',
         TwoColumnContent: './src/components/TwoColumnContent.astro',
         PageSidebar: './src/components/PageSidebar.astro',
@@ -260,6 +263,7 @@ export default defineConfig({
         {
           label: 'Project',
           items: [
+            { label: 'About', slug: 'about' },
             { label: 'Roadmap', slug: 'roadmap' },
             // Built from the project board and the repository (src/pages/status.astro).
             { label: 'Project status', link: '/status/' },

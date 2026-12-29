@@ -64,3 +64,43 @@ mobile-starlight-toc .dropdown {
 .site-title img {
   height: 1.75rem;
 }
+
+/* The link to the About page: beside the icons of the header and of the phone's menu, and beside the title on a phone. */
+.sluis-about {
+  color: var(--sl-color-text);
+  font-size: var(--sl-text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sluis-about:hover {
+  color: var(--sl-color-white);
+  text-decoration: underline;
+}
+.title-wrapper {
+  align-items: center;
+  gap: 1rem;
+}
+.title-wrapper .site-title {
+  flex-shrink: 0;
+}
+/* Room for the logo, the link, the search and the menu on the narrowest phones. */
+@media (max-width: 22rem) {
+  .title-wrapper {
+    gap: 0.6rem;
+  }
+  .title-wrapper .site-title img {
+    height: 1.35rem;
+  }
+}
+@media (min-width: 50rem) {
+  .sluis-about-phone {
+    display: none;
+  }
+}
+
+/* The last line of every page: who maintains sluis. */
+.sluis-maintained {
+  margin-top: 1.5rem;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-sm);
+}
