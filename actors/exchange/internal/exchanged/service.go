@@ -13,6 +13,7 @@ import (
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
 	"sluis.id/gen/go/sluis/exchange/v2alpha1/exchangev2alpha1connect"
+	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
 	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
@@ -43,6 +44,8 @@ type Options struct {
 	Policy    policyv2alpha1connect.PolicyServiceClient
 	Signer    signerv2alpha1connect.SignerServiceClient
 	Audit     *audit.Emitter
+	// Minter is the adapter that makes keys for the targets of Cloudflare R2, the one type there is (ADR 0107).
+	Minter integrationv2alpha1connect.CredentialMinterServiceClient
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -60,8 +63,8 @@ type Service struct {
 
 // New returns the service.
 func New(o Options) (*Service, error) {
-	if o.Boundary == "" || o.Config == nil || o.Directory == nil || o.Policy == nil || o.Signer == nil || o.Audit == nil {
-		return nil, errors.New("exchanged: Boundary, Config, Directory, Policy, Signer and Audit are required")
+	if o.Boundary == "" || o.Config == nil || o.Directory == nil || o.Policy == nil || o.Signer == nil || o.Audit == nil || o.Minter == nil {
+		return nil, errors.New("exchanged: Boundary, Config, Directory, Policy, Signer, Audit and Minter are required")
 	}
 	now := o.Now
 	if now == nil {
