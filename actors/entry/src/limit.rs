@@ -81,6 +81,7 @@ pub(crate) enum Limit {
     SessionsAddress,
     ConsoleAddress,
     ConsoleSignIn,
+    CredentialsAddress,
 }
 
 impl Limit {
@@ -99,6 +100,7 @@ impl Limit {
             Self::SessionsAddress => "sessions-address",
             Self::ConsoleAddress => "console-address",
             Self::ConsoleSignIn => "console-sign-in",
+            Self::CredentialsAddress => "credentials-address",
         }
     }
 
@@ -119,6 +121,7 @@ impl Limit {
                 Self::SessionsAddress => "rate_sessions_address",
                 Self::ConsoleAddress => "rate_console_address",
                 Self::ConsoleSignIn => "rate_console_sign_in",
+                Self::CredentialsAddress => "rate_credentials_address",
             },
         )
     }
@@ -137,6 +140,7 @@ impl Limit {
             Self::SessionsAddress => l.sessions_address,
             // One number for both: what one operator may do does not depend on how `entry` counts it.
             Self::ConsoleAddress | Self::ConsoleSignIn => l.console_address,
+            Self::CredentialsAddress => l.credentials_address,
         }
     }
 }
