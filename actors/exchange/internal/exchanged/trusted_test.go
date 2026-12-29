@@ -41,10 +41,15 @@ func newIDP(t *testing.T) *idp {
 	t.Helper()
 	i := &idp{keys: map[string]*ecdsa.PrivateKey{}, status: 200, cacheControl: "max-age=600"}
 	i.addKey(t, "k1")
-	i.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	i.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		i.mu.Lock()
 		defer i.mu.Unlock()
 		i.hits++
+		// As the API server of Kubernetes, which serves its key set as this type only.
+		if !strings.Contains(r.Header.Get("Accept"), "application/jwk-set+json") {
+			w.WriteHeader(http.StatusNotAcceptable)
+			return
+		}
 		if i.status != 200 {
 			w.WriteHeader(i.status)
 			return

@@ -164,7 +164,7 @@ requirements:
       - actors/exchange/internal/exchanged/k8s_test.go
   - id: REQ-WORKLOAD-011
     area: WORKLOAD
-    statement: "The audit record of an exchange with a Kubernetes service-account token whose signature verified and that names a pod MUST name the workload, the pod and a digest of the token, whatever the outcome."
+    statement: "The audit record of an exchange with a Kubernetes service-account token whose signature verified and that has a pod and a jti MUST name the workload, the pod and a digest of the token, whatever the outcome."
     rationale: "A token may be used twice, so the log is where two uses of one token are found (ADR 0109)."
     level: MUST
     source: security-review
@@ -174,7 +174,7 @@ requirements:
     standards: []
     issues: [784]
     verification:
-      - {kind: integration-test, ref: "two uses of one token and a refusal of its audience have records with the SPIFFE ID, the pod and its UID and the same digest of issuer and jti, and without the jti"}
+      - {kind: integration-test, ref: "two uses, a refused audience and a use before its start or after its end are recorded with the SPIFFE ID, the pod, its UID and one digest, and without the jti"}
     tests:
       - actors/exchange/internal/exchanged/k8s_test.go
   - id: REQ-WORKLOAD-012

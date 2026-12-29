@@ -31,7 +31,7 @@ Those two things are not the same. sluis on boards can serve programs that run i
 - **A boundary names its trust domain,** in a new field `trust_domain` of `Boundary`. 0022 says that each boundary has one, and nothing said its name. A boundary with a trust entry of this kind must have it.
 - **`policy` gets the facts** `cluster`, `namespace` and `serviceaccount` on the entity `Workload`. A workload's exchange is an action of its own, so no rule that was written for people lets a workload in. Without a rule everything is refused. The pod is not a fact for policy, because its name changes with every start.
 - **The workload's name is its SPIFFE ID,** as 0022 and 0070 say. It is the `sub` of a token that sluis issues to it.
-- **The audit record of each exchange holds** the SPIFFE ID, the pod's name and UID, and the `jti` as a hash, for success and for refusal. So two uses of one token can be found, although both are allowed.
+- **The audit record of each exchange holds** the SPIFFE ID, the pod's name and UID, and the `jti` as a hash, for success and for a refusal of a token whose signature is right and that has a pod and a `jti`. So two uses of one token can be found, although both are allowed.
 
 ### What this supersedes
 

@@ -466,6 +466,10 @@ fn ec_key(at: &dyn Fn(&str) -> String, crv: &str, key_alg: &str, x: &str, y: &st
 /// The proof kind of a projected Kubernetes ServiceAccount token (ADR 0022, ADR 0109).
 const KIND_K8S: &str = "k8s-sa-token";
 
+/// The proof kinds that `exchange` checks for a trusted issuer. A misspelt one would otherwise be held to the general rules
+/// alone, and not to those of its kind.
+const PROOF_KINDS: [&str; 2] = ["github-oidc", KIND_K8S];
+
 /// The most keys a trust entry declares, as many as `exchange` reads from a key set.
 const ISSUER_KEYS: usize = 32;
 
@@ -523,12 +527,14 @@ fn trusted_keys(path: &str, keys: &[pb::TrustedKey]) -> F {
                     Ok(e)
                         if (1..=4).contains(&e.len())
                             && e[0] != 0
+                            // At most 2^31-1: `exchange` checks signatures with Go's crypto/rsa, which takes no larger one.
+                            && (e.len() < 4 || e[0] < 0x80)
                             && e[e.len() - 1] % 2 == 1
                             && e != [1] => {}
                     _ => {
                         return no(
                             at("e"),
-                            "is not an odd exponent of at most 4 octets in base64url without padding",
+                            "is not an odd exponent below 2^31 in base64url without padding",
                         );
                     }
                 }
@@ -1188,6 +1194,12 @@ fn exchange_trust(t: &pb::ExchangeTrust) -> F {
     for (i, issuer) in t.issuers.iter().enumerate() {
         let path = format!("issuers[{i}]");
         check_url(&issuer.issuer).or_else(|r| no(format!("{path}.issuer"), r))?;
+        if !PROOF_KINDS.contains(&issuer.proof_kind.as_str()) {
+            return no(
+                format!("{path}.proof_kind"),
+                "is not a proof kind: github-oidc or k8s-sa-token",
+            );
+        }
         // `exchange` takes the entry of the token's issuer, so a second one for it would never be read.
         if !issuers.insert(issuer.issuer.as_str()) {
             return no(format!("{path}.issuer"), "two entries have the same issuer");
@@ -1952,7 +1964,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
         ));
     }
     floors(&b, v)?;
-    workload_names(&b, v)?;
+    trust_entries(&b, v)?;
     clients(v)?;
     device_verification_client(&b, v)?;
     acr_values(&b, v)?;
@@ -2053,9 +2065,18 @@ fn declared(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     Ok(())
 }
 
-/// A workload of a cluster has a name that begins with the trust domain of the boundary (ADR 0022, ADR 0109).
-fn workload_names(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
-    for (_, t) in messages::<pb::ExchangeTrust>(v, "ExchangeTrust")? {
+/// A workload of a cluster has a name that begins with the trust domain of the boundary (ADR 0022, ADR 0109). A token of
+/// the boundary's own issuer is never looked up in ExchangeTrust, so an entry for it would never be read.
+fn trust_entries(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    for (id, t) in messages::<pb::ExchangeTrust>(v, "ExchangeTrust")? {
+        if let Some(i) = t.issuers.iter().position(|i| i.issuer == b.issuer) {
+            return Err(at(
+                "ExchangeTrust",
+                id,
+                &format!("issuers[{i}].issuer"),
+                "is the boundary's own issuer, whose tokens need no entry",
+            ));
+        }
         if b.trust_domain.is_empty() && t.issuers.iter().any(|i| i.proof_kind == KIND_K8S) {
             return Err(at(
                 "Boundary",
@@ -3091,7 +3112,7 @@ mod tests {
         pb::TrustedIssuer {
             issuer: issuer.into(),
             audiences: strings(&["sluis"]),
-            proof_kind: "jwt".into(),
+            proof_kind: "github-oidc".into(),
             jwks_uri: jwks_uri.into(),
             ..pb::TrustedIssuer::default()
         }
@@ -3251,6 +3272,19 @@ mod tests {
                 "issuers[0].cluster: ",
                 "only an entry of the proof kind",
             ),
+            (
+                vec![pb::TrustedIssuer {
+                    proof_kind: "k8s-sa".into(),
+                    ..trusted(A, "")
+                }],
+                "issuers[0].proof_kind: ",
+                "is not a proof kind",
+            ),
+            (
+                vec![cluster("https://sluis.dev.local.test", "a")],
+                "issuers[0].issuer: ",
+                "the boundary's own issuer",
+            ),
         ];
         for (entries, path, rule) in cases {
             refused(
@@ -3282,7 +3316,7 @@ mod tests {
         };
         passes(&keys(vec![rsa_key("k1"), ec_trusted("k2")]));
         type Change = fn(&mut pb::TrustedKey);
-        let rsa: [(Change, &str); 9] = [
+        let rsa: [(Change, &str); 10] = [
             (|k| k.kid = String::new(), "kid"),
             (|k| k.kty = "oct".into(), "kty"),
             (|k| k.r#use = "enc".into(), "use"),
@@ -3294,6 +3328,8 @@ mod tests {
             // The padding is not a part of the value.
             (|k| k.n = format!("{RSA_N}=="), "n"),
             (|k| k.e = "AQ".into(), "e"),
+            // 2^31 + 1.
+            (|k| k.e = "gAAAAQ".into(), "e"),
         ];
         let ec: [(Change, &str); 4] = [
             (|k| k.crv = "P-521".into(), "crv"),

@@ -57,7 +57,7 @@ The same token stays in the file for most of its life, so the program may show i
 - lives longer than an hour from `iat` to `exp`, or has no `iat`;
 - names no pod, as an old token from a Secret does, or has no `jti`.
 
-**Whoever copies the token of a pod can use it at sluis until it ends.** Every use of a token that verified is in the audit log, with the workload, the pod and a digest that is the same for each use of one token.
+**Whoever copies the token of a pod can use it at sluis until it ends.** Every use is in the audit log, also a refused one: when the signature is right and the token names its pod and has a `jti`, the record names the workload, the pod and a digest that is the same for each use of one token.
 
 The cluster is an entry of `ExchangeTrust`, and the `Boundary` has a `trust_domain`, the first part of the name of each workload: `spiffe://prod.example.com/k8s/main/ns/storage/sa/backups`.
 
@@ -71,7 +71,7 @@ The cluster is an entry of `ExchangeTrust`, and the `Boundary` has a `trust_doma
 }]}}
 ```
 
-`keys` holds the public keys of the cluster, member by member as `kubectl get --raw /openid/v1/jwks` prints them. sluis then needs no network to check a token, and only who may write the configuration can add a key. **Add a new key before the cluster signs with it:** until then the tokens of the new key are refused, and the log names the unknown key id. For a cluster that somebody else runs, use `jwks_uri`, the address of the key set, in place of `keys`; an entry has one of the two ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
+`keys` holds the public keys of the cluster, member by member as `kubectl get --raw /openid/v1/jwks` prints them. sluis then needs no network to check a token, and only who may write the configuration can add a key. **Add a new key before the cluster signs with it:** until then the tokens of the new key are refused, and the log names the unknown key id. For a cluster that somebody else runs, use `jwks_uri`, the address of the key set, in place of `keys`; an entry has one of the two. Outside development sluis fetches keys from public addresses only, so a cluster on a private network needs `keys`. A key id in `keys` has at most 128 characters ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
 
 ## What policy controls
 
