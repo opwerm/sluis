@@ -27,15 +27,12 @@ use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 
 use super::input::{self, Added, Input};
 use super::prepared::{
-    KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND, WRAP_KIND, WrapForm, older_wraps_hint, quoted,
-    wrap_form,
+    KV_SECRET_KIND, KV_VERSION_KIND, NAMED_PURPOSES, PASSKEY_KIND, WRAP_KIND, WrapForm,
+    older_wraps_hint, quoted, wrap_form,
 };
 use super::rollforward::{self, Findings, Logs};
 use super::source::{ArchiveSource, KeyFile};
 use crate::config::rules::is_older_key;
-
-/// The purpose of the data key of a KV store, whose wraps have the store in their id.
-const STORE_PURPOSE: &str = "secret";
 
 /// The two public pairs of the new node. They are given together or not at all.
 pub struct Rewrap {
@@ -175,8 +172,8 @@ type Wraps<'a> = BTreeMap<&'a str, &'a Item>;
 pub(super) struct DataKeys<'a> {
     boundary: &'a str,
     identity: &'a KeyFile,
-    /// The wraps by (tenant of the address, purpose or `secret/<store>`, generation). A data key whose wraps are all of an
-    /// older release is there with none.
+    /// The wraps by (tenant of the address, purpose or `secret/<store>` or `program/<program>.<key>`, generation). A data key
+    /// whose wraps are all of an older release is there with none.
     keys: BTreeMap<(&'a str, &'a str, &'a str), Wraps<'a>>,
     /// The wraps of an older release.
     older: u64,
@@ -186,10 +183,10 @@ fn not_a_wrap() -> anyhow::Error {
     refused("a data key wrap of the archive is not of the form of one")
 }
 
-/// The purpose of a key's name, and the KV store of the key of one.
+/// The purpose of a key's name, and the KV store or the program's key that the data key belongs to.
 fn purpose_of(name: &str) -> anyhow::Result<(&str, Option<&str>)> {
     match name.split_once('/') {
-        Some((STORE_PURPOSE, store)) => Ok((STORE_PURPOSE, Some(store))),
+        Some((purpose, owner)) if NAMED_PURPOSES.contains(&purpose) => Ok((purpose, Some(owner))),
         Some(_) => Err(not_a_wrap()),
         None => Ok((name, None)),
     }
@@ -262,7 +259,7 @@ impl<'a> DataKeys<'a> {
         else {
             return Ok(None);
         };
-        let (purpose, store) = purpose_of(name)?;
+        let (purpose, owner) = purpose_of(name)?;
         let item = self.mine(of_key).ok_or_else(|| {
             refused(format!(
                 "a data key of the purpose {purpose} has no wrap that --identity can open{}",
@@ -272,7 +269,7 @@ impl<'a> DataKeys<'a> {
         let held = DataKeyWrap::decode_from_slice(&item.value).map_err(|_| not_a_wrap())?;
         let context = WrapContext {
             boundary: self.boundary,
-            tenant: store.unwrap_or(tenant),
+            tenant: owner.unwrap_or(tenant),
             purpose,
             generation: generation.parse().map_err(|_| not_a_wrap())?,
             recipient: self.identity.label(),
@@ -294,8 +291,8 @@ impl<'a> DataKeys<'a> {
             })
     }
 
-    /// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation) and KV store
-    /// that has none for it yet.
+    /// Wraps every data key of the archive for the new node: one wrap for each (tenant, purpose, generation), KV store
+    /// and program's key that has none for it yet.
     fn rewrap(&self, node: &PairRecipient) -> anyhow::Result<Vec<Added>> {
         let to = node.label();
         let boundary = self.boundary;
@@ -305,7 +302,7 @@ impl<'a> DataKeys<'a> {
             if of_key.contains_key(to) {
                 continue;
             }
-            let (purpose, store) = purpose_of(name)?;
+            let (purpose, owner) = purpose_of(name)?;
             if self.mine(of_key).is_none() {
                 *closed.entry(purpose).or_default() += 1;
                 continue;
@@ -316,7 +313,7 @@ impl<'a> DataKeys<'a> {
             let number: u32 = generation.parse().map_err(|_| not_a_wrap())?;
             let context = WrapContext {
                 boundary,
-                tenant: store.unwrap_or(tenant),
+                tenant: owner.unwrap_or(tenant),
                 purpose,
                 generation: number,
                 recipient: to,

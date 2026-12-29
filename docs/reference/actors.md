@@ -41,6 +41,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 | [`signer`](#signer) | work | core | yes | no | Rust | one per boundary | `actor:signer` |
 | [`policy`](#policy) | work | core | yes | no | Rust | one per boundary | `actor:policy` |
 | [`kv`](#kv) | work | core | yes | no | Rust | one per boundary | `actor:kv` |
+| [`programs`](#programs) | work | core | planned | no | Go | one per boundary | `actor:programs` |
 | [`ca`](#ca) | work | add-on | yes | no | Go | one per boundary | `actor:ca` |
 | [`ssh-ca`](#ssh-ca) | work | add-on | planned | no | Rust | one per boundary | `actor:ssh-ca` |
 | [`adapter-upstream-oidc`](#adapter-upstream-oidc) | work | core | yes | no | Go | one per boundary | `actor:adapter-upstream-oidc` |
@@ -150,7 +151,7 @@ The decision point: a declared Cedar policy maps facts to grants; it keeps no st
 - **Egress:** none.
 - **Key purposes:** `grant` (seal), `data` (open), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0007](/decisions/0007-policy-and-sealed-grants/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/).
-- **Requirement areas:** [POLICY](/requirements/policy/).
+- **Requirement areas:** [POLICY](/requirements/policy/), [KEYS](/requirements/keys/).
 - **Standards:** NC-12 Cedar policy language.
 - **Issues:** [#892](https://github.com/truvity/sluis/issues/892), [#786](https://github.com/truvity/sluis/issues/786), [#787](https://github.com/truvity/sluis/issues/787), [#852](https://github.com/truvity/sluis/issues/852), [#1008](https://github.com/truvity/sluis/issues/1008); label `actor:policy`.
 
@@ -170,6 +171,23 @@ Versioned static secrets in stores that no tenant owns: it applies policy by pat
 - **Requirement areas:** [KV](/requirements/kv/).
 - **Standards:** none.
 - **Issues:** [#798](https://github.com/truvity/sluis/issues/798); label `actor:kv`.
+
+### `programs`
+
+Seals and opens small values for programs outside sluis, each with keys of its own: it checks the program's proof, asks policy and calls key with the sealed grant.
+
+- **Family:** work; holds no credential at rest.
+- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); planned.
+- **Language:** Go, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says.
+- **Placement:** one per boundary; any number of instances; on bare-metal.
+- **Ports:** `data`, `keys`, `audit-emit`.
+- **Calls:** `policy`.
+- **Egress:** none.
+- **Key purposes:** `program` (seal, open), `pseudonym` (mac).
+- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [ADR 0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/).
+- **Requirement areas:** [KEYS](/requirements/keys/).
+- **Standards:** none.
+- **Issues:** [#2117](https://github.com/truvity/sluis/issues/2117); label `actor:programs`.
 
 ### `ca`
 

@@ -103,6 +103,17 @@ func TestKeyGolden(t *testing.T) {
 		{"kv", ScopeBoundary, "secret", "open", false},
 		{"kv", ScopeTenant, "secret", "open", false},
 		{"policy", ScopeKvStore, "secret", "open", false},
+		// and so is the key of a program, which is the actor programs' alone; that actor has no key of a tenant that opens
+		{"programs", ScopeProgramKey, "program", "seal", true},
+		{"programs", ScopeProgramKey, "program", "open", true},
+		{"programs", ScopeProgramKey, "program", "mac", false},
+		{"programs", ScopeBoundary, "program", "open", false},
+		{"programs", ScopeTenant, "program", "open", false},
+		{"programs", ScopeKvStore, "program", "open", false},
+		{"programs", ScopeKvStore, "secret", "open", false},
+		{"programs", ScopeTenant, "data", "open", false},
+		{"kv", ScopeProgramKey, "program", "open", false},
+		{"policy", ScopeProgramKey, "program", "open", false},
 		{"writer", ScopeBoundary, "evidence", "seal", false},
 		{"policy", "", "grant", "seal", false},
 		{"policy", "no-such-scope", "grant", "seal", false},
@@ -345,8 +356,8 @@ func TestActors(t *testing.T) {
 	if got := len(Kinds()); got != 116 {
 		t.Errorf("%d kinds, want 116", got)
 	}
-	if got := len(Actors()); got != 20 {
-		t.Errorf("%d actors and platform pieces, want 20", got)
+	if got := len(Actors()); got != 21 {
+		t.Errorf("%d actors and platform pieces, want 21", got)
 	}
 }
 
@@ -377,7 +388,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 537 || verbs != 1872 || selfMarks != 704 || keyEntries != 65 || keyOps != 95 {
+	if entries != 549 || verbs != 1914 || selfMarks != 733 || keyEntries != 67 || keyOps != 98 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }
@@ -508,7 +519,7 @@ func TestNoNotaryActor(t *testing.T) {
 func TestOnlyCaCertifies(t *testing.T) {
 	var holders []string
 	for _, a := range Actors() {
-		for _, scope := range []string{ScopeBoundary, ScopeTenant, ScopeKvStore} {
+		for _, scope := range []string{ScopeBoundary, ScopeTenant, ScopeKvStore, ScopeProgramKey} {
 			for _, purpose := range []string{"x509-intermediate", "token-signing", "ssh-user", "ssh-host", "audit-log", "workload-issuer", "data", "grant"} {
 				if KeyAllows(a.Name, scope, purpose, "certify") {
 					holders = append(holders, a.Name+"/"+scope+"/"+purpose)

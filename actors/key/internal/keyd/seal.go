@@ -15,8 +15,8 @@ import (
 	"sluis.id/kits/go/store"
 )
 
-// sealGeneration is the generation Seal uses tonight: every purpose but pseudonym and secret is at generation 1. The key of a
-// KV store is at the newest generation that has a wrap (generationOf, rotate.go). A rotation by count (ADR 0006, "Rotation") is not built
+// sealGeneration is the generation Seal uses tonight: every purpose but pseudonym, secret and program is at generation 1. The key of a
+// KV store or of a program is at the newest generation that has a wrap (generationOf, rotate.go). A rotation by count (ADR 0006, "Rotation") is not built
 // yet; Open takes the generation from the envelope, so it will not have to change.
 const sealGeneration = 1
 
@@ -33,10 +33,10 @@ func sealable(purpose string) (byte, bool) {
 }
 
 // tenantFits says whether the address's tenant ("" for none) fits the purpose: cookies and grants are the boundary's, a KV
-// store has no tenant, and evidence and chains are a tenant's. Data is either (ADR 0006, "Data keys").
+// store and a key of a program have no tenant, and evidence and chains are a tenant's. Data is either (ADR 0006, "Data keys").
 func tenantFits(purpose, tenant string) bool {
 	switch purpose {
-	case "cookie", "grant", secretPurpose:
+	case "cookie", "grant", secretPurpose, programPurpose:
 		return tenant == ""
 	case "evidence", "chain", "credential":
 		return tenant != ""
@@ -48,10 +48,12 @@ func tenantFits(purpose, tenant string) bool {
 // nothing else, so the one actor that holds the rule cannot make it a second `data` key; and the StaffPasskey is sealed
 // under the credential key and no other, so an actor with the `data` rule (session and exchange hold it) cannot seal a
 // forgery of it under `data` or open one. The key of a KV store seals the two kinds of a store in the same way: nothing else
-// under it, and neither of them under another key (ADR 0047). Every other pair is free.
+// under it, and neither of them under another key (ADR 0047). So does a key of a program the addresses of programs (ADR 0093):
+// no kind of the store is sealed under it. Every other pair is free.
 func kindFits(purpose, kind string) bool {
 	return (purpose == "credential") == (kind == credentialKind) &&
-		(purpose == secretPurpose) == (kind == kvSecretKind || kind == kvVersionKind)
+		(purpose == secretPurpose) == (kind == kvSecretKind || kind == kvVersionKind) &&
+		(purpose == programPurpose) == (kind == programKind)
 }
 
 // credentialKind is the segment of the kind that the credential purpose seals.
@@ -68,6 +70,8 @@ func scopeOf(purpose string, address *typev2alpha1.Address) string {
 		return registry.ScopeBoundary
 	case secretPurpose:
 		return registry.ScopeKvStore
+	case programPurpose:
+		return registry.ScopeProgramKey
 	case "evidence", "chain", "credential":
 		return registry.ScopeTenant
 	}
@@ -77,11 +81,11 @@ func scopeOf(purpose string, address *typev2alpha1.Address) string {
 	return registry.ScopeTenant
 }
 
-// needsGrant says whether a call needs a grant (D-5): a tenant's data or evidence, and a KV store's secrets. The boundary
+// needsGrant says whether a call needs a grant (D-5): a tenant's data or evidence, a KV store's secrets, and a program's values. The boundary
 // purposes and the tenant's chain and credential are checked by rule only: a grant is a decision of policy, and policy needs
 // the facts that chain seals, and the accounts that a credential holds, in order to decide (ADR 0006, "Data keys").
 func needsGrant(purpose, tenant string) bool {
-	return purpose == secretPurpose || tenant != "" && (purpose == "data" || purpose == "evidence")
+	return purpose == secretPurpose || purpose == programPurpose || tenant != "" && (purpose == "data" || purpose == "evidence")
 }
 
 // addressOf validates the address of a request and returns its tenant ("" for none) and the form the envelope is
@@ -151,8 +155,8 @@ func (s *Server) Seal(ctx context.Context, req *connect.Request[keyv2alpha1.Seal
 			return nil, err
 		}
 	}
-	// The first key of a tenant or a KV store is made under a grant that names it: data, evidence and secret passed one
-	// above, and the others (the chain) have it here, or the key is not made. Using a key that exists needs no grant for
+	// The first key of a tenant, a KV store or a program is made under a grant that names it: data, evidence, secret and program
+	// passed one above, and the others (the chain) have it here, or the key is not made. Using a key that exists needs no grant for
 	// them.
 	create, err := s.mayMake(ctx, st, caller, "seal", of)
 	if err != nil {
@@ -168,7 +172,7 @@ func (s *Server) Seal(ctx context.Context, req *connect.Request[keyv2alpha1.Seal
 		env, e = envelope.Seal(key, code, generation, addr, m.GetPlaintext())
 		return e
 	}
-	ref := keyRef{tenant: of.tenant, purpose: m.GetPurpose(), generation: generation, store: of.store}
+	ref := keyRef{tenant: of.tenant, purpose: m.GetPurpose(), generation: generation, store: of.store, program: of.program}
 	if create {
 		err = s.withKey(ctx, ref, true, seal)
 	} else {
@@ -236,7 +240,7 @@ func (s *Server) Open(ctx context.Context, req *connect.Request[keyv2alpha1.Open
 		if err != nil || h.Purpose != code {
 			return nil, s.refuseFor(ctx, caller, "open", purpose, of, connect.CodePermissionDenied, reasonOpen, "")
 		}
-		jobs = append(jobs, opening{ref: keyRef{tenant: of.tenant, purpose: purpose, generation: h.Generation, store: of.store}, addr: addr, env: it.GetEnvelope()})
+		jobs = append(jobs, opening{ref: keyRef{tenant: of.tenant, purpose: purpose, generation: h.Generation, store: of.store, program: of.program}, addr: addr, env: it.GetEnvelope()})
 	}
 	plaintexts := make([][]byte, 0, len(jobs))
 	for _, j := range jobs {
@@ -246,7 +250,7 @@ func (s *Server) Open(ctx context.Context, req *connect.Request[keyv2alpha1.Open
 			pt, e = envelope.Open(key, j.env, j.addr)
 			return e
 		}
-		// An open makes no key. One that has passed the check of a grant (a tenant's data or evidence, a KV store's secrets)
+		// An open makes no key. One that has passed the check of a grant (a tenant's data or evidence, a KV store's secrets, a program's values)
 		// loads the key as any call does. Every other open (a tenant's chain and credential, and the boundary's cookie and
 		// data) is checked by rule alone, may name a tenant that has no key, and uses withExistingKey: it does not wait for
 		// the lock of the makers while it costs the store a Get and a List (the flood of REQ-KEYS-260), and a burst of cold

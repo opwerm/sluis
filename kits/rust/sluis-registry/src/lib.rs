@@ -205,14 +205,16 @@ pub fn is_writer(actor: &str, segment: &str) -> bool {
 }
 
 /// The scope of a key purpose (`docs/architecture/keys.yaml`): the keys of the key store and the
-/// boundary data keys are the boundary's, the tenant data keys a tenant's, and the data key of a KV
-/// store the store's: no tenant owns a store (ADR 0047). The purpose name `data` is the boundary's
-/// and a tenant's, with different users, so a rule is about the purpose in a scope.
+/// boundary data keys are the boundary's, the tenant data keys a tenant's, the data key of a KV store
+/// the store's (no tenant owns a store, ADR 0047), and the key that sluis keeps for a program outside
+/// it is a scope of its own (ADR 0093). The purpose name `data` is the boundary's and a tenant's, with
+/// different users, so a rule is about the purpose in a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyScope {
     Boundary,
     Tenant,
     KvStore,
+    ProgramKey,
 }
 
 impl KeyScope {
@@ -221,6 +223,7 @@ impl KeyScope {
             Self::Boundary => "boundary",
             Self::Tenant => "tenant",
             Self::KvStore => "kv-store",
+            Self::ProgramKey => "program-key",
         }
     }
 }
@@ -375,9 +378,9 @@ mod tests {
         );
         // the numbers the Go test asserts of the same tables (kits/go/registry/registry_test.go)
         assert_eq!(KINDS.len(), 116);
-        assert_eq!(ACTORS.len(), 20);
-        assert_eq!(STORE_RULES.len(), 537);
-        assert_eq!(KEY_RULES.len(), 65);
+        assert_eq!(ACTORS.len(), 21);
+        assert_eq!(STORE_RULES.len(), 549);
+        assert_eq!(KEY_RULES.len(), 67);
         let verbs: u32 = STORE_RULES
             .iter()
             .map(|r| (r.2 & 0xffff).count_ones())
@@ -387,6 +390,6 @@ mod tests {
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1872, 704, 95));
+        assert_eq!((verbs, self_marks, ops), (1914, 733, 98));
     }
 }

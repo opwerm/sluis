@@ -16,8 +16,8 @@
 # registries against each other.
 #
 # Families (record 0002):
-#   work   entry, signin, console, exchange, policy, signer, ca, ssh-ca and the adapters. A work actor holds
-#          no storage, key or audit credential at rest. It has exactly a `data` port, a `keys` port and an
+#   work   entry, signin, console, exchange, policy, signer, kv, programs, ca, ssh-ca and the adapters. A work
+#          actor holds no storage, key or audit credential at rest. It has exactly a `data` port, a `keys` port and an
 #          `audit-emit` port, and the ports of its job.
 #   data   store and exporter. store holds the storage credentials and has four ports downward, one per
 #          storage class; exporter holds the credentials of its export destinations.
@@ -271,7 +271,7 @@ actors:
       - { purpose: data, ops: [open] }
       - { purpose: pseudonym, ops: [mac] }
     adrs: ['0002', '0007', '0012']
-    requirement_areas: [POLICY]
+    requirement_areas: [POLICY, KEYS]
     standards: [NC-12]
     label: actor:policy
     issues: [892, 786, 787, 852, 1008]
@@ -298,6 +298,27 @@ actors:
     standards: []
     label: actor:kv
     issues: [798]
+
+  - name: programs
+    family: work
+    layer: core
+    built: false
+    holder: false
+    purpose: "Seals and opens small values for programs outside sluis, each with keys of its own: it checks the program's proof, asks policy and calls key with the sealed grant."
+    language: Go
+    language_gate: []
+    placement: { scope: per-boundary, instances: any, runtimes: [bare-metal] }
+    ports: [data, keys, audit-emit]
+    calls: [policy]
+    egress: []
+    key_purposes:
+      - { purpose: program, ops: [seal, open] }
+      - { purpose: pseudonym, ops: [mac] }
+    adrs: ['0002', '0012', '0093', '0110']
+    requirement_areas: [KEYS]
+    standards: []
+    label: actor:programs
+    issues: [2117]
 
   - name: ca
     family: work

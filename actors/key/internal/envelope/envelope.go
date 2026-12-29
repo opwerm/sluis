@@ -43,6 +43,8 @@ const (
 	CodeCredential byte = 0x06
 	// CodeSecret seals the KvSecret and KvVersion kinds under the key of their KV store (ADR 0047).
 	CodeSecret byte = 0x07
+	// CodeProgram seals the values of a program outside sluis under a key of that program (ADR 0093). No kind of the store has it.
+	CodeProgram byte = 0x08
 )
 
 // Code returns the envelope code of a purpose name. It is false for a purpose that is not sealed.
@@ -62,6 +64,8 @@ func Code(purpose string) (byte, bool) {
 		return CodeCredential, true
 	case "secret":
 		return CodeSecret, true
+	case "program":
+		return CodeProgram, true
 	}
 	return 0, false
 }

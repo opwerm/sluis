@@ -66,7 +66,7 @@ fn store_rules() {
 
 #[test]
 fn key_rules() {
-    use KeyScope::{Boundary, KvStore, Tenant};
+    use KeyScope::{Boundary, KvStore, ProgramKey, Tenant};
     let cases = [
         ("policy", Boundary, "grant", "seal", true),
         ("session", Boundary, "grant", "seal", false),
@@ -88,6 +88,15 @@ fn key_rules() {
         ("kv", Boundary, "secret", "open", false),
         ("kv", Tenant, "secret", "open", false),
         ("policy", KvStore, "secret", "open", false),
+        // and so is the key of a program, which is the actor programs' alone
+        ("programs", ProgramKey, "program", "seal", true),
+        ("programs", ProgramKey, "program", "open", true),
+        ("programs", ProgramKey, "program", "mac", false),
+        ("programs", Boundary, "program", "open", false),
+        ("programs", Tenant, "program", "open", false),
+        ("programs", KvStore, "secret", "open", false),
+        ("programs", Tenant, "data", "open", false),
+        ("kv", ProgramKey, "program", "open", false),
     ];
     for (actor, scope, purpose, op, want) in cases {
         assert_eq!(
@@ -232,7 +241,7 @@ fn kinds_and_actors() {
         );
     }
     assert_eq!(kinds().len(), 116);
-    assert_eq!(actors().len(), 20);
+    assert_eq!(actors().len(), 21);
     let adapter = actor_by_name("adapter-github");
     assert!(adapter.is_some_and(|a| a.family == "work" && a.language == "Go" && !a.holder));
     assert!(actor_by_name("sluis-node").is_some_and(|a| a.family == "platform"));

@@ -58,7 +58,7 @@ func fixture(t *testing.T) *inputs {
 	const actors = `
 schema: 1
 actors:
-  - {name: entry, family: work, language: Rust, ports: [data, keys, audit-emit], calls: [session, adapter-<vendor>], key_purposes: [{purpose: mac, ops: [mac]}, {purpose: secret, ops: [open]}]}
+  - {name: entry, family: work, language: Rust, ports: [data, keys, audit-emit], calls: [session, adapter-<vendor>], key_purposes: [{purpose: mac, ops: [mac]}, {purpose: secret, ops: [open]}, {purpose: program, ops: [seal]}]}
   - {name: session, family: work, language: Go, ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: cookie, ops: [seal, open]}, {purpose: data, ops: [seal, open]}]}
   - {name: adapter-x, family: work, language: Go, contracts: [FactsSource], ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: data, ops: [open]}]}
   - {name: exporter, family: data, holder: true, language: Rust, ports: [data, keys, audit-emit], calls: [], key_purposes: [{purpose: data, ops: [seal, open]}]}
@@ -89,6 +89,8 @@ data_keys:
     data: {ops: [seal, open], users: [session]}
   kv_store:
     secret: {ops: [seal, open], users: [entry]}
+  program_key:
+    program: {ops: [seal, open], users: [entry]}
 `
 	const uids = `
 names: [entry, session, adapter-x, exporter, store, key, sluis-node, driver-store-rqlite]
@@ -178,6 +180,10 @@ func TestBuildFixture(t *testing.T) {
 	// the key of a KV store is a scope of its own, and the actor gets the ops it lists and no more
 	if m.keys[keyUse{"entry", "kv-store", "secret"}] != 0b10 || m.keys[keyUse{"entry", "boundary", "secret"}] != 0 || m.keys[keyUse{"entry", "tenant", "secret"}] != 0 {
 		t.Errorf("key rules of a KV store %v", m.keys)
+	}
+	// and so is the key of a program
+	if m.keys[keyUse{"entry", "program-key", "program"}] != 0b01 || m.keys[keyUse{"entry", "boundary", "program"}] != 0 || m.keys[keyUse{"entry", "kv-store", "program"}] != 0 {
+		t.Errorf("key rules of a program's key %v", m.keys)
 	}
 }
 

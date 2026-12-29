@@ -2574,6 +2574,18 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("policy", "tenant", 0x0000_0003), // get list
     ("policy", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
     ("policy", "usage-emitter", 0x0000_0043), // get list watch
+    ("programs", "boundary", 0x0000_0043), // get list watch
+    ("programs", "lease", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("programs", "log-level-override", 0x0043_0043), // get(self) list(self) watch(self)
+    ("programs", "log-settings", 0x0043_0043), // get(self) list(self) watch(self)
+    ("programs", "maintenance-mode", 0x0000_0003), // get list
+    ("programs", "meter", 0x0000_0043), // get list watch
+    ("programs", "replay-guard", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("programs", "spent-grant", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("programs", "switch", 0x0003_0003), // get(self) list(self)
+    ("programs", "tenant", 0x0000_0003), // get list
+    ("programs", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
+    ("programs", "usage-emitter", 0x0000_0043), // get list watch
     ("reader", "audit-catalogue", 0x0000_0043), // get list watch
     ("reader", "audit-log", 0x0000_0043), // get list watch
     ("reader", "boundary", 0x0000_0043), // get list watch
@@ -2809,6 +2821,8 @@ pub(crate) static KEY_RULES: &[(&str, &str, &str, u8)] = &[
     ("policy", "tenant", "data", 0x02),
     ("policy", "tenant", "pseudonym", 0x08),
     ("product-emitter", "tenant", "pseudonym", 0x08),
+    ("programs", "program-key", "program", 0x03),
+    ("programs", "tenant", "pseudonym", 0x08),
     ("reader", "tenant", "evidence", 0x02),
     ("reader", "tenant", "pseudonym", 0x08),
     ("session", "boundary", "cookie", 0x03),
@@ -2854,6 +2868,7 @@ pub(crate) static CALLEES: &[(&str, &[&str])] = &[
     ("key", &["store", "transport"]),
     ("kv", &["key", "policy", "store", "transport"]),
     ("policy", &["key", "store", "transport"]),
+    ("programs", &["key", "policy", "store", "transport"]),
     ("reader", &["key", "policy", "store", "transport"]),
     ("session", &["adapter-upstream-oidc", "exchange", "key", "policy", "signer", "store", "transport"]),
     ("signer", &["key", "store", "transport"]),
@@ -2872,19 +2887,19 @@ pub(crate) static CALLERS: &[(&str, &[&str])] = &[
     ("ca", &["exchange"]),
     ("console", &["entry"]),
     ("exchange", &["console", "entry", "session"]),
-    ("key", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"]),
+    ("key", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"]),
     ("kv", &["entry"]),
-    ("policy", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "reader", "session", "ssh-ca", "writer"]),
+    ("policy", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "programs", "reader", "session", "ssh-ca", "writer"]),
     ("reader", &["console"]),
     ("session", &["console", "entry"]),
     ("signer", &["exchange", "session"]),
     ("ssh-ca", &["entry"]),
-    ("store", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "reader", "session", "signer", "ssh-ca", "witness", "writer"]),
-    ("transport", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "reader", "session", "signer", "ssh-ca", "store", "writer"]),
+    ("store", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"]),
+    ("transport", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"]),
 ];
 
 // The append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3"];
+pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs"];
 
 // (driver user, owning actor), sorted by driver.
 pub(crate) static DRIVER_OWNERS: &[(&str, &str)] = &[
@@ -2961,6 +2976,15 @@ pub(crate) static ACTORS: &[Actor] = &[
         name: "kv",
         family: "work",
         language: "Rust",
+        holder: false,
+        ports: &["data", "keys", "audit-emit"],
+        calls: &["policy"],
+        egress: &[],
+    },
+    Actor {
+        name: "programs",
+        family: "work",
+        language: "Go",
         holder: false,
         ports: &["data", "keys", "audit-emit"],
         calls: &["policy"],
@@ -3086,24 +3110,25 @@ pub(crate) static ACTORS: &[Actor] = &[
 ];
 
 pub(crate) static ACTOR_INDEX: &[(&str, usize)] = &[
-    ("adapter-github", 10),
-    ("adapter-slack", 11),
-    ("adapter-upstream-oidc", 9),
-    ("ca", 7),
+    ("adapter-github", 11),
+    ("adapter-slack", 12),
+    ("adapter-upstream-oidc", 10),
+    ("ca", 8),
     ("console", 2),
     ("entry", 0),
     ("exchange", 3),
-    ("exporter", 13),
-    ("indexer", 17),
-    ("key", 14),
+    ("exporter", 14),
+    ("indexer", 18),
+    ("key", 15),
     ("kv", 6),
     ("policy", 5),
-    ("reader", 18),
+    ("programs", 7),
+    ("reader", 19),
     ("session", 1),
     ("signer", 4),
-    ("sluis-node", 19),
-    ("ssh-ca", 8),
-    ("store", 12),
-    ("witness", 16),
-    ("writer", 15),
+    ("sluis-node", 20),
+    ("ssh-ca", 9),
+    ("store", 13),
+    ("witness", 17),
+    ("writer", 16),
 ];

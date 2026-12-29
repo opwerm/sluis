@@ -353,6 +353,9 @@ mod tests {
                     );
                 }
             }
+            // 8 is the purpose of a value that a program outside sluis keeps, and no kind of the store holds one.
+            e[1] = 8;
+            assert!(!envelope_ok(k.segment, &e), "{}", k.segment);
         }
         assert_eq!(kinds, 2, "both kinds are in the registry and sealed");
     }

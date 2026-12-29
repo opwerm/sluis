@@ -31,11 +31,12 @@ var errNotWrapped = errors.New("keyd: the data key has no wrap for this node yet
 // wrapContext is what a wrap is bound to. The key of a KV store is bound with the store in the place of the tenant and
 // with the plain purpose, as atoom's seal block binds a key to its scope (ADR 0086). So a wrap that is copied to the id of
 // another store does not open there. A store is never named "-", which stands for no tenant and no scope. A tenant never
-// has a key of the purpose `secret`.
+// has a key of the purpose `secret`. The key of a program is bound in the same way, with its name <program>.<key> in that place
+// and the purpose `program`, which no tenant has a key of either.
 func (s *Server) wrapContext(ref keyRef, recipient string) wrap.Context {
 	t := ref.tenant
-	if ref.store != "" {
-		t = ref.store
+	if scope := ref.owner().scope(); scope != "" {
+		t = scope
 	}
 	if t == "" {
 		t = envelope.NoTenant
@@ -298,9 +299,9 @@ func (s *Server) openOwn(ctx context.Context, ref keyRef) ([]byte, error) {
 // key@ opens with its ML-KEM half too. A key store that does not answer, or answers with what is no shared secret, is
 // "unavailable"; a wrap that does not open is told apart from that.
 func (s *Server) unwrap(ctx context.Context, ref keyRef, w *keyv2alpha1.DataKeyWrap) ([]byte, error) {
-	// The key of a store is at no tenant's address. The context does not say so (the store stands where a tenant would),
-	// so it is checked here.
-	if ref.store != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.pairLabel {
+	// The key of a store or of a program is at no tenant's address. The context does not say so (its name stands where a tenant
+	// would), so it is checked here.
+	if ref.owner().scope() != "" && ref.tenant != "" || w.GetPurpose() != ref.purpose || w.GetGeneration() != ref.generation || w.GetRecipient() != s.pairLabel {
 		return nil, errors.New("keyd: the wrap does not match its address")
 	}
 	// The form says what the other fields hold, so another form is never read as this one.
@@ -371,9 +372,9 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 		return nil, set.events, unavailable(reasonStore)
 	}
 	events := append([]Event(nil), set.events...)
-	events = append(events, Event{Action: ActionDataKeyMake, Tenant: ref.tenant, Fields: withStore(map[string]any{
+	events = append(events, Event{Action: ActionDataKeyMake, Tenant: ref.tenant, Fields: withScope(map[string]any{
 		"purpose": ref.purpose, "generation": int64(ref.generation), "recipients": int64(len(items)),
-	}, ref.store)})
+	}, ref.owner())})
 	for _, it := range items {
 		events = append(events, wrapEvent(ref, it.Wrap.GetRecipient()))
 	}
@@ -381,15 +382,19 @@ func (s *Server) makeKey(ctx context.Context, ref keyRef) ([]byte, []Event, erro
 }
 
 func wrapEvent(ref keyRef, recipient string) Event {
-	return Event{Action: ActionWrapWrite, Tenant: ref.tenant, Fields: withStore(map[string]any{
+	return Event{Action: ActionWrapWrite, Tenant: ref.tenant, Fields: withScope(map[string]any{
 		"purpose": ref.purpose, "generation": int64(ref.generation), "recipient": recipient,
-	}, ref.store)}
+	}, ref.owner())}
 }
 
-// withStore adds the KV store to the members of a fact about the key of one.
-func withStore(fields map[string]any, store string) map[string]any {
-	if store != "" {
-		fields["kv_store"] = store
+// withScope adds the KV store to the members of a fact about the key of one, and the name of the key to those of a fact about a
+// key of a program.
+func withScope(fields map[string]any, of owner) map[string]any {
+	if of.store != "" {
+		fields["kv_store"] = of.store
+	}
+	if of.program != "" {
+		fields["program_key"] = of.program
 	}
 	return fields
 }

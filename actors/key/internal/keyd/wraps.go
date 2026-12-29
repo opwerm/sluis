@@ -20,30 +20,34 @@ const (
 	indexByRecipient = "by_recipient"
 )
 
-// wrapID is <purpose>/<generation>/<recipient>, and secret/<store>/<generation>/<recipient> for the key of a KV store
-// (ADR 0006, "DataKeyWrap"). The tenant of the ref is not in it: it is a part of the address.
+// wrapID is <purpose>/<generation>/<recipient>, secret/<store>/<generation>/<recipient> for the key of a KV store, and
+// program/<program>.<key>/<generation>/<recipient> for a key of a program (ADR 0006, "DataKeyWrap"; ADR 0093). The tenant of the ref is not in it: it is a part of the address.
 func wrapID(ref keyRef, recipient string) string {
 	return keyName(ref) + "/" + strconv.FormatUint(uint64(ref.generation), 10) + "/" + recipient
 }
 
-// keyName is the purpose of a data key, and for the key of a KV store the purpose and the store: what a wrap id starts with.
-// What the wrap is bound to is wrapContext. No purpose holds a slash, so the two forms never meet.
+// keyName is the purpose of a data key, and for the key of a KV store or of a program the purpose and the name of the store or
+// of the key: what a wrap id starts with. What the wrap is bound to is wrapContext. No purpose holds a slash, so the two forms never meet.
 func keyName(ref keyRef) string {
-	if ref.store != "" {
-		return ref.purpose + "/" + ref.store
+	if scope := ref.owner().scope(); scope != "" {
+		return ref.purpose + "/" + scope
 	}
 	return ref.purpose
 }
 
 // parseWrapID splits a wrap id into the key it is a wrap of and its recipient. The ref has no tenant. The purpose `secret` has
-// a store in its id and no other purpose has one.
+// a store in its id, the purpose `program` the name of a key, and no other purpose has either.
 func parseWrapID(id string) (ref keyRef, recipient string, ok bool) {
 	parts := strings.Split(id, "/")
-	if parts[0] == secretPurpose {
-		if len(parts) != 4 || !validStore(parts[1]) {
+	if parts[0] == secretPurpose || parts[0] == programPurpose {
+		if len(parts) != 4 {
 			return keyRef{}, "", false
 		}
-		ref.store = parts[1]
+		of, ok := scopedOwner(parts[0], parts[1])
+		if !ok {
+			return keyRef{}, "", false
+		}
+		ref.store, ref.program = of.store, of.program
 		parts = append(parts[:1], parts[2:]...)
 	}
 	if len(parts) != 3 {

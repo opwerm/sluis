@@ -22,8 +22,8 @@
 //   - keys: closed fields; every algorithm declared; the AWS baseline of one symmetric key, four P-384
 //     keys and the audit log's one P-256 key; a signing or key-agreement key has exactly one using actor; the card slot plan has no
 //     collision and covers every purpose that has a slot; the data key purposes are five per tenant
-//     (data, pseudonym, evidence, chain, credential), four per boundary (grant, cookie, mac, data) and one per KV
-//     store (secret); a sealed kind is sealed under its `sealed_under` purpose, or under `data` when it names none;
+//     (data, pseudonym, evidence, chain, credential), four per boundary (grant, cookie, mac, data), one per KV
+//     store (secret) and one per key of a program (program), which seals no kind of sluis; a sealed kind is sealed under its `sealed_under` purpose, or under `data` when it names none;
 //     one with no tenant is sealed under the boundary's `data` key or under a KV store's key, so its writer and
 //     readers use that key;
 //   - across the three: every user of a key purpose is an actor and lists that purpose in its
@@ -98,8 +98,9 @@ const PIV_SLOTS = new Set(['9a', '9c', '9d', '9e', ...Array.from({ length: 20 },
 const TENANT_PURPOSES = ['data', 'pseudonym', 'evidence', 'chain', 'credential'];
 const BOUNDARY_PURPOSES = ['grant', 'cookie', 'mac', 'data'];
 const KV_STORE_PURPOSES = ['secret'];
-const DATA_KEYS = { tenant: TENANT_PURPOSES, boundary: BOUNDARY_PURPOSES, kv_store: KV_STORE_PURPOSES };
-const ERASED = { tenant: ['tenant exit', 'end of the evidence retention'], boundary: ['never'], kv_store: ['store erasure'] };
+const PROGRAM_PURPOSES = ['program'];
+const DATA_KEYS = { tenant: TENANT_PURPOSES, boundary: BOUNDARY_PURPOSES, kv_store: KV_STORE_PURPOSES, program_key: PROGRAM_PURPOSES };
+const ERASED = { tenant: ['tenant exit', 'end of the evidence retention'], boundary: ['never'], kv_store: ['store erasure'], program_key: ['removal by an operator'] };
 
 const load = (rel) => {
   if (!existsSync(join(root, rel))) { error(`${rel} is missing`); return null; }
@@ -418,7 +419,7 @@ for (const [gn, g] of Object.entries(isObj(kd.layered_groups) ? kd.layered_group
   else if (d.writer !== 'key@') error(`${KINDS}: DataKeyWrap: key@ is its one writer`);
   else {
     const same = (x, y) => Array.isArray(x) && [...x].sort().join() === Object.keys(y ?? {}).sort().join();
-    if (!same(d.purposes?.per_tenant, keys.data_keys?.tenant) || !same(d.purposes?.boundary, keys.data_keys?.boundary) || !same(d.purposes?.per_kv_store, keys.data_keys?.kv_store)) error(`${KINDS}: DataKeyWrap.purposes must equal the data key purposes of ${KEYS} (${TENANT_PURPOSES.join(', ')} per tenant; ${BOUNDARY_PURPOSES.join(', ')} per boundary; ${KV_STORE_PURPOSES.join(', ')} per KV store)`);
+    if (!same(d.purposes?.per_tenant, keys.data_keys?.tenant) || !same(d.purposes?.boundary, keys.data_keys?.boundary) || !same(d.purposes?.per_kv_store, keys.data_keys?.kv_store) || !same(d.purposes?.per_program_key, keys.data_keys?.program_key)) error(`${KINDS}: DataKeyWrap.purposes must equal the data key purposes of ${KEYS} (${TENANT_PURPOSES.join(', ')} per tenant; ${BOUNDARY_PURPOSES.join(', ')} per boundary; ${KV_STORE_PURPOSES.join(', ')} per KV store; ${PROGRAM_PURPOSES.join(', ')} per key of a program)`);
   }
 }
 

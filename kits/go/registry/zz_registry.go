@@ -977,6 +977,20 @@ var storeRules = map[string]map[string]uint32{
 		"tunables":                         0x0043_0043, // get(self) list(self) watch(self)
 		"usage-emitter":                    0x0000_0043, // get list watch
 	},
+	"programs": {
+		"boundary":           0x0000_0043, // get list watch
+		"lease":              0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"log-level-override": 0x0043_0043, // get(self) list(self) watch(self)
+		"log-settings":       0x0043_0043, // get(self) list(self) watch(self)
+		"maintenance-mode":   0x0000_0003, // get list
+		"meter":              0x0000_0043, // get list watch
+		"replay-guard":       0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"spent-grant":        0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"switch":             0x0003_0003, // get(self) list(self)
+		"tenant":             0x0000_0003, // get list
+		"tunables":           0x0043_0043, // get(self) list(self) watch(self)
+		"usage-emitter":      0x0000_0043, // get list watch
+	},
 	"reader": {
 		"audit-catalogue":    0x0000_0043, // get list watch
 		"audit-log":          0x0000_0043, // get list watch
@@ -1189,7 +1203,7 @@ var storeRules = map[string]map[string]uint32{
 }
 
 // keyRules: actor, then the scope and the purpose of the key, then the ops (bit i is opNames[i]). The scope is
-// "boundary", "tenant" or "kv-store": the purpose `data` is the first two, with different users.
+// "boundary", "tenant", "kv-store" or "program-key": the purpose `data` is the first two, with different users.
 var keyRules = map[string]map[KeyUse]uint8{
 	"adapter-github": {
 		{Scope: "boundary", Purpose: "grant"}:   0x02, // open
@@ -1253,6 +1267,10 @@ var keyRules = map[string]map[KeyUse]uint8{
 	"product-emitter": {
 		{Scope: "tenant", Purpose: "pseudonym"}: 0x08, // mac
 	},
+	"programs": {
+		{Scope: "program-key", Purpose: "program"}: 0x03, // seal open
+		{Scope: "tenant", Purpose: "pseudonym"}:    0x08, // mac
+	},
 	"reader": {
 		{Scope: "tenant", Purpose: "evidence"}:  0x02, // open
 		{Scope: "tenant", Purpose: "pseudonym"}: 0x08, // mac
@@ -1314,6 +1332,7 @@ var callees = map[string][]string{
 	"key":                   []string{"store", "transport"},
 	"kv":                    []string{"key", "policy", "store", "transport"},
 	"policy":                []string{"key", "store", "transport"},
+	"programs":              []string{"key", "policy", "store", "transport"},
 	"reader":                []string{"key", "policy", "store", "transport"},
 	"session":               []string{"adapter-upstream-oidc", "exchange", "key", "policy", "signer", "store", "transport"},
 	"signer":                []string{"key", "store", "transport"},
@@ -1332,19 +1351,19 @@ var callers = map[string][]string{
 	"ca":                    []string{"exchange"},
 	"console":               []string{"entry"},
 	"exchange":              []string{"console", "entry", "session"},
-	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
+	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
 	"kv":                    []string{"entry"},
-	"policy":                []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "reader", "session", "ssh-ca", "writer"},
+	"policy":                []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "exporter", "indexer", "kv", "programs", "reader", "session", "ssh-ca", "writer"},
 	"reader":                []string{"console"},
 	"session":               []string{"console", "entry"},
 	"signer":                []string{"exchange", "session"},
 	"ssh-ca":                []string{"entry"},
-	"store":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "reader", "session", "signer", "ssh-ca", "witness", "writer"},
-	"transport":             []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "reader", "session", "signer", "ssh-ca", "store", "writer"},
+	"store":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"},
+	"transport":             []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"},
 }
 
 // uidNames: the append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3"}
+var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs"}
 
 // driverOwners: the user of a driver to the actor that owns it.
 var driverOwners = map[string]string{
@@ -1370,6 +1389,7 @@ var actors = []Actor{
 	{Name: "signer", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "policy", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "kv", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"policy"}, Egress: nil},
+	{Name: "programs", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"policy"}, Egress: nil},
 	{Name: "ca", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "ssh-ca", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"policy"}, Egress: nil},
 	{Name: "adapter-upstream-oidc", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "provider-api"}, Calls: []string{"policy"}, Egress: []string{"upstream-idp", "directory-api"}},
@@ -1393,17 +1413,18 @@ var actorIndex = map[string]int{
 	"signer":                4,
 	"policy":                5,
 	"kv":                    6,
-	"ca":                    7,
-	"ssh-ca":                8,
-	"adapter-upstream-oidc": 9,
-	"adapter-github":        10,
-	"adapter-slack":         11,
-	"store":                 12,
-	"exporter":              13,
-	"key":                   14,
-	"writer":                15,
-	"witness":               16,
-	"indexer":               17,
-	"reader":                18,
-	"sluis-node":            19,
+	"programs":              7,
+	"ca":                    8,
+	"ssh-ca":                9,
+	"adapter-upstream-oidc": 10,
+	"adapter-github":        11,
+	"adapter-slack":         12,
+	"store":                 13,
+	"exporter":              14,
+	"key":                   15,
+	"writer":                16,
+	"witness":               17,
+	"indexer":               18,
+	"reader":                19,
+	"sluis-node":            20,
 }

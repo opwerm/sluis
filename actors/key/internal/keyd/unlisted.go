@@ -188,9 +188,9 @@ func (s *Server) removeOpened(ctx context.Context, p *pass, ref keyRef) (left bo
 		return false, err
 	}
 	for _, it := range gone {
-		s.audit(ctx, Event{Action: ActionWrapRemove, Tenant: ref.tenant, Fields: withStore(map[string]any{
+		s.audit(ctx, Event{Action: ActionWrapRemove, Tenant: ref.tenant, Fields: withScope(map[string]any{
 			"purpose": ref.purpose, "generation": int64(ref.generation), "recipient": it.Wrap.GetRecipient(),
-		}, ref.store)})
+		}, ref.owner())})
 	}
 	slog.Info("wraps for unlisted recipients removed", "purpose", ref.purpose, "generation", ref.generation, "wraps", len(gone))
 	return left, nil
@@ -242,7 +242,7 @@ func (s *Server) auditNotRemoved(ctx context.Context, ref keyRef) {
 	if _, dup := s.reported.LoadOrStore(key, struct{}{}); dup {
 		return
 	}
-	s.audit(ctx, Event{Action: ActionRefuse, Failure: true, Reason: reasonRecipient, Tenant: ref.tenant, Fields: withStore(map[string]any{
+	s.audit(ctx, Event{Action: ActionRefuse, Failure: true, Reason: reasonRecipient, Tenant: ref.tenant, Fields: withScope(map[string]any{
 		"op": opRewrap, "what": whatDoesNotOpen, "purpose": ref.purpose, "generation": int64(ref.generation), "recipient": s.pairLabel,
-	}, ref.store)})
+	}, ref.owner())})
 }

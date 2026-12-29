@@ -159,6 +159,8 @@ actions:
       path: {type: text}
       # The KV store whose key the call named (purpose secret), once its name is known to be one.
       kv_store: {type: ident}
+      # The key of a program that the call named (purpose program), as <program>.<key>, once it is known to be such a name.
+      program_key: {type: ident}
       why: {type: text}
       node: {type: ident}
       request: {type: ident}
@@ -195,6 +197,8 @@ actions:
       recipients: {type: uint, required: true}
       # The KV store the key is for, when the purpose is secret.
       kv_store: {type: ident}
+      # The key's own name, <program>.<key>, when the purpose is program.
+      program_key: {type: ident}
     example:
       entity: {name: data, version: "1"}
       tenant: acme
@@ -214,6 +218,8 @@ actions:
       recipient: {type: ident, required: true}
       # The KV store the key is for, when the purpose is secret.
       kv_store: {type: ident}
+      # The key's own name, <program>.<key>, when the purpose is program.
+      program_key: {type: ident}
     example:
       entity: {name: data, uid: wrap-key-1, version: "1"}
       tenant: acme
@@ -237,6 +243,8 @@ actions:
       recipient: {type: ident, required: true}
       # The KV store the key is for, when the purpose is secret.
       kv_store: {type: ident}
+      # The key's own name, <program>.<key>, when the purpose is program.
+      program_key: {type: ident}
     example:
       entity: {name: data, uid: wrap-key-1, version: "1"}
       tenant: acme

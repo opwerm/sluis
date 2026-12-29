@@ -159,7 +159,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     assert_eq!(p.digest, again.digest);
 
     let w = &p.withdrawals;
-    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (3, 1, 3));
+    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (4, 1, 3));
     assert!(!w.without_log);
     assert_eq!(w.prepared_sha384.as_deref(), Some(doc.sha384.as_str()));
     assert_eq!(row(&p, "kv-secret").to_write(), 1);
@@ -208,7 +208,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         held.iter()
             .filter(|k| k.contains("/data-key-wrap/") && k.ends_with(&to))
             .count(),
-        3
+        4
     );
     let facts = audit.facts();
     assert_eq!(facts.len(), 2);
@@ -216,7 +216,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         let said = &fact["unmapped"]["sluis"];
         assert_eq!(said["prepared_sha384"], doc.sha384.as_str());
         assert_eq!(said["node_thumbprint"], lost.node.label());
-        assert_eq!(said["wraps_added"], 3);
+        assert_eq!(said["wraps_added"], 4);
         assert_eq!(said["revocations_added"], 1);
         assert_eq!(said["withheld"], 3);
         assert_eq!(said["without_log"], false);
@@ -413,7 +413,7 @@ fn stolen() -> (Lost, Key, Vec<u8>) {
     let mut lost = Lost::new();
     lost.w.parts.durable = atoom_store_memory::MemoryEngine::new().with_allow_restore(true);
     let kept = Key::new();
-    add(&mut lost.content, (0..3).map(|of| wrap_item(of, &kept)));
+    add(&mut lost.content, (0..4).map(|of| wrap_item(of, &kept)));
     let archive = lost.archive();
     lost.w.key_plan(&[&kept], &[&lost.w.recovery]);
     (lost, kept, archive)
@@ -428,7 +428,7 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
     // The archive here is for the recovery key.
     assert!(whole.is_err());
     let whole = planned(w, &archive, &w.recovery, None).await.unwrap();
-    assert_eq!(row(&whole, "data-key-wrap").to_write(), 9);
+    assert_eq!(row(&whole, "data-key-wrap").to_write(), 12);
     assert!(whole.withdrawals.without_recipients.is_empty());
 
     let p = planned_without(w, &archive, &w.recovery, None, &[stolen])
@@ -436,12 +436,12 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         .unwrap();
     assert_ne!(p.digest, whole.digest);
     let wraps = row(&p, "data-key-wrap");
-    assert_eq!((wraps.left_out, wraps.to_write()), (3, 6));
+    assert_eq!((wraps.left_out, wraps.to_write()), (4, 8));
     assert_ne!(wraps.expected_sha384, wraps.sha384);
     assert_eq!(p.withdrawals.without_recipients, [stolen.label()]);
-    assert_eq!(p.withdrawals.wraps_left_out, 3);
+    assert_eq!(p.withdrawals.wraps_left_out, 4);
     let said = p.to_text();
-    assert!(said.contains("--without-recipient: 3;"), "{said}");
+    assert!(said.contains("--without-recipient: 4;"), "{said}");
 
     let audit = Audit::up().await;
     let without = BTreeSet::from([stolen.label()]);
@@ -465,11 +465,11 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         .map(|(key, ..)| String::from_utf8(key).unwrap())
         .filter(|k| k.contains("/data-key-wrap/"))
         .collect();
-    assert_eq!(held.len(), 6);
+    assert_eq!(held.len(), 8);
     assert!(!held.iter().any(|k| k.ends_with(&stolen.label())));
     assert_eq!(
         held.iter().filter(|k| k.ends_with(&kept.label())).count(),
-        3
+        4
     );
     let facts = audit.facts();
     assert_eq!(facts.len(), 2);
@@ -479,7 +479,7 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
             said["without_recipients"],
             serde_json::json!([stolen.label()])
         );
-        assert_eq!(said["wraps_left_out"], 3);
+        assert_eq!(said["wraps_left_out"], 4);
     }
 }
 
@@ -498,7 +498,7 @@ async fn a_stolen_node_is_left_out_beside_a_prepared_document() {
     .await
     .unwrap();
     let wraps = row(&p, "data-key-wrap");
-    assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (3, 3, 6));
+    assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (4, 4, 8));
 }
 
 /// verifies: REQ-BACKUP-087

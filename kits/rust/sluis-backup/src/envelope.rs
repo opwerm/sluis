@@ -17,6 +17,8 @@ const TAG: usize = 16;
 pub const EVIDENCE: u8 = 2;
 /// The code of the purpose of a KV secret.
 pub const SECRET: u8 = 7;
+/// The code of the purpose of a value of a program outside sluis. The store holds none; the program keeps it.
+pub const PROGRAM: u8 = 8;
 
 /// The address an envelope is bound to.
 #[derive(Clone, Copy, Debug)]

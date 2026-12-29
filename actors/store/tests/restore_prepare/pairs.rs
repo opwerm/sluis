@@ -228,7 +228,7 @@ impl Case {
         assert_eq!(applied.wraps.len(), of_archive.len() + KEYS.len());
         for fact in &applied.facts {
             assert_eq!(fact["node_thumbprint"], self.lost.node.label());
-            assert_eq!(fact["wraps_added"], 3);
+            assert_eq!(fact["wraps_added"], KEYS.len());
         }
         (input, applied)
     }
@@ -287,7 +287,7 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
     let archive = c.archive_for(&c.recovery().recipient);
     let recovery = held(c.recovery());
     let made = c.make(&recovery, &archive, Some(c.lost.rewrap())).unwrap();
-    assert_eq!(made.older_wraps_left_out, 6);
+    assert_eq!(made.older_wraps_left_out, 8);
 
     c.replaced();
     let board = held(&c.lost.transport);
@@ -296,20 +296,20 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
         .await
         .unwrap();
     let w = &p.withdrawals;
-    assert_eq!((w.older_wraps_left_out, w.wraps_left_out), (6, 0));
+    assert_eq!((w.older_wraps_left_out, w.wraps_left_out), (8, 0));
     let row = p.kinds.iter().find(|r| r.kind == "data-key-wrap").unwrap();
-    assert_eq!((row.items, row.left_out, row.to_write()), (12, 6, 9));
+    assert_eq!((row.items, row.left_out, row.to_write()), (16, 8, 12));
     assert_ne!(row.expected_sha384, row.sha384);
     let said = p.to_text();
-    assert!(said.contains("older data key wraps left out: 6;"), "{said}");
-    assert_eq!(p.to_json()["withdrawals"]["older_wraps_left_out"], 6);
+    assert!(said.contains("older data key wraps left out: 8;"), "{said}");
+    assert_eq!(p.to_json()["withdrawals"]["older_wraps_left_out"], 8);
     // Their labels are of no recipient that the operator has to look at: the lost node's pair alone is shown.
     assert!(p.unlisted.keys().eq([&c.lost_node().label()]));
 
     let (_, applied) = c.goes_round(&archive).await;
-    assert_eq!(applied.wraps.len(), 9);
-    assert_eq!(applied.json["older_wraps_left_out"], 6);
-    let line = "older data key wraps left out, for a P-384 key alone: 6";
+    assert_eq!(applied.wraps.len(), 12);
+    assert_eq!(applied.json["older_wraps_left_out"], 8);
+    let line = "older data key wraps left out, for a P-384 key alone: 8";
     assert!(applied.text.contains(line), "{}", applied.text);
 
     // The command says it too, as text and as JSON.
@@ -339,10 +339,10 @@ async fn the_older_wraps_of_an_archive_are_left_out_and_counted() {
     };
     let said = prepare("text", &[]);
     let line =
-        "older data key wraps in the archive, for a P-384 key alone: 6; a restore leaves them out";
+        "older data key wraps in the archive, for a P-384 key alone: 8; a restore leaves them out";
     assert!(said.contains(line), "{said}");
     let said = prepare("json", &["--output", "json"]);
-    assert!(said.contains("\"older_wraps_left_out\":6"), "{said}");
+    assert!(said.contains("\"older_wraps_left_out\":8"), "{said}");
 }
 
 /// A data key that has older wraps alone cannot be restored with this release, and the refusal says what can.
@@ -406,8 +406,9 @@ async fn a_node_with_a_pair_is_told_by_its_label() {
     let archive = c.archive_for(&c.recovery().recipient);
     let input = c.prepared(&archive);
     let added: Vec<&str> = input.add.iter().map(|a| a.address.as_str()).collect();
-    assert_eq!(added.len(), 2);
-    assert!(added[0].contains("/mac/") && added[1].contains("/secret/dev/"));
+    assert_eq!(added.len(), 3);
+    assert!(added[0].contains("/mac/") && added[1].contains("/program/photos.root/"));
+    assert!(added[2].contains("/secret/dev/"));
 }
 
 /// A document has the one form, and every key in it is a pair. That of an older release is refused by the name of its form.
@@ -785,11 +786,11 @@ async fn a_stolen_node_is_named_by_the_label_of_its_pair_alone() {
     for name in [&stolen, &older] {
         assert!(!applied.wraps.iter().any(|(key, _)| key.ends_with(name)));
     }
-    // 3 of the recovery key and 3 of the node that is kept.
-    assert_eq!(applied.wraps.len(), 6);
+    // 4 of the recovery key and 4 of the node that is kept.
+    assert_eq!(applied.wraps.len(), 8);
     for fact in &applied.facts {
         assert_eq!(fact["without_recipients"], serde_json::json!(one));
-        assert_eq!(fact["wraps_left_out"], 3);
+        assert_eq!(fact["wraps_left_out"], 4);
     }
 }
 
@@ -817,7 +818,7 @@ fn digest_of(p: &Plan, recipients: &[String]) -> String {
         "prepared_sha384": p.withdrawals.prepared_sha384,
         "without_log": p.withdrawals.without_log,
         "without_recipients": p.withdrawals.without_recipients,
-        "older_wraps_left_out": 6,
+        "older_wraps_left_out": 8,
     });
     sha384(&serde_json_canonicalizer::to_vec(&covered).unwrap())
 }
@@ -842,14 +843,14 @@ async fn the_plan_shows_the_wraps_of_recipients_that_are_not_listed() {
 
     // A node that broke: nothing is refused, and its label is shown.
     let broken = c.plan(&archive, &me, None, &[]).await.unwrap();
-    let shown = [(lost.clone(), 3)].into();
+    let shown = [(lost.clone(), 4)].into();
     assert_eq!(broken.unlisted, shown);
     assert_eq!(
         broken.to_json()["unlisted_recipients"],
         serde_json::json!(shown)
     );
     let said = broken.to_text();
-    assert!(said.contains(&format!("{UNLISTED}  {lost}: 3\n")), "{said}");
+    assert!(said.contains(&format!("{UNLISTED}  {lost}: 4\n")), "{said}");
     assert!(
         said.contains("for a stolen node, give its label to --without-recipient"),
         "{said}"
@@ -1052,7 +1053,7 @@ async fn the_commands_make_a_pair_and_take_public_pairs() {
         assert_no_key(&said);
         let made = std::fs::read(path(&format!("of-{form}"))).unwrap();
         let made: Input = serde_json::from_slice(&made).unwrap();
-        assert_eq!((made.format.as_str(), made.add.len()), (FORMAT, 3));
+        assert_eq!((made.format.as_str(), made.add.len()), (FORMAT, KEYS.len()));
         assert_eq!(made.archive_stanza.unwrap().recipient(), named);
     }
     let alone = |flag: &str| {
@@ -1096,4 +1097,63 @@ async fn the_commands_make_a_pair_and_take_public_pairs() {
         assert!(said.contains(&why), "{node} {archive}: {said}");
         assert!(!Path::new(&path("none")).exists());
     }
+}
+
+/// A value that a program kept while the node was lost opens under the key that the restored node holds. No configuration of the
+/// target names the program, and the plan counts its key among those that a restore keeps.
+///
+/// verifies: REQ-KEYS-319
+#[tokio::test]
+async fn a_value_of_a_program_opens_on_the_restored_node() {
+    use aws_lc_rs::aead::{AES_256_GCM, Aad, RandomizedNonceKey};
+    use sluis_backup::envelope::{Address, PROGRAM, SECRET, open_envelope};
+
+    let id = format!("photos.root.{}", "a".repeat(77));
+    // As key@ seals it, before the backup.
+    let header = [1u8, PROGRAM, 0, 0, 0, 1];
+    let mut aad = [&b"sluis-seal-v1"[..], &header].concat();
+    for part in [BOUNDARY, "-", "program-key", &id] {
+        aad.extend(u16::try_from(part.len()).unwrap().to_be_bytes());
+        aad.extend(part.as_bytes());
+    }
+    let mut sealed = b"a value".to_vec();
+    let nonce = RandomizedNonceKey::new(&AES_256_GCM, &PROGRAM_KEY)
+        .unwrap()
+        .seal_in_place_append_tag(Aad::from(aad), &mut sealed)
+        .unwrap();
+    let value = [&header[..], nonce.as_ref(), &sealed].concat();
+
+    let c = Case::of_pairs();
+    let archive = c.archive_for(&c.recovery().recipient);
+    let (input, applied) = c.goes_round(&archive).await;
+    // The target holds the restored items now; the plan is asked of an empty one.
+    let fresh = Case::of_pairs();
+    fresh.lost.w.put_archive(BOUNDARY, &archive);
+    fresh.lost.w.key_plan(&[&c.lost.node], &[c.recovery()]);
+    let board = held(&c.lost.transport);
+    let said = fresh
+        .plan(&archive, &board, Some(&input), &[])
+        .await
+        .unwrap()
+        .to_text();
+    assert!(said.contains("data keys for program: 1,"), "{said}");
+    let address = format!(
+        "{BOUNDARY}/-/data-key-wrap/program/photos.root/1/{}",
+        c.lost.node.label()
+    );
+    let (_, wrap) = applied.wraps.iter().find(|(k, _)| *k == address).unwrap();
+    let (purpose, key) = opened(&c.lost.node, wrap, "photos.root");
+    assert_eq!(purpose, "program");
+    let key = DataKey::from_bytes(Zeroizing::new(key.try_into().unwrap()));
+    let at = |id| Address {
+        boundary: BOUNDARY,
+        tenant: "",
+        kind: "program-key",
+        id,
+    };
+    let text = open_envelope(&key, &value, PROGRAM, &at(&id)).unwrap();
+    assert_eq!(text.as_slice(), b"a value");
+    assert!(open_envelope(&key, &value, SECRET, &at(&id)).is_err());
+    let other = id.replace("root", "index");
+    assert!(open_envelope(&key, &value, PROGRAM, &at(&other)).is_err());
 }

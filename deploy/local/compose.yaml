@@ -40,6 +40,7 @@ services:
       - key-indexer:/v/key-indexer
       - key-kv:/v/key-kv
       - key-policy:/v/key-policy
+      - key-programs:/v/key-programs
       - key-reader:/v/key-reader
       - key-session:/v/key-session
       - key-signer:/v/key-signer
@@ -783,6 +784,7 @@ services:
       - key-indexer:/run/sluis/key/dev/indexer
       - key-kv:/run/sluis/key/dev/kv
       - key-policy:/run/sluis/key/dev/policy
+      - key-programs:/run/sluis/key/dev/programs
       - key-reader:/run/sluis/key/dev/reader
       - key-session:/run/sluis/key/dev/session
       - key-signer:/run/sluis/key/dev/signer
@@ -1133,6 +1135,7 @@ volumes:
   key-indexer: {}
   key-kv: {}
   key-policy: {}
+  key-programs: {}
   key-reader: {}
   key-session: {}
   key-signer: {}

@@ -27,12 +27,22 @@ mod log;
 mod pairs;
 mod recovery;
 
+/// The data key that sluis keeps for a program. No configuration names the program, in the archive or in the target.
+pub(super) const PROGRAM_KEY: [u8; 32] = [0xa4; 32];
+
 /// The data keys of the archives here: the tenant in the address, the name in the id, the tenant of the wrap's context,
 /// the purpose and the key.
-const KEYS: [(&str, &str, &str, &str, [u8; 32]); 3] = [
+const KEYS: [(&str, &str, &str, &str, [u8; 32]); 4] = [
     ("acme", "data", "acme", "data", [0xa1; 32]),
     ("-", "mac", "-", "mac", [0xa2; 32]),
     ("-", "secret/dev", "dev", "secret", [0xa3; 32]),
+    (
+        "-",
+        "program/photos.root",
+        "photos.root",
+        "program",
+        PROGRAM_KEY,
+    ),
 ];
 
 fn context<'a>(tenant: &'a str, purpose: &'a str, recipient: &'a str) -> WrapContext<'a> {
@@ -325,7 +335,7 @@ async fn a_node_that_already_has_a_wrap_gets_none() {
     let mut lost = Lost::new();
     add(
         &mut lost.content,
-        (0..2).map(|of| wrap_item(of, &lost.node)),
+        [0, 1, 3].map(|of| wrap_item(of, &lost.node)),
     );
     let archive = lost.archive();
     let input = lost
@@ -404,7 +414,7 @@ async fn prepare_refuses_an_identity_that_cannot_open_every_data_key() {
         Some(lost.rewrap()),
     ));
     assert!(
-        why.ends_with("by purpose: data 1, mac 1, secret 1"),
+        why.ends_with("by purpose: data 1, mac 1, program 1, secret 1"),
         "{why}"
     );
 }
@@ -577,7 +587,10 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
     assert_no_key(&said);
     let mode = std::fs::metadata(&out).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    assert_eq!(Input::read(&out, &sha384(&written)).unwrap().add.len(), 3);
+    assert_eq!(
+        Input::read(&out, &sha384(&written)).unwrap().add.len(),
+        KEYS.len()
+    );
     assert!(Input::read(&out, &sha).is_err());
 
     let (code, said) = with(&all);
