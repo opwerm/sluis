@@ -2522,6 +2522,203 @@ func (x *KvStore) GetSoftDeleteRetention() *durationpb.Duration {
 	return nil
 }
 
+// MinterBounds is the kind MinterBounds (0025 "Credential minters"; 0107); id "default". It names what this installation hands out
+// keys for. No document means that sluis hands out none.
+type MinterBounds struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Targets       []*MintTarget          `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"` // each with a name of its own
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MinterBounds) Reset() {
+	*x = MinterBounds{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MinterBounds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MinterBounds) ProtoMessage() {}
+
+func (x *MinterBounds) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MinterBounds.ProtoReflect.Descriptor instead.
+func (*MinterBounds) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *MinterBounds) GetTargets() []*MintTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+// MintTarget is one thing of the installation that a program can get a short-lived key for, when a rule of policy says so.
+type MintTarget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the name in a request, in a rule of policy and in the audit log
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// how long a key lives, between 15 minutes and 12 hours. Absent is 1 hour
+	Lifetime      *durationpb.Duration `protobuf:"bytes,2,opt,name=lifetime,proto3" json:"lifetime,omitempty"`
+	R2            *R2Target            `protobuf:"bytes,3,opt,name=r2,proto3" json:"r2,omitempty"` // a bucket of Cloudflare R2, the one type of target today
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MintTarget) Reset() {
+	*x = MintTarget{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MintTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MintTarget) ProtoMessage() {}
+
+func (x *MintTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MintTarget.ProtoReflect.Descriptor instead.
+func (*MintTarget) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *MintTarget) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MintTarget) GetLifetime() *durationpb.Duration {
+	if x != nil {
+		return x.Lifetime
+	}
+	return nil
+}
+
+func (x *MintTarget) GetR2() *R2Target {
+	if x != nil {
+		return x.R2
+	}
+	return nil
+}
+
+// R2Target is a bucket of Cloudflare R2 and what a key may do in it (0107).
+type R2Target struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Account string                 `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"` // the account id at Cloudflare
+	// the jurisdiction of the bucket, which is a part of its address; absent for a bucket without one
+	Jurisdiction string `protobuf:"bytes,2,opt,name=jurisdiction,proto3" json:"jurisdiction,omitempty"`
+	Bucket       string `protobuf:"bytes,3,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	// the beginnings of the object names that the key reaches, such as "cache/", each at most 512 bytes (the loader); none means the whole bucket
+	Prefixes []string `protobuf:"bytes,4,rep,name=prefixes,proto3" json:"prefixes,omitempty"`
+	Access   string   `protobuf:"bytes,5,opt,name=access,proto3" json:"access,omitempty"` // objects only, never the bucket itself
+	// the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it
+	Parent        string `protobuf:"bytes,6,opt,name=parent,proto3" json:"parent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *R2Target) Reset() {
+	*x = R2Target{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *R2Target) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*R2Target) ProtoMessage() {}
+
+func (x *R2Target) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use R2Target.ProtoReflect.Descriptor instead.
+func (*R2Target) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *R2Target) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *R2Target) GetJurisdiction() string {
+	if x != nil {
+		return x.Jurisdiction
+	}
+	return ""
+}
+
+func (x *R2Target) GetBucket() string {
+	if x != nil {
+		return x.Bucket
+	}
+	return ""
+}
+
+func (x *R2Target) GetPrefixes() []string {
+	if x != nil {
+		return x.Prefixes
+	}
+	return nil
+}
+
+func (x *R2Target) GetAccess() string {
+	if x != nil {
+		return x.Access
+	}
+	return ""
+}
+
+func (x *R2Target) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
 // BackupPlan is the kind BackupPlan (0010 "What the archive holds", "The archive key"; 0082); id "default". No document means that
 // the installation makes no backup, which the loader refuses in production. The bucket is not here: it is a setting of the driver
 // behind the blob port (0076). What the loader adds: the bounds below, that a retention is no shorter than the interval, that the
@@ -2548,7 +2745,7 @@ type BackupPlan struct {
 
 func (x *BackupPlan) Reset() {
 	*x = BackupPlan{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[30]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2560,7 +2757,7 @@ func (x *BackupPlan) String() string {
 func (*BackupPlan) ProtoMessage() {}
 
 func (x *BackupPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[30]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2573,7 +2770,7 @@ func (x *BackupPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackupPlan.ProtoReflect.Descriptor instead.
 func (*BackupPlan) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{30}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *BackupPlan) GetInterval() *durationpb.Duration {
@@ -2628,7 +2825,7 @@ type BackupRecipient struct {
 
 func (x *BackupRecipient) Reset() {
 	*x = BackupRecipient{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +2837,7 @@ func (x *BackupRecipient) String() string {
 func (*BackupRecipient) ProtoMessage() {}
 
 func (x *BackupRecipient) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2653,7 +2850,7 @@ func (x *BackupRecipient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackupRecipient.ProtoReflect.Descriptor instead.
 func (*BackupRecipient) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{31}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *BackupRecipient) GetRole() string {
@@ -2686,7 +2883,7 @@ type ProgramTrust struct {
 
 func (x *ProgramTrust) Reset() {
 	*x = ProgramTrust{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2698,7 +2895,7 @@ func (x *ProgramTrust) String() string {
 func (*ProgramTrust) ProtoMessage() {}
 
 func (x *ProgramTrust) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2711,7 +2908,7 @@ func (x *ProgramTrust) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProgramTrust.ProtoReflect.Descriptor instead.
 func (*ProgramTrust) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{32}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ProgramTrust) GetAudience() string {
@@ -2743,7 +2940,7 @@ type ProgramIssuer struct {
 
 func (x *ProgramIssuer) Reset() {
 	*x = ProgramIssuer{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2755,7 +2952,7 @@ func (x *ProgramIssuer) String() string {
 func (*ProgramIssuer) ProtoMessage() {}
 
 func (x *ProgramIssuer) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2768,7 +2965,7 @@ func (x *ProgramIssuer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProgramIssuer.ProtoReflect.Descriptor instead.
 func (*ProgramIssuer) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{33}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ProgramIssuer) GetIssuer() string {
@@ -2807,7 +3004,7 @@ type ProgramKeys struct {
 
 func (x *ProgramKeys) Reset() {
 	*x = ProgramKeys{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2819,7 +3016,7 @@ func (x *ProgramKeys) String() string {
 func (*ProgramKeys) ProtoMessage() {}
 
 func (x *ProgramKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2832,7 +3029,7 @@ func (x *ProgramKeys) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProgramKeys.ProtoReflect.Descriptor instead.
 func (*ProgramKeys) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{34}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ProgramKeys) GetKeys() []string {
@@ -2866,7 +3063,7 @@ type ProgramIdentity struct {
 
 func (x *ProgramIdentity) Reset() {
 	*x = ProgramIdentity{}
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[35]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2878,7 +3075,7 @@ func (x *ProgramIdentity) String() string {
 func (*ProgramIdentity) ProtoMessage() {}
 
 func (x *ProgramIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[35]
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2891,7 +3088,7 @@ func (x *ProgramIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProgramIdentity.ProtoReflect.Descriptor instead.
 func (*ProgramIdentity) Descriptor() ([]byte, []int) {
-	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{35}
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ProgramIdentity) GetCluster() string {
@@ -3132,7 +3329,23 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x06groups\x18\x01 \x03(\tB\"\xbaH\x1f\x92\x01\x1c\x10\x10\x18\x01\"\x16r\x142\x12^[a-z0-9_-]{1,32}$R\x06groups\x12!\n" +
 	"\fmax_versions\x18\x02 \x01(\rR\vmaxVersions\x12!\n" +
 	"\fcas_required\x18\x03 \x01(\bR\vcasRequired\x12M\n" +
-	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"\x82\x03\n" +
+	"\x15soft_delete_retention\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x13softDeleteRetention\"W\n" +
+	"\fMinterBounds\x12G\n" +
+	"\atargets\x18\x01 \x03(\v2!.sluis.config.v2alpha1.MintTargetB\n" +
+	"\xbaH\a\x92\x01\x04\b\x01\x10@R\atargets\"\xb5\x01\n" +
+	"\n" +
+	"MintTarget\x127\n" +
+	"\x04name\x18\x01 \x01(\tB#\xbaH \xc8\x01\x01r\x1b2\x19^[a-z0-9][a-z0-9-]{0,62}$R\x04name\x125\n" +
+	"\blifetime\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\blifetime\x127\n" +
+	"\x02r2\x18\x03 \x01(\v2\x1f.sluis.config.v2alpha1.R2TargetB\x06\xbaH\x03\xc8\x01\x01R\x02r2\"\xdf\x02\n" +
+	"\bR2Target\x122\n" +
+	"\aaccount\x18\x01 \x01(\tB\x18\xbaH\x15\xc8\x01\x01r\x102\x0e^[0-9a-f]{32}$R\aaccount\x128\n" +
+	"\fjurisdiction\x18\x02 \x01(\tB\x14\xbaH\x11r\x0fR\x00R\x02euR\afedrampR\fjurisdiction\x12C\n" +
+	"\x06bucket\x18\x03 \x01(\tB+\xbaH(\xc8\x01\x01r#2!^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$R\x06bucket\x12/\n" +
+	"\bprefixes\x18\x04 \x03(\tB\x13\xbaH\x10\x92\x01\r\x10\x10\x18\x01\"\ar\x05\x10\x01\x18\x80\x04R\bprefixes\x122\n" +
+	"\x06access\x18\x05 \x01(\tB\x1a\xbaH\x17\xc8\x01\x01r\x12R\x04readR\n" +
+	"read-writeR\x06access\x12;\n" +
+	"\x06parent\x18\x06 \x01(\tB#\xbaH \xc8\x01\x01r\x1b2\x19^[a-z0-9][a-z0-9-]{0,62}$R\x06parent\"\x82\x03\n" +
 	"\n" +
 	"BackupPlan\x125\n" +
 	"\binterval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\binterval\x127\n" +
@@ -3183,7 +3396,7 @@ func file_sluis_config_v2alpha1_config_proto_rawDescGZIP() []byte {
 	return file_sluis_config_v2alpha1_config_proto_rawDescData
 }
 
-var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*Boundary)(nil),                 // 0: sluis.config.v2alpha1.Boundary
 	(*KeyPlan)(nil),                  // 1: sluis.config.v2alpha1.KeyPlan
@@ -3215,39 +3428,42 @@ var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*RateBound)(nil),                // 27: sluis.config.v2alpha1.RateBound
 	(*RateLimit)(nil),                // 28: sluis.config.v2alpha1.RateLimit
 	(*KvStore)(nil),                  // 29: sluis.config.v2alpha1.KvStore
-	(*BackupPlan)(nil),               // 30: sluis.config.v2alpha1.BackupPlan
-	(*BackupRecipient)(nil),          // 31: sluis.config.v2alpha1.BackupRecipient
-	(*ProgramTrust)(nil),             // 32: sluis.config.v2alpha1.ProgramTrust
-	(*ProgramIssuer)(nil),            // 33: sluis.config.v2alpha1.ProgramIssuer
-	(*ProgramKeys)(nil),              // 34: sluis.config.v2alpha1.ProgramKeys
-	(*ProgramIdentity)(nil),          // 35: sluis.config.v2alpha1.ProgramIdentity
-	(*durationpb.Duration)(nil),      // 36: google.protobuf.Duration
+	(*MinterBounds)(nil),             // 30: sluis.config.v2alpha1.MinterBounds
+	(*MintTarget)(nil),               // 31: sluis.config.v2alpha1.MintTarget
+	(*R2Target)(nil),                 // 32: sluis.config.v2alpha1.R2Target
+	(*BackupPlan)(nil),               // 33: sluis.config.v2alpha1.BackupPlan
+	(*BackupRecipient)(nil),          // 34: sluis.config.v2alpha1.BackupRecipient
+	(*ProgramTrust)(nil),             // 35: sluis.config.v2alpha1.ProgramTrust
+	(*ProgramIssuer)(nil),            // 36: sluis.config.v2alpha1.ProgramIssuer
+	(*ProgramKeys)(nil),              // 37: sluis.config.v2alpha1.ProgramKeys
+	(*ProgramIdentity)(nil),          // 38: sluis.config.v2alpha1.ProgramIdentity
+	(*durationpb.Duration)(nil),      // 39: google.protobuf.Duration
 }
 var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	5,  // 0: sluis.config.v2alpha1.KeyPlan.purposes:type_name -> sluis.config.v2alpha1.KeyPurposePlan
-	36, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
+	39, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
 	3,  // 2: sluis.config.v2alpha1.KeyPlan.slot_map:type_name -> sluis.config.v2alpha1.NodeSlotMap
 	2,  // 3: sluis.config.v2alpha1.KeyPlan.least_generations:type_name -> sluis.config.v2alpha1.LeastGeneration
 	4,  // 4: sluis.config.v2alpha1.NodeSlotMap.slots:type_name -> sluis.config.v2alpha1.SlotKey
-	36, // 5: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
-	36, // 6: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
-	36, // 7: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
-	36, // 8: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
-	36, // 9: sluis.config.v2alpha1.TokenLifetime.agent_access_token:type_name -> google.protobuf.Duration
-	36, // 10: sluis.config.v2alpha1.TokenLifetime.agent_session_absolute:type_name -> google.protobuf.Duration
-	36, // 11: sluis.config.v2alpha1.TokenLifetime.agent_refresh_idle:type_name -> google.protobuf.Duration
-	36, // 12: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
+	39, // 5: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
+	39, // 6: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
+	39, // 7: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
+	39, // 8: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
+	39, // 9: sluis.config.v2alpha1.TokenLifetime.agent_access_token:type_name -> google.protobuf.Duration
+	39, // 10: sluis.config.v2alpha1.TokenLifetime.agent_session_absolute:type_name -> google.protobuf.Duration
+	39, // 11: sluis.config.v2alpha1.TokenLifetime.agent_refresh_idle:type_name -> google.protobuf.Duration
+	39, // 12: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
 	10, // 13: sluis.config.v2alpha1.InstallationClient.keys:type_name -> sluis.config.v2alpha1.ClientKey
 	8,  // 14: sluis.config.v2alpha1.InstallationClient.resources:type_name -> sluis.config.v2alpha1.ClientResource
-	36, // 15: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
+	39, // 15: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
 	9,  // 16: sluis.config.v2alpha1.ClientResource.scopes:type_name -> sluis.config.v2alpha1.ResourceScope
 	17, // 17: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
 	18, // 18: sluis.config.v2alpha1.TrustedIssuer.keys:type_name -> sluis.config.v2alpha1.TrustedKey
 	20, // 19: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
 	22, // 20: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
 	24, // 21: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
-	36, // 22: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
-	36, // 23: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
+	39, // 22: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
+	39, // 23: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
 	28, // 24: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
 	28, // 25: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
 	28, // 26: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
@@ -3259,20 +3475,23 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	28, // 32: sluis.config.v2alpha1.RateBound.kv_address:type_name -> sluis.config.v2alpha1.RateLimit
 	28, // 33: sluis.config.v2alpha1.RateBound.sessions_address:type_name -> sluis.config.v2alpha1.RateLimit
 	28, // 34: sluis.config.v2alpha1.RateBound.console_address:type_name -> sluis.config.v2alpha1.RateLimit
-	36, // 35: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	36, // 36: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
-	36, // 37: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
-	36, // 38: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
-	31, // 39: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
-	36, // 40: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
-	33, // 41: sluis.config.v2alpha1.ProgramTrust.issuers:type_name -> sluis.config.v2alpha1.ProgramIssuer
-	18, // 42: sluis.config.v2alpha1.ProgramIssuer.keys:type_name -> sluis.config.v2alpha1.TrustedKey
-	35, // 43: sluis.config.v2alpha1.ProgramKeys.identities:type_name -> sluis.config.v2alpha1.ProgramIdentity
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	39, // 35: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	39, // 36: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	31, // 37: sluis.config.v2alpha1.MinterBounds.targets:type_name -> sluis.config.v2alpha1.MintTarget
+	39, // 38: sluis.config.v2alpha1.MintTarget.lifetime:type_name -> google.protobuf.Duration
+	32, // 39: sluis.config.v2alpha1.MintTarget.r2:type_name -> sluis.config.v2alpha1.R2Target
+	39, // 40: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
+	39, // 41: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
+	34, // 42: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
+	39, // 43: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
+	36, // 44: sluis.config.v2alpha1.ProgramTrust.issuers:type_name -> sluis.config.v2alpha1.ProgramIssuer
+	18, // 45: sluis.config.v2alpha1.ProgramIssuer.keys:type_name -> sluis.config.v2alpha1.TrustedKey
+	38, // 46: sluis.config.v2alpha1.ProgramKeys.identities:type_name -> sluis.config.v2alpha1.ProgramIdentity
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }
@@ -3286,7 +3505,7 @@ func file_sluis_config_v2alpha1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_config_v2alpha1_config_proto_rawDesc), len(file_sluis_config_v2alpha1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
