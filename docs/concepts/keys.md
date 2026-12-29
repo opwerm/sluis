@@ -48,6 +48,19 @@ sequenceDiagram
 - **Sign-in session cookies are sealed and opened at key@ on every request,** under the boundary's `cookie` key, which `signin` never holds.
 - **Mac** makes a keyed hash with HMAC-SHA384 over a data key: link ids and the hashed index entries of sealed kinds under the boundary's `mac` key, and audit pseudonyms under a tenant's `pseudonym` key. The caller names a label for each use, and a label whose output is a credential (the tag of a refresh token) is reserved to `signin`.
 
+## Keys for other programs
+
+A program outside sluis can have small values sealed under a key of its own, and keeps the sealed values itself ([ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [ADR 0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). It asks the actor `programs`, which checks who it is, asks `policy`, and then asks key@ with the sealed grant. [Keys for a program](/integrations/program-keys/) is the page for its developer.
+
+**The program names each value with an address of its own,** a list of parts, and key@ binds the value to it. key@ does not get the parts. It gets the address without a tenant, of the kind `program-key`, with the id `<program>.<key>.<h>`. `h` is made so:
+
+1. Take the 24 octets `sluis-program-address-v1` and one zero octet.
+2. Append the number of parts, as an unsigned integer of 4 octets, the highest octet first.
+3. For each part in order, append its length in octets, in the same form, and then its octets.
+4. Take the SHA-384 of the whole, and write it in base32 ([RFC 4648](https://www.rfc-editor.org/rfc/rfc4648#section-6)) in lower case without padding: 77 characters.
+
+The lengths make two different lists always two different texts: `["album", "7"]` is not `["album7"]`. **This form never changes,** because every value that a program holds is bound to it. The [test vectors](https://github.com/truvity/sluis/blob/master/kits/conformance/program/address-vectors.json) come from a second implementation, and the tests of `programs` compare with them ([REQ-KEYS-330](/requirements/keys/#REQ-KEYS-330)).
+
 ## Data keys
 
 A data key is a software AES-256 key. key@ makes it, keeps it only wrapped, and opens it only in its own memory. It is never a KMS key, so a new tenant costs no KMS key and no key policy.
@@ -64,7 +77,7 @@ A data key is a software AES-256 key. key@ makes it, keeps it only wrapped, and 
 | `mac` | One per boundary | Keyed hashes of link ids, upstream sessions and the hashed index entries of sealed kinds |
 | `data` | One per boundary, tenant `-` | The sealed kinds that have no tenant in their address |
 | `secret` | One per KV store | The values and metadata of one KV store ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)) |
-| `program` | One per name `<program>.<key>` | Small values of one program outside sluis, which the program keeps itself ([ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/)); planned: key@ has the purpose, and the actor `programs` that uses it is not built |
+| `program` | One per name `<program>.<key>` | Small values of one program outside sluis, which the program keeps itself ([ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/)) |
 
 - **Each tenant has five data keys, one per purpose, and each boundary has four.** The purposes never share a key, so a tenant's exit can delete its personal data and keep its evidence. A tenant that exists in several boundaries has separate data keys in each. A tenant has no authority key and no wrapping key: a party that needs one is a boundary ([ADR 0006](/decisions/0006-keys-and-sealing/#data-keys)).
 - **There is one key per purpose and per algorithm.** An asymmetric key never serves two purposes, and a key that issues certificates never signs tokens. Several audiences of one purpose share its key ([ADR 0006](/decisions/0006-keys-and-sealing/#key-purposes)).

@@ -1426,8 +1426,8 @@ requirements:
   # ---- units, listeners and fusion (decision 0003)
   - id: REQ-ISO-095
     area: ISO
-    statement: "An actor on a board MUST NOT listen on a TCP socket."
-    rationale: "Unix sockets with a peer-uid check are the only inbound path, so the network reaches no actor (ADR 0003)."
+    statement: "An actor on a board, other than `programs`, MUST NOT listen on a TCP socket."
+    rationale: "Unix sockets with a peer-uid check are the only inbound path, so the network reaches no actor but the one exception of ADR 0110 (ADR 0003)."
     level: MUST
     source: design-decision
     status: done
@@ -1436,7 +1436,7 @@ requirements:
     standards: []
     issues: [866]
     verification:
-      - {kind: integration-test, ref: "every generated unit carries SocketBindDeny=any (unit test over the generated units)"}
+      - {kind: integration-test, ref: "every generated unit carries SocketBindDeny=any, and only the one of programs allows TCP beside it (unit test over the generated units)"}
       - {kind: integration-test, ref: "the first board deploy checks systemctl show -p SocketBindDeny on a running unit, since the directive depends on the kernel's cgroup BPF support"}
   - id: REQ-ISO-096
     area: ISO

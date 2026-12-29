@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	atoom.id/blob v0.34.0
 	atoom.id/blob/s3 v0.34.0
+	atoom.id/blocks/seal v0.34.0
 	atoom.id/common v0.34.0
 	atoom.id/destination v0.34.0
 	atoom.id/key v0.34.0

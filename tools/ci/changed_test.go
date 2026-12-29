@@ -370,6 +370,7 @@ var rustPrograms = []struct {
 	tests bool
 }{
 	{"./actors/key", false},
+	{"./actors/programs/internal/programsd", true},
 	{"./actors/signer/tests/gojose", true},
 	{"./cli/sluis", false},
 	{"./drivers/key/software", true},

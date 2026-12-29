@@ -168,7 +168,7 @@
    "type": "string"
   },
   "source": {
-   "description": "src_endpoint.name of an API Activity record: a name of the registry (session, harness-forwarder), a node, admin or unknown. It begins with a letter or an underscore and holds no ':', '/' or '@', so no IP address, host and port, path or address of a user reaches it; a host name cannot be told from a name of the registry, which is why a value is only ever one the transport named or the actor chose.",
+   "description": "src_endpoint.name of an API Activity record: a name of the registry (session, harness-forwarder), a node, admin, unknown, or workload for a program outside sluis (its name is then in unmapped.sluis.workload). It begins with a letter or an underscore and holds no ':', '/' or '@', so no IP address, host and port, path or address of a user reaches it; a host name cannot be told from a name of the registry, which is why a value is only ever one the transport named or the actor chose.",
    "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$",
    "type": "string"
   },

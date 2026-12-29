@@ -76,6 +76,7 @@ var exposureExceptions = map[string]struct {
 	"sluis-indexer@.service":                  {15, "has the egress classes of a remote blob and search engine"},
 	"sluis-key@.service":                      {15, "has the egress class of a cloud key service"},
 	CardKeyUnitFile:                           {15, "is sluis-key@.service with the card driver"},
+	"sluis-programs@.service":                 {15, "binds its own TCP port until systemd hands the port over (ADR 0110)"},
 	"sluis-reader@.service":                   {15, "has the egress classes of a remote blob and search engine"},
 	"sluis-session@.service":                  {15, "fetches the documents of clients"},
 	"sluis-store@.service":                    {15, "has the egress classes of its engines"},

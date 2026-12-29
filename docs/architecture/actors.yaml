@@ -302,7 +302,7 @@ actors:
   - name: programs
     family: work
     layer: core
-    built: false
+    built: true
     holder: false
     purpose: "Seals and opens small values for programs outside sluis, each with keys of its own: it checks the program's proof, asks policy and calls key with the sealed grant."
     language: Go

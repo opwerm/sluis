@@ -353,6 +353,10 @@ core=$(SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
 check "the core: no ca is staged where the token certificate is off" bash -c '! grep -q -e "sluis-ca@" -e "files/bin/actors/ca$" <<<"$1" && grep -q "sluis-signer@dev.service" <<<"$1"' _ "$core"
 withcert=$(SLUIS_BOARDS_STATE=$work/state-cert "$here/boards.sh" deploy 2>/dev/null)
 check "the certificate on: ca is staged with its unit" bash -c 'grep -q "sluis-ca@dev.service" <<<"$1" && grep -q "files/bin/actors/ca$" <<<"$1"' _ "$withcert"
+# programs opens a port: it is deployed only when it is asked for, because its unit is skipped on a board that has no file for it.
+check "programs is not staged by itself, and is stopped" bash -c '! grep -q -e "sluis-programs@" -e "files/bin/actors/programs$" <<<"$1"' _ "$core"
+programs=$(SLUIS_BOARDS_PROGRAMS=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
+check "SLUIS_BOARDS_PROGRAMS=1: programs is staged with its unit" bash -c 'grep -q "sluis-programs@dev.service" <<<"$1" && grep -q "files/bin/actors/programs$" <<<"$1"' _ "$programs"
 check "remote: a ca an earlier deploy started is stopped where the stage drops it" grep -q 'drop.tsv' "$here/remote.sh"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_ONLY="actors/store" "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "a profile and SLUIS_BOARDS_ONLY together are refused" || check "a profile and SLUIS_BOARDS_ONLY together are refused" grep -q 'name one of them' "$work/err"
 SLUIS_BOARDS_PROFILE=m2 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "an unknown profile is refused" || check "an unknown profile is refused" grep -q 'must be m1' "$work/err"

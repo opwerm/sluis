@@ -22,7 +22,9 @@ use atoom_blocks_state::atoom::state::v1alpha1::StateServiceExt as _;
 use atoom_blocks_state::{Binding, ConfigBinding, Options, StateBlock, start};
 use atoom_store_memory::MemoryEngine;
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use connectrpc::client::CallOptions;
@@ -366,9 +368,20 @@ struct Pair {
     public: String,
 }
 
-/// The documents of the local installation, with two more stores, two more rules, and the pairs of this run as the
-/// recipients.
-fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str) {
+/// The key of the cluster `home` of the ProgramTrust, whose ServiceAccounts may be programs: the private half goes to a file, for
+/// the tests of `programs`, and the public half is the one key of the cluster.
+fn cluster_key(file: &Path) -> Value {
+    let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
+    std::fs::write(file, key.to_pkcs8v1().unwrap()).unwrap();
+    // The point: 0x04, x and y.
+    let (x, y) = key.public_key().as_ref()[1..].split_at(32);
+    let enc = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
+    json!({"kid": "rig", "kty": "EC", "crv": "P-256", "x": enc(x), "y": enc(y), "alg": "ES256", "use": "sig"})
+}
+
+/// The documents of the local installation, with two more stores, two more rules, the pairs of this run as the recipients, and
+/// `cluster` as the key of the cluster whose workloads are programs.
+fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str, cluster: &Value) {
     config_support::write_local(dir);
     let put = |segment: &str, v: &Value| {
         config_support::put(dir, segment, &serde_json::to_vec(v).unwrap());
@@ -382,6 +395,9 @@ fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str) {
     stores["other"] = json!({"groups": ["elsewhere"]});
     stores["strict"] = json!({"max_versions": 2, "cas_required": true});
     put("kv-store", &stores);
+    let mut trust: Value = serde_json::from_str(config_support::local("program-trust")).unwrap();
+    trust["default"]["issuers"][0]["keys"] = json!([cluster]);
+    put("program-trust", &trust);
     let rules = format!("{}{FOLDER_RULE}", config_support::local("policy"));
     config_support::put(dir, "policy", rules.as_bytes());
 }
@@ -519,7 +535,7 @@ async fn start_key(run: &Path, node: &str) -> Process {
     let at = |p: &str| run.join(p);
     let log = at(&format!("key{node}.log"));
     let key = spawn(&mut key_command(run, node, "serve"), &log);
-    for caller in ["kv", "policy", "store"] {
+    for caller in ["kv", "policy", "programs", "store"] {
         let socket = at(&format!("k{node}")).join(caller).join("key.sock");
         wait_for(&socket, Some(&log)).await;
     }
@@ -559,6 +575,7 @@ impl Rig {
             ("kv", "kv", &spool),
             ("key", "key", &others),
             ("policy", "policy", &others),
+            ("programs", "programs", &others),
         ] {
             let router = Arc::clone(to).register(Router::new());
             let socket = at(&format!("{name}-emit.sock"));
@@ -566,7 +583,8 @@ impl Rig {
         }
 
         // The key drivers and the pairs first: a KeyPlan lists the pairs that key@ makes under a plan that lists none.
-        write_config(&at("docs"), &[], cache_ttl);
+        let cluster = cluster_key(&at("cluster-key.der"));
+        write_config(&at("docs"), &[], cache_ttl, &cluster);
         let (mut drivers, mut pairs) = (Vec::new(), Vec::new());
         for node in &NODES[..nodes] {
             for d in ["d", "k", "ks"] {
@@ -578,14 +596,14 @@ impl Rig {
             drivers.push(start_driver(run.path(), node).await);
             pairs.push(make_pair(run.path(), node));
         }
-        write_config(&at("docs"), &pairs, cache_ttl);
+        write_config(&at("docs"), &pairs, cache_ttl, &cluster);
 
         // store@, on one socket for each caller.
         let (durable, store_facts) = (MemoryEngine::new(), StoreFacts::default());
         let key_for = |caller: &str| at("k").join(caller).join("key.sock");
         let store = start_store(&at("docs"), &key_for("store"), &durable, &store_facts).await;
         let store_for = |caller: &str| at("s").join(format!("{caller}.sock"));
-        for caller in ["key", "policy", "kv", "signer"] {
+        for caller in ["key", "policy", "kv", "signer", "programs"] {
             serve(
                 "store",
                 caller,
@@ -623,8 +641,11 @@ impl Rig {
             .unwrap(),
             clock: SystemTime::now,
         });
-        let router = Arc::new(policy).register(Router::new());
-        serve("policy", "kv", &at("policy.sock"), Allow::CallGraph, router).await;
+        let policy = Arc::new(policy);
+        for (caller, socket) in [("kv", "policy.sock"), ("programs", "policy-programs.sock")] {
+            let router = Arc::clone(&policy).register(Router::new());
+            serve("policy", caller, &at(socket), Allow::CallGraph, router).await;
+        }
 
         // The key that signs the tokens, as `signer` publishes it.
         let signs = EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING).unwrap();
@@ -787,6 +808,50 @@ impl Rig {
         ItemServiceClient::new(c.transport(), c.config())
             .transact(TransactRequest {
                 puts: vec![put],
+                ..TransactRequest::default()
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Takes the items out of the durable store whose key holds each of the parts, and gives them back, as if they had never been
+    /// written; `put_back` writes them again.
+    pub async fn take_out(&self, parts: &[&str]) -> Vec<(String, Vec<u8>)> {
+        use atoom_store::atoom::store::v1alpha1::{Delete, ItemServiceClient, TransactRequest};
+        let mut taken = self.stored().await;
+        taken.retain(|(k, _)| parts.iter().all(|p| k.contains(p)));
+        let deletes = taken
+            .iter()
+            .map(|(k, _)| Delete {
+                key: k.clone().into_bytes(),
+                ..Delete::default()
+            })
+            .collect();
+        let c = atoom_socket::in_process(self.durable.clone().router());
+        ItemServiceClient::new(c.transport(), c.config())
+            .transact(TransactRequest {
+                deletes,
+                ..TransactRequest::default()
+            })
+            .await
+            .unwrap();
+        taken
+    }
+
+    pub async fn put_back(&self, items: Vec<(String, Vec<u8>)>) {
+        use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, TransactRequest};
+        let puts = items
+            .into_iter()
+            .map(|(k, value)| Put {
+                key: k.into_bytes(),
+                value,
+                ..Put::default()
+            })
+            .collect();
+        let c = atoom_socket::in_process(self.durable.clone().router());
+        ItemServiceClient::new(c.transport(), c.config())
+            .transact(TransactRequest {
+                puts,
                 ..TransactRequest::default()
             })
             .await

@@ -39,9 +39,9 @@ flowchart LR
 - **`entry` listens on a Unix socket only,** at `/run/sluis/entry/<boundary>.sock`, with `PrivateNetwork=yes`, seccomp and Landlock, so it has no network at all. What stands in front of it is the edge the boundary declares ([0072](/decisions/0072-a-bare-metal-installation-declares-its-edge-may-be-private-and-may-publish-only-discovery-and-the-key-set/)). With `cloudflare`, `cloudflared` connects outbound only, forwards to that socket and holds no key; each board runs its own, so the board opens no inbound port for sluis. With `forwarder`, an HTTPS forwarder that the operator runs listens on an address of the operator's choice.
 - **Every other actor and every driver listens on a Unix socket** under `/run/sluis/<actor>/`, one per boundary. key@ serves each caller on a socket of its own, in a directory only that caller can open ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
 - **key@ and `session` have an admin socket each,** `/run/sluis/<actor>/<boundary>/admin.sock`, mode 0600, for root on the board alone. The actor reads the uid of the caller from the kernel before it reads the request, so neither unit sets `PrivateUsers=`, which would hide that the caller is root. key@ takes a revocation and a new data key there, and `session` holds and releases a person ([Shut out a stolen account](/operations/stolen-account/)). `session` serves its socket only when `--admin-socket` names it, as its unit does, and then `--node` must name the board.
-- **The only inbound and inter-node port is rqlite's Raft port,** with mutual TLS, a certificate per node that the peers pin ([0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)), and a firewall rule that admits it from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). rqlite's client API is meant to listen on the loopback address, with store@'s driver as its only client ([0005](/decisions/0005-the-store/#engines)). Audit witnesses meet through the audit blob, not through a connection between boards.
+- **The only inbound and inter-node port is rqlite's Raft port,** and that of `programs` where an installation turns it on ([The port of programs](#the-port-of-programs)). The Raft port has mutual TLS, a certificate per node that the peers pin ([0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/)), and a firewall rule that admits it from the declared peers only ([0003](/decisions/0003-units-transports-and-fusion/#calls-between-nodes)). rqlite's client API is meant to listen on the loopback address, with store@'s driver as its only client ([0005](/decisions/0005-the-store/#engines)). Audit witnesses meet through the audit blob, not through a connection between boards.
 - **Egress is denied by default** and generated from the registry: nftables per uid, and `PrivateNetwork=yes` for an actor whose registry row lists no outside host. Each unit is hardened (`ProtectSystem=strict`, an empty `CapabilityBoundingSet=`, `SystemCallFilter=@system-service`) ([0003](/decisions/0003-units-transports-and-fusion/#units)).
-- **The deny tests try every pair of actors** against both layers, and check that nothing else binds a TCP address apart from rqlite's client API.
+- **The deny tests try every pair of actors** against both layers, and check that nothing else binds a TCP address apart from rqlite's client API and `programs`.
 
 :::note[Proposed]
 Mutual TLS on the Raft port and a firewall that fails closed are not built ([#1584](https://github.com/truvity/sluis/issues/1584)); they are a gate before any real PIN or real data goes on a board ([REQ-DEPLOY-047](/requirements/deploy/#REQ-DEPLOY-047)). Today the boards run rqlite without TLS ([rqlite on the boards](#rqlite-on-the-boards)).
@@ -234,7 +234,39 @@ The driver sends each object once, with `If-None-Match: *` and its SHA-256, and 
 
 On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with `restorecon` over the paths it wrote, never forcing a label and never walking the state directories. **The sluis units run as `unconfined_service_t`:** the binaries are `bin_t`, and the policy of RHEL and Rocky starts a `bin_t` program from systemd unconfined. SELinux confines nothing of sluis; the isolation is the uids, the socket modes, the call-graph check and the systemd sandbox, as on Ubuntu, where the units run unconfined by AppArmor unless a profile names them. A policy module with a domain for each actor would be a third lock and is later work. [REQ-DEPLOY-033](/requirements/deploy/#REQ-DEPLOY-033) asks that sluis runs with no denial under each family's default policy; `boards-avc` reads the denials, and a virtual machine test (`deploy/boards/os-vm-test.sh`, each night) checks labels, which the container jobs cannot see.
 
-**The firewall is the image's.** sluis opens no port: every actor and driver listens on a Unix socket, and the inter-node ports are rqlite's, which is not sluis's unit. The one change sluis makes to the firewall is the table of `boards-firewall`. A future per-uid nftables egress table has to live beside firewalld's own table and beside `inet sluis_rqlite`, and must not be flushed by it.
+**The firewall is the image's.** sluis opens no port, unless [`programs`](#the-port-of-programs) is turned on: every other actor and driver listens on a Unix socket, and the inter-node ports are rqlite's, which is not sluis's unit. The one change sluis makes to the firewall is the table of `boards-firewall`. A future per-uid nftables egress table has to live beside firewalld's own table and beside `inet sluis_rqlite`, and must not be flushed by it.
+
+## The port of programs
+
+`programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). **It is off until a board has the file that names the address and the certificate:** without it systemd skips the unit, and no port is open. The boundary is `dev` here.
+
+**It serves a development boundary only.** The actor still opens its port itself, so its unit has a network, and it refuses to start for any other `environment` of the `Boundary`. Put no key behind it that you cannot lose.
+
+1. **Declare the clusters and the keys** in `ProgramTrust` and `ProgramKeys`, and the `trust_domain` in the `Boundary` ([Keys for programs](/reference/signed-config/#keys-for-programs)). The `Boundary` keeps the environment `development`.
+2. **Put the certificate and its key on each board,** as PEM, the certificate with its chain. The name in it is the one that the programs call. sluis does not issue it. The files are read again when they change, so a renewal needs no restart.
+
+   ```bash
+   install -d -m 0750 -g sluis-programs-dev /etc/sluis/programs /etc/sluis/programs/dev
+   install -m 0644 tls.crt /etc/sluis/programs/dev/tls.crt
+   install -m 0640 -g sluis-programs-dev tls.key /etc/sluis/programs/dev/tls.key
+   ```
+
+3. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall.
+4. **Write `/etc/sluis/programs-dev.env`,** with the address of this board on the network of the programs, never `0.0.0.0`:
+
+   ```ini
+   SLUIS_PROGRAMS_LISTEN=192.0.2.11:8443
+   SLUIS_PROGRAMS_CERT=/etc/sluis/programs/dev/tls.crt
+   SLUIS_PROGRAMS_KEY=/etc/sluis/programs/dev/tls.key
+   ```
+
+5. **Start `sluis-programs@dev.service`.** On the test boards, `SLUIS_BOARDS_PROGRAMS=1` makes `boards-deploy` do it; the group of step 2 exists after a first deploy, or after `systemd-sysusers`.
+
+- **It starts without the internet and without sign-in.** It needs store@, `policy`, key@ and the audit writer. A program gets `unavailable` until they are ready, and until the board has its PIN.
+- **A start that fails is tried again without end.** The journal says why: the environment, a certificate that is not valid yet because the clock is wrong, or an address that the board does not have yet.
+- **To take a right away,** change `ProgramKeys`; the next call is refused. A cluster key that leaves `ProgramTrust` is refused after 5 seconds at most.
+- **To turn it off,** remove the file and stop the unit.
+- **The journal has a line for a caller that is not let in,** with its source and the cause, at most a few a minute. Everything a known program does is in the audit log: `program.open`, `program.seal` and `program.deny`.
 
 ## Supported operating systems
 
@@ -389,7 +421,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-key@.service` | 128 | 36.2, on an arm64 test board on 2026-12-28, with its memory locked and with pairs |
 | `sluis-kv@.service` | 96 | estimate: as the signer, until the actor is measured |
 | `sluis-policy@.service` | 128 | 32.4 |
-| `sluis-programs@.service` | 96 | estimate: as the signer, until the actor is built and measured |
+| `sluis-programs@.service` | 128 | 39.5, on 2026-12-29 with 1,000 opens of 64 values, 20 at once; 71.9 with 200 at once |
 | `sluis-reader@.service` | 96 | 26.9 |
 | `sluis-session@.service` | 128 | 33.1 |
 | `sluis-signer@.service` | 96 | 28.6 |

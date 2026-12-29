@@ -20,6 +20,7 @@ import (
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/clientauth"
+	"sluis.id/kits/go/k8stoken"
 	"sluis.id/kits/go/rpc"
 	"sluis.id/kits/go/store"
 )
@@ -472,7 +473,7 @@ func (s *Service) Check(ctx context.Context) []string {
 			continue
 		}
 		if len(ti.GetKeys()) > 0 {
-			if _, err := declaredKeys(ti.GetKeys()); err != nil {
+			if _, err := k8stoken.DeclaredKeys(ti.GetKeys()); err != nil {
 				bad = append(bad, path+".keys")
 			}
 			continue

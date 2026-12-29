@@ -87,7 +87,7 @@ types:
   source:
     type: string
     pattern: "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"
-    doc: "src_endpoint.name of an API Activity record: a name of the registry (session, harness-forwarder), a node, admin or unknown. It begins with a letter or an underscore and holds no ':', '/' or '@', so no IP address, host and port, path or address of a user reaches it; a host name cannot be told from a name of the registry, which is why a value is only ever one the transport named or the actor chose."
+    doc: "src_endpoint.name of an API Activity record: a name of the registry (session, harness-forwarder), a node, admin, unknown, or workload for a program outside sluis (its name is then in unmapped.sluis.workload). It begins with a letter or an underscore and holds no ':', '/' or '@', so no IP address, host and port, path or address of a user reaches it; a host name cannot be told from a name of the registry, which is why a value is only ever one the transport named or the actor chose."
   operation:
     type: string
     pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
@@ -1736,3 +1736,75 @@ actions:
       subject: true
       policy: {decision_id: dec-1, digest: v1, policy_ids: [], decision: denied}
       sluis: {kv_store: dev, path: team/db, client: sluis-cli, jti: j-1}
+
+  # programs (actors/programs/internal/programsd/audit.go; ADR 0110). One record for each call of a caller with a good token: the action
+  # of the call once policy allowed it, with the outcome, and program.deny for a call that was refused before. Each is durable before the
+  # call is answered. A call that had to wait before policy decided is in the journal alone: nothing was decided and no key was used. A
+  # record never holds a value, a token, a part of the address that the program gave, or a hash of one.
+  - name: program.open
+    roll_forward: none
+    actor: programs
+    class: 6003
+    activity: {id: 2}
+    outcomes: [success, failure]
+    policy: required
+    fields: &program
+      # The workload that the token names (ADR 0109): its SPIFFE ID, the pod that showed the token, and the digest of the token's
+      # issuer and jti, by which two uses of one token are found.
+      workload:
+        required: true
+        fields: {id: {type: text, required: true}, pod: {type: ident, required: true}, pod_uid: {type: ident, required: true}, proof_sha384: {type: hex96, required: true}}
+      # The address the connection came from. It says which host, never which program.
+      source_address: {type: ident}
+      # The keys of the call, <program>.<key>, each once.
+      program_keys: {items: ident, max: 64}
+    example:
+      caller: workload
+      operation: Open
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis:
+        workload: {id: "spiffe://home.example/k8s/home/ns/photos/sa/photos", pod: photos-0, pod_uid: 5f3c2d1e-0000-4000-8000-000000000001, proof_sha384: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+        source_address: 192.0.2.7
+        program_keys: [photos.index, photos.root]
+
+  - name: program.seal
+    roll_forward: none
+    actor: programs
+    class: 6003
+    activity: {id: 99, name: Seal}
+    outcomes: [success, failure]
+    policy: required
+    fields: *program
+    example:
+      caller: workload
+      operation: Seal
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis:
+        workload: {id: "spiffe://home.example/k8s/home/ns/photos/sa/photos-keeper", pod: photos-keeper-0, pod_uid: 5f3c2d1e-0000-4000-8000-000000000002, proof_sha384: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+        source_address: 192.0.2.7
+        program_keys: [photos.root]
+
+  # The one to have an alert on: a known workload asked for what it may not have.
+  - name: program.deny
+    roll_forward: none
+    actor: programs
+    class: 6003
+    activity: {id: 99, name: Deny}
+    outcomes: [failure]
+    policy: optional
+    fields:
+      <<: *program
+      # Which rule: unlisted (no ProgramKeys document gives the right), policy (a rule forbids it), per_minute or at_once (a limit),
+      # all_at_once (the limit of all callers together), the part of the message that is wrong, message (it could not be read) or unimplemented.
+      why: {type: word, required: true}
+      # A limit: the refusals of this workload since its last record of one, which were not recorded one by one.
+      suppressed: {type: uint}
+    example:
+      caller: workload
+      operation: Open
+      status_code: rule
+      sluis:
+        workload: {id: "spiffe://home.example/k8s/home/ns/photos/sa/other", pod: other-0, pod_uid: 5f3c2d1e-0000-4000-8000-000000000003, proof_sha384: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+        source_address: 192.0.2.7
+        program_keys: [photos.index, photos.root]
+        why: unlisted

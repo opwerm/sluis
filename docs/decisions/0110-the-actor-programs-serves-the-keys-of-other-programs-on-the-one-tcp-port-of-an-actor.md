@@ -48,11 +48,11 @@ A program built with atoom's library stops when it is refused and waits when the
 - **What is not loaded, not reached or not recorded is `unavailable`,** with one word that says why: `starting`, `keys`, `locked`, `store`, `key`, `policy`, `wrap` or `record`. `wrap` is a board that has no copy of the key yet, because it is new.
 - **`permission_denied` is final:** the program may not use the key, or the value does not open at this address.
 - **An `Open` is all or none.** One key that is not allowed refuses the call.
-- **Every call is recorded before its answer, a refusal too.** A caller without a good token is counted and logged with a limit, and not recorded, because anybody who reaches the port could fill the log.
+- **Every use of a key and every refusal is recorded before its answer.** A caller without a good token is counted and logged with a limit, and not recorded, because anybody who reaches the port could fill the log. For the same reason a call that has to wait before anything was decided is only logged, and of the refusals over a limit one a minute is recorded for each identity, with the number of the others.
 
 ### The limits
 
-One request has at most 64 KiB and 64 values. One identity may make 60 calls a minute, 10 at once.
+One request has at most 64 KiB and 64 values. One identity may make 60 calls a minute, 10 at once. All of them together have at most 100 calls at once, so that no number of callers takes the memory of the actor.
 
 ### What this changes
 
@@ -76,7 +76,9 @@ One request has at most 64 KiB and 64 values. One identity may make 60 calls a m
 
 ## Follow-ups
 
-- The rows [REQ-KEYS-306](/requirements/keys/#REQ-KEYS-306) to REQ-KEYS-322 say what is tested ([#2117](https://github.com/truvity/sluis/issues/2117)).
-- Until atoom's listener takes a port that is handed over, a test board uses one that binds by itself. It holds no real key ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- The rows [REQ-KEYS-306](/requirements/keys/#REQ-KEYS-306) to [REQ-KEYS-330](/requirements/keys/#REQ-KEYS-330) say what is tested ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- Until atoom's listener takes a port that is handed over, `programs` binds its port itself and its unit has a network. So it refuses to start unless the boundary is a development one, and holds no real key ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- The cap on open connections for each source address waits for the same change ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- The local installation does not run `programs`: no cluster whose tokens it could check belongs to it ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - The memory of the unit is measured on a board, and its limit follows ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open, from 0093: how a person's tool proves who it acts for ([#2117](https://github.com/truvity/sluis/issues/2117)).

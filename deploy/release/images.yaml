@@ -85,6 +85,15 @@ images:
     licence: MIT
     layers: 1
     files: [/usr/libexec/sluis/actors/policy]
+  - name: actor-programs
+    dockerfile: deploy/release/Dockerfile.actor-programs
+    title: "sluis actor programs"
+    package: sluis-actor-programs
+    source: archive
+    bin: programs
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/actors/programs]
   - name: actor-reader
     dockerfile: deploy/release/Dockerfile.actor-reader
     title: "sluis actor reader"

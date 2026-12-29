@@ -298,7 +298,7 @@ The key-value stores of an installation ([0047](/decisions/0047-kv-is-a-core-ser
 
 ### Keys of programs
 
-sluis keeps keys for other programs, and a Kubernetes ServiceAccount asks for them ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). The actor that answers it, `programs`, is not built yet; `policy` already decides.
+sluis keeps keys for other programs, and a Kubernetes ServiceAccount asks for them ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). The actor `programs` answers it ([Keys for a program](/integrations/program-keys/)), and `policy` decides.
 
 - **The document of the program is the list, and the list is the most that anybody has.** A `ProgramKeys` document says which ServiceAccount may open and which may seal with which key ([Config documents](/reference/signed-config/#keys-for-programs)). `policy` reads it itself, and it is part of the digest.
 - **No rule is needed.** What the document lists is allowed by the built-in layer (`builtin-program-key-listed`).

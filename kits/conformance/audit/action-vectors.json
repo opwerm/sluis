@@ -1946,6 +1946,124 @@
    "expected": "{\"activity_id\":3,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"policy@dev\"}},\"application\":{\"name\":\"policy\"},\"category_uid\":6,\"class_uid\":6002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"policy.start\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"host\"],\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":600203,\"unmapped\":{\"sluis\":{\"digest\":\"v1\",\"policies\":3}}}"
   },
   {
+   "name": "program.deny",
+   "actor": "programs",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "workload",
+    "operation": "Open",
+    "action": {
+     "name": "program.deny",
+     "class_uid": 6003,
+     "activity_id": 99,
+     "activity_name": "Deny"
+    },
+    "status": 2,
+    "status_code": "rule",
+    "sluis": {
+     "program_keys": [
+      "photos.index",
+      "photos.root"
+     ],
+     "source_address": "192.0.2.7",
+     "why": "unlisted",
+     "workload": {
+      "id": "spiffe://home.example/k8s/home/ns/photos/sa/other",
+      "pod": "other-0",
+      "pod_uid": "5f3c2d1e-0000-4000-8000-000000000003",
+      "proof_sha384": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   "expected": "{\"activity_id\":99,\"activity_name\":\"Deny\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"programs@dev\"}},\"api\":{\"operation\":\"Open\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"program.deny\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"workload\"},\"status_code\":\"rule\",\"status_id\":2,\"time\":1793750400000,\"type_uid\":600399,\"unmapped\":{\"sluis\":{\"program_keys\":[\"photos.index\",\"photos.root\"],\"source_address\":\"192.0.2.7\",\"why\":\"unlisted\",\"workload\":{\"id\":\"spiffe://home.example/k8s/home/ns/photos/sa/other\",\"pod\":\"other-0\",\"pod_uid\":\"5f3c2d1e-0000-4000-8000-000000000003\",\"proof_sha384\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}}"
+  },
+  {
+   "name": "program.open",
+   "actor": "programs",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "workload",
+    "operation": "Open",
+    "action": {
+     "name": "program.open",
+     "class_uid": 6003,
+     "activity_id": 2
+    },
+    "status": 1,
+    "sluis": {
+     "program_keys": [
+      "photos.index",
+      "photos.root"
+     ],
+     "source_address": "192.0.2.7",
+     "workload": {
+      "id": "spiffe://home.example/k8s/home/ns/photos/sa/photos",
+      "pod": "photos-0",
+      "pod_uid": "5f3c2d1e-0000-4000-8000-000000000001",
+      "proof_sha384": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"programs@dev\"}},\"api\":{\"operation\":\"Open\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"program.open\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"workload\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"program_keys\":[\"photos.index\",\"photos.root\"],\"source_address\":\"192.0.2.7\",\"workload\":{\"id\":\"spiffe://home.example/k8s/home/ns/photos/sa/photos\",\"pod\":\"photos-0\",\"pod_uid\":\"5f3c2d1e-0000-4000-8000-000000000001\",\"proof_sha384\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}}"
+  },
+  {
+   "name": "program.seal",
+   "actor": "programs",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "caller": "workload",
+    "operation": "Seal",
+    "action": {
+     "name": "program.seal",
+     "class_uid": 6003,
+     "activity_id": 99,
+     "activity_name": "Seal"
+    },
+    "status": 1,
+    "sluis": {
+     "program_keys": [
+      "photos.root"
+     ],
+     "source_address": "192.0.2.7",
+     "workload": {
+      "id": "spiffe://home.example/k8s/home/ns/photos/sa/photos-keeper",
+      "pod": "photos-keeper-0",
+      "pod_uid": "5f3c2d1e-0000-4000-8000-000000000002",
+      "proof_sha384": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":99,\"activity_name\":\"Seal\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"programs@dev\"}},\"api\":{\"operation\":\"Seal\"},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"program.seal\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"workload\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600399,\"unmapped\":{\"sluis\":{\"program_keys\":[\"photos.root\"],\"source_address\":\"192.0.2.7\",\"workload\":{\"id\":\"spiffe://home.example/k8s/home/ns/photos/sa/photos-keeper\",\"pod\":\"photos-keeper-0\",\"pod_uid\":\"5f3c2d1e-0000-4000-8000-000000000002\",\"proof_sha384\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}}"
+  },
+  {
    "name": "reader.search",
    "actor": "reader",
    "boundary": "dev",

@@ -118,6 +118,16 @@ builds:
       - "SLUIS_VERSION={{ .Version }}"
       - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
     targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+  - id: actor-programs
+    builder: go
+    main: ./actors/programs
+    binary: programs
+    goos: [linux]
+    goarch: [amd64, arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
   - id: actor-reader
     builder: rust
     dir: .
@@ -346,6 +356,11 @@ archives:
     ids: [actor-policy]
     formats: [tar.gz]
     name_template: "sluis-actor-policy_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: actor-programs
+    ids: [actor-programs]
+    formats: [tar.gz]
+    name_template: "sluis-actor-programs_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: actor-reader
     ids: [actor-reader]
