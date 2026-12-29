@@ -52,6 +52,7 @@ func TestTheReadersTakeTheJSONSourcesOfTheLocalInstallation(t *testing.T) {
 		"environment":    {b.GetEnvironment(), "development"},
 		"issuer":         {b.GetIssuer(), "https://sluis.dev.local.test"},
 		"default_tenant": {b.GetDefaultTenant(), "operator"},
+		"trust_domain":   {b.GetTrustDomain(), "dev.local.test"},
 	} {
 		if c[0] != c[1] {
 			t.Errorf("%s: %q, want %q", field, c[0], c[1])

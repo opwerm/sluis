@@ -1,0 +1,31 @@
+{
+  "photos": {
+    "keys": [
+      "root",
+      "index"
+    ],
+    "identities": [
+      {
+        "cluster": "home",
+        "namespace": "photos",
+        "service_account": "photos",
+        "open": [
+          "root",
+          "index"
+        ]
+      },
+      {
+        "cluster": "home",
+        "namespace": "photos",
+        "service_account": "photos-keeper",
+        "open": [
+          "index"
+        ],
+        "seal": [
+          "root",
+          "index"
+        ]
+      }
+    ]
+  }
+}

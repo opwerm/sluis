@@ -79,8 +79,8 @@ const storeIDPattern = "^[a-z0-9._-]{1,128}$"
 // id is the audience that other systems are configured with. Its length is bounded beside it.
 const clientIDPattern = "^[a-z0-9._-]+(:[a-z0-9._-]+)*$"
 
-// kvStoreIDPattern is the name of a KV store (ADR 0047, "What KV is"): shorter than a store part, with no dot, and not "-"
-// alone (ADR 0086). It has no look-ahead, so RE2 and Rust's regex read it too.
+// kvStoreIDPattern is the name of a KV store (ADR 0047, "What KV is") and of a program (ADR 0110): shorter than a store part,
+// with no dot, and not "-" alone (ADR 0086). It has no look-ahead, so RE2 and Rust's regex read it too.
 const kvStoreIDPattern = "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$"
 
 // roots lists every published schema. A configuration joins it with the message that reads it ([principle 8]).
@@ -99,6 +99,8 @@ var roots = []root{
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),
 	payloadIDs("KvStore", "kv-store", "v1", "The payload of a signed KvStore document", kvStoreIDPattern),
 	payload("BackupPlan", "backup-plan", "The payload of a signed BackupPlan document", "single"),
+	payload("ProgramTrust", "program-trust", "A ProgramTrust document", "single"),
+	payloadIDs("ProgramKeys", "program-keys", "v1", "A ProgramKeys document", kvStoreIDPattern),
 }
 
 const idBase = "https://sluis.id/schema/"

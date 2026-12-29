@@ -29,7 +29,7 @@ func validPart(p string) bool { return pinrelease.ValidPart(p) }
 
 // decodeBoundary reads the payload of a Boundary document as store@ reads it (payload.rs `boundary`; the vectors in
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,
-// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client, acr_values_supported and
+// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client, trust_domain, agent_sessions_per_client, acr_values_supported and
 // token_certificate, and no other key.
 func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 	root, err := configpayload.StrictYAML(payload)
@@ -124,6 +124,21 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	if b.DeviceVerificationClient != "" && !validPart(b.DeviceVerificationClient) {
 		return nil, fmt.Errorf("%s: is not a client id", o.at("device_verification_client"))
 	}
+	// The trust domain that names the workloads (ADR 0022): read for the same reason.
+	if b.TrustDomain, err = o.str("trust_domain"); err != nil {
+		return nil, err
+	}
+	if b.TrustDomain != "" && !trustDomain(b.TrustDomain) {
+		return nil, fmt.Errorf("%s: is not a SPIFFE trust domain", o.at("trust_domain"))
+	}
+	// The cap of agent sessions (ADR 0018): read for the same reason.
+	if n := o.take("agent_sessions_per_client"); n != nil {
+		u, err := parseUint32(n)
+		if err != nil || u > maxAgentSessions {
+			return nil, fmt.Errorf("%s: must be an integer from 0 to %d", o.at("agent_sessions_per_client"), maxAgentSessions)
+		}
+		b.AgentSessionsPerClient = u
+	}
 	if n := o.take("acr_values_supported"); !isNull(n) {
 		if n.Kind != yaml.SequenceNode {
 			return nil, fmt.Errorf("%s: must be a list", o.at("acr_values_supported"))
@@ -149,6 +164,14 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	}
 	return b, nil
 }
+
+// trustDomain reports whether s is a SPIFFE trust domain as store@ checks it.
+func trustDomain(s string) bool {
+	return len(s) <= 255 && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789.-_") == ""
+}
+
+// maxAgentSessions is the highest agent_sessions_per_client (store@ checks the same bound).
+const maxAgentSessions = 20
 
 // maxACRValuesSupported is the most acr values a boundary lists (store@ checks the same bound).
 const maxACRValuesSupported = 16

@@ -17,6 +17,7 @@ use cedar_policy::{
 use serde_json::{Value, json};
 
 use crate::kv::{self, Stores};
+use crate::program::{self, Programs};
 use crate::schema;
 use crate::vocab::{GrantName, Vocabulary};
 
@@ -49,6 +50,10 @@ pub struct Inputs {
     pub links: Vec<Link>,
     /// The KV stores that the `KvStore` documents declare, with their groups.
     pub stores: Stores,
+    /// The trust domain of the `Boundary`, the first part of the name of each workload; empty when it has none.
+    pub trust_domain: String,
+    /// The programs of the `ProgramKeys` documents, with who may use their keys.
+    pub programs: Programs,
 }
 
 /// The stores as fields of a digest: a change of the groups changes what a rule covers.
@@ -87,6 +92,7 @@ impl Inputs {
             }
         }
         fields.extend(store_fields(&self.stores));
+        fields.extend(program::fields(&self.trust_domain, &self.programs));
         let refs: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
         digest_of(&refs)
     }
@@ -143,6 +149,8 @@ pub struct Engine {
     pub(crate) grant_entities: Vec<Value>,
     /// The KV stores that exist: a question about any other is denied.
     pub(crate) stores: Stores,
+    pub(crate) trust_domain: String,
+    pub(crate) programs: Programs,
     /// Whether a `forbid` that can be about a KV action names an `Account`.
     pub(crate) kv_forbids_accounts: bool,
     digest: String,
@@ -227,13 +235,13 @@ fn step_up_well_formed(v: &str) -> bool {
     acr || age
 }
 
-/// Whether a JSON policy names a KV group, store or node that cannot exist, such as `KvNode::"dev/team/"`. The rule would never
+/// Whether a JSON policy names an entity of one of `types` that cannot exist, such as `KvNode::"dev/team/"`. The rule would never
 /// match, and a `forbid` that never matches forbids nothing.
-fn names_impossible_kv(j: &Value) -> bool {
-    kv::TYPES.iter().any(|ty| {
+fn names_impossible(j: &Value, types: &[&str], id_ok: fn(&str, &str) -> bool) -> bool {
+    types.iter().any(|ty| {
         let mut ids = Vec::new();
         entity_refs(j, ty, &mut ids);
-        ids.iter().any(|id| !kv::id_ok(ty, id))
+        ids.iter().any(|id| !id_ok(ty, id))
     })
 }
 
@@ -572,21 +580,27 @@ impl Engine {
                 }
             }
         }
-        // A KV name in a policy is one that a request can have (policy.md "KV stores and paths"). That a document declares the store or
-        // the group is store@'s rule (REQ-KV-040): the policy and the stores are read here one after the other, so a set in the middle of
-        // a change would be refused.
-        let kv_ids = set
+        // A KV name in a policy is one that a request can have (policy.md "KV stores and paths"), and so is the name of a program or
+        // of a key ("Keys of programs"). That a document declares it is store@'s rule (REQ-KV-040): the kinds are read here one
+        // after the other, so a set in the middle of a change would be refused.
+        let named = set
             .policies()
             .map(|p| (p.id().to_string(), p.to_json().ok()))
             .chain(
                 set.templates()
                     .map(|t| (t.id().to_string(), t.to_json().ok())),
             );
-        for (id, j) in kv_ids {
+        for (id, j) in named {
             // One that cannot be read as JSON is refused above.
-            if j.is_some_and(|j| names_impossible_kv(&j)) {
+            let Some(j) = j else { continue };
+            if names_impossible(&j, &kv::TYPES, kv::id_ok) {
                 problems.push(format!(
                     "{id}: names a KV group, store or path that cannot exist"
+                ));
+            }
+            if names_impossible(&j, &program::TYPES, program::id_ok) {
+                problems.push(format!(
+                    "{id}: names a program or a key of a program that cannot exist"
                 ));
             }
         }
@@ -596,6 +610,9 @@ impl Engine {
             .any(|(s, groups)| !kv::store_ok(s) || !groups.iter().all(|g| kv::name_ok(g)))
         {
             problems.push("KvStore: the name of a store or of a group is not valid".into());
+        }
+        if inputs.programs.iter().any(|(n, p)| !program::sound(n, p)) {
+            problems.push("ProgramKeys: a name or a right of a document is not valid".into());
         }
         if !problems.is_empty() {
             return Err(LoadError(problems));
@@ -634,6 +651,7 @@ impl Engine {
                 }
             }
             fields.extend(store_fields(&inputs.stores));
+            fields.extend(program::fields(&inputs.trust_domain, &inputs.programs));
             let refs: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
             digest_of(&refs)
         };
@@ -649,6 +667,8 @@ impl Engine {
             names_grant,
             grant_entities,
             stores: inputs.stores.clone(),
+            trust_domain: inputs.trust_domain.clone(),
+            programs: inputs.programs.clone(),
             digest,
             authorizer: Authorizer::new(),
         };

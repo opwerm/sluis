@@ -1,0 +1,21 @@
+{
+  "default": {
+    "audience": "https://keys.dev.local.test",
+    "issuers": [
+      {
+        "issuer": "https://kubernetes.home.local.test",
+        "cluster": "home",
+        "keys": [
+          {
+            "kid": "example-1",
+            "kty": "RSA",
+            "n": "pT64_n4hl3Vfp9YqQiP5BaXN7SEG3HWeKaGq8zQUphkkjTy1Iiz3JDflGhZGHrF5qsVWxskDAPQVhbcFMsYw2K_d3WxZ5xGw37o0KQVxAwjckHwgaEQwDqtUpy7xc_V37ZQsBeM1U8J_-aSuLkyoOQJInJHnC79Hl1ohD2-xXJAtfN2qujax2dH6CR6J8znZ0ALez_eA676B29oIfWZfxEdNKCXDx0EyeD0C9YVnRPMZm-eRGN1IWgWcRXIkB0Uq3mMBKnS78ZtkUcEa3Py78eVlgciIZXdOEVoDFh_fCV7MWPoSfVGRi9r-jX-ZLAX7hIJPNH4A0TNNQndJmt4jaw",
+            "e": "AQAB",
+            "alg": "RS256",
+            "use": "sig"
+          }
+        ]
+      }
+    ]
+  }
+}

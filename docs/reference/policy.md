@@ -73,7 +73,9 @@ entity Client in [Boundary] = {
 };
 
 // A workload that proved its identity. For a GitHub Actions job the attributes are the claims of
-// its verified token; a name the proof does not carry is absent.
+// its verified token; a name the proof does not carry is absent. For a Kubernetes ServiceAccount
+// (`verifier` is `k8s-sa-token`) they are the cluster, the namespace and the name of the account, and
+// the workload is named `spiffe://<trust domain>/k8s/<cluster>/ns/<namespace>/sa/<name>` (ADR 0022).
 entity Workload = {
   verifier: String,
   repository?: String,
@@ -82,6 +84,9 @@ entity Workload = {
   environment?: String,
   event?: String,
   ref_type?: String,
+  cluster?: String,
+  namespace?: String,
+  service_account?: String,
 };
 
 // A signing key of a boundary, named by its purpose, such as `release-signing`.
@@ -107,6 +112,16 @@ entity KvStore in [KvGroup, Boundary];
 // node is in the node above it, up to the store. So a rule on `infra/apps` holds for everything below that
 // folder, and not for `infra/apps2`.
 entity KvNode in [KvNode, KvStore];
+
+// A program that sluis keeps keys for, named as in its `ProgramKeys` document (ADR 0110).
+entity Program in [Boundary];
+
+// A key of a program, `<program>.<key>`. `open` and `seal` are the workloads that the document of the program lists for
+// this key. The list is the most that anybody has: a rule can only take away.
+entity ProgramKey in [Program] = {
+  open: Set<Workload>,
+  seal: Set<Workload>,
+};
 
 // What the asking actor knows about how the person signed in. A name that the upstream did not
 // send is absent, which a policy reads as unknown.
@@ -141,6 +156,14 @@ action "kv.rewrap" appliesTo {
   principal: Person,
   resource: KvStore,
   context: Authentication,
+};
+
+// A workload asks `programs` to open, or to seal, values with keys of a program (ADR 0093). The question is about one key or
+// several, and one that is denied denies all. What the `ProgramKeys` document lists is allowed with no rule at all.
+action "program.open", "program.seal" appliesTo {
+  principal: Workload,
+  resource: ProgramKey,
+  context: {},
 };
 
 // An operator asks to list, or to end, the browser sign-ins of another person (ADR 0098). The principal is the operator
@@ -242,11 +265,13 @@ The types follow the [actor registry](/reference/actors/) and the [kinds](/refer
 | `Grant` | A grant name of the vocabulary, with its scope, thing, role and whether the scope is sensitive | `policy`, from the vocabulary | `<scope>:<thing>:<role>`, such as `dev:example-app:user` ([0020](/decisions/0020-grant-vocabulary-and-token-claims/#grant-names-and-the-vocabulary)), or five segments, such as `devel:shared:keycloak:example-a:act-as`, whose `thing` is `shared:keycloak:example-a` ([0055](/decisions/0055-a-grant-name-is-three-segments-or-five/)) |
 | `Client` | A client of an issuer, and the resource of a token request | The asker, from the `InstallationClient` or `TenantClient` it read ([0021](/decisions/0021-clients/#the-client-declaration)) | `<boundary>/<client id>`, such as `dev/example-app` |
 | `Boundary` | A boundary, and the place a link is made in | The asker, from the `Boundary` config kind | The boundary's name |
-| `Workload` | A workload that proved its identity: in the core a Kubernetes ServiceAccount token (the `k8s-sa-token` verifier, [0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)), and with the GitHub add-on a GitHub Actions job, checked by the `github-oidc` verifier | `exchange`, from the verified proof | `<verifier>/<proof subject>` |
+| `Workload` | A workload that proved its identity: in the core a Kubernetes ServiceAccount token (the `k8s-sa-token` verifier, [0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)), and with the GitHub add-on a GitHub Actions job, checked by the `github-oidc` verifier | `exchange`, from the verified proof. For the keys of a program `programs` sends the cluster, the namespace and the name, and `policy` makes the id | `<verifier>/<proof subject>`; for the keys of a program the SPIFFE ID, such as `spiffe://dev.local.test/k8s/home/ns/photos/sa/photos` |
 | `SigningKey` | A signing key of a boundary | `exchange` | The key's purpose, `release-signing` ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)) |
 | `KvGroup` | A group of KV stores, a label that owns nothing ([below](#kv-stores-and-paths)) | `policy`, from the `KvStore` config kind | The group's name, such as `local` |
 | `KvStore` | A KV store, `in` the `Boundary` and the groups its document names | The asker names it; `policy` adds the groups from the `KvStore` config kind | The store's name, such as `dev` |
 | `KvNode` | A path in a KV store, a secret or a folder, `in` the node above it and at the top `in` the store | `kv`, from the request | `<store>/<path>`, such as `dev/team/db` |
+| `Program` | A program that sluis keeps keys for, `in` the `Boundary` ([below](#keys-of-programs)) | `policy`, from the question | The name of its `ProgramKeys` document, such as `photos` |
+| `ProgramKey` | A key of a program, `in` its `Program`, with the workloads that may `open` and `seal` with it | The asker names it; `policy` fills `open` and `seal` from the `ProgramKeys` config kind | `<program>.<key>`, such as `photos.root` |
 | `AuditLog` | One log of a project of the boundary, `in` the `Boundary`, with its `project` and its `kind` (`audit` or `usage`). Built today for the audit reader of this repository; it leaves sluis's schema when the reader moves ([below](#the-audit-reader)) | `reader`, from the `AuditLog` config kind | `<project>/<kind>`, such as `sluis/audit` |
 
 - **A person is named by an account, because an operator cannot know a subject.** The subject is 128 random bits assigned at the first sign-in, so a binding or a link written before it names the account that will be linked. A binding never names an e-mail address, which does not identify ([0019](/decisions/0019-person-and-upstream-link/#what-policy-sees)).
@@ -270,6 +295,29 @@ The key-value stores of an installation ([0047](/decisions/0047-kv-is-a-core-ser
 - **No tenant owns a store.** The tenant of the question is the tenant of the person who asks, and another one is refused.
 - **What a person holds comes from the access token.** `kv` has the person's token for the audience `kv` and not their accounts, so it sends the grant names of the token's `groups`, which `policy` found when the token was issued. A role that is taken away, or a hold on the person, works in KV when the token ends.
 - **Write a KV rule on a role or on every person, not on an `Account`.** A `permit` that names an account gives nothing here. A `forbid` that names one could be about the person who asks, and `policy` cannot tell, so while one covers KV, `policy` denies every such question; the audit record has the status code `account_rule`.
+
+### Keys of programs
+
+sluis keeps keys for other programs, and a Kubernetes ServiceAccount asks for them ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). The actor that answers it, `programs`, is not built yet; `policy` already decides.
+
+- **The document of the program is the list, and the list is the most that anybody has.** A `ProgramKeys` document says which ServiceAccount may open and which may seal with which key ([Config documents](/reference/signed-config/#keys-for-programs)). `policy` reads it itself, and it is part of the digest.
+- **No rule is needed.** What the document lists is allowed by the built-in layer (`builtin-program-key-listed`).
+- **A rule can only take away.** What the document does not list is denied by a `forbid` of the built-in layer (`builtin-program-key-unlisted`), also for a `permit (principal, action, resource)` ([REQ-KEYS-320](/requirements/keys/#REQ-KEYS-320)). A `forbid` of an operator narrows further, as `photos-keeper-never-opens-root` does [in the example](#a-worked-example).
+- **The workload has one name,** its SPIFFE ID `spiffe://<trust domain>/k8s/<cluster>/ns/<namespace>/sa/<name>`. `policy` makes it of the facts in the question and the `trust_domain` of the `Boundary`. A rule may name the workload, or read `principal.cluster`, `principal.namespace` and `principal.service_account`, each after a test with `has`. The `verifier` is `k8s-sa-token`.
+- **All or nothing.** A question names 1 to 64 keys, each once. One key that is denied denies the question, and the reasons are those of the keys that were denied.
+- **A name in a rule must be one that is declared.** `policy` refuses a `Program` or a `ProgramKey` that no configuration can have, and store@ and `sluis config check` refuse one that no `ProgramKeys` document declares, as for KV.
+- **No tenant owns a key of a program.** A question with a tenant is refused.
+
+This rule of the example keeps one ServiceAccount from one key:
+
+```text
+@id("photos-keeper-never-opens-root")
+forbid (
+  principal == Workload::"spiffe://dev.local.test/k8s/home/ns/photos/sa/photos-keeper",
+  action == Action::"program.open",
+  resource == ProgramKey::"photos.root"
+);
+```
 
 ### What comes with parity
 
@@ -297,6 +345,7 @@ Each of these is added by the record or pull request that first asks about it, a
 | `kv.read`, `kv.metadata.read`, `kv.write`, `kv.metadata.write`, `kv.delete`, `kv.undelete`, `kv.destroy` | `Person` | `KvNode` | `kv` | Whether this person may do this with this secret ([above](#kv-stores-and-paths)) |
 | `kv.list` | `Person` | `KvNode` or `KvStore` | `kv` | Whether this person may see the names in this folder, or at the top of this store |
 | `kv.rewrap` | `Person` | `KvStore` | `kv` | Whether this person may have a whole store sealed again under its newest key |
+| `program.open`, `program.seal` | `Workload` | `ProgramKey` | `programs` | Whether this ServiceAccount may open, or seal, with these keys of a program ([above](#keys-of-programs)) |
 | `session.list`, `session.end` | `Person` (the one who asks) | `Account` | `session` | Whether this person may list, or end, the browser sign-ins and agent sessions of the person behind this account ([0098](/decisions/0098-an-operator-ends-a-persons-sign-ins-as-a-signed-in-person-whom-policy-allows/), [0100](/decisions/0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it/)). The context says how old the asker's sign-in is. The asker's grants are those of their own accounts, whoever the other person is. `session.list` also covers [which programs were told](/reference/cli/#which-programs-were-told) that a session of the person ended ([0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/)) |
 | `person.hold`, `person.release` | `Person` (the one who asks) | `Account` | `session` | Whether this person may hold, or release, the person behind this account ([0099](/decisions/0099-an-operator-holds-and-releases-a-person-with-the-command-line/)). The context says how old the asker's sign-in is. A rule can give the right to hold to more people than the right to release, and can forbid holding a named account. The grant of a hold is handed out even when its audit record cannot be written; every other action is then refused |
 | `person.holds` | `Person` (the one who asks) | `Boundary` | `session` | Whether this person may read who is held, by whom and why. The list is about everybody, so no rule can narrow it to some persons |
@@ -334,7 +383,7 @@ The context of `token.issue`, `token.exchange` and the KV actions is the same re
 - **`policy` has no clock.** The asker counts `auth_age`, so a request and its answer are the same on any day, which is what makes the vectors below repeatable ([principle 6](/principles/#6-generic-products-joined-by-a-contract)).
 - **The values of `acr` are the installation's.** The example uses `urn:example:acr:mfa`.
 
-`artifact.sign` carries `content_sha384`, the SHA-384 of the content in lower-case hex, and `content_length`. `grant.hold` has no context. `policy.link` carries `template`, the template's id, and the slot values that the template has: `principal_account` for a `?principal` slot and `resource_grant` for a `?resource` slot. It holds what the delegation policy needs to judge the link, and nothing else.
+`artifact.sign` carries `content_sha384`, the SHA-384 of the content in lower-case hex, and `content_length`. `grant.hold`, `program.open` and `program.seal` have no context. `policy.link` carries `template`, the template's id, and the slot values that the template has: `principal_account` for a `?principal` slot and `resource_grant` for a `?resource` slot. It holds what the delegation policy needs to judge the link, and nothing else.
 
 
 ## How a person's grants are found
@@ -355,17 +404,18 @@ The context of `token.issue`, `token.exchange` and the KV actions is the same re
 
 | In the request | |
 |---|---|
-| The question | The principal, action and resource as entity ids, the tenant the question is about, and the context. For a KV action the store and the path take the place of the resource |
-| The facts | The slice of entities the question needs: the person with the account, the client with its `requires`, the boundary, or the workload and the key |
+| The question | The principal, action and resource as entity ids, the tenant the question is about, and the context. For a KV action the store and the path take the place of the resource. For the keys of a program the keys do, and there is no tenant |
+| The facts | The slice of entities the question needs: the person with the account, the client with its `requires`, the boundary, or the workload and the key. For the keys of a program: the cluster, the namespace and the name of the ServiceAccount |
 
 | In the answer | |
 |---|---|
 | The decision | `allow` or `deny`. A policy that errors counts as no permit; a request that does not fit the schema is refused, not decided |
 | The reasons | The ids of the determining policies, each with its annotations and the layer it came from |
 | The grant names | For a person: the full set of held grant names, after the ladder |
-| The digest | The digest of the effective policy set, the vocabulary, the KV stores with their groups and the schema version, for the audit record |
+| The digest | The digest of the effective policy set, the vocabulary, the KV stores with their groups, the `ProgramKeys` documents, the trust domain and the schema version, for the audit record |
 | The store and the path | For a KV action: what was decided on, for the audit record of `kv` |
-| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). The grant of a KV action names the store that was decided on and no tenant ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#storage-and-encryption)); an action that only reads gets no `seal` in it |
+| The workload | For the keys of a program: the SPIFFE ID that was decided on, for the audit record of `programs` |
+| The sealed grant | On `allow` only: the sealed grant, sealed by key@ under the boundary's `grant` data key ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). The grant of a KV action names the store that was decided on and no tenant ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#storage-and-encryption)); an action that only reads gets no `seal` in it. The grant for the keys of a program names exactly the keys asked for, allows to open or to seal and not both, reaches no kind of the store, and ends after at most 60 seconds |
 
 The `proto/` file is written with the first code. Every decision is audited with its reasons and the digest.
 
@@ -824,6 +874,17 @@ when {
   principal has environment && principal.environment == "release"
 };
 
+// ---- The keys of a program --------------------------------------------------------------
+
+// What a `ProgramKeys` document lists is allowed with no rule, and a rule can only take away (ADR 0110). The job that makes
+// the keys of `photos` never reads the root key, also when somebody adds that right to the document by mistake.
+@id("photos-keeper-never-opens-root")
+forbid (
+  principal == Workload::"spiffe://dev.local.test/k8s/home/ns/photos/sa/photos-keeper",
+  action == Action::"program.open",
+  resource == ProgramKey::"photos.root"
+);
+
 // ---- Reading the audit log -------------------------------------------------------------
 
 // The reader of the local installation may ask for a grant to open any tenant's evidence in any log (ADR 0028
@@ -912,7 +973,7 @@ The 31 vectors cover these groups, each with the decision and the ids of the det
 - **Signing (20 to 23).** The release workflow on a version tag signs; the same workflow on a branch, another repository, or a proof with no environment does not.
 - **Delegation (24 to 29).** A company administrator binds their company's account to a grant of their company's scope; another company's account, a grant of another scope, and a revocation are refused; the security account links a revocation; a person who is no delegate links nothing.
 
-The rules for KV have no vectors here; the tests of `policy` ask them (`actors/policy/tests/kv.rs`). The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/opwerm/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
+The rules for KV and for the keys of programs have no vectors here; the tests of `policy` ask them (`actors/policy/tests/kv.rs`, `actors/policy/tests/program.rs`). The vectors cover what Cedar decides. Two rules that belong to the `policy` actor are not in them and get vectors in its conformance test: the sensitive-grant rule (vector 6 is a `deny` there) and the ladder (the entities above carry the grants after it). A request that does not fit the schema, such as an `auth_age` that is a string, is refused and not decided. These vectors are sluis's: they exercise its schema and its layers. atoom's decision test set is separate and checks the two Cedar engines against each other ([atoom 0011](https://github.com/opwerm/atoom/blob/master/docs/decisions/0011-cedar-as-a-library.md)).
 
 
 ## What `sluis config check` checks
@@ -924,6 +985,7 @@ Offline, on the config documents of a boundary ([Commands](/reference/cli/#sluis
 - every `Grant::"…"` in a policy document and every grant name in a client's `requires` is a name the vocabulary declares, and each binding passes the probe of [How a person's grants are found](#how-a-persons-grants-are-found);
 - every `Client` the policy names is one the config declares, every `Boundary` a declared boundary, and every `Account` whose upstream part names an `Upstream` of the config is checked against that upstream. Any other account names an upstream that no `Upstream` declares, and the check refuses it;
 - every KV store and group that a rule names is one a `KvStore` document declares ([KV stores and paths](#kv-stores-and-paths));
+- every program and key of a program that a rule names is one a `ProgramKeys` document declares ([Keys of programs](#keys-of-programs));
 - every link names a template that a `Policy` document has.
 
 The check does not yet refuse a client whose `requires` is empty; nothing enforces that.

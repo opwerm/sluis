@@ -7831,6 +7831,889 @@
      "want": "default.<key>: unknown key"
     }
    ]
+  },
+  {
+   "schema": "program-trust/v1/program-trust.schema.json",
+   "kind": "ProgramTrust",
+   "base": {
+    "default": {
+     "audience": "https://keys.dev.local.test",
+     "issuers": [
+      {
+       "issuer": "https://kubernetes.home.local.test",
+       "cluster": "home",
+       "keys": [
+        {
+         "kid": "example-1",
+         "kty": "RSA",
+         "n": "pT64_n4hl3Vfp9YqQiP5BaXN7SEG3HWeKaGq8zQUphkkjTy1Iiz3JDflGhZGHrF5qsVWxskDAPQVhbcFMsYw2K_d3WxZ5xGw37o0KQVxAwjckHwgaEQwDqtUpy7xc_V37ZQsBeM1U8J_-aSuLkyoOQJInJHnC79Hl1ohD2-xXJAtfN2qujax2dH6CR6J8znZ0ALez_eA676B29oIfWZfxEdNKCXDx0EyeD0C9YVnRPMZm-eRGN1IWgWcRXIkB0Uq3mMBKnS78ZtkUcEa3Py78eVlgciIZXdOEVoDFh_fCV7MWPoSfVGRi9r-jX-ZLAX7hIJPNH4A0TNNQndJmt4jaw",
+         "e": "AQAB",
+         "alg": "RS256",
+         "use": "sig"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "the local example, as the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "a second cluster with an elliptic key",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/default/issuers",
+       "value": {
+        "issuer": "https://second.example.com",
+        "cluster": "second",
+        "keys": [
+         {
+          "kid": "example-2",
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+          "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+         }
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a second key",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/default/issuers/0/keys",
+       "value": {
+        "kid": "example-2",
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+        "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "no audience",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/audience"
+      }
+     ],
+     "want": "default.audience: required"
+    },
+    {
+     "name": "an audience that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/audience",
+       "value": ""
+      }
+     ],
+     "want": "default.audience: too short"
+    },
+    {
+     "name": "an audience of 513 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/audience",
+       "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "want": "default.audience: too long"
+    },
+    {
+     "name": "an audience that is a list",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/audience",
+       "value": [
+        "a"
+       ]
+      }
+     ],
+     "want": "default.audience: must be a string"
+    },
+    {
+     "name": "no issuers",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/issuers"
+      }
+     ],
+     "want": "default.issuers: required"
+    },
+    {
+     "name": "an empty list of issuers",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers",
+       "value": []
+      }
+     ],
+     "want": "default.issuers: too few items"
+    },
+    {
+     "name": "an issuer without an address",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/issuers/0/issuer"
+      }
+     ],
+     "want": "default.issuers[0].issuer: required"
+    },
+    {
+     "name": "an issuer address that is ftp",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/issuer",
+       "value": "ftp://x"
+      }
+     ],
+     "want": "default.issuers[0].issuer: not in the form the schema requires"
+    },
+    {
+     "name": "an issuer without a cluster",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/issuers/0/cluster"
+      }
+     ],
+     "want": "default.issuers[0].cluster: required"
+    },
+    {
+     "name": "a cluster that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/cluster",
+       "value": ""
+      }
+     ],
+     "want": "default.issuers[0].cluster: not in the form the schema requires"
+    },
+    {
+     "name": "a cluster name with a slash",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/cluster",
+       "value": "a/b"
+      }
+     ],
+     "want": "default.issuers[0].cluster: not in the form the schema requires"
+    },
+    {
+     "name": "an issuer without keys",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/issuers/0/keys"
+      }
+     ],
+     "want": "default.issuers[0].keys: required"
+    },
+    {
+     "name": "an empty list of keys",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys",
+       "value": []
+      }
+     ],
+     "want": "default.issuers[0].keys: too few items"
+    },
+    {
+     "name": "thirty-three keys",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys",
+       "value": [
+        {
+         "kid": "k0",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k1",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k2",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k3",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k4",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k5",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k6",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k7",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k8",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k9",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k10",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k11",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k12",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k13",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k14",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k15",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k16",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k17",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k18",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k19",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k20",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k21",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k22",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k23",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k24",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k25",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k26",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k27",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k28",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k29",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k30",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k31",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        },
+        {
+         "kid": "k32",
+         "kty": "EC",
+         "crv": "P-256",
+         "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+         "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        }
+       ]
+      }
+     ],
+     "want": "default.issuers[0].keys: too many items"
+    },
+    {
+     "name": "a key with its private member",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys/0/d",
+       "value": "AAAA"
+      }
+     ],
+     "want": "default.issuers[0].keys[0].<key>: unknown key"
+    },
+    {
+     "name": "the address of a key set, which this kind does not have",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/jwks_uri",
+       "value": "https://kubernetes.home.local.test/keys"
+      }
+     ],
+     "want": "default.issuers[0].<key>: unknown key"
+    },
+    {
+     "name": "an audience of one issuer, which this kind does not have",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/audiences",
+       "value": [
+        "a"
+       ]
+      }
+     ],
+     "want": "default.issuers[0].<key>: unknown key"
+    },
+    {
+     "name": "an unknown key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/x",
+       "value": 1
+      }
+     ],
+     "want": "default.<key>: unknown key"
+    }
+   ]
+  },
+  {
+   "schema": "program-keys/v1/program-keys.schema.json",
+   "kind": "ProgramKeys",
+   "base": {
+    "photos": {
+     "keys": [
+      "root",
+      "index"
+     ],
+     "identities": [
+      {
+       "cluster": "home",
+       "namespace": "photos",
+       "service_account": "photos",
+       "open": [
+        "root",
+        "index"
+       ]
+      },
+      {
+       "cluster": "home",
+       "namespace": "photos",
+       "service_account": "photos-keeper",
+       "open": [
+        "index"
+       ],
+       "seal": [
+        "root",
+        "index"
+       ]
+      }
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "the local example, as the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "a second program",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/music",
+       "value": {
+        "keys": [
+         "root"
+        ],
+        "identities": [
+         {
+          "cluster": "home",
+          "namespace": "music",
+          "service_account": "music",
+          "open": [
+           "root"
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a program whose keys nobody reaches",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/music",
+       "value": {
+        "keys": [
+         "root"
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a name of 32 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9",
+       "value": {
+        "keys": [
+         "a_-9a_-9a_-9a_-9a_-9a_-9a_-9a_-9"
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a null list of a right",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/identities/0/seal",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a program with a dot in its name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/mu.sic",
+       "value": {
+        "keys": [
+         "root"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "a program of 33 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "keys": [
+         "root"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "a program named with the dash that stands for none",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/-",
+       "value": {
+        "keys": [
+         "root"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "no keys",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/photos/keys"
+      }
+     ],
+     "want": "photos.keys: required"
+    },
+    {
+     "name": "an empty list of keys",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/keys",
+       "value": []
+      }
+     ],
+     "want": "photos.keys: too few items"
+    },
+    {
+     "name": "sixty-five keys",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/keys",
+       "value": [
+        "k0",
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k16",
+        "k17",
+        "k18",
+        "k19",
+        "k20",
+        "k21",
+        "k22",
+        "k23",
+        "k24",
+        "k25",
+        "k26",
+        "k27",
+        "k28",
+        "k29",
+        "k30",
+        "k31",
+        "k32",
+        "k33",
+        "k34",
+        "k35",
+        "k36",
+        "k37",
+        "k38",
+        "k39",
+        "k40",
+        "k41",
+        "k42",
+        "k43",
+        "k44",
+        "k45",
+        "k46",
+        "k47",
+        "k48",
+        "k49",
+        "k50",
+        "k51",
+        "k52",
+        "k53",
+        "k54",
+        "k55",
+        "k56",
+        "k57",
+        "k58",
+        "k59",
+        "k60",
+        "k61",
+        "k62",
+        "k63",
+        "k64"
+       ]
+      }
+     ],
+     "want": "photos.keys: too many items"
+    },
+    {
+     "name": "a key twice",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/photos/keys",
+       "value": "root"
+      }
+     ],
+     "want": "photos.keys: items are not unique"
+    },
+    {
+     "name": "a key with a dot",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/photos/keys",
+       "value": "a.b"
+      }
+     ],
+     "want": "photos.keys[2]: not in the form the schema requires"
+    },
+    {
+     "name": "a key named with the dash that stands for none",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/photos/keys",
+       "value": "-"
+      }
+     ],
+     "want": "photos.keys[2]: not in the form the schema requires"
+    },
+    {
+     "name": "an identity without a cluster",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/photos/identities/0/cluster"
+      }
+     ],
+     "want": "photos.identities[0].cluster: required"
+    },
+    {
+     "name": "an identity without a namespace",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/photos/identities/0/namespace"
+      }
+     ],
+     "want": "photos.identities[0].namespace: required"
+    },
+    {
+     "name": "an identity without an account",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/photos/identities/0/service_account"
+      }
+     ],
+     "want": "photos.identities[0].service_account: required"
+    },
+    {
+     "name": "a namespace with a slash",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/identities/0/namespace",
+       "value": "a/b"
+      }
+     ],
+     "want": "photos.identities[0].namespace: not in the form the schema requires"
+    },
+    {
+     "name": "an account in capitals",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/identities/0/service_account",
+       "value": "Photos"
+      }
+     ],
+     "want": "photos.identities[0].service_account: not in the form the schema requires"
+    },
+    {
+     "name": "a right to a key twice",
+     "ops": [
+      {
+       "op": "append",
+       "path": "/photos/identities/0/open",
+       "value": "root"
+      }
+     ],
+     "want": "photos.identities[0].open: items are not unique"
+    },
+    {
+     "name": "a right that is a name and not a list",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/identities/0/open",
+       "value": "root"
+      }
+     ],
+     "want": "photos.identities[0].open: must be a list"
+    },
+    {
+     "name": "a right that no key has",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/identities/0/mac",
+       "value": [
+        "root"
+       ]
+      }
+     ],
+     "want": "photos.identities[0].<key>: unknown key"
+    },
+    {
+     "name": "an unknown key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/photos/x",
+       "value": 1
+      }
+     ],
+     "want": "photos.<key>: unknown key"
+    }
+   ]
   }
  ]
 }

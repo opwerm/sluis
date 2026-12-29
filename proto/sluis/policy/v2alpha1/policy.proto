@@ -59,10 +59,20 @@ message KvTarget {
   string path = 2;   // the secret or the folder; empty is the store itself, which only kv.list and kv.rewrap ask about
 }
 
+// WorkloadFacts say which Kubernetes ServiceAccount asks, from a token that the asker verified (0109, 0110). They are the only
+// source of who the workload is: policy makes its SPIFFE ID of them and of the trust domain of its own Boundary.
+message WorkloadFacts {
+  string cluster = 1;          // the cluster, as ProgramTrust names it
+  string namespace = 2;        // the namespace
+  string service_account = 3;  // the name of the ServiceAccount
+}
+
 // DecideRequest asks a question of policy.
 message DecideRequest {
   // "token.issue", "token.exchange", "token.exchange_agent", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
-  // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap"
+  // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap",
+  // or "program.open" or "program.seal", which `programs` alone asks: `workload` and `program_keys` are then the whole question,
+  // and every other field but `grant_key_ops` is refused
   string action = 1;
   EntityRef principal = 2;                  // who asks
   EntityRef resource = 3;                   // what it asks about; unset for a KV action, whose resource is `kv`
@@ -75,6 +85,10 @@ message DecideRequest {
   repeated string grant_key_ops = 10;       // the key operations the asker needs the grant to allow
   ClientFacts requester = 11;               // token.exchange and token.exchange_agent only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
   KvTarget kv = 12;                         // a KV action only, and required there: the store and the path
+  WorkloadFacts workload = 13;              // a program action only, and required there: who asks
+  // a program action only, and required there: the keys the question is about, "<program>.<key>", 1 to 64 and each once. The
+  // answer is for all of them: one that is denied denies the question
+  repeated string program_keys = 14;
 }
 
 // Decision is the verdict.
@@ -96,9 +110,10 @@ message DecideResponse {
   Decision decision = 1;               // ALLOW or DENY
   repeated Reason reasons = 2;         // the policies that decided
   repeated string grant_names = 3;     // the full held set after the ladder (policy.md "How a person's grants are found")
-  string digest = 4;                   // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups and the schema version
-  bytes sealed_grant = 5;              // on ALLOW only; for a KV action it names the store that was decided on, and no tenant (0047)
+  string digest = 4;                   // SHA-384 hex of the effective set, the vocabulary, the KV stores with their groups, the keys of programs with who may use them, the trust domain and the schema version
+  bytes sealed_grant = 5;              // on ALLOW only; for a KV action it names the store that was decided on, and no tenant (0047); for a program action exactly the keys that were asked about (0093)
   string decision_id = 6;              // UUIDv7, also in the audit record of the decision
   google.protobuf.Timestamp expires_at = 7;  // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
   KvTarget kv = 8;                     // for a KV action, the store and the path that were decided on, for the asker's audit record
+  string workload_id = 9;              // for a program action, the SPIFFE ID that was decided on, for the asker's audit record
 }

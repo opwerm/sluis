@@ -99,6 +99,7 @@ impl Engine {
             tenant: req.tenant.clone(),
             why: "",
             kv: None,
+            program: None,
             errors: 0,
         })
     }

@@ -1,5 +1,5 @@
-//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary` and `KvStore`, read through
-//! store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
+//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary`, `KvStore` and `ProgramKeys`, and the trust domain of
+//! the `Boundary`, read through store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
 //!
 //! store@ has verified the signature of each config document before it serves it (ADR 0005
 //! "Configuration loading"). `policy` validates what it is given again against the schema, and
@@ -17,6 +17,7 @@ use sluis_store::{Error, Item, Kind, Store};
 
 use crate::audit;
 use crate::engine::{Engine, Inputs, LoadError, PolicyDoc};
+use crate::program::{Identity, Program};
 use crate::service::Service;
 
 /// How often the config kinds are read again.
@@ -51,6 +52,24 @@ impl Kind for KvStoreKind {
     const NAME: &'static str = "KvStore";
 }
 
+/// The config kind `ProgramKeys`: one program, the id is its name.
+pub struct ProgramKeysKind;
+
+impl Kind for ProgramKeysKind {
+    type Id = String;
+    type Value = pb::ProgramKeys;
+    const NAME: &'static str = "ProgramKeys";
+}
+
+/// The config kind `Boundary`: one item, `default`. Only the trust domain is read here.
+pub struct BoundaryKind;
+
+impl Kind for BoundaryKind {
+    type Id = String;
+    type Value = pb::Boundary;
+    const NAME: &'static str = "Boundary";
+}
+
 /// Why the kinds could not be read: store@ is down, has no such document, or answered something
 /// that is not the kind. Never a decision to run without.
 #[derive(Debug)]
@@ -70,10 +89,30 @@ pub struct StoreSource {
     policies: Store<PolicyKind>,
     vocabulary: Store<VocabularyKind>,
     kv_stores: Store<KvStoreKind>,
+    boundaries: Store<BoundaryKind>,
+    programs: Store<ProgramKeysKind>,
 }
 
 fn failed(what: &str, e: &Error) -> Unavailable {
     Unavailable(format!("{what}: {e}"))
+}
+
+/// A program, as the engine keeps it.
+fn program(p: pb::ProgramKeys) -> Program {
+    Program {
+        keys: p.keys.into_iter().collect(),
+        identities: p
+            .identities
+            .into_iter()
+            .map(|i| Identity {
+                cluster: i.cluster,
+                namespace: i.namespace,
+                service_account: i.service_account,
+                open: i.open.into_iter().collect(),
+                seal: i.seal.into_iter().collect(),
+            })
+            .collect(),
+    }
 }
 
 /// Every item of a config kind.
@@ -109,22 +148,31 @@ impl StoreSource {
             policies: Store::new(client.clone())?,
             vocabulary: Store::new(client.clone())?,
             kv_stores: Store::new(client.clone())?,
+            boundaries: Store::new(client.clone())?,
+            programs: Store::new(client.clone())?,
         })
     }
 
-    /// Reads the vocabulary, every `Policy` item and the KV stores.
+    /// Reads the vocabulary, every `Policy` item, the KV stores, the programs and the trust domain.
     ///
     /// # Errors
     ///
     /// [`Unavailable`] when store@ does not serve them. A boundary with no `Policy` item is a set of
     /// the built-in layer alone, which is valid; a boundary with no vocabulary is not. No `KvStore`
-    /// means that no KV store exists.
+    /// means that no KV store exists, and no `ProgramKeys` that no program has a key.
     pub async fn fetch(&self) -> Result<Inputs, Unavailable> {
         let vocab = self
             .vocabulary
             .get("", "default")
             .await
             .map_err(|e| failed("GrantVocabulary", &e))?;
+        let boundary = self
+            .boundaries
+            .get("", "default")
+            .await
+            .map_err(|e| failed("Boundary", &e))?;
+        // Who is listed is read before the rules: when both change at once, a new right does not meet the old rules.
+        let programs = all(&self.programs).await?;
         let policies = all(&self.policies).await?;
         let stores = all(&self.kv_stores).await?;
         Ok(Inputs {
@@ -143,6 +191,11 @@ impl StoreSource {
             stores: stores
                 .into_iter()
                 .map(|i| (i.id, i.value.groups.into_iter().collect()))
+                .collect(),
+            trust_domain: boundary.value.trust_domain,
+            programs: programs
+                .into_iter()
+                .map(|i| (i.id, program(i.value)))
                 .collect(),
         })
     }

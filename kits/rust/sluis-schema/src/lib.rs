@@ -88,6 +88,14 @@ const SCHEMAS: &[(&str, &str)] = &[
         "backup-plan/v1/backup-plan.schema.json",
         include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
     ),
+    (
+        "program-trust/v1/program-trust.schema.json",
+        include_str!("../../../../schema/program-trust/v1/program-trust.schema.json"),
+    ),
+    (
+        "program-keys/v1/program-keys.schema.json",
+        include_str!("../../../../schema/program-keys/v1/program-keys.schema.json"),
+    ),
 ];
 
 /// The identifier of the newest schema of the payload of a signed config document of the kind, if the kind has one: the kind

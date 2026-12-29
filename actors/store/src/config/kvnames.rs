@@ -1,10 +1,11 @@
-//! The KV stores and groups that the rules of a Policy document name, for the one rule of the set that needs them: a rule for a
-//! store or a group that no `KvStore` document declares never matches, so a `forbid` that names one forbids nothing and a
-//! `permit` allows nothing (policy.md "KV stores and paths", REQ-KV-040). `policy` cannot refuse it, because it reads the two kinds
-//! one after the other and would refuse a set while it changes; store@ has the whole set in hand.
+//! The KV stores and groups, and the programs and their keys, that the rules of a Policy document name, for the one rule of the
+//! set that needs them: a rule for one that no `KvStore` or `ProgramKeys` document declares never matches, so a `forbid` that
+//! names one forbids nothing and a `permit` allows nothing (policy.md "KV stores and paths" and "Keys of programs",
+//! REQ-KV-040). `policy` cannot refuse it, because it reads the kinds one after the other and would refuse a set while it
+//! changes; store@ has the whole set in hand.
 //!
 //! store@ does not parse Cedar (see [`super::stepup`], whose lexer this uses). What it looks for is an entity, `Type::"id"`, of
-//! one of the three KV types, and the `@id` of the statement that holds it. The reader is held to the parser by shared vectors:
+//! one of the three KV types or the two of programs, and the `@id` of the statement that holds it. The reader is held to the parser by shared vectors:
 //! `kits/conformance/policy/kv-name-vectors.json` is checked against `cedar-policy` by the policy actor's tests and read here by the
 //! tests below.
 
@@ -17,19 +18,23 @@ pub enum Named {
     Store,
     /// A group, as `KvGroup::"<group>"`.
     Group,
+    /// A program, as `Program::"<program>"`.
+    Program,
+    /// A key of a program, as `ProgramKey::"<program>.<key>"`.
+    ProgramKey,
 }
 
-/// One KV store or group that a rule names.
+/// One thing that a rule names.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct KvName {
+pub struct RuleName {
     /// The `@id` of the rule; empty when it has none, which `policy` refuses.
     pub rule: String,
     pub what: Named,
     pub name: String,
 }
 
-/// Every KV store and group that a rule of `cedar` names, in the order of the rules.
-pub fn kv_names(cedar: &str) -> Vec<KvName> {
+/// Every KV store, group, program and key of a program that a rule of `cedar` names, in the order of the rules.
+pub fn names(cedar: &str) -> Vec<RuleName> {
     let mut out = Vec::new();
     let mut s = Lexer::new(cedar);
     // The statement being read: its `@id`, and what it names.
@@ -41,6 +46,8 @@ pub fn kv_names(cedar: &str) -> Vec<KvName> {
                 match ty.as_str() {
                     "KvGroup" => found.push((Named::Group, name)),
                     "KvStore" => found.push((Named::Store, name)),
+                    "Program" => found.push((Named::Program, name)),
+                    "ProgramKey" => found.push((Named::ProgramKey, name)),
                     "KvNode" => found.push((
                         Named::Store,
                         name.split('/').next().unwrap_or_default().to_owned(),
@@ -66,7 +73,7 @@ pub fn kv_names(cedar: &str) -> Vec<KvName> {
             }
             ';' => {
                 let rule = std::mem::take(&mut id);
-                out.extend(found.drain(..).map(|(what, name)| KvName {
+                out.extend(found.drain(..).map(|(what, name)| RuleName {
                     rule: rule.clone(),
                     what,
                     name,
@@ -80,10 +87,10 @@ pub fn kv_names(cedar: &str) -> Vec<KvName> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KvName, Named, kv_names};
+    use super::{Named, RuleName, names};
 
-    fn named(rule: &str, what: Named, name: &str) -> KvName {
-        KvName {
+    fn named(rule: &str, what: Named, name: &str) -> RuleName {
+        RuleName {
             rule: rule.into(),
             what,
             name: name.into(),
@@ -93,7 +100,7 @@ mod tests {
     #[test]
     fn the_names_of_the_local_policy_are_read() {
         let text = include_str!("../../../../tests/installations/local/config/policy.cedar");
-        let mut got = kv_names(text);
+        let mut got = names(text);
         got.dedup();
         assert!(got.contains(&named("kv-read", Named::Group, "local")));
         assert!(got.contains(&named("kv-write", Named::Store, "dev")));
@@ -113,10 +120,10 @@ mod tests {
             cases.len()
         );
         for c in cases {
-            let mut got = kv_names(c["cedar"].as_str().unwrap());
+            let mut got = names(c["cedar"].as_str().unwrap());
             got.sort();
             got.dedup();
-            let mut want: Vec<KvName> = c["names"]
+            let mut want: Vec<RuleName> = c["names"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -124,6 +131,8 @@ mod tests {
                     let what = match n["what"].as_str().unwrap() {
                         "store" => Named::Store,
                         "group" => Named::Group,
+                        "program" => Named::Program,
+                        "program key" => Named::ProgramKey,
                         other => panic!("{other}"),
                     };
                     named(
@@ -148,12 +157,13 @@ mod tests {
             "KvStore::\"",
             "KvStore::\"a\"",
             "KvStore::\"\\q\";",
+            "ProgramKey::\"photos.root\"",
             "@id(",
             "é KvStore::é;",
             "::::",
             "/",
         ] {
-            assert_eq!(kv_names(cedar), [], "{cedar}");
+            assert_eq!(names(cedar), [], "{cedar}");
         }
     }
 }

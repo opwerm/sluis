@@ -64,6 +64,24 @@ permit (principal == Actor::"indexer", action == Action::"audit.index", resource
 forbid (principal is Person, action, resource)
 when { principal.state != "live" };
 
+// The keys of programs (ADR 0110). `open` and `seal` of a key hold the workloads that its `ProgramKeys` document gives the right
+// to, and nothing else fills them. What is listed is permitted, so an installation with no rule of its own works; what is not is
+// forbidden, and no operator policy can undo a forbid. So the list is the most that anybody has, and a rule of the operator
+// can only take away (REQ-KEYS-320).
+@id("builtin-program-key-listed")
+permit (principal is Workload, action in [Action::"program.open", Action::"program.seal"], resource is ProgramKey)
+when {
+  (action == Action::"program.open" && resource.open.contains(principal)) ||
+  (action == Action::"program.seal" && resource.seal.contains(principal))
+};
+
+@id("builtin-program-key-unlisted")
+forbid (principal, action in [Action::"program.open", Action::"program.seal"], resource)
+unless {
+  (action == Action::"program.open" && resource.open.contains(principal)) ||
+  (action == Action::"program.seal" && resource.seal.contains(principal))
+};
+
 // A pull request runs the files it proposes, so its author controls the workflow that asks for a
 // signature, and a rule that names only the repository would let that author sign (REQ-WORKLOAD-007).
 // So do the events that can run pull-request code (owner decision W1 A, 2026-11-06).
@@ -131,6 +149,8 @@ mod tests {
             "person.holds",
             "person.passkeys",
             "person.passkey_remove",
+            "program.open",
+            "program.seal",
         ] {
             assert!(
                 actions.iter().any(|x| x == &format!("Action::\"{a}\"")),

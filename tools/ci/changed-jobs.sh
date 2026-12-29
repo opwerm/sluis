@@ -100,7 +100,7 @@ judge_restore() {
         kits/rust/sluis-kit-echo/* | kits/conformance/*) return 0 ;;
         schema/audit-catalogue/* | schema/audit-log/* | schema/exchange-trust/* | schema/front-host/*) return 0 ;;
         schema/installation-client/* | schema/rate-bound/* | schema/sign-in-methods/*) return 0 ;;
-        schema/token-lifetime/* | schema/upstream/*) return 0 ;;
+        schema/token-lifetime/* | schema/upstream/* | schema/program-trust/* | schema/program-keys/*) return 0 ;;
         # Other tests, tools and deployments.
         tests/auditcatalogue/* | tests/conformance/* | tests/deny/* | tests/deps/* | tests/e2e/*) return 0 ;;
         tests/jwtbcp/* | tests/keys/* | tests/testdata/*) return 0 ;;

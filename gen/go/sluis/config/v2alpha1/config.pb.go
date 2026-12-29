@@ -2577,6 +2577,265 @@ func (x *BackupRecipient) GetPublicKey() []byte {
 	return nil
 }
 
+// ProgramTrust is the kind ProgramTrust (0110 "Who asks"); id "default": the clusters whose ServiceAccount tokens the actor
+// `programs` takes from a program that asks for its keys (0093). No document means that no program is served. There is no
+// address of a key set in it: the keys of a cluster stand here, and nothing is ever fetched. What the loader adds: the
+// boundary has a trust domain, no issuer and no cluster is there twice, the keys are sound, the issuer is not the
+// boundary's own, and the audience is one that nothing else of sluis takes.
+type ProgramTrust struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the one audience of every token of a program: the address the programs ask at, such as "https://keys.example.com"
+	Audience      string           `protobuf:"bytes,1,opt,name=audience,proto3" json:"audience,omitempty"`
+	Issuers       []*ProgramIssuer `protobuf:"bytes,2,rep,name=issuers,proto3" json:"issuers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramTrust) Reset() {
+	*x = ProgramTrust{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramTrust) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramTrust) ProtoMessage() {}
+
+func (x *ProgramTrust) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramTrust.ProtoReflect.Descriptor instead.
+func (*ProgramTrust) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ProgramTrust) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
+func (x *ProgramTrust) GetIssuers() []*ProgramIssuer {
+	if x != nil {
+		return x.Issuers
+	}
+	return nil
+}
+
+// ProgramIssuer is one cluster whose ServiceAccounts may be programs.
+type ProgramIssuer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the issuer URL of the cluster's ServiceAccount tokens: http or https; https outside development (the loader)
+	Issuer string `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// the name of the cluster, a part of the name of each of its workloads, and the name that ProgramKeys uses
+	Cluster string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// the public keys of the issuer
+	Keys          []*TrustedKey `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramIssuer) Reset() {
+	*x = ProgramIssuer{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramIssuer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramIssuer) ProtoMessage() {}
+
+func (x *ProgramIssuer) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramIssuer.ProtoReflect.Descriptor instead.
+func (*ProgramIssuer) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ProgramIssuer) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *ProgramIssuer) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *ProgramIssuer) GetKeys() []*TrustedKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+// ProgramKeys is the kind ProgramKeys (0110 "Who asks"): one program, keyed by its name, which is 1 to 32 characters of a-z,
+// 0-9, "-" and "_" and not "-" alone (the loader). It is the whole list of who reaches a key of the program: a rule of
+// Policy can only forbid more. A key that is taken out of `keys` can no longer be opened, and nothing is erased.
+type ProgramKeys struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the names of the keys, each of the form of the program's name. The key of a program is named "<program>.<key>"
+	Keys []string `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	// who may use them. None is a program whose keys nobody reaches
+	Identities    []*ProgramIdentity `protobuf:"bytes,2,rep,name=identities,proto3" json:"identities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramKeys) Reset() {
+	*x = ProgramKeys{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramKeys) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramKeys) ProtoMessage() {}
+
+func (x *ProgramKeys) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramKeys.ProtoReflect.Descriptor instead.
+func (*ProgramKeys) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ProgramKeys) GetKeys() []string {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *ProgramKeys) GetIdentities() []*ProgramIdentity {
+	if x != nil {
+		return x.Identities
+	}
+	return nil
+}
+
+// ProgramIdentity is one Kubernetes ServiceAccount and what it may do with the keys of a program. The loader refuses one that
+// is there twice, in one program or in two, one with no right, a right to a key that `keys` does not list, a cluster
+// that ProgramTrust does not name, and a name that no Kubernetes object has.
+type ProgramIdentity struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// the cluster, as ProgramTrust names it
+	Cluster        string   `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Namespace      string   `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	ServiceAccount string   `protobuf:"bytes,3,opt,name=service_account,json=serviceAccount,proto3" json:"service_account,omitempty"`
+	Open           []string `protobuf:"bytes,4,rep,name=open,proto3" json:"open,omitempty"` // the keys it may open values with
+	Seal           []string `protobuf:"bytes,5,rep,name=seal,proto3" json:"seal,omitempty"` // the keys it may seal values with
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ProgramIdentity) Reset() {
+	*x = ProgramIdentity{}
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramIdentity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramIdentity) ProtoMessage() {}
+
+func (x *ProgramIdentity) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_config_v2alpha1_config_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramIdentity.ProtoReflect.Descriptor instead.
+func (*ProgramIdentity) Descriptor() ([]byte, []int) {
+	return file_sluis_config_v2alpha1_config_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *ProgramIdentity) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *ProgramIdentity) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ProgramIdentity) GetServiceAccount() string {
+	if x != nil {
+		return x.ServiceAccount
+	}
+	return ""
+}
+
+func (x *ProgramIdentity) GetOpen() []string {
+	if x != nil {
+		return x.Open
+	}
+	return nil
+}
+
+func (x *ProgramIdentity) GetSeal() []string {
+	if x != nil {
+		return x.Seal
+	}
+	return nil
+}
+
 var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
@@ -2784,7 +3043,29 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\x0fBackupRecipient\x12/\n" +
 	"\x04role\x18\x01 \x01(\tB\x1b\xbaH\x18\xc8\x01\x01r\x13R\arestoreR\brecoveryR\x04role\x12%\n" +
 	"\n" +
-	"public_key\x18\x02 \x01(\fB\x06\xbaH\x03\xc8\x01\x01R\tpublicKeyB\xd4\x01\n" +
+	"public_key\x18\x02 \x01(\fB\x06\xbaH\x03\xc8\x01\x01R\tpublicKey\"\x86\x01\n" +
+	"\fProgramTrust\x12'\n" +
+	"\baudience\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\x18\x80\x04R\baudience\x12M\n" +
+	"\aissuers\x18\x02 \x03(\v2$.sluis.config.v2alpha1.ProgramIssuerB\r\xbaH\n" +
+	"\xc8\x01\x01\x92\x01\x04\b\x01\x10@R\aissuers\"\xbe\x01\n" +
+	"\rProgramIssuer\x12-\n" +
+	"\x06issuer\x18\x01 \x01(\tB\x15\xbaH\x12\xc8\x01\x01r\r2\v^https?://.R\x06issuer\x128\n" +
+	"\acluster\x18\x02 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\acluster\x12D\n" +
+	"\x04keys\x18\x03 \x03(\v2!.sluis.config.v2alpha1.TrustedKeyB\r\xbaH\n" +
+	"\xc8\x01\x01\x92\x01\x04\b\x01\x10 R\x04keys\"\xb9\x01\n" +
+	"\vProgramKeys\x12X\n" +
+	"\x04keys\x18\x01 \x03(\tBD\xbaHA\xc8\x01\x01\x92\x01;\b\x01\x10@\x18\x01\"3r12/^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$R\x04keys\x12P\n" +
+	"\n" +
+	"identities\x18\x02 \x03(\v2&.sluis.config.v2alpha1.ProgramIdentityB\b\xbaH\x05\x92\x01\x02\x10@R\n" +
+	"identities\"\x9c\x02\n" +
+	"\x0fProgramIdentity\x128\n" +
+	"\acluster\x18\x01 \x01(\tB\x1e\xbaH\x1b\xc8\x01\x01r\x162\x14^[a-z0-9._-]{1,128}$R\acluster\x12;\n" +
+	"\tnamespace\x18\x02 \x01(\tB\x1d\xbaH\x1a\xc8\x01\x01r\x152\x13^[a-z0-9.-]{1,253}$R\tnamespace\x12F\n" +
+	"\x0fservice_account\x18\x03 \x01(\tB\x1d\xbaH\x1a\xc8\x01\x01r\x152\x13^[a-z0-9.-]{1,253}$R\x0eserviceAccount\x12$\n" +
+	"\x04open\x18\x04 \x03(\tB\x10\xbaH\r\x92\x01\n" +
+	"\x10@\x18\x01\"\x04r\x02\x10\x01R\x04open\x12$\n" +
+	"\x04seal\x18\x05 \x03(\tB\x10\xbaH\r\x92\x01\n" +
+	"\x10@\x18\x01\"\x04r\x02\x10\x01R\x04sealB\xd4\x01\n" +
 	"\x19com.sluis.config.v2alpha1B\vConfigProtoP\x01Z4sluis.id/gen/go/sluis/config/v2alpha1;configv2alpha1\xa2\x02\x03SCX\xaa\x02\x15Sluis.Config.V2alpha1\xca\x02\x15Sluis\\Config\\V2alpha1\xe2\x02!Sluis\\Config\\V2alpha1\\GPBMetadata\xea\x02\x17Sluis::Config::V2alpha1b\x06proto3"
 
 var (
@@ -2799,7 +3080,7 @@ func file_sluis_config_v2alpha1_config_proto_rawDescGZIP() []byte {
 	return file_sluis_config_v2alpha1_config_proto_rawDescData
 }
 
-var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_sluis_config_v2alpha1_config_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*Boundary)(nil),                 // 0: sluis.config.v2alpha1.Boundary
 	(*KeyPlan)(nil),                  // 1: sluis.config.v2alpha1.KeyPlan
@@ -2832,32 +3113,36 @@ var file_sluis_config_v2alpha1_config_proto_goTypes = []any{
 	(*KvStore)(nil),                  // 28: sluis.config.v2alpha1.KvStore
 	(*BackupPlan)(nil),               // 29: sluis.config.v2alpha1.BackupPlan
 	(*BackupRecipient)(nil),          // 30: sluis.config.v2alpha1.BackupRecipient
-	(*durationpb.Duration)(nil),      // 31: google.protobuf.Duration
+	(*ProgramTrust)(nil),             // 31: sluis.config.v2alpha1.ProgramTrust
+	(*ProgramIssuer)(nil),            // 32: sluis.config.v2alpha1.ProgramIssuer
+	(*ProgramKeys)(nil),              // 33: sluis.config.v2alpha1.ProgramKeys
+	(*ProgramIdentity)(nil),          // 34: sluis.config.v2alpha1.ProgramIdentity
+	(*durationpb.Duration)(nil),      // 35: google.protobuf.Duration
 }
 var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	4,  // 0: sluis.config.v2alpha1.KeyPlan.purposes:type_name -> sluis.config.v2alpha1.KeyPurposePlan
-	31, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
+	35, // 1: sluis.config.v2alpha1.KeyPlan.cache_ttl:type_name -> google.protobuf.Duration
 	2,  // 2: sluis.config.v2alpha1.KeyPlan.slot_map:type_name -> sluis.config.v2alpha1.NodeSlotMap
 	3,  // 3: sluis.config.v2alpha1.NodeSlotMap.slots:type_name -> sluis.config.v2alpha1.SlotKey
-	31, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
-	31, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
-	31, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
-	31, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
-	31, // 8: sluis.config.v2alpha1.TokenLifetime.agent_access_token:type_name -> google.protobuf.Duration
-	31, // 9: sluis.config.v2alpha1.TokenLifetime.agent_session_absolute:type_name -> google.protobuf.Duration
-	31, // 10: sluis.config.v2alpha1.TokenLifetime.agent_refresh_idle:type_name -> google.protobuf.Duration
-	31, // 11: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
+	35, // 4: sluis.config.v2alpha1.TokenLifetime.id_token:type_name -> google.protobuf.Duration
+	35, // 5: sluis.config.v2alpha1.TokenLifetime.access_token:type_name -> google.protobuf.Duration
+	35, // 6: sluis.config.v2alpha1.TokenLifetime.human_session_absolute:type_name -> google.protobuf.Duration
+	35, // 7: sluis.config.v2alpha1.TokenLifetime.refresh_idle:type_name -> google.protobuf.Duration
+	35, // 8: sluis.config.v2alpha1.TokenLifetime.agent_access_token:type_name -> google.protobuf.Duration
+	35, // 9: sluis.config.v2alpha1.TokenLifetime.agent_session_absolute:type_name -> google.protobuf.Duration
+	35, // 10: sluis.config.v2alpha1.TokenLifetime.agent_refresh_idle:type_name -> google.protobuf.Duration
+	35, // 11: sluis.config.v2alpha1.InstallationClient.ttl_cap:type_name -> google.protobuf.Duration
 	9,  // 12: sluis.config.v2alpha1.InstallationClient.keys:type_name -> sluis.config.v2alpha1.ClientKey
 	7,  // 13: sluis.config.v2alpha1.InstallationClient.resources:type_name -> sluis.config.v2alpha1.ClientResource
-	31, // 14: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
+	35, // 14: sluis.config.v2alpha1.ClientResource.ttl_cap:type_name -> google.protobuf.Duration
 	8,  // 15: sluis.config.v2alpha1.ClientResource.scopes:type_name -> sluis.config.v2alpha1.ResourceScope
 	16, // 16: sluis.config.v2alpha1.ExchangeTrust.issuers:type_name -> sluis.config.v2alpha1.TrustedIssuer
 	17, // 17: sluis.config.v2alpha1.TrustedIssuer.keys:type_name -> sluis.config.v2alpha1.TrustedKey
 	19, // 18: sluis.config.v2alpha1.AuditLog.logs:type_name -> sluis.config.v2alpha1.LogDecl
 	21, // 19: sluis.config.v2alpha1.AuditCatalogue.schemas:type_name -> sluis.config.v2alpha1.AuditSchema
 	23, // 20: sluis.config.v2alpha1.ExportDestination.documents:type_name -> sluis.config.v2alpha1.ExportedDocument
-	31, // 21: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
-	31, // 22: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
+	35, // 21: sluis.config.v2alpha1.ExportedDocument.max_age:type_name -> google.protobuf.Duration
+	35, // 22: sluis.config.v2alpha1.SignInMethods.upstream_recheck:type_name -> google.protobuf.Duration
 	27, // 23: sluis.config.v2alpha1.RateBound.token_client:type_name -> sluis.config.v2alpha1.RateLimit
 	27, // 24: sluis.config.v2alpha1.RateBound.token_address:type_name -> sluis.config.v2alpha1.RateLimit
 	27, // 25: sluis.config.v2alpha1.RateBound.authorize_client:type_name -> sluis.config.v2alpha1.RateLimit
@@ -2868,17 +3153,20 @@ var file_sluis_config_v2alpha1_config_proto_depIdxs = []int32{
 	27, // 30: sluis.config.v2alpha1.RateBound.device_user_code:type_name -> sluis.config.v2alpha1.RateLimit
 	27, // 31: sluis.config.v2alpha1.RateBound.kv_address:type_name -> sluis.config.v2alpha1.RateLimit
 	27, // 32: sluis.config.v2alpha1.RateBound.sessions_address:type_name -> sluis.config.v2alpha1.RateLimit
-	31, // 33: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
-	31, // 34: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
-	31, // 35: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
-	31, // 36: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
+	35, // 33: sluis.config.v2alpha1.RateLimit.window:type_name -> google.protobuf.Duration
+	35, // 34: sluis.config.v2alpha1.KvStore.soft_delete_retention:type_name -> google.protobuf.Duration
+	35, // 35: sluis.config.v2alpha1.BackupPlan.interval:type_name -> google.protobuf.Duration
+	35, // 36: sluis.config.v2alpha1.BackupPlan.retention:type_name -> google.protobuf.Duration
 	30, // 37: sluis.config.v2alpha1.BackupPlan.recipients:type_name -> sluis.config.v2alpha1.BackupRecipient
-	31, // 38: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	35, // 38: sluis.config.v2alpha1.BackupPlan.audit_log_copy_interval:type_name -> google.protobuf.Duration
+	32, // 39: sluis.config.v2alpha1.ProgramTrust.issuers:type_name -> sluis.config.v2alpha1.ProgramIssuer
+	17, // 40: sluis.config.v2alpha1.ProgramIssuer.keys:type_name -> sluis.config.v2alpha1.TrustedKey
+	34, // 41: sluis.config.v2alpha1.ProgramKeys.identities:type_name -> sluis.config.v2alpha1.ProgramIdentity
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_sluis_config_v2alpha1_config_proto_init() }
@@ -2892,7 +3180,7 @@ func file_sluis_config_v2alpha1_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_config_v2alpha1_config_proto_rawDesc), len(file_sluis_config_v2alpha1_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

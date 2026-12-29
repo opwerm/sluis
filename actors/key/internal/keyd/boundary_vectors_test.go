@@ -34,6 +34,7 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 				UIDBlock      uint32   `json:"uid_block"`
 				DefaultTenant string   `json:"default_tenant"`
 				DeviceClient  string   `json:"device_verification_client"`
+				TrustDomain   string   `json:"trust_domain"`
 				DeclaredKinds []string `json:"declared_kinds"`
 				ACRValues     []string `json:"acr_values_supported"`
 				TokenCert     bool     `json:"token_certificate"`
@@ -72,6 +73,9 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 			if b.GetDeviceVerificationClient() != w.DeviceClient {
 				t.Errorf("device_verification_client = %q, want %q", b.GetDeviceVerificationClient(), w.DeviceClient)
 			}
+			if b.GetTrustDomain() != w.TrustDomain {
+				t.Errorf("trust_domain = %q, want %q", b.GetTrustDomain(), w.TrustDomain)
+			}
 			if b.GetTokenCertificate() != w.TokenCert {
 				t.Errorf("token_certificate = %v, want %v", b.GetTokenCertificate(), w.TokenCert)
 			}
@@ -79,6 +83,56 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 				t.Errorf("declared_kinds = %v, want %v", b.GetDeclaredKinds(), w.DeclaredKinds)
 			}
 		})
+	}
+}
+
+// key@ refuses a member it does not know, so a field that is added to the kind and not to its reader stops key@ at the first
+// installation that sets it. The document below sets every field of the message, and each must arrive.
+func TestKeyReadsEveryFieldOfABoundary(t *testing.T) {
+	const doc = `default:
+  name: dev
+  kind: environment
+  level: L2
+  environment: production
+  issuer: https://sluis.example.test
+  uid_block: 7
+  declared_kinds: [KeyPlan]
+  default_tenant: acme
+  device_verification_client: sluis-cli
+  acr_values_supported: [mfa]
+  token_certificate: true
+  agent_sessions_per_client: 20
+  trust_domain: example.test
+`
+	b, err := decodeBoundary([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := b.ProtoReflect()
+	for i := range m.Descriptor().Fields().Len() {
+		if f := m.Descriptor().Fields().Get(i); !m.Has(f) {
+			t.Errorf("%s is not read: add it to readBoundary, and to the document of this test", f.Name())
+		}
+	}
+	for _, bad := range []string{"21", "-1", `"3"`, "1.5"} {
+		if _, err := decodeBoundaryUnvalidated([]byte(strings.Replace(doc, "client: 20", "client: "+bad, 1))); err == nil || !strings.Contains(err.Error(), "agent_sessions_per_client") {
+			t.Errorf("agent_sessions_per_client %s: %v, want a refusal that names it", bad, err)
+		}
+	}
+}
+
+// The rule of the reader itself, which the schema stands in front of: a trust domain has the form that store@ takes.
+func TestKeyReadsATrustDomainAsStoreDoes(t *testing.T) {
+	const doc = "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: "
+	for _, good := range []string{"example.test", "a", "a-b_c.0", strings.Repeat("a", 255)} {
+		if b, err := decodeBoundaryUnvalidated([]byte(doc + good + "\n")); err != nil || b.GetTrustDomain() != good {
+			t.Errorf("%.40q: %q, %v", good, b.GetTrustDomain(), err)
+		}
+	}
+	for _, bad := range []string{"Example.test", "example/test", "example.test:443", "1", strings.Repeat("a", 256)} {
+		if _, err := decodeBoundaryUnvalidated([]byte(doc + bad + "\n")); err == nil || !strings.Contains(err.Error(), "trust_domain") {
+			t.Errorf("%.40q: %v, want a refusal naming trust_domain", bad, err)
+		}
 	}
 }
 

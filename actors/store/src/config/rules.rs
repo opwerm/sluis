@@ -27,7 +27,7 @@ use buffa_types::google::protobuf::Duration as PbDuration;
 use sluis_backup::pair::{self, PairRecipient};
 use sluis_proto::sluis::config::v2alpha1 as pb;
 use sluis_registry::Class;
-use sluis_store::ratebound;
+use sluis_store::{programid, ratebound};
 
 use super::explain::is_unsafe;
 
@@ -63,7 +63,7 @@ pub const AGENT_SESSIONS: u32 = 5;
 pub const AGENT_SESSIONS_MAX: u32 = 20;
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
-pub const CHECKED: [&str; 15] = [
+pub const CHECKED: [&str; 17] = [
     "Boundary",
     "KeyPlan",
     "TokenLifetime",
@@ -79,10 +79,18 @@ pub const CHECKED: [&str; 15] = [
     "RateBound",
     "KvStore",
     "BackupPlan",
+    "ProgramTrust",
+    "ProgramKeys",
 ];
 
 /// The kinds keyed by name; every other kind of [`CHECKED`] has one item, [`SINGLETON_ID`].
-const KEYED: [&str; 4] = ["Upstream", "InstallationClient", "FrontHost", "KvStore"];
+const KEYED: [&str; 5] = [
+    "Upstream",
+    "InstallationClient",
+    "FrontHost",
+    "KvStore",
+    "ProgramKeys",
+];
 
 /// The opaque kinds of [`CHECKED`]: one item `default`, the payload as it is.
 const OPAQUE: [&str; 2] = ["Policy", "GrantVocabulary"];
@@ -371,6 +379,8 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "RateBound" => rate_bound(&decode(bytes)?),
         "KvStore" => kv_store(id, &decode(bytes)?),
         "BackupPlan" => backup_plan(&decode(bytes)?),
+        "ProgramTrust" => program_trust(&decode(bytes)?),
+        "ProgramKeys" => program_keys(id, &decode(bytes)?),
         // Cedar text (signed-config.md "The payload"): policy parses it and refuses what is not Cedar.
         "Policy" => std::str::from_utf8(bytes)
             .map(|_| ())
@@ -1785,6 +1795,121 @@ fn kv_store(id: &str, k: &pb::KvStore) -> F {
     Ok(())
 }
 
+/// The longest audience of the tokens of programs.
+const PROGRAM_AUDIENCE_MAX: usize = 512;
+
+/// ProgramTrust (ADR 0110): the clusters whose tokens a program may show, each with the keys that stand here. That nothing
+/// else of sluis takes the audience is a rule of the set.
+fn program_trust(t: &pb::ProgramTrust) -> F {
+    // `programs` compares it byte for byte with the token's, so it is printable ASCII, which is the one way to write it.
+    if !(1..=PROGRAM_AUDIENCE_MAX).contains(&t.audience.len())
+        || !t.audience.bytes().all(|b| b.is_ascii_graphic())
+    {
+        return no(
+            "audience",
+            "is 1 to 512 characters of printable ASCII without a space",
+        );
+    }
+    if !(1..=programid::ISSUERS_MAX).contains(&t.issuers.len()) {
+        return no("issuers", "names 1 to 64 clusters");
+    }
+    let mut issuers = BTreeSet::new();
+    let mut clusters = BTreeSet::new();
+    for (i, issuer) in t.issuers.iter().enumerate() {
+        let path = format!("issuers[{i}]");
+        check_url(&issuer.issuer).or_else(|r| no(format!("{path}.issuer"), r))?;
+        if !issuers.insert(issuer.issuer.as_str()) {
+            return no(format!("{path}.issuer"), "two entries have the same issuer");
+        }
+        if !valid_part(&issuer.cluster) {
+            return no(
+                format!("{path}.cluster"),
+                "an entry names its cluster: lower-case letters, digits, '-', '_' and '.', at most 128",
+            );
+        }
+        // The name is a part of the name of each workload (ADR 0022), so two clusters never share one.
+        if !clusters.insert(issuer.cluster.as_str()) {
+            return no(
+                format!("{path}.cluster"),
+                "two entries have the same cluster",
+            );
+        }
+        if issuer.keys.is_empty() {
+            return no(
+                format!("{path}.keys"),
+                "an entry has the public keys of its issuer: nothing is fetched",
+            );
+        }
+        trusted_keys(&path, &issuer.keys)?;
+    }
+    Ok(())
+}
+
+/// ProgramKeys (ADR 0110): the program's name, the names of its keys, and who may open and seal with each. Whether the
+/// clusters are known, and whether another program lists the same identity, are rules of the set.
+fn program_keys(id: &str, p: &pb::ProgramKeys) -> F {
+    if !programid::is_name(id) {
+        return no(
+            "",
+            "the name of a program is 1 to 32 characters of a-z, 0-9, - and _, and not - alone",
+        );
+    }
+    if !(1..=programid::KEYS_MAX).contains(&p.keys.len()) {
+        return no("keys", "names 1 to 64 keys");
+    }
+    for (i, k) in p.keys.iter().enumerate() {
+        if !programid::is_name(k) {
+            return no(
+                format!("keys[{i}]"),
+                "the name of a key is 1 to 32 characters of a-z, 0-9, - and _, and not - alone",
+            );
+        }
+        if p.keys[..i].contains(k) {
+            return no(format!("keys[{i}]"), "is listed twice");
+        }
+    }
+    if p.identities.len() > programid::IDENTITIES_MAX {
+        return no("identities", "at most 64 identities");
+    }
+    for (i, who) in p.identities.iter().enumerate() {
+        let path = format!("identities[{i}]");
+        if let Some((field, rule)) = workload(who).fault() {
+            return no(format!("{path}.{field}"), rule);
+        }
+        if p.identities[..i]
+            .iter()
+            .any(|o| workload(o) == workload(who))
+        {
+            return no(path, "the same identity is listed twice");
+        }
+        if who.open.is_empty() && who.seal.is_empty() {
+            return no(path, "has no right: name a key in open or in seal");
+        }
+        for (right, keys) in [("open", &who.open), ("seal", &who.seal)] {
+            for (j, k) in keys.iter().enumerate() {
+                if !p.keys.contains(k) {
+                    return no(
+                        format!("{path}.{right}[{j}]"),
+                        "is a key that keys does not list",
+                    );
+                }
+                if keys[..j].contains(k) {
+                    return no(format!("{path}.{right}[{j}]"), "is listed twice");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn workload(i: &pb::ProgramIdentity) -> programid::Workload<'_> {
+    programid::Workload {
+        cluster: &i.cluster,
+        namespace: &i.namespace,
+        service_account: &i.service_account,
+    }
+}
+
 /// The shortest and longest time between two archives, and between two copies of the audit log.
 const BACKUP_INTERVAL_MIN: Duration = Duration::from_secs(5 * 60);
 const BACKUP_INTERVAL_MAX: Duration = Duration::from_secs(31 * 86400);
@@ -1966,9 +2091,10 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     floors(&b, v)?;
     trust_entries(&b, v)?;
     clients(v)?;
+    programs(&b, v)?;
     device_verification_client(&b, v)?;
     acr_values(&b, v)?;
-    kv_names(v)?;
+    policy_names(v)?;
     backup_plans(&b, v)?;
     recovery_wraps(&b, v)?;
     key_plans(&b, v)
@@ -2006,10 +2132,10 @@ fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     Ok(())
 }
 
-/// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040): a rule for another one
-/// never matches, so a `forbid` with a misspelt name would forbid nothing. The refusal names the rule and the name, which are both
-/// configuration and no secret.
-fn kv_names(v: &dyn View) -> Result<(), String> {
+/// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040), and each program
+/// and key of a program is one of a `ProgramKeys` document: a rule for another one never matches, so a `forbid` with a
+/// misspelt name would forbid nothing. The refusal names the rule and the name, which are both configuration and no secret.
+fn policy_names(v: &dyn View) -> Result<(), String> {
     use super::kvnames::Named;
     let Some(cedar) = opaque(v, "Policy") else {
         return Ok(());
@@ -2017,12 +2143,32 @@ fn kv_names(v: &dyn View) -> Result<(), String> {
     let cedar =
         std::str::from_utf8(cedar).map_err(|_| at("Policy", SINGLETON_ID, "", "not UTF-8"))?;
     let stores = messages::<pb::KvStore>(v, "KvStore")?;
-    for n in super::kvnames::kv_names(cedar) {
-        let (what, declared) = match n.what {
-            Named::Store => ("store", stores.iter().any(|(id, _)| *id == n.name)),
+    let programs = messages::<pb::ProgramKeys>(v, "ProgramKeys")?;
+    for n in super::kvnames::names(cedar) {
+        let (what, kind, declared) = match n.what {
+            Named::Store => (
+                "KV store",
+                "KvStore",
+                stores.iter().any(|(id, _)| *id == n.name),
+            ),
             Named::Group => (
-                "group",
+                "KV group",
+                "KvStore",
                 stores.iter().any(|(_, s)| s.groups.contains(&n.name)),
+            ),
+            Named::Program => (
+                "program",
+                "ProgramKeys",
+                programs.iter().any(|(id, _)| *id == n.name),
+            ),
+            Named::ProgramKey => (
+                "key of a program",
+                "ProgramKeys",
+                programid::split(&n.name).is_some_and(|(program, key)| {
+                    programs
+                        .iter()
+                        .any(|(id, p)| *id == program && p.keys.iter().any(|k| k == key))
+                }),
             ),
         };
         if !declared {
@@ -2031,7 +2177,7 @@ fn kv_names(v: &dyn View) -> Result<(), String> {
                 SINGLETON_ID,
                 "",
                 &format!(
-                    "the rule {:?} names the KV {what} {:?}, which no KvStore document declares",
+                    "the rule {:?} names the {what} {:?}, which no {kind} document declares",
                     n.rule, n.name
                 ),
             ));
@@ -2089,6 +2235,118 @@ fn trust_entries(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     Ok(())
 }
 
+/// The rules of the two kinds of programs together (ADR 0110). The audience is taken by nothing else of sluis, so a token
+/// that a program shows opens no second door, and a token of another door is none for the keys (REQ-KEYS-321).
+fn programs(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    let trust = messages::<pb::ProgramTrust>(v, "ProgramTrust")?
+        .into_iter()
+        .next();
+    let programs = messages::<pb::ProgramKeys>(v, "ProgramKeys")?;
+    let Some((id, trust)) = trust else {
+        return match programs.first() {
+            None => Ok(()),
+            Some((id, _)) => Err(at(
+                "ProgramKeys",
+                id,
+                "",
+                "needs a ProgramTrust document, which names the clusters of the programs",
+            )),
+        };
+    };
+    if b.trust_domain.is_empty() {
+        return Err(at(
+            "Boundary",
+            SINGLETON_ID,
+            "trust_domain",
+            "required: the set has a ProgramTrust, whose workloads are named in it",
+        ));
+    }
+    if let Some(i) = trust.issuers.iter().position(|i| i.issuer == b.issuer) {
+        return Err(at(
+            "ProgramTrust",
+            id,
+            &format!("issuers[{i}].issuer"),
+            "is the boundary's own issuer, whose tokens are no ServiceAccount's",
+        ));
+    }
+    // One cluster is one issuer in both kinds. With two under one name, a workload of the one has the SPIFFE ID of a workload of the
+    // other, and a rule about it is about both (REQ-KEYS-322).
+    for (_, exchange) in messages::<pb::ExchangeTrust>(v, "ExchangeTrust")? {
+        for (i, ours) in trust.issuers.iter().enumerate() {
+            if exchange
+                .issuers
+                .iter()
+                .any(|o| (o.cluster == ours.cluster) != (o.issuer == ours.issuer))
+            {
+                return Err(at(
+                    "ProgramTrust",
+                    id,
+                    &format!("issuers[{i}]"),
+                    "an entry of ExchangeTrust has this cluster with another issuer, or this issuer without the cluster",
+                ));
+            }
+        }
+    }
+    if let Some(why) = audience_taken(&trust.audience, b, v)? {
+        return Err(at("ProgramTrust", id, "audience", why));
+    }
+    let mut seen: BTreeMap<programid::Workload<'_>, &str> = BTreeMap::new();
+    for (program, p) in &programs {
+        for (i, who) in p.identities.iter().enumerate() {
+            let path = format!("identities[{i}]");
+            if !trust.issuers.iter().any(|t| t.cluster == who.cluster) {
+                return Err(at(
+                    "ProgramKeys",
+                    program,
+                    &format!("{path}.cluster"),
+                    "is a cluster that ProgramTrust does not name",
+                ));
+            }
+            if let Some(other) = seen.insert(workload(who), program) {
+                return Err(at(
+                    "ProgramKeys",
+                    program,
+                    &path,
+                    &format!("the program {other:?} lists the same identity"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What else of sluis takes tokens for `audience`: an entry of ExchangeTrust, sluis's own services, a client or a resource of
+/// one, or the boundary's issuer.
+fn audience_taken(
+    audience: &str,
+    b: &pb::Boundary,
+    v: &dyn View,
+) -> Result<Option<&'static str>, String> {
+    if audience == b.issuer {
+        return Ok(Some("is the boundary's own issuer"));
+    }
+    if OWN_AUDIENCES.contains(&audience) {
+        return Ok(Some("is an audience of sluis itself"));
+    }
+    let exchange = messages::<pb::ExchangeTrust>(v, "ExchangeTrust")?;
+    if exchange
+        .iter()
+        .flat_map(|(_, t)| &t.issuers)
+        .any(|i| i.audiences.iter().any(|a| a == audience))
+    {
+        return Ok(Some("is an audience that an entry of ExchangeTrust takes"));
+    }
+    for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
+        if id == audience {
+            return Ok(Some("is the id of a client"));
+        }
+        if c.resources.iter().any(|r| r.uri == audience) {
+            return Ok(Some("is the URI of a client's resource"));
+        }
+    }
+    Ok(None)
+}
+
 /// A development difference is configuration checked against a floor in code (ADR 0011, "The local installation"). Plain
 /// HTTP is for a development boundary only, and there only on a loopback IP literal, `127.0.0.1` or `[::1]`, never a name such
 /// as `localhost` and never another address (REQ-SEC-037; RFC 8252 section 8.3). The one exception outside development is the
@@ -2132,6 +2390,11 @@ fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
                     why,
                 ));
             }
+        }
+    }
+    for (id, t) in messages::<pb::ProgramTrust>(v, "ProgramTrust")? {
+        if let Some(i) = t.issuers.iter().position(|i| bad(&i.issuer)) {
+            return Err(at("ProgramTrust", id, &format!("issuers[{i}].issuer"), why));
         }
     }
     if !development {
@@ -2482,6 +2745,14 @@ mod tests {
         s.insert(
             "backup-plan".into(),
             typed::<pb::BackupPlan>(local!("backup-plan.json")),
+        );
+        s.insert(
+            "program-trust".into(),
+            typed::<pb::ProgramTrust>(local!("program-trust.json")),
+        );
+        s.insert(
+            "program-keys".into(),
+            typed::<pb::ProgramKeys>(local!("program-keys.json")),
         );
         s.insert("policy".into(), opaque_doc(local!("policy.cedar")));
         s.insert(
@@ -3193,18 +3464,31 @@ mod tests {
         }
     }
 
-    /// The local set with these trust entries, in a boundary with a trust domain.
+    /// The local set with these trust entries.
     fn with_trust(entries: Vec<pb::TrustedIssuer>) -> Set {
-        let mut s = with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
-            b.trust_domain = "dev.example.com".into();
-        });
-        edit(
-            &mut s,
+        with(
             "ExchangeTrust",
             SINGLETON_ID,
             |t: &mut pb::ExchangeTrust| t.issuers = entries,
-        );
-        s
+        )
+    }
+
+    /// Takes the programs out of a set, and the rule of the local policy that names a key of one.
+    fn without_keys(s: &mut Set) {
+        const RULE: &str = "@id(\"photos-keeper-never-opens-root\")";
+        s.get_mut("program-keys").unwrap().clear();
+        let (before, rule) = local!("policy.cedar").split_once(RULE).unwrap();
+        let (_, after) = rule.split_once(");\n").unwrap();
+        s.insert("policy".into(), opaque_doc(&format!("{before}{after}")));
+    }
+
+    /// Takes the two kinds of programs out of a set, and the trust domain, which they need.
+    fn without_programs(s: &mut Set) {
+        s.get_mut("program-trust").unwrap().clear();
+        without_keys(s);
+        edit(s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.trust_domain.clear();
+        });
     }
 
     /// verifies: REQ-WORKLOAD-012
@@ -3294,15 +3578,9 @@ mod tests {
             );
         }
         // Without a trust domain a workload has no name.
-        refused(
-            &with(
-                "ExchangeTrust",
-                SINGLETON_ID,
-                |t: &mut pb::ExchangeTrust| t.issuers = vec![cluster(A, "a")],
-            ),
-            "Boundary default: trust_domain: ",
-            "required",
-        );
+        let mut s = with_trust(vec![cluster(A, "a")]);
+        without_programs(&mut s);
+        refused(&s, "Boundary default: trust_domain: ", "ExchangeTrust");
     }
 
     /// verifies: REQ-WORKLOAD-012
@@ -4933,6 +5211,476 @@ mod tests {
         );
         s.insert("policy".into(), opaque_doc("// no rule names a store\n"));
         passes(&s);
+    }
+
+    // ---- ProgramTrust and ProgramKeys --------------------------------------------------------------------------------
+
+    fn program_trust_with(f: impl FnOnce(&mut pb::ProgramTrust)) -> Set {
+        with("ProgramTrust", SINGLETON_ID, f)
+    }
+
+    fn photos(f: impl FnOnce(&mut pb::ProgramKeys)) -> Set {
+        with("ProgramKeys", "photos", f)
+    }
+
+    fn program_issuer(issuer: &str, cluster: &str) -> pb::ProgramIssuer {
+        pb::ProgramIssuer {
+            issuer: issuer.into(),
+            cluster: cluster.into(),
+            keys: vec![ec_trusted("k1")],
+            ..pb::ProgramIssuer::default()
+        }
+    }
+
+    fn identity(cluster: &str, namespace: &str, service_account: &str) -> pb::ProgramIdentity {
+        pb::ProgramIdentity {
+            cluster: cluster.into(),
+            namespace: namespace.into(),
+            service_account: service_account.into(),
+            open: strings(&["root"]),
+            ..pb::ProgramIdentity::default()
+        }
+    }
+
+    /// The two kinds are optional together: without programs nothing is trusted, and trust alone serves nobody yet.
+    #[test]
+    fn an_installation_has_programs_or_none() {
+        passes(&local());
+        let mut s = local();
+        without_programs(&mut s);
+        passes(&s);
+        let mut s = local();
+        without_keys(&mut s);
+        passes(&s);
+        // Programs without the clusters they are on.
+        let mut s = local();
+        s.get_mut("program-trust").unwrap().clear();
+        refused(&s, "ProgramKeys photos: ", "needs a ProgramTrust document");
+        // Without a trust domain a workload has no name.
+        let mut s = local();
+        without_keys(&mut s);
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.trust_domain.clear();
+        });
+        refused(
+            &s,
+            "Boundary default: trust_domain: ",
+            "required: the set has a ProgramTrust",
+        );
+        let mut s = local();
+        let trust = s["program-trust"][SINGLETON_ID].clone();
+        s.get_mut("program-trust")
+            .unwrap()
+            .insert("second".into(), trust);
+        refused(&s, "ProgramTrust: ", "a singleton kind has one item");
+    }
+
+    #[test]
+    fn a_cluster_of_programs_is_named_once_with_its_issuer_and_its_keys() {
+        const A: &str = "https://a.example.com";
+        const B: &str = "https://b.example.com";
+        let of = |issuers: Vec<pb::ProgramIssuer>| {
+            let mut s = program_trust_with(|t| t.issuers = issuers);
+            without_keys(&mut s);
+            s
+        };
+        passes(&of(vec![program_issuer(A, "a"), program_issuer(B, "b")]));
+        let many = |n: usize| -> Vec<_> {
+            (0..n)
+                .map(|i| program_issuer(&format!("https://c{i}.example.com"), &format!("c{i}")))
+                .collect()
+        };
+        passes(&of(many(64)));
+        let keyed = |keys: Vec<pb::TrustedKey>| {
+            vec![pb::ProgramIssuer {
+                keys,
+                ..program_issuer(A, "a")
+            }]
+        };
+        let bits_1024 = pb::TrustedKey {
+            n: RSA_N[..172].into(),
+            ..rsa_key("k1")
+        };
+        let off_the_curve = pb::TrustedKey {
+            y: ec_trusted("k1").x,
+            ..ec_trusted("k1")
+        };
+        let for_encryption = pb::TrustedKey {
+            r#use: "enc".into(),
+            ..rsa_key("k1")
+        };
+        for (issuers, path, rule) in [
+            (vec![], "issuers: ", "1 to 64"),
+            (many(65), "issuers: ", "1 to 64"),
+            (
+                vec![program_issuer(A, "a"), program_issuer(A, "b")],
+                "issuers[1].issuer: ",
+                "the same issuer",
+            ),
+            (
+                vec![program_issuer(A, "a"), program_issuer(B, "a")],
+                "issuers[1].cluster: ",
+                "the same cluster",
+            ),
+            (
+                vec![program_issuer(A, "")],
+                "issuers[0].cluster: ",
+                "names its cluster",
+            ),
+            (
+                vec![program_issuer(A, "..")],
+                "issuers[0].cluster: ",
+                "names its cluster",
+            ),
+            (
+                vec![program_issuer("https://u:p@a.example.com", "a")],
+                "issuers[0].issuer: ",
+                "user information",
+            ),
+            (
+                vec![program_issuer("http://a.example.com", "a")],
+                "issuers[0].issuer: ",
+                "must be https",
+            ),
+            (
+                vec![program_issuer("https://sluis.dev.local.test", "a")],
+                "issuers[0].issuer: ",
+                "the boundary's own issuer",
+            ),
+            (
+                keyed(vec![]),
+                "issuers[0].keys: ",
+                "the public keys of its issuer",
+            ),
+            (
+                keyed((0..33).map(|i| ec_trusted(&format!("k{i}"))).collect()),
+                "issuers[0].keys: ",
+                "at most 32",
+            ),
+            (
+                keyed(vec![ec_trusted("k1"), rsa_key("k1")]),
+                "issuers[0].keys[1].kid: ",
+                "the same kid",
+            ),
+            (keyed(vec![bits_1024]), "issuers[0].keys[0].n: ", "2048"),
+            (
+                keyed(vec![off_the_curve]),
+                "issuers[0].keys[0].x: ",
+                "not on the curve",
+            ),
+            (
+                keyed(vec![for_encryption]),
+                "issuers[0].keys[0].use: ",
+                "use is sig",
+            ),
+        ] {
+            refused(&of(issuers), &format!("ProgramTrust default: {path}"), rule);
+        }
+    }
+
+    /// A token for the keys of a program opens no other door of sluis, and a token for another door is none for the keys.
+    ///
+    /// verifies: REQ-KEYS-322
+    #[test]
+    fn a_cluster_has_one_issuer_in_both_kinds_of_trust() {
+        const A: &str = "https://a.example.com";
+        const B: &str = "https://b.example.com";
+        let both = |entry: pb::TrustedIssuer| {
+            let mut s = with_trust(vec![entry]);
+            without_keys(&mut s);
+            edit(
+                &mut s,
+                "ProgramTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ProgramTrust| {
+                    t.issuers = vec![
+                        program_issuer("https://z.example.com", "z"),
+                        program_issuer(A, "a"),
+                    ];
+                },
+            );
+            s
+        };
+        passes(&both(cluster(A, "a")));
+        passes(&both(cluster(B, "b")));
+        for entry in [cluster(B, "a"), cluster(A, "b"), trusted(A, "")] {
+            refused(
+                &both(entry),
+                "ProgramTrust default: issuers[1]: ",
+                "an entry of ExchangeTrust has",
+            );
+        }
+    }
+
+    /// verifies: REQ-KEYS-321
+    #[test]
+    fn the_audience_of_programs_is_one_that_nothing_else_of_sluis_takes() {
+        const FREE: &str = "https://keys.example.com";
+        let audience = |a: &str| program_trust_with(|t| t.audience = a.into());
+        for good in [FREE, "keys", "api://keys", &"a".repeat(512)] {
+            passes(&audience(good));
+        }
+        for bad in ["", "a b", "k\u{e9}ys", "a\n", &"a".repeat(513)] {
+            refused(
+                &audience(bad),
+                "ProgramTrust default: audience: ",
+                "is 1 to 512 characters",
+            );
+        }
+        let head = "ProgramTrust default: audience: ";
+        refused(
+            &audience("https://sluis.dev.local.test"),
+            head,
+            "is the boundary's own issuer",
+        );
+        // The services of sluis itself, also where no client of that name is declared.
+        for own in OWN_AUDIENCES {
+            let mut s = audience(own);
+            s.get_mut("installation-client").unwrap().remove(own);
+            refused(&s, head, "is an audience of sluis itself");
+        }
+        refused(&audience("sluis-cli"), head, "is the id of a client");
+        let mut s = exchange(|c| c.resources = vec![resource("https://api.example.com/x")]);
+        passes(&s);
+        edit(
+            &mut s,
+            "ProgramTrust",
+            SINGLETON_ID,
+            |t: &mut pb::ProgramTrust| t.audience = "https://api.example.com/x".into(),
+        );
+        refused(&s, head, "is the URI of a client's resource");
+        // Every entry of ExchangeTrust, whatever its proof kind, and each of its audiences.
+        for entry in [
+            cluster("https://a.example.com", "a"),
+            trusted("https://ci.example.com", ""),
+        ] {
+            let mut entry = entry;
+            entry.audiences = strings(&["sluis", FREE]);
+            let mut s = with_trust(vec![trusted("https://first.example.com", ""), entry]);
+            passes(&s);
+            edit(
+                &mut s,
+                "ProgramTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ProgramTrust| t.audience = FREE.into(),
+            );
+            refused(&s, head, "an entry of ExchangeTrust takes");
+        }
+    }
+
+    #[test]
+    fn a_program_has_a_short_name_and_keys_that_are_listed_once() {
+        let named = |id: &str| {
+            let mut s = local();
+            let p = pb::ProgramKeys {
+                keys: strings(&["root"]),
+                ..pb::ProgramKeys::default()
+            };
+            s.get_mut("program-keys")
+                .unwrap()
+                .insert(id.to_owned(), p.encode_to_vec());
+            s
+        };
+        let long = "a_-9".repeat(8);
+        for good in ["music", "-a", "_", &long] {
+            passes(&named(good));
+            passes(&photos(|p| p.keys.push(good.into())));
+        }
+        for bad in ["-", "a.b", &"a".repeat(33)] {
+            refused(
+                &named(bad),
+                &format!("ProgramKeys {bad}: "),
+                "the name of a program is 1 to 32 characters",
+            );
+        }
+        for bad in ["", "-", "Root", "a.b", "a b", &"a".repeat(33)] {
+            refused(
+                &photos(|p| p.keys.push(bad.into())),
+                "ProgramKeys photos: keys[2]: ",
+                "the name of a key is 1 to 32 characters",
+            );
+        }
+        refused(
+            &photos(|p| p.keys.push("root".into())),
+            "ProgramKeys photos: keys[2]: ",
+            "is listed twice",
+        );
+        passes(&photos(|p| p.keys.extend((0..62).map(|i| format!("k{i}")))));
+        refused(
+            &photos(|p| p.keys.extend((0..63).map(|i| format!("k{i}")))),
+            "ProgramKeys photos: keys: ",
+            "1 to 64 keys",
+        );
+        refused(
+            &photos(|p| *p = pb::ProgramKeys::default()),
+            "ProgramKeys photos: keys: ",
+            "1 to 64 keys",
+        );
+        // A program whose keys nobody reaches.
+        passes(&photos(|p| p.identities.clear()));
+    }
+
+    #[test]
+    fn an_identity_is_one_that_can_exist_with_rights_to_keys_that_are_listed() {
+        let first = |f: fn(&mut pb::ProgramIdentity)| photos(|p| f(&mut p.identities[0]));
+        type Case = (fn(&mut pb::ProgramIdentity), &'static str, &'static str);
+        let cases: [Case; 13] = [
+            (
+                |i| {
+                    i.open.clear();
+                    i.seal.clear();
+                },
+                ": ",
+                "has no right",
+            ),
+            (
+                |i| i.open.push("other".into()),
+                ".open[2]: ",
+                "is a key that keys does not list",
+            ),
+            (
+                |i| i.seal.push("photos.root".into()),
+                ".seal[0]: ",
+                "is a key that keys does not list",
+            ),
+            (
+                |i| i.open.push("root".into()),
+                ".open[2]: ",
+                "is listed twice",
+            ),
+            (
+                |i| i.cluster = "away".into(),
+                ".cluster: ",
+                "a cluster that ProgramTrust does not name",
+            ),
+            (
+                |i| i.cluster.clear(),
+                ".cluster: ",
+                "is not the name of a cluster",
+            ),
+            (
+                |i| i.namespace.clear(),
+                ".namespace: ",
+                "is not a namespace",
+            ),
+            (
+                |i| i.namespace = "Photos".into(),
+                ".namespace: ",
+                "is not a namespace",
+            ),
+            (
+                |i| i.namespace = "a.b".into(),
+                ".namespace: ",
+                "is not a namespace",
+            ),
+            (
+                |i| i.namespace = "a".repeat(64),
+                ".namespace: ",
+                "is not a namespace",
+            ),
+            (
+                |i| i.service_account.clear(),
+                ".service_account: ",
+                "is not the name of a ServiceAccount",
+            ),
+            (
+                |i| i.service_account = "photos_1".into(),
+                ".service_account: ",
+                "is not the name of a ServiceAccount",
+            ),
+            (
+                |i| i.service_account = "..".into(),
+                ".service_account: ",
+                "is not the name of a ServiceAccount",
+            ),
+        ];
+        for (f, path, rule) in cases {
+            refused(
+                &first(f),
+                &format!("ProgramKeys photos: identities[0]{path}"),
+                rule,
+            );
+        }
+        passes(&first(|i| i.service_account = "photos.v2".into()));
+        // The same name in another namespace, or on another cluster, is another identity.
+        passes(&photos(|p| {
+            p.identities.push(identity("home", "music", "photos"))
+        }));
+        let mut two = photos(|p| p.identities.push(identity("away", "photos", "photos")));
+        edit(
+            &mut two,
+            "ProgramTrust",
+            SINGLETON_ID,
+            |t: &mut pb::ProgramTrust| {
+                t.issuers
+                    .push(program_issuer("https://away.example.com", "away"));
+            },
+        );
+        passes(&two);
+        refused(
+            &photos(|p| {
+                p.identities
+                    .extend((0..63).map(|i| identity("home", "photos", &format!("a{i}"))));
+            }),
+            "ProgramKeys photos: identities: ",
+            "at most 64",
+        );
+        // Twice in one program, and in two.
+        refused(
+            &photos(|p| p.identities.push(identity("home", "photos", "photos"))),
+            "ProgramKeys photos: identities[2]: ",
+            "listed twice",
+        );
+        let mut s = local();
+        edit(&mut s, "ProgramKeys", "music", |p: &mut pb::ProgramKeys| {
+            p.keys = strings(&["root"]);
+            p.identities = vec![identity("home", "photos", "photos")];
+        });
+        refused(
+            &s,
+            "ProgramKeys photos: identities[0]: ",
+            "the program \"music\" lists the same identity",
+        );
+    }
+
+    /// verifies: REQ-KEYS-320
+    #[test]
+    fn a_rule_that_names_an_undeclared_program_or_key_refuses_the_set() {
+        let rule = |resource: &str| {
+            let mut s = local();
+            let text = format!(
+                "{}\n@id(\"new-rule\") forbid (principal, action == Action::\"program.open\", resource in {resource});\n",
+                local!("policy.cedar")
+            );
+            s.insert("policy".into(), opaque_doc(&text));
+            s
+        };
+        for good in [
+            r#"Program::"photos""#,
+            r#"ProgramKey::"photos.root""#,
+            r#"ProgramKey::"photos.index""#,
+        ] {
+            passes(&rule(good));
+        }
+        for (bad, says) in [
+            (r#"Program::"fotos""#, r#"the program "fotos""#),
+            (r#"Program::"photos.root""#, r#"the program "photos.root""#),
+            (
+                r#"ProgramKey::"photos.rot""#,
+                r#"the key of a program "photos.rot""#,
+            ),
+            (
+                r#"ProgramKey::"fotos.root""#,
+                r#"the key of a program "fotos.root""#,
+            ),
+            (r#"ProgramKey::"root""#, r#"the key of a program "root""#),
+        ] {
+            refused(
+                &rule(bad),
+                r#"Policy default: the rule "new-rule" names "#,
+                &format!("{says}, which no ProgramKeys document declares"),
+            );
+        }
     }
 
     /// verifies: REQ-SEC-046

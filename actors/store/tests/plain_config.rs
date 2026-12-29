@@ -100,6 +100,44 @@ fn a_signed_document_fails_the_offline_check_as_not_plain() {
     );
 }
 
+/// There is no way to name the address of a key set for the clusters of programs, in an entry or beside them, so nothing can
+/// ever fetch one: the document is refused, and the value is not printed.
+///
+/// verifies: REQ-KEYS-312
+#[test]
+fn an_address_of_a_key_set_for_the_clusters_of_programs_is_refused() {
+    let address = "https://kubernetes.home.local.test/openid/v1/jwks";
+    let good: Value = serde_json::from_str(local("program-trust")).unwrap();
+    let mut entry = good.clone();
+    entry["default"]["issuers"][0]["jwks_uri"] = address.into();
+    // Also in the place of the keys.
+    let mut only = entry.clone();
+    only["default"]["issuers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("keys");
+    let mut beside = good;
+    beside["default"]["jwks_uri"] = address.into();
+    for doc in [entry, only, beside] {
+        let dir = tempfile::tempdir().unwrap();
+        config_support::write_local(dir.path());
+        config_support::put(
+            dir.path(),
+            "program-trust",
+            &serde_json::to_vec(&doc).unwrap(),
+        );
+        let (checks, docs) = offline::load_dir(dir.path(), &config_support::bootstrap(), true);
+        assert!(docs.is_empty());
+        let failed: Vec<_> = checks.iter().filter(|c| c.result == "fail").collect();
+        assert_eq!(failed.len(), 1, "{checks:?}");
+        assert_eq!(
+            (failed[0].name, failed[0].path.as_str()),
+            ("document", "ProgramTrust")
+        );
+        assert!(!format!("{checks:?}").contains(address), "{checks:?}");
+    }
+}
+
 /// A document that is not the kind's message (not JSON, a field the message does not have, a value of the wrong type) is
 /// refused on a reload, and the value in force and its revision stay, whatever the document is. A good document after it
 /// loads, and the revision moves.

@@ -186,3 +186,43 @@ async fn serve_refuses_to_start_on_a_policy_violation_and_names_the_offending_pa
         "the good set did not reach its start"
     );
 }
+
+/// Without the `ProgramKeys` documents, or without the `Boundary` that names the workloads, there is no set: `check` fails as for
+/// a store@ that is away and does not call the policy refused, and `serve` waits with no socket until store@ has them.
+///
+/// verifies: REQ-KEYS-314
+#[tokio::test]
+async fn serve_opens_no_socket_while_the_documents_of_the_programs_are_not_read() {
+    let a = Around::new().await;
+    a.store.set(&local_inputs());
+    let store = a.store_socket.to_str().unwrap().to_owned();
+    let (serve, socket) = serve_args(&a);
+    for kind in ["program-keys", "boundary"] {
+        *a.store.without.lock().unwrap() = kind;
+        let (code, out) = run(args(&[
+            "check",
+            "--boundary",
+            "dev",
+            "--store-socket",
+            &store,
+        ]))
+        .await;
+        assert_eq!(code, 1, "{kind}: a failure and no refusal: {out}");
+        assert!(
+            out.contains("store@ does not serve the policy"),
+            "{kind}: {out}"
+        );
+    }
+
+    let started = tokio::spawn(run(serve));
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(!started.is_finished(), "serve did not wait");
+    assert!(!socket.exists(), "a socket was opened over no set");
+    assert!(a.spool.records().is_empty(), "a start was recorded");
+
+    // The control, as above: with the documents it gets as far as its start fact.
+    *a.store.without.lock().unwrap() = "";
+    let (_, out) = started.await.unwrap();
+    assert!(out.contains("not a uid of the registry"), "{out}");
+    assert_eq!(a.spool.of("policy.start").len(), 1, "{out}");
+}

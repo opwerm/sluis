@@ -5,6 +5,7 @@
     "level": "L2",
     "environment": "development",
     "issuer": "https://sluis.dev.local.test",
+    "trust_domain": "dev.local.test",
     "uid_block": 0,
     "default_tenant": "operator",
     "device_verification_client": "sluis-cli",

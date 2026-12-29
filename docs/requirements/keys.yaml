@@ -4296,12 +4296,14 @@ requirements:
     rationale: "Whoever can write the place where a cluster publishes its keys could then make a token for any program of it (ADR 0109)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs, store]
     standards: []
     issues: [2117]
+    tests: [actors/store/tests/plain_config.rs]
     verification:
       - {kind: integration-test, ref: "an entry with an address of a key set is refused by the loader, and a token with an unknown key id causes no connection"}
   - id: REQ-KEYS-313
@@ -4310,12 +4312,14 @@ requirements:
     rationale: "A program that starts with half of its keys is worse than one that does not start (ADR 0110)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs, policy]
     standards: []
     issues: [2117]
+    tests: [actors/policy/tests/program.rs]
     verification:
       - {kind: integration-test, ref: "an identity with a right to one of two keys asks for both and gets no value; the record names both keys"}
   - id: REQ-KEYS-314
@@ -4324,12 +4328,14 @@ requirements:
     rationale: "A program stops for good when it is refused, and after a power cut nobody is there to start it again (ADR 0110)."
     level: MUST
     source: design-decision
-    status: planned
+    status: partial
+    gap: partly-built
     milestone: core
     runtimes: ["bare-metal"]
-    actors: [programs]
+    actors: [programs, policy]
     standards: []
     issues: [2117]
+    tests: [actors/policy/tests/cli.rs, actors/policy/tests/program.rs]
     verification:
       - {kind: integration-test, ref: "store, policy, key@, the configuration and the cluster keys are each away at a call; each answers unavailable with its word"}
   - id: REQ-KEYS-315
@@ -4406,3 +4412,48 @@ requirements:
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
       - {kind: integration-test, ref: "a value sealed before the backup opens on the restored node, with the new wrap of that node"}
+  - id: REQ-KEYS-320
+    area: KEYS
+    statement: "`policy` MUST deny an open or a seal with a program's key that the `ProgramKeys` document does not list for the workload, whatever a rule of the operator permits."
+    rationale: "One broad permit would otherwise give every program the keys of all others, so the list is the most that anybody has (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [policy, store]
+    standards: []
+    issues: [2117]
+    tests: [actors/policy/tests/program.rs, actors/store/src/config/rules.rs, cli/sluis/configcheck_test.go]
+    verification:
+      - {kind: integration-test, ref: "with a rule that permits everything, an unlisted key, workload and right are each denied; a rule that names a key that is not declared refuses the set"}
+  - id: REQ-KEYS-321
+    area: KEYS
+    statement: "The loader MUST refuse a `ProgramTrust` whose audience another part of sluis takes tokens for."
+    rationale: "A token that a program shows for its keys could otherwise be shown to the exchange as well, or one for the exchange could open a key (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [store]
+    standards: []
+    issues: [2117]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "the audience of an ExchangeTrust entry, one of sluis's own, a client id, a resource and the boundary's issuer are each refused"}
+  - id: REQ-KEYS-322
+    area: KEYS
+    statement: "The loader MUST refuse a `ProgramTrust` and an `ExchangeTrust` that name one cluster with two issuers, or one issuer with two clusters."
+    rationale: "The cluster is a part of the name of a workload, so two workloads would have one name, and a rule about the one would be about the other too (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [store]
+    standards: []
+    issues: [2117]
+    tests: [actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "one cluster with one issuer in both kinds loads; another issuer, another cluster, and an entry of another proof kind with the issuer are refused"}
