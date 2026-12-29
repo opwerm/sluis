@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sluis.id/schema/minter-bounds/v1/minter-bounds.schema.json",
+  "title": "The payload of a signed MinterBounds document",
+  "type": "object",
+  "properties": {
+    "default": {
+      "$ref": "#/$defs/MinterBounds"
+    }
+  },
+  "required": [
+    "default"
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "MintTarget": {
+      "type": "object",
+      "description": "MintTarget is one thing of the installation that a program can get a short-lived key for, when a rule of policy says so.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "the name in a request, in a rule of policy and in the audit log"
+        },
+        "lifetime": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "how long a key lives, between 15 minutes and 12 hours. Absent is 1 hour"
+        },
+        "r2": {
+          "$ref": "#/$defs/R2Target"
+        }
+      },
+      "required": [
+        "name",
+        "r2"
+      ],
+      "unevaluatedProperties": false
+    },
+    "MinterBounds": {
+      "type": "object",
+      "description": "MinterBounds is the kind MinterBounds (0025 \"Credential minters\"; 0107); id \"default\". It names what this installation hands out keys for. No document means that sluis hands out none.",
+      "properties": {
+        "targets": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/MintTarget"
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "R2Target": {
+      "type": "object",
+      "description": "R2Target is a bucket of Cloudflare R2 and what a key may do in it (0107).",
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "jurisdiction": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "eu",
+            "fedramp"
+          ],
+          "description": "the jurisdiction of the bucket, which is a part of its address; absent for a bucket without one"
+        },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+        },
+        "prefixes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "description": "the beginnings of the object names that the key reaches, such as \"cache/\", each at most 512 bytes (the loader); none means the whole bucket"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "read",
+            "read-write"
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it"
+        }
+      },
+      "required": [
+        "account",
+        "bucket",
+        "access",
+        "parent"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

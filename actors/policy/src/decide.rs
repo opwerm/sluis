@@ -14,6 +14,7 @@ use sluis_proto::sluis::policy::v2alpha1::{Authentication, DecideRequest};
 
 use crate::engine::{Engine, Reason, uid_of};
 use crate::kv::{Place, Target};
+use crate::mint::{MINT, Mint};
 use crate::node_root;
 use crate::program;
 use crate::vocab::GrantName;
@@ -137,7 +138,21 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 26] = [
+const ACTIONS: [Spec; 27] = [
+    // A program asks for a key for a target (ADR 0107). The grant gives no verb and no operation: it names the target, and its
+    // holder is the adapter (mint.rs).
+    Spec {
+        name: MINT,
+        principals: &["Workload"],
+        askers: &["exchange"],
+        every_tenant: false,
+        token: false,
+        kv: None,
+        account: false,
+        verbs: &[],
+        ops: &[],
+        program: false,
+    },
     // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
     // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
     // is refused. The allow hands out nothing: `exchange` uses no grant of it.
@@ -315,6 +330,8 @@ pub struct Verdict {
     pub kv: Option<Target>,
     /// The workload and the keys of an action on keys of programs.
     pub program: Option<program::Asked>,
+    /// The target of `credential.mint`, when a document names it.
+    pub mint: Option<Mint>,
     /// Policies that errored while deciding.
     pub errors: usize,
 }
@@ -456,7 +473,7 @@ impl Engine {
             return self.decide_program(spec.name, req);
         }
         // A fact of another question is refused and never left out: the asker would think it was weighed.
-        if req.workload.is_set() {
+        if req.workload.is_set() && spec.name != MINT {
             return Err(invalid("workload"));
         }
         if !req.program_keys.is_empty() {
@@ -465,6 +482,9 @@ impl Engine {
         // Root on a node is no principal of the schema: the question is answered apart from every policy, or refused.
         if let Some(node) = node_root::node_of(req) {
             return self.decide_node_root(caller, spec.name, node, req);
+        }
+        if spec.name == MINT {
+            return self.decide_mint(req);
         }
         // `session` has no exchange of its own: without a requester its question would pass the rules that limit one. A
         // question about an agent's exchange is about a pair of servers, so it always names the one that asks.
@@ -709,6 +729,7 @@ impl Engine {
             },
             kv: target,
             program: None,
+            mint: None,
             errors: e.errors,
         })
     }
