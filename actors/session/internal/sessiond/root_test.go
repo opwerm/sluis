@@ -301,6 +301,10 @@ func TestAnOperatorsTokenNeverLeadsToTheQuestionOfRoot(t *testing.T) {
 			_, err := root.sessions.End(ctx, ask(o.token, &sessionsv2alpha1.EndRequest{Person: otherPerson, All: true}))
 			return err
 		},
+		"session.list": func() error {
+			_, err := root.sessions.ListLogouts(ctx, ask(o.token, &sessionsv2alpha1.ListLogoutsRequest{Person: otherPerson}))
+			return err
+		},
 	} {
 		if code, word := refusalOf(t, call()); code != connect.CodeInvalidArgument || word != "authorization" {
 			t.Errorf("%s with a token: %v %v", name, code, word)
@@ -362,6 +366,10 @@ func TestTheOrdinarySocketHasNoWayInForRoot(t *testing.T) {
 			_, err := o.sessions.End(ctx, ask("", &sessionsv2alpha1.EndRequest{Person: otherPerson, All: true}))
 			return err
 		},
+		"ListLogouts": func() error {
+			_, err := o.sessions.ListLogouts(ctx, ask("", &sessionsv2alpha1.ListLogoutsRequest{Person: otherPerson}))
+			return err
+		},
 	} {
 		if code, word := refusalOf(t, call()); code != connect.CodeUnauthenticated || word != "token" {
 			t.Errorf("%s: %v %v", name, code, word)
@@ -372,8 +380,8 @@ func TestTheOrdinarySocketHasNoWayInForRoot(t *testing.T) {
 	}
 }
 
-// The admin socket serves the persons service and the end of a person's sessions. The list of a person's sign-ins, the sign-in
-// service and every other path are not there, and End ends everything or nothing.
+// The admin socket serves the persons service, the end of a person's sessions and the list of the programs that were told. The
+// list of a person's sign-ins, the sign-in service and every other path are not there, and End ends everything or nothing.
 //
 // verifies: REQ-SUBJ-075
 func TestTheAdminSocketServesNothingElse(t *testing.T) {

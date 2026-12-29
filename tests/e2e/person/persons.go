@@ -42,7 +42,9 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	const reason = "smoke: a hold of the run"
 
 	// A person without the rule is refused, and the operator cannot hold or release themselves.
-	for _, args := range [][]string{{"hold", "--person", alice, "--reason", reason}, {"release", "--person", alice}, {"holds"}} {
+	for _, args := range [][]string{
+		{"hold", "--person", alice, "--reason", reason}, {"release", "--person", alice}, {"holds"}, {"logouts", "--person", alice},
+	} {
 		if err := held.operatorRefused(ctx, "persons", "persons.denied", args...); err != nil {
 			return fmt.Errorf("a person without the rule: %w", err)
 		}
@@ -76,10 +78,19 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 	}
 	fmt.Println("released, the person signs in again")
 
-	// Without --keep-sign-ins the sign-ins end too, and stay ended after a release.
-	if _, err := op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason); err != nil {
-		return err
+	// Without --keep-sign-ins the sign-ins end too, and stay ended after a release. The hold says where they were, and so does the
+	// command that lists it, for the operator and for root on the node (ADR 0108). The CLI declares no logout address, and it is the
+	// only program of the person here: no program of this installation has an address that answers.
+	if err := cliNotTold(op.operate(ctx, "persons", "hold", "--person", bob, "--reason", reason, "--output", "json")); err != nil {
+		return fmt.Errorf("the hold: %w", err)
 	}
+	if err := cliNotTold(op.operate(ctx, "persons", "logouts", "--person", bob, "--output", "json")); err != nil {
+		return fmt.Errorf("the operator lists the programs: %w", err)
+	}
+	if err := cliNotTold(cfg.persons(ctx, "logouts", "--person", bob, "--output", "json")); err != nil {
+		return fmt.Errorf("root lists the programs: %w", err)
+	}
+	fmt.Println("the hold and sluis persons logouts show the program that was not told, because it has no logout address")
 	if _, err := op.operate(ctx, "persons", "release", "--person", bob); err != nil {
 		return err
 	}
@@ -90,6 +101,32 @@ func operatorHolds(ctx context.Context, cfg *config) error {
 		return fmt.Errorf("the sign-in after the second release: %w", err)
 	}
 	return nil
+}
+
+// cliNotTold wants the programs of a `sluis persons` command to hold the CLI as one that nobody told, for want of an address.
+func cliNotTold(out string, err error) error {
+	if err != nil {
+		return err
+	}
+	var o struct {
+		Persons struct {
+			Programs []struct {
+				Client   string `json:"client"`
+				State    string `json:"state"`
+				Sessions int    `json:"sessions"`
+			} `json:"programs"`
+			NotShown string `json:"programs_not_shown"`
+		} `json:"persons"`
+	}
+	if err := json.Unmarshal([]byte(out), &o); err != nil {
+		return fmt.Errorf("the output is not JSON: %w", err)
+	}
+	for _, p := range o.Persons.Programs {
+		if p.Client == cliID && p.State == "no_address" && p.Sessions > 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("the programs %v do not hold %s without a logout address (not shown: %q)", o.Persons.Programs, cliID, o.Persons.NotShown)
 }
 
 // signInRefused wants a new sign-in of a held person to end with access_denied and no code. The identity provider still knows

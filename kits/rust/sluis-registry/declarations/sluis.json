@@ -700,9 +700,13 @@
       "segment": "logout-delivery",
       "class": "CLASS_TEMP",
       "scope": "SCOPE_SCOPE",
-      "treatment": "TREATMENT_PLAIN",
+      "treatment": "TREATMENT_HASHED",
       "ttlDefault": "86400s",
-      "ttlMax": "86400s"
+      "ttlMax": "86400s",
+      "indexes": [
+        "by_subject",
+        "by_state"
+      ]
     },
     {
       "name": "BrowserSession",

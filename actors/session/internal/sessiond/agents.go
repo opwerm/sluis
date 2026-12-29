@@ -88,7 +88,7 @@ func (s *Service) listedAgent(ctx context.Context, tenant, subject, id string) (
 	if c.GetClass() != chainClassAgent || !equal(c.GetSubject(), subject) {
 		return nil, reasonDenied
 	}
-	return &heldChain{sessionChain: sessionChain{id: id, clientID: c.GetClientId(), version: it.Version}, rec: c}, ""
+	return &heldChain{sessionChain: listedChain(it), rec: c}, ""
 }
 
 // endAgentChains ends the listed agent sessions under the grant, as endChains does for the chains of a sign-in: each end is

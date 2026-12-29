@@ -115,8 +115,8 @@ func (s *Service) decide(ctx context.Context, q question) (verdict, error) {
 // question and an operator's are never one.
 type rootQuestion struct {
 	node, tenant string
-	// action is person.hold, person.release, person.holds, person.passkeys, person.passkey_remove or session.end. account names
-	// the person the call is about; without it the question is about everybody.
+	// action is person.hold, person.release, person.holds, person.passkeys, person.passkey_remove, session.end or session.list.
+	// account names the person the call is about; without it the question is about everybody.
 	action, account string
 	verbs, ops      []string
 }

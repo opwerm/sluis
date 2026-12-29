@@ -888,6 +888,10 @@ actions:
   # pseudonym made as `user.uid` is and never by a value: `person_account` of the account the operator gave, which every
   # record of a call that named one carries, and `person` of the person it belongs to, once policy allowed the call and the
   # account was found. The record of a list is made before the list is answered.
+  #
+  # Reading at which programs a session of the person ended, and whether each was told (ADR 0108), is session.list too: such a
+  # record has logouts_listed, and not listed or agents_listed. Root on a node reads it without a sign-in, and its record has no
+  # operator but caller, node and peer_uid, as that of person.hold.
   - name: session.list
     roll_forward: none
     actor: session
@@ -904,6 +908,10 @@ actions:
       person: {type: ident}
       listed: {type: uint}
       agents_listed: {type: uint}
+      logouts_listed: {type: uint}
+      caller: {type: word}
+      node: {type: ident}
+      peer_uid: {type: uint}
     example:
       tenant: acme
       subject: true

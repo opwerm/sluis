@@ -76,6 +76,8 @@ pub(crate) const PASSKEYS: &str = "person.passkeys";
 pub(crate) const PASSKEY_REMOVE: &str = "person.passkey_remove";
 /// The action that ends sign-ins and agent sessions of another person.
 pub(crate) const SESSION_END: &str = "session.end";
+/// The action that reads the sign-ins of another person, and at which programs one ended (ADR 0098, ADR 0108).
+pub(crate) const SESSION_LIST: &str = "session.list";
 /// The second question about an exchange of an agent's token by the server in front of it (ADR 0097).
 const EXCHANGE_AGENT: &str = "token.exchange_agent";
 
@@ -118,7 +120,7 @@ const ACTIONS: [Spec; 22] = [
         verbs: &[],
         ops: &[],
     },
-    operator_action("session.list", &["get"], &["open"]),
+    operator_action(SESSION_LIST, &["get"], &["open"]),
     operator_action(SESSION_END, &["delete"], &["open"]),
     // A hold is created under the tenant's data key. A second one writes the same value again, so that a release that is
     // under way does not take it away, and a release does the same before it deletes (`session`).

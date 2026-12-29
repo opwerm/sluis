@@ -129,6 +129,11 @@ func (e *env) signedOut() string {
 
 func (e *env) notices() []string { return e.store.ids(logoutKindName, "") }
 
+// owed are the sids of the items that are still to be sent.
+func (e *env) owed() []string {
+	return slices.DeleteFunc(e.notices(), func(sid string) bool { return e.notice(sid).GetState() != "pending" })
+}
+
 func (e *env) notice(sid string) *sessionv2alpha1.LogoutDelivery {
 	e.t.Helper()
 	b, _, ok := e.store.raw(logoutKindName, "", sid)
@@ -193,8 +198,8 @@ func (e *env) logoutRecords() []map[string]any {
 }
 
 // The person's sign-out tells the client that registered an address, and no other. The item in the store names the client
-// and the sid and no person; the token has the claims of a logout token and no other, verifies against the key set, and
-// lives two minutes; a 2xx ends the delivery, which the audit log records.
+// and the sid and holds no subject and no account; the token has the claims of a logout token and no other, verifies against
+// the key set, and lives two minutes; a 2xx ends the delivery, which the audit log records.
 //
 // verifies: REQ-SESS-009, REQ-SESS-053
 func TestSignOutTellsTheClientThatRegisteredAnAddress(t *testing.T) {
@@ -209,7 +214,7 @@ func TestSignOutTellsTheClientThatRegisteredAnAddress(t *testing.T) {
 	_, raw := logLines(t, func() {
 		e.wantPage(p.signOutPage(), http.StatusOK, "signout")
 		e.wantPage(p.signOut(), http.StatusOK, "signed-out")
-		if got := e.notices(); !slices.Equal(got, []string{sid}) {
+		if got := e.owed(); !slices.Equal(got, []string{sid}) {
 			t.Fatalf("deliveries %v, want one for %s", got, sid)
 		}
 		n := e.notice(sid)
@@ -258,8 +263,8 @@ func TestSignOutTellsTheClientThatRegisteredAnAddress(t *testing.T) {
 	if string(events) != `{"`+logoutEventURI+`":{}}` {
 		t.Errorf("events %s", events)
 	}
-	if len(e.notices()) != 0 {
-		t.Error("a delivered item is left")
+	if len(e.owed()) != 0 || e.notice(sid).GetState() != "done" {
+		t.Error("a delivered item is still owed")
 	}
 	records := e.logoutRecords()
 	if len(records) != 1 {
@@ -307,8 +312,8 @@ func TestAFailedDeliveryIsRetriedWithANewTokenAfterAWait(t *testing.T) {
 	}
 	e.deliver()
 	got := r.requests()
-	if len(got) != 3 || len(e.notices()) != 0 {
-		t.Fatalf("%d requests, %d items", len(got), len(e.notices()))
+	if item := e.notice(sid); len(got) != 3 || item.GetState() != "done" || item.GetAttempts() != 3 {
+		t.Fatalf("%d requests, item %v", len(got), item)
 	}
 	seen := map[any]bool{}
 	for _, g := range got {
@@ -574,8 +579,8 @@ func TestTwoReplicasSendAnItemOnce(t *testing.T) {
 		for _, g := range r.requests() {
 			sids[e.logoutClaimsOf(g)["sid"]]++
 		}
-		if len(sids) != n || len(r.requests()) != n || len(e.notices()) != 0 {
-			t.Errorf("%d requests for %d sids, %d left", len(r.requests()), len(sids), len(e.notices()))
+		if len(sids) != n || len(r.requests()) != n || len(e.owed()) != 0 {
+			t.Errorf("%d requests for %d sids, %d left", len(r.requests()), len(sids), len(e.owed()))
 		}
 	})
 	t.Run("the claim is lost", func(t *testing.T) {
@@ -632,8 +637,8 @@ func TestAnAttemptOfAReplicaThatDiedIsMadeAgain(t *testing.T) {
 	}
 	e.clk.advance(2 * time.Second)
 	second.DeliverLogouts(context.Background())
-	if len(r.requests()) != 2 || len(e.notices()) != 0 {
-		t.Errorf("%d requests, %v left", len(r.requests()), e.notices())
+	if len(r.requests()) != 2 || len(e.owed()) != 0 {
+		t.Errorf("%d requests, %v left", len(r.requests()), e.owed())
 	}
 }
 
@@ -726,7 +731,10 @@ func TestASignOutWaitsForNoReceiver(t *testing.T) {
 	}
 }
 
-// The declaration is read again before each attempt: a client that is gone, or has no address any more, is not called.
+// The declaration is read again before each attempt: a client that is gone, or has no address any more, is not called. Its item
+// says so until it expires, and it is no alarm.
+//
+// verifies: REQ-SESS-065, REQ-SESS-066
 func TestTheDeclarationIsReadBeforeEveryAttempt(t *testing.T) {
 	for name, change := range map[string]func(*env){
 		"the client is gone": func(e *env) { e.store.remove("installation-client", "", testClient) },
@@ -737,11 +745,18 @@ func TestTheDeclarationIsReadBeforeEveryAttempt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newReceiver(t)
 			e := backchannelEnv(t, r.uri())
-			e.signedOut()
+			sid := e.signedOut()
+			ends := e.notice(sid).GetExpiresAt().AsTime()
 			change(e)
+			e.clk.advance(time.Minute)
 			e.deliver()
-			if len(r.requests()) != 0 || len(e.notices()) != 0 {
-				t.Errorf("%d requests, %v left", len(r.requests()), e.notices())
+			item := e.notice(sid)
+			if len(r.requests()) != 0 || item.GetState() != "untold" || !item.GetDecidedAt().AsTime().Equal(e.clk.now()) ||
+				!item.GetExpiresAt().AsTime().Equal(ends) {
+				t.Errorf("%d requests, item %v", len(r.requests()), item)
+			}
+			if len(e.logoutRecords()) != 0 || !strings.Contains(e.svc.Metrics(), "sluis_logout_dead_letter_total 0\n") {
+				t.Errorf("records %v, metrics %s", e.logoutRecords(), e.svc.Metrics())
 			}
 		})
 	}
@@ -868,8 +883,8 @@ func TestAnOutageOfTheSignerUsesUpNoAttempt(t *testing.T) {
 	}
 	down(e, nil)
 	e.deliver()
-	if len(r.requests()) != 1 || len(e.notices()) != 0 {
-		t.Fatalf("after the outage: %d requests, %d items", len(r.requests()), len(e.notices()))
+	if item := e.notice(sid); len(r.requests()) != 1 || item.GetState() != "done" || item.GetAttempts() != 1 {
+		t.Fatalf("after the outage: %d requests, item %v", len(r.requests()), item)
 	}
 
 	r = newReceiver(t)

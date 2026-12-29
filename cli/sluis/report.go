@@ -48,6 +48,8 @@ type result struct {
 
 	// Text is what a person reads on standard output when the command is done.
 	Text string `json:"-"`
+	// TextWithError prints Text also when the command ends with an error.
+	TextWithError bool `json:"-"`
 }
 
 // tokenOut is the `token` member of cli.md.
@@ -132,7 +134,7 @@ func (a *app) finish(res *result, err error, jsonOut bool) int {
 		return res.ExitCode
 	}
 	if err != nil {
-		if res.ExitCode == exitNotConfirmed && res.Text != "" {
+		if (res.ExitCode == exitNotConfirmed || res.TextWithError) && res.Text != "" {
 			// The addresses and the verdict are the result; the error line below is for the person.
 			_, _ = fmt.Fprintln(a.stdout, res.Text)
 		}

@@ -94,6 +94,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0099](0099-an-operator-holds-and-releases-a-person-with-the-command-line.md) | An operator holds and releases a person with the command line, and only a release waits for its audit record | core | Accepted |
 | [0105](0105-root-on-a-node-can-hold-a-person-without-a-sign-in.md) | Root on a node can hold a person without a sign-in | core | Accepted |
 | [0106](0106-an-operator-takes-one-passkey-of-a-person-away.md) | An operator takes one passkey of a person away, and a restore does not bring it back | core | Accepted |
+| [0108](0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended.md) | An operator sees which programs were told that a sign-in ended | core | Accepted |
 | [0021](0021-clients.md) | Clients: installation clients are config, tenant clients are durable, and a self-described client is admitted only from allow-listed hosts | core | Accepted; partly superseded by 0051 |
 | [0097](0097-a-token-names-the-agent-beside-the-person.md) | A token names the agent beside the person, and a server behind another gets a token of its own | core | Accepted |
 | [0100](0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it.md) | A person allows an agent on a page of its own, once for each session, and an operator's hold ends it when the person leaves | core | Accepted |

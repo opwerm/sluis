@@ -274,7 +274,7 @@ func hashEqual(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 
 // that is gone already was ended, and recorded, by whoever ended it. Of the reasons that come here only a reuse tells the
 // client (ADR 0060): an expiry ends at the client by the same limit, and a chain that a refresh finds dead is learnt there.
 func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, reason string) error {
-	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse)
+	_, err := s.endedChain(ctx, tc, sid, grant, 0, reason, reason == reasonReuse, nil)
 	return err
 }
 
@@ -282,19 +282,14 @@ func (s *Service) deleteChain(ctx context.Context, tc *tokenCtx, sid string, gra
 // so a caller that records more than the end (a revocation) records it only for the request that did the deleting. A caller
 // that has just read the chain gives the version it read (0 for none) and the first delete is made at it with no new read:
 // the read of a chain that is not there is a refusal that store@ audits (ADR 0005), and the chain is there but for a race.
-// With tell, a client that registered a logout address is owed a logout token, written with the delete (logout.go).
-func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, read uint64, reason string, tell bool) (bool, error) {
+// With tell, the client is owed a logout token, or the item that says it declares no address, written with the delete
+// (logout.go). That item names person; nil is read off the chain.
+func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, grant []byte, read uint64, reason string, tell bool, person *logoutPerson) (bool, error) {
 	var notice *storev2alpha1.Operation
-	if tell {
-		var err error
-		if notice, err = s.logoutNotice(ctx, tc.client.GetId(), sid, tc.now); err != nil {
-			return false, err
-		}
-	}
 	for range 3 {
 		version := read
 		read = 0
-		if version == 0 {
+		if version == 0 || tell && person == nil {
 			it, err := s.chains.Get(ctx, tc.tenant, sid)
 			switch {
 			case errors.Is(err, store.ErrNotFound):
@@ -303,6 +298,16 @@ func (s *Service) endedChain(ctx context.Context, tc *tokenCtx, sid string, gran
 				return false, unavailable("store", err)
 			}
 			version = it.Version
+			if tell && person == nil {
+				person = &logoutPerson{index: s.logoutIndex(ctx, it.Value.GetSubject()), agent: it.Value.GetClass() == chainClassAgent}
+			}
+		}
+		if tell {
+			tell = false // once: the item is the same for every try
+			var err error
+			if notice, err = s.logoutNotice(ctx, tc.tenant, tc.client.GetId(), sid, *person, tc.now); err != nil {
+				return false, err
+			}
 		}
 		switch err := s.removeChain(ctx, tc.tenant, sid, version, grant, notice); {
 		case err == nil:

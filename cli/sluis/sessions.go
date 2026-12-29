@@ -56,6 +56,7 @@ type sessionsOut struct {
 	AlreadyEnded       bool   `json:"already_ended,omitempty"`
 	Incomplete         bool   `json:"incomplete,omitempty"`
 	AgentSessionsEnded uint32 `json:"agent_sessions_ended,omitempty"`
+	programsOut
 }
 
 // signInOut is one browser sign-in; Session is the number that `end --session` takes.
@@ -140,7 +141,14 @@ func (a *app) sessionsEndCommand() command {
 			if len(positional) != 0 || person == "" || chosen != 1 {
 				return cli.Usage(errors.New("sessions end takes --person <upstream>/<subject claim value> and one of --session N, --agent N and --all"))
 			}
-			return a.sessionsEnd(ctx, issuer, person, number, agent, res)
+			if err := a.sessionsEnd(ctx, issuer, person, number, agent, res); err != nil {
+				return err
+			}
+			// An agent session has no session at a program, and one that had ended before told its programs then.
+			if agent == 0 && !res.Sessions.AlreadyEnded {
+				a.sessionsTold(ctx, issuer, person, res)
+			}
+			return nil
 		},
 	}
 }
@@ -283,6 +291,19 @@ func (a *app) sessionsEnd(ctx context.Context, issuer, person string, number, ag
 		return errors.New("sessions: not everything ended, run it again (" + res.Text + ")")
 	}
 	return nil
+}
+
+// sessionsTold adds which programs were told to what an end says (persons_logouts.go).
+func (a *app) sessionsTold(ctx context.Context, issuer, person string, res *result) {
+	call, err := a.personsSignedIn(ctx, issuer)
+	if err != nil {
+		res.Sessions.ProgramsNotShown = err.Error()
+		res.Text += "\nwhich programs were told is not shown: " + err.Error()
+		return
+	}
+	var programs string
+	programs, res.Sessions.programsOut = a.told(ctx, &personsSignIn{a: a, issuer: issuer, call: call}, person)
+	res.Text += "\n" + programs
 }
 
 // endedText says what an end ended.

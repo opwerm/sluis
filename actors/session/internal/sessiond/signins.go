@@ -207,9 +207,7 @@ func (s *Service) allChainsOf(ctx context.Context, tenant, subject string) (out 
 		for _, it := range items {
 			c := it.Value
 			if equal(c.GetSubject(), subject) {
-				out = append(out, heldChain{
-					sessionChain: sessionChain{id: it.ID, clientID: c.GetClientId(), version: it.Version}, session: c.GetBrowserSession(), rec: c,
-				})
+				out = append(out, heldChain{sessionChain: listedChain(it), session: c.GetBrowserSession(), rec: c})
 			}
 		}
 		if token = next; token == "" {

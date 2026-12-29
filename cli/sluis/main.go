@@ -1,6 +1,6 @@
 // Command sluis is the command-line tool of sluis (docs/reference/cli.md). This build has login, token, logout,
-// kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release, holds, passkeys and remove-passkey,
-// audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and
+// kube, kubeconfig, aws, the kv commands, sessions list and end, persons hold, release, holds, passkeys, remove-passkey and
+// logouts, audit verify, config check and explain, doctor, node unlock and status, key request, install, status, revoke and rotate and
 // version; the rest of the tree belongs to later milestones.
 //
 // The commands follow the conventions of kits/go/cli: the exit codes 0 done, 1 failed, 2 usage and 3 refused, and
@@ -32,7 +32,7 @@ type app struct {
 	hc             *http.Client
 	openBrowser    func(url string) error
 	now            func() time.Time
-	// sleep is the wait between two polls of a device sign-in; nil is a timer.
+	// sleep is the wait between two polls: of a device sign-in, or of the programs that are told of an end; nil is a timer.
 	sleep func(ctx context.Context, d time.Duration) error
 	// stdin is where a PIN is read from when no descriptor is named.
 	stdin io.Reader
@@ -110,6 +110,8 @@ commands:
   persons passkeys         list the passkeys of a person (--person UPSTREAM/VALUE)
   persons remove-passkey   remove one passkey of a person, then end their sign-ins (--person UPSTREAM/VALUE, --passkey ID;
                            --keep-sign-ins: only remove)
+  persons logouts          list the programs where a session of a person ended in the last 24 hours, and whether
+                           each was told (--person UPSTREAM/VALUE)
                            every persons command with --local --boundary NAME: as root on a node where session runs,
                            without a sign-in
   audit verify DIR         check a tiled audit log offline
@@ -208,9 +210,11 @@ func (a *app) run(ctx context.Context, args []string) int {
 				return a.exec(ctx, a.personsPasskeysCommand(), args[2:])
 			case "remove-passkey":
 				return a.exec(ctx, a.personsRemovePasskeyCommand(), args[2:])
+			case "logouts":
+				return a.exec(ctx, a.personsLogoutsCommand(), args[2:])
 			}
 		}
-		_, _ = fmt.Fprintf(a.stderr, "sluis: persons: expected the command hold, release, holds, passkeys or remove-passkey\n\n%s", usageText)
+		_, _ = fmt.Fprintf(a.stderr, "sluis: persons: expected the command hold, release, holds, passkeys, remove-passkey or logouts\n\n%s", usageText)
 		return cli.ExitUsage
 	case "audit":
 		if len(args) > 1 && args[1] == "verify" {

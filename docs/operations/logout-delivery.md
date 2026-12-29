@@ -37,8 +37,14 @@ A record of a delivery given up and no record at all are different things: each 
 2. Fix what the reason points at.
 3. End the session in the application, by its `sid`, with the application's own means. sluis does not send a given-up delivery again: the item stays in the store, marked dead, until 24 hours after the session ended, and then it is gone.
 
+## Which applications were told about a person
+
+The alarm and its record name no person. To start from the person, for example after their account was stolen, run [`sluis persons logouts`](/reference/cli/#which-programs-were-told). It lists every application where a session of that person ended in the last 24 hours, and says whether it was told, is not reached yet, was given up or has no address.
+
+A finished delivery stays in the store for this list until 24 hours after the session ended. It holds the client, the `sid` and a keyed hash of the person, and no name or account.
+
 ## What is not counted
 
-- A delivery whose client was removed, or whose address was removed, is dropped.
+- An application that declares no `backchannel_logout_uri`, or lost it while a delivery waited, is not told and raises no alarm. The list of a person shows it as `no logout address`.
 - When every replica of `session` is down for the 24 hours that a delivery lives, it expires without a try and without a count.
 - Pending deliveries are not part of a backup: after a restore they are not sent ([Restore from a backup](/operations/restore/)).

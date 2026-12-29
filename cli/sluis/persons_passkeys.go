@@ -89,7 +89,7 @@ func (a *app) personsRemovePasskeyCommand() command {
 			if err != nil {
 				return err
 			}
-			return personsRemovePasskey(ctx, way, person, passkey, !keep, res)
+			return a.personsRemovePasskey(ctx, way, person, passkey, !keep, res)
 		},
 	}
 }
@@ -239,7 +239,7 @@ func shown(s string) string {
 	return s
 }
 
-func personsRemovePasskey(ctx context.Context, way personsWay, person, passkey string, end bool, res *result) error {
+func (a *app) personsRemovePasskey(ctx context.Context, way personsWay, person, passkey string, end bool, res *result) error {
 	reply, err := way.removePasskey(ctx, person, passkey)
 	switch {
 	case err == nil:
@@ -270,6 +270,8 @@ func personsRemovePasskey(ctx context.Context, way personsWay, person, passkey s
 		res.Text = said
 		return fmt.Errorf("persons: the passkey IS removed; the sign-ins of the person were NOT all ended (%s): %w", way.endAfterRemoval(person), err)
 	}
-	res.Text = said + "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded)
+	var programs string
+	programs, out.programsOut = a.told(ctx, way, person)
+	res.Text = said + "\n" + endedText(out.SignInsEnded, out.ApplicationsEnded, out.AgentSessionsEnded) + "\n" + programs
 	return nil
 }

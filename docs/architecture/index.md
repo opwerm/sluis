@@ -244,6 +244,7 @@ A web application that keeps a session of its own sets `backchannel_logout_uri` 
 - **The request** is a `POST` with the form field `logout_token`. A 2xx answer ends the delivery. A 400 says that the application refused the token, and it is not tried again. Every other answer, a redirect included, and no answer within 10 seconds are retried with a new token.
 - **A sign-out never waits** for an application and never fails because of one. It writes what is owed in the same step as the end of the session, and `session` sends it from a loop. The waits start at 10 seconds, double to at most an hour, and stop after 20 attempts, about 11 hours.
 - **A delivery that is given up** stays in the store until 24 hours have passed, is in the audit log, and counts on `sluis_logout_dead_letter_total` ([A logout that was not delivered](/operations/logout-delivery/)).
+- **An operator can see who was told.** What became of a delivery stays in the store until 24 hours after the end of the session, also when the application answered. An application without an address has an entry too, which is never sent. An entry names the person by a keyed hash, and no subject or account. `sluis persons logouts` lists the entries of a person, one line for each application, and the commands that end another person's sign-ins show them at once ([Commands](/reference/cli/#which-programs-were-told); [ADR 0108](/decisions/0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended/)).
 
 #### Second factor
 
