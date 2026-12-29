@@ -27,7 +27,7 @@ use sluis_proto::sluis::console::v2alpha1::{
 };
 use sluis_proto::sluis::entry::v2alpha1::RateWindow;
 use sluis_proto::sluis::exchange::v2alpha1::{
-    ExchangeService, ExchangeServiceExt, TokenExchangeRequest,
+    ExchangeService, ExchangeServiceExt, KeyRequest, TokenExchangeRequest,
 };
 use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_proto::sluis::key::v2alpha1::{
@@ -86,6 +86,8 @@ struct Calls {
     passkey_register: Vec<PasskeyRegisterRequest>,
     passkey_signin: Vec<PasskeySignInRequest>,
     exchange: Vec<TokenExchangeRequest>,
+    /// The requests for a storage key.
+    key: Vec<KeyRequest>,
     search: Vec<SearchRequest>,
     /// Every call of `kv`: the method and the request, and the `Authorization` header it came with.
     kv: Vec<(String, Option<String>)>,
@@ -662,6 +664,15 @@ impl ExchangeService for FakeExchange {
             .unwrap()
             .exchange
             .push(r.to_owned_message());
+        self.0.answer()
+    }
+
+    async fn key(
+        &self,
+        _: RequestContext,
+        r: ServiceRequest<'_, KeyRequest>,
+    ) -> ServiceResult<HttpReply> {
+        self.0.calls.lock().unwrap().key.push(r.to_owned_message());
         self.0.answer()
     }
 }
@@ -6328,6 +6339,75 @@ async fn end_session_takes_its_parameters_from_any_origin_and_refuses_the_rest()
     .await;
     assert_eq!(r.status, 200);
     assert_eq!(up.fake.calls.lock().unwrap().sign_out[0].decision, "stay");
+}
+
+// ---------------------------------------------------------------- /credentials/<target>
+
+/// A program asks for a storage key as an AWS SDK does (ADR 0107): a GET with its token as the header and no word before it. The
+/// token goes to `exchange` as it came, and neither it nor the target is in the record of `entry`.
+#[tokio::test]
+async fn a_request_for_a_storage_key_goes_to_exchange_as_it_came() {
+    let up = up().await;
+    let token = ("Authorization", "not.checked.here");
+    let r = http(&up, "GET", "/credentials/build-cache", &[token], b"").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.h("cache-control"), Some("no-store"));
+    // Without a token the call still goes to exchange, which refuses it and records the refusal.
+    http(&up, "GET", "/credentials/b2", &[], b"").await;
+    let seen = up.fake.calls.lock().unwrap().key.clone();
+    let seen: Vec<_> = seen
+        .iter()
+        .map(|k| (k.target.as_str(), k.authorization.as_str()))
+        .collect();
+    assert_eq!(seen, [("build-cache", "not.checked.here"), ("b2", "")]);
+    let rec = last_record(&up);
+    assert_eq!(rec["metadata"]["event_code"], "entry.credentials");
+    let all = serde_json::to_string(&*up.fake.emitted.lock().unwrap()).unwrap();
+    assert!(!all.contains("not.checked") && !all.contains("build-cache"));
+}
+
+#[tokio::test]
+async fn what_is_no_request_for_a_storage_key_ends_at_the_edge() {
+    let up = up().await;
+    let long = format!("/credentials/{}", "a".repeat(64));
+    let two = [("Authorization", "a"), ("Authorization", "b")];
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], u16);
+    let cases: [Case; 11] = [
+        ("GET", "/credentials", &[], 404),
+        ("GET", "/credentials/", &[], 404),
+        ("GET", "/credentials/a/b", &[], 404),
+        ("GET", "/credentials/-a", &[], 404),
+        ("GET", "/credentials/A", &[], 404),
+        ("GET", "/credentials/a%2fb", &[], 404),
+        ("GET", "/credentials/..", &[], 404),
+        ("GET", &long, &[], 404),
+        ("POST", "/credentials/a", &[], 405),
+        ("GET", "/credentials/a?role=x", &[], 400),
+        ("GET", "/credentials/a", &two, 400),
+    ];
+    for (m, path, h, want) in cases {
+        let r = http(&up, m, path, h, b"").await;
+        assert_eq!(r.status, want, "{m} {path}: {}", r.text());
+    }
+    assert!(up.fake.calls.lock().unwrap().key.is_empty());
+}
+
+/// Every target is one bucket for a source address, and another address is not refused for it.
+#[tokio::test]
+async fn a_flood_for_storage_keys_from_one_address_is_refused_after_its_limit() {
+    let up = up_with(|b| b.credentials_address = lim(2, 3600)).await;
+    let mut got = Vec::new();
+    for t in ["a", "b", "c"] {
+        let path = format!("/credentials/{t}");
+        got.push(http(&up, "GET", &path, &[(XFF, A)], b"").await);
+    }
+    assert_eq!(statuses(&got), [200, 200, 429]);
+    assert_eq!(got[2].h("retry-after"), Some("5"));
+    let rec = last_record(&up);
+    assert_eq!(rec["status_code"], "rate_credentials_address");
+    let other = http(&up, "GET", "/credentials/a", &[(XFF, B)], b"").await;
+    assert_eq!(other.status, 200);
+    assert_eq!(up.fake.calls.lock().unwrap().key.len(), 3);
 }
 
 // ---------------------------------------------------------------- KvService
