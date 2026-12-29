@@ -12,6 +12,8 @@ v1 keeps its own roadmap on the [sluis v1 board](https://github.com/orgs/truvity
 
 The first goal is one real installation that runs on v2 instead of v1: a self-hosted one on three boards ([ADR 0077](/decisions/0077-the-boards-installation-is-brought-up-before-the-lambda-installation/)). The stages below lead there. Each ends with a test on a board, and each takes from the milestones only what that installation needs. A stage has no date.
 
+The numbers are not the whole order. Since 2026-12-29 the keys come first: [the keys for other programs](#later) and stage 7 are worked on before stage 6. Of stage 6, a small console comes first (people, sign-ins, agents, holds and passkeys), and the rest follows.
+
 | Stage | What it brings | State |
 |---|---|---|
 | **1. Platform** | sluis installed, upgraded and rolled back on a board from packages, with one command | Done |
@@ -113,7 +115,7 @@ After parity. The add-on replaces OpenBao.
 
 **Done when** an operator gets an SSH certificate and a PostgreSQL client certificate from a sluis token.
 
-The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation needs Cloudflare, so that add-on is in [stage 6](#delivery-order), and so is Slack, which its v1 serves today. The GitHub add-on left stage 6 on 2026-12-29: the CI jobs of that installation get their GitHub tokens [from GitHub itself](/integrations/github/#when-you-do-not-need-it). Reading people and groups from a directory, Google Workspace or Microsoft Entra, is in the design and has no stage. Google Workspace left stage 6 on 2026-12-29: that installation has a few people, who are [named in its configuration](/integrations/google-workspace/#when-you-do-not-need-the-directory). Signing in with a Google account does not need the directory and stays in stage 8.
+The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The first installation needs Cloudflare, so that add-on is in [stage 6](#delivery-order). Slack is in stage 6 too, and nothing in that installation waits for it. The GitHub add-on left stage 6 on 2026-12-29: the CI jobs of that installation get their GitHub tokens [from GitHub itself](/integrations/github/#when-you-do-not-need-it). Reading people and groups from a directory, Google Workspace or Microsoft Entra, is in the design and has no stage. Google Workspace left stage 6 on 2026-12-29: that installation has a few people, who are [named in its configuration](/integrations/google-workspace/#when-you-do-not-need-the-directory). Signing in with a Google account does not need the directory and stays in stage 8.
 
 ## Keys and signing, decided on 2026-11-30
 
@@ -143,7 +145,7 @@ These are not planned. Their records are superseded, and their requirement rows 
 
 **Staff keys** are Backlog: card binding per employee, and a company's own OpenPGP keys for its staff synced to their GitHub accounts ([0043](/decisions/0043-a-person-binds-their-own-keys-to-their-identity-in-sluis/), [0042](/decisions/0042-sluis-syncs-company-issued-openpgp-keys-to-staff-github-accounts/)). Binding is for staff and operators only: a customer has no sluis session ([0052](/decisions/0052-a-customer-has-no-sluis-session-so-0043-binds-staff-keys-only/)). No milestone waits for them. They need the hardware-attested sign-in, the directory and `adapter-github` first.
 
-**Keys for other programs** are planned and have no stage: a program locks its own data with a key that sluis keeps and never gives out. The decision is [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/). It comes after stage 7 at the earliest, because it needs keys on hardware, a second board, and boards that cosign each other's audit log ([ADR 0094](/decisions/0094-the-audit-logs-key-stays-in-key-and-the-other-boards-must-cosign-the-log/), a proposal) or a written exception from that. Nothing in the stages waits for it.
+**Keys for other programs** are being built and have no stage: a program locks its own data with a key that sluis keeps and never gives out. The decision is [ADR 0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/). The service is built and tried with test keys first. It holds nothing real before stage 7, because that needs keys on hardware, a second board, and boards that cosign each other's audit log ([ADR 0094](/decisions/0094-the-audit-logs-key-stays-in-key-and-the-other-boards-must-cosign-the-log/), a proposal) or a written exception from that.
 
 **An SSH agent in the `sluis` command,** so that `ssh` and `git` use a short-lived certificate without a key file, is planned with the [SSH add-on](#the-pki-ssh-and-database-add-on), which issues the certificates. An agent for OpenPGP signatures is a later idea with no design.
 
