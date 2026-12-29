@@ -1,0 +1,97 @@
+// Command adapter-cloudflare signs short-lived keys for buckets of Cloudflare R2, for a grant that policy sealed (ADR 0107).
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+
+	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
+	"sluis.id/actors/adapter-cloudflare/internal/mintd"
+	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
+	"sluis.id/gen/go/sluis/store/v2alpha1/storev2alpha1connect"
+	"sluis.id/kits/go/audit"
+	"sluis.id/kits/go/cli"
+	"sluis.id/kits/go/rpc"
+	"sluis.id/kits/go/version"
+)
+
+// flags holds the flags beyond the common ones. A flag left empty takes the socket layout of the plan: the sockets
+// are named by the boundary.
+type flags struct {
+	storeSocket, transportSocket, keySocket string
+}
+
+func (f *flags) add(fs *flag.FlagSet) {
+	fs.StringVar(&f.storeSocket, "store-socket", "", "the socket of store@ (default /run/sluis/store/<boundary>.sock)")
+	fs.StringVar(&f.transportSocket, "transport-socket", "", "the emit socket of the audit transport (default /run/sluis/audit/<boundary>/emit.sock)")
+	fs.StringVar(&f.keySocket, "key-socket", "", "the socket of key@ for this actor (default /run/sluis/key/<boundary>/adapter-cloudflare/key.sock)")
+}
+
+func (f *flags) service(c cli.Flags) (*mintd.Service, error) {
+	if c.Boundary == "" {
+		return nil, cli.Usage(fmt.Errorf("required: --boundary"))
+	}
+	orDefault := func(v, def string) string {
+		if v != "" {
+			return v
+		}
+		return def
+	}
+	storeSocket := orDefault(f.storeSocket, filepath.Join("/run/sluis/store", c.Boundary+".sock"))
+	transportSocket := orDefault(f.transportSocket, filepath.Join("/run/sluis/audit", c.Boundary, "emit.sock"))
+	keySocket := orDefault(f.keySocket, filepath.Join("/run/sluis/key", c.Boundary, mintd.Actor, "key.sock"))
+
+	hc, url := rpc.Dial(storeSocket)
+	cfg, err := mintd.NewConfig(storev2alpha1connect.NewStoreServiceClient(hc, url, rpc.ClientOptions()...))
+	if err != nil {
+		return nil, err
+	}
+	th, turl := rpc.Dial(transportSocket)
+	kh, kurl := rpc.Dial(keySocket)
+	keys := keyv2alpha1connect.NewKeyServiceClient(kh, kurl, rpc.ClientOptions()...)
+	em, err := audit.New(audit.Config{
+		Actor: mintd.Actor, Boundary: c.Boundary, Release: version.Version,
+		Transport: transportv1alpha1connect.NewTransportServiceClient(th, turl, rpc.ClientOptions()...),
+		Keys:      keys,
+	})
+	if err != nil {
+		return nil, cli.Usage(err)
+	}
+	return mintd.New(mintd.Options{
+		Boundary: c.Boundary, Config: cfg, Keys: keys, Audit: em,
+	})
+}
+
+func main() {
+	var f flags
+	cli.Main(mintd.Actor, commands(&f), f.add)
+}
+
+func commands(f *flags) cli.Commands {
+	return cli.Commands{
+		Serve: func(ctx context.Context, c cli.Flags) error {
+			if c.Socket == "" {
+				return cli.Usage(fmt.Errorf("required: --socket"))
+			}
+			s, err := f.service(c)
+			if err != nil {
+				return err
+			}
+			return s.Serve(ctx, c.Socket)
+		},
+		Check: func(ctx context.Context, c cli.Flags) error {
+			s, err := f.service(c)
+			if err != nil {
+				return err
+			}
+			if bad := s.Check(ctx); len(bad) > 0 {
+				slog.Error("check failed", "paths", bad)
+				return cli.Refused(bad...)
+			}
+			return nil
+		},
+	}
+}

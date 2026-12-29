@@ -631,6 +631,34 @@ var kindBySegment = map[string]int{
 // storeRules: actor, then kind segment, then the verbs (bit i is verbNames[i]; bit 16+i marks the verb as
 // self-scoped).
 var storeRules = map[string]map[string]uint32{
+	"adapter-cloudflare": {
+		"boundary":             0x0000_0043, // get list watch
+		"console-channel":      0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"desired-state":        0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"directory-connection": 0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"directory-group":      0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"directory-membership": 0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"directory-user":       0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"held-change":          0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"integration":          0x0043_0043, // get(self) list(self) watch(self)
+		"integration-secret":   0x0003_0003, // get(self) list(self)
+		"lease":                0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"log-level-override":   0x0043_0043, // get(self) list(self) watch(self)
+		"log-settings":         0x0043_0043, // get(self) list(self) watch(self)
+		"maintenance-mode":     0x0000_0003, // get list
+		"meter":                0x0000_0043, // get list watch
+		"minter-bounds":        0x0000_0043, // get list watch
+		"minter-connection":    0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
+		"minter-secret":        0x0000_0003, // get list
+		"minter-target":        0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
+		"reconcile-target":     0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"replay-guard":         0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"spent-grant":          0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
+		"switch":               0x0003_0003, // get(self) list(self)
+		"tenant":               0x0000_0003, // get list
+		"tunables":             0x0043_0043, // get(self) list(self) watch(self)
+		"usage-emitter":        0x0000_0043, // get list watch
+	},
 	"adapter-github": {
 		"boundary":               0x0000_0043, // get list watch
 		"console-channel":        0x003c_003f, // get list create(self) update(self) delete(self) apply(self)
@@ -1215,6 +1243,10 @@ var storeRules = map[string]map[string]uint32{
 // keyRules: actor, then the scope and the purpose of the key, then the ops (bit i is opNames[i]). The scope is
 // "boundary", "tenant", "kv-store" or "program-key": the purpose `data` is the first two, with different users.
 var keyRules = map[string]map[KeyUse]uint8{
+	"adapter-cloudflare": {
+		{Scope: "boundary", Purpose: "grant"}:   0x02, // open
+		{Scope: "tenant", Purpose: "pseudonym"}: 0x08, // mac
+	},
 	"adapter-github": {
 		{Scope: "boundary", Purpose: "grant"}:   0x02, // open
 		{Scope: "boundary", Purpose: "mac"}:     0x08, // mac
@@ -1325,13 +1357,14 @@ var keyRules = map[string]map[KeyUse]uint8{
 
 // callees: caller to the sorted callees; the pseudo-callee "transport" is the audit transport.
 var callees = map[string][]string{
+	"adapter-cloudflare":    []string{"key", "store", "transport"},
 	"adapter-github":        []string{"key", "policy", "store", "transport"},
 	"adapter-slack":         []string{"key", "policy", "store", "transport"},
 	"adapter-upstream-oidc": []string{"key", "policy", "store", "transport"},
 	"ca":                    []string{"key", "store", "transport"},
 	"console":               []string{"session", "store"},
-	"entry":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
-	"exchange":              []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"},
+	"entry":                 []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
+	"exchange":              []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"},
 	"exporter":              []string{"key", "policy", "store", "transport"},
 	"indexer":               []string{"key", "policy", "store", "transport"},
 	"key":                   []string{"store", "transport"},
@@ -1350,24 +1383,25 @@ var callees = map[string][]string{
 
 // callers: callee to the sorted callers.
 var callers = map[string][]string{
+	"adapter-cloudflare":    []string{"entry", "exchange"},
 	"adapter-github":        []string{"entry", "exchange"},
 	"adapter-slack":         []string{"entry", "exchange"},
 	"adapter-upstream-oidc": []string{"entry", "exchange", "session"},
 	"ca":                    []string{"exchange"},
 	"console":               []string{"entry"},
 	"exchange":              []string{"entry", "session"},
-	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
+	"key":                   []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
 	"kv":                    []string{"entry"},
 	"policy":                []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "exchange", "exporter", "indexer", "kv", "programs", "reader", "session", "ssh-ca", "writer"},
 	"session":               []string{"console", "entry"},
 	"signer":                []string{"exchange", "session"},
 	"ssh-ca":                []string{"entry"},
-	"store":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"},
-	"transport":             []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"},
+	"store":                 []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"},
+	"transport":             []string{"adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"},
 }
 
 // uidNames: the append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs"}
+var uidNames = []string{"entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs", "adapter-cloudflare"}
 
 // driverOwners: the user of a driver to the actor that owns it.
 var driverOwners = map[string]string{
@@ -1397,6 +1431,7 @@ var actors = []Actor{
 	{Name: "ca", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "ssh-ca", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"policy"}, Egress: nil},
 	{Name: "adapter-upstream-oidc", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "provider-api"}, Calls: []string{"policy"}, Egress: []string{"upstream-idp", "directory-api"}},
+	{Name: "adapter-cloudflare", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "adapter-github", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "provider-api"}, Calls: []string{"policy"}, Egress: []string{"github-api"}},
 	{Name: "adapter-slack", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "provider-api"}, Calls: []string{"policy"}, Egress: []string{"slack-api"}},
 	{Name: "store", Family: "data", Language: "Rust", Holder: true, Ports: []string{"config-source", "secret-source", "durable", "temp", "keys", "audit-emit"}, Calls: nil, Egress: []string{"engine", "config-store", "secret-store"}},
@@ -1421,14 +1456,15 @@ var actorIndex = map[string]int{
 	"ca":                    8,
 	"ssh-ca":                9,
 	"adapter-upstream-oidc": 10,
-	"adapter-github":        11,
-	"adapter-slack":         12,
-	"store":                 13,
-	"exporter":              14,
-	"key":                   15,
-	"writer":                16,
-	"witness":               17,
-	"indexer":               18,
-	"reader":                19,
-	"sluis-node":            20,
+	"adapter-cloudflare":    11,
+	"adapter-github":        12,
+	"adapter-slack":         13,
+	"store":                 14,
+	"exporter":              15,
+	"key":                   16,
+	"writer":                17,
+	"witness":               18,
+	"indexer":               19,
+	"reader":                20,
+	"sluis-node":            21,
 }

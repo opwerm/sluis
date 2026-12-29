@@ -490,8 +490,21 @@ async fn the_bridge_wraps_the_raw_values_of_the_block_into_sluis_messages() {
         p.secrets
             .put("installation-client-secret--example-app", SECRET);
         p.secrets.put("upstream-secret--workforce", SECRET);
+        p.secrets.put("minter-secret--example-cache", SECRET);
     })
     .await;
+
+    f.as_("adapter-cloudflare");
+    let item = f
+        .get("minter-secret", "", "example-cache")
+        .await
+        .unwrap()
+        .item;
+    let s = pb::MinterSecret::decode_from_slice(&item.value).unwrap();
+    assert_eq!(
+        (s.parent.as_str(), s.secret.as_slice()),
+        ("example-cache", SECRET)
+    );
 
     f.as_("session");
     let raw = state_get(&f, "installation-client-secret", "", "example-app")

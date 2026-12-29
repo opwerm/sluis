@@ -45,6 +45,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 | [`ca`](#ca) | work | add-on | yes | no | Go | one per boundary | `actor:ca` |
 | [`ssh-ca`](#ssh-ca) | work | add-on | planned | no | Rust | one per boundary | `actor:ssh-ca` |
 | [`adapter-upstream-oidc`](#adapter-upstream-oidc) | work | core | yes | no | Go | one per boundary | `actor:adapter-upstream-oidc` |
+| [`adapter-cloudflare`](#adapter-cloudflare) | work | add-on | yes | no | Go | one per boundary | `actor:adapter-cloudflare` |
 | [`adapter-github`](#adapter-github) | work | add-on | planned | no | Go | one per boundary | `actor:adapter-github` |
 | [`adapter-slack`](#adapter-slack) | work | core | planned | no | Go | one per boundary | `actor:adapter-slack` |
 | [`store`](#store) | data | core | yes | yes | Rust | one per boundary | `actor:store` |
@@ -240,6 +241,24 @@ Federates sign-in from an upstream identity provider: it does the code exchange 
 - **Requirement areas:** [FED](/requirements/fed/).
 - **Standards:** ST-28 OIDC Core 1.0; ST-29 OIDC Discovery.
 - **Issues:** [#916](https://github.com/truvity/sluis/issues/916), [#807](https://github.com/truvity/sluis/issues/807); label `actor:adapter-upstream-oidc`.
+
+### `adapter-cloudflare`
+
+Signs short-lived keys for buckets of Cloudflare R2 for a grant that policy sealed, from one parent key for each service (ADR 0107). It calls nobody: a key is signed here, and Cloudflare is not asked.
+
+- **Family:** work; holds no credential at rest.
+- **Layer:** add-on ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
+- **Contracts:** `CredentialMinter`.
+- **Language:** Go, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says.
+- **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes.
+- **Ports:** `data`, `keys`, `audit-emit`.
+- **Calls:** none.
+- **Egress:** none.
+- **Key purposes:** `grant` (open), `pseudonym` (mac).
+- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0025](/decisions/0025-integrations/), [ADR 0107](/decisions/0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service/).
+- **Requirement areas:** [EXCH](/requirements/exch/).
+- **Standards:** none.
+- **Issues:** [#816](https://github.com/truvity/sluis/issues/816), [#817](https://github.com/truvity/sluis/issues/817); label `actor:adapter-cloudflare`.
 
 ### `adapter-github`
 

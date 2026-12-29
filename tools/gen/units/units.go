@@ -425,6 +425,9 @@ var actorSpecs = map[string]actorSpec{
 	// no credential: the client secret of an Upstream is the secret kind UpstreamSecret, which store@ serves to it from
 	// the secret source (REQ-ISO-106), so the unit has no LoadCredential=.
 	"adapter-upstream-oidc": {},
+	// actors/adapter-cloudflare: as the other adapter. The parent keys of its targets are the secret kind MinterSecret, which
+	// store@ serves to it, and it calls nobody outside.
+	"adapter-cloudflare": {},
 }
 
 // writerDriver is the driver whose directory the read-only blob driver reads.

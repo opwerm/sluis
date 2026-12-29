@@ -5,6 +5,8 @@
 
 Proposal: [issue #997](https://github.com/truvity/sluis/issues/997).
 
+> **Amended 2026-12-29:** the keys for buckets of Cloudflare R2 are signed inside sluis, by `adapter-cloudflare`, and are no objects at the vendor. For them the rules about counting mints and comparing them with the vendor's list (REQ-EXCH-022 to REQ-EXCH-026) and the `SpentGrant` of a mint do not hold ([0107](/decisions/0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service/)). Every other minter keeps them.
+
 ## Context
 
 [0002](/decisions/0002-families-of-actors/) says that the work actor of an integration is an adapter, named `adapter-<vendor>@<boundary>`, that it holds no credential at rest, and that it returns facts or carries out effects that core has authorised. It does not say what an adapter may return, how core authorises an effect before it runs, what each kind of integration is called, how a tenant's connection reaches an adapter, or for which targets a credential may be minted at all. Every integration is written against this contract.

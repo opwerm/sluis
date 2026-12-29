@@ -21,6 +21,7 @@ dir /v/drv-writer 61015 61515 1770
 dir /v/export-public 61031 61031 0755
 dir /v/exporter-config 0 0 0755
 dir /v/forwarder-tls 61027 61027 0500
+dir /v/key-adapter-cloudflare 61014 61736 2750
 dir /v/key-adapter-github 61014 61710 2750
 dir /v/key-adapter-slack 61014 61711 2750
 dir /v/key-adapter-upstream-oidc 61014 61709 2750
@@ -42,12 +43,14 @@ dir /v/key-store 61014 61712 2750
 dir /v/key-witness 61014 61716 2750
 dir /v/key-writer 61014 61715 2750
 dir /v/rqlite-data 60999 60999 0700
+dir /v/run-adapter-cloudflare 61036 61036 0751
 dir /v/run-adapter-upstream-oidc 61009 61009 0751
 dir /v/run-console 61002 61002 0751
 dir /v/run-entry 61000 61000 0751
 dir /v/run-exchange 61003 61003 0751
 dir /v/run-key 61014 61014 0751
 dir /v/run-key/dev 61014 61014 0751
+dir /v/run-key/dev/adapter-cloudflare 61014 61014 0751
 dir /v/run-key/dev/adapter-github 61014 61014 0751
 dir /v/run-key/dev/adapter-slack 61014 61014 0751
 dir /v/run-key/dev/adapter-upstream-oidc 61014 61014 0751

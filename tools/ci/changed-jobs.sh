@@ -93,7 +93,7 @@ judge_restore() {
         .github/workflows/* | .github/actions/* | .github/devbox/* | .github/dependabot.yaml) return 0 ;;
         .golangci.yaml | .goreleaser.yaml | tools/ci/*) return 0 ;;
         # The other actors and drivers, and the parts of the kits that the programs under test are not built of.
-        actors/adapter-upstream-oidc/* | actors/ca/* | actors/console/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
+        actors/adapter-cloudflare/* | actors/adapter-upstream-oidc/* | actors/ca/* | actors/console/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
         actors/policy/* | actors/programs/* | actors/reader/* | actors/session/* | actors/signer/* | actors/writer/*) return 0 ;;
         actors/README.md | drivers/README.md | drivers/indexer/* | drivers/writer/* | cli/README.md) return 0 ;;
         kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/k8stoken/* | kits/go/lifetime/* | kits/go/tokencert/*) return 0 ;;
@@ -185,7 +185,7 @@ judge() {
         cli/sluis/* | tests/jwtbcp/*) mark go rust -- "$said" ;;
 
         # Trees of Go that neither the other modules nor the Rust workspace read.
-        cli/* | actors/ca/* | actors/exchange/* | actors/session/* | actors/writer/* | actors/adapter-upstream-oidc/*) mark go -- "$said" ;;
+        cli/* | actors/ca/* | actors/exchange/* | actors/session/* | actors/writer/* | actors/adapter-cloudflare/* | actors/adapter-upstream-oidc/*) mark go -- "$said" ;;
         tests/auditcatalogue/* | tests/conformance/* | tests/deny/* | tests/deps/* | tests/e2e/* | tests/jwtbcp/* | tests/keys/*) mark go -- "$said" ;;
         # A test of the release tools reads the glibc floor here (tools/release/pkgs/native_test.go).
         tools/gen/units/boards_scripts_test.go) mark go tools -- "$said" ;;
