@@ -15,6 +15,12 @@ GitHub plays the most kinds of integration, and it is the GitHub add-on ([0044](
 - **A new engineer's signing key reaches their GitHub account** without an upload by hand, follows each yearly renewal, and leaves with them. Only the keys the company issued are touched ([0042](/decisions/0042-sluis-syncs-company-issued-openpgp-keys-to-staff-github-accounts/)).
 - **An infrastructure-as-code run** gets a token for the organisation it manages, instead of a personal access token, and **self-hosted runners register** with an App that can only manage runners.
 
+## When you do not need it
+
+A CI job that needs only a GitHub token can get it from GitHub, with no stored key and without sluis. Since December 2026 a private GitHub App can trust a workflow directly ([GitHub's documentation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), a public preview when this was written). You name the repository, the workflow file, the branch and the events on the App. It fits when the App and the workflow are in one organisation and each set of permissions has an App of its own, because every workflow that the App trusts can use all of its permissions.
+
+This add-on is for the other cases: programs outside GitHub Actions, permissions that differ for each caller, more than one organisation, or one place for the rules and the audit log.
+
 ## Integration kinds
 
 | Kind | What it does for GitHub |
