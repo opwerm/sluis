@@ -598,12 +598,10 @@ services:
     group_add:
       - "61001"
       - "61003"
-      - "61009"
       - "61012"
       - "61024"
       - "61027"
       - "61032"
-      - "61036"
       - "61700"
     network_mode: none
     volumes:
@@ -614,8 +612,6 @@ services:
       - run-session:/run/sluis/session:ro
       - run-exchange:/run/sluis/exchange:ro
       - run-kv:/run/sluis/kv:ro
-      - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
-      - run-adapter-cloudflare:/run/sluis/adapter-cloudflare:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -626,7 +622,6 @@ services:
       store: { condition: service_healthy }
       key: { condition: service_healthy }
       signer: { condition: service_healthy }
-      adapter-upstream-oidc: { condition: service_healthy }
       session: { condition: service_healthy }
       exchange: { condition: service_healthy }
 

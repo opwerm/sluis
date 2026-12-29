@@ -269,7 +269,7 @@ Which actor calls which, besides the data, keys and audit-emit ports. The graph 
 
 | Actor | Calls | Called by |
 |---|---|---|
-| [`entry`](/reference/actors/#entry) | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console), [`kv`](/reference/actors/#kv), [`ssh-ca`](/reference/actors/#ssh-ca), any adapter | none |
+| [`entry`](/reference/actors/#entry) | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console), [`kv`](/reference/actors/#kv), [`ssh-ca`](/reference/actors/#ssh-ca), [`adapter-github`](/reference/actors/#adapter-github) | none |
 | [`signin`](/reference/actors/#signin) | [`policy`](/reference/actors/#policy), [`signer`](/reference/actors/#signer), [`exchange`](/reference/actors/#exchange), [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`entry`](/reference/actors/#entry), [`console`](/reference/actors/#console) |
 | [`console`](/reference/actors/#console) | [`signin`](/reference/actors/#signin) | [`entry`](/reference/actors/#entry) |
 | [`exchange`](/reference/actors/#exchange) | [`policy`](/reference/actors/#policy), [`signer`](/reference/actors/#signer), [`ca`](/reference/actors/#ca), any adapter | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin) |
@@ -279,10 +279,10 @@ Which actor calls which, besides the data, keys and audit-emit ports. The graph 
 | [`programs`](/reference/actors/#programs) | [`policy`](/reference/actors/#policy) | none |
 | [`ca`](/reference/actors/#ca) | none | [`exchange`](/reference/actors/#exchange) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry) |
-| [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange) |
-| [`adapter-cloudflare`](/reference/actors/#adapter-cloudflare) | none | [`entry`](/reference/actors/#entry), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`policy`](/reference/actors/#policy) | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-cloudflare`](/reference/actors/#adapter-cloudflare) | none | [`exchange`](/reference/actors/#exchange) |
 | [`adapter-github`](/reference/actors/#adapter-github) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`exchange`](/reference/actors/#exchange) |
-| [`adapter-slack`](/reference/actors/#adapter-slack) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-slack`](/reference/actors/#adapter-slack) | [`policy`](/reference/actors/#policy) | [`exchange`](/reference/actors/#exchange) |
 | [`exporter`](/reference/actors/#exporter) | [`policy`](/reference/actors/#policy) | none |
 | [`writer`](/reference/actors/#writer) | [`policy`](/reference/actors/#policy) | none |
 | [`indexer`](/reference/actors/#indexer) | [`policy`](/reference/actors/#policy) | none |
