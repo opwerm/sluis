@@ -1499,6 +1499,9 @@ actions:
       # the token's issuer and jti, by which two uses of one token are found.
       workload:
         fields: {id: {type: text, required: true}, pod: {type: ident, required: true}, pod_uid: {type: ident, required: true}, proof_sha384: {type: hex96, required: true}}
+      # A key for a target of MinterBounds (ADR 0107): the target, and the end of the key in seconds since 1970. Never the key.
+      key:
+        fields: {target: {type: ident, required: true}, expires_at: {type: uint}}
     example:
       tenant: acme
       subject: true
@@ -1506,6 +1509,22 @@ actions:
       sluis:
         token: {audience: client-2}
         client: {id: client-1, method: client_secret_basic, authenticated: true}
+
+  - name: exchange.key
+    roll_forward: none
+    actor: exchange
+    class: 3002
+    activity: {id: 99, name: Credential Mint}
+    outcomes: [success]
+    tenant: optional
+    policy: optional
+    fields: *exchange
+    example:
+      tenant: acme
+      policy: {decision_id: dec-1, digest: v1, policy_ids: [p1], decision: allowed}
+      sluis:
+        workload: {id: "spiffe://sluis.example/k8s/main/ns/runners/sa/runner", pod: runner-1, pod_uid: 0c8e3f3c-7a55-4f0e-8f39-5f0a4c1a9b11, proof_sha384: "abababababababababababababababababababababababababababababababababababababababababababababababab"}
+        key: {target: build-cache, expires_at: 1793754000}
 
   - name: exchange.refused
     roll_forward: none

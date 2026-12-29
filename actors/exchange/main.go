@@ -12,6 +12,7 @@ import (
 
 	"atoom.id/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
 	"sluis.id/actors/exchange/internal/exchanged"
+	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	"sluis.id/gen/go/sluis/policy/v2alpha1/policyv2alpha1connect"
 	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
@@ -25,7 +26,7 @@ import (
 // flags holds the flags beyond the common ones. A flag left empty takes the socket layout of the plan: the sockets
 // are named by the boundary.
 type flags struct {
-	storeSocket, transportSocket, keySocket, policySocket, signerSocket string
+	storeSocket, transportSocket, keySocket, policySocket, signerSocket, cloudflareSocket string
 }
 
 func (f *flags) add(fs *flag.FlagSet) {
@@ -34,6 +35,7 @@ func (f *flags) add(fs *flag.FlagSet) {
 	fs.StringVar(&f.keySocket, "key-socket", "", "the socket of key@ for this actor (default /run/sluis/key/<boundary>/exchange/key.sock)")
 	fs.StringVar(&f.policySocket, "policy-socket", "", "the socket of policy (default /run/sluis/policy/<boundary>.sock)")
 	fs.StringVar(&f.signerSocket, "signer-socket", "", "the socket of signer (default /run/sluis/signer/<boundary>.sock)")
+	fs.StringVar(&f.cloudflareSocket, "adapter-cloudflare-socket", "", "the socket of adapter-cloudflare, asked only for a target of MinterBounds (default /run/sluis/adapter-cloudflare/<boundary>.sock)")
 }
 
 func (f *flags) service(c cli.Flags) (*exchanged.Service, error) {
@@ -51,6 +53,7 @@ func (f *flags) service(c cli.Flags) (*exchanged.Service, error) {
 	keySocket := orDefault(f.keySocket, filepath.Join("/run/sluis/key", c.Boundary, exchanged.Actor, "key.sock"))
 	policySocket := orDefault(f.policySocket, filepath.Join("/run/sluis/policy", c.Boundary+".sock"))
 	signerSocket := orDefault(f.signerSocket, filepath.Join("/run/sluis/signer", c.Boundary+".sock"))
+	cloudflareSocket := orDefault(f.cloudflareSocket, filepath.Join("/run/sluis/adapter-cloudflare", c.Boundary+".sock"))
 
 	sh, surl := rpc.Dial(storeSocket)
 	st := storev2alpha1connect.NewStoreServiceClient(sh, surl, rpc.ClientOptions()...)
@@ -76,12 +79,14 @@ func (f *flags) service(c cli.Flags) (*exchanged.Service, error) {
 	}
 	ph, purl := rpc.Dial(policySocket)
 	gh, gurl := rpc.Dial(signerSocket)
+	mh, murl := rpc.Dial(cloudflareSocket)
 	return exchanged.New(exchanged.Options{
 		Boundary: c.Boundary, Config: cfg,
 		Directory: dir,
 		Policy:    policyv2alpha1connect.NewPolicyServiceClient(ph, purl, rpc.ClientOptions()...),
 		Signer:    signerv2alpha1connect.NewSignerServiceClient(gh, gurl, rpc.ClientOptions()...),
 		Audit:     em,
+		Minter:    integrationv2alpha1connect.NewCredentialMinterServiceClient(mh, murl, rpc.ClientOptions()...),
 	})
 }
 

@@ -47,6 +47,7 @@ const (
 	// A Kubernetes token (ADR 0109).
 	reasonNotBound      = "not_bound"      // it names no pod, or has no jti
 	reasonTokenAudience = "token_audience" // it is not for sluis alone
+	reasonTarget        = "target"         // a request for a key names no target that can exist (ADR 0107)
 	reasonTokenLife     = "token_life"     // it lives longer than an hour, or does not say since when
 
 	// The path of a front that exchanges an agent's token (ADR 0097).
