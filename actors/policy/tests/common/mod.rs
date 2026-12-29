@@ -15,6 +15,7 @@ use buffa::Message as _;
 use connectrpc::error::ErrorCode;
 use connectrpc::{RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream};
 use policy::engine::{Engine, Inputs, PolicyDoc};
+use policy::program::{Identity, Program, Programs};
 use policy::service::{Deps, Service};
 use serde_json::Value;
 use sluis_audit::{Config as AuditConfig, Emitter};
@@ -63,14 +64,51 @@ pub fn local_inputs() -> Inputs {
         vocabulary: local("vocabulary.yaml").into_bytes(),
         links: Vec::new(),
         stores: local_stores(),
+        trust_domain: local_document("boundary")["default"]["trust_domain"]
+            .as_str()
+            .unwrap()
+            .into(),
+        programs: local_programs(),
     }
+}
+
+/// One config document of the local installation, its items by id.
+fn local_document(segment: &str) -> BTreeMap<String, Value> {
+    serde_json::from_str(&local(&format!("../config/{segment}.json"))).unwrap()
+}
+
+/// The programs of the local installation (`config/program-keys.json`).
+pub fn local_programs() -> Programs {
+    let list = |v: &Value| {
+        let items = v.as_array().map(Vec::as_slice).unwrap_or_default();
+        items.iter().map(|k| k.as_str().unwrap().into()).collect()
+    };
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    local_document("program-keys")
+        .into_iter()
+        .map(|(name, d)| {
+            let identities = d["identities"].as_array().unwrap().iter();
+            let program = Program {
+                keys: list(&d["keys"]),
+                identities: identities
+                    .map(|i| Identity {
+                        cluster: text(&i["cluster"]),
+                        namespace: text(&i["namespace"]),
+                        service_account: text(&i["service_account"]),
+                        open: list(&i["open"]),
+                        seal: list(&i["seal"]),
+                    })
+                    .collect(),
+            };
+            (name, program)
+        })
+        .collect()
 }
 
 /// The KV stores of the local installation (`config/kv-store.json`), with their groups.
 pub fn local_stores() -> policy::kv::Stores {
-    let docs: BTreeMap<String, Value> =
-        serde_json::from_str(&local("../config/kv-store.json")).unwrap();
-    docs.into_iter()
+    local_document("kv-store")
+        .into_iter()
         .map(|(name, d)| {
             let groups = d["groups"].as_array().unwrap().iter();
             (
@@ -246,13 +284,17 @@ impl KeyService for Keys {
 
 // ---- store@ -----------------------------------------------------------------------------
 
-/// A fake store@ that serves the three config kinds `policy` reads.
+/// A fake store@ that serves the config kinds `policy` reads.
 #[derive(Default)]
 pub struct Store {
     pub vocabulary: Mutex<Vec<u8>>,
     /// `(file id, Cedar text)`.
     pub policies: Mutex<Vec<(String, String)>>,
     pub stores: Mutex<policy::kv::Stores>,
+    pub trust_domain: Mutex<String>,
+    pub programs: Mutex<Programs>,
+    /// The segment of a kind that this store does not serve.
+    pub without: Mutex<&'static str>,
     pub down: Mutex<bool>,
 }
 
@@ -265,6 +307,8 @@ impl Store {
             .map(|d| (d.file.clone(), d.cedar.clone()))
             .collect();
         *self.stores.lock().unwrap() = inputs.stores.clone();
+        *self.trust_domain.lock().unwrap() = inputs.trust_domain.clone();
+        *self.programs.lock().unwrap() = inputs.programs.clone();
     }
 }
 
@@ -293,6 +337,18 @@ impl StoreService for Store {
         }
         let req = request.to_owned_message();
         let a = req.address.into_option().unwrap();
+        if a.kind == "boundary" && a.id == "default" && *self.without.lock().unwrap() != "boundary"
+        {
+            let value = cfg::Boundary {
+                name: "dev".into(),
+                trust_domain: self.trust_domain.lock().unwrap().clone(),
+                ..cfg::Boundary::default()
+            };
+            return Response::ok(GetResponse {
+                item: item("boundary", "default", value.encode_to_vec()).into(),
+                ..GetResponse::default()
+            });
+        }
         if a.kind != "grant-vocabulary" || a.id != "default" {
             return Err(refusal(ErrorCode::NotFound, "absent", ""));
         }
@@ -322,6 +378,33 @@ impl StoreService for Store {
                     ..cfg::KvStore::default()
                 };
                 item("kv-store", name, v.encode_to_vec())
+            });
+            return Response::ok(ListResponse {
+                items: items.collect(),
+                ..ListResponse::default()
+            });
+        }
+        if req.kind == "program-keys" && *self.without.lock().unwrap() != "program-keys" {
+            let programs = self.programs.lock().unwrap();
+            let items = programs.iter().map(|(name, p)| {
+                let list = |s: &std::collections::BTreeSet<String>| s.iter().cloned().collect();
+                let v = cfg::ProgramKeys {
+                    keys: list(&p.keys),
+                    identities: p
+                        .identities
+                        .iter()
+                        .map(|i| cfg::ProgramIdentity {
+                            cluster: i.cluster.clone(),
+                            namespace: i.namespace.clone(),
+                            service_account: i.service_account.clone(),
+                            open: list(&i.open),
+                            seal: list(&i.seal),
+                            ..cfg::ProgramIdentity::default()
+                        })
+                        .collect(),
+                    ..cfg::ProgramKeys::default()
+                };
+                item("program-keys", name, v.encode_to_vec())
             });
             return Response::ok(ListResponse {
                 items: items.collect(),

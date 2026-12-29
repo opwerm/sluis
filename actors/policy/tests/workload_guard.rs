@@ -28,6 +28,8 @@ fn engine() -> Engine {
         vocabulary: local("vocabulary.yaml").into_bytes(),
         links: Vec::new(),
         stores: policy::kv::Stores::new(),
+        trust_domain: String::new(),
+        programs: policy::program::Programs::new(),
     })
     .unwrap()
 }
@@ -167,6 +169,8 @@ fn an_operator_policy_cannot_take_the_id_of_the_guard() {
         vocabulary: local("vocabulary.yaml").into_bytes(),
         links: Vec::new(),
         stores: policy::kv::Stores::new(),
+        trust_domain: String::new(),
+        programs: policy::program::Programs::new(),
     });
     assert!(
         r.is_err(),

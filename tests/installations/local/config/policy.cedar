@@ -249,6 +249,17 @@ when {
   principal has environment && principal.environment == "release"
 };
 
+// ---- The keys of a program --------------------------------------------------------------
+
+// What a `ProgramKeys` document lists is allowed with no rule, and a rule can only take away (ADR 0110). The job that makes
+// the keys of `photos` never reads the root key, also when somebody adds that right to the document by mistake.
+@id("photos-keeper-never-opens-root")
+forbid (
+  principal == Workload::"spiffe://dev.local.test/k8s/home/ns/photos/sa/photos-keeper",
+  action == Action::"program.open",
+  resource == ProgramKey::"photos.root"
+);
+
 // ---- Reading the audit log -------------------------------------------------------------
 
 // The reader of the local installation may ask for a grant to open any tenant's evidence in any log (ADR 0028

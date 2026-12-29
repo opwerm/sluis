@@ -1,6 +1,26 @@
 {
- "about": "Cedar texts and the KV stores and groups that their rules name. actors/policy/tests/kv_name_vectors.rs checks every row against cedar-policy, the parser (which is why the policy actor holds the proof); actors/store/src/config/kvnames.rs reads the same rows with its small lexer, and the two must agree. names is the set of what the entities KvStore, KvGroup and KvNode of the policies and templates name, each with the @id of its rule; of a KvNode it is the store, the part before the first slash.",
+ "about": "Cedar texts and the KV stores and groups, and the programs and keys of programs, that their rules name. actors/policy/tests/kv_name_vectors.rs checks every row against cedar-policy, the parser (which is why the policy actor holds the proof); actors/store/src/config/kvnames.rs reads the same rows with its small lexer, and the two must agree. names is the set of what the entities KvStore, KvGroup, KvNode, Program and ProgramKey of the policies and templates name, each with the @id of its rule; of a KvNode it is the store, the part before the first slash.",
  "cases": [
+  {
+   "name": "a program in the head",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource in Program::\"photos\");",
+   "names": [{"rule": "r", "what": "program", "name": "photos"}]
+  },
+  {
+   "name": "a key of a program with its full name",
+   "cedar": "@id(\"r\")\nforbid (principal, action == Action::\"program.open\", resource == ProgramKey::\"photos.root\");",
+   "names": [{"rule": "r", "what": "program key", "name": "photos.root"}]
+  },
+  {
+   "name": "a program, a key and a store in one condition",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource) when { resource in [Program :: \"a\", ProgramKey::\"b.c\"] || resource in KvStore::\"d\" };",
+   "names": [{"rule": "r", "what": "program", "name": "a"}, {"rule": "r", "what": "program key", "name": "b.c"}, {"rule": "r", "what": "store", "name": "d"}]
+  },
+  {
+   "name": "a type test of a key names nothing",
+   "cedar": "@id(\"r\")\nforbid (principal, action, resource is ProgramKey);",
+   "names": []
+  },
   {
    "name": "a store in the head",
    "cedar": "@id(\"r\")\npermit (principal, action, resource in KvStore::\"a\");",

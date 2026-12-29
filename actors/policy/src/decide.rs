@@ -15,6 +15,7 @@ use sluis_proto::sluis::policy::v2alpha1::{Authentication, DecideRequest};
 use crate::engine::{Engine, Reason, uid_of};
 use crate::kv::{Place, Target};
 use crate::node_root;
+use crate::program;
 use crate::vocab::GrantName;
 
 /// What an action asks about and who may ask it.
@@ -31,6 +32,8 @@ struct Spec {
     token: bool,
     /// What a KV action is asked about; `None` for every other action. The person's grant names are found first here too.
     kv: Option<Place>,
+    /// Whether the question is a workload's about keys of programs ([`crate::program`]).
+    program: bool,
     /// Whether the question is a person's about other people (ADR 0098, ADR 0099, ADR 0106): the resource is one of them, named by
     /// an account, or the boundary for [`HOLDS`], which is about everybody. The asker's grant names are found first here
     /// too.
@@ -59,6 +62,24 @@ const fn kv_action(name: &'static str, place: Place, ops: &'static [&'static str
         every_tenant: false,
         token: false,
         kv: Some(place),
+        program: false,
+        account: false,
+        verbs: &[],
+        ops,
+    }
+}
+
+/// An action on keys of programs (ADR 0093, ADR 0110): a workload's, asked by `programs`. Its grant names the keys and has the one
+/// operation the action is about, and never `mac`: no program has a keyed hash made.
+const fn program_action(name: &'static str, ops: &'static [&'static str]) -> Spec {
+    Spec {
+        name,
+        principals: &[program::WORKLOAD],
+        askers: &["programs"],
+        every_tenant: false,
+        token: false,
+        kv: None,
+        program: true,
         account: false,
         verbs: &[],
         ops,
@@ -97,6 +118,7 @@ const fn operator_action(
         every_tenant: false,
         token: false,
         kv: None,
+        program: false,
         account: true,
         verbs,
         ops,
@@ -105,7 +127,7 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 22] = [
+const ACTIONS: [Spec; 24] = [
     // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
     // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
     // is refused. The allow hands out nothing: `exchange` uses no grant of it.
@@ -116,6 +138,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: false,
         token: true,
         kv: None,
+        program: false,
         account: false,
         verbs: &[],
         ops: &[],
@@ -138,6 +161,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: false,
         token: true,
         kv: None,
+        program: false,
         account: false,
         verbs: &["get", "list", "create", "update", "delete", "apply"],
         // No mac: a person's subject is made of no key (ADR 0019), and the boundary's mac key and the tenant's
@@ -153,6 +177,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: false,
         token: true,
         kv: None,
+        program: false,
         account: false,
         verbs: &["get", "list", "create", "update"],
         ops: &["seal", "open"],
@@ -164,6 +189,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: false,
         token: false,
         kv: None,
+        program: false,
         account: false,
         verbs: &[],
         ops: &["seal"],
@@ -175,6 +201,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: true,
         token: false,
         kv: None,
+        program: false,
         account: false,
         verbs: &[],
         ops: &["open"],
@@ -186,6 +213,7 @@ const ACTIONS: [Spec; 22] = [
         every_tenant: true,
         token: false,
         kv: None,
+        program: false,
         account: false,
         verbs: &[],
         ops: &["open"],
@@ -199,6 +227,8 @@ const ACTIONS: [Spec; 22] = [
     kv_action("kv.undelete", Place::Secret, KV_CHANGES),
     kv_action("kv.destroy", Place::Secret, KV_CHANGES),
     kv_action("kv.rewrap", Place::Store, KV_CHANGES),
+    program_action(program::OPEN, &["open"]),
+    program_action(program::SEAL, &["seal"]),
 ];
 
 /// The most a request may carry of each repeated or long field.
@@ -269,6 +299,8 @@ pub struct Verdict {
     pub why: &'static str,
     /// The store and the path of a KV action.
     pub kv: Option<Target>,
+    /// The workload and the keys of an action on keys of programs.
+    pub program: Option<program::Asked>,
     /// Policies that errored while deciding.
     pub errors: usize,
 }
@@ -405,6 +437,16 @@ impl Engine {
             .ok_or(invalid("action"))?;
         if !spec.askers.contains(&caller) {
             return Err(forbidden("action"));
+        }
+        if spec.program {
+            return self.decide_program(spec.name, req);
+        }
+        // A fact of another question is refused and never left out: the asker would think it was weighed.
+        if req.workload.is_set() {
+            return Err(invalid("workload"));
+        }
+        if !req.program_keys.is_empty() {
+            return Err(invalid("program_keys"));
         }
         // Root on a node is no principal of the schema: the question is answered apart from every policy, or refused.
         if let Some(node) = node_root::node_of(req) {
@@ -652,6 +694,7 @@ impl Engine {
                 ""
             },
             kv: target,
+            program: None,
             errors: e.errors,
         })
     }

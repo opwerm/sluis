@@ -199,6 +199,24 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("BackupPlan", "recipients[].public_key", Pin),
     ("BackupPlan", "audit_log_copy_interval", Duration),
     ("BackupPlan", "one_recovery_key_until", Show),
+    ("ProgramTrust", "audience", Show),
+    ("ProgramTrust", "issuers[].issuer", Url),
+    ("ProgramTrust", "issuers[].cluster", Show),
+    ("ProgramTrust", "issuers[].keys[].kid", Show),
+    ("ProgramTrust", "issuers[].keys[].kty", Show),
+    ("ProgramTrust", "issuers[].keys[].n", Pin),
+    ("ProgramTrust", "issuers[].keys[].e", Show),
+    ("ProgramTrust", "issuers[].keys[].crv", Show),
+    ("ProgramTrust", "issuers[].keys[].x", Pin),
+    ("ProgramTrust", "issuers[].keys[].y", Pin),
+    ("ProgramTrust", "issuers[].keys[].alg", Show),
+    ("ProgramTrust", "issuers[].keys[].use", Show),
+    ("ProgramKeys", "keys[]", Show),
+    ("ProgramKeys", "identities[].cluster", Show),
+    ("ProgramKeys", "identities[].namespace", Show),
+    ("ProgramKeys", "identities[].service_account", Show),
+    ("ProgramKeys", "identities[].open[]", Show),
+    ("ProgramKeys", "identities[].seal[]", Show),
     // The payload of these two is not a mapping of items. store@ does not interpret either (policy does), so each is
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),
@@ -1035,6 +1053,14 @@ mod tests {
                 "BackupPlan",
                 include_str!("../../../../schema/backup-plan/v1/backup-plan.schema.json"),
             ),
+            (
+                "ProgramTrust",
+                include_str!("../../../../schema/program-trust/v1/program-trust.schema.json"),
+            ),
+            (
+                "ProgramKeys",
+                include_str!("../../../../schema/program-keys/v1/program-keys.schema.json"),
+            ),
         ];
         SCHEMAS
             .iter()
@@ -1064,7 +1090,7 @@ mod tests {
             swept >= 40,
             "the sweep found {swept} keys: have the schemas changed shape?"
         );
-        assert_eq!(keys.len(), 13, "{:?}", keys.keys().collect::<Vec<_>>());
+        assert_eq!(keys.len(), 15, "{:?}", keys.keys().collect::<Vec<_>>());
 
         let readable: Vec<_> = sluis_registry::kinds()
             .iter()

@@ -76,7 +76,7 @@ One request has at most 64 KiB and 64 values. One identity may make 60 calls a m
 
 ## Follow-ups
 
-- The rows [REQ-KEYS-306](/requirements/keys/#REQ-KEYS-306) to REQ-KEYS-319 say what is tested ([#2117](https://github.com/truvity/sluis/issues/2117)).
+- The rows [REQ-KEYS-306](/requirements/keys/#REQ-KEYS-306) to REQ-KEYS-322 say what is tested ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Until atoom's listener takes a port that is handed over, a test board uses one that binds by itself. It holds no real key ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - The memory of the unit is measured on a board, and its limit follows ([#2117](https://github.com/truvity/sluis/issues/2117)).
 - Open, from 0093: how a person's tool proves who it acts for ([#2117](https://github.com/truvity/sluis/issues/2117)).

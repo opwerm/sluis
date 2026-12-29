@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! The KV stores and groups that the rules of a Policy text name, as store@ reads them without a Cedar parser, against the parser:
+//! The KV stores and groups, and the programs and their keys, that the rules of a Policy text name, as store@ reads them without a Cedar parser, against the parser:
 //! every row of `kits/conformance/policy/kv-name-vectors.json` is parsed here by `cedar-policy`, and the names it says must be the
 //! entities of the policies. store@'s reader (actors/store/src/config/kvnames.rs) reads the same rows, so the two cannot differ on
 //! a text that Cedar accepts (REQ-KV-040, policy.md "KV stores and paths").
@@ -11,8 +11,8 @@ use serde_json::Value;
 
 const VECTORS: &str = include_str!("../../../kits/conformance/policy/kv-name-vectors.json");
 
-/// `(rule, store or group, name)`.
-type Names = BTreeSet<(String, &'static str, String)>;
+/// `(rule, what is named, name)`.
+type Names = BTreeSet<(String, String, String)>;
 
 fn collect(rule: &str, j: &Value, out: &mut Names) {
     match j {
@@ -23,10 +23,12 @@ fn collect(rule: &str, j: &Value, out: &mut Names) {
                     "KvGroup" => ("group", id.as_str()),
                     "KvStore" => ("store", id.as_str()),
                     "KvNode" => ("store", id.split('/').next().unwrap()),
+                    "Program" => ("program", id.as_str()),
+                    "ProgramKey" => ("program key", id.as_str()),
                     _ => ("", ""),
                 };
                 if !what.is_empty() {
-                    out.insert((rule.to_owned(), what, name.to_owned()));
+                    out.insert((rule.to_owned(), what.to_owned(), name.to_owned()));
                 }
             }
             m.values().for_each(|v| collect(rule, v, out));
@@ -70,15 +72,8 @@ fn cedar_finds_the_kv_names_of_every_vector_as_the_vectors_say() {
             .unwrap()
             .iter()
             .map(|n| {
-                (
-                    n["rule"].as_str().unwrap().to_owned(),
-                    if n["what"] == "store" {
-                        "store"
-                    } else {
-                        "group"
-                    },
-                    n["name"].as_str().unwrap().to_owned(),
-                )
+                let text = |k: &str| n[k].as_str().unwrap().to_owned();
+                (text("rule"), text("what"), text("name"))
             })
             .collect();
         assert_eq!(got, want, "{name}");

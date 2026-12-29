@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sluis.id/schema/program-trust/v1/program-trust.schema.json",
+  "title": "A ProgramTrust document",
+  "type": "object",
+  "properties": {
+    "default": {
+      "$ref": "#/$defs/ProgramTrust"
+    }
+  },
+  "required": [
+    "default"
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "ProgramIssuer": {
+      "type": "object",
+      "description": "ProgramIssuer is one cluster whose ServiceAccounts may be programs.",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "pattern": "^https?://.",
+          "description": "the issuer URL of the cluster's ServiceAccount tokens: http or https; https outside development (the loader)"
+        },
+        "cluster": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]{1,128}$",
+          "description": "the name of the cluster, a part of the name of each of its workloads, and the name that ProgramKeys uses"
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/TrustedKey"
+          },
+          "description": "the public keys of the issuer"
+        }
+      },
+      "required": [
+        "issuer",
+        "cluster",
+        "keys"
+      ],
+      "unevaluatedProperties": false
+    },
+    "ProgramTrust": {
+      "type": "object",
+      "description": "ProgramTrust is the kind ProgramTrust (0110 \"Who asks\"); id \"default\": the clusters whose ServiceAccount tokens the actor `programs` takes from a program that asks for its keys (0093). No document means that no program is served. There is no address of a key set in it: the keys of a cluster stand here, and nothing is ever fetched. What the loader adds: the boundary has a trust domain, no issuer and no cluster is there twice, the keys are sound, the issuer is not the boundary's own, and the audience is one that nothing else of sluis takes.",
+      "properties": {
+        "audience": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "the one audience of every token of a program: the address the programs ask at, such as \"https://keys.example.com\""
+        },
+        "issuers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/ProgramIssuer"
+          }
+        }
+      },
+      "required": [
+        "audience",
+        "issuers"
+      ],
+      "unevaluatedProperties": false
+    },
+    "TrustedKey": {
+      "type": "object",
+      "description": "TrustedKey is one public key of a trusted issuer, a JWK (RFC 7517) written member by member, as a key set publishes it. It has no private member: a declaration that holds one is refused. store@ also checks the size of an RSA key and that the point of an EC key is on its curve.",
+      "properties": {
+        "kid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "the key id that the header of a token names; unique among the keys of the issuer"
+        },
+        "kty": {
+          "type": "string",
+          "enum": [
+            "RSA",
+            "EC"
+          ]
+        },
+        "n": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "e": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "crv": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "P-256",
+            "P-384"
+          ]
+        },
+        "x": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "y": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "alg": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "RS256",
+            "ES256",
+            "ES384"
+          ]
+        },
+        "use": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "sig"
+          ]
+        }
+      },
+      "required": [
+        "kid",
+        "kty"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

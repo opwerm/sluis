@@ -25,6 +25,7 @@ use sluis_registry::Scope;
 
 pub mod kvid;
 pub mod lease;
+pub mod programid;
 pub mod ratebound;
 pub mod ratewindow;
 pub mod revocation;

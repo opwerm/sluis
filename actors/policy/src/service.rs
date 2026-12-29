@@ -23,6 +23,7 @@ use crate::decide::{Refused, Verdict};
 use crate::engine::Engine;
 use crate::grant::{self, KEY_OPS, STORE_VERBS};
 use crate::node_root::{NODE_ROOT, node_of};
+use crate::program::WORKLOAD;
 
 /// What the service is made of.
 pub struct Deps {
@@ -106,6 +107,14 @@ fn wire_kv(v: &Verdict) -> Option<KvTarget> {
     })
 }
 
+/// The workload that was decided on, for the audit record of the asker.
+fn workload_id(v: &Verdict) -> String {
+    v.program
+        .as_ref()
+        .map(|p| p.workload.clone())
+        .unwrap_or_default()
+}
+
 /// The store verbs and key operations of a grant: what the asker asked for, cut to what its action
 /// may ever allow and to what the registry gives the asker at all. Narrow, never widen.
 fn narrowed(
@@ -151,6 +160,8 @@ impl Service {
             asker: who.name,
             principal_type: principal
                 .filter(|t| matches!(*t, "Person" | "Actor" | NODE_ROOT))
+                // The question of a workload names it by its facts and has no principal.
+                .or(req.workload.is_set().then_some(WORKLOAD))
                 .unwrap_or("unknown"),
             subject: None,
             // A name that was refused is not recorded: it may be no name.
@@ -216,6 +227,8 @@ impl Service {
             "Person"
         } else if node_of(&req).is_some() {
             NODE_ROOT
+        } else if verdict.program.is_some() {
+            WORKLOAD
         } else {
             "Actor"
         };
@@ -252,6 +265,7 @@ impl Service {
                 digest,
                 decision_id,
                 kv: wire_kv(&verdict).into(),
+                workload_id: workload_id(&verdict),
                 ..DecideResponse::default()
             }));
         };
@@ -273,9 +287,11 @@ impl Service {
         }
         // The grant of a KV action names the store that was decided on, and no tenant: no tenant owns a store, and key@ opens the key
         // of a store under no other grant (ADR 0047 "The sealed grant names stores").
-        let subject = match &verdict.kv {
-            Some(t) => grant::Subject::Stores(vec![t.store.clone()]),
-            None => grant::Subject::Tenant(&verdict.tenant),
+        // The grant of an action on keys of programs names exactly the keys that were decided on.
+        let subject = match (&verdict.program, &verdict.kv) {
+            (Some(p), _) => grant::Subject::ProgramKeys(p.keys.clone()),
+            (_, Some(t)) => grant::Subject::Stores(vec![t.store.clone()]),
+            _ => grant::Subject::Tenant(&verdict.tenant),
         };
         let g = grant::build(grant::Parts {
             boundary: &engine.boundary,
@@ -315,6 +331,7 @@ impl Service {
             decision_id,
             expires_at,
             kv: wire_kv(&verdict).into(),
+            workload_id: workload_id(&verdict),
             ..DecideResponse::default()
         }))
     }

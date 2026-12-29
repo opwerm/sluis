@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sluis.id/schema/program-keys/v1/program-keys.schema.json",
+  "title": "A ProgramKeys document",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {
+    "pattern": "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$",
+    "maxLength": 128
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/ProgramKeys"
+  },
+  "$defs": {
+    "ProgramIdentity": {
+      "type": "object",
+      "description": "ProgramIdentity is one Kubernetes ServiceAccount and what it may do with the keys of a program. The loader refuses one that is there twice, in one program or in two, one with no right, a right to a key that `keys` does not list, a cluster that ProgramTrust does not name, and a name that no Kubernetes object has.",
+      "properties": {
+        "cluster": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]{1,128}$",
+          "description": "the cluster, as ProgramTrust names it"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]{1,253}$"
+        },
+        "service_account": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]{1,253}$"
+        },
+        "open": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "seal": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "cluster",
+        "namespace",
+        "service_account"
+      ],
+      "unevaluatedProperties": false
+    },
+    "ProgramKeys": {
+      "type": "object",
+      "description": "ProgramKeys is the kind ProgramKeys (0110 \"Who asks\"): one program, keyed by its name, which is 1 to 32 characters of a-z, 0-9, \"-\" and \"_\" and not \"-\" alone (the loader). It is the whole list of who reaches a key of the program: a rule of Policy can only forbid more. A key that is taken out of `keys` can no longer be opened, and nothing is erased.",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$"
+          },
+          "description": "the names of the keys, each of the form of the program's name. The key of a program is named \"\u003cprogram\u003e.\u003ckey\u003e\""
+        },
+        "identities": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/ProgramIdentity"
+          },
+          "description": "who may use them. None is a program whose keys nobody reaches"
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

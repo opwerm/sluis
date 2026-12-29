@@ -304,12 +304,12 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 		t.Fatalf("the local set: exit %d: %s %s", got, ta.out, ta.err)
 	}
 	checks := ta.object(t)["checks"].([]any)
-	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 34
+	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 36
 	// config kinds (the state block loads every config kind, ADR 0066), how each of the 4 confidential clients
 	// authenticates, the class of each of the 8 clients that sign a person in, the scopes of the 2 resources with agents,
 	// the limits of agent sessions, the 1 upstream that declares how sluis learns that a person has left,
 	// the lock mode of the audit log and the set.
-	if len(checks) != 54 {
+	if len(checks) != 56 {
 		t.Fatalf("checks = %v", checks)
 	}
 	if c := checks[1].(map[string]any); c["name"] != "installation" || c["result"] != "not-run" {
@@ -450,6 +450,36 @@ func TestConfigCheckRefusesARuleForAnUndeclaredKVStore(t *testing.T) {
 			if out := ta.err.String(); !strings.Contains(out, "fail set: Policy default: ") ||
 				!strings.Contains(out, c.want+", which no KvStore document declares") {
 				t.Errorf("stderr = %s", out)
+			}
+		})
+	}
+}
+
+// TestConfigCheckRefusesARuleForAnUndeclaredKeyOfAProgram is the same for the keys of programs: a rule that names a program or a
+// key that no ProgramKeys document declares would never match.
+//
+// verifies: REQ-KEYS-320
+func TestConfigCheckRefusesARuleForAnUndeclaredKeyOfAProgram(t *testing.T) {
+	if testing.Short() {
+		t.Skip("SKIP: -short: the test builds the store executable")
+	}
+	helper := storeHelper(t)
+	for _, c := range []struct{ name, file, old, repl, want string }{
+		{"the rule has another name", "policy.cedar", `ProgramKey::"photos.root"`, `ProgramKey::"photos.rot"`, `"photos.rot"`},
+		{"the program has another name", "program-keys.json", `"photos": {`, `"pictures": {`, `"photos.root"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := copyLocal(t)
+			replaceIn(t, filepath.Join(src, c.file), c.old, c.repl)
+			docs, bootstrap := seedLocal(t, src)
+			ta := newTestApp(t)
+			if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
+				t.Fatalf("exit %d: %s", got, ta.err)
+			}
+			want := `fail set: Policy default: the rule "photos-keeper-never-opens-root" names the key of a program ` + c.want +
+				", which no ProgramKeys document declares"
+			if out := ta.err.String(); !strings.Contains(out, want) {
+				t.Errorf("stderr = %s\nwant %s", out, want)
 			}
 		})
 	}

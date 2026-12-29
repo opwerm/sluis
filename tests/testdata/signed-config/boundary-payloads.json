@@ -52,6 +52,31 @@
    "refused_path": "device_verification_client"
   },
   {
+   "name": "the trust domain of the workloads",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: example.test\n",
+   "read": {
+    "name": "dev",
+    "kind": "environment",
+    "level": "L2",
+    "environment": "production",
+    "issuer": "https://sluis.example.test",
+    "uid_block": 0,
+    "default_tenant": "",
+    "trust_domain": "example.test",
+    "declared_kinds": []
+   }
+  },
+  {
+   "name": "a trust domain in upper case",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: Example.test\n",
+   "refused_path": "trust_domain"
+  },
+  {
+   "name": "a trust domain with a slash inside",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: example/test\n",
+   "refused_path": "trust_domain"
+  },
+  {
    "name": "production, the least",
    "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n",
    "read": {

@@ -589,6 +589,30 @@ kinds:
     backed_up: no
     notes: "One key-value store, keyed by its name (ADR 0047): the groups that rules of policy may name, the versions kept, whether a write must carry `cas`, and how long a deleted value is kept. No tenant owns a store. policy reads the groups, and kv the rest. The store has a data key of its own, purpose `secret`."
 
+  - name: ProgramTrust
+    serves: work
+    scope: boundary
+    class: config
+    treatment: plain
+    profile: Fixed
+    writer: IaC
+    readers: [programs]
+    exportable: no
+    backed_up: no
+    notes: "The clusters whose ServiceAccount tokens a program may show (ADR 0110): the issuer, the name and the public keys of each, and one audience for all. Id `default`. Nothing in it is an address to fetch from."
+
+  - name: ProgramKeys
+    serves: work
+    scope: boundary
+    class: config
+    treatment: plain
+    profile: Fixed
+    writer: IaC
+    readers: [programs, policy]
+    exportable: no
+    backed_up: no
+    notes: "One program, keyed by its name (ADR 0093, 0110): the names of its keys, and which ServiceAccount may open and which may seal each. It is the whole list: a rule of Policy can only forbid more. The keys themselves are data keys, purpose `program`."
+
   - name: KvSecret
     serves: work
     scope: boundary

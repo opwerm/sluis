@@ -29,7 +29,7 @@ This page keeps its address, `/reference/signed-config/`, and its file name, `si
 
 - **The payload is the file as it was reviewed, byte for byte.**
 - **The format depends on the kind.** The opaque kinds are one item, `default`, which is the payload as it is: a policy kind (`Policy`, `RegulatedPartyPolicy`) is Cedar text, and `GrantVocabulary` is the vocabulary file itself, which `policy` parses. Every other kind is JSON in the standard Protobuf JSON mapping ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#what-sluis-adopts-from-atooms-choices)): a duration is a number of seconds with the unit `s` (`"900s"`, not `15m`), bytes are base64, and an enum is its name. The bootstrap file keeps its own format ([Format](/reference/bootstrap-file/#format)).
-- **A JSON payload is a mapping from item id to item,** read under the block's strict profile: one JSON object, no duplicate member at any depth, at most 64 levels, each id an id of an address and each item an object. A singleton kind has one item, with the id `default` (`Boundary`, `KeyPlan`, `TokenLifetime`, `ExchangeTrust`, `RateBound`, `BackupPlan`). A keyed kind uses the name of each item as its id, for example `workforce` for an `Upstream` and `sluis-cli` for an `InstallationClient`.
+- **A JSON payload is a mapping from item id to item,** read under the block's strict profile: one JSON object, no duplicate member at any depth, at most 64 levels, each id an id of an address and each item an object. A singleton kind has one item, with the id `default` (`Boundary`, `KeyPlan`, `TokenLifetime`, `ExchangeTrust`, `ProgramTrust`, `RateBound`, `BackupPlan`). A keyed kind uses the name of each item as its id, for example `workforce` for an `Upstream` and `sluis-cli` for an `InstallationClient`.
 - **The message is the schema** ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). The block parses each item into the kind's message in `sluis.config.v2alpha1` and validates it with the message's protovalidate rules, standard and CEL; then store@'s config-set hook checks what a message cannot state ([The snapshot](#the-snapshot)). An unknown field is refused, so a retired field such as the `secret` of an `Upstream` or an `InstallationClient` is refused too, and an error names a path and a rule, never a value.
 - **The JSON Schemas are for editors and the Go kit.** They are committed under `schema/<kind>/v<N>/` with the `$id` `https://sluis.id/schema/<kind>/v<N>/<kind>.schema.json`, and store@ no longer runs them at load. `Upstream` and `InstallationClient` have a `v2` schema without `secret`; the opaque kinds have none. A schema states the form of a value and is never stricter than the block's parse; the vectors that hold the Go and Rust schema readers to one another are [`schema-vectors.json`](https://github.com/opwerm/sluis/blob/v0.1.0-alpha.1/kits/conformance/config/schema-vectors.json) and [`domain-vectors.json`](https://github.com/opwerm/sluis/blob/v0.1.0-alpha.1/kits/conformance/config/domain-vectors.json).
 - **A source written in YAML is converted once.** `go run ./tools/configjson -w FILE.yaml` writes the JSON of a YAML source beside it, durations in seconds; it refuses an unknown key, so remove a `secret` field first. The local installation's documents were converted by it.
@@ -64,6 +64,9 @@ store@ loads the documents of its boundary as one set and swaps it atomically; t
    - every KV store and group that a rule of the `Policy` names, also as the store of a path, is one a `KvStore` document declares, because a rule for another one never matches ([KV stores and paths](/reference/policy/#kv-stores-and-paths), [REQ-KV-040](/requirements/kv/#REQ-KV-040)). The refusal names the rule's `@id` and the name. store@ reads them with the same lexer;
    - the `registration_client` of `SignInMethods` names an `InstallationClient` that signs people in (public or confidential), because a passkey registration is admitted for it ([0017](/decisions/0017-identity-and-sign-in/#passkeys)). The refusal is the same whether the client is missing or is an exchange client. The client's `requires` grants decide who may register a passkey, so an operator pins a dedicated registration client.
    - an entry of `ExchangeTrust` has the proof kind `github-oidc` or `k8s-sa-token`, and an `issuer` that is neither another entry's nor the boundary's own; it has `keys` or a `jwks_uri`, never both; an entry of the proof kind `k8s-sa-token` names its `cluster`, which no other entry has, an audience, and one of the two sources of keys, and the `Boundary` has a `trust_domain` ([The token of a workload](/integrations/kubernetes/#the-token-of-a-workload));
+   - every program and key of a program that a rule of the `Policy` names is one a `ProgramKeys` document declares ([Keys of programs](/reference/policy/#keys-of-programs));
+   - a `ProgramTrust` names each issuer and each cluster once and never the boundary's own issuer, and the `Boundary` has a `trust_domain`. Its audience is no audience of an `ExchangeTrust` entry, of sluis itself, of a client or of a resource, and not the boundary's issuer ([REQ-KEYS-321](/requirements/keys/#REQ-KEYS-321)). A cluster that `ExchangeTrust` names too has the same issuer there ([REQ-KEYS-322](/requirements/keys/#REQ-KEYS-322));
+   - an identity of `ProgramKeys` is on a cluster that the `ProgramTrust` names, has at least one right, has rights only to keys that the document lists, and is there once in all programs together ([Keys for programs](#keys-for-programs));
    - a `KeyPlan` and a `BackupPlan` name [pairs](#the-pairs-of-a-keyplan-and-a-backupplan) and nothing else;
    - a `BackupPlan` always wraps for a recovery key, names each pair once and keeps an archive at least as long as the interval; and a `Boundary` whose environment is `production` has a `BackupPlan` with an `interval`, a `retention`, a `restore` key and a `recovery` key, or the recovery key alone with [`one_recovery_key_until`](#one-recovery-key). There is no default for them, so a production installation that leaves one out does not load ([0010](/decisions/0010-backup-and-recovery/#what-the-archive-holds), [REQ-BACKUP-007](/requirements/backup/#REQ-BACKUP-007), [REQ-BACKUP-039](/requirements/backup/#REQ-BACKUP-039), [REQ-BACKUP-053](/requirements/backup/#REQ-BACKUP-053)). Another environment may have the empty mapping.
 3. **An installation-wide document has the same content in every boundary's source,** and store@ reads its own boundary's only ([0008](/decisions/0008-boundaries-and-tenants/#installation-wide-settings)).
@@ -139,6 +142,49 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 - **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With `--wraps` it also prints `wraps of a form that this release does not open`: the wraps that an older release left. It does not fail for them, but it fails for a data key that has no others.
 - **Keep the file with the state directory.** Without it, a board opens no wrap. No archive holds it.
 - **In memory it stays on the board.** The unit of key@ gives it `--lock-memory`: the process writes no core file, no process of its own user can read its memory, and its memory never goes to swap. key@ does not start when the host does not allow this. The unit has `LimitMEMLOCK=infinity` for it. Without the flag, as in the local installation, nothing of this is done.
+
+### Keys for programs
+
+sluis keeps keys for other programs ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). Two kinds say which. The actor that serves the keys, `programs`, is not built yet; store@ and `sluis config check` already check both kinds, and `policy` decides with `ProgramKeys`.
+
+`ProgramTrust` has one item, `default`: the clusters whose ServiceAccounts may be programs.
+
+| Field | What it holds |
+|---|---|
+| `audience` | the one audience of every token of a program, 1 to 512 characters of printable ASCII, such as `https://keys.example.com` |
+| `issuers[].issuer` | the issuer URL of the cluster's tokens |
+| `issuers[].cluster` | the name of the cluster, which `ProgramKeys` uses and which is a part of the name of each workload |
+| `issuers[].keys` | 1 to 32 public keys of the issuer, as in `ExchangeTrust` |
+
+```json
+{"default": {"audience": "https://keys.example.com",
+  "issuers": [{"issuer": "https://kubernetes.example.com", "cluster": "home",
+    "keys": [{"kid": "example-1", "kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "x": "BASE64URL", "y": "BASE64URL"}]}]}}
+```
+
+There is no field for the address of a key set, because sluis never fetches these keys ([REQ-KEYS-312](/requirements/keys/#REQ-KEYS-312)). When a cluster changes its key, list the new one beside the old one first.
+
+`ProgramKeys` has one item for each program, and the id of the item is the program's name.
+
+| Field | What it holds |
+|---|---|
+| `keys` | the names of 1 to 64 keys |
+| `identities[].cluster`, `namespace`, `service_account` | one ServiceAccount, at most 64 for a program |
+| `identities[].open` | the keys it may open values with |
+| `identities[].seal` | the keys it may seal values with |
+
+```json
+{"photos": {"keys": ["root", "index"], "identities": [
+  {"cluster": "home", "namespace": "photos", "service_account": "photos", "open": ["root", "index"]},
+  {"cluster": "home", "namespace": "photos", "service_account": "photos-keeper", "open": ["index"], "seal": ["root", "index"]}]}}
+```
+
+- **The name of a program and of a key** is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`, and not `-` alone. The key `root` of `photos` is `photos.root` in a rule and in a record.
+- **The list is the most that anybody has.** A rule of the `Policy` can only take away ([Keys of programs](/reference/policy/#keys-of-programs), [REQ-KEYS-320](/requirements/keys/#REQ-KEYS-320)).
+- **A key that leaves the list can no longer be opened,** and nothing is erased. It opens again when it is back in the list.
+- **The names are those of Kubernetes:** a namespace is a DNS label, and a ServiceAccount a DNS subdomain name.
+
+What the loader refuses is [above](#the-snapshot).
 
 ### The facts about a load, and the check before it
 

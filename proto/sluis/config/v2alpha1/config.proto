@@ -485,3 +485,49 @@ message BackupRecipient {
   // file, and `store restore prepare` also with the recovery file that ritueel makes
   bytes public_key = 2 [(buf.validate.field).required = true];
 }
+
+// ProgramTrust is the kind ProgramTrust (0110 "Who asks"); id "default": the clusters whose ServiceAccount tokens the actor
+// `programs` takes from a program that asks for its keys (0093). No document means that no program is served. There is no
+// address of a key set in it: the keys of a cluster stand here, and nothing is ever fetched. What the loader adds: the
+// boundary has a trust domain, no issuer and no cluster is there twice, the keys are sound, the issuer is not the
+// boundary's own, and the audience is one that nothing else of sluis takes.
+message ProgramTrust {
+  // the one audience of every token of a program: the address the programs ask at, such as "https://keys.example.com"
+  string audience = 1 [(buf.validate.field).required = true, (buf.validate.field).string.max_len = 512];
+  repeated ProgramIssuer issuers = 2 [(buf.validate.field).required = true, (buf.validate.field).repeated = {min_items: 1, max_items: 64}];
+}
+
+// ProgramIssuer is one cluster whose ServiceAccounts may be programs.
+message ProgramIssuer {
+  // the issuer URL of the cluster's ServiceAccount tokens: http or https; https outside development (the loader)
+  string issuer = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^https?://."];
+  // the name of the cluster, a part of the name of each of its workloads, and the name that ProgramKeys uses
+  string cluster = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9._-]{1,128}$"];
+  // the public keys of the issuer
+  repeated TrustedKey keys = 3 [(buf.validate.field).required = true, (buf.validate.field).repeated = {min_items: 1, max_items: 32}];
+}
+
+// ProgramKeys is the kind ProgramKeys (0110 "Who asks"): one program, keyed by its name, which is 1 to 32 characters of a-z,
+// 0-9, "-" and "_" and not "-" alone (the loader). It is the whole list of who reaches a key of the program: a rule of
+// Policy can only forbid more. A key that is taken out of `keys` can no longer be opened, and nothing is erased.
+message ProgramKeys {
+  // the names of the keys, each of the form of the program's name. The key of a program is named "<program>.<key>"
+  repeated string keys = 1 [(buf.validate.field).required = true, (buf.validate.field).repeated = {
+    min_items: 1, max_items: 64, unique: true,
+    items: {string: {pattern: "^([a-z0-9_][a-z0-9_-]{0,31}|-[a-z0-9_-]{1,31})$"}}
+  }];
+  // who may use them. None is a program whose keys nobody reaches
+  repeated ProgramIdentity identities = 2 [(buf.validate.field).repeated.max_items = 64];
+}
+
+// ProgramIdentity is one Kubernetes ServiceAccount and what it may do with the keys of a program. The loader refuses one that
+// is there twice, in one program or in two, one with no right, a right to a key that `keys` does not list, a cluster
+// that ProgramTrust does not name, and a name that no Kubernetes object has.
+message ProgramIdentity {
+  // the cluster, as ProgramTrust names it
+  string cluster = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9._-]{1,128}$"];
+  string namespace = 2 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9.-]{1,253}$"];
+  string service_account = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9.-]{1,253}$"];
+  repeated string open = 4 [(buf.validate.field).repeated = {max_items: 64, unique: true, items: {string: {min_len: 1}}}];   // the keys it may open values with
+  repeated string seal = 5 [(buf.validate.field).repeated = {max_items: 64, unique: true, items: {string: {min_len: 1}}}];   // the keys it may seal values with
+}

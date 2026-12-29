@@ -45,7 +45,9 @@ entity Client in [Boundary] = {
 };
 
 // A workload that proved its identity. For a GitHub Actions job the attributes are the claims of
-// its verified token; a name the proof does not carry is absent.
+// its verified token; a name the proof does not carry is absent. For a Kubernetes ServiceAccount
+// (`verifier` is `k8s-sa-token`) they are the cluster, the namespace and the name of the account, and
+// the workload is named `spiffe://<trust domain>/k8s/<cluster>/ns/<namespace>/sa/<name>` (ADR 0022).
 entity Workload = {
   verifier: String,
   repository?: String,
@@ -54,6 +56,9 @@ entity Workload = {
   environment?: String,
   event?: String,
   ref_type?: String,
+  cluster?: String,
+  namespace?: String,
+  service_account?: String,
 };
 
 // A signing key of a boundary, named by its purpose, such as `release-signing`.
@@ -79,6 +84,16 @@ entity KvStore in [KvGroup, Boundary];
 // node is in the node above it, up to the store. So a rule on `infra/apps` holds for everything below that
 // folder, and not for `infra/apps2`.
 entity KvNode in [KvNode, KvStore];
+
+// A program that sluis keeps keys for, named as in its `ProgramKeys` document (ADR 0110).
+entity Program in [Boundary];
+
+// A key of a program, `<program>.<key>`. `open` and `seal` are the workloads that the document of the program lists for
+// this key. The list is the most that anybody has: a rule can only take away.
+entity ProgramKey in [Program] = {
+  open: Set<Workload>,
+  seal: Set<Workload>,
+};
 
 // What the asking actor knows about how the person signed in. A name that the upstream did not
 // send is absent, which a policy reads as unknown.
@@ -113,6 +128,14 @@ action "kv.rewrap" appliesTo {
   principal: Person,
   resource: KvStore,
   context: Authentication,
+};
+
+// A workload asks `programs` to open, or to seal, values with keys of a program (ADR 0093). The question is about one key or
+// several, and one that is denied denies all. What the `ProgramKeys` document lists is allowed with no rule at all.
+action "program.open", "program.seal" appliesTo {
+  principal: Workload,
+  resource: ProgramKey,
+  context: {},
 };
 
 // An operator asks to list, or to end, the browser sign-ins of another person (ADR 0098). The principal is the operator
