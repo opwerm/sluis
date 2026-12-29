@@ -238,12 +238,13 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 
 ## The port of programs
 
-`programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). **It is off until a board has the file that names the address and the certificate:** without it systemd skips the unit, and no port is open. The boundary is `dev` here.
+`programs` serves [keys for other programs](/integrations/program-keys/) on a TCP port of its own ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). It has a package of its own, `sluis-programs`, so a board without it has no such program. **It is off until a board has the file that names the address and the certificate:** without it systemd skips the unit, and no port is open. The boundary is `dev` here.
 
 **It serves a development boundary only.** The actor still opens its port itself, so its unit has a network, and it refuses to start for any other `environment` of the `Boundary`. Put no key behind it that you cannot lose.
 
-1. **Declare the clusters and the keys** in `ProgramTrust` and `ProgramKeys`, and the `trust_domain` in the `Boundary` ([Keys for programs](/reference/signed-config/#keys-for-programs)). The `Boundary` keeps the environment `development`.
-2. **Put the certificate and its key on each board,** as PEM, the certificate with its chain. The name in it is the one that the programs call. sluis does not issue it. The files are read again when they change, so a renewal needs no restart.
+1. **Install the package `sluis-programs`** at the version of the other packages.
+2. **Declare the clusters and the keys** in `ProgramTrust` and `ProgramKeys`, and the `trust_domain` in the `Boundary` ([Keys for programs](/reference/signed-config/#keys-for-programs)). The `Boundary` keeps the environment `development`.
+3. **Put the certificate and its key on each board,** as PEM, the certificate with its chain. The name in it is the one that the programs call. sluis does not issue it. The files are read again when they change, so a renewal needs no restart.
 
    ```bash
    install -d -m 0750 -g sluis-programs-dev /etc/sluis/programs /etc/sluis/programs/dev
@@ -251,8 +252,8 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    install -m 0640 -g sluis-programs-dev tls.key /etc/sluis/programs/dev/tls.key
    ```
 
-3. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall.
-4. **Write `/etc/sluis/programs-dev.env`,** with the address of this board on the network of the programs, never `0.0.0.0`:
+4. **Open the port in the firewall for the hosts of the programs only.** sluis does not change the firewall.
+5. **Write `/etc/sluis/programs-dev.env`,** with the address of this board on the network of the programs, never `0.0.0.0`:
 
    ```ini
    SLUIS_PROGRAMS_LISTEN=192.0.2.11:8443
@@ -260,7 +261,7 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
    SLUIS_PROGRAMS_KEY=/etc/sluis/programs/dev/tls.key
    ```
 
-5. **Start `sluis-programs@dev.service`.** On the test boards, `SLUIS_BOARDS_PROGRAMS=1` makes `boards-deploy` do it; the group of step 2 exists after a first deploy, or after `systemd-sysusers`.
+6. **Start `sluis-programs@dev.service`.** On the test boards, `SLUIS_BOARDS_PROGRAMS=1` makes `boards-deploy` do it; the group of step 3 exists after a first deploy, or after `systemd-sysusers`.
 
 - **It starts without the internet and without sign-in.** It needs store@, `policy`, key@ and the audit writer. A program gets `unavailable` until they are ready, and until the board has its PIN.
 - **A start that fails is tried again without end.** The journal says why: the environment, a certificate that is not valid yet because the clock is wrong, or an address that the board does not have yet.
