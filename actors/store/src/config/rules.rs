@@ -63,7 +63,7 @@ pub const AGENT_SESSIONS: u32 = 5;
 pub const AGENT_SESSIONS_MAX: u32 = 20;
 
 /// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
-pub const CHECKED: [&str; 17] = [
+pub const CHECKED: [&str; 18] = [
     "Boundary",
     "KeyPlan",
     "TokenLifetime",
@@ -78,6 +78,7 @@ pub const CHECKED: [&str; 17] = [
     "SignInMethods",
     "RateBound",
     "KvStore",
+    "MinterBounds",
     "BackupPlan",
     "ProgramTrust",
     "ProgramKeys",
@@ -378,6 +379,7 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "SignInMethods" => sign_in_methods(&decode(bytes)?),
         "RateBound" => rate_bound(&decode(bytes)?),
         "KvStore" => kv_store(id, &decode(bytes)?),
+        "MinterBounds" => minter_bounds(&decode(bytes)?),
         "BackupPlan" => backup_plan(&decode(bytes)?),
         "ProgramTrust" => program_trust(&decode(bytes)?),
         "ProgramKeys" => program_keys(id, &decode(bytes)?),
@@ -1985,6 +1987,105 @@ fn workload(i: &pb::ProgramIdentity) -> programid::Workload<'_> {
         namespace: &i.namespace,
         service_account: &i.service_account,
     }
+}
+
+/// The most targets of an installation, and the most prefixes of one.
+const MINT_TARGETS_MAX: usize = 64;
+const MINT_PREFIXES_MAX: usize = 16;
+const MINT_PREFIX_LEN_MAX: usize = 512;
+/// The life of a key: a shorter one than 15 minutes is renewed all the time, and a stolen one works until its end.
+const MINT_LIFE_MIN: Duration = Duration::from_secs(15 * 60);
+const MINT_LIFE_MAX: Duration = Duration::from_secs(12 * 3600);
+
+/// The name of a target and of a parent key: 1 to 63 characters of a-z, 0-9 and -, and no - at the start.
+fn mint_name(s: &str) -> bool {
+    (1..=63).contains(&s.len())
+        && !s.starts_with('-')
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+/// MinterBounds (ADR 0025, ADR 0107): the targets that the installation hands out keys for.
+fn minter_bounds(m: &pb::MinterBounds) -> F {
+    if m.targets.is_empty() {
+        return no("targets", "is required");
+    }
+    if m.targets.len() > MINT_TARGETS_MAX {
+        return no("targets", "too many items");
+    }
+    for (i, t) in m.targets.iter().enumerate() {
+        let at = |f: &str| format!("targets[{i}].{f}");
+        if !mint_name(&t.name) {
+            return no(
+                at("name"),
+                "is 1 to 63 characters of a-z, 0-9 and -, and does not start with -",
+            );
+        }
+        if m.targets[..i].iter().any(|o| o.name == t.name) {
+            return no(at("name"), "is the name of two targets");
+        }
+        if t.lifetime.is_set() {
+            let d = duration(t.lifetime.as_option(), &at("lifetime"))?;
+            if !(MINT_LIFE_MIN..=MINT_LIFE_MAX).contains(&d) {
+                return no(at("lifetime"), "must be between 15 minutes and 12 hours");
+            }
+        }
+        let Some(r) = t.r2.as_option() else {
+            return no(at("r2"), "is required");
+        };
+        r2_target(r).map_err(|f| Fault {
+            path: at(&format!("r2.{}", f.path)),
+            rule: f.rule,
+        })?;
+    }
+    Ok(())
+}
+
+/// A bucket of R2 and what a key may do in it.
+fn r2_target(r: &pb::R2Target) -> F {
+    if r.account.len() != 32
+        || !r
+            .account
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return no("account", "is an account id: 32 characters of 0-9 and a-f");
+    }
+    if !["", "eu", "fedramp"].contains(&r.jurisdiction.as_str()) {
+        return no("jurisdiction", "must be eu or fedramp, or absent");
+    }
+    // The name becomes a claim of the key. One that no bucket can have would give a key for nothing.
+    if !(3..=63).contains(&r.bucket.len()) || !mint_name(&r.bucket) || r.bucket.ends_with('-') {
+        return no(
+            "bucket",
+            "is 3 to 63 characters of a-z, 0-9 and -, and starts and ends with no -",
+        );
+    }
+    if r.prefixes.len() > MINT_PREFIXES_MAX {
+        return no("prefixes", "too many items");
+    }
+    for (i, p) in r.prefixes.iter().enumerate() {
+        // An empty prefix is the whole bucket, which a reader of the list would not expect.
+        if p.is_empty() || p.len() > MINT_PREFIX_LEN_MAX || p.chars().any(char::is_control) {
+            return no(
+                format!("prefixes[{i}]"),
+                "is 1 to 512 bytes without control characters",
+            );
+        }
+        if r.prefixes[..i].contains(p) {
+            return no(format!("prefixes[{i}]"), "is listed twice");
+        }
+    }
+    if !["read", "read-write"].contains(&r.access.as_str()) {
+        return no("access", "must be read or read-write");
+    }
+    if !mint_name(&r.parent) {
+        return no(
+            "parent",
+            "is 1 to 63 characters of a-z, 0-9 and -, and does not start with -",
+        );
+    }
+    Ok(())
 }
 
 /// The shortest and longest time between two archives, and between two copies of the audit log.
@@ -6621,5 +6722,81 @@ mod tests {
         passes(&s);
         // Off, the intermediate is not needed (the local set has none).
         passes(&local());
+    }
+
+    fn minter(change: impl FnOnce(&mut pb::MinterBounds)) -> Result<(), String> {
+        let r2 = pb::R2Target {
+            account: "0123456789abcdef0123456789abcdef".into(),
+            bucket: "example-cache".into(),
+            prefixes: vec!["linux/".into()],
+            access: "read-write".into(),
+            parent: "build-cache".into(),
+            ..pb::R2Target::default()
+        };
+        let mut m = pb::MinterBounds {
+            targets: vec![pb::MintTarget {
+                name: "build-cache".into(),
+                r2: r2.into(),
+                ..pb::MintTarget::default()
+            }],
+            ..pb::MinterBounds::default()
+        };
+        change(&mut m);
+        minter_bounds(&m).map_err(|f| format!("{}: {}", f.path, f.rule))
+    }
+
+    #[test]
+    fn a_target_names_one_bucket_and_one_parent_key_within_the_bounds() {
+        assert_eq!(minter(|_| ()), Ok(()));
+        let life = |s: i64| {
+            minter(|m| {
+                m.targets[0].lifetime = PbDuration {
+                    seconds: s,
+                    ..PbDuration::default()
+                }
+                .into();
+            })
+        };
+        assert_eq!((life(900), life(43_200)), (Ok(()), Ok(())));
+        for s in [-1, 0, 899, 43_201] {
+            assert!(
+                life(s).unwrap_err().starts_with("targets[0].lifetime: "),
+                "{s}"
+            );
+        }
+        let r2 = |change: fn(&mut pb::R2Target)| {
+            minter(|m| {
+                let mut r = m.targets[0].r2.as_option().cloned().unwrap();
+                change(&mut r);
+                m.targets[0].r2 = r.into();
+            })
+        };
+        let cases: [(&str, fn(&mut pb::R2Target)); 9] = [
+            ("account", |r| {
+                r.account = "ABCDEF6789abcdef0123456789abcdef".into()
+            }),
+            ("jurisdiction", |r| r.jurisdiction = "us".into()),
+            ("bucket", |r| r.bucket = "a.b".into()),
+            ("bucket", |r| r.bucket = "ab-".into()),
+            ("prefixes[1]", |r| r.prefixes.push(String::new())),
+            ("prefixes[1]", |r| r.prefixes.push("linux/".into())),
+            ("prefixes[1]", |r| r.prefixes.push("a\n".into())),
+            ("access", |r| r.access = "admin-read-write".into()),
+            ("parent", |r| r.parent = "../x".into()),
+        ];
+        for (path, change) in cases {
+            assert!(
+                r2(change)
+                    .unwrap_err()
+                    .starts_with(&format!("targets[0].r2.{path}: ")),
+                "{path}"
+            );
+        }
+        assert!(minter(|m| m.targets.clear()).is_err());
+        assert!(minter(|m| m.targets[0].r2 = None.into()).is_err());
+        assert_eq!(
+            minter(|m| m.targets.push(m.targets[0].clone())).unwrap_err(),
+            "targets[1].name: is the name of two targets"
+        );
     }
 }

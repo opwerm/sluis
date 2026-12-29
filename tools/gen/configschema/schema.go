@@ -98,6 +98,7 @@ var roots = []root{
 	payload("SignInMethods", "sign-in-methods", "The payload of a signed SignInMethods document", "single"),
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),
 	payloadIDs("KvStore", "kv-store", "v1", "The payload of a signed KvStore document", kvStoreIDPattern),
+	payload("MinterBounds", "minter-bounds", "The payload of a signed MinterBounds document", "single"),
 	payload("BackupPlan", "backup-plan", "The payload of a signed BackupPlan document", "single"),
 	payload("ProgramTrust", "program-trust", "A ProgramTrust document", "single"),
 	payloadIDs("ProgramKeys", "program-keys", "v1", "A ProgramKeys document", kvStoreIDPattern),
