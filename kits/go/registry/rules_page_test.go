@@ -47,8 +47,8 @@ func TestMatchesRulesPage(t *testing.T) {
 		t.Fatal("the kind registry no longer marks KeyRevocation create_only")
 	}
 	want := parseRulesPage(t, string(page), contracts)
-	if len(want.names) != 20 {
-		t.Fatalf("the page names %d actors, want 20", len(want.names))
+	if len(want.names) != 21 {
+		t.Fatalf("the page names %d actors, want 21", len(want.names))
 	}
 
 	var problems []string

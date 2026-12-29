@@ -28,6 +28,7 @@ services:
       - export-public:/v/export-public
       - exporter-config:/v/exporter-config
       - forwarder-tls:/v/forwarder-tls
+      - key-adapter-cloudflare:/v/key-adapter-cloudflare
       - key-adapter-github:/v/key-adapter-github
       - key-adapter-slack:/v/key-adapter-slack
       - key-adapter-upstream-oidc:/v/key-adapter-upstream-oidc
@@ -49,6 +50,7 @@ services:
       - key-witness:/v/key-witness
       - key-writer:/v/key-writer
       - rqlite-data:/v/rqlite-data
+      - run-adapter-cloudflare:/v/run-adapter-cloudflare
       - run-adapter-upstream-oidc:/v/run-adapter-upstream-oidc
       - run-console:/v/run-console
       - run-entry:/v/run-entry
@@ -70,6 +72,41 @@ services:
       - state-log-copy:/v/state-log-copy
       - state-spool:/v/state-spool
       - vkeys:/v/vkeys
+
+  adapter-cloudflare:
+    image: sluis-local/adapter-cloudflare:${SLUIS_LOCAL_TAG:-dev}
+    build:
+      context: ../../dist/local/bin
+      dockerfile: ../../../deploy/local/Dockerfile
+      args:
+        BINARY: actors/adapter-cloudflare
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/adapter-cloudflare/dev.sock"]
+    user: "61036:61036"
+    group_add:
+      - "61012"
+      - "61024"
+      - "61736"
+    network_mode: none
+    volumes:
+      - run-adapter-cloudflare:/run/sluis/adapter-cloudflare
+      - run-store:/run/sluis/store:ro
+      - key-adapter-cloudflare:/run/sluis/key/dev/adapter-cloudflare:ro
+      - audit:/run/sluis/audit/dev:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/adapter-cloudflare/dev.sock"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      store: { condition: service_healthy }
+      key: { condition: service_healthy }
 
   adapter-upstream-oidc:
     image: sluis-local/adapter-upstream-oidc:${SLUIS_LOCAL_TAG:-dev}
@@ -566,6 +603,7 @@ services:
       - "61024"
       - "61027"
       - "61032"
+      - "61036"
       - "61700"
     network_mode: none
     volumes:
@@ -577,6 +615,7 @@ services:
       - run-exchange:/run/sluis/exchange:ro
       - run-kv:/run/sluis/kv:ro
       - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
+      - run-adapter-cloudflare:/run/sluis/adapter-cloudflare:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -665,6 +704,7 @@ services:
       - "61009"
       - "61012"
       - "61024"
+      - "61036"
       - "61703"
     network_mode: none
     volumes:
@@ -675,6 +715,7 @@ services:
       - run-signer:/run/sluis/signer:ro
       - run-policy:/run/sluis/policy:ro
       - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
+      - run-adapter-cloudflare:/run/sluis/adapter-cloudflare:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -843,6 +884,7 @@ services:
     volumes:
       - run-key:/run/sluis/key
       - key-driver:/run/sluis/key/dev/driver
+      - key-adapter-cloudflare:/run/sluis/key/dev/adapter-cloudflare
       - key-adapter-github:/run/sluis/key/dev/adapter-github
       - key-adapter-slack:/run/sluis/key/dev/adapter-slack
       - key-adapter-upstream-oidc:/run/sluis/key/dev/adapter-upstream-oidc
@@ -1192,6 +1234,7 @@ volumes:
   export-public: {}
   exporter-config: {}
   forwarder-tls: {}
+  key-adapter-cloudflare: {}
   key-adapter-github: {}
   key-adapter-slack: {}
   key-adapter-upstream-oidc: {}
@@ -1213,6 +1256,7 @@ volumes:
   key-witness: {}
   key-writer: {}
   rqlite-data: {}
+  run-adapter-cloudflare: {}
   run-adapter-upstream-oidc: {}
   run-console: {}
   run-entry: {}

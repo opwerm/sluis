@@ -2308,6 +2308,32 @@ pub(crate) static KIND_BY_SEGMENT: &[(&str, usize)] = &[
 // (actor, kind segment, verbs): bit i is the verb at index i of VERBS in lib.rs; bit 16+i marks that verb as
 // self-scoped.
 pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
+    ("adapter-cloudflare", "boundary", 0x0000_0043), // get list watch
+    ("adapter-cloudflare", "console-channel", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "desired-state", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "directory-connection", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "directory-group", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "directory-membership", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "directory-user", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "held-change", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "integration", 0x0043_0043), // get(self) list(self) watch(self)
+    ("adapter-cloudflare", "integration-secret", 0x0003_0003), // get(self) list(self)
+    ("adapter-cloudflare", "lease", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "log-level-override", 0x0043_0043), // get(self) list(self) watch(self)
+    ("adapter-cloudflare", "log-settings", 0x0043_0043), // get(self) list(self) watch(self)
+    ("adapter-cloudflare", "maintenance-mode", 0x0000_0003), // get list
+    ("adapter-cloudflare", "meter", 0x0000_0043), // get list watch
+    ("adapter-cloudflare", "minter-bounds", 0x0000_0043), // get list watch
+    ("adapter-cloudflare", "minter-connection", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "minter-secret", 0x0000_0003), // get list
+    ("adapter-cloudflare", "minter-target", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "reconcile-target", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "replay-guard", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "spent-grant", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
+    ("adapter-cloudflare", "switch", 0x0003_0003), // get(self) list(self)
+    ("adapter-cloudflare", "tenant", 0x0000_0003), // get list
+    ("adapter-cloudflare", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
+    ("adapter-cloudflare", "usage-emitter", 0x0000_0043), // get list watch
     ("adapter-github", "boundary", 0x0000_0043), // get list watch
     ("adapter-github", "console-channel", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
     ("adapter-github", "desired-state", 0x003c_003f), // get list create(self) update(self) delete(self) apply(self)
@@ -2851,6 +2877,8 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
 
 // (actor, key scope, key purpose, ops): bit i is the op at index i of OPS in lib.rs.
 pub(crate) static KEY_RULES: &[(&str, &str, &str, u8)] = &[
+    ("adapter-cloudflare", "boundary", "grant", 0x02),
+    ("adapter-cloudflare", "tenant", "pseudonym", 0x08),
     ("adapter-github", "boundary", "grant", 0x02),
     ("adapter-github", "boundary", "mac", 0x08),
     ("adapter-github", "tenant", "data", 0x03),
@@ -2919,13 +2947,14 @@ pub(crate) static KEY_RULES: &[(&str, &str, &str, u8)] = &[
 
 // caller to the sorted callees; the pseudo-callee "transport" is the audit transport.
 pub(crate) static CALLEES: &[(&str, &[&str])] = &[
+    ("adapter-cloudflare", &["key", "store", "transport"]),
     ("adapter-github", &["key", "policy", "store", "transport"]),
     ("adapter-slack", &["key", "policy", "store", "transport"]),
     ("adapter-upstream-oidc", &["key", "policy", "store", "transport"]),
     ("ca", &["key", "store", "transport"]),
     ("console", &["session", "store"]),
-    ("entry", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"]),
-    ("exchange", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"]),
+    ("entry", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"]),
+    ("exchange", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"]),
     ("exporter", &["key", "policy", "store", "transport"]),
     ("indexer", &["key", "policy", "store", "transport"]),
     ("key", &["store", "transport"]),
@@ -2944,24 +2973,25 @@ pub(crate) static CALLEES: &[(&str, &[&str])] = &[
 
 // callee to the sorted callers.
 pub(crate) static CALLERS: &[(&str, &[&str])] = &[
+    ("adapter-cloudflare", &["entry", "exchange"]),
     ("adapter-github", &["entry", "exchange"]),
     ("adapter-slack", &["entry", "exchange"]),
     ("adapter-upstream-oidc", &["entry", "exchange", "session"]),
     ("ca", &["exchange"]),
     ("console", &["entry"]),
     ("exchange", &["entry", "session"]),
-    ("key", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"]),
+    ("key", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"]),
     ("kv", &["entry"]),
     ("policy", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "exchange", "exporter", "indexer", "kv", "programs", "reader", "session", "ssh-ca", "writer"]),
     ("session", &["console", "entry"]),
     ("signer", &["exchange", "session"]),
     ("ssh-ca", &["entry"]),
-    ("store", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"]),
-    ("transport", &["adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"]),
+    ("store", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"]),
+    ("transport", &["adapter-cloudflare", "adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"]),
 ];
 
 // The append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
-pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs"];
+pub(crate) static UID_NAMES: &[&str] = &["entry", "session", "console", "exchange", "signer", "policy", "ca", "ssh-ca", "quota", "adapter-upstream-oidc", "adapter-github", "adapter-slack", "store", "exporter", "key", "writer", "witness", "indexer", "reader", "sluis-node", "driver-store-rqlite", "driver-store-file", "driver-store-credential", "driver-key-software", "driver-writer-spool", "driver-writer-fs", "driver-indexer-sqlite", "harness-forwarder", "driver-indexer-fs", "edge-connector", "driver-key-yubikey-piv", "driver-exporter-dir", "kv", "driver-exporter-fs", "driver-exporter-s3", "programs", "adapter-cloudflare"];
 
 // (driver user, owning actor), sorted by driver.
 pub(crate) static DRIVER_OWNERS: &[(&str, &str)] = &[
@@ -3080,6 +3110,15 @@ pub(crate) static ACTORS: &[Actor] = &[
         egress: &["upstream-idp", "directory-api"],
     },
     Actor {
+        name: "adapter-cloudflare",
+        family: "work",
+        language: "Go",
+        holder: false,
+        ports: &["data", "keys", "audit-emit"],
+        calls: &[],
+        egress: &[],
+    },
+    Actor {
         name: "adapter-github",
         family: "work",
         language: "Go",
@@ -3172,25 +3211,26 @@ pub(crate) static ACTORS: &[Actor] = &[
 ];
 
 pub(crate) static ACTOR_INDEX: &[(&str, usize)] = &[
-    ("adapter-github", 11),
-    ("adapter-slack", 12),
+    ("adapter-cloudflare", 11),
+    ("adapter-github", 12),
+    ("adapter-slack", 13),
     ("adapter-upstream-oidc", 10),
     ("ca", 8),
     ("console", 2),
     ("entry", 0),
     ("exchange", 3),
-    ("exporter", 14),
-    ("indexer", 18),
-    ("key", 15),
+    ("exporter", 15),
+    ("indexer", 19),
+    ("key", 16),
     ("kv", 6),
     ("policy", 5),
     ("programs", 7),
-    ("reader", 19),
+    ("reader", 20),
     ("session", 1),
     ("signer", 4),
-    ("sluis-node", 20),
+    ("sluis-node", 21),
     ("ssh-ca", 9),
-    ("store", 13),
-    ("witness", 17),
-    ("writer", 16),
+    ("store", 14),
+    ("witness", 18),
+    ("writer", 17),
 ];

@@ -8,6 +8,13 @@ name: sluis-local
 
 services:
 
+  adapter-cloudflare:
+    image: ${SLUIS_IMAGE_actor_adapter_cloudflare:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-adapter-cloudflare:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    entrypoint: ["/usr/libexec/sluis/actors/adapter-cloudflare"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/actors/adapter-cloudflare", "check", "--boundary", "dev", "--socket", "/run/sluis/adapter-cloudflare/dev.sock"]
+
   adapter-upstream-oidc:
     image: ${SLUIS_IMAGE_actor_adapter_upstream_oidc:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-adapter-upstream-oidc:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null

@@ -496,7 +496,16 @@ message R2Target {
   repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512}}}];
   string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // objects only, never the bucket itself
   // the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it
-  string parent = 6 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{0,62}$"];
+  string parent = 6 [(buf.validate.field).required = true, (buf.validate.field).string = {pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_len: 48}];
+}
+
+// MinterSecret is the kind MinterSecret; id is the parent of an R2Target. Its value is what store@ answers to a get from its reader,
+// the adapter that signs with it: the secret that IaC put in the secret source under the derived name `minter-secret--<id>`
+// (ADR 0066). For a bucket of R2 it is a JSON object with the members access_key_id and secret_access_key. It is never signed,
+// stored, logged or audited, and the adapter keeps it for one call only.
+message MinterSecret {
+  string parent = 1;  // the id of the parent key
+  bytes secret = 2;   // the secret, exactly as the secret source holds it
 }
 
 // BackupPlan is the kind BackupPlan (0010 "What the archive holds", "The archive key"; 0082); id "default". No document means that

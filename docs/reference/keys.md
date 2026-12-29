@@ -160,7 +160,7 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 
 | Data key | Ops | Used by | Erased | Notes |
 |---|---|---|---|---|
-| <a id="boundary-data-key-grant"></a>`grant` | `seal`, `open` | [`policy`](/reference/actors/#policy), [`store`](/reference/actors/#store), [`ca`](/reference/actors/#ca), [`signer`](/reference/actors/#signer), [`key`](/reference/actors/#key), [`adapter-github`](/reference/actors/#adapter-github) | never | Seals the grants policy mints; the actors that carry a grant out open it. A grant is in flight only. |
+| <a id="boundary-data-key-grant"></a>`grant` | `seal`, `open` | [`policy`](/reference/actors/#policy), [`store`](/reference/actors/#store), [`ca`](/reference/actors/#ca), [`signer`](/reference/actors/#signer), [`key`](/reference/actors/#key), [`adapter-cloudflare`](/reference/actors/#adapter-cloudflare), [`adapter-github`](/reference/actors/#adapter-github) | never | Seals the grants policy mints; the actors that carry a grant out open it. A grant is in flight only. |
 | <a id="boundary-data-key-cookie"></a>`cookie` | `seal`, `open` | [`signin`](/reference/actors/#signin) | never | Seals and opens the session cookie and the sign-in cookie, per request, batched. |
 | <a id="boundary-data-key-mac"></a>`mac` | `mac` | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`kv`](/reference/actors/#kv), [`ca`](/reference/actors/#ca), [`adapter-github`](/reference/actors/#adapter-github) | never | The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV, their folder index and the page tokens of its listings. |
 | <a id="boundary-data-key-data"></a>`data` | `seal`, `open` | [`exchange`](/reference/actors/#exchange) | never | Seals a sealed kind that has no tenant in its address (tenant `-`). Every other sealed kind is sealed under its tenant's `data` key, so after the tenant-scoped connections and directory kinds these are EnrolmentToken and PendingEnrolment. The wrap has the same purpose name as the tenant's `data` key and a different address. |
@@ -229,6 +229,7 @@ From the actor registry; the key registry names the same pairs from the other si
 | [`ca`](/reference/actors/#ca) | `x509-intermediate` (sign, certify), `grant` (open), `data` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | `ssh-user` (sign, public-key), `ssh-host` (sign, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | `data` (seal, open), `pseudonym` (mac) |
+| [`adapter-cloudflare`](/reference/actors/#adapter-cloudflare) | `grant` (open), `pseudonym` (mac) |
 | [`adapter-github`](/reference/actors/#adapter-github) | `grant` (open), `data` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`adapter-slack`](/reference/actors/#adapter-slack) | `data` (seal, open), `pseudonym` (mac) |
 | [`store`](/reference/actors/#store) | `grant` (open), `backup-archive` (unwrap) |

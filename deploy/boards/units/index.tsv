@@ -22,6 +22,7 @@ sluis-indexer@dev.service	sluis-indexer@.service	actor	actors/indexer	sluis-inde
 sluis-reader@dev.service	sluis-reader@.service	actor	actors/reader	sluis-reader-dev	61018	sluis-audit-search	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-witness@dev.service	sluis-witness@.service	actor	actors/witness	sluis-witness-dev	61016	sluis-audit-writer	sluis-key,sluis-store
 sluis-writer@dev.service	sluis-writer@.service	actor	actors/writer	sluis-writer-dev	61015	sluis-audit-writer	sluis,sluis-driver-writer-fs,sluis-driver-writer-spool,sluis-key,sluis-store
+sluis-adapter-cloudflare@dev.service	sluis-adapter-cloudflare@.service	actor	actors/adapter-cloudflare	sluis-adapter-cloudflare-dev	61036	sluis-identity	sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-adapter-github@dev.service	sluis-adapter-github@.service	actor	actors/adapter-github	sluis-adapter-github-dev	61010	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-adapter-slack@dev.service	sluis-adapter-slack@.service	actor	actors/adapter-slack	sluis-adapter-slack-dev	61011	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
 sluis-adapter-upstream-oidc@dev.service	sluis-adapter-upstream-oidc@.service	actor	actors/adapter-upstream-oidc	sluis-adapter-upstream-oidc-dev	61009	sluis-identity	sluis,sluis-driver-writer-spool,sluis-key,sluis-store
