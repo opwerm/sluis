@@ -41,7 +41,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 | [`signer`](#signer) | work | core | yes | no | Rust | one per boundary | `actor:signer` |
 | [`policy`](#policy) | work | core | yes | no | Rust | one per boundary | `actor:policy` |
 | [`kv`](#kv) | work | core | yes | no | Rust | one per boundary | `actor:kv` |
-| [`programs`](#programs) | work | core | planned | no | Go | one per boundary | `actor:programs` |
+| [`programs`](#programs) | work | core | yes | no | Go | one per boundary | `actor:programs` |
 | [`ca`](#ca) | work | add-on | yes | no | Go | one per boundary | `actor:ca` |
 | [`ssh-ca`](#ssh-ca) | work | add-on | planned | no | Rust | one per boundary | `actor:ssh-ca` |
 | [`adapter-upstream-oidc`](#adapter-upstream-oidc) | work | core | yes | no | Go | one per boundary | `actor:adapter-upstream-oidc` |
@@ -177,7 +177,7 @@ Versioned static secrets in stores that no tenant owns: it applies policy by pat
 Seals and opens small values for programs outside sluis, each with keys of its own: it checks the program's proof, asks policy and calls key with the sealed grant.
 
 - **Family:** work; holds no credential at rest.
-- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); planned.
+- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
 - **Language:** Go, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says.
 - **Placement:** one per boundary; any number of instances; on bare-metal.
 - **Ports:** `data`, `keys`, `audit-emit`.

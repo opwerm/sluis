@@ -135,7 +135,7 @@ func TestHardeningAndNetwork(t *testing.T) {
 		}
 		body := files["sluis-"+a.Name+"@.service"]
 		noNet := strings.Contains(body, "\nPrivateNetwork=yes\n")
-		if noNet != (len(a.Egress) == 0) {
+		if noNet != (len(a.Egress) == 0 && a.Name != listens) {
 			t.Errorf("%s: egress %v but PrivateNetwork=%t", a.Name, a.Egress, noNet)
 		}
 		if noNet && !strings.Contains(body, "\nRestrictAddressFamilies=AF_UNIX\n") {
@@ -162,6 +162,10 @@ var (
 	execStart      = regexp.MustCompile(`(?m)^ExecStart=(\S+)`)
 )
 
+// listens is the one actor that binds a TCP port itself, until systemd hands the port over (ADR 0110). It has no egress, and a
+// network all the same.
+const listens = "programs"
+
 // No unit of a board may bind a TCP or UDP port: SocketBindDeny=any is in every actor and every driver unit, and it
 // leaves the Unix sockets and the connections out (the address families) alone. A port scan of a board needs a board;
 // this holds the directive that makes the scan come out empty.
@@ -178,7 +182,12 @@ func TestNoUnitMayBindAPort(t *testing.T) {
 			t.Errorf("%s lacks SocketBindDeny=any", name)
 		}
 		// Only the directive for TCP and UDP binds is claimed: a unit with egress still has the inet families to connect out.
-		if strings.Contains(body, "SocketBindAllow=") {
+		allows := regexp.MustCompile(`(?m)^SocketBindAllow=.*$`).FindAllString(body, -1)
+		if name == "sluis-"+listens+"@.service" {
+			if !slices.Equal(allows, []string{"SocketBindAllow=tcp"}) {
+				t.Errorf("%s allows %q, want TCP alone", name, allows)
+			}
+		} else if len(allows) != 0 {
 			t.Errorf("%s allows a bind", name)
 		}
 	}
@@ -1277,6 +1286,37 @@ func TestTheConfigDirectoryIsReadOnlyToKeyAndTheCardDriverAndWrittenByNoUnit(t *
 			if strings.Contains(l, "/etc/") {
 				t.Errorf("%s: %q makes or changes something under /etc", name, l)
 			}
+		}
+	}
+}
+
+// programs opens a port, so its unit is one that does nothing on a board that did not ask for it: without the file of the address
+// and the certificate it is skipped, and it neither fails nor restarts. The file gives values and no command line: each is one
+// argument whatever it holds. The process hardens its memory, and it is the last thing its command line says.
+//
+// verifies: REQ-KEYS-328
+func TestProgramsStartsOnlyWhereItIsConfigured(t *testing.T) {
+	body := generate(t)["sluis-programs@.service"]
+	for _, w := range []string{
+		"\nConditionPathExists=/etc/sluis/programs-%i.env\n",
+		"\nEnvironmentFile=/etc/sluis/programs-%i.env\n",
+		"\nExecStart=/usr/libexec/sluis/actors/programs serve --boundary %i --listen ${SLUIS_PROGRAMS_LISTEN}" +
+			" --tls-cert ${SLUIS_PROGRAMS_CERT} --tls-key ${SLUIS_PROGRAMS_KEY} --lock-memory\n",
+		"\nLimitMEMLOCK=infinity\n",
+		"\nMemorySwapMax=0\n",
+		"\nRestart=on-failure\n",
+		"\nStartLimitIntervalSec=0\n",
+	} {
+		if !strings.Contains(body, w) {
+			t.Errorf("the unit lacks %q", w)
+		}
+	}
+	if strings.Contains(body, "EnvironmentFile=-") {
+		t.Error("a missing file is not an error of the unit")
+	}
+	for _, w := range []string{"Credential", "sluis-exchange", "sluis-session", "sluis-entry", "Requires="} {
+		if strings.Contains(body, w) {
+			t.Errorf("the unit has %q", w)
 		}
 	}
 }

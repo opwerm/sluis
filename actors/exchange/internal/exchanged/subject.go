@@ -2,14 +2,12 @@ package exchanged
 
 import (
 	"context"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -21,6 +19,7 @@ import (
 	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
 	signerv2alpha1 "sluis.id/gen/go/sluis/signer/v2alpha1"
 	"sluis.id/gen/go/sluis/signer/v2alpha1/signerv2alpha1connect"
+	"sluis.id/kits/go/k8stoken"
 	"sluis.id/kits/go/store"
 )
 
@@ -42,22 +41,12 @@ const (
 	// maxToken bounds a subject token. An access token of the first version is under 2 KiB.
 	maxToken = 16 << 10
 
-	// skew is the leeway for the clocks of the two sides, on iat and nbf. exp has none: a token that has expired is
-	// over.
-	skew = 30 * time.Second
-
 	// refetchGap is how soon a key set is fetched again for a key id it does not hold. A rotation shows within the
 	// gap, and an unknown kid cannot be used to flood the signer or an issuer.
 	refetchGap = 30 * time.Second
 
 	// ownSetTTL is how long the key set of the boundary's own issuer is kept in memory.
 	ownSetTTL = time.Minute
-
-	// maxKeys bounds a key set of an issuer.
-	maxKeys = 32
-
-	// minRSABits is the smallest RSA key a trusted issuer may sign with.
-	minRSABits = 2048
 
 	// replayCap is the longest a proof may stay valid and still be guarded: the maximum of the kind ReplayGuard.
 	replayCap = time.Hour
@@ -106,8 +95,9 @@ type Verifier struct {
 	own       *jose.JSONWebKeySet
 	ownAt     time.Time
 	ownTried  time.Time
-	triedKeys map[string]time.Time  // issuer -> the last fetch for an unknown kid
-	unknown   map[string]unknownKid // issuer -> the warnings about a kid that its entry does not hold
+	triedKeys map[string]time.Time // issuer -> the last fetch for an unknown kid
+
+	unknown k8stoken.UnknownKeys // the warnings about a kid that an entry does not hold
 }
 
 // NewVerifier returns the verifier. now is the clock; nil means time.Now.
@@ -118,7 +108,7 @@ func NewVerifier(cfg *Config, signer signerv2alpha1connect.SignerServiceClient, 
 	return &Verifier{
 		cfg: cfg, signer: signer, now: now,
 		dev: newHTTPClient(true), strict: newHTTPClient(false),
-		triedKeys: map[string]time.Time{}, unknown: map[string]unknownKid{},
+		triedKeys: map[string]time.Time{},
 	}
 }
 
@@ -271,7 +261,7 @@ func (v *Verifier) verifyTrusted(ctx context.Context, tok *jose.JSONWebSignature
 	now := v.now()
 	// The entry was chosen by the unverified payload, which Go reads with any case of a name. A payload that names one
 	// claim twice, or in two spellings, says two things, and is refused before anything is read from it.
-	if !plainClaims(payload) {
+	if !k8stoken.Plain(payload) {
 		return nil, invalidRequest(reasonClaims)
 	}
 	if ti.GetProofKind() == KindK8sSA {
@@ -368,10 +358,7 @@ func (v *Verifier) verifyWith(tok *jose.JSONWebSignature, kid string, keys func(
 			candidates = set.Key(kid)
 		}
 		for _, k := range candidates {
-			if k.Use != "" && k.Use != "sig" {
-				continue
-			}
-			if rk, ok := k.Key.(*rsa.PublicKey); ok && rk.N.BitLen() < minRSABits {
+			if !k8stoken.Signs(k) {
 				continue
 			}
 			if b, err := tok.Verify(k); err == nil {
@@ -405,34 +392,12 @@ func (v *Verifier) ownKeys(ctx context.Context, refresh bool) (*jose.JSONWebKeyS
 		}
 		return nil, unavailable("signer", err)
 	}
-	set, err := parseSet(res.Msg.GetJwksJson())
+	set, err := k8stoken.ParseSet(res.Msg.GetJwksJson())
 	if err != nil {
 		return nil, unavailable("signer", err)
 	}
 	v.own, v.ownAt = set, now
 	return set, nil
-}
-
-// parseSet reads a JWK Set (RFC 7517 section 5): public keys only, at most maxKeys.
-func parseSet(b []byte) (*jose.JSONWebKeySet, error) {
-	var set jose.JSONWebKeySet
-	if err := json.Unmarshal(b, &set); err != nil {
-		return nil, errors.New("not a JWK Set")
-	}
-	if len(set.Keys) == 0 || len(set.Keys) > maxKeys {
-		return nil, errors.New("no key, or too many")
-	}
-	out := set.Keys[:0]
-	for _, k := range set.Keys {
-		if k.Valid() && k.IsPublic() {
-			out = append(out, k)
-		}
-	}
-	set.Keys = out
-	if len(set.Keys) == 0 {
-		return nil, errors.New("no usable key")
-	}
-	return &set, nil
 }
 
 // trustedKeys returns the key set of a trusted issuer: from VerifierKeyCache while it is fresh, otherwise fetched
@@ -443,7 +408,7 @@ func parseSet(b []byte) (*jose.JSONWebKeySet, error) {
 // (ADR 0109).
 func (v *Verifier) trustedKeys(ctx context.Context, ti *configv2alpha1.TrustedIssuer, dev, refresh bool) (*jose.JSONWebKeySet, error) {
 	if len(ti.GetKeys()) > 0 {
-		set, err := declaredKeys(ti.GetKeys())
+		set, err := k8stoken.DeclaredKeys(ti.GetKeys())
 		if err != nil {
 			return nil, unavailable("config", err)
 		}
@@ -456,7 +421,7 @@ func (v *Verifier) trustedKeys(ctx context.Context, ti *configv2alpha1.TrustedIs
 	it, err := v.cfg.keys.Get(ctx, "", id)
 	switch {
 	case err == nil:
-		if cached, err = parseSet(it.Value.GetJwksJson()); err != nil {
+		if cached, err = k8stoken.ParseSet(it.Value.GetJwksJson()); err != nil {
 			cached = nil
 		}
 	case !errors.Is(err, store.ErrNotFound):
@@ -480,7 +445,7 @@ func (v *Verifier) trustedKeys(ctx context.Context, ti *configv2alpha1.TrustedIs
 		}
 		return nil, unavailable("issuer_keys", err)
 	}
-	set, err := parseSet(f.body)
+	set, err := k8stoken.ParseSet(f.body)
 	if err != nil {
 		return nil, unavailable("issuer_keys", err)
 	}
@@ -519,8 +484,8 @@ func (v *Verifier) claims(payload []byte, now time.Time) (*Subject, error) {
 		if !ok {
 			return nil
 		}
-		n, err := strconv.ParseInt(string(raw), 10, 64)
-		if err != nil || n < 0 {
+		n, ok := k8stoken.Seconds(raw)
+		if !ok {
 			bad = true
 			return nil
 		}
@@ -554,17 +519,11 @@ func (v *Verifier) claims(payload []byte, now time.Time) (*Subject, error) {
 	if bad || s.Issuer == "" || s.Subject == "" || exp == nil {
 		return nil, invalidRequest(reasonClaims)
 	}
-	s.Exp = time.Unix(*exp, 0)
-	if !s.Exp.After(now) {
-		return nil, invalidRequest(reasonExpired)
-	}
-	if iat != nil {
-		s.Issued = time.Unix(*iat, 0)
-		if s.Issued.After(now.Add(skew)) {
-			return nil, invalidRequest(reasonClaims)
+	var err error
+	if s.Issued, s.Exp, err = k8stoken.Times(exp, iat, nbf, now); err != nil {
+		if errors.Is(err, k8stoken.ErrExpired) {
+			return nil, invalidRequest(reasonExpired)
 		}
-	}
-	if nbf != nil && time.Unix(*nbf, 0).After(now.Add(skew)) {
 		return nil, invalidRequest(reasonClaims)
 	}
 	return &s, nil

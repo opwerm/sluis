@@ -145,7 +145,7 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 
 ### Keys for programs
 
-sluis keeps keys for other programs ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). Two kinds say which. The actor that serves the keys, `programs`, is not built yet; store@ and `sluis config check` already check both kinds, and `policy` decides with `ProgramKeys`.
+sluis keeps keys for other programs ([0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/), [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)). Two kinds say which. The actor `programs` serves the keys ([Keys for a program](/integrations/program-keys/)); store@ and `sluis config check` check both kinds, and `policy` decides with `ProgramKeys`.
 
 `ProgramTrust` has one item, `default`: the clusters whose ServiceAccounts may be programs.
 

@@ -4206,12 +4206,13 @@ requirements:
     rationale: "Every other call would let a program sign, rotate or erase, which ADR 0093 leaves out."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs]
     standards: []
     issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "each call of the contract is made; all but the three are refused with unimplemented"}
   - id: REQ-KEYS-307
@@ -4226,7 +4227,7 @@ requirements:
     actors: [key]
     standards: []
     issues: [2117]
-    tests: [actors/key/internal/keyd/programkey_test.go]
+    tests: [actors/key/internal/keyd/programkey_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "each actor asks key@ to seal and open under the purpose program; only programs passes, and programs is refused every other data key"}
   - id: REQ-KEYS-308
@@ -4250,14 +4251,13 @@ requirements:
     rationale: "A value that is moved to another name or another address then does not open, so a program can tell its own values apart (ADR 0110)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key, programs]
     standards: []
     issues: [2117]
-    tests: [actors/key/internal/keyd/programkey_test.go]
+    tests: [actors/key/internal/keyd/programkey_test.go, actors/programs/internal/programsd/service_test.go, actors/programs/internal/programsd/address_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "a value does not open under another key, with another part, with parts cut at another place, or with a part more or less; 16 parts of 1024 octets pass"}
   - id: REQ-KEYS-310
@@ -4266,14 +4266,13 @@ requirements:
     rationale: "An Open that made a key would answer a lost store with a new key that opens nothing (ADR 0093)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key, programs]
     standards: []
     issues: [2117]
-    tests: [actors/key/internal/keyd/programkey_test.go]
+    tests: [actors/key/internal/keyd/programkey_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "an open of an unknown key is refused and leaves no wrap in the store; a seal without a grant leaves none either"}
   - id: REQ-KEYS-311
@@ -4282,12 +4281,13 @@ requirements:
     rationale: "A token for a second audience can be shown by whoever receives it there, and an old or unbound one outlives its program (ADR 0109, ADR 0110)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs]
     standards: []
     issues: [2117]
+    tests: [actors/programs/internal/programsd/token_test.go]
     verification:
       - {kind: integration-test, ref: "a token with each single fault is refused as unauthenticated: key, algorithm, header member, audience, life, pod, a claim twice"}
   - id: REQ-KEYS-312
@@ -4296,14 +4296,13 @@ requirements:
     rationale: "Whoever can write the place where a cluster publishes its keys could then make a token for any program of it (ADR 0109)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs, store]
     standards: []
     issues: [2117]
-    tests: [actors/store/tests/plain_config.rs]
+    tests: [actors/store/tests/plain_config.rs, actors/programs/internal/programsd/token_test.go]
     verification:
       - {kind: integration-test, ref: "an entry with an address of a key set is refused by the loader, and a token with an unknown key id causes no connection"}
   - id: REQ-KEYS-313
@@ -4312,14 +4311,13 @@ requirements:
     rationale: "A program that starts with half of its keys is worse than one that does not start (ADR 0110)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs, policy]
     standards: []
     issues: [2117]
-    tests: [actors/policy/tests/program.rs]
+    tests: [actors/policy/tests/program.rs, actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "an identity with a right to one of two keys asks for both and gets no value; the record names both keys"}
   - id: REQ-KEYS-314
@@ -4328,14 +4326,13 @@ requirements:
     rationale: "A program stops for good when it is refused, and after a power cut nobody is there to start it again (ADR 0110)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs, policy]
     standards: []
     issues: [2117]
-    tests: [actors/policy/tests/cli.rs, actors/policy/tests/program.rs]
+    tests: [actors/policy/tests/cli.rs, actors/policy/tests/program.rs, actors/programs/internal/programsd/service_test.go, actors/programs/internal/programsd/token_test.go, actors/programs/internal/programsd/server_test.go]
     verification:
       - {kind: integration-test, ref: "store, policy, key@, the configuration and the cluster keys are each away at a call; each answers unavailable with its word"}
   - id: REQ-KEYS-315
@@ -4344,30 +4341,31 @@ requirements:
     rationale: "A new or replaced board gets its wraps from another one, so this heals without the program (ADR 0110)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [key, programs]
     standards: []
     issues: [2117]
-    tests: [actors/key/internal/keyd/programkey_test.go]
+    tests: [actors/key/internal/keyd/programkey_test.go, actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "a node that is not yet a recipient answers unavailable with the word wrap, and opens the value after the rewrap pass"}
   - id: REQ-KEYS-316
     area: KEYS
-    statement: "`programs` MUST record each call of a known caller, a refusal included, before it answers."
+    statement: "`programs` MUST record each use of a key and each refusal of a known caller before it answers."
     rationale: "A key that is opened without a record is an access that nobody can see later (ADR 0093)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs]
     standards: []
     issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "the audit writer is stopped; a call that would pass and one that would be refused both answer unavailable, and no value leaves"}
+      - {kind: integration-test, ref: "of the refusals over a limit one a minute is recorded, with the number of the others"}
   - id: REQ-KEYS-317
     area: KEYS
     statement: "The unit of `programs` MUST have no network of its own on a board."
@@ -4388,12 +4386,13 @@ requirements:
     rationale: "Programs start after a power cut, when none of these may be there yet (ADR 0093)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: core
     runtimes: ["bare-metal"]
     actors: [programs]
     standards: []
     issues: [2117]
+    tests: [actors/programs/internal/programsd/server_test.go, actors/kv/tests/programs.rs]
     verification:
       - {kind: integration-test, ref: "with only the store, policy, key@ and the audit writer running, a program opens its key"}
   - id: REQ-KEYS-319
@@ -4457,3 +4456,123 @@ requirements:
     tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "one cluster with one issuer in both kinds loads; another issuer, another cluster, and an entry of another proof kind with the issuer are refused"}
+  - id: REQ-KEYS-323
+    area: KEYS
+    statement: "`programs` MUST answer a call for a key that does not exist as it answers one for a key that the caller may not use."
+    rationale: "Any workload of a trusted cluster could otherwise try out which programs and which keys there are (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "an open and a seal with a key of another program, a key that is not there and a program that is not there have one answer, and policy and key@ are not asked"}
+  - id: REQ-KEYS-324
+    area: KEYS
+    statement: "`programs` MUST refuse a message that is not of the documented form before it asks `policy`."
+    rationale: "A mistake in a program then has an answer of its own, which names the field, and no other part of sluis has to read the message (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "each mistake in the purpose, the scope, the address, the items and the authorization is refused with invalid_argument, its word and its field; the largest address and the largest batch pass"}
+  - id: REQ-KEYS-325
+    area: KEYS
+    statement: "`programs` MUST refuse the first call after a right was taken out of `ProgramKeys`, also while `policy` still allows it."
+    rationale: "`policy` takes a new configuration a moment later than store@, and a right that was taken back is taken back because of somebody (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "a right, an identity, a key and a document are each taken out while policy keeps the old ones; the next call is refused and key@ is not asked"}
+  - id: REQ-KEYS-326
+    area: KEYS
+    statement: "`programs` MUST refuse more than 60 calls in a minute and more than 10 at once of one identity, and more than 100 at once of all."
+    rationale: "One program that runs wild, or one stolen token, must not keep the others from their keys (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go, actors/programs/internal/programsd/limits_test.go]
+    verification:
+      - {kind: integration-test, ref: "the eleventh call at once and the sixty-first in any minute are refused with resource_exhausted, while another identity goes on; the hundred and first of all at once is refused"}
+  - id: REQ-KEYS-327
+    area: KEYS
+    statement: "`programs` MUST NOT serve a boundary whose environment is not `development` while its unit has a network of its own."
+    rationale: "A flaw in it could then send an opened key to anybody, so no real key may be behind it before systemd hands the port over (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/server_test.go, actors/programs/internal/programsd/token_test.go]
+    verification:
+      - {kind: integration-test, ref: "the start ends with a message that says why; a boundary that changes while it runs is no longer served"}
+  - id: REQ-KEYS-328
+    area: KEYS
+    statement: "The unit of `programs` MUST NOT start on a board that gives it no address and no certificate."
+    rationale: "A board that keeps no key for a program opens no port (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/main_test.go, tools/gen/units/units_test.go]
+    verification:
+      - {kind: integration-test, ref: "the generated unit has the condition on the file of the address and the certificate; the program refuses to start without any one of the three"}
+  - id: REQ-KEYS-329
+    area: KEYS
+    statement: "`programs` MUST NOT write a value, a token or a part of an address into a record, a log line or an error."
+    rationale: "A key that is written down is out of the reach of every later change of a right (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/service_test.go, actors/kv/tests/programs.rs]
+    verification:
+      - {kind: integration-test, ref: "after seals, opens, refusals, a message that cannot be read and a panic, none of their texts is in a record or in a log"}
+  - id: REQ-KEYS-330
+    area: KEYS
+    statement: "The id under which key@ binds a value of a program MUST be the one that the published vectors give for its scope and address."
+    rationale: "A change of the form would leave every value that a program holds unreadable, and nobody would see it before a program needs one (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/programs/internal/programsd/address_test.go]
+    verification:
+      - {kind: integration-test, ref: "kits/conformance/program/address-vectors.json, made by an implementation of its own from the text of the documentation"}

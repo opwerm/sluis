@@ -3,6 +3,7 @@
 [Unit]
 Description=sluis programs (%i)
 Documentation=https://sluis.id/runtimes/bare-metal/
+ConditionPathExists=/etc/sluis/programs-%i.env
 StartLimitIntervalSec=0
 
 [Service]
@@ -10,14 +11,16 @@ Type=simple
 User=sluis-programs-%i
 Group=sluis-programs-%i
 SupplementaryGroups=sluis-drv-writer-spool-%i sluis-key-%i sluis-policy-%i sluis-store-%i sluis-keyc-035-%i
-ExecStart=/usr/libexec/sluis/actors/programs serve --boundary %i --socket /run/sluis/programs/%i.sock
+ExecStart=/usr/libexec/sluis/actors/programs serve --boundary %i --listen ${SLUIS_PROGRAMS_LISTEN} --tls-cert ${SLUIS_PROGRAMS_CERT} --tls-key ${SLUIS_PROGRAMS_KEY} --lock-memory
 Restart=on-failure
 RestartSec=2s
 Environment=SLUIS_RESTART_FILE=/run/sluis/programs/restarts-sluis-programs-%i
+EnvironmentFile=/etc/sluis/programs-%i.env
 Environment=GOMEMLIMIT=24MiB
+LimitMEMLOCK=infinity
 
 # Memory (docs/runtimes/bare-metal.md, "The memory limits")
-MemoryMax=96M
+MemoryMax=128M
 MemorySwapMax=0
 
 # Hardening (ADR 0003)
@@ -47,11 +50,11 @@ SystemCallErrorNumber=EPERM
 UMask=0077
 KeyringMode=private
 RemoveIPC=yes
-PrivateNetwork=yes
-RestrictAddressFamilies=AF_UNIX
-IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SocketBindDeny=any
 NoExecPaths=-/usr/libexec/sluis/drivers -/run/sluis/programs -/tmp -/var/tmp -/dev/shm
+# It binds its own port until systemd hands the port over (ADR 0110); an allowed bind wins over the denied ones
+SocketBindAllow=tcp
 ReadWritePaths=/run/sluis/programs
 
 [Install]

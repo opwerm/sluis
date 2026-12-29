@@ -94,9 +94,9 @@ judge_restore() {
         .golangci.yaml | .goreleaser.yaml | tools/ci/*) return 0 ;;
         # The other actors and drivers, and the parts of the kits that the programs under test are not built of.
         actors/adapter-upstream-oidc/* | actors/ca/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
-        actors/policy/* | actors/reader/* | actors/session/* | actors/signer/* | actors/writer/*) return 0 ;;
+        actors/policy/* | actors/programs/* | actors/reader/* | actors/session/* | actors/signer/* | actors/writer/*) return 0 ;;
         actors/README.md | drivers/README.md | drivers/indexer/* | drivers/writer/* | cli/README.md) return 0 ;;
-        kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/lifetime/* | kits/go/tokencert/*) return 0 ;;
+        kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/k8stoken/* | kits/go/lifetime/* | kits/go/tokencert/*) return 0 ;;
         kits/rust/sluis-kit-echo/* | kits/conformance/*) return 0 ;;
         schema/audit-catalogue/* | schema/audit-log/* | schema/exchange-trust/* | schema/front-host/*) return 0 ;;
         schema/installation-client/* | schema/rate-bound/* | schema/sign-in-methods/*) return 0 ;;
@@ -157,10 +157,10 @@ judge() {
             mark go -- "$said" ;;
 
         # Generated Go: the other modules import the messages of the configuration (config, and buf/validate), the programs
-        # of the Rust tests those of key, signer, store and type too.
+        # of the Rust tests those of key, policy, signer, store and type too.
         gen/go/sluis/entry/* | gen/go/sluis/exchange/* | gen/go/sluis/exporter/* | gen/go/sluis/integration/*) mark go -- "$said" ;;
-        gen/go/sluis/policy/* | gen/go/sluis/reader/* | gen/go/sluis/session/*) mark go -- "$said" ;;
-        gen/go/sluis/key/* | gen/go/sluis/kv/* | gen/go/sluis/signer/* | gen/go/sluis/store/* | gen/go/sluis/type/*) mark go rust -- "$said" ;;
+        gen/go/sluis/reader/* | gen/go/sluis/session/*) mark go -- "$said" ;;
+        gen/go/sluis/key/* | gen/go/sluis/kv/* | gen/go/sluis/policy/* | gen/go/sluis/signer/* | gen/go/sluis/store/* | gen/go/sluis/type/*) mark go rust -- "$said" ;;
 
         # The local installation: the AuditLog renderer (tools/auditlog) reads its audit documents and these two files.
         tests/installations/local/config/audit-log.json | tests/installations/local/config/boundary.json | tests/installations/local/audit/*)
@@ -175,6 +175,7 @@ judge() {
 
         # Go programs that a Rust test builds or runs, and Go files that a Rust test reads (tools/ci/changed_test.go).
         actors/key/* | actors/signer/tests/gojose/* | drivers/key/software/* | tools/verify/evidence/*) mark go rust -- "$said" ;;
+        actors/programs/* | kits/go/k8stoken/*) mark go rust -- "$said" ;;
         actors/session/internal/sessiond/passkey.go | actors/exchange/internal/exchanged/subject.go) mark go rust -- "$said" ;;
 
         # The product program: the tests of the exporter verify the copy of the audit log with `sluis audit verify`.
@@ -190,11 +191,11 @@ judge() {
         tools/musl-alloc/*) mark go rust -- "$said" ;;
 
         # Go packages of the kit that nothing a Rust test builds, and no other module, imports.
-        kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/lifetime/* | kits/go/subject/* | kits/go/tokencert/*) mark go -- "$said" ;;
+        kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/lifetime/* | kits/go/tokencert/*) mark go -- "$said" ;;
 
         # The other Go modules (tools) do not read these, the Rust workspace may.
         actors/* | drivers/* | kits/rust/* | kits/conformance/* | proto/* | tests/testdata/* | third_party/*) mark go rust -- "$said" ;;
-        kits/go/audit/* | kits/go/cli/* | kits/go/handoff/* | kits/go/pinrelease/* | kits/go/registry/* | kits/go/rpc/* | kits/go/store/* | kits/go/version/*) mark go rust -- "$said" ;;
+        kits/go/audit/* | kits/go/cli/* | kits/go/handoff/* | kits/go/pinrelease/* | kits/go/registry/* | kits/go/rpc/* | kits/go/store/* | kits/go/subject/* | kits/go/version/*) mark go rust -- "$said" ;;
 
         *) mark go tools rust -- "$1 changed, and no rule says what it cannot affect" ;;
     esac

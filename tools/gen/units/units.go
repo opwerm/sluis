@@ -333,7 +333,16 @@ type actorSpec struct {
 	// AdminDir gives the actor a run directory of the boundary, /run/sluis/<actor>/<boundary>, 0700, for its admin socket. The
 	// socket reads the uid of its peer from the kernel, so the unit has no PrivateUsers=: with it, root would be "nobody".
 	AdminDir bool
+	// Exists and EnvironmentFile are those of driverProc: a file without which the unit is skipped, not failed, and the file whose
+	// variables the Args name.
+	Exists, EnvironmentFile string
+	// Listens lets the unit bind a TCP port although its actor has no egress: it has the network of the host, and SocketBindAllow=tcp
+	// beside the SocketBindDeny=any of every unit. Only programs, until systemd hands its port over (ADR 0110).
+	Listens bool
 }
+
+// programsFile holds the address and the certificate of programs on a board; without it the unit does not start.
+const programsFile = "/etc/sluis/programs-%i.env"
 
 // configDir is the boundary's config directory on a board: the plain documents of the config source, which the file driver of
 // store@ serves and key@ and the card driver read themselves. Root makes it; no unit may write it.
@@ -382,6 +391,16 @@ var actorSpecs = map[string]actorSpec{
 	// actors/ca: a client only (store@, key@, the audit transport), so it serves no socket. In the first working version it makes
 	// the token certificate and nothing is asked of it: the service other actors call comes with the profiles that need it.
 	"ca": {NoSocket: true},
+	// actors/programs: it serves TLS on a port and no Unix socket. An installation turns it on with a file that names the address
+	// and the certificate, for no value of them is right for every board; with no such file the unit is skipped, so a board that keeps
+	// no key for a program opens no port. The certificate and its key are files that the actor reads again when they change, so they
+	// are no systemd credentials, which are read once. Opened values pass through its memory, so that is locked.
+	"programs": {NoSocket: true, LockMemory: true, Listens: true, Exists: programsFile, EnvironmentFile: programsFile, Args: []string{
+		"--listen", "${SLUIS_PROGRAMS_LISTEN}",
+		"--tls-cert", "${SLUIS_PROGRAMS_CERT}",
+		"--tls-key", "${SLUIS_PROGRAMS_KEY}",
+		"--lock-memory",
+	}},
 	// actors/signer: the sockets of store@, key@ and the audit transport have the defaults of the plan; --node is the board's
 	// short name, which keeps each board's token-signing key its own. The listener is the default group, signer's own,
 	// which session and exchange join.
@@ -915,6 +934,10 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		b.line("Requires=%s", strings.Join(owned, " "))
 		b.line("After=%s", strings.Join(owned, " "))
 	}
+	spec := actorSpecs[a.Name]
+	if spec.Exists != "" {
+		b.line("ConditionPathExists=%s", spec.Exists)
+	}
 	b.noStartLimit()
 	b.blank()
 	b.line("[Service]")
@@ -932,7 +955,6 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	if len(groups) > 0 {
 		b.line("SupplementaryGroups=%s", strings.Join(groups, " "))
 	}
-	spec := actorSpecs[a.Name]
 	exec := fmt.Sprintf("%s/%s serve --boundary %%i", BinDir, u.Binary)
 	if u.Front == "audit" {
 		exec += fmt.Sprintf(" --front audit --socket /run/sluis/%s/%%i-audit.sock", a.Name)
@@ -947,6 +969,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	b.restartPolicy(u.Name, "/run/sluis/"+a.Name)
 	if strings.Contains(exec, uidRefPrefix) {
 		b.line("EnvironmentFile=%s", UIDsFile)
+	}
+	if spec.EnvironmentFile != "" {
+		b.line("EnvironmentFile=%s", spec.EnvironmentFile)
 	}
 	if a.Language == "Go" {
 		b.line("Environment=GOMEMLIMIT=24MiB")
@@ -973,7 +998,11 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		return "", "", "", err
 	}
 	b.blank()
-	b.harden(len(a.Egress) == 0, noExec, a.Name == "writer")
+	b.harden(len(a.Egress) == 0 && !spec.Listens, noExec, a.Name == "writer")
+	if spec.Listens {
+		b.line("# It binds its own port until systemd hands the port over (ADR 0110); an allowed bind wins over the denied ones")
+		b.line("SocketBindAllow=tcp")
+	}
 	b.line("ReadWritePaths=/run/sluis/%s", a.Name)
 	for _, p := range spec.ReadOnly {
 		b.line("ReadOnlyPaths=%s", p)
@@ -1211,7 +1240,8 @@ func driverUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 // kernel clock's state (the writer). Without egress a unit has no network at all.
 //
 // Every unit carries SocketBindDeny=any, which asks systemd to deny a bind of a TCP or UDP port (REQ-ISO-095). The Unix sockets of the
-// platform are not affected, and neither is a connection out, so an adapter with egress still connects. noExec are the
+// platform are not affected, and neither is a connection out, so an adapter with egress still connects. One actor allows itself TCP
+// beside it (actorSpec.Listens). noExec are the
 // paths the unit may not execute anything from (REQ-ISO-104). The leading "-" makes a path that does not exist on a
 // board no error. A driver's own unit names none: it is the one the platform starts.
 //

@@ -10,7 +10,7 @@ import (
 )
 
 // A work unit holds no storage, key or audit credential at rest: nothing in its unit hands it a credential file, an
-// environment file (but the uid plan of the boundary, numbers alone) or a variable, or gives it a directory of state, cache, configuration or logs, or binds a path from the
+// environment file (but the uid plan of the boundary, numbers alone, and the address of programs) or a variable, or gives it a directory of state, cache, configuration or logs, or binds a path from the
 // host into it. The one directory it may write is its own run directory, where it makes its socket (and which the unit
 // makes noexec). The sweep covers every work actor that has a unit and the audit front of entry. A scan of the memory of
 // a running unit needs a board; this holds every way the unit's text could put a credential there.
@@ -46,7 +46,9 @@ func TestWorkUnitsHoldNoCredentialAtRest(t *testing.T) {
 		for _, v := range d["EnvironmentFile"] {
 			// The one file a work unit reads is the boundary's uid plan: the numbers of the uid block, which entry needs for the
 			// group of its socket (checked below to hold nothing else). Any other file could hold a credential.
-			if v != UIDsFile {
+			// The other exception is the file of programs, which names its address and the files of its certificate: an operator
+			// writes it, and the unit takes three names from it (TestProgramsStartsOnlyWhereItIsConfigured).
+			if v != UIDsFile && (name != "sluis-programs@.service" || v != programsFile) {
 				t.Errorf("%s reads the environment file %s, not the uid plan %s", name, v, UIDsFile)
 			}
 		}

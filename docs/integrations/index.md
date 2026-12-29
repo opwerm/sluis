@@ -105,6 +105,7 @@ Every page has the same parts: what it is for, the kinds it plays, what sluis as
 | [Applications and gateways](/integrations/applications/) | Client profiles | Consoles, applications, gateways and MCP servers trust sluis; cert-manager gets certificates. |
 | [A resource server in Go](/integrations/resource-server/) | Client profiles | An MCP server checks who calls it and asks the server behind it in the caller's name. |
 | [Envoy in front of a server that checks no token](/integrations/envoy/) | Client profiles | A standard Envoy checks who calls an MCP server that cannot check it itself. |
+| [Keys for a program](/integrations/program-keys/) | None: the program calls sluis | A program in a cluster has its own small secrets sealed and opened under a key that sluis keeps. |
 | [More integrations](/integrations/more/) | `Provisioner`, `FactsSource`, `Notifier` | Chat channels, a team wiki and an on-call tool follow the directory. |
 
 ## Examples are illustrative
