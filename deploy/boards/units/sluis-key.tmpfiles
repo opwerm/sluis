@@ -3,6 +3,7 @@
 d /run/sluis/key 0751 sluis-key-dev sluis-key-dev -
 d /run/sluis/key/dev 0751 sluis-key-dev sluis-key-dev -
 d /run/sluis/key/dev/driver 1770 sluis-key-dev sluis-key-drv-dev -
+d /run/sluis/key/dev/adapter-cloudflare 2750 sluis-key-dev sluis-keyc-036-dev -
 d /run/sluis/key/dev/adapter-github 2750 sluis-key-dev sluis-keyc-010-dev -
 d /run/sluis/key/dev/adapter-slack 2750 sluis-key-dev sluis-keyc-011-dev -
 d /run/sluis/key/dev/adapter-upstream-oidc 2750 sluis-key-dev sluis-keyc-009-dev -

@@ -252,6 +252,12 @@ fn sluis_value(a: &st::Address, value: Vec<u8>) -> Vec<u8> {
             ..pb::UpstreamSecret::default()
         }
         .encode_to_vec(),
+        "minter-secret" => pb::MinterSecret {
+            parent: a.id.clone(),
+            secret: value,
+            ..pb::MinterSecret::default()
+        }
+        .encode_to_vec(),
         "policy" => pb::Policy {
             id: a.id.clone(),
             cedar: String::from_utf8_lossy(&value).into_owned(),

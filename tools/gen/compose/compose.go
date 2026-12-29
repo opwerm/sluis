@@ -130,6 +130,9 @@ var actorSpecs = map[string]actorSpec{
 	"entry": {Socket: true, Joins: []string{"harness-forwarder"}, OtherFront: []string{"console"}},
 	// The adapter reads its client secret through store@ (UpstreamSecret, REQ-ISO-106): it has no credential volume.
 	"adapter-upstream-oidc": {Socket: true, Check: true, Egress: true},
+	// It signs keys for R2 and calls nobody (ADR 0107). The Cloudflare adapter is an add-on, but it runs in the local installation,
+	// where its one target is an example: without it exchange would answer an outage instead of a key.
+	"adapter-cloudflare": {Socket: true, Check: true},
 	// session and exchange (M2, "the person"): the other actors are reached on the plan's socket layout by default, so
 	// neither takes a flag for them. session finds its only Upstream by itself. Its admin socket is for root on the node (ADR 0105).
 	"session": {Socket: true, Check: true, AdminDir: true, Args: []string{
@@ -882,7 +885,7 @@ func (p *plan) deps() {
 		"drv-store-rqlite-temp":    {"rqlite"},
 		"store":                    {"drv-store-rqlite-durable", "drv-store-rqlite-temp", "drv-store-file", "drv-store-credential", "drv-writer-spool"},
 		"key":                      {"drv-key-software", "drv-writer-spool"},
-		"signer":                   {"store", "key"}, "writer": {"store", "key", "drv-writer-fs"}, "adapter-upstream-oidc": {"store", "key", "idp-loopback"},
+		"signer":                   {"store", "key"}, "writer": {"store", "key", "drv-writer-fs"}, "adapter-upstream-oidc": {"store", "key", "idp-loopback"}, "adapter-cloudflare": {"store", "key"},
 		// session decides through policy, signs through signer and signs people in through the adapter; exchange decides
 		// through policy and signs through signer. Both read their config from store@ at start.
 		"session":        {"store", "key", "policy", "signer", "adapter-upstream-oidc"},

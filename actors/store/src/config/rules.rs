@@ -128,6 +128,10 @@ const SECRET_OF: [(&str, &str); 2] = [
     ("Upstream", "UpstreamSecret"),
 ];
 
+/// The secret kind of the parent keys. The one item of MinterBounds names them in its targets (`parent`), so its ids are not the ids
+/// of config items and [`SECRET_OF`] does not cover them.
+const PARENT_KEYS: &str = "MinterSecret";
+
 /// The ids of the items of [`SECRET_OF`] that have a secret in the config set the block serves, by the segment of the secret kind: a
 /// secret is read only for an upstream or a confidential client the set declares, as store@ of v2.0.0-alpha.1 answered. [`SetRules`] records them when it passes a set, and the block
 /// serves the set it passed (a reload that passes is swapped in, or is the same documents).
@@ -141,7 +145,9 @@ impl Declared {
     pub fn holds(&self, segment: &str, id: &str) -> Option<bool> {
         SECRET_OF
             .iter()
-            .find(|(_, s)| self::segment(s) == segment)?;
+            .map(|(_, s)| *s)
+            .chain([PARENT_KEYS])
+            .find(|s| self::segment(s) == segment)?;
         let held = self.0.read().unwrap_or_else(PoisonError::into_inner);
         Some(held.get(segment).is_some_and(|ids| ids.contains(id)))
     }
@@ -159,9 +165,20 @@ impl Declared {
                     .collect();
                 (segment(secret), ids)
             })
+            .chain([(segment(PARENT_KEYS), parent_keys(v))])
             .collect();
         *self.0.write().unwrap_or_else(PoisonError::into_inner) = now;
     }
+}
+
+/// The parent keys that the targets of MinterBounds name.
+fn parent_keys(v: &dyn View) -> BTreeSet<String> {
+    listed(v, "MinterBounds")
+        .into_iter()
+        .filter_map(|(_, b)| decode::<pb::MinterBounds>(b).ok())
+        .flat_map(|m| m.targets)
+        .filter_map(|t| t.r2.into_option().map(|r| r.parent))
+        .collect()
 }
 
 /// store@'s rules of a config set (the hook of the block).
@@ -2079,10 +2096,11 @@ fn r2_target(r: &pb::R2Target) -> F {
     if !["read", "read-write"].contains(&r.access.as_str()) {
         return no("access", "must be read or read-write");
     }
-    if !mint_name(&r.parent) {
+    // The parent key is read under a name made of its id, so an id that makes no such name would give no key, ever.
+    if secret_name(segment(PARENT_KEYS), &r.parent).is_none() {
         return no(
             "parent",
-            "is 1 to 63 characters of a-z, 0-9 and -, and does not start with -",
+            "cannot name its secret (minter-secret--<parent>): lower-case words of letters and digits joined by single hyphens, starting with a letter, at most 48 characters",
         );
     }
     Ok(())
@@ -4097,6 +4115,9 @@ mod tests {
             Some(false)
         );
         assert_eq!(d.holds("upstream-secret", "workforce"), Some(true));
+        // A parent key is one that a target of MinterBounds names.
+        assert_eq!(d.holds("minter-secret", "example-cache"), Some(true));
+        assert_eq!(d.holds("minter-secret", "default"), Some(false));
         // A secret kind of no config item is not this rule's.
         assert_eq!(d.holds("slack-app-secret", "workforce"), None);
         // A set that is refused records nothing.

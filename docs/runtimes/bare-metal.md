@@ -445,6 +445,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 
 | Unit | Limit (MiB) | Highest resident (MiB) |
 |---|---|---|
+| `sluis-adapter-cloudflare@.service` | 96 | estimate: it signs in memory and calls nobody outside |
 | `sluis-adapter-github@.service` | 128 | estimate: as the upstream OIDC adapter |
 | `sluis-adapter-slack@.service` | 128 | estimate: as the upstream OIDC adapter |
 | `sluis-adapter-upstream-oidc@.service` | 128 | 32.4 |
