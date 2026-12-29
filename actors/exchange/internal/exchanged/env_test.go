@@ -30,6 +30,8 @@ import (
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	exchangev2alpha1 "sluis.id/gen/go/sluis/exchange/v2alpha1"
 	"sluis.id/gen/go/sluis/exchange/v2alpha1/exchangev2alpha1connect"
+	integrationv2alpha1 "sluis.id/gen/go/sluis/integration/v2alpha1"
+	"sluis.id/gen/go/sluis/integration/v2alpha1/integrationv2alpha1connect"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
 	"sluis.id/gen/go/sluis/key/v2alpha1/keyv2alpha1connect"
 	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
@@ -402,6 +404,26 @@ func (d *fakeDirectory) Agent(context.Context, string, exchanged.AgentQuery) (ex
 	return exchanged.AgentSession{}, exchanged.ErrSessionEnded
 }
 
+// ---- the adapter that makes keys --------------------------------------------------------------------------------
+
+type fakeMinter struct {
+	integrationv2alpha1connect.UnimplementedCredentialMinterServiceHandler
+	mu   sync.Mutex
+	reqs []*integrationv2alpha1.MintRequest
+	res  *integrationv2alpha1.MintResponse
+	err  error
+}
+
+func (f *fakeMinter) Mint(_ context.Context, req *connect.Request[integrationv2alpha1.MintRequest]) (*connect.Response[integrationv2alpha1.MintResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reqs = append(f.reqs, proto.Clone(req.Msg).(*integrationv2alpha1.MintRequest))
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.res), nil
+}
+
 // ---- the env -------------------------------------------------------------------------------------------------------
 
 // envOptions describe the configuration of an env.
@@ -429,6 +451,7 @@ type env struct {
 	policy    *fakePolicy
 	signer    *fakeSigner
 	dir       *fakeDirectory
+	minter    *fakeMinter
 	svc       *exchanged.Service
 	cfg       *exchanged.Config
 	signerCl  signerv2alpha1connect.SignerServiceClient
@@ -476,6 +499,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	}
 	tr, key, pol, sg := &fakeTransport{}, &fakeKey{}, &fakePolicy{decide: allow("dev:example-app:user")}, newSigner(t)
 	dir := &fakeDirectory{person: testPerson}
+	minter := &fakeMinter{}
 
 	sock := func(n string) string { return filepath.Join(d, n+".sock") }
 	path, h := storev2alpha1connect.NewStoreServiceHandler(st)
@@ -488,6 +512,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 	serve(t, sock("policy"), "exchange", fakeCfg("policy"), rpc.Handler{Path: path, H: h})
 	path, h = signerv2alpha1connect.NewSignerServiceHandler(sg)
 	serve(t, sock("signer"), "exchange", fakeCfg("signer"), rpc.Handler{Path: path, H: h})
+
+	path, h = integrationv2alpha1connect.NewCredentialMinterServiceHandler(minter)
+	serve(t, sock("minter"), "exchange", fakeCfg("adapter-cloudflare"), rpc.Handler{Path: path, H: h})
 
 	sh, surl := rpc.Dial(sock("store"))
 	cfg, err := exchanged.NewConfig(storev2alpha1connect.NewStoreServiceClient(sh, surl, rpc.ClientOptions()...))
@@ -507,6 +534,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	}
 	ph, purl := rpc.Dial(sock("policy"))
 	gh, gurl := rpc.Dial(sock("signer"))
+	mh, murl := rpc.Dial(sock("minter"))
 	var directory exchanged.Directory = dir
 	if o.unbound {
 		directory = exchanged.Unbound{}
@@ -522,6 +550,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		Policy: policyv2alpha1connect.NewPolicyServiceClient(ph, purl, rpc.ClientOptions()...),
 		Signer: signerv2alpha1connect.NewSignerServiceClient(gh, gurl, rpc.ClientOptions()...),
 		Audit:  em, Now: func() time.Time { return t0 },
+		Minter: integrationv2alpha1connect.NewCredentialMinterServiceClient(mh, murl, rpc.ClientOptions()...),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -532,7 +561,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	return &env{
 		audit: em,
 		t:     t, client: exchangev2alpha1connect.NewExchangeServiceClient(ah, aurl, rpc.ClientOptions()...),
-		store: st, transport: tr, key: key, policy: pol, signer: sg, dir: dir, svc: svc,
+		store: st, transport: tr, key: key, policy: pol, signer: sg, dir: dir, svc: svc, minter: minter,
 		cfg: cfg, signerCl: signerv2alpha1connect.NewSignerServiceClient(gh, gurl, rpc.ClientOptions()...),
 	}
 }

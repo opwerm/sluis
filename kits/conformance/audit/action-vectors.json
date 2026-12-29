@@ -704,6 +704,46 @@
    "expected": "{\"activity_id\":2,\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"entry@dev\"}},\"api\":{\"operation\":\"userinfo\"},\"category_uid\":6,\"class_uid\":6003,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"entry.userinfo\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"severity_id\":1,\"src_endpoint\":{\"name\":\"harness-forwarder\"},\"status_id\":1,\"time\":1793750400000,\"type_uid\":600302,\"unmapped\":{\"sluis\":{\"http_status\":200,\"route\":\"userinfo\"}}}"
   },
   {
+   "name": "exchange.key",
+   "actor": "exchange",
+   "boundary": "dev",
+   "release": "0.0.0-test",
+   "uid": "01950000-0000-7000-8000-000000000001",
+   "time_ms": 1793750400000,
+   "correlation": "req-7f3a_01",
+   "event": {
+    "action": {
+     "name": "exchange.key",
+     "class_uid": 3002,
+     "activity_id": 99,
+     "activity_name": "Credential Mint"
+    },
+    "status": 1,
+    "tenant": "acme",
+    "sluis": {
+     "key": {
+      "expires_at": 1793754000,
+      "target": "build-cache"
+     },
+     "workload": {
+      "id": "spiffe://sluis.example/k8s/main/ns/runners/sa/runner",
+      "pod": "runner-1",
+      "pod_uid": "0c8e3f3c-7a55-4f0e-8f39-5f0a4c1a9b11",
+      "proof_sha384": "abababababababababababababababababababababababababababababababababababababababababababababababab"
+     }
+    },
+    "policy": {
+     "decision_id": "dec-1",
+     "digest": "v1",
+     "policy_ids": [
+      "p1"
+     ],
+     "decision": 1
+    }
+   },
+   "expected": "{\"action_id\":1,\"activity_id\":99,\"activity_name\":\"Credential Mint\",\"actor\":{\"user\":{\"type_id\":3,\"uid\":\"exchange@dev\"}},\"authorizations\":[{\"decision\":\"Allowed\",\"policy\":{\"uid\":\"p1\"}}],\"category_uid\":3,\"class_uid\":3002,\"metadata\":{\"correlation_uid\":\"req-7f3a_01\",\"event_code\":\"exchange.key\",\"log_name\":\"dev\",\"product\":{\"name\":\"sluis\",\"version\":\"0.0.0-test\"},\"profiles\":[\"security_control\"],\"tenant_uid\":\"acme\",\"uid\":\"01950000-0000-7000-8000-000000000001\",\"version\":\"1.9.0\"},\"policy\":{\"uid\":\"dec-1\",\"version\":\"v1\"},\"service\":{\"name\":\"exchange\"},\"severity_id\":1,\"status_id\":1,\"time\":1793750400000,\"type_uid\":300299,\"unmapped\":{\"sluis\":{\"key\":{\"expires_at\":1793754000,\"target\":\"build-cache\"},\"workload\":{\"id\":\"spiffe://sluis.example/k8s/main/ns/runners/sa/runner\",\"pod\":\"runner-1\",\"pod_uid\":\"0c8e3f3c-7a55-4f0e-8f39-5f0a4c1a9b11\",\"proof_sha384\":\"abababababababababababababababababababababababababababababababababababababababababababababababab\"}}},\"user\":{\"type_id\":0,\"uid\":\"unknown\"}}"
+  },
+  {
    "name": "exchange.refused",
    "actor": "exchange",
    "boundary": "dev",

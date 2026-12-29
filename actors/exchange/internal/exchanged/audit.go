@@ -3,6 +3,7 @@ package exchanged
 import (
 	"errors"
 	"strings"
+	"time"
 
 	policyv2alpha1 "sluis.id/gen/go/sluis/policy/v2alpha1"
 	"sluis.id/kits/go/audit"
@@ -18,10 +19,13 @@ const classAuthentication = 3002
 const (
 	ActionToken   = "exchange.token"
 	ActionRefused = "exchange.refused"
+	// ActionKey is a key for a target, given to a program (ADR 0107).
+	ActionKey = "exchange.key"
 )
 
 var (
 	actionToken   = audit.Action{Name: ActionToken, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Token Exchange"}
+	actionKey     = audit.Action{Name: ActionKey, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Credential Mint"}
 	actionRefused = audit.Action{Name: ActionRefused, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Token Exchange"}
 )
 
@@ -48,6 +52,11 @@ type attempt struct {
 	scopes           []string
 	exchangeDecision string
 	agentDecision    string
+
+	// Only for a key (ADR 0107): the target, when the request named one that can exist, and the end of the key. The key is never here.
+	key        bool
+	target     string
+	keyExpires time.Time
 }
 
 // decisionOf is the record's view of an answer of policy.
@@ -82,6 +91,9 @@ func reasonOf(err error) string {
 // event builds the audit event of an attempt and its outcome.
 func (a *attempt) event(err error) audit.Event {
 	ev := audit.Event{Action: actionToken, Status: audit.StatusSuccess, Tenant: a.tenant}
+	if a.key {
+		ev.Action = actionKey
+	}
 	if err != nil {
 		ev.Action, ev.Status, ev.StatusCode = actionRefused, audit.StatusFailure, reasonOf(err)
 	}
@@ -118,6 +130,13 @@ func (a *attempt) event(err error) audit.Event {
 	if a.subject != nil && a.subject.K8s != nil {
 		w := a.subject.K8s
 		sluis["workload"] = map[string]any{"id": w.ID, "pod": w.Pod, "pod_uid": w.PodUID, "proof_sha384": w.Proof}
+	}
+	if a.target != "" {
+		m := map[string]any{"target": a.target}
+		if !a.keyExpires.IsZero() {
+			m["expires_at"] = a.keyExpires.Unix()
+		}
+		sluis["key"] = m
 	}
 	if a.agent != "" {
 		sluis["agent"] = a.agent

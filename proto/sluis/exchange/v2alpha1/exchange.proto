@@ -9,6 +9,9 @@ import "sluis/type/v2alpha1/type.proto";
 // ExchangeService serves the token endpoint's exchange grant that entry routes to it.
 service ExchangeService {
   rpc Token(TokenExchangeRequest) returns (sluis.type.v2alpha1.HttpReply);
+  // Key gives a program a short-lived key for a target of MinterBounds (0107). The reply is that of the container credentials
+  // endpoint, which every AWS SDK reads.
+  rpc Key(KeyRequest) returns (sluis.type.v2alpha1.HttpReply);
 }
 
 // TokenExchangeRequest is the token exchange request (RFC 8693 section 2.1).
@@ -27,6 +30,12 @@ message TokenExchangeRequest {
   string client_secret = 12;        // client_secret_post (RFC 6749 section 2.3.1)
   string client_assertion_type = 13;  // private_key_jwt (RFC 7523 section 2.2)
   string client_assertion = 14;       // private_key_jwt: the signed assertion
+}
+
+// KeyRequest is the request of a program for a key.
+message KeyRequest {
+  string target = 1;         // the name of the target, from the path
+  string authorization = 2;  // the HTTP Authorization header, which is the program's Kubernetes token and nothing before it
 }
 
 // VerifierKeyCache is the temp kind VerifierKeyCache (0022 "Proofs and the exchange"): the published keys of a proof
