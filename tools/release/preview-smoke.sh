@@ -111,6 +111,7 @@ repository() { # repository NAME VERSION...: the signed repository of these buil
 repository line "${chain[@]}"
 [ -z "$old" ] || repository old "$old"
 
+: >"$work/server.log" # before the server starts in the background, so that the loop below always has a file to read
 "$tool" serve -dir "$work/serve" -addr 127.0.0.1:0 >"$work/server.log" 2>&1 &
 server_pid=$!
 url=

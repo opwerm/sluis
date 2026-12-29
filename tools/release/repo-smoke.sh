@@ -48,6 +48,7 @@ trap cleanup EXIT
 
 # The server: built once, started on a free loopback port, killed by its pid at the end.
 go -C "$root/tools/release/packages" build -o "$work/packages" .
+: >"$work/server.log" # before the server starts in the background, so that the loop below always has a file to read
 "$work/packages" serve -dir "$repo" -addr 127.0.0.1:0 >"$work/server.log" 2>&1 &
 server_pid=$!
 url=
