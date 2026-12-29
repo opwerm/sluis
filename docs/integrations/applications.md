@@ -267,6 +267,29 @@ The access token and the idle limit are no longer than the session, with the uns
 
 `sluis config check` prints `client-class` for every client that signs a person in and `resource-scopes` for every resource with `agents`. With an agent client it also prints `agent-limits`, and `agent-leavers` for every upstream that declares `leavers`, or a warning when none does.
 
+### An OpenBao server
+
+People sign in to [OpenBao](https://openbao.org/docs/auth/jwt/) with its OIDC method. `bao login` normally takes the answer on `http://localhost:8250` of the person's computer. sluis refuses that address for a client that has a secret ([0104](/decisions/0104-an-app-on-the-persons-computer-may-use-the-name-localhost/)), so the command uses OpenBao's `direct` mode, in which the answer goes to the server. This was tested with OpenBao 2.6.2.
+
+```yaml
+# InstallationClient (example)
+clients:
+  openbao:
+    kind: confidential
+    redirects:
+      - https://bao.example.org/v1/auth/oidc/oidc/callback            # the command line
+      - https://bao.example.org/ui/vault/auth/oidc/oidc/callback      # the web page
+    requires: [platform-admin]
+```
+
+On the side of OpenBao:
+
+- **The signature algorithm:** set `jwt_supported_algs=ES384` in `auth/oidc/config`. Without it OpenBao accepts only RS256 and refuses the sign-in.
+- **Two roles.** The one for the command line has `callback_mode=direct` and the first redirect. The one for the web page keeps the normal mode and has the second: the calls of the page get no token from a role in direct mode.
+- **No `oidc_scopes`.** The groups are in the token without a scope, and sluis refuses a scope that it does not know. Use `groups_claim=groups` and `user_claim=sub`. The `sub` is a fixed id and no address.
+
+A person then runs `bao login -method=oidc role=cli callbackmode=direct`, with the name of the first role. After sluis, OpenBao shows a page of its own with the network address that asked for the sign-in. The person confirms there, and only if they started it themselves.
+
 ## What policy controls
 
 - **Which groups may sign in to the client** (`requires`; an empty list is refused), and the token lifetime cap. A client is a `Client` in Cedar, named `<boundary>/<client id>`, and each name in `requires` is a `Grant` of the vocabulary: the schema, the standard rule and a worked example are on [Policy](/reference/policy/).
