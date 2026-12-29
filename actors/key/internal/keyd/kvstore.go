@@ -35,21 +35,50 @@ var (
 	versionRE = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
-// owner says whose a data key is: a tenant's, a KV store's, or the boundary's own when both are empty. It is never both.
-type owner struct{ tenant, store string }
+// owner says whose a data key is: a tenant's, a KV store's, that of a key of a program (<program>.<key>, programkey.go), or the
+// boundary's own when all are empty. It is never two of them.
+type owner struct{ tenant, store, program string }
+
+// scope is the name of the KV store or of the program's key, and "" for a key of a tenant or of the boundary. It stands in the
+// wrap id after the purpose, and in the place of the tenant in what the wrap is bound to.
+func (o owner) scope() string { return o.store + o.program }
+
+// purpose is the purpose of the data key of an owner that has a scope: the store has one key, and so has the name of a program's
+// key.
+func (o owner) purpose() string {
+	if o.program != "" {
+		return programPurpose
+	}
+	return secretPurpose
+}
+
+// scopedOwner is the owner with the scope name for one of the two purposes that have one. It is false for a name that is not of
+// the form of the purpose.
+func scopedOwner(purpose, name string) (owner, bool) {
+	switch {
+	case purpose == secretPurpose && validStore(name):
+		return owner{store: name}, true
+	case purpose == programPurpose && validProgramKey(name):
+		return owner{program: name}, true
+	}
+	return owner{}, false
+}
 
 // validStore says whether the text is the name of a KV store.
 func validStore(name string) bool { return storeRE.MatchString(name) }
 
 // storesOK says whether a grant may name these KV stores: at most maxGrantStores names, each once. There is no name for every
 // store.
-func storesOK(names []string) bool {
-	if len(names) > maxGrantStores {
+func storesOK(names []string) bool { return namesOK(names, maxGrantStores, validStore) }
+
+// namesOK says whether a grant may hold the names: at most as many as given, each valid and each once.
+func namesOK(names []string, most int, valid func(string) bool) bool {
+	if len(names) > most {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, n := range names {
-		if !validStore(n) || seen[n] {
+		if !valid(n) || seen[n] {
 			return false
 		}
 		seen[n] = true
@@ -58,9 +87,14 @@ func storesOK(names []string) bool {
 }
 
 // ownerOf is whose key a Seal or an Open at the address uses. It is false for the address of a KV kind that names no store in
-// the form of ADR 0047: <store>.<h> for the metadata of a path and <store>.<h>.<n> for a version.
+// the form of ADR 0047: <store>.<h> for the metadata of a path and <store>.<h>.<n> for a version. It is false too for an address
+// of a program's value that names no key (programOwnerOf).
 func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
-	if purpose != secretPurpose {
+	switch purpose {
+	case secretPurpose:
+	case programPurpose:
+		return programOwnerOf(a)
+	default:
 		return owner{tenant: tenant}, true
 	}
 	parts := strings.Split(a.ID, ".")
@@ -76,38 +110,40 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 	return owner{store: parts[0]}, true
 }
 
-// generationOf is the generation a Seal uses. The key of a KV store is at the newest generation that has a wrap, and at the
-// first when the store has no key yet, so that what is sealed again moves to the newest key (REQ-KV-034). Every other key is
+// generationOf is the generation a Seal uses. The key of a KV store or of a program is at the newest generation that has a wrap,
+// and at the first when it has none yet, so that what is sealed again moves to the newest key (REQ-KV-034). Every other key is
 // at sealGeneration.
 //
 // The answer is remembered for the time to live of a key, and each rewrap pass brings it up to date. So a node may seal under
 // the generation before the newest for as long: a value sealed then opens as any other, and a generation may only be retired
 // after that time.
 func (s *Server) generationOf(ctx context.Context, of owner) (uint32, error) {
-	if of.store == "" {
+	if of.scope() == "" {
 		return sealGeneration, nil
 	}
-	if g, ok := s.cache.newestOf(of.store); ok {
+	if g, ok := s.cache.newestOf(of); ok {
 		return g, nil
 	}
-	items, err := s.listWraps(ctx, "", secretPurpose)
+	items, err := s.listWraps(ctx, "", of.purpose())
 	if err != nil {
 		return 0, unavailable(reasonStore)
 	}
-	g, ok := newestGenerations(items)[of.store]
+	g, ok := newestGenerations(items)[of]
 	if !ok {
 		return sealGeneration, nil // not remembered: the key is made next, by this node or by another
 	}
-	s.cache.putNewest(of.store, g)
+	s.cache.putNewest(of, g)
 	return g, nil
 }
 
-// newestGenerations is the newest generation of the key of each KV store that has a wrap among the items.
-func newestGenerations(items []wrapItem) map[string]uint32 {
-	out := map[string]uint32{}
+// newestGenerations is the newest generation of the key of each KV store and of each key of a program that has a wrap among the
+// items.
+func newestGenerations(items []wrapItem) map[owner]uint32 {
+	out := map[owner]uint32{}
 	for _, it := range items {
-		if ref, _, ok := parseWrapID(it.ID); ok && ref.store != "" {
-			out[ref.store] = max(out[ref.store], ref.generation)
+		if ref, _, ok := parseWrapID(it.ID); ok && ref.owner().scope() != "" {
+			of := ref.owner()
+			out[of] = max(out[of], ref.generation)
 		}
 	}
 	return out

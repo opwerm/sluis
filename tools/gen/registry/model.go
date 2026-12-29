@@ -490,12 +490,13 @@ type keyDecl struct {
 }
 
 // The scope of a key: the keys of the key store and the boundary data keys belong to the boundary, the tenant
-// data keys to a tenant, and the data key of a KV store to the store, which no tenant owns (ADR 0047). The purpose name
-// `data` is the boundary's and a tenant's, with different users (ADR 0006, "Data keys").
+// data keys to a tenant, the data key of a KV store to the store, which no tenant owns (ADR 0047), and the key of a program
+// outside sluis to itself: its name says the program and the key (ADR 0093). The purpose name `data` is the boundary's and a tenant's, with different users (ADR 0006, "Data keys").
 const (
 	scopeBoundary = "boundary"
 	scopeTenant   = "tenant"
 	scopeKvStore  = "kv-store"
+	scopeProgram  = "program-key"
 )
 
 // isKeyUser says whether the actor is one of the users a purpose lists in keys.yaml: by name, by the macro
@@ -542,11 +543,14 @@ func (b *builder) keyRules(m *model) {
 	for n, d := range b.in.keys.DataKeys.KvStore {
 		note(scopeKvStore, n, d.Ops, d.Users)
 	}
+	for n, d := range b.in.keys.DataKeys.Program {
+		note(scopeProgram, n, d.Ops, d.Users)
+	}
 	users := slices.Concat(b.in.actors.Actors, b.in.actors.Platform, b.in.actors.Externals)
 	for _, a := range users {
 		for _, kp := range a.KeyPurposes {
 			found, used := false, false
-			for _, scope := range []string{scopeBoundary, scopeTenant, scopeKvStore} {
+			for _, scope := range []string{scopeBoundary, scopeTenant, scopeKvStore, scopeProgram} {
 				d, ok := decls[[2]string{scope, kp.Purpose}]
 				if !ok {
 					continue

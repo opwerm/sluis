@@ -21,6 +21,10 @@ pub(super) const REVOCATION_KIND: &str = "key-revocation";
 pub(super) const KV_SECRET_KIND: &str = "kv-secret";
 pub(super) const KV_VERSION_KIND: &str = "kv-version";
 pub(super) const PASSKEY_KIND: &str = "staff-passkey";
+/// The purposes of the data keys that belong to a name and to no tenant: a KV store's (ADR 0086) and a program's (ADR 0093). The
+/// id of such a wrap has the name after the purpose, `secret/<store>/…` and `program/<program>.<key>/…`, and the wrap is bound
+/// to the name in the place of the tenant.
+pub(super) const NAMED_PURPOSES: [&str; 2] = ["secret", "program"];
 /// The kinds that a document may withhold items of: what the audit log can say was taken away and the archive holds as an item of
 /// its own (ADR 0091, ADR 0106). The list is closed: a document that could withhold a hold would let a held person in.
 const WITHHELD_KINDS: [&str; 3] = [KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND];
@@ -76,8 +80,7 @@ pub(super) enum WrapForm {
 fn wrap_id(id: &str) -> Option<(&str, &str, &str)> {
     let mut parts = id.split('/');
     let purpose = parts.next()?;
-    // The key of a KV store has the store after the purpose.
-    if purpose == "secret" {
+    if NAMED_PURPOSES.contains(&purpose) {
         parts.next()?;
     }
     let of = (purpose, parts.next()?, parts.next()?);

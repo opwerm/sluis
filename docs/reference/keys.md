@@ -144,7 +144,7 @@ The algorithm is an exception to the FIPS-approved default; each purpose has a d
 
 ## Data keys
 
-Data keys are software AES-256 keys that key generates and wraps; they are stored only as `DataKeyWrap` items ([data keys](/decisions/0006-keys-and-sealing/#data-keys), [DataKeyWrap](/decisions/0006-keys-and-sealing/#datakeywrap)). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased; the key of a KV store is erased with the store.
+Data keys are software AES-256 keys that key generates and wraps; they are stored only as `DataKeyWrap` items ([data keys](/decisions/0006-keys-and-sealing/#data-keys), [DataKeyWrap](/decisions/0006-keys-and-sealing/#datakeywrap)). Tenant keys are erased with the tenant or at the end of the evidence retention; boundary keys are never erased; the key of a KV store is erased with the store; a key of a program is erased by an operator.
 
 ### Per tenant
 
@@ -170,6 +170,12 @@ Data keys are software AES-256 keys that key generates and wraps; they are store
 | Data key | Ops | Used by | Erased | Notes |
 |---|---|---|---|---|
 | <a id="kv-store-data-key-secret"></a>`secret` | `seal`, `open` | [`kv`](/reference/actors/#kv) | store erasure | Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names. Root on a node starts a new generation (sluis key rotate), and the rewrap of kv moves the values to it. |
+
+### Per key of a program
+
+| Data key | Ops | Used by | Erased | Notes |
+|---|---|---|---|---|
+| <a id="program-key-data-key-program"></a>`program` | `seal`, `open` | [`programs`](/reference/actors/#programs) | removal by an operator | A key that sluis keeps for a program outside it (ADR 0093). It is named &lt;program>.&lt;key>, for example `photos.root`, and no two programs share one. It seals what the program locks, at an address of the kind `program-key`, and nothing else; sluis stores none of those values. key@ reads the name of the key from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the key; a grant that names a tenant or a KV store opens no such key, and the other way round. The first key is made by a seal under such a grant and never by an open. A seal uses the newest generation of the key, and an open uses the one the value names. |
 
 ### How a data key is wrapped
 
@@ -220,6 +226,7 @@ From the actor registry; the key registry names the same pairs from the other si
 | [`signer`](/reference/actors/#signer) | `token-signing` (sign, public-key), `token-signing-ps256` (sign, public-key), `token-signing-es256` (sign, public-key), `token-signing-eddsa` (sign, public-key), `token-signing-rs256` (sign, public-key), `release-signing` (sign, public-key), `grant` (open), `data` (open), `pseudonym` (mac) |
 | [`policy`](/reference/actors/#policy) | `grant` (seal), `data` (open), `pseudonym` (mac) |
 | [`kv`](/reference/actors/#kv) | `secret` (seal, open), `mac` (mac), `pseudonym` (mac) |
+| [`programs`](/reference/actors/#programs) | `program` (seal, open), `pseudonym` (mac) |
 | [`ca`](/reference/actors/#ca) | `x509-intermediate` (sign, certify), `grant` (open), `data` (seal, open), `mac` (mac), `pseudonym` (mac) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | `ssh-user` (sign, public-key), `ssh-host` (sign, public-key), `data` (seal, open), `pseudonym` (mac) |
 | [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | `data` (seal, open), `pseudonym` (mac) |

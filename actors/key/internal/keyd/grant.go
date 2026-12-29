@@ -59,7 +59,7 @@ func (s *Server) grantOf(ctx context.Context, st *grantState) (*typev2alpha1.Gra
 }
 
 // checkGrant is the third check of ADR 0006: the grant must be sealed by this boundary, made for the caller,
-// name the address's tenant (or every tenant) or its KV store, name the operation and not be expired (ADR 0007, "Two
+// name the address's tenant (or every tenant), its KV store or its key of a program, name the operation and not be expired (ADR 0007, "Two
 // independent checks"). A refusal is permission_denied/grant.
 func (s *Server) checkGrant(ctx context.Context, st *grantState, caller, op, purpose string, of owner) error {
 	ok, err := s.grantOK(ctx, st, caller, op, of)
@@ -99,22 +99,40 @@ func (s *Server) grantOK(ctx context.Context, st *grantState, caller, op string,
 }
 
 // grantNames says whether the grant is for the owner of the key: the tenant, which "*" names too, or exactly the KV store,
-// which nothing else names. A grant is for tenants or for KV stores and never for both (SealGrant), and one that holds both is
-// good for neither here: so a grant for a store opens no key of a tenant, and a grant for a tenant, or for every tenant, opens
-// no key of a store (ADR 0047, REQ-KV-003).
+// or exactly the key of a program, which nothing else names. A grant is for tenants, for KV stores or for keys of programs, and
+// never for two of them (SealGrant), and one that holds two is good for none here: so a grant for a store opens no key of a
+// tenant, a grant for a tenant, or for every tenant, opens no key of a store (ADR 0047, REQ-KV-003), and neither opens a key of a
+// program, whose own grant opens nothing else (ADR 0093).
 func grantNames(g *typev2alpha1.Grant, of owner) bool {
-	if of.store != "" {
-		return len(g.GetTenants()) == 0 && slices.Contains(g.GetStores(), of.store)
+	if grantSubjects(g) != 1 {
+		return false
 	}
-	return len(g.GetStores()) == 0 && (slices.Contains(g.GetTenants(), of.tenant) || slices.Contains(g.GetTenants(), "*"))
+	switch {
+	case of.store != "":
+		return slices.Contains(g.GetStores(), of.store)
+	case of.program != "":
+		return slices.Contains(g.GetProgramKeys(), of.program)
+	}
+	return slices.Contains(g.GetTenants(), of.tenant) || slices.Contains(g.GetTenants(), "*")
+}
+
+// grantSubjects is how many of the three things that a grant can be for the grant names: tenants, KV stores and keys of programs.
+func grantSubjects(g *typev2alpha1.Grant) (n int) {
+	for _, names := range [][]string{g.GetTenants(), g.GetStores(), g.GetProgramKeys()} {
+		if len(names) != 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // mayMake says whether a call may make the data key of a tenant that has none. A tenant's first key is made only under a
 // grant that names the tenant, for the operation and for the caller (the owner's decision of 2026-11-07: a name that nobody
 // checked must not get a key by being named; ADR 0006, "Data keys"), and so is the first key of a KV store, under one that
-// names the store. A boundary key is made on its first need, as before. A key that exists is used by rule alone where the
-// purpose is checked by rule, so this decides only whether a missing key is made. The purposes `data`, `evidence` and
-// `secret` check the grant before anything else; the others pass it here.
+// names the store, and each key of a program, under one that names the key. A boundary key is made on its first need, as
+// before. A key that exists is used by rule alone where the purpose is checked by rule, so this decides only whether a missing
+// key is made. The purposes `data`, `evidence`, `secret` and `program` check the grant before anything else; the others pass
+// it here.
 func (s *Server) mayMake(ctx context.Context, st *grantState, caller, op string, of owner) (bool, error) {
 	if of == (owner{}) {
 		return true, nil
@@ -180,11 +198,13 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	switch {
 	case g.GetHolder() == "":
 		return nil, bad("grant.holder")
-	case len(g.GetTenants()) == 0 && len(g.GetStores()) == 0:
+	case grantSubjects(g) == 0:
 		return nil, bad("grant.tenants")
-	case len(g.GetTenants()) != 0 && len(g.GetStores()) != 0, !storesOK(g.GetStores()):
+	case len(g.GetProgramKeys()) != 0 && grantSubjects(g) != 1, !programKeysOK(g.GetProgramKeys()):
+		return nil, bad("grant.program_keys")
+	case grantSubjects(g) != 1, !storesOK(g.GetStores()):
 		return nil, bad("grant.stores")
-	case len(g.GetStores()) != 0 && slices.ContainsFunc(g.GetKeyOps(), func(op string) bool { return op != "seal" && op != "open" }):
+	case len(g.GetTenants()) == 0 && slices.ContainsFunc(g.GetKeyOps(), func(op string) bool { return op != "seal" && op != "open" }):
 		return nil, bad("grant.key_ops")
 	case g.GetIssuedAt() == nil || g.GetExpiresAt() == nil:
 		return nil, bad("grant.expires_at")

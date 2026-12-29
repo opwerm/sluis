@@ -62,7 +62,7 @@ const (
 type refusal1 struct {
 	ctx                                             context.Context //nolint:containedctx // carried to the audit call made in the same Note
 	caller, op, purpose, tenant, code, reason, path string
-	store                                           string // the KV store, when the refusal is about one
+	scope                                           owner // the KV store or the key of a program, when the refusal is about one
 }
 
 // refusalFields is the members of a key.refuse fact for a refusal, without the names that are empty. The table of facts
@@ -157,7 +157,7 @@ func (s *Server) newRefusalLimiter() *rpc.Limiter {
 		slog.Info("refused", "caller", r.caller, "op", r.op, "purpose", r.purpose, "code", r.code, "reason", r.reason, "path", r.path)
 		s.audit(r.ctx, Event{
 			Action: ActionRefuse, Failure: true, Reason: r.reason, Tenant: r.tenant,
-			Fields: refusalFields(withStore(map[string]any{"caller": r.caller, "op": r.op, "purpose": r.purpose, "code": r.code, "path": r.path}, r.store)),
+			Fields: refusalFields(withScope(map[string]any{"caller": r.caller, "op": r.op, "purpose": r.purpose, "code": r.code, "path": r.path}, r.scope)),
 		})
 	}
 	// A handler that read the limiter before Serve replaced and closed it reaches a closed one: its refusal is a fact on its
@@ -186,11 +186,11 @@ func (s *Server) refuse(ctx context.Context, caller, op, purpose, tenant string,
 	return s.refuseFor(ctx, caller, op, purpose, owner{tenant: tenant}, code, reason, path)
 }
 
-// refuseFor is refuse for a key that may be a KV store's: the fact carries the store. The store is one that ownerOf read, so
-// it is a name the table takes.
+// refuseFor is refuse for a key that may be a KV store's or a program's: the fact carries the store or the name of the key. It is
+// one that ownerOf read, so it is a name the table takes.
 func (s *Server) refuseFor(ctx context.Context, caller, op, purpose string, of owner, code connect.Code, reason, path string) error {
 	s.refusals.Load().get(caller).Note(reason, refusal1{ctx: ctx, caller: caller, op: op, purpose: safeName(purpose), tenant: safeTenant(of.tenant),
-		store: of.store, code: code.String(), reason: reason, path: path})
+		scope: owner{store: of.store, program: of.program}, code: code.String(), reason: reason, path: path})
 	return refusal.New(code, reason, path)
 }
 

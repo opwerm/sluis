@@ -102,7 +102,7 @@ A sealed kind's `value` is the envelope that key@ made. store@ validates its hea
 
 - **It checks** that the version is known and that the length reaches the minimum (the block), and that the purpose is the kind's: `credential` for `StaffPasskey`, `chain` for `BrowserSession`, `secret` for `KvSecret` and `KvVersion`, and `data` for every other sealed kind (store@'s values hook). A value that fails is `invalid_argument` with the reason `schema`.
 - **The index entries of a sealed kind are keyed hashes or dates** that the writer computes, because store@ cannot read the value.
-- **The layout of the envelope, its authenticated data and the test vector are the `seal` block's.** The purposes are sluis's: `data`, `evidence`, `cookie`, `grant`, `chain`, `credential` and `secret` are declared to it ([Keys](/concepts/keys/#data-keys)).
+- **The layout of the envelope, its authenticated data and the test vector are the `seal` block's.** The purposes are sluis's: `data`, `evidence`, `cookie`, `grant`, `chain`, `credential`, `secret` and `program` are declared to it, with the codes 1 to 8 in the header in this order: `data`, `evidence`, `cookie`, `grant`, `chain`, `credential`, `secret`, `program` ([Keys](/concepts/keys/#data-keys)). No kind of the store holds a value of the purpose `program`: the program keeps it, and store@ keeps the wraps of its key, at no tenant.
 - **A hashed kind has no envelope,** and a plain kind is kept as it is. A value from a secret source is neither: it passes through store@ in memory.
 
 ## Refusals

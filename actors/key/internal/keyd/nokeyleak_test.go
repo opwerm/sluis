@@ -32,6 +32,7 @@ import (
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 )
 
 // spyDriver is the driver as key@ sees it, with a record of every message that crosses: the requests key@ sends and the
@@ -199,8 +200,8 @@ func recoverKeys(t *testing.T, e *testEnv, n *node) map[keyRef][]byte {
 			t.Fatalf("the wrap id %q does not name the key of its value", it.GetAddress().GetId())
 		}
 		ref.tenant = it.GetAddress().GetTenant()
-		// The tenant's place of the context: the tenant, the store of a store's key, or "-".
-		scope := cmp.Or(ref.tenant, ref.store, envelope.NoTenant)
+		// The tenant's place of the context: the tenant, the store of a store's key, the name of a program's key, or "-".
+		scope := cmp.Or(ref.tenant, ref.store, ref.program, envelope.NoTenant)
 		c := wrap.Context{Boundary: testBoundary, Tenant: scope, Purpose: ref.purpose, Generation: ref.generation, Recipient: n.srv.pairLabel}
 		key, err := wrap.OpenPair(context.Background(), c, own, w.GetEphemeralPublic(), w.GetWrappedKey())
 		if err != nil {
@@ -294,22 +295,30 @@ func exercise(t *testing.T, n *node) *exercised {
 	mustOpen("cookie", "session", "cookie", "cookie", "", nil)
 	mustSeal("boundary-data", "exchange", "data", "person", "", nil)
 	mustOpen("boundary-data", "exchange", "data", "person", "", nil)
-	kv := n.storeGrant("kv", []string{"team"}, []string{"seal", "open"}, time.Minute)
-	sealed, err := n.client("kv").Seal(ctx, connect.NewRequest(&keyv2alpha1.SealRequest{
-		Purpose: "secret", Address: addr("kv-version", "", "team.abc234.1"), Plaintext: []byte("plaintext of secret"), Grant: kv,
-	}))
-	if err != nil {
-		t.Fatalf("Seal secret: %v", err)
+	for _, c := range []struct {
+		actor, purpose string
+		at             *typev2alpha1.Address
+		grant          []byte
+	}{
+		{"kv", "secret", addr("kv-version", "", "team.abc234.1"), n.storeGrant("kv", []string{"team"}, []string{"seal", "open"}, time.Minute)},
+		{"programs", programPurpose, addr(programKind, "", programID(programPhotos, "a")), n.programGrant("programs", []string{programPhotos}, []string{"seal", "open"}, time.Minute)},
+	} {
+		sealed, err := n.client(c.actor).Seal(ctx, connect.NewRequest(&keyv2alpha1.SealRequest{
+			Purpose: c.purpose, Address: c.at, Plaintext: []byte("plaintext of " + c.purpose), Grant: c.grant,
+		}))
+		if err != nil {
+			t.Fatalf("Seal %s: %v", c.purpose, err)
+		}
+		x.say(sealed.Msg)
+		opened, err := n.client(c.actor).Open(ctx, connect.NewRequest(&keyv2alpha1.OpenRequest{
+			Items: []*keyv2alpha1.OpenItem{{Purpose: c.purpose, Address: c.at, Envelope: sealed.Msg.GetEnvelope()}}, Grant: c.grant,
+		}))
+		if err != nil || string(opened.Msg.GetPlaintexts()[0]) != "plaintext of "+c.purpose {
+			t.Fatalf("Open %s: %v", c.purpose, err)
+		}
+		x.say(opened.Msg)
+		x.responses = append(x.responses, c.grant)
 	}
-	x.say(sealed.Msg)
-	opened, err := n.client("kv").Open(ctx, connect.NewRequest(&keyv2alpha1.OpenRequest{
-		Items: []*keyv2alpha1.OpenItem{{Purpose: "secret", Address: addr("kv-version", "", "team.abc234.1"), Envelope: sealed.Msg.GetEnvelope()}}, Grant: kv,
-	}))
-	if err != nil || string(opened.Msg.GetPlaintexts()[0]) != "plaintext of secret" {
-		t.Fatalf("Open secret: %v", err)
-	}
-	x.say(opened.Msg)
-	x.responses = append(x.responses, kv)
 	mustMac("mac", "session", "mac", "", "")
 	mustMac("pseudonym", "reader", "pseudonym", "acme", "202611")
 
@@ -452,6 +461,7 @@ func TestNoDataKeyIsWrittenOrSaidOutsideItsWrap(t *testing.T) {
 		{tenant: "acme", purpose: "pseudonym", generation: 202611},
 		{purpose: "grant", generation: 1}, {purpose: "cookie", generation: 1}, {purpose: "mac", generation: 1}, {purpose: "data", generation: 1},
 		{purpose: "secret", generation: 1, store: "team"},
+		programRef(programPhotos, 1),
 	}
 	for _, ref := range want {
 		if k, ok := keys[ref]; !ok || len(k) != 32 {

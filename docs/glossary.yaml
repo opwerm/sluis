@@ -99,7 +99,7 @@ terms:
     avoid: ["layer (for a family)", "tier", "audit family"]
 
   - term: work actor
-    definition: "An actor that does one job of sluis (entry, signin, console, exchange, policy, signer, kv, ca, ssh-ca (a separate actor from ca), or an adapter). It holds no storage, key or audit credential at rest; it reaches data, keys and audit only through its ports."
+    definition: "An actor that does one job of sluis (entry, signin, console, exchange, policy, signer, kv, programs, ca, ssh-ca (a separate actor from ca), or an adapter). It holds no storage, key or audit credential at rest; it reaches data, keys and audit only through its ports."
     category: families
     see: ["0002-families-of-actors#work-actors"]
     avoid: ["role", "process role", "service (for an actor)"]

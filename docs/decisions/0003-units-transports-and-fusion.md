@@ -7,6 +7,8 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Superseded (in part) by [0073](/decisions/0073-each-node-presents-its-own-certificate-on-the-raft-port-and-its-peers-accept-only-the-declared-ones/).** 0073 replaces, under "Calls between nodes", "a certificate per cluster": each node has its own certificate, and its peers accept only the certificates of the declared peers. The rest of this record stands.
 
+> **Amended 2026-12-29 by [0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/).** Under "Listeners", "No actor has a TCP listener on a board" has one exception: `programs`, which serves the keys of other programs. systemd opens its port, and its unit has no network.
+
 ## Context
 
 The actors and holders of [0002](/decisions/0002-families-of-actors/) are the same on every installation. What an installation chooses is how each actor is started and how a call travels from one to another: systemd units and Unix sockets on boards, Lambda functions and invokes on AWS, pods and in-cluster calls on Kubernetes. If a platform needed a different step, a different check or a different owner of a credential, a test on one installation would prove nothing about another, and each new platform would multiply the design.

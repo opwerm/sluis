@@ -20,8 +20,8 @@
 #   algorithms    the algorithms in use; the FIPS-approved set is the default, a named exception says why
 #   purposes      the keys that live in a key store: `kind` signing | key-agreement | wrapping
 #   slot_plan     the default card slot map, version 2, for the boards
-#   data_keys     the data keys, which key generates in software and wraps: five per tenant, four per boundary and
-#                 one per KV store
+#   data_keys     the data keys, which key generates in software and wraps: five per tenant, four per boundary,
+#                 one per KV store and one for each key that a program outside sluis has here
 #   wrapping      how a data key is wrapped on AWS and on a board
 #
 # Fields of a purpose:
@@ -370,6 +370,12 @@ data_keys:
       users: [kv]
       erased: "store erasure"
       notes: "Seals the kinds KvSecret and KvVersion of one KV store and nothing else (ADR 0047). Every store has a key of its own, and key@ reads the store from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the store; a grant that names a tenant opens no store, and a grant that names a store opens no tenant. A seal uses the newest generation of the store's key, and an open uses the one the value names. Root on a node starts a new generation (sluis key rotate), and the rewrap of kv moves the values to it."
+  program_key:
+    program:
+      ops: [seal, open]
+      users: [programs]
+      erased: "removal by an operator"
+      notes: "A key that sluis keeps for a program outside it (ADR 0093). It is named <program>.<key>, for example `photos.root`, and no two programs share one. It seals what the program locks, at an address of the kind `program-key`, and nothing else; sluis stores none of those values. key@ reads the name of the key from the id of the address, which the value is bound to. Each seal and each open needs a grant that names the key; a grant that names a tenant or a KV store opens no such key, and the other way round. The first key is made by a seal under such a grant and never by an open. A seal uses the newest generation of the key, and an open uses the one the value names."
 
 wrapping:
   aws: "GenerateDataKey under the boundary's one symmetric key, with the encryption context {domain, installation, scope, purpose, generation}; the copy under that key and a wrap for the backup recovery key are stored; for a tenant declared customer-account, under that account's KMS key (0074)."

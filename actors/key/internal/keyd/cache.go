@@ -5,18 +5,20 @@ import (
 	"time"
 )
 
-// keyRef names a data key: the tenant ("" for a boundary purpose), the purpose and the generation, and for the key of a KV
-// store (the purpose `secret`, which has no tenant) the store.
+// keyRef names a data key: the tenant ("" for a boundary purpose), the purpose and the generation, for the key of a KV
+// store (the purpose `secret`, which has no tenant) the store, and for a key of a program (the purpose `program`, which has no
+// tenant either) its name, <program>.<key>.
 type keyRef struct {
 	tenant, purpose string
 	generation      uint32
 	store           string
+	program         string
 }
 
 // owner is whose key the ref names.
-func (r keyRef) owner() owner { return owner{tenant: r.tenant, store: r.store} }
+func (r keyRef) owner() owner { return owner{tenant: r.tenant, store: r.store, program: r.program} }
 
-// newest is the newest generation of the key of a KV store, as this node last saw it.
+// newest is the newest generation of the key of a KV store or of a program, as this node last saw it.
 type newest struct {
 	generation uint32
 	expires    time.Time
@@ -57,8 +59,9 @@ func (e *entry) wipe() {
 type cache struct {
 	mu sync.Mutex
 	m  map[keyRef]*entry
-	// newest holds, for each KV store, the generation that Seal uses. An entry lives as long as a key does.
-	newest map[string]newest
+	// newest holds, for each KV store and each key of a program, the generation that Seal uses. An entry lives as long as a key
+	// does.
+	newest map[owner]newest
 	ttl    time.Duration
 	now    func() time.Time
 	// closed is set when the server shuts down: a key put after it is wiped and not kept, so nothing refills the cache that
@@ -67,7 +70,7 @@ type cache struct {
 }
 
 func newCache(ttl time.Duration, now func() time.Time) *cache {
-	return &cache{m: map[keyRef]*entry{}, newest: map[string]newest{}, ttl: ttl, now: now}
+	return &cache{m: map[keyRef]*entry{}, newest: map[owner]newest{}, ttl: ttl, now: now}
 }
 
 // get returns the live entry of ref, or nil. An expired entry is wiped and dropped.
@@ -104,31 +107,31 @@ func (c *cache) put(ref keyRef, key []byte) *entry {
 	return e
 }
 
-// newestOf returns the newest generation of the key of a KV store, when this node looked within the time to live.
-func (c *cache) newestOf(store string) (uint32, bool) {
+// newestOf returns the newest generation of the key of a KV store or of a program, when this node looked within the time to live.
+func (c *cache) newestOf(of owner) (uint32, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	n, ok := c.newest[store]
+	n, ok := c.newest[of]
 	if !ok || !c.now().Before(n.expires) {
 		return 0, false
 	}
 	return n.generation, true
 }
 
-// putNewest notes the newest generation of the key of one KV store.
-func (c *cache) putNewest(store string, generation uint32) {
+// putNewest notes the newest generation of the key of one KV store or program.
+func (c *cache) putNewest(of owner, generation uint32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.newest[store] = newest{generation: generation, expires: c.now().Add(c.ttl)}
+	c.newest[of] = newest{generation: generation, expires: c.now().Add(c.ttl)}
 }
 
-// setNewest replaces what is known of every KV store by what one listing of the wraps says: a store that is not in it has no
-// key any more.
-func (c *cache) setNewest(all map[string]uint32) {
+// setNewest replaces what is known of every KV store and every key of a program by what one listing of the wraps says: one that
+// is not in it has no key any more.
+func (c *cache) setNewest(all map[owner]uint32) {
 	expires := c.now().Add(c.ttl)
-	m := make(map[string]newest, len(all))
-	for store, g := range all {
-		m[store] = newest{generation: g, expires: expires}
+	m := make(map[owner]newest, len(all))
+	for of, g := range all {
+		m[of] = newest{generation: g, expires: expires}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -188,7 +191,7 @@ func (c *cache) wipeAll() {
 	c.mu.Lock()
 	all := c.m
 	c.m = map[keyRef]*entry{}
-	c.newest = map[string]newest{}
+	c.newest = map[owner]newest{}
 	c.mu.Unlock()
 	for _, e := range all {
 		e.wipe()

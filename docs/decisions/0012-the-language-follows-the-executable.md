@@ -75,6 +75,7 @@ The table lists sluis's own executables. A Rust row keeps its gate (see [The spi
 | `exchange` | Go | The proof verifiers, HPKE and the OpenID Connect provider; its HPKE key and the cookie sealing stay behind key@ | None | Built |
 | `console` (the single-page application is TypeScript) | Rust, unless a serious trade-off is named | Smallest board; Connect for Rust serves its streaming | S1, S10 | Planned |
 | `kv` | Rust | Smallest board; it holds no credential at rest | S1, S10 | Built |
+| `programs` | Go | The check of ServiceAccount tokens, which `exchange` has in Go ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)) | None | Planned |
 | `ca` | Go | The X.509 CA and its issuance log | None | Built; off in the core |
 | `ssh-ca` | Rust | Smallest board | S1, S10 | Planned |
 | Adapters: `adapter-upstream-oidc`, `adapter-github`, `adapter-slack`, and every further `adapter-<vendor>`, one executable each | Go | The vendor SDKs, and the OpenID Connect client of `adapter-upstream-oidc` | None | `adapter-upstream-oidc` built; the others planned |

@@ -645,6 +645,22 @@ async fn key_writes_its_wraps_without_a_grant_at_a_tenant_and_at_the_boundary() 
         ErrorCode::InvalidArgument,
         "address",
     );
+    // And so is the purpose of a program's key (ADR 0093).
+    refused(
+        f.write(
+            vec![op(
+                Verb::CREATE,
+                "data-key-wrap",
+                "acme",
+                "program/photos.root/1/node-1-aaaa",
+                b"w",
+            )],
+            &[],
+        )
+        .await,
+        ErrorCode::InvalidArgument,
+        "address",
+    );
     // A batch with one taken wrap is refused whole.
     let ops = vec![
         op(
@@ -767,7 +783,12 @@ fn store_holds_no_key_that_opens_a_stored_value() {
         "wrap",
         "unwrap",
     ];
-    for scope in [KeyScope::Tenant, KeyScope::Boundary, KeyScope::KvStore] {
+    for scope in [
+        KeyScope::Tenant,
+        KeyScope::Boundary,
+        KeyScope::KvStore,
+        KeyScope::ProgramKey,
+    ] {
         for purpose in [
             "data",
             "pseudonym",
@@ -775,6 +796,7 @@ fn store_holds_no_key_that_opens_a_stored_value() {
             "chain",
             "credential",
             "secret",
+            "program",
             "cookie",
             "mac",
             "grant",
@@ -974,6 +996,83 @@ async fn the_kv_kinds_take_the_secret_purpose_and_a_store_grant_writes_no_tenant
         f.write(
             vec![op(Verb::CREATE, "person", "acme", "p1", &secret)],
             &good,
+        )
+        .await,
+        ErrorCode::InvalidArgument,
+        "schema",
+    );
+}
+
+/// The wraps of the key of a program are at no tenant and are key@'s to write. store@ keeps no value of a program, so an envelope of
+/// the purpose `program` (8) is refused for every kind of the store. A grant that names the key of a program lets nobody write to a
+/// tenant's address, not even with `store_verbs` in it.
+///
+/// verifies: REQ-KEYS-308
+#[tokio::test]
+async fn the_wraps_of_a_programs_key_are_kept_and_its_values_and_grants_are_good_for_nothing() {
+    let f = F::new().await;
+    let wrap = || {
+        op(
+            Verb::CREATE,
+            "data-key-wrap",
+            "",
+            "program/photos.root/1/node-1-aaaa",
+            b"wrap",
+        )
+    };
+    for other in ["programs", "kv", "session"] {
+        f.as_(other);
+        refused(
+            f.write(vec![wrap()], &[]).await,
+            ErrorCode::PermissionDenied,
+            "rule",
+        );
+    }
+    f.as_("key");
+    f.write(vec![wrap()], &[]).await.unwrap();
+
+    let grant = f.grant_with(|g| {
+        g.tenants = Vec::new();
+        g.program_keys = vec!["acme.root".into()];
+    });
+    let good = f.grant("session", &["acme"], &WRITES, 60);
+    f.as_("session");
+    refused(
+        f.write(
+            vec![op(Verb::CREATE, "person", "acme", "p1", &sealed())],
+            &grant,
+        )
+        .await,
+        ErrorCode::PermissionDenied,
+        "grant",
+    );
+    let of_program = |kind: &str| {
+        let mut value = sealed_for(kind);
+        value[1] = 8;
+        value
+    };
+    for kind in ["person", "staff-passkey"] {
+        refused(
+            f.write(
+                vec![op(Verb::CREATE, kind, "acme", "p1", &of_program(kind))],
+                &good,
+            )
+            .await,
+            ErrorCode::InvalidArgument,
+            "schema",
+        );
+    }
+    f.as_("kv");
+    refused(
+        f.write(
+            vec![op(
+                Verb::CREATE,
+                "kv-version",
+                "",
+                "team.abc234.1",
+                &of_program("kv-version"),
+            )],
+            &[],
         )
         .await,
         ErrorCode::InvalidArgument,

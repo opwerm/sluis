@@ -4199,3 +4199,210 @@ requirements:
     tests: [actors/store/src/config/slotplan.rs]
     verification:
       - {kind: test-vectors, ref: "the slot map vectors, in Go and Rust: a purpose of version 2 with no slot is accepted and takes its own, and one in the slot of another is refused"}
+  # ---- the keys of other programs (ADR 0093, ADR 0110)
+  - id: REQ-KEYS-306
+    area: KEYS
+    statement: "`programs` MUST serve only the calls Seal, Open and Capabilities of the seal contract."
+    rationale: "Every other call would let a program sign, rotate or erase, which ADR 0093 leaves out."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "each call of the contract is made; all but the three are refused with unimplemented"}
+  - id: REQ-KEYS-307
+    area: KEYS
+    statement: "key@ MUST refuse the purpose `program` to every caller but `programs`."
+    rationale: "A key of a program is then out of reach of every other part of sluis, also when that part is taken over (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [2117]
+    tests: [actors/key/internal/keyd/programkey_test.go]
+    verification:
+      - {kind: integration-test, ref: "each actor asks key@ to seal and open under the purpose program; only programs passes, and programs is refused every other data key"}
+  - id: REQ-KEYS-308
+    area: KEYS
+    statement: "key@ MUST refuse a seal or an open of a program's key under a grant that does not name that key."
+    rationale: "The rule and the grant are two independent checks, and neither is enough alone (ADR 0007)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [2117]
+    tests: [actors/key/internal/keyd/programkey_test.go, actors/store/tests/store.rs]
+    verification:
+      - {kind: integration-test, ref: "a grant for another key, a KV store, a tenant or every tenant is refused, and so is a grant for a program's key on any of those"}
+  - id: REQ-KEYS-309
+    area: KEYS
+    statement: "sluis MUST bind a value of a program to the name of its key and to every part of the address that the program gives."
+    rationale: "A value that is moved to another name or another address then does not open, so a program can tell its own values apart (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: partly-built
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/key/internal/keyd/programkey_test.go]
+    verification:
+      - {kind: integration-test, ref: "a value does not open under another key, with another part, with parts cut at another place, or with a part more or less; 16 parts of 1024 octets pass"}
+  - id: REQ-KEYS-310
+    area: KEYS
+    statement: "sluis MUST make the key of a program only at a Seal that policy allowed."
+    rationale: "An Open that made a key would answer a lost store with a new key that opens nothing (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: partly-built
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/key/internal/keyd/programkey_test.go]
+    verification:
+      - {kind: integration-test, ref: "an open of an unknown key is refused and leaves no wrap in the store; a seal without a grant leaves none either"}
+  - id: REQ-KEYS-311
+    area: KEYS
+    statement: "`programs` MUST accept a ServiceAccount token only when it is signed by a declared key, names the one audience and no other, lives an hour at most and is bound to a pod."
+    rationale: "A token for a second audience can be shown by whoever receives it there, and an old or unbound one outlives its program (ADR 0109, ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "a token with each single fault is refused as unauthenticated: key, algorithm, header member, audience, life, pod, a claim twice"}
+  - id: REQ-KEYS-312
+    area: KEYS
+    statement: "`programs` MUST never fetch the keys of a cluster."
+    rationale: "Whoever can write the place where a cluster publishes its keys could then make a token for any program of it (ADR 0109)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs, store]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "an entry with an address of a key set is refused by the loader, and a token with an unknown key id causes no connection"}
+  - id: REQ-KEYS-313
+    area: KEYS
+    statement: "`programs` MUST refuse an Open as a whole when one of its keys is not allowed."
+    rationale: "A program that starts with half of its keys is worse than one that does not start (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs, policy]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "an identity with a right to one of two keys asks for both and gets no value; the record names both keys"}
+  - id: REQ-KEYS-314
+    area: KEYS
+    statement: "`programs` MUST answer unavailable, and never permission_denied, while something that it needs to decide is not loaded or not reached."
+    rationale: "A program stops for good when it is refused, and after a power cut nobody is there to start it again (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "store, policy, key@, the configuration and the cluster keys are each away at a call; each answers unavailable with its word"}
+  - id: REQ-KEYS-315
+    area: KEYS
+    statement: "`programs` MUST answer unavailable when a data key exists and this board has no wrap of it yet."
+    rationale: "A new or replaced board gets its wraps from another one, so this heals without the program (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: partly-built
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/key/internal/keyd/programkey_test.go]
+    verification:
+      - {kind: integration-test, ref: "a node that is not yet a recipient answers unavailable with the word wrap, and opens the value after the rewrap pass"}
+  - id: REQ-KEYS-316
+    area: KEYS
+    statement: "`programs` MUST record each call of a known caller, a refusal included, before it answers."
+    rationale: "A key that is opened without a record is an access that nobody can see later (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "the audit writer is stopped; a call that would pass and one that would be refused both answer unavailable, and no value leaves"}
+  - id: REQ-KEYS-317
+    area: KEYS
+    statement: "The unit of `programs` MUST have no network of its own on a board."
+    rationale: "A flaw in the one actor that parses input from other machines then cannot send a key to anybody else (ADR 0110)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "the generated unit has a network namespace of its own and the Unix address family only, and a test program in it cannot connect out"}
+  - id: REQ-KEYS-318
+    area: KEYS
+    statement: "`programs` MUST open a key while sign-in, `entry`, the cluster's API and the internet are away."
+    rationale: "Programs start after a power cut, when none of these may be there yet (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [programs]
+    standards: []
+    issues: [2117]
+    verification:
+      - {kind: integration-test, ref: "with only the store, policy, key@ and the audit writer running, a program opens its key"}
+  - id: REQ-KEYS-319
+    area: KEYS
+    statement: "A restore of a backup MUST bring back the keys of the programs that the backup holds."
+    rationale: "A program's data is lost with its key, and the program has no copy of it (ADR 0093)."
+    level: MUST
+    source: design-decision
+    status: partial
+    gap: partly-built
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [store, key, programs]
+    standards: []
+    issues: [2117]
+    tests: [actors/store/tests/restore_prepare/pairs.rs]
+    verification:
+      - {kind: integration-test, ref: "a value sealed before the backup opens on the restored node, with the new wrap of that node"}

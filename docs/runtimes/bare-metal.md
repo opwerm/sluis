@@ -389,6 +389,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-key@.service` | 128 | 36.2, on an arm64 test board on 2026-12-28, with its memory locked and with pairs |
 | `sluis-kv@.service` | 96 | estimate: as the signer, until the actor is measured |
 | `sluis-policy@.service` | 128 | 32.4 |
+| `sluis-programs@.service` | 96 | estimate: as the signer, until the actor is built and measured |
 | `sluis-reader@.service` | 96 | 26.9 |
 | `sluis-session@.service` | 128 | 33.1 |
 | `sluis-signer@.service` | 96 | 28.6 |

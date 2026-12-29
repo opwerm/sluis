@@ -60,7 +60,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 	if err != nil {
 		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
 	}
-	newest, ok := newestGenerations(items)[name]
+	newest, ok := newestGenerations(items)[of]
 	if !ok {
 		return nil, refuse(connect.CodeFailedPrecondition, reasonNoKey, "store")
 	}
@@ -82,7 +82,7 @@ func (s *Server) RotateStoreKey(ctx context.Context, req *connect.Request[keyv2a
 		}
 		already = !made
 	}
-	s.cache.putNewest(name, newest)
+	s.cache.putNewest(of, newest)
 	peer, _ := adminPeerOf(ctx)
 	out := &keyv2alpha1.RotateStoreKeyResponse{Generation: newest, Already: already}
 	// The new key stands whatever the audit transport does, and the answer says when its fact is not durable.

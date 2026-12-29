@@ -222,7 +222,7 @@ func (s *Server) listTenants(ctx context.Context) ([]string, error) {
 	}
 }
 
-// wrapsByKey groups the wraps of a tenant by key (purpose, generation and KV store) and recipient.
+// wrapsByKey groups the wraps of a tenant by key (purpose, generation, and KV store or name of a program's key) and recipient.
 func wrapsByKey(tenant string, all []wrapItem) map[keyRef]map[string]wrapItem {
 	have := map[keyRef]map[string]wrapItem{}
 	for _, it := range all {
@@ -249,7 +249,7 @@ func (s *Server) rewrapTenant(ctx context.Context, p *pass, tenant string) error
 	have := wrapsByKey(tenant, all)
 	s.dropErased(tenant, have)
 	if tenant == "" {
-		s.cache.setNewest(newestGenerations(all)) // the wraps of the KV stores have no tenant
+		s.cache.setNewest(newestGenerations(all)) // the wraps of the KV stores and of the programs' keys have no tenant
 	}
 	var errs []error
 	for ref, got := range have {

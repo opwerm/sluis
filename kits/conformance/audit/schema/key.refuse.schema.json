@@ -173,6 +173,9 @@
       "path": {
        "$ref": "defs.schema.json#/$defs/text"
       },
+      "program_key": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "purpose": {
        "$ref": "defs.schema.json#/$defs/ident"
       },
