@@ -69,6 +69,7 @@ pub fn local_inputs() -> Inputs {
             .unwrap()
             .into(),
         programs: local_programs(),
+        targets: policy::mint::Targets::new(),
     }
 }
 
@@ -295,6 +296,7 @@ pub struct Store {
     pub programs: Mutex<Programs>,
     /// The segment of a kind that this store does not serve.
     pub without: Mutex<&'static str>,
+    pub targets: Mutex<policy::mint::Targets>,
     pub down: Mutex<bool>,
 }
 
@@ -309,6 +311,7 @@ impl Store {
         *self.stores.lock().unwrap() = inputs.stores.clone();
         *self.trust_domain.lock().unwrap() = inputs.trust_domain.clone();
         *self.programs.lock().unwrap() = inputs.programs.clone();
+        *self.targets.lock().unwrap() = inputs.targets.clone();
     }
 }
 
@@ -408,6 +411,29 @@ impl StoreService for Store {
             });
             return Response::ok(ListResponse {
                 items: items.collect(),
+                ..ListResponse::default()
+            });
+        }
+        if req.kind == "minter-bounds" {
+            let targets = self.targets.lock().unwrap();
+            let v = cfg::MinterBounds {
+                targets: targets
+                    .keys()
+                    .map(|name| cfg::MintTarget {
+                        name: name.clone(),
+                        r2: cfg::R2Target::default().into(),
+                        ..cfg::MintTarget::default()
+                    })
+                    .collect(),
+                ..cfg::MinterBounds::default()
+            };
+            return Response::ok(ListResponse {
+                // As from store@: no document is no item.
+                items: if targets.is_empty() {
+                    vec![]
+                } else {
+                    vec![item("minter-bounds", "default", v.encode_to_vec())]
+                },
                 ..ListResponse::default()
             });
         }
@@ -796,4 +822,9 @@ pub fn kind(mut r: DecideRequest, k: &str) -> DecideRequest {
     c.kind = k.into();
     r.client = c.into();
     r
+}
+
+/// A client of the fake store@.
+pub fn dial_store(rig: &Rig) -> sluis_kit::Client {
+    dial(&rig.around.store_socket)
 }

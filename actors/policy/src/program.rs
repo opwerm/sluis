@@ -220,6 +220,7 @@ impl Engine {
             tenant: String::new(),
             why: if past_error { "evaluation" } else { "" },
             kv: None,
+            mint: None,
             program: Some(Asked {
                 workload: id,
                 keys: req.program_keys.clone(),

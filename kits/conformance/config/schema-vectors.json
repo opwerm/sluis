@@ -7579,6 +7579,201 @@
    ]
   },
   {
+   "schema": "minter-bounds/v1/minter-bounds.schema.json",
+   "kind": "MinterBounds",
+   "base": {
+    "default": {
+     "targets": [
+      {
+       "name": "build-cache",
+       "lifetime": "1h",
+       "r2": {
+        "account": "0123456789abcdef0123456789abcdef",
+        "jurisdiction": "eu",
+        "bucket": "example-cache",
+        "prefixes": [
+         "linux/",
+         "docs/"
+        ],
+        "access": "read-write",
+        "parent": "build-cache"
+       }
+      }
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "no lifetime, no jurisdiction and no prefix",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/targets/0/lifetime"
+      },
+      {
+       "op": "remove",
+       "path": "/default/targets/0/r2/jurisdiction"
+      },
+      {
+       "op": "remove",
+       "path": "/default/targets/0/r2/prefixes"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "no target",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets",
+       "value": []
+      }
+     ],
+     "want": "default.targets: too few items"
+    },
+    {
+     "name": "a name with a capital",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/name",
+       "value": "Cache"
+      }
+     ],
+     "want": "default.targets[0].name: not in the form the schema requires"
+    },
+    {
+     "name": "a target of no type",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/targets/0/r2"
+      }
+     ],
+     "want": "default.targets[0].r2: required"
+    },
+    {
+     "name": "a target without a bucket",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/targets/0/r2/bucket"
+      }
+     ],
+     "want": "default.targets[0].r2.bucket: required"
+    },
+    {
+     "name": "an account that is not an id",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/account",
+       "value": "example"
+      }
+     ],
+     "want": "default.targets[0].r2.account: not in the form the schema requires"
+    },
+    {
+     "name": "a bucket name of two characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/bucket",
+       "value": "ab"
+      }
+     ],
+     "want": "default.targets[0].r2.bucket: not in the form the schema requires"
+    },
+    {
+     "name": "a bucket name that ends with a hyphen",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/bucket",
+       "value": "example-"
+      }
+     ],
+     "want": "default.targets[0].r2.bucket: not in the form the schema requires"
+    },
+    {
+     "name": "a jurisdiction that does not exist",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/jurisdiction",
+       "value": "us"
+      }
+     ],
+     "want": "default.targets[0].r2.jurisdiction: not one of the values the schema allows"
+    },
+    {
+     "name": "administration of the bucket",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/access",
+       "value": "admin-read-write"
+      }
+     ],
+     "want": "default.targets[0].r2.access: not one of the values the schema allows"
+    },
+    {
+     "name": "an empty prefix",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/prefixes",
+       "value": [
+        ""
+       ]
+      }
+     ],
+     "want": "default.targets[0].r2.prefixes[0]: too short"
+    },
+    {
+     "name": "a prefix twice",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/prefixes",
+       "value": [
+        "a/",
+        "a/"
+       ]
+      }
+     ],
+     "want": "default.targets[0].r2.prefixes: items are not unique"
+    },
+    {
+     "name": "no parent key",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/default/targets/0/r2/parent"
+      }
+     ],
+     "want": "default.targets[0].r2.parent: required"
+    },
+    {
+     "name": "the secret in the document",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/targets/0/r2/secret",
+       "value": "x"
+      }
+     ],
+     "want": "default.targets[0].r2.<key>: unknown key"
+    }
+   ]
+  },
+  {
    "schema": "backup-plan/v1/backup-plan.schema.json",
    "kind": "BackupPlan",
    "base": {

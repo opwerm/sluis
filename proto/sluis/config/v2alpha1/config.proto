@@ -478,6 +478,34 @@ message KvStore {
   google.protobuf.Duration soft_delete_retention = 4;
 }
 
+// MinterBounds is the kind MinterBounds (0025 "Credential minters"; 0107); id "default". It names what this installation hands out
+// keys for. No document means that sluis hands out none.
+message MinterBounds {
+  repeated MintTarget targets = 1 [(buf.validate.field).repeated = {min_items: 1, max_items: 64}];  // each with a name of its own
+}
+
+// MintTarget is one thing of the installation that a program can get a short-lived key for, when a rule of policy says so.
+message MintTarget {
+  // the name in a request, in a rule of policy and in the audit log
+  string name = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{0,62}$"];
+  // how long a key lives, between 15 minutes and 12 hours. Absent is 1 hour
+  google.protobuf.Duration lifetime = 2;
+  R2Target r2 = 3 [(buf.validate.field).required = true];  // a bucket of Cloudflare R2, the one type of target today
+}
+
+// R2Target is a bucket of Cloudflare R2 and what a key may do in it (0107).
+message R2Target {
+  string account = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[0-9a-f]{32}$"];  // the account id at Cloudflare
+  // the jurisdiction of the bucket, which is a part of its address; absent for a bucket without one
+  string jurisdiction = 2 [(buf.validate.field).string = {in: ["", "eu", "fedramp"]}];
+  string bucket = 3 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"];
+  // the beginnings of the object names that the key reaches, such as "cache/", each at most 512 bytes (the loader); none means the whole bucket
+  repeated string prefixes = 4 [(buf.validate.field).repeated = {max_items: 16, unique: true, items: {string: {min_len: 1, max_len: 512}}}];
+  string access = 5 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["read", "read-write"]}];  // objects only, never the bucket itself
+  // the id of the MinterSecret that holds the parent key. One parent key belongs to one service, so that Cloudflare's log names it
+  string parent = 6 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{0,62}$"];
+}
+
 // BackupPlan is the kind BackupPlan (0010 "What the archive holds", "The archive key"; 0082); id "default". No document means that
 // the installation makes no backup, which the loader refuses in production. The bucket is not here: it is a setting of the driver
 // behind the blob port (0076). What the loader adds: the bounds below, that a retention is no shorter than the interval, that the

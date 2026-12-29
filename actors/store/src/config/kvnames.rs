@@ -5,7 +5,7 @@
 //! changes; store@ has the whole set in hand.
 //!
 //! store@ does not parse Cedar (see [`super::stepup`], whose lexer this uses). What it looks for is an entity, `Type::"id"`, of
-//! one of the three KV types or the two of programs, and the `@id` of the statement that holds it. The reader is held to the parser by shared vectors:
+//! one of the three KV types, the two of programs or `MintTarget`, and the `@id` of the statement that holds it. The reader is held to the parser by shared vectors:
 //! `kits/conformance/policy/kv-name-vectors.json` is checked against `cedar-policy` by the policy actor's tests and read here by the
 //! tests below.
 
@@ -22,6 +22,8 @@ pub enum Named {
     Program,
     /// A key of a program, as `ProgramKey::"<program>.<key>"`.
     ProgramKey,
+    /// A target of `MinterBounds`, as `MintTarget::"<target>"` (ADR 0107): the same rule for the same reason.
+    Target,
 }
 
 /// One thing that a rule names.
@@ -33,7 +35,7 @@ pub struct RuleName {
     pub name: String,
 }
 
-/// Every KV store, group, program and key of a program that a rule of `cedar` names, in the order of the rules.
+/// Every KV store, group, program, key of a program and target that a rule of `cedar` names, in the order of the rules.
 pub fn names(cedar: &str) -> Vec<RuleName> {
     let mut out = Vec::new();
     let mut s = Lexer::new(cedar);
@@ -48,6 +50,7 @@ pub fn names(cedar: &str) -> Vec<RuleName> {
                     "KvStore" => found.push((Named::Store, name)),
                     "Program" => found.push((Named::Program, name)),
                     "ProgramKey" => found.push((Named::ProgramKey, name)),
+                    "MintTarget" => found.push((Named::Target, name)),
                     "KvNode" => found.push((
                         Named::Store,
                         name.split('/').next().unwrap_or_default().to_owned(),

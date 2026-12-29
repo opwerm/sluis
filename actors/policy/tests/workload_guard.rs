@@ -30,6 +30,7 @@ fn engine() -> Engine {
         stores: policy::kv::Stores::new(),
         trust_domain: String::new(),
         programs: policy::program::Programs::new(),
+        targets: policy::mint::Targets::new(),
     })
     .unwrap()
 }
@@ -171,6 +172,7 @@ fn an_operator_policy_cannot_take_the_id_of_the_guard() {
         stores: policy::kv::Stores::new(),
         trust_domain: String::new(),
         programs: policy::program::Programs::new(),
+        targets: policy::mint::Targets::new(),
     });
     assert!(
         r.is_err(),

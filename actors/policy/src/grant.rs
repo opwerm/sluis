@@ -116,12 +116,14 @@ pub enum Subject<'a> {
     Stores(Vec<String>),
     /// The keys of programs, `<program>.<key>`, each once and at most 64 (`type.proto`, `Grant`).
     ProgramKeys(Vec<String>),
+    /// The one target that the holder may hand out a key for (ADR 0107).
+    Target(&'a str),
 }
 
 /// What a decision puts in its grant.
 pub struct Parts<'a> {
     pub boundary: &'a str,
-    /// The actor that asked and will carry the grant (from the transport).
+    /// The actor that will carry the grant: the one that asked, from the transport, or the adapter of a target.
     pub holder: &'a str,
     pub subject: Subject<'a>,
     pub store_verbs: Vec<String>,
@@ -135,10 +137,12 @@ pub struct Parts<'a> {
 #[must_use]
 pub fn build(p: Parts<'_>) -> Grant {
     let (mut tenants, mut stores, mut program_keys) = (Vec::new(), Vec::new(), Vec::new());
+    let mut mint_target = String::new();
     match p.subject {
         Subject::Tenant(t) => tenants.push(t.to_owned()),
         Subject::Stores(s) => stores = s,
         Subject::ProgramKeys(k) => program_keys = k,
+        Subject::Target(t) => t.clone_into(&mut mint_target),
     }
     Grant {
         boundary: p.boundary.to_owned(),
@@ -152,6 +156,7 @@ pub fn build(p: Parts<'_>) -> Grant {
         expires_at: timestamp(p.now + GRANT_LIFE).into(),
         decision_id: p.decision_id.to_owned(),
         action: p.action.to_owned(),
+        mint_target,
         ..Grant::default()
     }
 }

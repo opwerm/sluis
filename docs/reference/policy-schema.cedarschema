@@ -61,6 +61,9 @@ entity Workload = {
   service_account?: String,
 };
 
+// Something of the installation that a program gets a short-lived key for, named in `MinterBounds`, such as a bucket (ADR 0107).
+entity MintTarget in [Boundary];
+
 // A signing key of a boundary, named by its purpose, such as `release-signing`.
 entity SigningKey in [Boundary];
 
@@ -227,6 +230,13 @@ action "artifact.sign" appliesTo {
     content_sha384: String,
     content_length: Long,
   },
+};
+
+// A program asks for a short-lived key for a target (ADR 0107). Without a rule that names both nobody gets one.
+action "credential.mint" appliesTo {
+  principal: Workload,
+  resource: MintTarget,
+  context: {},
 };
 
 // An operator asks to link a template in a boundary. The context names the template and the
