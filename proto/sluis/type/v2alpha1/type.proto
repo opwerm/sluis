@@ -29,8 +29,8 @@ message HttpReply {
 }
 
 // Grant is a decision of policy. It only ever travels sealed (purpose grant) and is never stored (0007 "Sealed grants").
-// It is for tenants, for KV stores or for keys of programs, and for one of the three only: key@ seals no grant that names two of
-// them or none.
+// It is for tenants, for KV stores, for keys of programs or for one mint target, and for one of the four only: key@ seals no
+// grant that names two of them or none.
 message Grant {
   string boundary = 1;                        // the boundary the grant is valid in
   repeated string tenants = 2;                // tenant ids; "*" = every tenant of the boundary (audit reads only)
@@ -43,4 +43,7 @@ message Grant {
   string action = 9;                          // the Cedar action that allowed it, e.g. "token.issue"; store@ takes a grant of "person.passkey_remove" for the kind StaffPasskey alone (0106)
   repeated string stores = 10;                // KV store names (0047), each once: 1 to 16, each 1 to 32 characters of a-z, 0-9, "-" and "_" and not "-" alone. There is no name for every store. key_ops is then "seal" and "open" only
   repeated string program_keys = 11;          // keys of programs (0093) as "<program>.<key>", each once: 1 to 64, each part 1 to 32 characters of a-z, 0-9, "-" and "_" and not "-" alone. There is no name for every key. key_ops is then "seal" and "open" only
+  // the one MintTarget that the holder may hand out a key for (0107). The holder is then the adapter that serves the target and not
+  // the actor that asked, and the grant has no store verb and no key operation
+  string mint_target = 12;
 }

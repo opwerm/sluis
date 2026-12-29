@@ -1,5 +1,5 @@
-//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary`, `KvStore` and `ProgramKeys`, and the trust domain of
-//! the `Boundary`, read through store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
+//! Where the policy comes from: the config kinds `Policy`, `GrantVocabulary`, `KvStore`, `ProgramKeys` and `MinterBounds`, and the
+//! trust domain of the `Boundary`, read through store@ (ADR 0007 "Cedar in a Rust actor"), and the reload that swaps a new set in.
 //!
 //! store@ has verified the signature of each config document before it serves it (ADR 0005
 //! "Configuration loading"). `policy` validates what it is given again against the schema, and
@@ -17,6 +17,7 @@ use sluis_store::{Error, Item, Kind, Store};
 
 use crate::audit;
 use crate::engine::{Engine, Inputs, LoadError, PolicyDoc};
+use crate::mint::R2_HOLDER;
 use crate::program::{Identity, Program};
 use crate::service::Service;
 
@@ -70,6 +71,15 @@ impl Kind for BoundaryKind {
     const NAME: &'static str = "Boundary";
 }
 
+/// The config kind `MinterBounds`: one item, `default`. Only the names of the targets and their type are read here.
+pub struct MinterBoundsKind;
+
+impl Kind for MinterBoundsKind {
+    type Id = String;
+    type Value = pb::MinterBounds;
+    const NAME: &'static str = "MinterBounds";
+}
+
 /// Why the kinds could not be read: store@ is down, has no such document, or answered something
 /// that is not the kind. Never a decision to run without.
 #[derive(Debug)]
@@ -91,6 +101,7 @@ pub struct StoreSource {
     kv_stores: Store<KvStoreKind>,
     boundaries: Store<BoundaryKind>,
     programs: Store<ProgramKeysKind>,
+    minter_bounds: Store<MinterBoundsKind>,
 }
 
 fn failed(what: &str, e: &Error) -> Unavailable {
@@ -150,10 +161,11 @@ impl StoreSource {
             kv_stores: Store::new(client.clone())?,
             boundaries: Store::new(client.clone())?,
             programs: Store::new(client.clone())?,
+            minter_bounds: Store::new(client.clone())?,
         })
     }
 
-    /// Reads the vocabulary, every `Policy` item, the KV stores, the programs and the trust domain.
+    /// Reads the vocabulary, every `Policy` item, the KV stores, the programs, the targets and the trust domain.
     ///
     /// # Errors
     ///
@@ -175,6 +187,8 @@ impl StoreSource {
         let programs = all(&self.programs).await?;
         let policies = all(&self.policies).await?;
         let stores = all(&self.kv_stores).await?;
+        // No document means that nobody gets a key, so its absence is no fault.
+        let bounds = all(&self.minter_bounds).await?;
         Ok(Inputs {
             boundary: self.boundary.clone(),
             policies: policies
@@ -196,6 +210,13 @@ impl StoreSource {
             programs: programs
                 .into_iter()
                 .map(|i| (i.id, program(i.value)))
+                .collect(),
+            // A target of a type that this build does not know has no adapter, and is denied as one that nobody named.
+            targets: bounds
+                .into_iter()
+                .flat_map(|i| i.value.targets)
+                .filter(|t| t.r2.is_set())
+                .map(|t| (t.name, R2_HOLDER))
                 .collect(),
         })
     }

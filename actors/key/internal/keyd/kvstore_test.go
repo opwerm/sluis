@@ -21,6 +21,7 @@ import (
 	"sluis.id/actors/key/internal/envelope"
 	"sluis.id/actors/key/internal/wrap"
 	keyv2alpha1 "sluis.id/gen/go/sluis/key/v2alpha1"
+	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/registry"
 )
 
@@ -212,6 +213,50 @@ func TestSealGrantLimitsTheStoresOfAGrant(t *testing.T) {
 		if path, _ := refusal.FieldPath(err); path != c.path {
 			t.Errorf("%s: refused at %q, want %q", c.name, path, c.path)
 		}
+	}
+}
+
+// A grant that names a target of MinterBounds names nothing else, and opens nothing (ADR 0107).
+func TestAGrantForATargetNamesOnlyTheTarget(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{})
+	seal := func(change func(*typev2alpha1.Grant)) ([]byte, error) {
+		g := grantProto("adapter-cloudflare", nil, e.clock.now(), time.Minute)
+		g.KeyOps, g.StoreVerbs, g.MintTarget = nil, nil, "build-cache"
+		change(g)
+		res, err := n.client("policy").SealGrant(context.Background(), connect.NewRequest(&keyv2alpha1.SealGrantRequest{Grant: g}))
+		if err != nil {
+			return nil, err
+		}
+		return res.Msg.GetSealedGrant(), nil
+	}
+	sealed, err := seal(func(*typev2alpha1.Grant) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seal1(n.client("session"), "data", "person", "acme", "p1", []byte("x"), sealed); err == nil {
+		t.Error("a grant for a target sealed a value of a tenant")
+	}
+	for name, change := range map[string]func(*typev2alpha1.Grant){
+		"a tenant":     func(g *typev2alpha1.Grant) { g.Tenants = []string{"acme"} },
+		"every tenant": func(g *typev2alpha1.Grant) { g.Tenants = []string{"*"} },
+		"a store":      func(g *typev2alpha1.Grant) { g.Stores = []string{"team"} },
+		"a verb":       func(g *typev2alpha1.Grant) { g.StoreVerbs = []string{"get"} },
+		"an operation": func(g *typev2alpha1.Grant) { g.KeyOps = []string{"open"} },
+		"a slash":      func(g *typev2alpha1.Grant) { g.MintTarget = "a/b" },
+		"a capital":    func(g *typev2alpha1.Grant) { g.MintTarget = "A" },
+		"a line end":   func(g *typev2alpha1.Grant) { g.MintTarget = "a\n" },
+		"64 letters":   func(g *typev2alpha1.Grant) { g.MintTarget = strings.Repeat("a", 64) },
+	} {
+		_, err := seal(change)
+		wantRefusalNamed(t, name, err, connect.CodeInvalidArgument, "schema")
+		if path, _ := refusal.FieldPath(err); path != "grant.mint_target" {
+			t.Errorf("%s: refused at %q", name, path)
+		}
+	}
+	_, err = seal(func(g *typev2alpha1.Grant) { g.ExpiresAt = nil })
+	if path, _ := refusal.FieldPath(err); path != "grant.expires_at" {
+		t.Errorf("a grant without an end is refused at %q", path)
 	}
 }
 

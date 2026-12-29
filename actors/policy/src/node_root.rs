@@ -69,6 +69,7 @@ impl Engine {
             (req.requester.is_set(), "requester"),
             (req.actor.is_set(), "actor"),
             (req.kv.is_set(), "kv"),
+            (req.workload.is_set(), "workload"),
         ] {
             if set {
                 return Err(invalid(path));
@@ -100,6 +101,7 @@ impl Engine {
             why: "",
             kv: None,
             program: None,
+            mint: None,
             errors: 0,
         })
     }

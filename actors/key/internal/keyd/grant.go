@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -126,6 +127,17 @@ func grantSubjects(g *typev2alpha1.Grant) (n int) {
 	return n
 }
 
+// mintTargetRE is the name of a target of MinterBounds.
+var mintTargetRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// mintOnly says whether a grant that names a target names nothing else: it is for one adapter and one target, and opens no key
+// and no item (ADR 0107).
+func mintOnly(g *typev2alpha1.Grant) bool {
+	return mintTargetRE.MatchString(g.GetMintTarget()) && len(g.GetTenants()) == 0 && len(g.GetStores()) == 0 &&
+		len(g.GetProgramKeys()) == 0 &&
+		len(g.GetStoreVerbs()) == 0 && len(g.GetKeyOps()) == 0
+}
+
 // mayMake says whether a call may make the data key of a tenant that has none. A tenant's first key is made only under a
 // grant that names the tenant, for the operation and for the caller (the owner's decision of 2026-11-07: a name that nobody
 // checked must not get a key by being named; ADR 0006, "Data keys"), and so is the first key of a KV store, under one that
@@ -198,11 +210,13 @@ func (s *Server) SealGrant(ctx context.Context, req *connect.Request[keyv2alpha1
 	switch {
 	case g.GetHolder() == "":
 		return nil, bad("grant.holder")
-	case grantSubjects(g) == 0:
+	case g.GetMintTarget() != "" && !mintOnly(g):
+		return nil, bad("grant.mint_target")
+	case g.GetMintTarget() == "" && grantSubjects(g) == 0:
 		return nil, bad("grant.tenants")
 	case len(g.GetProgramKeys()) != 0 && grantSubjects(g) != 1, !programKeysOK(g.GetProgramKeys()):
 		return nil, bad("grant.program_keys")
-	case grantSubjects(g) != 1, !storesOK(g.GetStores()):
+	case g.GetMintTarget() == "" && grantSubjects(g) != 1, !storesOK(g.GetStores()):
 		return nil, bad("grant.stores")
 	case len(g.GetTenants()) == 0 && slices.ContainsFunc(g.GetKeyOps(), func(op string) bool { return op != "seal" && op != "open" }):
 		return nil, bad("grant.key_ops")

@@ -6730,7 +6730,8 @@ mod tests {
                 m.targets[0].r2 = r.into();
             })
         };
-        let cases: [(&str, fn(&mut pb::R2Target)); 9] = [
+        type Change = fn(&mut pb::R2Target);
+        let cases: [(&str, Change); 9] = [
             ("account", |r| {
                 r.account = "ABCDEF6789abcdef0123456789abcdef".into()
             }),

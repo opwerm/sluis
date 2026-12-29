@@ -70,9 +70,11 @@ message WorkloadFacts {
 // DecideRequest asks a question of policy.
 message DecideRequest {
   // "token.issue", "token.exchange", "token.exchange_agent", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
-  // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap",
+  // "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap";
   // or "program.open" or "program.seal", which `programs` alone asks: `workload` and `program_keys` are then the whole question,
-  // and every other field but `grant_key_ops` is refused
+  // and every other field but `grant_key_ops` is refused; or "credential.mint", which `exchange` alone asks: `workload` and
+  // `resource`, a MintTarget by name, are then the whole question, `tenant` is empty, and the grant of an allow is for the
+  // adapter that serves the target and not for the asker (0107)
   string action = 1;
   EntityRef principal = 2;                  // who asks
   EntityRef resource = 3;                   // what it asks about; unset for a KV action, whose resource is `kv`
@@ -85,7 +87,7 @@ message DecideRequest {
   repeated string grant_key_ops = 10;       // the key operations the asker needs the grant to allow
   ClientFacts requester = 11;               // token.exchange and token.exchange_agent only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
   KvTarget kv = 12;                         // a KV action only, and required there: the store and the path
-  WorkloadFacts workload = 13;              // a program action only, and required there: who asks
+  WorkloadFacts workload = 13;              // a program action and credential.mint only, and required there: who asks
   // a program action only, and required there: the keys the question is about, "<program>.<key>", 1 to 64 and each once. The
   // answer is for all of them: one that is denied denies the question
   repeated string program_keys = 14;
@@ -115,5 +117,5 @@ message DecideResponse {
   string decision_id = 6;              // UUIDv7, also in the audit record of the decision
   google.protobuf.Timestamp expires_at = 7;  // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
   KvTarget kv = 8;                     // for a KV action, the store and the path that were decided on, for the asker's audit record
-  string workload_id = 9;              // for a program action, the SPIFFE ID that was decided on, for the asker's audit record
+  string workload_id = 9;              // for a program action and credential.mint, the SPIFFE ID that was decided on, for the asker's audit record
 }
