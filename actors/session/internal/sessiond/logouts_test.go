@@ -319,8 +319,10 @@ func TestTheItemNamesThePersonByTheKeyedIndexAlone(t *testing.T) {
 			if !bytes.Equal(names, index) || string(state) != item.GetState() || len(held.indexes) != 2 {
 				t.Errorf("%s: indexes %v of %v", when, held.indexes, item)
 			}
+			// The random id of the session holds the three letters of the name by chance now and then.
+			rest := bytes.ReplaceAll(value, []byte(sid), []byte("-"))
 			for _, private := range []string{subject, otherPerson, otherWho} {
-				if bytes.Contains(value, []byte(private)) {
+				if bytes.Contains(rest, []byte(private)) {
 					t.Errorf("%s: the item holds %q", when, private)
 				}
 			}
