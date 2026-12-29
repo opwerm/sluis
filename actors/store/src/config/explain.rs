@@ -195,6 +195,8 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "sessions_address.window", Duration),
     ("RateBound", "console_address.limit", Show),
     ("RateBound", "console_address.window", Duration),
+    ("RateBound", "credentials_address.limit", Show),
+    ("RateBound", "credentials_address.window", Duration),
     ("MinterBounds", "targets[].name", Show),
     ("MinterBounds", "targets[].lifetime", Duration),
     ("MinterBounds", "targets[].r2.account", Show),
