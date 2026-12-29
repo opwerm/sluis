@@ -891,7 +891,7 @@ func (p *plan) deps() {
 		"session":        {"store", "key", "policy", "signer", "adapter-upstream-oidc"},
 		"exchange":       {"store", "key", "policy", "signer"},
 		"kv":             {"store", "key", "policy"},
-		"entry":          {"store", "key", "signer", "adapter-upstream-oidc", "session", "exchange"},
+		"entry":          {"store", "key", "signer", "session", "exchange"},
 		"drv-indexer-fs": {"drv-writer-fs"},
 		"indexer":        {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"reader":         {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
