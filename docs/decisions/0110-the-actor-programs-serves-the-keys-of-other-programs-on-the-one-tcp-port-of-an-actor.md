@@ -22,7 +22,7 @@ One rule stands in the way. [0003](/decisions/0003-units-transports-and-fusion/#
 
 ### The port
 
-- **`programs` has a TCP listener on a board. It is the one exception to 0003,** and only an installation that names a program in its configuration has it.
+- **`programs` has a TCP listener on a board. It is the one exception to 0003,** and only an installation that names a program in its configuration has it. The actor is in a package of its own, `sluis-programs`, so a board without it does not have the program.
 - **systemd opens the port and hands it over.** The unit has no network of its own: it answers those who connect and can connect to nobody.
 - **The firewall of the board opens the port for the declared hosts only.** The address of a caller says which host it comes from, never which program it is.
 - **Open connections are capped for each source address,** and one over the cap is closed at once, so that one host cannot keep out the others.
