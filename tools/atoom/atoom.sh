@@ -138,7 +138,7 @@ check() {
     local crate
     while IFS= read -r crate; do
         [ -n "$crate" ] || continue
-        grep -q "^$crate = { git = \"$cargo_git\", tag = \"$tag\" }" Cargo.toml || bad "Cargo.toml: $crate is not at tag $tag"
+        grep -q "^$crate = { git = \"$cargo_git\", tag = \"$tag\"\(, default-features = false\)\{0,1\} }" Cargo.toml || bad "Cargo.toml: $crate is not at tag $tag"
     done <<<"$crates"
     local mods line
     mods=$(go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("'"$imports"'")) | .Path + " " + .Version')

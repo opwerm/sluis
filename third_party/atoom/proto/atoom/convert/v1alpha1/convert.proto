@@ -250,8 +250,12 @@ message Piece {
 
 // Section is a numbered part of a file that is not a page.
 message Section {
-  string unit = 1;    // "sheet", "slide"
+  // What kind of part: "sheet" and "slide"; in a text document "body", "header" and "footer"; and "notes" (footnotes and endnotes,
+  // or the speaker's notes of a slide) and "comments", whose number is that of the slide or sheet they belong to, 1 in a text
+  // document. A host takes a unit it does not know for text of the file.
+  string unit = 1;
   uint32 number = 2;  // from 1
+  bool hidden = 3;    // the part is hidden in the file, such as a hidden sheet or slide
 }
 
 // Extent says how much there was and how much was read. A value of 0 means not known or not of this kind.

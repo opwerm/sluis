@@ -1,0 +1,100 @@
+// The large file port: a store of large files that are written once, put and read as streams (record 0093). The rules are in
+// largefile/docs/largefile-port.md. A file is never replaced, and there is no rename, no append and no delete in this service.
+//
+// A path is a path of the blob port: segments joined by "/", none empty, none starting with a dot, no NUL, at most 255 bytes a
+// segment, 32 segments and 1024 bytes.
+//
+// Every refusal is a Connect error with the atoom.common.v1alpha1.Refusal detail. It never holds a value of the request, a path or
+// text of the backend.
+//
+//   reason   code                 meaning
+//   path     invalid_argument     a path, a prefix or a page token that is not acceptable
+//   schema   invalid_argument     the request is wrong: a chunk before the header, two headers, a hash that is not 32 bytes
+//   bound    invalid_argument     a file over the largest this driver takes
+//   bound    out_of_range         an offset past the end of the file
+//   digest   invalid_argument     the bytes do not have the size and the SHA-256 that were said
+//   taken    already_exists       the name holds a file
+//   absent   not_found            no file of that name
+//   rule     permission_denied    the driver may not do it
+//   engine   unavailable          the backend failed
+syntax = "proto3";
+
+package atoom.largefile.v1alpha1;
+
+// LargeFileService keeps large files.
+service LargeFileService {
+  // Capabilities says which limits hold.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // Create writes a file when the name is free: first a message with the header, then the bytes in chunks. A driver may refuse after
+  // the header, before the bytes arrive. A stream that breaks, ends short, runs long or has another hash than said leaves nothing.
+  rpc Create(stream CreateRequest) returns (CreateResponse);
+  // Read reads a file, or a range of it: first a message with the size of the whole file, then the bytes of the range in chunks.
+  rpc Read(ReadRequest) returns (stream ReadResponse);
+  // Stat says what the store knows of one file, without reading it.
+  rpc Stat(StatRequest) returns (StatResponse);
+  // List answers one page of the files whose names start with a prefix, in byte order.
+  rpc List(ListRequest) returns (ListResponse);
+}
+
+message CapabilitiesRequest {}
+
+message CapabilitiesResponse {
+  uint64 max_file_bytes = 1;  // the largest file of one Create
+}
+
+message CreateRequest {
+  oneof content {
+    Header header = 1;  // the first message, once
+    bytes chunk = 2;    // the bytes of the file, in order; a message stays below the server's read limit
+  }
+}
+
+// Header says what the file is, before it is sent.
+message Header {
+  string path = 1;
+  uint64 size = 2;   // of the bytes as they are stored
+  bytes sha256 = 3;  // of those bytes: 32 bytes
+}
+
+// CreateResponse says the file is there: its bytes were checked against the header, and it is kept.
+message CreateResponse {}
+
+message ReadRequest {
+  string path = 1;
+  uint64 offset = 2;  // where the range starts; at most the size of the file
+  uint64 length = 3;  // the bytes of the range; 0 is to the end, and a range past the end stops there
+}
+
+message ReadResponse {
+  oneof content {
+    uint64 size = 1;  // the first message, once: the size of the whole file
+    bytes chunk = 2;  // the bytes of the range, in order
+  }
+}
+
+message StatRequest {
+  string path = 1;
+}
+
+message StatResponse {
+  uint64 size = 1;
+  int64 time_ms = 2;  // when the store got the file, in milliseconds since 1970; 0 when it does not say
+  bytes sha256 = 3;   // the SHA-256 of the file that the store itself has checked, when it keeps one; else empty
+}
+
+message ListRequest {
+  string prefix = 1;      // what the names start with; the last segment may be partial or empty
+  string page_token = 2;  // empty for the first page, then what the last page said
+  uint32 page_size = 3;   // 0 is 1000; a driver gives no more than 10000
+}
+
+message ListResponse {
+  repeated Entry files = 1;    // in byte order of the path, also from page to page
+  string next_page_token = 2;  // empty after the last page
+}
+
+message Entry {
+  string path = 1;
+  uint64 size = 2;
+  int64 time_ms = 3;  // as StatResponse.time_ms
+}

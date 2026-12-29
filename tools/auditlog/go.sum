@@ -1,9 +1,9 @@
-atoom.id/common v0.34.0 h1:3ioWXY3nB49BmvMnfh3bu5yxtzk0we0DhHs5dp+RLkU=
-atoom.id/common v0.34.0/go.mod h1:g4LK48BK3Q064YRARd/vP0qdzuokLIq7svcb6wWsx20=
-atoom.id/socket v0.34.0 h1:pwpoVOOldaZEYWVYstMMpSqSM1uCF4Wq1t61VLrt3Og=
-atoom.id/socket v0.34.0/go.mod h1:czd1j4odGd1L6WTH4+5dEfhtYLfcWoNOBixpj7uh/YU=
-atoom.id/source v0.34.0 h1:Ng9JJw5vhw/z16AiN6Pg7Um5Ejzi9v9pb87NP4FlBhI=
-atoom.id/source v0.34.0/go.mod h1:F8X9Pcz/vcpDPq9i1YoL2MNYqBo3T2uRxCRj1mhr6Sc=
+atoom.id/common v0.38.0 h1:OUx/M5sn9G4qI2jwxTzR5t339m+NFjbNXpYx5vMNJxg=
+atoom.id/common v0.38.0/go.mod h1:g4LK48BK3Q064YRARd/vP0qdzuokLIq7svcb6wWsx20=
+atoom.id/socket v0.38.0 h1:pQCRXkga5bUCcV9tc1Fe6zEzTdHuLcis3Lyb1LCE8wA=
+atoom.id/socket v0.38.0/go.mod h1:xHWJ6uw+d0+qhPVhlDMz/QpQLL9NSaGV2itM7yYqKrA=
+atoom.id/source v0.38.0 h1:od4iRDVrZI/MlcKWDFzcRyS6ieGAA0MJsD4k/yiiDJ8=
+atoom.id/source v0.38.0/go.mod h1:EzEapma0escYAMjNyks9D23io/tgno7BQInn12Ti3W0=
 atoom.id/source/appconfig v0.24.0 h1:c8nvlFKafY6B9XjZNZWOp4ZBTwrGy8xZI/45XOzKOp8=
 atoom.id/source/appconfig v0.24.0/go.mod h1:5ROqEeWCwPzI1F1J+OowjsMQPSzX4PKjCIYQraNirFk=
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=

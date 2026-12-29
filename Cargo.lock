@@ -162,8 +162,8 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "atoom-blob"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -174,28 +174,25 @@ dependencies = [
 
 [[package]]
 name = "atoom-blob-fs"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
  "atoom-blob-fsdir",
- "atoom-socket 0.34.0",
- "clap",
  "connectrpc",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-blob-fsdir"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
  "atoom-blob",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "aws-lc-rs",
  "connectrpc",
  "rustix",
@@ -205,31 +202,28 @@ dependencies = [
 
 [[package]]
 name = "atoom-blob-fsreadonly"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
  "atoom-blob",
  "atoom-blob-fsdir",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
- "clap",
+ "atoom-common 0.38.0",
  "connectrpc",
  "rustix",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-blocks-state"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "atoom-source",
  "atoom-store",
  "atoom-store-export",
@@ -267,22 +261,23 @@ dependencies = [
 
 [[package]]
 name = "atoom-common"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "base64 0.22.1",
  "buffa",
  "connectrpc",
  "connectrpc-build",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "atoom-destination"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "buffa",
  "buffa-types",
  "connectrpc",
@@ -292,13 +287,13 @@ dependencies = [
 
 [[package]]
 name = "atoom-destination-conformance"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-destination",
- "atoom-socket 0.34.0",
+ "atoom-socket 0.38.0",
  "aws-lc-rs",
  "clap",
  "connectrpc",
@@ -308,25 +303,22 @@ dependencies = [
 
 [[package]]
 name = "atoom-destination-dir"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
  "atoom-destination-conformance",
- "atoom-socket 0.34.0",
- "clap",
  "rustix",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-index"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -338,28 +330,25 @@ dependencies = [
 
 [[package]]
 name = "atoom-index-sqlite"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-index",
- "atoom-socket 0.34.0",
  "buffa",
- "clap",
  "connectrpc",
  "rusqlite",
  "rustix",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-key-pair"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "aws-lc-rs",
  "aws-lc-sys",
@@ -395,11 +384,11 @@ dependencies = [
 
 [[package]]
 name = "atoom-socket"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
@@ -407,6 +396,7 @@ dependencies = [
  "connectrpc",
  "futures",
  "http",
+ "http-body-util",
  "hyper",
  "hyper-util",
  "rustix",
@@ -423,8 +413,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-source"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -435,46 +425,40 @@ dependencies = [
 
 [[package]]
 name = "atoom-source-credential"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-source",
- "clap",
  "connectrpc",
  "rustix",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-source-file"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-source",
  "aws-lc-rs",
- "clap",
  "connectrpc",
  "futures",
  "rustix",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-store"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -485,12 +469,12 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-conformance"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "atoom-store",
  "atoom-store-export",
  "buffa",
@@ -503,8 +487,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-export"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "atoom-store",
  "aws-lc-rs",
@@ -514,34 +498,31 @@ dependencies = [
 
 [[package]]
 name = "atoom-store-memory"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "atoom-store",
  "atoom-store-conformance",
- "clap",
  "connectrpc",
  "futures",
  "tokio",
- "tracing-subscriber",
 ]
 
 [[package]]
 name = "atoom-store-rqlite"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "atoom-store",
  "atoom-store-conformance",
  "base64 0.22.1",
  "bytes",
- "clap",
  "connectrpc",
  "futures",
  "http",
@@ -555,8 +536,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-strictjson"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "serde",
  "serde_json",
@@ -576,8 +557,8 @@ dependencies = [
 
 [[package]]
 name = "atoom-transport"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "buffa",
  "buffa-types",
@@ -588,23 +569,20 @@ dependencies = [
 
 [[package]]
 name = "atoom-transport-spool"
-version = "0.34.0"
-source = "git+https://atoom.id/git?tag=v0.34.0#c7d1ecf9addd17316c70657b9da03d8cd29c03fd"
+version = "0.38.0"
+source = "git+https://atoom.id/git?tag=v0.38.0#b9b0faa100fedefcb836790b6cf4a3b69075a7f8"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
- "atoom-transport 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-transport 0.38.0",
  "aws-lc-rs",
  "buffa",
- "clap",
  "connectrpc",
  "futures",
  "rustix",
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -1421,11 +1399,11 @@ dependencies = [
  "atoom-blob-fsdir",
  "atoom-blob-fsreadonly",
  "atoom-blocks-state",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-destination",
  "atoom-destination-conformance",
  "atoom-destination-dir",
- "atoom-socket 0.34.0",
+ "atoom-socket 0.38.0",
  "aws-lc-rs",
  "base64 0.23.1",
  "buffa",
@@ -2155,7 +2133,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "atoom-blocks-state",
- "atoom-socket 0.34.0",
+ "atoom-socket 0.38.0",
  "atoom-source-file",
  "atoom-store",
  "atoom-store-memory",
@@ -3050,7 +3028,7 @@ name = "rqlite"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "atoom-store",
  "atoom-store-conformance",
  "atoom-store-memory",
@@ -3469,7 +3447,7 @@ name = "sluis-audit"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
+ "atoom-common 0.38.0",
  "audit-emitter",
  "base64 0.23.1",
  "buffa",
@@ -3506,7 +3484,7 @@ dependencies = [
  "atoom-destination",
  "atoom-destination-conformance",
  "atoom-destination-dir",
- "atoom-socket 0.34.0",
+ "atoom-socket 0.38.0",
  "clap",
  "connectrpc",
  "rustix",
@@ -3589,7 +3567,7 @@ name = "sluis-driver-writer-spool"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-transport 0.34.0",
+ "atoom-transport 0.38.0",
  "atoom-transport-spool",
  "clap",
  "connectrpc",
@@ -3608,8 +3586,8 @@ name = "sluis-kit"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "buffa",
  "clap",
  "connectrpc",
@@ -3791,8 +3769,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "atoom-blocks-state",
- "atoom-common 0.34.0",
- "atoom-socket 0.34.0",
+ "atoom-common 0.38.0",
+ "atoom-socket 0.38.0",
  "atoom-source",
  "atoom-source-credential",
  "atoom-source-file",
