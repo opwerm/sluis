@@ -58,12 +58,116 @@
             "null"
           ],
           "pattern": "^$|^https?://.",
-          "description": "where its keys are: empty, or an http or https URL"
+          "description": "where its keys are: empty, or an http or https URL; never together with `keys`"
+        },
+        "cluster": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^$|^[a-z0-9._-]{1,128}$",
+          "description": "the name of the cluster, a part of the name of each of its workloads: for the proof kind k8s-sa-token, and required there (0109)"
+        },
+        "keys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/TrustedKey"
+          },
+          "description": "its public keys, in place of the address of a key set: nothing is fetched then (0109)"
         }
       },
       "required": [
         "issuer",
         "proof_kind"
+      ],
+      "unevaluatedProperties": false
+    },
+    "TrustedKey": {
+      "type": "object",
+      "description": "TrustedKey is one public key of a trusted issuer, a JWK (RFC 7517) written member by member, as a key set publishes it. It has no private member: a declaration that holds one is refused. store@ also checks the size of an RSA key and that the point of an EC key is on its curve.",
+      "properties": {
+        "kid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "the key id that the header of a token names; unique among the keys of the issuer"
+        },
+        "kty": {
+          "type": "string",
+          "enum": [
+            "RSA",
+            "EC"
+          ]
+        },
+        "n": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "e": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "crv": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "P-256",
+            "P-384"
+          ]
+        },
+        "x": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "y": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "alg": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "RS256",
+            "ES256",
+            "ES384"
+          ]
+        },
+        "use": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "",
+            "sig"
+          ]
+        }
+      },
+      "required": [
+        "kid",
+        "kty"
       ],
       "unevaluatedProperties": false
     }

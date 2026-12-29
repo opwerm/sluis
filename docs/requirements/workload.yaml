@@ -25,15 +25,16 @@ requirements:
     rationale: "The review API is a runtime dependency on the cluster."
     level: MUST
     source: v1-parity
-    status: partial
+    status: done
     milestone: parity
-    gap: partly-built
     runtimes: ["bare-metal", "kubernetes"]
     standards:
       - {id: ST-45, section: "1", depth: Full}
     issues: [784]
     verification:
-      - {kind: test-vectors, ref: "per-cluster fixtures"}
+      - {kind: test-vectors, ref: "a token of a declared key is accepted with no request to the cluster or to any address, and a token of a key that the entry does not hold is refused"}
+    tests:
+      - actors/exchange/internal/exchanged/k8s_test.go
   - id: REQ-WORKLOAD-003
     area: WORKLOAD
     statement: "A cloud role token MUST be verified using the cloud's published key set and its documented claims."
@@ -128,5 +129,66 @@ requirements:
     issues: [961, 1816]
     tests:
       - kits/go/subject/sub_test.go
+      - actors/exchange/internal/exchanged/k8s_test.go
     verification:
       - {kind: test-vectors, ref: "kits/conformance/token/sub-vectors.json, ci_job and service_account: the ID, the case kept, the cluster always named, a part outside the SPIFFE limits refused"}
+  - id: REQ-WORKLOAD-009
+    area: WORKLOAD
+    statement: "exchange MUST accept a valid Kubernetes service-account token each time it is shown until it expires."
+    rationale: "The kubelet leaves one token in the file for most of its life, so a program that restarts or asks for a second target shows the same one again (ADR 0109)."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [784]
+    verification:
+      - {kind: test-vectors, ref: "one token is accepted three times, and the store is not written"}
+    tests:
+      - actors/exchange/internal/exchanged/k8s_test.go
+  - id: REQ-WORKLOAD-010
+    area: WORKLOAD
+    statement: "exchange MUST refuse a Kubernetes service-account token that has any audience beside an accepted one, lives longer than an hour or names no pod."
+    rationale: "A token that may be shown again is worth its whole life to whoever copies it, so it is for sluis alone, short and bound to a pod (ADR 0109)."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [784]
+    verification:
+      - {kind: test-vectors, ref: "a second audience, a life of an hour and a second, a missing iat, pod or jti are each refused with a reason of their own"}
+    tests:
+      - actors/exchange/internal/exchanged/k8s_test.go
+  - id: REQ-WORKLOAD-011
+    area: WORKLOAD
+    statement: "The audit record of an exchange with a Kubernetes service-account token whose signature verified and that names a pod MUST name the workload, the pod and a digest of the token, whatever the outcome."
+    rationale: "A token may be used twice, so the log is where two uses of one token are found (ADR 0109)."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [784]
+    verification:
+      - {kind: integration-test, ref: "two uses of one token and a refusal of its audience have records with the SPIFFE ID, the pod and its UID and the same digest of issuer and jti, and without the jti"}
+    tests:
+      - actors/exchange/internal/exchanged/k8s_test.go
+  - id: REQ-WORKLOAD-012
+    area: WORKLOAD
+    statement: "store@ MUST refuse an ExchangeTrust in which two clusters share a name or an issuer, or an issuer has both declared keys and the address of a key set."
+    rationale: "The name of the cluster is a part of the name of each workload, so two clusters with one name would be one, and two sources of keys would leave open which one holds (ADR 0109)."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [784]
+    verification:
+      - {kind: test-vectors, ref: "two entries with one cluster or one issuer, an entry with both, one or neither source of keys, and a key that is weak, private or not whole"}
+    tests:
+      - actors/store/src/config/rules.rs

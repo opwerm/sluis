@@ -2602,6 +2602,82 @@
       }
      ],
      "want": "default.<key>: unknown key"
+    },
+    {
+     "name": "a cluster with a declared key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/cluster",
+       "value": "main"
+      },
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys",
+       "value": [
+        {
+         "kid": "k1",
+         "kty": "RSA",
+         "n": "0vx7",
+         "e": "AQAB",
+         "alg": "RS256",
+         "use": "sig"
+        }
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a declared key with its private member",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys",
+       "value": [
+        {
+         "kid": "k1",
+         "kty": "RSA",
+         "n": "0vx7",
+         "e": "AQAB",
+         "alg": "RS256",
+         "use": "sig",
+         "d": "AQAB"
+        }
+       ]
+      }
+     ],
+     "want": "default.issuers[0].keys[0].<key>: unknown key"
+    },
+    {
+     "name": "a declared key with no id",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/keys",
+       "value": [
+        {
+         "kty": "RSA",
+         "n": "0vx7",
+         "e": "AQAB",
+         "alg": "RS256",
+         "use": "sig"
+        }
+       ]
+      }
+     ],
+     "want": "default.issuers[0].keys[0].kid: required"
+    },
+    {
+     "name": "a cluster name with a slash",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/default/issuers/0/cluster",
+       "value": "main/ns"
+      }
+     ],
+     "want": "default.issuers[0].cluster: not in the form the schema requires"
     }
    ]
   },

@@ -453,7 +453,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		o.requires = []string{"dev:example-app:user"}
 	}
 	st := &fakeStore{items: map[string]*storev2alpha1.Item{}, ttls: map[string]time.Duration{}}
-	st.put("boundary", "default", &configv2alpha1.Boundary{Name: testBoundary, Environment: o.environment, Issuer: testIssuer, DefaultTenant: testTenant})
+	st.put("boundary", "default", &configv2alpha1.Boundary{Name: testBoundary, Environment: o.environment, Issuer: testIssuer, DefaultTenant: testTenant, TrustDomain: "dev.example.com"})
 	st.put("installation-client", "sluis-cli", &configv2alpha1.InstallationClient{Id: "sluis-cli", Kind: "public", Profile: "native"})
 	// A public client with no profile is not a native one: its token is not a subject (REQ-EXCH-020).
 	st.put("installation-client", "bare-app", &configv2alpha1.InstallationClient{Id: "bare-app", Kind: "public"})

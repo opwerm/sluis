@@ -64,7 +64,7 @@ Each kind of proof is a **verifier** inside `exchange`. A verifier holds public 
 |---|---|---|
 | Own tokens | A token of the boundary's own issuer | Built |
 | `github-oidc` | A GitHub Actions OIDC token, as used by the callers of the signing API. Part of the GitHub add-on | Built in part |
-| `k8s-sa-token` | A projected ServiceAccount token from a cluster sluis trusts, checked offline against the cluster's key set. A core part, built with the Kubernetes installation and not tied to KV ([ADR 0069](/decisions/0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation/)) | Planned |
+| `k8s-sa-token` | A projected ServiceAccount token from a cluster sluis trusts, checked offline against the cluster's key set. It may be shown more than once, so it must be for sluis alone, live an hour at most and name its pod ([ADR 0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)) | Built in part: a token is checked and recorded, and no workload gets anything for it yet |
 | `aws-iid` | The EC2 instance identity document, accepted **once per instance** | Planned |
 | `yubikey-attestation` | A PIV attestation, chained through Yubico's published intermediates to **Yubico Attestation Root 1**, which sluis ships, and checked against the registry of known cards | Planned |
 | `enrol-token` | A single-use or reusable enrolment token (below) | Planned |

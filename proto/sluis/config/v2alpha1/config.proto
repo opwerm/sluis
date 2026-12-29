@@ -47,6 +47,9 @@ message Boundary {
   // how many agent sessions of one agent client a person may have at one resource at a time (ADR 0018 "Agent sessions"): 0
   // or absent is the default of 5, at most 20, which store@ checks at load
   uint32 agent_sessions_per_client = 12;
+  // the SPIFFE trust domain of the boundary, the first part of the name of each of its workloads (0022, 0109): lower-case
+  // letters, digits, `.`, `-` and `_`, such as "prod.example.com". Empty is a boundary that names no workload.
+  string trust_domain = 13 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,255}$"];
 }
 
 // KeyPlan is the kind KeyPlan: which keys exist and where they live; id "default".
@@ -280,8 +283,28 @@ message TrustedIssuer {
   string issuer = 1 [(buf.validate.field).required = true, (buf.validate.field).string.pattern = "^https?://."];
   repeated string audiences = 2 [(buf.validate.field).repeated.items.string.min_len = 1];     // the audiences accepted from it
   string proof_kind = 3 [(buf.validate.field).required = true];             // how its tokens are proven
-  // where its keys are: empty, or an http or https URL
+  // where its keys are: empty, or an http or https URL; never together with `keys`
   string jwks_uri = 4 [(buf.validate.field).string.pattern = "^$|^https?://."];
+  // the name of the cluster, a part of the name of each of its workloads: for the proof kind k8s-sa-token, and required there (0109)
+  string cluster = 5 [(buf.validate.field).string.pattern = "^$|^[a-z0-9._-]{1,128}$"];
+  // its public keys, in place of the address of a key set: nothing is fetched then (0109)
+  repeated TrustedKey keys = 6 [(buf.validate.field).repeated.max_items = 32];
+}
+
+// TrustedKey is one public key of a trusted issuer, a JWK (RFC 7517) written member by member, as a key set publishes it. It
+// has no private member: a declaration that holds one is refused. store@ also checks the size of an RSA key and that the
+// point of an EC key is on its curve.
+message TrustedKey {
+  // the key id that the header of a token names; unique among the keys of the issuer
+  string kid = 1 [(buf.validate.field).required = true, (buf.validate.field).string.max_len = 128];
+  string kty = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["RSA", "EC"]}];
+  string n = 3 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]*$"];    // RSA: the modulus, base64url without padding
+  string e = 4 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]*$"];    // RSA: the exponent, base64url without padding
+  string crv = 5 [(buf.validate.field).string = {in: ["", "P-256", "P-384"]}]; // EC: the curve
+  string x = 6 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]*$"];    // EC: base64url without padding
+  string y = 7 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]*$"];    // EC: base64url without padding
+  string alg = 8 [(buf.validate.field).string = {in: ["", "RS256", "ES256", "ES384"]}]; // if written, the one of the key
+  string use = 9 [(buf.validate.field).string = {in: ["", "sig"]}];
 }
 
 // AuditLog is the kind AuditLog; id "default".

@@ -44,6 +44,11 @@ const (
 	// A client or a session chain that is not a person's own: an agent.
 	reasonSessionClass = "session_class"
 
+	// A Kubernetes token (ADR 0109).
+	reasonNotBound      = "not_bound"      // it names no pod, or has no jti
+	reasonTokenAudience = "token_audience" // it is not for sluis alone
+	reasonTokenLife     = "token_life"     // it lives longer than an hour, or does not say since when
+
 	// The path of a front that exchanges an agent's token (ADR 0097).
 	reasonDelegation    = "delegation"     // `act` is not one step by the token's own client
 	reasonFront         = "front"          // the token is not for the server that asks

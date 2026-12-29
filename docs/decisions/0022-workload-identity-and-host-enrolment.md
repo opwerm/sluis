@@ -9,6 +9,8 @@ Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
 
 > **Amended 2026-12-27 by [0093](/decisions/0093-sluis-keeps-keys-for-other-programs-behind-atooms-seal-contract-and-signs-nothing-for-them/).** Under "Proofs and the exchange", "proof kinds are verifiers inside `exchange`" has one exception: the actor that keeps keys for other programs checks their ServiceAccount token itself, so that a program can open its data while sign-in is down.
 
+> **Amended 2026-12-29 by [0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/).** Under "Proofs and the exchange", "a proof that carries a `jti` is checked against the self-scoped temp kind `ReplayGuard`" does not hold for `k8s-sa-token`: a Kubernetes token may be shown more than once while it is valid. The keys of a cluster may also stand in `ExchangeTrust`. The verifier is built in part.
+
 ## Context
 
 sluis gives credentials to machines as well as to people: its own actors, hosts that people log in to or that need a TLS certificate and the internal trust anchors, CI jobs holding their platform's token, and pods holding a ServiceAccount token. A node may be replaced, a cloud instance may start with nothing but user data, and a lab host may have nothing but a person at its console.

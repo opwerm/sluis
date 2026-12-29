@@ -34,6 +34,10 @@ const KindOwn = "own"
 // end-to-end test (a verified token, the entity attributes, a refusal of artifact.sign) runs in CI (#890).
 const KindGitHubOIDC = "github-oidc"
 
+// KindK8sSA is the proof kind of a projected Kubernetes ServiceAccount token (ADR 0022, ADR 0109). The loader of store@
+// holds an entry of this kind to its own rules by this string (actors/store/src/config/rules.rs).
+const KindK8sSA = "k8s-sa-token"
+
 const (
 	// maxToken bounds a subject token. An access token of the first version is under 2 KiB.
 	maxToken = 16 << 10
@@ -83,6 +87,9 @@ type Subject struct {
 
 	// Workload holds the verified claims of a GitHub Actions job, set only when Kind is KindGitHubOIDC.
 	Workload *Workload
+
+	// K8s holds the verified claims of a Kubernetes ServiceAccount token, set only when Kind is KindK8sSA.
+	K8s *K8sWorkload
 }
 
 // Verifier checks subject tokens (RFC 8693 section 2.1, subject_token; ADR 0022, "Proofs and the exchange"). It holds
@@ -124,6 +131,9 @@ func (v *Verifier) client(dev bool) *http.Client {
 // Verify checks a subject token: its signature against the keys of its issuer, then its claims. The issuer is the
 // boundary's own, or one that ExchangeTrust names; any other is refused (REQ-EXCH-006). It returns an answer in the
 // form of the token endpoint for a token that is not acceptable, and an outage for a dependency that did not answer.
+//
+// With a refusal it returns a Subject only when the token of a Kubernetes workload verified and one of its claims was
+// refused: the record of the refusal names the workload (ADR 0109).
 func (v *Verifier) Verify(ctx context.Context, raw string, b *configv2alpha1.Boundary) (*Subject, error) {
 	if raw == "" || len(raw) > maxToken {
 		return nil, invalidRequest(reasonSubjectToken)
@@ -240,11 +250,13 @@ func mayBeExchanged(c *configv2alpha1.InstallationClient) bool {
 	return c.GetKind() == "public" && c.GetProfile() == "native"
 }
 
-// verifyTrusted checks a token of an issuer that ExchangeTrust names: the keys are the issuer's published ones, the
-// audience is one the entry accepts, and a proof with a jti is accepted once (ADR 0022: ReplayGuard).
+// verifyTrusted checks a token of an issuer that ExchangeTrust names: the keys are the issuer's published ones or those
+// that the entry holds, the audience is one the entry accepts, and a proof with a jti is accepted once (ADR 0022:
+// ReplayGuard). The token of a Kubernetes workload may be shown again while it is valid, and is held to more for it
+// (ADR 0109, k8s.go).
 func (v *Verifier) verifyTrusted(ctx context.Context, tok *jose.JSONWebSignature, ti *configv2alpha1.TrustedIssuer, b *configv2alpha1.Boundary) (*Subject, error) {
 	// A proof kind of "own" would make a trusted issuer's token pass for a token of this boundary.
-	if ti.GetProofKind() == "" || ti.GetProofKind() == KindOwn || ti.GetJwksUri() == "" || len(ti.GetAudiences()) == 0 {
+	if ti.GetProofKind() == "" || ti.GetProofKind() == KindOwn || (ti.GetJwksUri() == "" && len(ti.GetKeys()) == 0) || len(ti.GetAudiences()) == 0 {
 		return nil, invalidRequest(reasonIssuer)
 	}
 	sig := tok.Signatures[0]
@@ -252,6 +264,7 @@ func (v *Verifier) verifyTrusted(ctx context.Context, tok *jose.JSONWebSignature
 		return v.trustedKeys(ctx, ti, development(b), refresh)
 	})
 	if err != nil {
+		unknownKey(ti, sig.Header.KeyID)
 		return nil, err
 	}
 	now := v.now()
@@ -260,6 +273,9 @@ func (v *Verifier) verifyTrusted(ctx context.Context, tok *jose.JSONWebSignature
 		return nil, err
 	}
 	s.Kind = ti.GetProofKind()
+	if s.Kind == KindK8sSA {
+		return verifyK8s(s, payload, ti, b)
+	}
 	if s.Kind == KindGitHubOIDC {
 		// The claims of the job are read from the verified payload and nowhere else.
 		w, ok := githubWorkload(payload)
@@ -413,7 +429,17 @@ func parseSet(b []byte) (*jose.JSONWebKeySet, error) {
 // trustedKeys returns the key set of a trusted issuer: from VerifierKeyCache while it is fresh, otherwise fetched
 // from the issuer's jwks_uri and kept for as long as HTTP caching allows, 24 hours at most (ADR 0022). A refresh
 // fetches again, at most once in refetchGap for the issuer.
+//
+// An entry that holds the keys itself needs no network and no cache: nothing is fetched, for an unknown key id either
+// (ADR 0109).
 func (v *Verifier) trustedKeys(ctx context.Context, ti *configv2alpha1.TrustedIssuer, dev, refresh bool) (*jose.JSONWebKeySet, error) {
+	if len(ti.GetKeys()) > 0 {
+		set, err := declaredKeys(ti.GetKeys())
+		if err != nil {
+			return nil, unavailable("config", err)
+		}
+		return set, nil
+	}
 	sum := sha256.Sum256([]byte(ti.GetIssuer()))
 	id := hex.EncodeToString(sum[:])
 	now := v.now()

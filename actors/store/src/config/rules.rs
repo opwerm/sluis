@@ -396,10 +396,6 @@ fn has_secret(c: &pb::InstallationClient) -> bool {
 /// The public keys of a client that authenticates by private_key_jwt (RFC 7523 section 2.2). A private member of a JWK
 /// (`d`, `k`) and every other member that the message does not have are refused by the block when it decodes the item.
 fn client_keys(c: &pb::InstallationClient) -> F {
-    use aws_lc_rs::agreement::{ECDH_P256, ECDH_P384, ParsedPublicKey, UnparsedPublicKey};
-    use base64::Engine as _;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-
     if c.keys.is_empty() {
         return Ok(());
     }
@@ -426,32 +422,118 @@ fn client_keys(c: &pb::InstallationClient) -> F {
         if k.kty != "EC" {
             return no(at("kty"), "only an EC key is accepted");
         }
-        let (alg, len, curve) = match k.crv.as_str() {
-            "P-256" => ("ES256", 32, &ECDH_P256),
-            "P-384" => ("ES384", 48, &ECDH_P384),
-            _ => return no(at("crv"), "the curve is P-256 or P-384"),
-        };
-        if !k.alg.is_empty() && k.alg != alg {
-            return no(at("alg"), "is not the algorithm of the curve");
+        ec_key(&at, &k.crv, &k.alg, &k.x, &k.y)?;
+        if !k.r#use.is_empty() && k.r#use != "sig" {
+            return no(at("use"), "the key signs: use is sig");
+        }
+    }
+    Ok(())
+}
+
+/// The curve, the algorithm and the point of an EC key, written as the members of a JWK. `at` gives the path of a member.
+fn ec_key(at: &dyn Fn(&str) -> String, crv: &str, key_alg: &str, x: &str, y: &str) -> F {
+    use aws_lc_rs::agreement::{ECDH_P256, ECDH_P384, ParsedPublicKey, UnparsedPublicKey};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    let (alg, len, curve) = match crv {
+        "P-256" => ("ES256", 32, &ECDH_P256),
+        "P-384" => ("ES384", 48, &ECDH_P384),
+        _ => return no(at("crv"), "the curve is P-256 or P-384"),
+    };
+    if !key_alg.is_empty() && key_alg != alg {
+        return no(at("alg"), "is not the algorithm of the curve");
+    }
+    // The uncompressed form of the point (SEC 1 section 2.3.3).
+    let mut point = vec![4_u8];
+    for (member, value) in [("x", x), ("y", y)] {
+        match URL_SAFE_NO_PAD.decode(value) {
+            Ok(b) if b.len() == len => point.extend_from_slice(&b),
+            _ => {
+                return no(
+                    at(member),
+                    format!("is not {len} bytes in base64url without padding"),
+                );
+            }
+        }
+    }
+    if ParsedPublicKey::try_from(UnparsedPublicKey::new(curve, point.as_slice())).is_err() {
+        return no(at("x"), "the point is not on the curve");
+    }
+    Ok(())
+}
+
+/// The proof kind of a projected Kubernetes ServiceAccount token (ADR 0022, ADR 0109).
+const KIND_K8S: &str = "k8s-sa-token";
+
+/// The most keys a trust entry declares, as many as `exchange` reads from a key set.
+const ISSUER_KEYS: usize = 32;
+
+/// The public keys of a trusted issuer that stand in the configuration (ADR 0109). A private member of a JWK and every other
+/// member that the message does not have are refused by the block when it decodes the item.
+fn trusted_keys(path: &str, keys: &[pb::TrustedKey]) -> F {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    if keys.len() > ISSUER_KEYS {
+        return no(format!("{path}.keys"), "at most 32 keys");
+    }
+    let mut kids = BTreeSet::new();
+    for (i, k) in keys.iter().enumerate() {
+        let at = |member: &str| format!("{path}.keys[{i}].{member}");
+        if k.kid.is_empty() || k.kid.len() > 128 {
+            return no(at("kid"), "a key has a kid of 1 to 128 characters");
+        }
+        if !kids.insert(k.kid.as_str()) {
+            return no(at("kid"), "two keys of an issuer have the same kid");
         }
         if !k.r#use.is_empty() && k.r#use != "sig" {
             return no(at("use"), "the key signs: use is sig");
         }
-        // The uncompressed form of the point (SEC 1 section 2.3.3).
-        let mut point = vec![4_u8];
-        for (member, value) in [("x", &k.x), ("y", &k.y)] {
-            match URL_SAFE_NO_PAD.decode(value) {
-                Ok(b) if b.len() == len => point.extend_from_slice(&b),
-                _ => {
-                    return no(
-                        at(member),
-                        format!("is not {len} bytes in base64url without padding"),
-                    );
+        match k.kty.as_str() {
+            "EC" => {
+                if !k.n.is_empty() || !k.e.is_empty() {
+                    return no(at("n"), "an EC key has no modulus and no exponent");
+                }
+                ec_key(&at, &k.crv, &k.alg, &k.x, &k.y)?;
+            }
+            "RSA" => {
+                if !k.crv.is_empty() || !k.x.is_empty() || !k.y.is_empty() {
+                    return no(at("crv"), "an RSA key has no curve and no point");
+                }
+                if !k.alg.is_empty() && k.alg != "RS256" {
+                    return no(at("alg"), "the algorithm of an RSA key is RS256");
+                }
+                // A modulus of 2048 to 8192 bits without a leading zero octet (RFC 7518 section 6.3.1.1), and odd, as the
+                // product of two odd primes is.
+                match URL_SAFE_NO_PAD.decode(&k.n) {
+                    Ok(n)
+                        if (256..=1024).contains(&n.len())
+                            && n[0] != 0
+                            && (n.len() > 256 || n[0] >= 0x80)
+                            && n[n.len() - 1] % 2 == 1 => {}
+                    _ => {
+                        return no(
+                            at("n"),
+                            "is not a modulus of 2048 to 8192 bits in base64url without padding",
+                        );
+                    }
+                }
+                match URL_SAFE_NO_PAD.decode(&k.e) {
+                    Ok(e)
+                        if (1..=4).contains(&e.len())
+                            && e[0] != 0
+                            && e[e.len() - 1] % 2 == 1
+                            && e != [1] => {}
+                    _ => {
+                        return no(
+                            at("e"),
+                            "is not an odd exponent of at most 4 octets in base64url without padding",
+                        );
+                    }
                 }
             }
-        }
-        if ParsedPublicKey::try_from(UnparsedPublicKey::new(curve, point.as_slice())).is_err() {
-            return no(at("x"), "the point is not on the curve");
+            _ => return no(at("kty"), "only an RSA or an EC key is accepted"),
         }
     }
     Ok(())
@@ -640,6 +722,13 @@ fn http_on(s: &str, hosts: &[&str]) -> bool {
     }
 }
 
+/// A SPIFFE trust domain (SPIFFE-ID section 2.1), as `kits/go/subject` checks it.
+fn valid_trust_domain(s: &str) -> bool {
+    (1..=255).contains(&s.len())
+        && s.bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_'))
+}
+
 fn boundary(b: &pb::Boundary) -> F {
     check_url(&b.issuer).or_else(|r| no("issuer", r))?;
     // The pinned uids of the block must exist (REQ-ISO-073): a block past the end of the uid space gives no actor a uid.
@@ -657,6 +746,9 @@ fn boundary(b: &pb::Boundary) -> F {
     // Decision D-4: the one tenant of the skeleton until Tenant items exist; empty, or a store part.
     if !b.default_tenant.is_empty() && !valid_part(&b.default_tenant) {
         return no("default_tenant", "not a valid tenant id");
+    }
+    if !b.trust_domain.is_empty() && !valid_trust_domain(&b.trust_domain) {
+        return no("trust_domain", "is not a SPIFFE trust domain");
     }
     if !b.device_verification_client.is_empty() && !valid_part(&b.device_verification_client) {
         return no("device_verification_client", "is not a client id");
@@ -1091,11 +1183,59 @@ fn audit_catalogue(c: &pb::AuditCatalogue) -> F {
 }
 
 fn exchange_trust(t: &pb::ExchangeTrust) -> F {
+    let mut issuers = BTreeSet::new();
+    let mut clusters = BTreeSet::new();
     for (i, issuer) in t.issuers.iter().enumerate() {
-        check_url(&issuer.issuer).or_else(|r| no(format!("issuers[{i}].issuer"), r))?;
+        let path = format!("issuers[{i}]");
+        check_url(&issuer.issuer).or_else(|r| no(format!("{path}.issuer"), r))?;
+        // `exchange` takes the entry of the token's issuer, so a second one for it would never be read.
+        if !issuers.insert(issuer.issuer.as_str()) {
+            return no(format!("{path}.issuer"), "two entries have the same issuer");
+        }
         // An empty `jwks_uri` is allowed (the keys come by the issuer's metadata).
         if !issuer.jwks_uri.is_empty() {
-            check_url(&issuer.jwks_uri).or_else(|r| no(format!("issuers[{i}].jwks_uri"), r))?;
+            check_url(&issuer.jwks_uri).or_else(|r| no(format!("{path}.jwks_uri"), r))?;
+            if !issuer.keys.is_empty() {
+                return no(
+                    format!("{path}.keys"),
+                    "an entry has keys or a jwks_uri, not both",
+                );
+            }
+        }
+        trusted_keys(&path, &issuer.keys)?;
+        if issuer.proof_kind != KIND_K8S {
+            if !issuer.cluster.is_empty() {
+                return no(
+                    format!("{path}.cluster"),
+                    "only an entry of the proof kind k8s-sa-token names a cluster",
+                );
+            }
+            continue;
+        }
+        // The name is a part of the name of each workload (ADR 0022), so two clusters never share one.
+        if !valid_part(&issuer.cluster) {
+            return no(
+                format!("{path}.cluster"),
+                "an entry of the proof kind k8s-sa-token names its cluster: lower-case letters, digits, '-', '_' and '.', at most 128",
+            );
+        }
+        if !clusters.insert(issuer.cluster.as_str()) {
+            return no(
+                format!("{path}.cluster"),
+                "two entries have the same cluster",
+            );
+        }
+        if issuer.audiences.is_empty() {
+            return no(
+                format!("{path}.audiences"),
+                "an entry of the proof kind k8s-sa-token names the audience of its tokens",
+            );
+        }
+        if issuer.jwks_uri.is_empty() && issuer.keys.is_empty() {
+            return no(
+                format!("{path}.keys"),
+                "an entry of the proof kind k8s-sa-token has keys or a jwks_uri",
+            );
         }
     }
     Ok(())
@@ -1812,6 +1952,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
         ));
     }
     floors(&b, v)?;
+    workload_names(&b, v)?;
     clients(v)?;
     device_verification_client(&b, v)?;
     acr_values(&b, v)?;
@@ -1906,6 +2047,21 @@ fn declared(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
         if listed(v, name).is_empty() {
             return Err(format!(
                 "{name}: the Boundary declares the kind, and its document has no item"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A workload of a cluster has a name that begins with the trust domain of the boundary (ADR 0022, ADR 0109).
+fn workload_names(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    for (_, t) in messages::<pb::ExchangeTrust>(v, "ExchangeTrust")? {
+        if b.trust_domain.is_empty() && t.issuers.iter().any(|i| i.proof_kind == KIND_K8S) {
+            return Err(at(
+                "Boundary",
+                SINGLETON_ID,
+                "trust_domain",
+                "required: an entry of ExchangeTrust has the proof kind k8s-sa-token",
             ));
         }
     }
@@ -2977,6 +3133,191 @@ mod tests {
             ),
             "ExchangeTrust default: issuers[0].jwks_uri: ",
             "must be an http or https URL",
+        );
+    }
+
+    /// The RSA key of RFC 7517 appendix A.1.
+    const RSA_N: &str = "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw";
+
+    fn rsa_key(kid: &str) -> pb::TrustedKey {
+        pb::TrustedKey {
+            kid: kid.into(),
+            kty: "RSA".into(),
+            n: RSA_N.into(),
+            e: "AQAB".into(),
+            alg: "RS256".into(),
+            r#use: "sig".into(),
+            ..pb::TrustedKey::default()
+        }
+    }
+
+    /// The P-256 key of RFC 7517 appendix A.1.
+    fn ec_trusted(kid: &str) -> pb::TrustedKey {
+        pb::TrustedKey {
+            kid: kid.into(),
+            kty: "EC".into(),
+            crv: "P-256".into(),
+            x: "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4".into(),
+            y: "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM".into(),
+            ..pb::TrustedKey::default()
+        }
+    }
+
+    fn cluster(issuer: &str, name: &str) -> pb::TrustedIssuer {
+        pb::TrustedIssuer {
+            proof_kind: KIND_K8S.into(),
+            cluster: name.into(),
+            keys: vec![rsa_key("k1")],
+            ..trusted(issuer, "")
+        }
+    }
+
+    /// The local set with these trust entries, in a boundary with a trust domain.
+    fn with_trust(entries: Vec<pb::TrustedIssuer>) -> Set {
+        let mut s = with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.trust_domain = "dev.example.com".into();
+        });
+        edit(
+            &mut s,
+            "ExchangeTrust",
+            SINGLETON_ID,
+            |t: &mut pb::ExchangeTrust| t.issuers = entries,
+        );
+        s
+    }
+
+    /// verifies: REQ-WORKLOAD-012
+    #[test]
+    fn a_cluster_is_declared_once_with_its_name_an_audience_and_one_source_of_keys() {
+        const A: &str = "https://a.example.com";
+        const B: &str = "https://b.example.com";
+        passes(&with_trust(vec![cluster(A, "a"), cluster(B, "b")]));
+        passes(&with_trust(vec![pb::TrustedIssuer {
+            keys: vec![],
+            jwks_uri: "https://a.example.com/keys".into(),
+            ..cluster(A, "a")
+        }]));
+        type Case = (Vec<pb::TrustedIssuer>, &'static str, &'static str);
+        let cases: Vec<Case> = vec![
+            (
+                vec![cluster(A, "a"), cluster(B, "a")],
+                "issuers[1].cluster: ",
+                "the same cluster",
+            ),
+            (
+                vec![cluster(A, "a"), cluster(A, "b")],
+                "issuers[1].issuer: ",
+                "the same issuer",
+            ),
+            (
+                vec![cluster(A, "")],
+                "issuers[0].cluster: ",
+                "names its cluster",
+            ),
+            (
+                vec![cluster(A, "..")],
+                "issuers[0].cluster: ",
+                "names its cluster",
+            ),
+            (
+                vec![pb::TrustedIssuer {
+                    audiences: vec![],
+                    ..cluster(A, "a")
+                }],
+                "issuers[0].audiences: ",
+                "names the audience",
+            ),
+            (
+                vec![pb::TrustedIssuer {
+                    keys: vec![],
+                    ..cluster(A, "a")
+                }],
+                "issuers[0].keys: ",
+                "has keys or a jwks_uri",
+            ),
+            (
+                vec![pb::TrustedIssuer {
+                    jwks_uri: "https://a.example.com/keys".into(),
+                    ..cluster(A, "a")
+                }],
+                "issuers[0].keys: ",
+                "not both",
+            ),
+            (
+                vec![pb::TrustedIssuer {
+                    cluster: "a".into(),
+                    ..trusted(A, "")
+                }],
+                "issuers[0].cluster: ",
+                "only an entry of the proof kind",
+            ),
+        ];
+        for (entries, path, rule) in cases {
+            refused(
+                &with_trust(entries),
+                &format!("ExchangeTrust default: {path}"),
+                rule,
+            );
+        }
+        // Without a trust domain a workload has no name.
+        refused(
+            &with(
+                "ExchangeTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ExchangeTrust| t.issuers = vec![cluster(A, "a")],
+            ),
+            "Boundary default: trust_domain: ",
+            "required",
+        );
+    }
+
+    /// verifies: REQ-WORKLOAD-012
+    #[test]
+    fn a_key_of_a_trusted_issuer_is_a_whole_public_key_of_one_type() {
+        let keys = |keys: Vec<pb::TrustedKey>| {
+            with_trust(vec![pb::TrustedIssuer {
+                keys,
+                ..cluster("https://a.example.com", "a")
+            }])
+        };
+        passes(&keys(vec![rsa_key("k1"), ec_trusted("k2")]));
+        type Change = fn(&mut pb::TrustedKey);
+        let rsa: [(Change, &str); 9] = [
+            (|k| k.kid = String::new(), "kid"),
+            (|k| k.kty = "oct".into(), "kty"),
+            (|k| k.r#use = "enc".into(), "use"),
+            (|k| k.alg = "ES256".into(), "alg"),
+            (|k| k.crv = "P-256".into(), "crv"),
+            (|k| k.n = String::new(), "n"),
+            // 1024 bits.
+            (|k| k.n = RSA_N[..171].into(), "n"),
+            // The padding is not a part of the value.
+            (|k| k.n = format!("{RSA_N}=="), "n"),
+            (|k| k.e = "AQ".into(), "e"),
+        ];
+        let ec: [(Change, &str); 4] = [
+            (|k| k.crv = "P-521".into(), "crv"),
+            (|k| k.alg = "ES384".into(), "alg"),
+            (|k| k.x.clone_from(&k.y), "x"),
+            (|k| k.n = RSA_N.into(), "n"),
+        ];
+        for (key, changes) in [(rsa_key("k1"), &rsa[..]), (ec_trusted("k1"), &ec[..])] {
+            for (change, member) in changes {
+                let mut k = key.clone();
+                change(&mut k);
+                let e = check("dev", &keys(vec![k])).expect_err("the key must be refused");
+                assert!(
+                    e.starts_with(&format!(
+                        "ExchangeTrust default: issuers[0].keys[0].{member}: "
+                    )),
+                    "{e}"
+                );
+            }
+        }
+        refused(
+            &keys(vec![rsa_key("k1"), ec_trusted("k1")]),
+            "ExchangeTrust default: issuers[0].keys[1].kid: ",
+            "the same kid",
         );
     }
 

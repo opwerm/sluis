@@ -237,6 +237,30 @@
         }
        },
        "type": "object"
+      },
+      "workload": {
+       "additionalProperties": false,
+       "properties": {
+        "id": {
+         "$ref": "defs.schema.json#/$defs/text"
+        },
+        "pod": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        },
+        "pod_uid": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        },
+        "proof_sha384": {
+         "$ref": "defs.schema.json#/$defs/hex96"
+        }
+       },
+       "required": [
+        "id",
+        "pod",
+        "pod_uid",
+        "proof_sha384"
+       ],
+       "type": "object"
       }
      },
      "type": "object"

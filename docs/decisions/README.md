@@ -95,6 +95,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0105](0105-root-on-a-node-can-hold-a-person-without-a-sign-in.md) | Root on a node can hold a person without a sign-in | core | Accepted |
 | [0106](0106-an-operator-takes-one-passkey-of-a-person-away.md) | An operator takes one passkey of a person away, and a restore does not bring it back | core | Accepted |
 | [0108](0108-an-operator-sees-which-programs-were-told-that-a-sign-in-ended.md) | An operator sees which programs were told that a sign-in ended | core | Accepted |
+| [0109](0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once.md) | A Kubernetes token proves a workload before the Kubernetes installation is built, and may be shown more than once | core | Accepted |
 | [0021](0021-clients.md) | Clients: installation clients are config, tenant clients are durable, and a self-described client is admitted only from allow-listed hosts | core | Accepted; partly superseded by 0051 |
 | [0097](0097-a-token-names-the-agent-beside-the-person.md) | A token names the agent beside the person, and a server behind another gets a token of its own | core | Accepted |
 | [0100](0100-a-person-allows-an-agent-on-a-page-of-its-own-and-a-hold-ends-it.md) | A person allows an agent on a page of its own, once for each session, and an operator's hold ends it when the person leaves | core | Accepted |
@@ -103,7 +104,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
 | [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
 | [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted; amended by 0070 |
-| [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Accepted |
+| [0069](0069-the-k8s-sa-token-verifier-is-in-the-core-and-is-built-with-the-kubernetes-installation.md) | The `k8s-sa-token` verifier is in the core and is built with the Kubernetes installation, not with KV | core | Accepted; partly superseded by 0109 |
 | [0070](0070-a-workloads-name-is-its-spiffe-id-with-azure-and-aws-role-forms-and-one-kit-to-make-and-read-them.md) | A workload's name is its SPIFFE ID, with an Azure managed-identity form and an AWS-role form, and one kit makes and reads them | core | Accepted |
 | [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted; partly superseded by 0062 |
 | [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted; partly superseded by 0071 |
