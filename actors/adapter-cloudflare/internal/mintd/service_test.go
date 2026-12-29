@@ -162,6 +162,7 @@ func TestAKeyIsSignedAsCloudflareDescribes(t *testing.T) {
 	}
 }
 
+// verifies: REQ-EXCH-046
 // A grant that is used twice gives one key: the key begins when policy decided. So nothing is won by using it again.
 func TestAGrantUsedTwiceGivesTheSameKey(t *testing.T) {
 	s, _ := newEnv(t)
@@ -215,6 +216,7 @@ func TestTheKeyHasWhatTheTargetSays(t *testing.T) {
 	}
 }
 
+// verifies: REQ-EXCH-047
 func TestNoKeyWithoutAGrantThatFits(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*deps)
@@ -271,6 +273,7 @@ func TestNoKeyWithoutAGrantThatFits(t *testing.T) {
 	}
 }
 
+// verifies: REQ-EXCH-048
 // A key whose record was not accepted is not given.
 func TestNoKeyWithoutItsRecord(t *testing.T) {
 	s, d := newEnv(t)
