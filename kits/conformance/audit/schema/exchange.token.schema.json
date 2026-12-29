@@ -210,6 +210,21 @@
        ],
        "type": "object"
       },
+      "key": {
+       "additionalProperties": false,
+       "properties": {
+        "expires_at": {
+         "$ref": "defs.schema.json#/$defs/uint"
+        },
+        "target": {
+         "$ref": "defs.schema.json#/$defs/ident"
+        }
+       },
+       "required": [
+        "target"
+       ],
+       "type": "object"
+      },
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },

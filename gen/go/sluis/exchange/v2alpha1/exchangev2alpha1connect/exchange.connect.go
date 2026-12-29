@@ -38,11 +38,16 @@ const (
 const (
 	// ExchangeServiceTokenProcedure is the fully-qualified name of the ExchangeService's Token RPC.
 	ExchangeServiceTokenProcedure = "/sluis.exchange.v2alpha1.ExchangeService/Token"
+	// ExchangeServiceKeyProcedure is the fully-qualified name of the ExchangeService's Key RPC.
+	ExchangeServiceKeyProcedure = "/sluis.exchange.v2alpha1.ExchangeService/Key"
 )
 
 // ExchangeServiceClient is a client for the sluis.exchange.v2alpha1.ExchangeService service.
 type ExchangeServiceClient interface {
 	Token(context.Context, *connect.Request[v2alpha1.TokenExchangeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// Key gives a program a short-lived key for a target of MinterBounds (0107). The reply is that of the container credentials
+	// endpoint, which every AWS SDK reads.
+	Key(context.Context, *connect.Request[v2alpha1.KeyRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewExchangeServiceClient constructs a client for the sluis.exchange.v2alpha1.ExchangeService
@@ -62,12 +67,19 @@ func NewExchangeServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(exchangeServiceMethods.ByName("Token")),
 			connect.WithClientOptions(opts...),
 		),
+		key: connect.NewClient[v2alpha1.KeyRequest, v2alpha11.HttpReply](
+			httpClient,
+			baseURL+ExchangeServiceKeyProcedure,
+			connect.WithSchema(exchangeServiceMethods.ByName("Key")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // exchangeServiceClient implements ExchangeServiceClient.
 type exchangeServiceClient struct {
 	token *connect.Client[v2alpha1.TokenExchangeRequest, v2alpha11.HttpReply]
+	key   *connect.Client[v2alpha1.KeyRequest, v2alpha11.HttpReply]
 }
 
 // Token calls sluis.exchange.v2alpha1.ExchangeService.Token.
@@ -75,10 +87,18 @@ func (c *exchangeServiceClient) Token(ctx context.Context, req *connect.Request[
 	return c.token.CallUnary(ctx, req)
 }
 
+// Key calls sluis.exchange.v2alpha1.ExchangeService.Key.
+func (c *exchangeServiceClient) Key(ctx context.Context, req *connect.Request[v2alpha1.KeyRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return c.key.CallUnary(ctx, req)
+}
+
 // ExchangeServiceHandler is an implementation of the sluis.exchange.v2alpha1.ExchangeService
 // service.
 type ExchangeServiceHandler interface {
 	Token(context.Context, *connect.Request[v2alpha1.TokenExchangeRequest]) (*connect.Response[v2alpha11.HttpReply], error)
+	// Key gives a program a short-lived key for a target of MinterBounds (0107). The reply is that of the container credentials
+	// endpoint, which every AWS SDK reads.
+	Key(context.Context, *connect.Request[v2alpha1.KeyRequest]) (*connect.Response[v2alpha11.HttpReply], error)
 }
 
 // NewExchangeServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -94,10 +114,18 @@ func NewExchangeServiceHandler(svc ExchangeServiceHandler, opts ...connect.Handl
 		connect.WithSchema(exchangeServiceMethods.ByName("Token")),
 		connect.WithHandlerOptions(opts...),
 	)
+	exchangeServiceKeyHandler := connect.NewUnaryHandler(
+		ExchangeServiceKeyProcedure,
+		svc.Key,
+		connect.WithSchema(exchangeServiceMethods.ByName("Key")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/sluis.exchange.v2alpha1.ExchangeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ExchangeServiceTokenProcedure:
 			exchangeServiceTokenHandler.ServeHTTP(w, r)
+		case ExchangeServiceKeyProcedure:
+			exchangeServiceKeyHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -109,4 +137,8 @@ type UnimplementedExchangeServiceHandler struct{}
 
 func (UnimplementedExchangeServiceHandler) Token(context.Context, *connect.Request[v2alpha1.TokenExchangeRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.exchange.v2alpha1.ExchangeService.Token is not implemented"))
+}
+
+func (UnimplementedExchangeServiceHandler) Key(context.Context, *connect.Request[v2alpha1.KeyRequest]) (*connect.Response[v2alpha11.HttpReply], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.exchange.v2alpha1.ExchangeService.Key is not implemented"))
 }
