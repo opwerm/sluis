@@ -334,7 +334,7 @@ App id, client id, scopes, redirect URL; made once by hand or IaC on the vendor 
 
 ### `MinterBounds`
 
-What an installation allows a minter to mint: the target types (a cloud role, a prototype token, a DNS token) and the maximum lifetime of each; also the installation-level targets whose 'tenant' is not a sluis tenant (the NATS operator and its accounts). A tenant's MinterTarget is checked against it on write.
+What the installation hands out keys for: its own targets, each with a name, the bucket of Cloudflare R2 with the prefixes and the access, the lifetime of a key and the MinterSecret that holds the parent key (ADR 0107). One item, `default`; without one sluis hands out none. Planned: what a tenant may mint, the target types and the longest lifetime of each, against which its MinterTarget is checked on write.
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.

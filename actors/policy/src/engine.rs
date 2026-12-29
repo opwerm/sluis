@@ -17,6 +17,7 @@ use cedar_policy::{
 use serde_json::{Value, json};
 
 use crate::kv::{self, Stores};
+use crate::mint::{self, Targets};
 use crate::program::{self, Programs};
 use crate::schema;
 use crate::vocab::{GrantName, Vocabulary};
@@ -54,6 +55,19 @@ pub struct Inputs {
     pub trust_domain: String,
     /// The programs of the `ProgramKeys` documents, with who may use their keys.
     pub programs: Programs,
+    /// The targets that the `MinterBounds` document names, with the adapter of each.
+    pub targets: Targets,
+}
+
+/// The targets as fields of a digest: a target that goes or moves to another adapter changes what a rule gives.
+fn target_fields(targets: &Targets) -> impl Iterator<Item = Vec<u8>> + '_ {
+    targets.iter().flat_map(|(name, holder)| {
+        [
+            b"MintTarget".to_vec(),
+            name.clone().into_bytes(),
+            holder.as_bytes().to_vec(),
+        ]
+    })
 }
 
 /// The stores as fields of a digest: a change of the groups changes what a rule covers.
@@ -93,6 +107,7 @@ impl Inputs {
         }
         fields.extend(store_fields(&self.stores));
         fields.extend(program::fields(&self.trust_domain, &self.programs));
+        fields.extend(target_fields(&self.targets));
         let refs: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
         digest_of(&refs)
     }
@@ -151,6 +166,8 @@ pub struct Engine {
     pub(crate) stores: Stores,
     pub(crate) trust_domain: String,
     pub(crate) programs: Programs,
+    /// The targets of `credential.mint`.
+    pub(crate) targets: Targets,
     /// Whether a `forbid` that can be about a KV action names an `Account`.
     pub(crate) kv_forbids_accounts: bool,
     digest: String,
@@ -614,6 +631,9 @@ impl Engine {
         if inputs.programs.iter().any(|(n, p)| !program::sound(n, p)) {
             problems.push("ProgramKeys: a name or a right of a document is not valid".into());
         }
+        if !inputs.targets.keys().all(|t| mint::name_ok(t)) {
+            problems.push("MinterBounds: the name of a target is not valid".into());
+        }
         if !problems.is_empty() {
             return Err(LoadError(problems));
         }
@@ -652,6 +672,7 @@ impl Engine {
             }
             fields.extend(store_fields(&inputs.stores));
             fields.extend(program::fields(&inputs.trust_domain, &inputs.programs));
+            fields.extend(target_fields(&inputs.targets));
             let refs: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
             digest_of(&refs)
         };
@@ -669,6 +690,7 @@ impl Engine {
             stores: inputs.stores.clone(),
             trust_domain: inputs.trust_domain.clone(),
             programs: inputs.programs.clone(),
+            targets: inputs.targets.clone(),
             digest,
             authorizer: Authorizer::new(),
         };

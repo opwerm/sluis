@@ -22,6 +22,7 @@ use crate::audit::{self, Outcome};
 use crate::decide::{Refused, Verdict};
 use crate::engine::Engine;
 use crate::grant::{self, KEY_OPS, STORE_VERBS};
+use crate::mint::MINT;
 use crate::node_root::{NODE_ROOT, node_of};
 use crate::program::WORKLOAD;
 
@@ -111,7 +112,9 @@ fn wire_kv(v: &Verdict) -> Option<KvTarget> {
 fn workload_id(v: &Verdict) -> String {
     v.program
         .as_ref()
-        .map(|p| p.workload.clone())
+        .map(|p| &p.workload)
+        .or(v.mint.as_ref().map(|m| &m.workload))
+        .cloned()
         .unwrap_or_default()
 }
 
@@ -227,7 +230,7 @@ impl Service {
             "Person"
         } else if node_of(&req).is_some() {
             NODE_ROOT
-        } else if verdict.program.is_some() {
+        } else if verdict.program.is_some() || verdict.action == MINT {
             WORKLOAD
         } else {
             "Actor"
@@ -287,15 +290,17 @@ impl Service {
         }
         // The grant of a KV action names the store that was decided on, and no tenant: no tenant owns a store, and key@ opens the key
         // of a store under no other grant (ADR 0047 "The sealed grant names stores").
-        // The grant of an action on keys of programs names exactly the keys that were decided on.
-        let subject = match (&verdict.program, &verdict.kv) {
-            (Some(p), _) => grant::Subject::ProgramKeys(p.keys.clone()),
-            (_, Some(t)) => grant::Subject::Stores(vec![t.store.clone()]),
-            _ => grant::Subject::Tenant(&verdict.tenant),
+        // The grant of an action on keys of programs names exactly the keys that were decided on. The grant for a target names
+        // it, and its holder is the adapter: the asker checked who asks, and cannot use the grant itself.
+        let (holder, subject) = match (&verdict.program, &verdict.kv, &verdict.mint) {
+            (Some(p), _, _) => (who.name, grant::Subject::ProgramKeys(p.keys.clone())),
+            (_, Some(t), _) => (who.name, grant::Subject::Stores(vec![t.store.clone()])),
+            (_, _, Some(m)) => (m.holder, grant::Subject::Target(&m.target)),
+            _ => (who.name, grant::Subject::Tenant(&verdict.tenant)),
         };
         let g = grant::build(grant::Parts {
             boundary: &engine.boundary,
-            holder: who.name,
+            holder,
             subject,
             store_verbs,
             key_ops,

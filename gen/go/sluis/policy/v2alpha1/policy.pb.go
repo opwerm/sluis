@@ -506,9 +506,11 @@ func (x *WorkloadFacts) GetServiceAccount() string {
 type DecideRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "token.issue", "token.exchange", "token.exchange_agent", "audit.seal", "audit.index", "audit.read", or a KV action: "kv.read", "kv.list",
-	// "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap",
+	// "kv.metadata.read", "kv.write", "kv.metadata.write", "kv.delete", "kv.undelete", "kv.destroy" or "kv.rewrap";
 	// or "program.open" or "program.seal", which `programs` alone asks: `workload` and `program_keys` are then the whole question,
-	// and every other field but `grant_key_ops` is refused
+	// and every other field but `grant_key_ops` is refused; or "credential.mint", which `exchange` alone asks: `workload` and
+	// `resource`, a MintTarget by name, are then the whole question, `tenant` is empty, and the grant of an allow is for the
+	// adapter that serves the target and not for the asker (0107)
 	Action          string          `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
 	Principal       *EntityRef      `protobuf:"bytes,2,opt,name=principal,proto3" json:"principal,omitempty"`                                      // who asks
 	Resource        *EntityRef      `protobuf:"bytes,3,opt,name=resource,proto3" json:"resource,omitempty"`                                        // what it asks about; unset for a KV action, whose resource is `kv`
@@ -521,7 +523,7 @@ type DecideRequest struct {
 	GrantKeyOps     []string        `protobuf:"bytes,10,rep,name=grant_key_ops,json=grantKeyOps,proto3" json:"grant_key_ops,omitempty"`            // the key operations the asker needs the grant to allow
 	Requester       *ClientFacts    `protobuf:"bytes,11,opt,name=requester,proto3" json:"requester,omitempty"`                                     // token.exchange and token.exchange_agent only: the client that asks for the exchange (ADR 0022); it is the audience client's own entity when they are the same
 	Kv              *KvTarget       `protobuf:"bytes,12,opt,name=kv,proto3" json:"kv,omitempty"`                                                   // a KV action only, and required there: the store and the path
-	Workload        *WorkloadFacts  `protobuf:"bytes,13,opt,name=workload,proto3" json:"workload,omitempty"`                                       // a program action only, and required there: who asks
+	Workload        *WorkloadFacts  `protobuf:"bytes,13,opt,name=workload,proto3" json:"workload,omitempty"`                                       // a program action and credential.mint only, and required there: who asks
 	// a program action only, and required there: the keys the question is about, "<program>.<key>", 1 to 64 and each once. The
 	// answer is for all of them: one that is denied denies the question
 	ProgramKeys   []string `protobuf:"bytes,14,rep,name=program_keys,json=programKeys,proto3" json:"program_keys,omitempty"`
@@ -729,7 +731,7 @@ type DecideResponse struct {
 	DecisionId    string                 `protobuf:"bytes,6,opt,name=decision_id,json=decisionId,proto3" json:"decision_id,omitempty"`                // UUIDv7, also in the audit record of the decision
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                   // on ALLOW only: when the sealed grant expires, the same instant as inside it; an asker that keeps a grant for reuse stops presenting it before this
 	Kv            *KvTarget              `protobuf:"bytes,8,opt,name=kv,proto3" json:"kv,omitempty"`                                                  // for a KV action, the store and the path that were decided on, for the asker's audit record
-	WorkloadId    string                 `protobuf:"bytes,9,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`                // for a program action, the SPIFFE ID that was decided on, for the asker's audit record
+	WorkloadId    string                 `protobuf:"bytes,9,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`                // for a program action and credential.mint, the SPIFFE ID that was decided on, for the asker's audit record
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
