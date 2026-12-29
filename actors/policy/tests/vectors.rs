@@ -45,6 +45,7 @@ fn engine(links: Vec<Link>) -> Engine {
         stores: policy::kv::Stores::new(),
         trust_domain: String::new(),
         programs: policy::program::Programs::new(),
+        targets: policy::mint::Targets::new(),
     })
     .unwrap_or_else(|e| panic!("the local policy does not load: {e}"))
 }
