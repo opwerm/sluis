@@ -70,7 +70,9 @@ func get(ctx context.Context, hc *http.Client, raw string, development bool) (fe
 	if err != nil {
 		return fetched{}, err
 	}
-	req.Header.Set("Accept", "application/json")
+	// An API server of Kubernetes serves its key set as application/jwk-set+json only (RFC 7517 section 8.5.2), and answers 406
+	// to a request that does not name it.
+	req.Header.Set("Accept", "application/jwk-set+json, application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
 		return fetched{}, err

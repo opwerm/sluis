@@ -106,7 +106,8 @@ type Verifier struct {
 	own       *jose.JSONWebKeySet
 	ownAt     time.Time
 	ownTried  time.Time
-	triedKeys map[string]time.Time // issuer -> the last fetch for an unknown kid
+	triedKeys map[string]time.Time  // issuer -> the last fetch for an unknown kid
+	unknown   map[string]unknownKid // issuer -> the warnings about a kid that its entry does not hold
 }
 
 // NewVerifier returns the verifier. now is the clock; nil means time.Now.
@@ -117,7 +118,7 @@ func NewVerifier(cfg *Config, signer signerv2alpha1connect.SignerServiceClient, 
 	return &Verifier{
 		cfg: cfg, signer: signer, now: now,
 		dev: newHTTPClient(true), strict: newHTTPClient(false),
-		triedKeys: map[string]time.Time{},
+		triedKeys: map[string]time.Time{}, unknown: map[string]unknownKid{},
 	}
 }
 
@@ -264,18 +265,26 @@ func (v *Verifier) verifyTrusted(ctx context.Context, tok *jose.JSONWebSignature
 		return v.trustedKeys(ctx, ti, development(b), refresh)
 	})
 	if err != nil {
-		unknownKey(ti, sig.Header.KeyID)
+		v.unknownKey(ti, sig.Header.KeyID)
 		return nil, err
 	}
 	now := v.now()
+	// The entry was chosen by the unverified payload, which Go reads with any case of a name. A payload that names one
+	// claim twice, or in two spellings, says two things, and is refused before anything is read from it.
+	if !plainClaims(payload) {
+		return nil, invalidRequest(reasonClaims)
+	}
+	if ti.GetProofKind() == KindK8sSA {
+		return v.verifyK8s(payload, ti, b, now)
+	}
 	s, err := v.claims(payload, now)
 	if err != nil {
 		return nil, err
 	}
-	s.Kind = ti.GetProofKind()
-	if s.Kind == KindK8sSA {
-		return verifyK8s(s, payload, ti, b)
+	if s.Issuer != ti.GetIssuer() {
+		return nil, invalidRequest(reasonClaims)
 	}
+	s.Kind = ti.GetProofKind()
 	if s.Kind == KindGitHubOIDC {
 		// The claims of the job are read from the verified payload and nowhere else.
 		w, ok := githubWorkload(payload)

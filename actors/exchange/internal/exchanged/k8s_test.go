@@ -3,6 +3,7 @@
 package exchanged_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -10,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"math/big"
 	"strings"
 	"testing"
@@ -85,6 +87,11 @@ func (c *cluster) sign(t *testing.T, kid string, claims map[string]any) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return c.signRaw(t, kid, b)
+}
+
+func (c *cluster) signRaw(t *testing.T, kid string, b []byte) string {
+	t.Helper()
 	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: &jose.JSONWebKey{Key: c.key, KeyID: kid}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -144,30 +151,39 @@ func TestAKubernetesTokenIsForSluisAloneLivesAnHourAtMostAndNamesItsPod(t *testi
 		name   string
 		over   map[string]any
 		reason string // "" is accepted
+		named  bool   // the refusal names the workload
 	}{
-		{"an audience that is a string", map[string]any{"aud": testIssuer}, ""},
-		{"a life of an hour", nil, ""},
-		{"a second audience", map[string]any{"aud": []string{testIssuer, "https://kubernetes.default.svc"}}, "token_audience"},
-		{"the same audience twice", map[string]any{"aud": []string{testIssuer, testIssuer}}, "token_audience"},
-		{"another audience", map[string]any{"aud": []string{"https://kubernetes.default.svc"}}, "token_audience"},
-		{"an empty list of audiences", map[string]any{"aud": []string{}}, "token_audience"},
-		{"no audience", map[string]any{"aud": nil}, "token_audience"},
-		{"a second more than an hour", map[string]any{"exp": t0.Add(59*time.Minute + time.Second).Unix()}, "token_life"},
-		{"a year, as the API server gives with extended tokens", map[string]any{"exp": t0.AddDate(1, 0, 0).Unix()}, "token_life"},
-		{"no iat", map[string]any{"iat": nil}, "token_life"},
-		{"no exp", map[string]any{"exp": nil}, "claims"},
-		{"no pod", map[string]any{"k8s.pod": nil}, "not_bound"},
-		{"a pod without a uid", map[string]any{"k8s.pod": pod("backups-7d9c-x2x4z", "")}, "not_bound"},
-		{"a pod without a name", map[string]any{"k8s.pod": pod("", "0c8e3f3c")}, "not_bound"},
-		{"a pod that is text", map[string]any{"k8s.pod": "backups-7d9c-x2x4z"}, "claims"},
-		{"no jti", map[string]any{"jti": nil}, "not_bound"},
-		{"no namespace", map[string]any{"k8s.namespace": nil}, "claims"},
-		{"a namespace that is not the one of sub", map[string]any{"k8s.namespace": "kube-system"}, "claims"},
-		{"a ServiceAccount that is not the one of sub", map[string]any{"k8s.serviceaccount": pod("admin", "u")}, "claims"},
-		{"a sub of a person", map[string]any{"sub": "kubernetes-admin"}, "claims"},
+		{"an audience that is a string", map[string]any{"aud": testIssuer}, "", true},
+		{"a life of an hour", nil, "", true},
+		{"a second audience", map[string]any{"aud": []string{testIssuer, "https://kubernetes.default.svc"}}, "token_audience", true},
+		{"the same audience twice", map[string]any{"aud": []string{testIssuer, testIssuer}}, "token_audience", true},
+		{"another audience", map[string]any{"aud": []string{"https://kubernetes.default.svc"}}, "token_audience", true},
+		{"an empty list of audiences", map[string]any{"aud": []string{}}, "token_audience", true},
+		{"no audience", map[string]any{"aud": nil}, "token_audience", true},
+		{"a second more than an hour", map[string]any{"exp": t0.Add(59*time.Minute + time.Second).Unix()}, "token_life", true},
+		{"a year, as the API server gives with extended tokens", map[string]any{"exp": t0.AddDate(1, 0, 0).Unix()}, "token_life", true},
+		{"no iat", map[string]any{"iat": nil}, "token_life", true},
+		{"no exp", map[string]any{"exp": nil}, "claims", true},
+		{"expired", map[string]any{"iat": t0.Add(-time.Hour).Unix(), "exp": t0.Unix()}, "expired", true},
+		{"issued in the future", map[string]any{"iat": t0.Add(time.Minute).Unix()}, "claims", true},
+		{"not yet valid", map[string]any{"nbf": t0.Add(time.Minute).Unix()}, "claims", true},
+		{"a pod name that no pod has", map[string]any{"k8s.pod": pod("a b", "0c8e3f3c")}, "claims", false},
+		{"a pod name that is too long", map[string]any{"k8s.pod": pod(strings.Repeat("a", 254), "0c8e3f3c")}, "claims", false},
+		{"a pod uid that is no uid", map[string]any{"k8s.pod": pod("backups", "a/b")}, "claims", false},
+		{"a second audience in another spelling", map[string]any{"aud": []string{testIssuer, "other"}, "AUD": testIssuer}, "claims", false},
+		{"a second pod in another spelling", map[string]any{"k8s.POD": pod("other", "0c8e3f3c")}, "claims", false},
+		{"no pod", map[string]any{"k8s.pod": nil}, "not_bound", false},
+		{"a pod without a uid", map[string]any{"k8s.pod": pod("backups-7d9c-x2x4z", "")}, "not_bound", false},
+		{"a pod without a name", map[string]any{"k8s.pod": pod("", "0c8e3f3c")}, "not_bound", false},
+		{"a pod that is text", map[string]any{"k8s.pod": "backups-7d9c-x2x4z"}, "claims", false},
+		{"no jti", map[string]any{"jti": nil}, "not_bound", false},
+		{"no namespace", map[string]any{"k8s.namespace": nil}, "claims", false},
+		{"a namespace that is not the one of sub", map[string]any{"k8s.namespace": "kube-system"}, "claims", false},
+		{"a ServiceAccount that is not the one of sub", map[string]any{"k8s.serviceaccount": pod("admin", "u")}, "claims", false},
+		{"a sub of a person", map[string]any{"sub": "kubernetes-admin"}, "claims", false},
 		{"a name that would change the path of the ID", map[string]any{
-			"k8s.serviceaccount": pod("a/b", "u"), "sub": "system:serviceaccount:storage:a/b"}, "claims"},
-		{"no kubernetes.io claim", map[string]any{"kubernetes.io": nil}, "claims"},
+			"k8s.serviceaccount": pod("a/b", "u"), "sub": "system:serviceaccount:storage:a/b"}, "claims", false},
+		{"no kubernetes.io claim", map[string]any{"kubernetes.io": nil}, "claims", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,9 +195,7 @@ func TestAKubernetesTokenIsForSluisAloneLivesAnHourAtMostAndNamesItsPod(t *testi
 				return
 			}
 			refusedReason(t, err, tc.reason)
-			// Only a refusal of the audience or of the life names the workload.
-			named := tc.reason == "token_audience" || tc.reason == "token_life"
-			if (s != nil) != named || named && s.K8s.ID != backupsID {
+			if (s != nil) != tc.named || tc.named && s.K8s.ID != backupsID {
 				t.Errorf("subject = %+v", s)
 			}
 		})
@@ -256,6 +270,8 @@ func TestTheRecordOfAnExchangeNamesTheWorkloadThePodAndTheProof(t *testing.T) {
 		{"first use", "proof_kind", nil},
 		{"second use", "proof_kind", nil},
 		{"a second audience", "token_audience", map[string]any{"aud": []string{testIssuer, "other"}}},
+		{"after its end", "expired", map[string]any{"iat": t0.Add(-time.Hour).Unix(), "exp": t0.Unix()}},
+		{"before its start", "claims", map[string]any{"nbf": t0.Add(time.Minute).Unix()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			token := c.sign(t, "k1", k8sClaims(tc.over))
@@ -280,5 +296,71 @@ func TestTheRecordOfAnExchangeNamesTheWorkloadThePodAndTheProof(t *testing.T) {
 	}
 	if n := len(e.policy.requests()) + len(e.signer.requests()) + len(e.dir.seen); n != 0 {
 		t.Errorf("a workload reached policy, signer or the directory %d times", n)
+	}
+}
+
+// A payload that says a thing twice is refused, also when the two names differ in case only: the entry was chosen by one of
+// them, and the claims could be read from the other.
+//
+// verifies: REQ-WORKLOAD-010
+func TestAPayloadThatSaysAThingTwiceIsRefused(t *testing.T) {
+	c := newCluster(t)
+	e := newEnv(t, envOptions{trust: c.trust()})
+	v := e.verifier()
+	plain, err := json.Marshal(k8sClaims(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Verify(context.Background(), c.signRaw(t, "k1", plain), k8sBoundary()); err != nil {
+		t.Fatal(err)
+	}
+	for name, more := range map[string]string{
+		"an issuer in two spellings":        `"iss":"https://evil.example.com","ISS":"` + clusterIssuer + `",`,
+		"an audience twice":                 `"aud":["` + testIssuer + `","other"],`,
+		"a letter that folds to an ASCII s": `"iſs":"` + clusterIssuer + `",`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := "{" + more + string(plain[1:])
+			if strings.Contains(more, "ISS") {
+				raw = strings.Replace(raw, `"iss":"`+clusterIssuer+`",`, "", 1)
+			}
+			s, err := v.Verify(context.Background(), c.signRaw(t, "k1", []byte(raw)), k8sBoundary())
+			refusedReason(t, err, "claims")
+			if s != nil {
+				t.Errorf("subject = %+v", s)
+			}
+		})
+	}
+}
+
+// Anybody can send a token with an unknown key id, so the warning about it is written once for a time, and says how many
+// tokens it left out.
+func TestTheWarningAboutAnUnknownKeyIsWrittenOnceForATime(t *testing.T) {
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	c, other := newCluster(t), newCluster(t)
+	e := newEnv(t, envOptions{trust: c.trust()})
+	now := t0
+	v := e.verifierAt(func() time.Time { return now })
+	try := func(kid string) {
+		_, err := v.Verify(context.Background(), other.sign(t, kid, k8sClaims(nil)), k8sBoundary())
+		refusedReason(t, err, "signature")
+	}
+	try("k1") // a known id with a wrong signature is no new key
+	if n := strings.Count(log.String(), "does not hold"); n != 0 {
+		t.Fatalf("%d warnings", n)
+	}
+	for range 5 {
+		try("k2")
+	}
+	now = now.Add(time.Minute)
+	try(strings.Repeat("k", 200))
+	if n := strings.Count(log.String(), "does not hold"); n != 2 {
+		t.Errorf("%d warnings, want 2: %s", n, log.String())
+	}
+	if !strings.Contains(log.String(), "kid=k2 not_logged=0") || !strings.Contains(log.String(), "not_logged=4") || strings.Contains(log.String(), "kkkk") {
+		t.Errorf("log: %s", log.String())
 	}
 }
