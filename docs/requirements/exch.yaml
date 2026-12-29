@@ -633,3 +633,73 @@ requirements:
     tests: [sdk/resource/exchange_test.go]
     verification:
       - {kind: integration-test, ref: "another host, port, scheme, Host header, user information and a redirect"}
+  - id: REQ-EXCH-044
+    area: EXCH
+    statement: "exchange MUST give a program a storage key only when its Kubernetes token verified and policy allowed `credential.mint` for the target."
+    rationale: "A key opens a bucket, so who gets one is decided for each request and never by a list in the adapter (ADR 0107)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/exchange/internal/exchanged/mint_test.go]
+    verification:
+      - {kind: integration-test, ref: "a program that a rule names, each token that is not good, a person's token, and a denial"}
+  - id: REQ-EXCH-045
+    area: EXCH
+    statement: "exchange MUST answer every refusal of a storage key with the same status and body."
+    rationale: "A program that is refused would else find out which targets there are."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/exchange/internal/exchanged/mint_test.go]
+    verification:
+      - {kind: integration-test, ref: "each refusal, compared byte for byte, and the reason in its record"}
+  - id: REQ-EXCH-046
+    area: EXCH
+    statement: "The Cloudflare adapter MUST begin a signed key at the time of the policy decision that its grant holds, with nothing random in the key."
+    rationale: "A grant that is used twice then gives one key, so a signed key needs no marker of a spent grant (ADR 0107)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/adapter-cloudflare/internal/mintd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "two uses of one grant at two times give the same key"}
+  - id: REQ-EXCH-047
+    area: EXCH
+    statement: "The Cloudflare adapter MUST sign only for the boundary, the action and the target of a grant that names the adapter as its holder."
+    rationale: "The adapter reads the parent keys of every service, so the grant is what keeps one program out of the bucket of another."
+    level: MUST
+    source: security-review
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/adapter-cloudflare/internal/mintd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "each member of the grant changed, an old grant and one of the future"}
+  - id: REQ-EXCH-048
+    area: EXCH
+    statement: "The Cloudflare adapter MUST NOT give a key whose audit record was not accepted."
+    rationale: "A key cannot be taken back, so a key that nobody can find in the log must not exist."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [817]
+    tests: [actors/adapter-cloudflare/internal/mintd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "an audit transport that refuses the record"}
