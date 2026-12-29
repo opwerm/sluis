@@ -1,19 +1,112 @@
 ---
 title: Cloudflare
-description: "How sluis mints short-lived Cloudflare API tokens and R2 credentials from a tenant's connection, for declared targets only."
+description: "How a program gets a short-lived key for a bucket of Cloudflare R2 from sluis, and how sluis will mint Cloudflare API tokens."
 status: target
 sidebar:
   order: 6
 ---
 
+sluis has two parts for Cloudflare. **Keys for buckets of R2** are built: a program shows its Kubernetes token and gets a key that ends within the hour. **API tokens** (DNS, Workers) are planned, and the rest of this page is their design.
+
+## Keys for buckets of R2
+
+A program that keeps files in R2 needs no stored key. It asks sluis for one, with what every AWS SDK already has, and sluis signs it ([0107](/decisions/0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service/)).
+
+```text
+program ── its Kubernetes token ──> entry ──> exchange ── "may it?" ──> policy
+program <── key, 1 hour ────────────────────── exchange <── signs ───── adapter-cloudflare
+program ── the key ──> R2
+```
+
+### What you declare
+
+1. **A parent key for each service, made by hand at Cloudflare:** an R2 API token with *Object Read & Write* or *Object Read* for the buckets of that service only. Use one for each service and not one for each bucket: Cloudflare's log then names the service, and rolling the key stops that service alone. The secret source holds it as `minter-secret--<name>`, a JSON object:
+
+   ```json
+   { "access_key_id": "...", "secret_access_key": "..." }
+   ```
+
+2. **The target, in `MinterBounds`:** which bucket, what a key may do there, how long it lives, and the parent key's name.
+
+   ```json
+   {
+     "default": {
+       "targets": [
+         {
+           "name": "build-cache",
+           "lifetime": "3600s",
+           "r2": {
+             "account": "0123456789abcdef0123456789abcdef",
+             "bucket": "build-cache",
+             "prefixes": ["linux/"],
+             "access": "read-write",
+             "parent": "runners"
+           }
+         }
+       ]
+     }
+   }
+   ```
+
+   `lifetime` is between 15 minutes and 12 hours, and 1 hour when it is absent. `prefixes` may be absent, and the key then reaches the whole bucket. `jurisdiction` is `eu` or `fedramp` for a bucket that has one. `access` is `read` or `read-write`, for objects only.
+
+3. **The cluster, in `ExchangeTrust`,** so that sluis can check its tokens ([0109](/decisions/0109-a-kubernetes-token-proves-a-workload-and-may-be-shown-more-than-once/)).
+
+4. **The rule, in the policy.** Without a rule nobody gets a key.
+
+   ```text
+   @id("runners-build-cache")
+   permit (
+     principal is Workload,
+     action == Action::"credential.mint",
+     resource == MintTarget::"build-cache"
+   ) when {
+     principal.cluster == "main" &&
+     principal.namespace == "runners" &&
+     principal.service_account == "runner"
+   };
+   ```
+
+### What the program needs
+
+A projected ServiceAccount token with the audience that `ExchangeTrust` names, and two variables:
+
+```yaml
+env:
+  - name: AWS_CONTAINER_CREDENTIALS_FULL_URI
+    value: https://sluis.example/credentials/build-cache
+  - name: AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE
+    value: /var/run/secrets/sluis/token
+```
+
+The SDK then asks sluis for a key, and again before the key ends. The program must trust the certificate of sluis, and must use the S3 address of the account.
+
+- **An old SDK gives up sooner.** The Go modules `config` before 1.34 ask five minutes before the end and fail when sluis does not answer. Later ones ask fifteen minutes before and go on with the key that they have.
+- **The variables name one source of keys for a whole program.** A program that uses R2 and Amazon S3 takes one of them from a profile of its AWS configuration file.
+- **A program that takes only a key and a secret cannot use this.** The key works only with its session token.
+- **Do not publish `/credentials/` to the internet.** Only programs of your own network ask for it.
+
+### When it does not work
+
+sluis answers each refusal with the same 403, so a program cannot find out which targets there are. The audit log says why: look for `exchange.refused` with the time of the request. `policy` means that no rule allows it or that `MinterBounds` has no target of this name, `target` that the name in the address cannot be one, and `signature`, `token_audience` or `expired` that the token is not good. An answer 503 is a part of sluis that is away, or a parent key that is missing: `cloudflare.key` then has the reason `parent`.
+
+### Taking a key back
+
+One key cannot be taken back. It ends by itself, after an hour at most when the target says nothing else. To stop everything of one service at once, roll its parent key at Cloudflare and give sluis the new one: the keys that were made from the old one stop, and the programs fetch new ones.
+
+### What is recorded
+
+`exchange.key` has the program, its pod, the target, the decision and the end of the key. `cloudflare.key` has the same decision, the bucket, the access and the parent key's name. No record holds a key.
+
+## API tokens
+
 Cloudflare is a **credential minter**. It cannot accept an external issuer for API tokens, so sluis mints for it, from a tenant's own connection, for declared targets only ([0025](/decisions/0025-integrations/#credential-minters)). A tenant's Cloudflare account is a connection that holds one account-level token able to create other tokens, sealed. The Cloudflare adapter opens it at key@ for a mint, and hands out expiring tokens, each cloned from a **prototype** token that a person reviewed. What it hands out is never recorded. AWS, which federates and needs no minter, is on [its own page](/integrations/aws/).
 
-The adapter belongs to the Cloudflare add-on, built on the shared Cloudflare client, and the core holds no Cloudflare credential ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). The add-on is planned.
+The adapter belongs to the Cloudflare add-on, built on the shared Cloudflare client, and the core holds no Cloudflare credential ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)). This part of it is planned.
 
 ## What Cloudflare is for
 
 - **A release job updates DNS for one zone.** It exchanges its CI identity for a token that can edit DNS on that zone only and expires within the hour.
-- **A job writes to an object-store bucket.** It receives R2 credentials scoped to one bucket and, if you want, one prefix, in the form an S3 client expects.
 - **An engineer makes an ad hoc change.** They sign in, ask for a target, and get a token that is gone by the end of the day, instead of a long-lived token in a password manager.
 - **Infrastructure-as-code runs mint on demand.** Each run asks for its own token; nothing is kept. The adapter sweeps the tokens it minted by listing them at Cloudflare: those under the name prefix that sluis gives its tokens and past their expiry are removed, so the sweep needs no record of a token.
 
@@ -83,10 +176,6 @@ targets:
   - id: dns-example
     prototype: <prototype-token-id>
     allowed_permission_groups: ["DNS Write"]
-    lifetime: 1h
-  - id: r2-archive
-    prototype: <r2-prototype-token-id>
-    endpoint: https://<account-id>.r2.cloudflarestorage.com
     lifetime: 1h
 ```
 

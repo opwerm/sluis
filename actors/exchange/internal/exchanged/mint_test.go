@@ -36,6 +36,7 @@ func (e *env) askKey(target, authorization string) (*typev2alpha1.HttpReply, err
 	return res.Msg, nil
 }
 
+// verifies: REQ-EXCH-044
 func TestAProgramGetsAKeyInTheFormThatEveryAWSSDKReads(t *testing.T) {
 	c := newCluster(t)
 	e := newEnv(t, envOptions{trust: c.trust()})
@@ -97,6 +98,7 @@ func TestAProgramGetsAKeyInTheFormThatEveryAWSSDKReads(t *testing.T) {
 	}
 }
 
+// verifies: REQ-EXCH-044, REQ-EXCH-045
 // Every refusal is one answer, so a program cannot learn which targets there are; the record says why.
 func TestARefusedProgramLearnsNothingAndNoKeyIsMade(t *testing.T) {
 	c, other := newCluster(t), newCluster(t)

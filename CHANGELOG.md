@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A program on Kubernetes gets a short-lived key for a bucket of Cloudflare R2,** and stores none ([Keys for buckets of R2](docs/integrations/cloudflare.md#keys-for-buckets-of-r2), [ADR 0107](docs/decisions/0107-storage-keys-for-r2-are-signed-by-sluis-from-one-key-per-service.md)). It asks `/credentials/<target>` with its ServiceAccount token, as every AWS SDK can, and the new actor `adapter-cloudflare` signs the key from a parent key that no other part of sluis reads. The targets are the config kind `MinterBounds`, the parent keys the secret kind `MinterSecret`, and policy has the new action `credential.mint`. **For operators:** nothing changes until `MinterBounds` has a target. Do not publish `/credentials/` to the internet; `RateBound` has the new limit `credentials_address`, and the audit catalogue the actions `entry.credentials`, `exchange.key` and `cloudflare.key`.
+
 ## 0.1.0-alpha.2
 
 sluis signs people in to applications with the account they already have at their organisation's identity provider, and gives programs and command-line tools short-lived credentials. This is an alpha for trying it out, not for production. No update to a later alpha is promised to keep your data; that promise starts with 0.1.0.
