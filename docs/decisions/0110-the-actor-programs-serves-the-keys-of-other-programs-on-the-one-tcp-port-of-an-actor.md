@@ -1,6 +1,6 @@
 # 0110 — The actor `programs` serves the keys of other programs, on the one TCP port that an actor has on a board
 
-**Status:** Proposed
+**Status:** Accepted
 **Layer:** core
 **Date:** 2026-12-29
 
