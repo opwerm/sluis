@@ -686,6 +686,10 @@ func TestASlowReceiverDoesNotHoldTheOthers(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the other client waits for the slow one")
 	}
+	// Four arrive in their own time on a busy machine, and a fifth would come right after them.
+	for end := time.Now().Add(5 * time.Second); len(slow.requests()) < 4 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	time.Sleep(100 * time.Millisecond)
 	if n := len(slow.requests()); n != 4 {
 		t.Errorf("%d attempts at one time to one client", n)
