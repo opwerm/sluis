@@ -15,7 +15,9 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body, Incoming};
 use sluis_kit::{Client, correlation, dial};
 use sluis_proto::sluis::console::v2alpha1::{OperatorServiceClient, PeopleServiceClient};
-use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
+use sluis_proto::sluis::exchange::v2alpha1::{
+    ExchangeServiceClient, KeyRequest, TokenExchangeRequest,
+};
 use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
 use sluis_proto::sluis::persons::v2alpha1::PersonsServiceClient;
 use sluis_proto::sluis::reader::v2alpha1::ReaderServiceClient;
@@ -727,6 +729,33 @@ async fn route(
             trace.route = "jwks";
             public_document(state, &parts.method, query, &body, Document::KeySet).await
         }
+        (Front::Identity, path) if target_of(path).is_some() => {
+            // Where a program fetches a storage key (ADR 0107), as every AWS SDK asks a container credentials endpoint: a GET, with
+            // the content of the token file as the `Authorization` header. One route for every target: which one was asked is what
+            // `exchange` records, under the same correlation id.
+            trace.route = "credentials";
+            let target = target_of(path).ok_or(Refuse::new(404, "route"))?;
+            method_ok(&parts.method, &[Method::GET], "GET")?;
+            state
+                .limiter
+                .address(Limit::CredentialsAddress, &parts.headers)
+                .await?;
+            if !query.is_empty() {
+                return Err(Refuse::new(400, "unknown_parameter"));
+            }
+            no_body(&body)?;
+            let r = KeyRequest {
+                target: target.to_owned(),
+                authorization: authorization(&parts.headers)?,
+                ..KeyRequest::default()
+            };
+            let reply = state
+                .exchange
+                .key_with_options(r, opts())
+                .await
+                .map_err(|e| rpc(&e))?;
+            Ok(Done::Relay(reply.into_owned()))
+        }
         (Front::Identity, path) if path.starts_with(kv::PREFIX) => {
             // One route for the service: which method was asked is what `kv` records, under the same correlation id.
             trace.route = "kv";
@@ -786,6 +815,17 @@ async fn route(
         }
         _ => Err(Refuse::new(404, "route")),
     }
+}
+
+/// The name of the target in the path of a request for a storage key, `/credentials/<target>`, when it has the shape of one: 1 to 63
+/// characters of a-z, 0-9 and -, and no - at the start (`MintTarget.name`). Any other path is no route.
+fn target_of(path: &str) -> Option<&str> {
+    path.strip_prefix("/credentials/").filter(|t| {
+        (1..=63).contains(&t.len())
+            && !t.starts_with('-')
+            && t.bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    })
 }
 
 /// The liveness probe of the process, which the forwarder's health check asks for. It answers that `entry` is

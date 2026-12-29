@@ -1820,6 +1820,7 @@ fn rate_bound(r: &pb::RateBound) -> F {
         ("kv_address", &r.kv_address),
         ("sessions_address", &r.sessions_address),
         ("console_address", &r.console_address),
+        ("credentials_address", &r.credentials_address),
     ] {
         let Some(l) = limit.as_option() else {
             continue;
