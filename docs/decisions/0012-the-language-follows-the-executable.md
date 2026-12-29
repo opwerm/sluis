@@ -78,7 +78,7 @@ The table lists sluis's own executables. A Rust row keeps its gate (see [The spi
 | `programs` | Go | The check of ServiceAccount tokens, which `exchange` has in Go ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)) | None | Built |
 | `ca` | Go | The X.509 CA and its issuance log | None | Built; off in the core |
 | `ssh-ca` | Rust | Smallest board | S1, S10 | Planned |
-| Adapters: `adapter-upstream-oidc`, `adapter-github`, `adapter-slack`, and every further `adapter-<vendor>`, one executable each | Go | The vendor SDKs, and the OpenID Connect client of `adapter-upstream-oidc` | None | `adapter-upstream-oidc` built; the others planned |
+| Adapters: `adapter-upstream-oidc`, `adapter-cloudflare`, `adapter-github`, `adapter-slack`, and every further `adapter-<vendor>`, one executable each | Go | The vendor SDKs, and the OpenID Connect client of `adapter-upstream-oidc` | None | `adapter-upstream-oidc` and `adapter-cloudflare` built; the others planned |
 | The `sluis` command-line tool, the cert-manager issuer | Go | Go by default; not resident on a small board | None | The command-line tool is built; the issuer is planned |
 
 The audit pieces are [audit's](https://github.com/truvity/audit/blob/master/docs/decisions/0002-pieces-and-holders.md): the emitter in Go and Rust, the writer and witness in Go, the indexer and reader in Rust. sluis links the emitter in each of its processes. The code of the writer, indexer and reader is still in this repository until it moves to audit.

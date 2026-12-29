@@ -400,6 +400,29 @@ actors:
     label: actor:adapter-upstream-oidc
     issues: [916, 807]
 
+  - name: adapter-cloudflare
+    family: work
+    layer: add-on
+    built: true
+    holder: false
+    aka: ["cloudflare adapter"]
+    contracts: [CredentialMinter]
+    purpose: "Signs short-lived keys for buckets of Cloudflare R2 for a grant that policy sealed, from one parent key for each service (ADR 0107). It calls nobody: a key is signed here, and Cloudflare is not asked."
+    language: Go
+    language_gate: []
+    placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
+    ports: [data, keys, audit-emit]
+    calls: []
+    egress: []
+    key_purposes:
+      - { purpose: grant, ops: [open] }
+      - { purpose: pseudonym, ops: [mac] }
+    adrs: ['0002', '0012', '0025', '0107']
+    requirement_areas: [EXCH]
+    standards: []
+    label: actor:adapter-cloudflare
+    issues: [816, 817]
+
   - name: adapter-github
     family: work
     layer: add-on
