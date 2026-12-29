@@ -174,6 +174,59 @@ func (x *TokenExchangeRequest) GetClientAssertion() string {
 	return ""
 }
 
+// KeyRequest is the request of a program for a key.
+type KeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        string                 `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`               // the name of the target, from the path
+	Authorization string                 `protobuf:"bytes,2,opt,name=authorization,proto3" json:"authorization,omitempty"` // the HTTP Authorization header, which is the program's Kubernetes token and nothing before it
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KeyRequest) Reset() {
+	*x = KeyRequest{}
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KeyRequest) ProtoMessage() {}
+
+func (x *KeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KeyRequest.ProtoReflect.Descriptor instead.
+func (*KeyRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *KeyRequest) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *KeyRequest) GetAuthorization() string {
+	if x != nil {
+		return x.Authorization
+	}
+	return ""
+}
+
 // VerifierKeyCache is the temp kind VerifierKeyCache (0022 "Proofs and the exchange"): the published keys of a proof
 // issuer, kept for as long as HTTP caching allows and 24 hours at most. The id is the lower-case hex SHA-256 of the
 // issuer URL; only exchange reads and writes it.
@@ -188,7 +241,7 @@ type VerifierKeyCache struct {
 
 func (x *VerifierKeyCache) Reset() {
 	*x = VerifierKeyCache{}
-	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[1]
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -200,7 +253,7 @@ func (x *VerifierKeyCache) String() string {
 func (*VerifierKeyCache) ProtoMessage() {}
 
 func (x *VerifierKeyCache) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[1]
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -213,7 +266,7 @@ func (x *VerifierKeyCache) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifierKeyCache.ProtoReflect.Descriptor instead.
 func (*VerifierKeyCache) Descriptor() ([]byte, []int) {
-	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP(), []int{1}
+	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *VerifierKeyCache) GetIssuer() string {
@@ -251,7 +304,7 @@ type ReplayGuard struct {
 
 func (x *ReplayGuard) Reset() {
 	*x = ReplayGuard{}
-	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[2]
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +316,7 @@ func (x *ReplayGuard) String() string {
 func (*ReplayGuard) ProtoMessage() {}
 
 func (x *ReplayGuard) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[2]
+	mi := &file_sluis_exchange_v2alpha1_exchange_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +329,7 @@ func (x *ReplayGuard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayGuard.ProtoReflect.Descriptor instead.
 func (*ReplayGuard) Descriptor() ([]byte, []int) {
-	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP(), []int{2}
+	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ReplayGuard) GetSeenAt() *timestamppb.Timestamp {
@@ -308,16 +361,21 @@ const file_sluis_exchange_v2alpha1_exchange_proto_rawDesc = "" +
 	"\rauthorization\x18\v \x01(\tR\rauthorization\x12#\n" +
 	"\rclient_secret\x18\f \x01(\tR\fclientSecret\x122\n" +
 	"\x15client_assertion_type\x18\r \x01(\tR\x13clientAssertionType\x12)\n" +
-	"\x10client_assertion\x18\x0e \x01(\tR\x0fclientAssertion\"\x82\x01\n" +
+	"\x10client_assertion\x18\x0e \x01(\tR\x0fclientAssertion\"J\n" +
+	"\n" +
+	"KeyRequest\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12$\n" +
+	"\rauthorization\x18\x02 \x01(\tR\rauthorization\"\x82\x01\n" +
 	"\x10VerifierKeyCache\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x1b\n" +
 	"\tjwks_json\x18\x02 \x01(\fR\bjwksJson\x129\n" +
 	"\n" +
 	"fetched_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tfetchedAt\"B\n" +
 	"\vReplayGuard\x123\n" +
-	"\aseen_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt2i\n" +
+	"\aseen_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt2\xb5\x01\n" +
 	"\x0fExchangeService\x12V\n" +
-	"\x05Token\x12-.sluis.exchange.v2alpha1.TokenExchangeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xe4\x01\n" +
+	"\x05Token\x12-.sluis.exchange.v2alpha1.TokenExchangeRequest\x1a\x1e.sluis.type.v2alpha1.HttpReply\x12J\n" +
+	"\x03Key\x12#.sluis.exchange.v2alpha1.KeyRequest\x1a\x1e.sluis.type.v2alpha1.HttpReplyB\xe4\x01\n" +
 	"\x1bcom.sluis.exchange.v2alpha1B\rExchangeProtoP\x01Z8sluis.id/gen/go/sluis/exchange/v2alpha1;exchangev2alpha1\xa2\x02\x03SEX\xaa\x02\x17Sluis.Exchange.V2alpha1\xca\x02\x17Sluis\\Exchange\\V2alpha1\xe2\x02#Sluis\\Exchange\\V2alpha1\\GPBMetadata\xea\x02\x19Sluis::Exchange::V2alpha1b\x06proto3"
 
 var (
@@ -332,21 +390,24 @@ func file_sluis_exchange_v2alpha1_exchange_proto_rawDescGZIP() []byte {
 	return file_sluis_exchange_v2alpha1_exchange_proto_rawDescData
 }
 
-var file_sluis_exchange_v2alpha1_exchange_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_sluis_exchange_v2alpha1_exchange_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_sluis_exchange_v2alpha1_exchange_proto_goTypes = []any{
 	(*TokenExchangeRequest)(nil),  // 0: sluis.exchange.v2alpha1.TokenExchangeRequest
-	(*VerifierKeyCache)(nil),      // 1: sluis.exchange.v2alpha1.VerifierKeyCache
-	(*ReplayGuard)(nil),           // 2: sluis.exchange.v2alpha1.ReplayGuard
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
-	(*v2alpha1.HttpReply)(nil),    // 4: sluis.type.v2alpha1.HttpReply
+	(*KeyRequest)(nil),            // 1: sluis.exchange.v2alpha1.KeyRequest
+	(*VerifierKeyCache)(nil),      // 2: sluis.exchange.v2alpha1.VerifierKeyCache
+	(*ReplayGuard)(nil),           // 3: sluis.exchange.v2alpha1.ReplayGuard
+	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*v2alpha1.HttpReply)(nil),    // 5: sluis.type.v2alpha1.HttpReply
 }
 var file_sluis_exchange_v2alpha1_exchange_proto_depIdxs = []int32{
-	3, // 0: sluis.exchange.v2alpha1.VerifierKeyCache.fetched_at:type_name -> google.protobuf.Timestamp
-	3, // 1: sluis.exchange.v2alpha1.ReplayGuard.seen_at:type_name -> google.protobuf.Timestamp
+	4, // 0: sluis.exchange.v2alpha1.VerifierKeyCache.fetched_at:type_name -> google.protobuf.Timestamp
+	4, // 1: sluis.exchange.v2alpha1.ReplayGuard.seen_at:type_name -> google.protobuf.Timestamp
 	0, // 2: sluis.exchange.v2alpha1.ExchangeService.Token:input_type -> sluis.exchange.v2alpha1.TokenExchangeRequest
-	4, // 3: sluis.exchange.v2alpha1.ExchangeService.Token:output_type -> sluis.type.v2alpha1.HttpReply
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
+	1, // 3: sluis.exchange.v2alpha1.ExchangeService.Key:input_type -> sluis.exchange.v2alpha1.KeyRequest
+	5, // 4: sluis.exchange.v2alpha1.ExchangeService.Token:output_type -> sluis.type.v2alpha1.HttpReply
+	5, // 5: sluis.exchange.v2alpha1.ExchangeService.Key:output_type -> sluis.type.v2alpha1.HttpReply
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name
@@ -363,7 +424,7 @@ func file_sluis_exchange_v2alpha1_exchange_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_exchange_v2alpha1_exchange_proto_rawDesc), len(file_sluis_exchange_v2alpha1_exchange_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
