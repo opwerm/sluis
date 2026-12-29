@@ -1,7 +1,7 @@
 # 0107 — Temporary keys for R2 are signed by sluis from one key per service
 
 **Status:** Proposed
-**Layer:** add-on (cloudflare)
+**Layer:** add-on
 **Date:** 2026-12-29
 
 Proposal: [issue #817](https://github.com/truvity/sluis/issues/817).
