@@ -4,6 +4,15 @@
 # `vendor_path` (a program of someone else, verified by `just rqlite-fetch`), with its licence text `notice_file`.
 # layers: how many layers the build adds to the base; each holds the files `files` names, and nothing else.
 images:
+  - name: actor-adapter-cloudflare
+    dockerfile: deploy/release/Dockerfile.actor-adapter-cloudflare
+    title: "sluis actor adapter-cloudflare"
+    package: sluis-actor-adapter-cloudflare
+    source: archive
+    bin: adapter-cloudflare
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/actors/adapter-cloudflare]
   - name: actor-adapter-upstream-oidc
     dockerfile: deploy/release/Dockerfile.actor-adapter-upstream-oidc
     title: "sluis actor adapter-upstream-oidc"

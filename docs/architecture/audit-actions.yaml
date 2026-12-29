@@ -1507,6 +1507,26 @@ actions:
       subject: true
       sluis: {assurance: {acr: urn-mfa, amr: [pwd, otp]}}
 
+  # adapter-cloudflare (actors/adapter-cloudflare/internal/mintd/audit.go): a key for a bucket of R2 that it signed, or a refusal. Who
+  # asked is in the exchange.key of the same decision. A refusal of a grant that does not open has no member.
+  - name: cloudflare.key
+    roll_forward: none
+    actor: adapter-cloudflare
+    class: 3002
+    activity: {id: 99, name: Credential Mint}
+    outcomes: [success, failure]
+    fields:
+      key:
+        fields:
+          decision_id: {type: ident, required: true}
+          target: {type: ident, required: true}
+          bucket: {type: ident}
+          access: {type: word}
+          parent: {type: ident}
+          expires_at: {type: uint}
+    example:
+      sluis: {key: {decision_id: dec-1, target: build-cache, bucket: build-cache, access: read-write, parent: build-cache, expires_at: 1793754000}}
+
   # entry (actors/entry/src/audit.rs): one action for each route; the activity follows the method of the request:
   # Read for GET and HEAD, Create for POST, Other for the rest.
   - &entry

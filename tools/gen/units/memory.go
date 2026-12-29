@@ -33,6 +33,7 @@ var memoryMax = map[string]int{
 	"sluis-reader@.service":                   96,
 	"sluis-witness@.service":                  224,
 	"sluis-writer@.service":                   224,
+	"sluis-adapter-cloudflare@.service":       96,
 	"sluis-adapter-github@.service":           128,
 	"sluis-adapter-slack@.service":            128,
 	"sluis-adapter-upstream-oidc@.service":    128,

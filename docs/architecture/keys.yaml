@@ -346,7 +346,7 @@ data_keys:
   boundary:
     grant:
       ops: [seal, open]
-      users: [policy, store, ca, signer, key, adapter-github]
+      users: [policy, store, ca, signer, key, adapter-cloudflare, adapter-github]
       erased: never
       notes: "Seals the grants policy mints; the actors that carry a grant out open it. A grant is in flight only."
     cookie:

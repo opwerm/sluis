@@ -244,7 +244,7 @@ fn kinds_and_actors() {
         );
     }
     assert_eq!(kinds().len(), 120);
-    assert_eq!(actors().len(), 21);
+    assert_eq!(actors().len(), 22);
     let adapter = actor_by_name("adapter-github");
     assert!(adapter.is_some_and(|a| a.family == "work" && a.language == "Go" && !a.holder));
     assert!(actor_by_name("sluis-node").is_some_and(|a| a.family == "platform"));

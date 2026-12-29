@@ -64,3 +64,5 @@ names:
   - driver-exporter-s3
   # the service that keeps keys for programs outside sluis (ADR 0093)
   - programs
+  # the credential minter for Cloudflare R2 (ADR 0107)
+  - adapter-cloudflare

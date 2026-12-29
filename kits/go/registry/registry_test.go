@@ -408,8 +408,8 @@ func TestActors(t *testing.T) {
 	if got := len(Kinds()); got != 120 {
 		t.Errorf("%d kinds, want 120", got)
 	}
-	if got := len(Actors()); got != 21 {
-		t.Errorf("%d actors and platform pieces, want 21", got)
+	if got := len(Actors()); got != 22 {
+		t.Errorf("%d actors and platform pieces, want 22", got)
 	}
 }
 
@@ -440,7 +440,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 539 || verbs != 1896 || selfMarks != 737 || keyEntries != 64 || keyOps != 95 {
+	if entries != 565 || verbs != 2008 || selfMarks != 827 || keyEntries != 66 || keyOps != 97 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }
@@ -490,6 +490,8 @@ func TestExportableKinds(t *testing.T) {
 
 // verifies: REQ-ISO-107
 func TestAdapterCallsPolicyOnly(t *testing.T) {
+	// The adapter for R2 calls no actor at all: exchange has asked policy already, and the grant holds the answer (ADR 0107).
+	const noCalls = "adapter-cloudflare"
 	var adapters []string
 	for _, a := range Actors() {
 		if strings.HasPrefix(a.Name, "adapter-") {
@@ -509,7 +511,7 @@ func TestAdapterCallsPolicyOnly(t *testing.T) {
 		}
 		work++
 		for _, adapter := range adapters {
-			if got, want := MayCall(adapter, a.Name), a.Name == "policy"; got != want {
+			if got, want := MayCall(adapter, a.Name), a.Name == "policy" && adapter != noCalls; got != want {
 				t.Errorf("MayCall(%s, %s) = %t, want %t", adapter, a.Name, got, want)
 			}
 		}
@@ -524,7 +526,11 @@ func TestAdapterCallsPolicyOnly(t *testing.T) {
 		}
 		// the declared calls of the registry say the same as the compiled graph
 		a, _ := ActorByName(adapter)
-		if !slices.Equal(a.Calls, []string{"policy"}) {
+		if adapter == noCalls {
+			if len(a.Calls) > 0 {
+				t.Errorf("%s declares calls %v, want none", adapter, a.Calls)
+			}
+		} else if !slices.Equal(a.Calls, []string{"policy"}) {
 			t.Errorf("%s declares calls %v, want [policy]", adapter, a.Calls)
 		}
 	}
