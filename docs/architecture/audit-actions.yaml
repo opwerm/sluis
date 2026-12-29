@@ -1578,6 +1578,7 @@ actions:
   - {<<: *entry, name: entry.health, fields: &entry_many {route: {type: word, required: true}, http_status: {type: uint, required: true}, grant_type: {type: word}, suppressed: {type: uint}, window_s: {type: uint}}, example: {caller: harness-forwarder, operation: health, activity: {id: 2}, status: failure, status_code: method, sluis: {route: health, http_status: 405}}}
   - {<<: *entry, name: entry.unrouted, example: {caller: harness-forwarder, operation: unrouted, activity: {id: 2}, status: failure, status_code: route, sluis: {route: unrouted, http_status: 404}}}
   - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
+  - {<<: *entry, name: entry.credentials, example: {caller: harness-forwarder, operation: credentials, activity: {id: 2}, sluis: {route: credentials, http_status: 200}}}
   - {<<: *entry, name: entry.sessions_api, example: {caller: harness-forwarder, operation: sessions_api, activity: {id: 1}, sluis: {route: sessions_api, http_status: 200}}}
   - {<<: *entry, name: entry.persons_api, example: {caller: harness-forwarder, operation: persons_api, activity: {id: 1}, sluis: {route: persons_api, http_status: 200}}}
   - {<<: *entry, name: entry.console_api, fields: *entry_many, example: {caller: harness-forwarder, operation: console_api, activity: {id: 1}, status: failure, status_code: console_version, sluis: {route: console_api, http_status: 400, suppressed: 230, window_s: 60}}}

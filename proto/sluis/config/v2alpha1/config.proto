@@ -451,6 +451,9 @@ message RateBound {
   // The API of the console (`/api/` on the console's host, ADR 0111) per source address, every method in one bucket. A sign-in
   // that `session` has accepted has a bucket of its own with the same limit, and leaves the one of the address alone.
   RateLimit console_address = 11;
+  // `/credentials/<target>`, where a program fetches a storage key (0107), per source address, every target in one bucket. `entry`
+  // reads nothing of the token, so there is no limit by program.
+  RateLimit credentials_address = 12;
 }
 
 // RateLimit is one limit: `limit` requests in `window`. A bucket holds at most `limit` tokens, and refills at `limit` tokens in
