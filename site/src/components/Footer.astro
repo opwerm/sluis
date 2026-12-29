@@ -1,11 +1,14 @@
 ---
-// Starlight's footer, plus the script that gives each Mermaid diagram an Expand
+// Starlight's footer, the line that says who maintains sluis, and the script that gives each Mermaid diagram an Expand
 // button (src/scripts/mermaid-zoom.ts). The footer renders on every docs page,
-// so the one bundled page script is there wherever a diagram is.
+// so the one bundled page script is there wherever a diagram is. site/scripts/check-built.sh looks for the line on every page.
 import Default from '@astrojs/starlight/components/Footer.astro';
 ---
 
 <Default {...Astro.props}><slot /></Default>
+<p class="sluis-maintained">
+  Maintained by Oleg Tsarev · <a href="https://tsarev.id">tsarev.id</a>
+</p>
 
 <script>
   import '../scripts/mermaid-zoom.ts';
