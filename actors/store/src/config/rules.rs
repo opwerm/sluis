@@ -2270,9 +2270,10 @@ fn backup_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
     Ok(())
 }
 
-/// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040), and each program
-/// and key of a program is one of a `ProgramKeys` document: a rule for another one never matches, so a `forbid` with a
-/// misspelt name would forbid nothing. The refusal names the rule and the name, which are both configuration and no secret.
+/// Each KV store and group that a rule of the Policy names is one a `KvStore` document declares (REQ-KV-040), each program and key
+/// of a program is one of a `ProgramKeys` document, and each target one that `MinterBounds` declares (ADR 0107): a rule for
+/// another one never matches, so a `forbid` with a misspelt name would forbid nothing. The refusal names the rule and the name,
+/// which are both configuration and no secret.
 fn policy_names(v: &dyn View) -> Result<(), String> {
     use super::kvnames::Named;
     let Some(cedar) = opaque(v, "Policy") else {
@@ -2282,6 +2283,7 @@ fn policy_names(v: &dyn View) -> Result<(), String> {
         std::str::from_utf8(cedar).map_err(|_| at("Policy", SINGLETON_ID, "", "not UTF-8"))?;
     let stores = messages::<pb::KvStore>(v, "KvStore")?;
     let programs = messages::<pb::ProgramKeys>(v, "ProgramKeys")?;
+    let bounds = messages::<pb::MinterBounds>(v, "MinterBounds")?;
     for n in super::kvnames::names(cedar) {
         let (what, kind, declared) = match n.what {
             Named::Store => (
@@ -2307,6 +2309,13 @@ fn policy_names(v: &dyn View) -> Result<(), String> {
                         .iter()
                         .any(|(id, p)| *id == program && p.keys.iter().any(|k| k == key))
                 }),
+            ),
+            Named::Target => (
+                "target",
+                "MinterBounds",
+                bounds
+                    .iter()
+                    .any(|(_, m)| m.targets.iter().any(|t| t.name == n.name)),
             ),
         };
         if !declared {
@@ -2971,6 +2980,10 @@ mod tests {
         s.insert(
             "kv-store".into(),
             typed::<pb::KvStore>(local!("kv-store.json")),
+        );
+        s.insert(
+            "minter-bounds".into(),
+            typed::<pb::MinterBounds>(local!("minter-bounds.json")),
         );
         s.insert(
             "backup-plan".into(),
@@ -5431,6 +5444,18 @@ mod tests {
                 );
             }
         }
+        // A target of MinterBounds is held to the same rule.
+        let mint = |target: &str| {
+            rule(&format!(
+                r#"@id("new-rule") permit (principal is Workload, action == Action::"credential.mint", resource == MintTarget::"{target}");"#
+            ))
+        };
+        passes(&mint("example-cache"));
+        refused(
+            &mint("example-cahce"),
+            r#"Policy default: the rule "new-rule" names "#,
+            r#"the target "example-cahce", which no MinterBounds document declares"#,
+        );
         // The other way round: the store goes and the rules stay.
         let mut s = local();
         s.insert("kv-store".into(), BTreeMap::new());
