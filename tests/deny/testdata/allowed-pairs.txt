@@ -7,6 +7,9 @@
 # uid with fewer groups (the borrowers of tests/deny/internal/spec). entry-audit, entry's audit front, reaches the spool
 # alone; entry-console, its console front, reaches the console, what its limits need and no adapter; entry itself, the
 # front of the people, does not reach the console; idp-loopback, which runs as the adapter's uid, reaches nothing and has no line.
+adapter-cloudflare -> key/adapter-cloudflare
+adapter-cloudflare -> spool-emit
+adapter-cloudflare -> store
 adapter-upstream-oidc -> key/adapter-upstream-oidc
 adapter-upstream-oidc -> policy
 adapter-upstream-oidc -> spool-emit
@@ -16,6 +19,7 @@ ca -> spool-emit
 ca -> store
 console -> store
 entry -> adapter
+entry -> adapter-r2
 entry -> key/entry
 entry -> spool-emit
 entry -> store
@@ -25,6 +29,7 @@ entry-console -> key/entry
 entry-console -> spool-emit
 entry-console -> store
 exchange -> adapter
+exchange -> adapter-r2
 exchange -> key/exchange
 exchange -> policy
 exchange -> signer
