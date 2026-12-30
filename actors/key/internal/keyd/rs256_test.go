@@ -130,6 +130,7 @@ func validateAudit(t *testing.T, events []Event) {
 	}
 	for _, ev := range events {
 		out, err := ToAudit(ev)
+		out.MessageID = "" // the recorder makes ids of its own form
 		if err != nil {
 			t.Fatalf("the event of %s %v cannot be made: %v", ev.Action, ev.Fields, err)
 		}

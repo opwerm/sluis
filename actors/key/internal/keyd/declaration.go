@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
@@ -61,9 +63,16 @@ type declarations struct {
 	// applied is the digest of the document of the source that was taken whole, so that an unchanged document is not taken
 	// again at every reload. It is empty until one is, and after a document that was taken in part.
 	applied string
+	// keysOf is the digest of the document whose signing keys were taken while its recipients were refused.
+	keysOf string
 	// repaired says that the sticky keys were checked against KeyRevocation since the start (a store that lost an item gets
 	// it back).
 	repaired bool
+	// missing says that a listing lacked a withdrawal that this node declared, so that the next reload writes it again: a board that was
+	// stolen gets no wraps back because somebody deleted an item.
+	missing atomic.Bool
+	// unsent is the audit facts of declarations that the transport does not have yet (unsent.go).
+	unsent []unsentFact
 }
 
 // stickyMap is the sticky set. It is never changed by the reader.
@@ -95,11 +104,11 @@ type kidCheck struct {
 
 // checkKids sorts the kids of a declaration. A kid is known when it is a signing key that this key@ holds (any
 // signing purpose of the KeyPlan), a token key that the ring lists for any node, or a key that a KeyCertificate of a
-// signing purpose certifies. On a retry, a kid that KeyRevocation already lists is known too, and so is one that key@ saw
+// signing purpose certifies, or a signing key that the slot map lists for any node. On a retry, a kid that KeyRevocation already lists is known too, and so is one that key@ saw
 // revoked before, so a key that has left the ring since the first delivery does not stop the retry. A wrapping key (this
 // node's, a recipient of the KeyPlan, or one a wrapping KeyCertificate certifies) is not a signing key: its revocation is a
-// recipient's, which a declaration of this version does not carry, so it is refused whatever allow_unknown says (ADR 0041,
-// "The declaration"). The store is read only when a kid is not this node's own signing key; a store@ that does not answer
+// recipient's, which a declaration names by the label of its pair, so it is refused whatever allow_unknown says (ADR 0041,
+// "The declaration"). What the slot map lists as a signing key is one, whatever a certificate in the store says. The store is read only when a kid is not this node's own signing key; a store@ that does not answer
 // is "unavailable", never "unknown".
 //
 // What "known" guards: a mistyped kid, or one of another boundary, is refused instead of being written as a revocation
@@ -141,6 +150,18 @@ func (s *Server) checkKids(ctx context.Context, kids []string, retry bool) (kidC
 			return out, err
 		}
 		wrapping[id] = true
+	}
+	for _, n := range plan.GetSlotMap() {
+		listed, err := slotKids(n)
+		if err != nil {
+			return out, err
+		}
+		for _, kid := range listed {
+			known[kid] = known[kid] || !wrapping[kid]
+		}
+	}
+	if rest = slices.DeleteFunc(rest, func(i int) bool { return known[kids[i]] }); len(rest) == 0 {
+		return out, nil
 	}
 	for token := ""; ; {
 		items, next, err := s.certs.List(ctx, "", store.PageSize(200), store.PageToken(token))
@@ -212,6 +233,8 @@ const writeTimeout = 30 * time.Second
 type declReject struct {
 	code         connect.Code
 	reason, path string
+	// recipients says that only the recipients of the declaration are refused: its signing keys passed their checks.
+	recipients bool
 }
 
 func (r *declReject) Error() string { return "the declaration is refused: " + r.reason }
@@ -225,8 +248,8 @@ var errPartial = errors.New("the declaration is taken in part")
 
 // Revoke takes a declaration from the admin socket and writes one KeyRevocation item for each key it names
 // (KeyAdminService). The document is plain: one that is signed is refused as not plain, and no signature is verified, for
-// none is expected. The steps, each a refusal that is audited: the document, the payload, the boundary, and every kid known
-// unless the declaration allows unknown ones.
+// none is expected. The steps, each a refusal that is audited: the document, the payload, the boundary, every kid known
+// unless the declaration allows unknown ones, and the checks of the nodes that it withdraws (checkWithdrawal).
 //
 // A key that KeyRevocation lists already counts as revoked (a revocation is never undone and never repeated), so delivering
 // a declaration again completes what a store@ failure stopped half way. The sticky set is saved before the first item is
@@ -255,7 +278,7 @@ func (s *Server) Revoke(ctx context.Context, req *connect.Request[keyv2alpha1.Re
 		return nil, refuse(connect.CodeInvalidArgument, reasonSchema, path)
 	}
 	peer, _ := adminPeerOf(ctx)
-	out, err := s.takeDeclaration(ctx, d, sha512.Sum384(doc), sourceAdmin, peer)
+	out, err := s.takeDeclaration(ctx, d, sha512.Sum384(doc), sourceAdmin, peer, req.Msg.GetEvenIfKeysAreLost())
 	var rj *declReject
 	switch {
 	case errors.As(err, &rj):
@@ -273,11 +296,13 @@ func (s *Server) Revoke(ctx context.Context, req *connect.Request[keyv2alpha1.Re
 // takeDeclaration takes a declaration whose payload was read, with the lock held: the boundary, the kids, the sticky set and
 // the items. It returns *declReject for a declaration that is refused (nothing is written), errPartial with the response for
 // one that store@ stopped half way (the keys written stay, and the rest are pending), and the response when all is done.
-func (s *Server) takeDeclaration(ctx context.Context, d *keyv2alpha1.KeyRevocationDeclaration, sum [48]byte, source string, peer uint32) (*keyv2alpha1.RevokeResponse, error) {
+//
+// The keys are written first and the recipients after them: a stolen board that still signs does more harm than one that still gets wraps.
+func (s *Server) takeDeclaration(ctx context.Context, d *keyv2alpha1.KeyRevocationDeclaration, sum [48]byte, source string, peer uint32, evenIfLost bool) (*keyv2alpha1.RevokeResponse, error) {
 	if d.GetBoundary() != s.cfg.Boundary {
 		return nil, reject(connect.CodePermissionDenied, reasonOtherBoundary, "boundary")
 	}
-	retry := slices.ContainsFunc(d.GetKids(), s.declarations.isSticky)
+	retry := slices.ContainsFunc(stickyKeys(d), s.declarations.isSticky)
 	kc, err := s.checkKids(ctx, d.GetKids(), retry)
 	if err != nil {
 		slog.Warn("the KeyPlan, KeyCertificate, SigningRing or KeyRevocation cannot be read: the declaration is not taken")
@@ -290,13 +315,31 @@ func (s *Server) takeDeclaration(ctx context.Context, d *keyv2alpha1.KeyRevocati
 	if len(unknownAt) > 0 && !d.GetAllowUnknown() {
 		return nil, reject(connect.CodeFailedPrecondition, reasonUnknownKid, fmt.Sprintf("kids[%d]", unknownAt[0]))
 	}
-	unknown := map[string]bool{}
-	for _, i := range unknownAt {
-		unknown[d.GetKids()[i]] = true
+	unlistedAt, err := s.checkWithdrawal(ctx, d, source, evenIfLost)
+	if err != nil {
+		if rj := (*declReject)(nil); errors.As(err, &rj) {
+			rj.recipients = true
+		}
+		return nil, err
 	}
+	event := func(t, r tally) Event {
+		ev := revokeEvent(sum, d, t, r, unknownAt, retry, source, s.cfg.Node, peer)
+		if len(d.GetRecipients()) > 0 && evenIfLost {
+			ev.Fields["even_if_keys_are_lost"] = true
+		}
+		ev.BestEffort = true // the revocation stands if the fact is lost, so the emitter counts the loss
+		return ev
+	}
+	// The fact is kept before the declaration is taken, as it is when every item is written: that is what a start after a stop between
+	// the steps makes true before it sends it (unsent.go).
+	fact := s.keepFact(ctx, event(s.declarations.foreseen(d.GetKids(), ""), s.declarations.foreseen(d.GetRecipients(), stickyRecipient)), stickyKeys(d),
+		hex.EncodeToString(sum[:]), source)
 	// The sticky set comes first, and is saved before the first item is written: a declaration whose set cannot be saved is
 	// not taken, and a key that is in the set is revoked whatever store@ does.
 	if err := s.addSticky(d, source); err != nil {
+		if fact.fresh { // one that waited belongs to an earlier delivery, which was taken
+			s.dropFact(fact.id)
+		}
 		slog.Error("the sticky set of revoked keys cannot be saved", "err", err)
 		return nil, reject(connect.CodeUnavailable, reasonState, "")
 	}
@@ -304,64 +347,97 @@ func (s *Server) takeDeclaration(ctx context.Context, d *keyv2alpha1.KeyRevocati
 	// From here the declaration is taken: the writes and the fact do not stop with the caller.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
+	if len(d.GetRecipients()) > 0 {
+		s.markHeld(wctx, s.cache.refs()) // nothing more is sealed under a key that would be lost with the node
+	}
 	now := timestamppb.New(s.now())
 	out := &keyv2alpha1.RevokeResponse{}
-	t := tally{}
-	for _, kid := range d.GetKids() {
-		k := &keyv2alpha1.RevokedKey{Kid: kid, Unknown: unknown[kid]}
+	stopped := false
+	write := func(t *tally, kind, target string) (already, pending bool) {
+		if !stopped {
+			err := s.writeRevocation(wctx, kind, target, d.GetReason(), now)
+			switch {
+			case err == nil:
+				t.written = append(t.written, target)
+				return false, false
+			case errors.Is(err, store.ErrExists):
+				t.already = append(t.already, target)
+				return true, false
+			}
+			slog.Error("KeyRevocation cannot be written: the declaration is taken in part; deliver it again", "of", len(d.GetKids())+len(d.GetRecipients()))
+			stopped = true
+		}
+		t.pending = append(t.pending, target)
+		return false, true
+	}
+	var t, r tally // the keys, and the recipients
+	for i, kid := range d.GetKids() {
+		k := &keyv2alpha1.RevokedKey{Kid: kid, Unknown: slices.Contains(unknownAt, i)}
+		k.Already, k.Pending = write(&t, targetKid, kid)
 		out.Keys = append(out.Keys, k)
-		if len(t.pending) > 0 {
-			k.Pending = true
-			t.pending = append(t.pending, kid)
-			continue
-		}
-		item := &keyv2alpha1.KeyRevocation{TargetKind: targetKid, Target: kid, ReasonCode: d.GetReason(), RevokedAt: now}
-		_, err := s.revocations.Create(wctx, "", revocationID(targetKid, kid), item, store.WithIndex(indexByTarget, targetIndexValue(targetKid, kid)))
-		switch {
-		case err == nil:
-			t.written = append(t.written, kid)
-		case errors.Is(err, store.ErrExists):
-			k.Already = true
-			t.already = append(t.already, kid)
-		default:
-			slog.Error("KeyRevocation cannot be written: the declaration is taken in part; deliver it again", "written", len(t.written)+len(t.already), "of", len(d.GetKids()))
-			k.Pending = true
-			t.pending = append(t.pending, kid)
-		}
+	}
+	for i, label := range d.GetRecipients() {
+		k := &keyv2alpha1.RevokedRecipient{Recipient: label, Unknown: slices.Contains(unlistedAt, i)}
+		k.Already, k.Pending = write(&r, targetRecipient, label)
+		out.Recipients = append(out.Recipients, k)
 	}
 	// The revocation stands whatever the audit transport does: a tightening does not wait (principle 12). The fact is
-	// made durable or the answer says it was not (REQ-SEC-034).
-	ev := revokeEvent(sum, d, t, unknownAt, retry, source, s.cfg.Node, peer)
-	ev.BestEffort = true // the revocation stands if the fact is lost, so the emitter counts the loss
-	out.Audited = s.auditBlocking(wctx, ev) == nil
+	// made durable or the answer says it was not (REQ-SEC-034), and then a later reload sends it.
+	out.Audited = s.sendFact(wctx, fact, t, r, event) == nil
 	// The alert (REQ-SEC-036): an error line with the closed word `alert=key-revoked`, the form every actor's alerts have
 	// (a rule that reads the log of key@ keys on the word), naming the keys this declaration revoked now, the reason and the
 	// source it came from. It stands whatever the audit transport did. It is raised too when nothing was written and keys
 	// are pending (store@ down): someone declared a compromise and it has not landed, which is when the alert matters most;
 	// `pending_kids` names them. A retry that finds the keys revoked already revoked nothing and says nothing more. The keys
 	// are public thumbprints, at most 64.
-	if len(t.written) > 0 || len(t.pending) > 0 {
+	if pending := len(t.pending) + len(r.pending); len(t.written)+len(r.written)+pending > 0 {
 		slog.Error("keys revoked: a declaration revokes keys", "alert", "key-revoked", "kids", nonNil(t.written), "pending_kids", nonNil(t.pending),
-			"reason", d.GetReason(), "source", source, "node", s.cfg.Node, "peer_uid", peer, "pending", len(t.pending), "audited", out.Audited)
+			"recipients", nonNil(r.written), "pending_recipients", nonNil(r.pending),
+			"reason", d.GetReason(), "source", source, "node", s.cfg.Node, "peer_uid", peer, "pending", pending, "audited", out.Audited)
 	}
-	if len(t.pending) > 0 {
+	if len(d.GetRecipients()) > 0 {
+		s.saveHeld(context.WithoutCancel(ctx))
+	}
+	if stopped {
 		return out, errPartial
 	}
-	slog.Warn("keys revoked", "reason", d.GetReason(), "source", source, "written", len(t.written), "already", len(t.already), "unknown", len(unknownAt), "retry", retry)
+	slog.Warn("keys revoked", "reason", d.GetReason(), "source", source, "written", len(t.written)+len(r.written), "already", len(t.already)+len(r.already), "unknown", len(unknownAt)+len(unlistedAt), "retry", retry)
 	return out, nil
 }
 
-// addSticky adds the keys of a declaration to the sticky set and saves it. A key already in the set keeps its reason; one
+// foreseen is what a declaration does with its keys, or its recipients, when every item is written: those that this node saw revoked before
+// are there already.
+func (d *declarations) foreseen(names []string, prefix string) tally {
+	var t tally
+	for _, n := range names {
+		if d.isSticky(prefix + n) {
+			t.already = append(t.already, n)
+		} else {
+			t.written = append(t.written, n)
+		}
+	}
+	return t
+}
+
+// writeRevocation creates the item that revokes a target, with its entry of the index.
+func (s *Server) writeRevocation(ctx context.Context, kind, target, reason string, at *timestamppb.Timestamp) error {
+	item := &keyv2alpha1.KeyRevocation{TargetKind: kind, Target: target, ReasonCode: reason, RevokedAt: at}
+	_, err := s.revocations.Create(ctx, "", revocationID(kind, target), item, store.WithIndex(indexByTarget, targetIndexValue(kind, target)))
+	return err
+}
+
+// addSticky adds the keys and the recipients of a declaration to the sticky set and saves it. A key already in the set keeps its reason; one
 // that the source names again after its removal was reported is no longer removed. The set in memory is replaced only after
 // the file is saved.
 func (s *Server) addSticky(d *keyv2alpha1.KeyRevocationDeclaration, source string) error {
 	cur := s.declarations.stickyMap()
-	next := make(map[string]stickyEntry, len(cur)+len(d.GetKids()))
+	named := stickyKeys(d)
+	next := make(map[string]stickyEntry, len(cur)+len(named))
 	for k, v := range cur {
 		next[k] = v
 	}
 	changed := false
-	for _, kid := range d.GetKids() {
+	for _, kid := range named {
 		old, had := next[kid]
 		e := old
 		if !had {
@@ -414,11 +490,15 @@ func (s *Server) readDeclaration(doc []byte) (*keyv2alpha1.KeyRevocationDeclarat
 // by an audit fact and a count (afterReload). It runs at the start and every ReloadEvery. A source with no declaration is
 // the empty one. A declaration that cannot be read now is no verdict and changes nothing; one that is refused (signed, not
 // the strict profile, another boundary, a kid unknown) is audited once and changes nothing either, so a bad edit never
-// loosens a revocation, and key@ holds the keys it has.
+// loosens a revocation, and key@ holds the keys it has. Before all that it sends the audit facts that an earlier declaration left (unsent.go).
+//
+// When only the recipients are refused (checkWithdrawal), the signing keys that the document names are taken all the same, once: a stolen
+// board that signs does more harm than one that still gets wraps. The recipients are tried again at every reload.
 func (s *Server) ReloadRevocations(ctx context.Context) error {
 	d := &s.declarations
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	s.sendUnsent(ctx)
 
 	doc, err := readSource(s.cfg.ConfigDir, declarationFile)
 	switch {
@@ -437,14 +517,17 @@ func (s *Server) ReloadRevocations(ctx context.Context) error {
 			s.refuseDeclaration(ctx, digest, err)
 			return err
 		}
-		named = dec.GetKids()
+		named = stickyKeys(dec)
 		if len(named) > 0 && d.applied != digest {
-			_, err := s.takeDeclaration(ctx, dec, sum, sourceConfig, 0)
+			_, err := s.takeDeclaration(ctx, dec, sum, sourceConfig, 0, false)
 			var rj *declReject
 			switch {
 			case errors.As(err, &rj):
 				s.refuseDeclaration(ctx, digest, err)
-				return err
+				if !rj.recipients || len(dec.GetKids()) == 0 {
+					return err
+				}
+				partial = errors.Join(err, s.takeKeysOf(ctx, dec, sum, digest))
 			case err != nil:
 				d.applied = "" // taken in part: the next reload takes it again; the keys written are in force
 				partial = err
@@ -461,8 +544,23 @@ func (s *Server) ReloadRevocations(ctx context.Context) error {
 	return partial
 }
 
+// takeKeysOf takes the signing keys of a document of the source whose recipients were refused, once for each document.
+func (s *Server) takeKeysOf(ctx context.Context, d *keyv2alpha1.KeyRevocationDeclaration, sum [48]byte, digest string) error {
+	if s.declarations.keysOf == digest {
+		return nil
+	}
+	keys := proto.CloneOf(d)
+	keys.Recipients = nil
+	if _, err := s.takeDeclaration(ctx, keys, sum, sourceConfig, 0, false); err != nil {
+		return err // the next reload takes them again
+	}
+	s.declarations.keysOf = digest
+	return nil
+}
+
 // afterReload judges the sticky set against the keys the document names: it reports each removal once, and, at the first
-// reload after the start and after a removal, makes sure that KeyRevocation lists every key of the set.
+// reload after the start, after a removal and after a listing that lacked a withdrawal, makes sure that KeyRevocation lists every key
+// and recipient of the set.
 func (s *Server) afterReload(ctx context.Context, named []string, digest string) error {
 	d := &s.declarations
 	cur := d.stickyMap()
@@ -498,8 +596,9 @@ func (s *Server) afterReload(ctx context.Context, named []string, digest string)
 			})
 		}
 	}
-	if !d.repaired || len(removed) > 0 {
+	if d.missing.Swap(false) || !d.repaired || len(removed) > 0 {
 		if err := s.repairRevocations(ctx); err != nil {
+			d.repaired = false
 			slog.Warn("KeyRevocation cannot be checked against the keys key@ has seen revoked", "err", err)
 			return nil // the sticky set holds them in the meantime, and the next reload tries again
 		}
@@ -523,11 +622,14 @@ func (s *Server) repairRevocations(ctx context.Context) error {
 	defer cancel()
 	now := timestamppb.New(s.now())
 	for kid, e := range cur {
-		if _, ok := ids[revocationID(targetKid, kid)]; ok {
+		kind, target := targetKid, kid
+		if label, ok := strings.CutPrefix(kid, stickyRecipient); ok {
+			kind, target = targetRecipient, label
+		}
+		if _, ok := ids[revocationID(kind, target)]; ok {
 			continue
 		}
-		item := &keyv2alpha1.KeyRevocation{TargetKind: targetKid, Target: kid, ReasonCode: e.reason, RevokedAt: now}
-		if _, err := s.revocations.Create(wctx, "", revocationID(targetKid, kid), item, store.WithIndex(indexByTarget, targetIndexValue(targetKid, kid))); err != nil && !errors.Is(err, store.ErrExists) {
+		if err := s.writeRevocation(wctx, kind, target, e.reason, now); err != nil && !errors.Is(err, store.ErrExists) {
 			return err
 		}
 		slog.Error("KeyRevocation lacked a key that key@ saw revoked: written again", "alert", "key-revoked", "kid", kid, "reason", e.reason)
@@ -561,26 +663,27 @@ func (s *Server) refuseDeclaration(ctx context.Context, digest string, why error
 	})
 }
 
-// tally is what a declaration did with its keys.
+// tally is what a declaration did with its keys, or with its recipients.
 type tally struct{ written, already, pending []string }
 
-// revokeEvent is the audit fact of a declaration: the keys and the reason, with the source it came from, the node that took it
+// revokeEvent is the audit fact of a declaration: the keys, the recipients when it names some, and the reason, with the source it came from, the node that took it
 // and the uid that delivered it on the admin socket, 0 for the config source (REQ-SEC-034). It names no value of a key.
-func revokeEvent(sum [48]byte, d *keyv2alpha1.KeyRevocationDeclaration, t tally, unknownAt []int, retry bool, source, node string, peer uint32) Event {
+func revokeEvent(sum [48]byte, d *keyv2alpha1.KeyRevocationDeclaration, t, r tally, unknownAt []int, retry bool, source, node string, peer uint32) Event {
 	unknown := []string{}
 	for _, i := range unknownAt {
 		unknown = append(unknown, d.GetKids()[i])
 	}
-	partial := len(t.pending) > 0
-	return Event{
-		Action: ActionRevoke, Failure: partial, Reason: d.GetReason(),
-		Fields: map[string]any{
-			"kids": slices.Clone(d.GetKids()), "written": nonNil(t.written), "already": nonNil(t.already),
-			"pending": nonNil(t.pending), "unknown": unknown, "reason": d.GetReason(), "source": source,
-			"document_sha384": hex.EncodeToString(sum[:]), "partial": partial, "retry": retry,
-			"node": node, "peer_uid": int64(peer),
-		},
+	partial := len(t.pending)+len(r.pending) > 0
+	fields := map[string]any{
+		"kids": nonNil(slices.Clone(d.GetKids())), "written": nonNil(t.written), "already": nonNil(t.already),
+		"pending": nonNil(t.pending), "unknown": unknown, "reason": d.GetReason(), "source": source,
+		"document_sha384": hex.EncodeToString(sum[:]), "partial": partial, "retry": retry,
+		"node": node, "peer_uid": int64(peer),
 	}
+	if len(d.GetRecipients()) > 0 {
+		fields["recipients"], fields["pending_recipients"] = slices.Clone(d.GetRecipients()), nonNil(r.pending)
+	}
+	return Event{Action: ActionRevoke, Failure: partial, Reason: d.GetReason(), Fields: fields}
 }
 
 func nonNil(s []string) []string {

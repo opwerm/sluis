@@ -206,6 +206,8 @@ type Server struct {
 	least atomic.Pointer[map[owner]uint32]
 	// shutAt holds the data keys of which no wrap opened when this node last tried, each with its shut.
 	shutAt sync.Map
+	// unsaved holds the data keys that are open in the cache, have no wrap for this node any more, and could not be saved yet (saveKey).
+	unsaved sync.Map
 	// checked is the digest of the items of each data key that a pass found in order with the key in its hand. rewrapMu guards it, and
 	// waiting: since when a data key has had no wrap for this node.
 	checked map[keyRef][sha256.Size]byte
@@ -263,6 +265,8 @@ func newServer(cfg Config, st storev2alpha1connect.StoreServiceClient, driver ke
 	if err != nil {
 		return nil, err
 	}
+	// The address of an item is what revokes, and nothing reads its value: one that does not parse revokes too, and hides no other.
+	rev.Undecodable(func() *keyv2alpha1.KeyRevocation { return &keyv2alpha1.KeyRevocation{} })
 	reqs, err := store.New(st, kindPinRequest, func() *keyv2alpha1.PinReleaseRequest { return &keyv2alpha1.PinReleaseRequest{} })
 	if err != nil {
 		return nil, err

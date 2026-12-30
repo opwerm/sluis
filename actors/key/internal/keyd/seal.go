@@ -196,13 +196,22 @@ func (s *Server) withNewest(ctx context.Context, of owner, purpose string, creat
 			return failed // there is no other
 		}
 		ref := keyRef{tenant: of.tenant, purpose: purpose, generation: generation, store: of.store, program: of.program}
-		use := func(key []byte) error { return fn(generation, key) }
+		use := func(key []byte) error {
+			if err := s.lasting(ref); err != nil {
+				return err
+			}
+			return fn(generation, key)
+		}
 		if create && first {
 			failed = s.withKey(ctx, ref, true, use)
 		} else {
 			failed = s.withExistingKey(ctx, ref, use)
 		}
-		if failed == nil || of.scope() == "" {
+		if failed == nil {
+			s.cache.raise(of, generation)
+			return nil
+		}
+		if of.scope() == "" {
 			return failed
 		}
 		gone := errors.Is(failed, errErased) || !first && errors.Is(failed, errNoKey)

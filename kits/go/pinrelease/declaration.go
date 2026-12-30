@@ -17,7 +17,7 @@ import (
 // DeclarationFile is the file of the declaration in the config directory.
 const DeclarationFile = "key-revocation-declaration.jws"
 
-// maxDeclaredKids bounds the keys of one declaration.
+// maxDeclaredKids bounds the keys of one declaration, and its recipients.
 const maxDeclaredKids = 64
 
 // ReasonCodes is the closed list of the reasons of a revocation (ADR 0041; the KeyRevocation message).
@@ -51,16 +51,19 @@ func (e *DeclarationError) Error() string { return e.Path + ": " + e.Rule }
 func badField(path, rule string) error { return &DeclarationError{Path: path, Rule: rule} }
 
 // DecodeDeclaration reads the payload of a declaration: the strict profile of the bootstrap file, one mapping with
-// boundary, kids and reason, and allow_unknown when the ceremony revokes keys that no source of key@ knows. minKids is 1
-// for a declaration that names keys, and 0 for the document of the source, whose list may be emptied: that is how a person
+// boundary, kids and reason, recipients when it withdraws nodes, and allow_unknown when the ceremony revokes keys that no
+// source of key@ knows. least is how many keys and recipients it names together at the least: 1 for a declaration that is
+// delivered, and 0 for the document of the source, whose list may be emptied: that is how a person
 // takes an entry back, and key@ answers it with a fact. It does not compare the boundary with the reader's.
 //
 //	boundary: dev
 //	kids:
 //	  - <RFC 7638 thumbprint>
+//	recipients:              # optional
+//	  - <the label of the pair of a node>
 //	reason: compromise
 //	allow_unknown: true      # optional
-func DecodeDeclaration(payload []byte, minKids int) (*keyv2alpha1.KeyRevocationDeclaration, error) {
+func DecodeDeclaration(payload []byte, least int) (*keyv2alpha1.KeyRevocationDeclaration, error) {
 	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
 		return nil, badField("", "not the strict YAML profile")
@@ -74,7 +77,7 @@ func DecodeDeclaration(payload []byte, minKids int) (*keyv2alpha1.KeyRevocationD
 	}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		switch k := root.Content[i].Value; k {
-		case "boundary", "kids", "reason", "allow_unknown":
+		case "boundary", "kids", "recipients", "reason", "allow_unknown":
 		default:
 			return nil, badField(k, "not a field of a declaration")
 		}
@@ -96,9 +99,24 @@ func DecodeDeclaration(payload []byte, minKids int) (*keyv2alpha1.KeyRevocationD
 		}
 		d.AllowUnknown = a.Value == "true"
 	}
+	if rs := top["recipients"]; rs != nil {
+		if rs.Kind != yaml.SequenceNode || len(rs.Content) > maxDeclaredKids {
+			return nil, badField("recipients", fmt.Sprintf("must be a list of at most %d labels", maxDeclaredKids))
+		}
+		for i, r := range rs.Content {
+			path := fmt.Sprintf("recipients[%d]", i)
+			if !configpayload.IsString(r) || !IsPairLabel(r.Value) {
+				return nil, badField(path, "not the label of a pair")
+			}
+			if slices.Contains(d.Recipients, r.Value) {
+				return nil, badField(path, "listed twice")
+			}
+			d.Recipients = append(d.Recipients, r.Value)
+		}
+	}
 	ks := top["kids"]
-	if ks == nil || ks.Kind != yaml.SequenceNode || len(ks.Content) < minKids || len(ks.Content) > maxDeclaredKids {
-		return nil, badField("kids", fmt.Sprintf("must be a list of %d to %d key ids", minKids, maxDeclaredKids))
+	if ks == nil || ks.Kind != yaml.SequenceNode || len(ks.Content)+len(d.Recipients) < least || len(ks.Content) > maxDeclaredKids {
+		return nil, badField("kids", fmt.Sprintf("must be a list of %d to %d key ids", max(least-len(d.Recipients), 0), maxDeclaredKids))
 	}
 	for i, k := range ks.Content {
 		path := fmt.Sprintf("kids[%d]", i)

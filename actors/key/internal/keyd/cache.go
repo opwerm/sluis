@@ -1,6 +1,8 @@
 package keyd
 
 import (
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -62,8 +64,9 @@ type cache struct {
 	// newest holds, for each KV store and each key of a program, the generation that Seal uses. An entry lives as long as a key
 	// does.
 	newest map[owner]newest
-	// opened holds, for each of them, the highest generation that this process has opened. It does not expire, also when the
-	// whole key is erased: no generation is ever taken back, so when a lower one is the newest, a generation is gone.
+	// opened holds, for each of them, the highest generation that this process has opened, and that is not too far above the others to
+	// be taken (maxGenerationStep). It does not expire, also when the whole key is erased: no generation is ever taken back, so when a
+	// lower one is the newest, a generation is gone.
 	opened map[owner]uint32
 	ttl    time.Duration
 	now    func() time.Time
@@ -92,8 +95,10 @@ func (c *cache) get(ref keyRef) *entry {
 	return e
 }
 
-// put stores the key under ref and takes ownership of the slice. A key already there is replaced and wiped.
-func (c *cache) put(ref keyRef, key []byte) *entry {
+// put stores the key under ref and takes ownership of the slice. A key already there is replaced and wiped. least is the least generation
+// of the KeyPlan for its owner. A generation that is more than maxGenerationStep above that and above what was opened before is kept and
+// opens what it sealed, and holds no seal and no rotation to itself: a node that was stolen can have made it.
+func (c *cache) put(ref keyRef, key []byte, least uint32) *entry {
 	e := &entry{key: key, expires: c.now().Add(c.ttl)}
 	c.mu.Lock()
 	if c.closed {
@@ -103,7 +108,7 @@ func (c *cache) put(ref keyRef, key []byte) *entry {
 	}
 	old := c.m[ref]
 	c.m[ref] = e
-	if of := ref.owner(); of.scope() != "" {
+	if of := ref.owner(); of.scope() != "" && withinStep(ref.generation, max(c.opened[of], least)) {
 		c.opened[of] = max(c.opened[of], ref.generation)
 	}
 	c.mu.Unlock()
@@ -113,18 +118,30 @@ func (c *cache) put(ref keyRef, key []byte) *entry {
 	return e
 }
 
+// raise notes a generation that this node opened and that newestGenerations or a rotation chose. It may be further above the one before
+// than one step: then the generations between them were seen.
+func (c *cache) raise(of owner, generation uint32) {
+	if of.scope() == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opened[of] = max(c.opened[of], generation)
+}
+
 // newestOf returns the newest generation of the key of a KV store or of a program, when this node looked within the time to live.
 func (c *cache) newestOf(of owner) (uint32, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n, ok := c.newest[of]
-	if !ok || !c.now().Before(n.expires) {
-		return 0, false
+	if !ok || n.generation == 0 || !c.now().Before(n.expires) {
+		return 0, false // 0 is a key of which the pass could take no generation
 	}
 	return n.generation, true
 }
 
-// openedOf is the highest generation of the key of a KV store or of a program that this process has opened, 0 when none.
+// openedOf is the highest generation of the key of a KV store or of a program that this process has opened, 0 when none. One that was too
+// far above the others is not it (put).
 func (c *cache) openedOf(of owner) uint32 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -196,6 +213,13 @@ func (c *cache) refsOf(tenant string) []keyRef {
 		}
 	}
 	return out
+}
+
+// refs returns the refs of all entries, live or not yet swept.
+func (c *cache) refs() []keyRef {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Collect(maps.Keys(c.m))
 }
 
 // drop removes the entry of ref and wipes its key. It does nothing when there is none.

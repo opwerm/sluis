@@ -47,41 +47,41 @@ func Thumbprint(pub *ecdsa.PublicKey) (string, error) {
 	return enc.EncodeToString(sum[:]), nil
 }
 
-// ListedPeer returns the pin-release key of a node that the KeyPlan payload lists as a board: the slot map names it with
-// a P-384 pin-release key in slot 87 and a P-384 wrapping key, and the wrapping key is the P-384 half of an entry of
-// node_keys whose label is in recipients. A board that was taken out of all lists is not listed. It is false for such a
+// ListedPeer returns the pin-release key of a node that the KeyPlan payload lists as a board, with the label of its pair: the slot map
+// names it with a P-384 pin-release key in slot 87 and a P-384 wrapping key, and the wrapping key is the P-384 half of an entry of
+// node_keys whose label is in recipients. A board that was taken out of all lists is not listed. The key is nil for such a
 // node, and an error is a payload that is refused. Revocations are not in the KeyPlan: the caller checks them.
 //
 // The rules of the recipients hold for the whole plan (CheckPairPlan), so a plan that names a board in one of the three
 // lists and not in the others is refused, and no board is listed by it. A plan with no recipients lists no board.
-func ListedPeer(payload []byte, node string) (*ecdsa.PublicKey, bool, error) {
+func ListedPeer(payload []byte, node string) (pub *ecdsa.PublicKey, label string, err error) {
 	slotMap, err := SlotMapOf(payload)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	recipients, err := recipientsOf(payload)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	recovery, err := keyListOf(payload, "recovery_keys")
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	nodeKeys, err := keyListOf(payload, "node_keys")
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	pairs, err := CheckPairPlan(recipients, recovery, nodeKeys, slotMap)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	signer, ok := SignerKey(slotMap, node)
 	if node == "" || !ok {
-		return nil, false, nil
+		return nil, "", nil
 	}
-	pub, ok := p384Key(signer.GetPublicKey())
+	pub, ok = p384Key(signer.GetPublicKey())
 	if !ok {
-		return nil, false, nil
+		return nil, "", nil
 	}
 	for _, n := range slotMap {
 		if n.GetNode() != node {
@@ -91,13 +91,14 @@ func ListedPeer(payload []byte, node string) (*ecdsa.PublicKey, bool, error) {
 			if k.GetPurpose() != wrappingPurpose {
 				continue
 			}
-			if _, ok := pairs.NodeOf(k.GetPublicKey()); !ok {
-				return nil, false, nil
+			pair, ok := pairs.NodeOf(k.GetPublicKey())
+			if !ok {
+				return nil, "", nil
 			}
-			return pub, true, nil
+			return pub, pair.Label, nil
 		}
 	}
-	return nil, false, nil
+	return nil, "", nil
 }
 
 func p384Key(spki []byte) (*ecdsa.PublicKey, bool) {

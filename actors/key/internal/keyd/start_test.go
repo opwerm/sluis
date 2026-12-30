@@ -353,9 +353,10 @@ func TestSignatureWaitsForItsAuditFact(t *testing.T) {
 
 // lockProbe is an Auditor that records whether loadMu was free while the fact was being emitted.
 type lockProbe struct {
-	srv  *Server
-	held atomic.Int64
-	seen atomic.Int64
+	Auditor // no declaration is taken
+	srv     *Server
+	held    atomic.Int64
+	seen    atomic.Int64
 }
 
 func (p *lockProbe) Emit(context.Context, Event) error {

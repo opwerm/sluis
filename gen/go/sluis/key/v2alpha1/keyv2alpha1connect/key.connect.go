@@ -58,6 +58,9 @@ const (
 	KeyServiceTokenKeyProcedure = "/sluis.key.v2alpha1.KeyService/TokenKey"
 	// KeyAdminServiceRevokeProcedure is the fully-qualified name of the KeyAdminService's Revoke RPC.
 	KeyAdminServiceRevokeProcedure = "/sluis.key.v2alpha1.KeyAdminService/Revoke"
+	// KeyAdminServiceDescribeNodeProcedure is the fully-qualified name of the KeyAdminService's
+	// DescribeNode RPC.
+	KeyAdminServiceDescribeNodeProcedure = "/sluis.key.v2alpha1.KeyAdminService/DescribeNode"
 	// KeyAdminServiceRotateStoreKeyProcedure is the fully-qualified name of the KeyAdminService's
 	// RotateStoreKey RPC.
 	KeyAdminServiceRotateStoreKeyProcedure = "/sluis.key.v2alpha1.KeyAdminService/RotateStoreKey"
@@ -354,6 +357,10 @@ func (UnimplementedKeyServiceHandler) TokenKey(context.Context, *connect.Request
 // KeyAdminServiceClient is a client for the sluis.key.v2alpha1.KeyAdminService service.
 type KeyAdminServiceClient interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error)
+	// DescribeNode says what a declaration that withdraws a node names, and what would be lost with it, from the KeyPlan of the key@ that
+	// answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
+	// hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
+	DescribeNode(context.Context, *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error)
 	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
 	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
@@ -376,6 +383,12 @@ func NewKeyAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(keyAdminServiceMethods.ByName("Revoke")),
 			connect.WithClientOptions(opts...),
 		),
+		describeNode: connect.NewClient[v2alpha1.DescribeNodeRequest, v2alpha1.DescribeNodeResponse](
+			httpClient,
+			baseURL+KeyAdminServiceDescribeNodeProcedure,
+			connect.WithSchema(keyAdminServiceMethods.ByName("DescribeNode")),
+			connect.WithClientOptions(opts...),
+		),
 		rotateStoreKey: connect.NewClient[v2alpha1.RotateStoreKeyRequest, v2alpha1.RotateStoreKeyResponse](
 			httpClient,
 			baseURL+KeyAdminServiceRotateStoreKeyProcedure,
@@ -388,12 +401,18 @@ func NewKeyAdminServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 // keyAdminServiceClient implements KeyAdminServiceClient.
 type keyAdminServiceClient struct {
 	revoke         *connect.Client[v2alpha1.RevokeRequest, v2alpha1.RevokeResponse]
+	describeNode   *connect.Client[v2alpha1.DescribeNodeRequest, v2alpha1.DescribeNodeResponse]
 	rotateStoreKey *connect.Client[v2alpha1.RotateStoreKeyRequest, v2alpha1.RotateStoreKeyResponse]
 }
 
 // Revoke calls sluis.key.v2alpha1.KeyAdminService.Revoke.
 func (c *keyAdminServiceClient) Revoke(ctx context.Context, req *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error) {
 	return c.revoke.CallUnary(ctx, req)
+}
+
+// DescribeNode calls sluis.key.v2alpha1.KeyAdminService.DescribeNode.
+func (c *keyAdminServiceClient) DescribeNode(ctx context.Context, req *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error) {
+	return c.describeNode.CallUnary(ctx, req)
 }
 
 // RotateStoreKey calls sluis.key.v2alpha1.KeyAdminService.RotateStoreKey.
@@ -404,6 +423,10 @@ func (c *keyAdminServiceClient) RotateStoreKey(ctx context.Context, req *connect
 // KeyAdminServiceHandler is an implementation of the sluis.key.v2alpha1.KeyAdminService service.
 type KeyAdminServiceHandler interface {
 	Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error)
+	// DescribeNode says what a declaration that withdraws a node names, and what would be lost with it, from the KeyPlan of the key@ that
+	// answers and the store. It withdraws nothing. With wait_seconds it makes the wraps that key@ makes in any case, now instead of within the
+	// hour, and counts after that. A node that Revoke would refuse to withdraw is refused here with the same reason.
+	DescribeNode(context.Context, *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error)
 	// RotateStoreKey makes the next generation of the data key of one KV store (ADR 0047) or of one key of a program (ADR 0093). What is sealed from then on uses it, and
 	// the older generations stay and open what they sealed. No declaration is needed: it takes nothing away.
 	RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error)
@@ -422,6 +445,12 @@ func NewKeyAdminServiceHandler(svc KeyAdminServiceHandler, opts ...connect.Handl
 		connect.WithSchema(keyAdminServiceMethods.ByName("Revoke")),
 		connect.WithHandlerOptions(opts...),
 	)
+	keyAdminServiceDescribeNodeHandler := connect.NewUnaryHandler(
+		KeyAdminServiceDescribeNodeProcedure,
+		svc.DescribeNode,
+		connect.WithSchema(keyAdminServiceMethods.ByName("DescribeNode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	keyAdminServiceRotateStoreKeyHandler := connect.NewUnaryHandler(
 		KeyAdminServiceRotateStoreKeyProcedure,
 		svc.RotateStoreKey,
@@ -432,6 +461,8 @@ func NewKeyAdminServiceHandler(svc KeyAdminServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case KeyAdminServiceRevokeProcedure:
 			keyAdminServiceRevokeHandler.ServeHTTP(w, r)
+		case KeyAdminServiceDescribeNodeProcedure:
+			keyAdminServiceDescribeNodeHandler.ServeHTTP(w, r)
 		case KeyAdminServiceRotateStoreKeyProcedure:
 			keyAdminServiceRotateStoreKeyHandler.ServeHTTP(w, r)
 		default:
@@ -445,6 +476,10 @@ type UnimplementedKeyAdminServiceHandler struct{}
 
 func (UnimplementedKeyAdminServiceHandler) Revoke(context.Context, *connect.Request[v2alpha1.RevokeRequest]) (*connect.Response[v2alpha1.RevokeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.key.v2alpha1.KeyAdminService.Revoke is not implemented"))
+}
+
+func (UnimplementedKeyAdminServiceHandler) DescribeNode(context.Context, *connect.Request[v2alpha1.DescribeNodeRequest]) (*connect.Response[v2alpha1.DescribeNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.key.v2alpha1.KeyAdminService.DescribeNode is not implemented"))
 }
 
 func (UnimplementedKeyAdminServiceHandler) RotateStoreKey(context.Context, *connect.Request[v2alpha1.RotateStoreKeyRequest]) (*connect.Response[v2alpha1.RotateStoreKeyResponse], error) {

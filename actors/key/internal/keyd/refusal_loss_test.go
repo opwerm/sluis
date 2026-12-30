@@ -53,6 +53,14 @@ func (a *lostAuditor) Emit(ctx context.Context, ev Event) error {
 	return EmitFact(ctx, a.e, ev)
 }
 
+func (a *lostAuditor) Prepare(ctx context.Context, ev Event) (string, []byte, error) {
+	return PrepareFact(ctx, a.e, ev)
+}
+
+func (a *lostAuditor) Send(ctx context.Context, id string, record []byte) error {
+	return a.e.SendMessage(ctx, id, record)
+}
+
 // waitLost waits for the emitter's total to reach want, then checks that it stays there: a refusal counted twice, or a summary
 // counted as one, would show.
 func waitLost(t *testing.T, a *lostAuditor, want int64) {

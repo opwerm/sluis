@@ -13,6 +13,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -671,6 +672,22 @@ type recorder struct {
 	events  []Event
 	corr    []string // the correlation id of the context of each Emit
 	failing bool
+	step    func(name string) // called before a Prepare and before a Send, when it is set
+	// refuseID is a message id that is too old for a record of now.
+	refuseID string
+}
+
+func (r *recorder) at(name string) {
+	if r.step != nil {
+		r.step(name)
+	}
+}
+
+// fail makes the transport refuse, or take again, what comes.
+func (r *recorder) fail(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failing = on
 }
 
 func (r *recorder) Emit(ctx context.Context, ev Event) error {
@@ -681,6 +698,46 @@ func (r *recorder) Emit(ctx context.Context, ev Event) error {
 	if r.failing {
 		return errors.New("transport down")
 	}
+	return nil
+}
+
+// prepared is the events behind the messages that Prepare made, by their bytes: a key@ that starts again sends what an earlier one kept.
+var (
+	prepared   sync.Map
+	preparedID atomic.Int64
+)
+
+// Prepare makes a message of the event. An event that was prepared under an id keeps it, as in the library.
+func (r *recorder) Prepare(_ context.Context, ev Event) (string, []byte, error) {
+	r.at("prepare")
+	if ev.MessageID != "" && ev.MessageID == r.refuseID {
+		return "", nil, errors.New("the id is too old")
+	}
+	if ev.MessageID == "" {
+		ev.MessageID = fmt.Sprintf("fact-%d", preparedID.Add(1))
+	}
+	record, err := json.Marshal(ev)
+	if err != nil {
+		return "", nil, err
+	}
+	prepared.Store(string(record), ev)
+	return ev.MessageID, record, nil
+}
+
+// Send keeps the event of a message that arrives; one that the transport does not take is not kept.
+func (r *recorder) Send(ctx context.Context, id string, record []byte) error {
+	r.at("send")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ev, ok := prepared.Load(string(record))
+	if !ok || ev.(Event).MessageID != id {
+		return errors.New("not a message of this id")
+	}
+	if r.failing {
+		return errors.New("transport down")
+	}
+	r.events = append(r.events, ev.(Event))
+	r.corr = append(r.corr, rpc.CorrelationID(ctx))
 	return nil
 }
 

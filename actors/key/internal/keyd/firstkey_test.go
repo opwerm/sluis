@@ -484,7 +484,7 @@ func TestAClosedCacheKeepsNoKey(t *testing.T) {
 	c := newCache(time.Minute, time.Now)
 	c.close()
 	key := []byte("0123456789abcdef0123456789abcdef")
-	e := c.put(keyRef{tenant: "acme", purpose: "chain", generation: 1}, key)
+	e := c.put(keyRef{tenant: "acme", purpose: "chain", generation: 1}, key, 0)
 	if c.get(keyRef{tenant: "acme", purpose: "chain", generation: 1}) != nil {
 		t.Error("a closed cache kept a key")
 	}

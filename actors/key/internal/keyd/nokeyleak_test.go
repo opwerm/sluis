@@ -612,6 +612,7 @@ func TestNoResponseOfKeyAtHasAFieldThatCouldHoldADataKey(t *testing.T) {
 		"TokenKeyResponse.spki_der":              "a public key",
 		"TokenKeyResponse.chain":                 "a certificate chain",
 		"TokenKeyResponse.intermediate_spki_der": "a public key",
+		"DescribeNodeResponse.node_key":          "the public half of a node's pair, as the KeyPlan lists it",
 		// The hand-off calls of the admin socket (handoff.proto).
 		"PrepareResponse.spki_der":          "a public key",
 		"PrepareResponse.attestation":       "the attestation certificates of a card slot: public",

@@ -71,8 +71,8 @@ func TestEnvelopeVector(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	key := unhex(t, vecKey)
-	n.srv.cache.put(keyRef{tenant: "acme", purpose: "data", generation: 1}, bytes.Clone(key))
-	n.srv.cache.put(keyRef{tenant: "globex", purpose: "data", generation: 1}, bytes.Clone(key))
+	n.srv.cache.put(keyRef{tenant: "acme", purpose: "data", generation: 1}, bytes.Clone(key), 0)
+	n.srv.cache.put(keyRef{tenant: "globex", purpose: "data", generation: 1}, bytes.Clone(key), 0)
 	grant := n.grant("session", []string{"acme", "globex"}, []string{"open", "seal"}, time.Minute)
 	env := unhex(t, vecEnv)
 
@@ -151,7 +151,7 @@ func TestOlderGenerationStillOpens(t *testing.T) {
 	n := e.startedNode(nodeOpts{})
 	// A cookie sealed under generation 3, whose key is in the cache, opens: the generation comes from the envelope.
 	key := unhex(t, vecKey)
-	n.srv.cache.put(keyRef{purpose: "cookie", generation: 3}, bytes.Clone(key))
+	n.srv.cache.put(keyRef{purpose: "cookie", generation: 3}, bytes.Clone(key), 0)
 	env, err := sealAt(key, 3, "cookie", testBoundary, "-", "cookie", "s1", []byte("c"))
 	if err != nil {
 		t.Fatal(err)

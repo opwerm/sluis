@@ -44,6 +44,7 @@ const (
 	whatNoKeyItem      = "wrap-without-key"
 	whatExpires        = "item-expires"
 	whatGenerationGone = "generation-gone"
+	whatGenerationFar  = "generation-far"
 	whatOtherKey       = "other-key"
 	noneRemovedCause   = "no wrap for an unlisted recipient is removed"
 )
@@ -281,7 +282,17 @@ func (s *Server) auditFound(ctx context.Context, ref keyRef, what, recipient str
 	if _, dup := s.reported.LoadOrStore(key, struct{}{}); dup {
 		return
 	}
-	slog.Error("the wraps of a data key are not as they should be", "what", what, "purpose", ref.purpose, "generation", ref.generation)
+	// Alarm rules match this message and its fields, so they stay as they are. key names the KV store or the key of a program.
+	line := []any{"what", what, "purpose", ref.purpose, "generation", ref.generation}
+	if scope := ref.owner().scope(); scope != "" {
+		line = append(line, "key", scope)
+	}
+	slog.Error("the wraps of a data key are not as they should be", line...)
+	if what == whatGenerationFar {
+		slog.Error("do not put the number of this generation into least_generations of the KeyPlan unless a board that the plan lists, and that was not stolen, made it: "+
+			"the number can be much too high, and an entry is never lowered. Except when `sluis key rotate` names the number as not finished: "+
+			"then put it there, and rotate again directly after", "key", ref.owner().scope(), "generation", ref.generation)
+	}
 	fields := map[string]any{"op": opRewrap, "what": what, "purpose": ref.purpose, "generation": int64(ref.generation)}
 	if recipient != "" {
 		fields["recipient"] = recipient

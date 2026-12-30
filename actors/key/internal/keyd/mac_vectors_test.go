@@ -93,7 +93,7 @@ func TestMacVectors(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
 	for _, c := range f.Cases {
-		n.srv.cache.put(keyRef{tenant: c.Tenant, purpose: c.Purpose, generation: c.Generation}, unhex(t, c.Key))
+		n.srv.cache.put(keyRef{tenant: c.Tenant, purpose: c.Purpose, generation: c.Generation}, unhex(t, c.Key), 0)
 	}
 	seen := map[string]string{}
 	for _, c := range f.Cases {

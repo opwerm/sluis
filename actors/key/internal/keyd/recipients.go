@@ -41,11 +41,15 @@ type recipient struct {
 
 // recipientSet is the recipients of the KeyPlan as key@ can use them now.
 type recipientSet struct {
-	wrap []recipient // every listed recipient, sorted by label
-	self bool        // this node's own pair is listed as a node, so that the others open what it makes
-	list wrapList
+	wrap []recipient // every listed recipient that is not withdrawn (withdrawn.go), sorted by label
+	self bool        // this node may make a data key: its own pair is listed as a node, so that the others open what it makes
+	list wrapList    // what the plan lists, the withdrawn nodes among it
 	// makers are the pairs whose wraps are opened, by label (datakeys.go).
 	makers map[string]*wrap.PairPublic
+	// withdrawn says that this node itself is withdrawn: nobody opens what it makes.
+	withdrawn bool
+	// pairs is the pairs of the plan, for a look at who was withdrawn since (lookAgain).
+	pairs spin.PlanPairs
 	// events are the audit facts of problems this process has not reported yet. The caller emits them, and not
 	// while it holds loadMu: a slow transport must not hold up the loading of keys.
 	events []Event
@@ -87,7 +91,7 @@ func planPairs(plan *configv2alpha1.KeyPlan) (spin.PlanPairs, error) {
 
 // recipients reads the KeyPlan again and gives its recipients. Every listed recipient has both public halves in the plan,
 // so none is missing, and nothing of a certificate in the store is used: a certificate is only compared with the P-384
-// halves of the plan, and one whose key is none of them is reported and audited, once.
+// halves of the plan, and one whose key is none of them is reported and audited, once. A node that is withdrawn is left out.
 func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	plan, err := readKind(ctx, s, s.plan)
 	if err != nil {
@@ -105,7 +109,7 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	if err != nil {
 		return recipientSet{}, unavailable(reasonStore)
 	}
-	set := recipientSet{list: list}
+	set := recipientSet{list: list, pairs: pairs}
 	if set.makers, err = s.planMakers(plan); err != nil {
 		return recipientSet{}, err
 	}
@@ -139,6 +143,11 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 		}
 	}
 	s.warnOwnPair(pairs)
+	out, err := s.withdrawnOf(ctx, pairs)
+	if err != nil {
+		return recipientSet{}, err
+	}
+	s.withdraw(&set, out)
 	slices.SortFunc(set.wrap, func(a, b recipient) int { return strings.Compare(a.label, b.label) })
 	return set, nil
 }
@@ -267,11 +276,24 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 	for _, r := range recovery {
 		_, _ = fmt.Fprintf(out, "recovery recipient id: %s\n", r)
 	}
+	gone, err := s.withdrawnOf(ctx, pairs)
+	if err != nil {
+		return errors.Join(append(problems, errors.New("store@: the withdrawn nodes cannot be listed"))...)
+	}
+	// Not a failure: the plan still lists it until the reviewed change.
+	for _, label := range slices.Sorted(maps.Keys(gone.nodes)) {
+		by := "by an entry in the store"
+		if gone.nodes[label] {
+			by = "by a declaration on this node"
+		}
+		_, _ = fmt.Fprintf(out, "node withdrawn: %s, %s\n", label, by)
+	}
 	if !s.cfg.CheckWraps {
 		_, _ = fmt.Fprintln(out, "data key wraps: not looked at (check --wraps looks at every tenant)")
 		return errors.Join(problems...)
 	}
-	n, err := s.countWraps(ctx, list, ownLabel)
+	left := list.without(gone.nodes)
+	n, err := s.countWraps(ctx, list, left, ownLabel)
 	if err != nil {
 		return errors.Join(append(problems, err)...)
 	}
@@ -291,8 +313,8 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		problems = append(problems, fmt.Errorf("%d data keys have the item of the key itself and no wrap at all: nobody can open them, and no new key is made in their place", n.noWrap))
 	}
 	// Not a failure: it says when a node may leave the plan. With one node the count says nothing.
-	for _, node := range slices.Sorted(maps.Keys(list.nodes)) {
-		if len(list.nodes) > 1 {
+	for _, node := range slices.Sorted(maps.Keys(left.nodes)) {
+		if len(left.nodes) > 1 {
 			_, _ = fmt.Fprintf(out, "data keys that would be lost if the node %s left now: %d\n", node, n.alone[node])
 		}
 	}

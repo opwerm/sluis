@@ -261,7 +261,7 @@ func decodeLeast(n *yaml.Node, path string) ([]*configv2alpha1.LeastGeneration, 
 		if g := o.take("generation"); g != nil {
 			v, err := strconv.ParseUint(g.Value, 10, 32)
 			if err != nil {
-				return nil, fmt.Errorf("%s: must be a whole number from 1 to 4294967295", o.at("generation"))
+				return nil, fmt.Errorf("%s: must be a whole number from 1 to %d", o.at("generation"), maxLeastGeneration)
 			}
 			l.Generation = uint32(v)
 		}
@@ -272,6 +272,10 @@ func decodeLeast(n *yaml.Node, path string) ([]*configv2alpha1.LeastGeneration, 
 	}
 	return out, nil
 }
+
+// maxLeastGeneration is the highest number that the plan may name as a least generation: the 65,536 numbers above it are left for rotations.
+// A least generation is never to be lowered, so a number that is copied by mistake must leave room too.
+const maxLeastGeneration = 4294901759
 
 // leastGenerations is the least generation for each key that the plan names, after the rules of the list. store@ holds the same
 // rules (rules.rs `key_plan`), with the same paths and words.
@@ -284,6 +288,9 @@ func leastGenerations(plan *configv2alpha1.KeyPlan) (map[owner]uint32, error) {
 		}
 		if l.GetGeneration() == 0 {
 			return nil, fmt.Errorf("least_generations[%d].generation starts at 1", i)
+		}
+		if l.GetGeneration() > maxLeastGeneration {
+			return nil, fmt.Errorf("least_generations[%d].generation is at most %d: a rotation needs a number above it", i, maxLeastGeneration)
 		}
 		if _, twice := out[of]; twice {
 			return nil, fmt.Errorf("least_generations[%d] is listed twice", i)

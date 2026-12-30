@@ -22,7 +22,7 @@ func ToAudit(ev Event) (audit.Event, error) {
 		return audit.Event{}, fmt.Errorf("key: no action %q in the action table", ev.Action)
 	}
 	entity, cause := entityOf(ev)
-	out := audit.Event{Status: audit.StatusSuccess, Tenant: ev.Tenant, ProductObject: ev.Fields, Entity: entity}
+	out := audit.Event{Status: audit.StatusSuccess, Tenant: ev.Tenant, ProductObject: ev.Fields, Entity: entity, MessageID: ev.MessageID}
 	// A summary of the refusal limiter stands for the calls it folded in (unmapped.sluis.suppressed): when it is lost, the
 	// emitter counts that many lost facts, not one.
 	if n, ok := ev.Fields["suppressed"].(int64); ok {
@@ -139,6 +139,16 @@ func entityOf(ev Event) (*audit.Entity, error) {
 		return nameless, fmt.Errorf("the member recipient is not a name")
 	}
 	return &audit.Entity{Type: kind, Name: purpose, UID: recipient, Version: version}, nil
+}
+
+// PrepareFact makes the message of a fact of key@ without sending it: its id and its bytes, for SendMessage of the library.
+func PrepareFact(ctx context.Context, e *audit.Emitter, ev Event) (string, []byte, error) {
+	out, err := ToAudit(ev)
+	if err != nil {
+		return "", nil, err
+	}
+	record, id, err := e.Message(ctx, out)
+	return id, record, err
 }
 
 // EmitFact emits a fact of key@ through the library as its binary does: the event of ToAudit, by the emit that the fact asks
