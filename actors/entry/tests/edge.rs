@@ -21,6 +21,10 @@ use sluis_proto::atoom::transport::v1alpha1::{
 use sluis_proto::sluis::config::v2alpha1::{
     Boundary, InstallationClient, KeyPlan, NodeSlotMap, RateBound, RateLimit, SlotKey,
 };
+use sluis_proto::sluis::console::v2alpha1 as consolepb;
+use sluis_proto::sluis::console::v2alpha1::{
+    OperatorService, OperatorServiceExt, PeopleService, PeopleServiceExt,
+};
 use sluis_proto::sluis::entry::v2alpha1::RateWindow;
 use sluis_proto::sluis::exchange::v2alpha1::{
     ExchangeService, ExchangeServiceExt, TokenExchangeRequest,
@@ -86,6 +90,8 @@ struct Calls {
     /// Every call of `kv`: the method and the request, and the `Authorization` header it came with.
     kv: Vec<(String, Option<String>)>,
     sessions: Vec<(String, Option<String>)>,
+    /// The calls at `console`: the method, the request and the headers.
+    console: Vec<(&'static str, String, http::HeaderMap)>,
 }
 
 #[derive(Default)]
@@ -1163,7 +1169,17 @@ async fn up_front(table: Table, front: Front) -> Up {
         reader: d.join("reader.sock"),
         key: d.join("key.sock"),
         kv: d.join("kv.sock"),
+        console: d.join("console.sock"),
     };
+    fake_server(
+        &sockets.console,
+        "console",
+        OperatorServiceExt::register(
+            Arc::new(FakeConsole(fake.clone())),
+            PeopleServiceExt::register(Arc::new(FakeConsole(fake.clone())), Router::new()),
+        ),
+        &mut stop,
+    );
     fake_server(
         &sockets.kv,
         "kv",
@@ -1214,6 +1230,10 @@ async fn up_front(table: Table, front: Front) -> Up {
     stop.push(tx);
     let mut cfg = config(&socket, &sockets, 0o600);
     cfg.front = front;
+    if front == Front::Console {
+        bundle(&d.join("bundle"));
+        cfg.bundle = Some(d.join("bundle"));
+    }
     tokio::spawn(entry::serve_with(
         cfg,
         async move {
@@ -1250,6 +1270,7 @@ fn config(socket: &Path, sockets: &Sockets, mode: u32) -> Config {
         socket_gid: None,
         sockets: sockets.clone(),
         release: "0.0.0-test".into(),
+        bundle: None,
     }
 }
 
@@ -1349,6 +1370,67 @@ fn reply(status: i32, headers: &[(&str, &str)]) -> HttpReply {
 const AUTHORIZE_Q: &str = "response_type=code&client_id=sluis-cli&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&scope=openid+groups&state=st&nonce=no&code_challenge=cc&code_challenge_method=S256";
 
 // ---------------------------------------------------------------- the tests
+
+/// `console` as `entry` sees it: it keeps what it gets and answers with cookies.
+struct FakeConsole(Arc<Fake>);
+
+macro_rules! fake_console {
+    ($($service:ident: $(($name:ident, $method:literal, $req:ident, $resp:ident)),+;)+) => {
+        $(impl $service for FakeConsole {
+            $(async fn $name(
+                &self,
+                ctx: RequestContext,
+                r: ServiceRequest<'_, consolepb::$req>,
+            ) -> ServiceResult<consolepb::$resp> {
+                self.0.calls.lock().unwrap().console.push((
+                    $method,
+                    format!("{:?}", r.to_owned_message()),
+                    ctx.headers().clone(),
+                ));
+                if let Some((code, reason)) = *self.0.error.lock().unwrap() {
+                    return Err(refusal(code, reason, "secret.field.path"));
+                }
+                Response::ok(consolepb::$resp::default()).map(|a| {
+                    a.with_header(http::header::SET_COOKIE, "__Host-sluis_console=a.b; Path=/")
+                        .with_header(http::header::SET_COOKIE, "__Host-sluis_console_signin=; Path=/")
+                        .with_header("x-inside", "1")
+                })
+            })+
+        })+
+    };
+}
+
+fake_console! {
+    OperatorService:
+        (start_sign_in, "StartSignIn", StartSignInRequest, StartSignInResponse),
+        (finish_sign_in, "FinishSignIn", FinishSignInRequest, FinishSignInResponse),
+        (who_am_i, "WhoAmI", WhoAmIRequest, WhoAmIResponse),
+        (sign_out, "SignOut", SignOutRequest, SignOutResponse);
+    PeopleService:
+        (list_people, "ListPeople", ListPeopleRequest, ListPeopleResponse),
+        (get_person, "GetPerson", GetPersonRequest, GetPersonResponse),
+        (list_sign_ins, "ListSignIns", ListSignInsRequest, ListSignInsResponse),
+        (list_passkeys, "ListPasskeys", ListPasskeysRequest, ListPasskeysResponse),
+        (list_logouts, "ListLogouts", ListLogoutsRequest, ListLogoutsResponse),
+        (prepare_end, "PrepareEnd", PrepareEndRequest, PrepareEndResponse),
+        (confirm_end, "ConfirmEnd", ConfirmEndRequest, ConfirmEndResponse),
+        (prepare_hold, "PrepareHold", PrepareHoldRequest, PrepareHoldResponse),
+        (confirm_hold, "ConfirmHold", ConfirmHoldRequest, ConfirmHoldResponse),
+        (release, "Release", ReleaseRequest, ReleaseResponse),
+        (prepare_remove_passkey, "PrepareRemovePasskey", PrepareRemovePasskeyRequest, PrepareRemovePasskeyResponse),
+        (confirm_remove_passkey, "ConfirmRemovePasskey", ConfirmRemovePasskeyRequest, ConfirmRemovePasskeyResponse);
+}
+
+const HTML: &str = "<!doctype html><title>console</title>";
+const SCRIPT: &str = "/assets/app-0123456789abcdef.js";
+
+/// A bundle as the build of the pages writes one.
+fn bundle(dir: &Path) {
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("index.html"), HTML).unwrap();
+    std::fs::write(dir.join(&SCRIPT[1..]), "console.log(1)").unwrap();
+    std::fs::write(dir.join("third-party-licences.txt"), "MIT").unwrap();
+}
 
 #[tokio::test]
 async fn authorize_is_routed_to_session_with_every_field_of_its_closed_list() {
@@ -6662,4 +6744,468 @@ async fn a_flood_on_the_sessions_service_from_one_address_is_refused_after_its_l
     assert_eq!(rec["api"]["operation"], "sessions_api");
     // The bucket of `kv` is another one.
     assert_eq!(kv_from(&up, A, "Get").await.status, 200);
+}
+
+// ---------------------------------------------------------------- the console front
+
+async fn console_front() -> Up {
+    up_front(me_as("harness-forwarder", 0), Front::Console).await
+}
+
+const VERSION: (&str, &str) = ("Sluis-Console-Api", "1");
+const ORIGIN: (&str, &str) = ("Origin", "https://console.dev.local.test");
+const SAME: (&str, &str) = ("Sec-Fetch-Site", "same-origin");
+const LIST_PEOPLE: &str = "/api/sluis.console.v2alpha1.PeopleService/ListPeople";
+const PREPARE_END: &str = "/api/sluis.console.v2alpha1.PeopleService/PrepareEnd";
+
+fn console_calls(up: &Up) -> Vec<(&'static str, String, http::HeaderMap)> {
+    up.fake.calls.lock().unwrap().console.clone()
+}
+
+/// The member `reason` of a refusal, and that nothing else of the inside is in it.
+fn page_reason(r: &Resp) -> String {
+    assert!(!r.text().contains("secret.field.path"), "{}", r.text());
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(r.h("content-type"), Some("application/problem+json"));
+    v["reason"].as_str().unwrap_or("").to_owned()
+}
+
+/// The files of the bundle, the page for every other address, and the headers of each.
+///
+/// verifies: REQ-SEC-004
+#[tokio::test]
+async fn the_console_front_serves_the_bundle_and_the_page_for_every_other_address() {
+    let up = console_front().await;
+    let csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; \
+               connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    let page = "text/html; charset=utf-8";
+    let cases = [
+        ("/", page, HTML, "no-store"),
+        ("/index.html", page, HTML, "no-store"),
+        ("/callback?code=a&state=b&iss=c", page, HTML, "no-store"),
+        ("/people/workforce%2Fx", page, HTML, "no-store"),
+        (
+            SCRIPT,
+            "text/javascript; charset=utf-8",
+            "console.log(1)",
+            "public, max-age=31536000, immutable",
+        ),
+        (
+            "/third-party-licences.txt",
+            "text/plain; charset=utf-8",
+            "MIT",
+            "no-store",
+        ),
+        // Nothing of these is a name of the table, so each is the page and never a file or a list of files.
+        ("/assets", page, HTML, "no-store"),
+        ("/assets/", page, HTML, "no-store"),
+        (
+            "/assets/../third-party-licences.txt",
+            page,
+            HTML,
+            "no-store",
+        ),
+        ("/../../../../etc/passwd", page, HTML, "no-store"),
+        ("/%2e%2e/%2e%2e/etc/passwd", page, HTML, "no-store"),
+        ("//etc/passwd", page, HTML, "no-store"),
+    ];
+    for (path, content_type, body, cache) in cases {
+        let r = http(&up, "GET", path, &[], b"").await;
+        assert_eq!((r.status, r.text().as_str()), (200, body), "{path}");
+        assert_eq!(r.all("content-type"), [content_type], "{path}");
+        assert_eq!(r.all("cache-control"), [cache], "{path}");
+        assert_eq!(r.all("content-security-policy"), [csp], "{path}");
+        assert_eq!(r.all("x-content-type-options"), ["nosniff"], "{path}");
+        assert_eq!(r.all("referrer-policy"), ["no-referrer"], "{path}");
+        assert!(
+            r.h("strict-transport-security")
+                .is_some_and(|v| v.contains("includeSubDomains")),
+            "{path}"
+        );
+        assert_eq!(r.h("set-cookie"), None, "{path}");
+    }
+    let head = http(&up, "HEAD", "/", &[], b"").await;
+    assert_eq!((head.status, head.body.len()), (200, 0));
+    // The files are the same for everybody, so an answered one makes no record and no call.
+    assert!(up.fake.emitted.lock().unwrap().is_empty());
+    assert!(console_calls(&up).is_empty());
+
+    for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
+        let r = http(&up, method, "/", &[], b"").await;
+        assert_eq!(r.status, 405, "{method}");
+        assert_eq!(r.h("allow"), Some("GET, HEAD"));
+        assert_eq!(r.h("content-security-policy"), Some(csp));
+    }
+    // A page is asked for without a body.
+    let r = http(&up, "GET", "/", &[], b"x").await;
+    assert_eq!(r.status, 400);
+    let rec = last_record(&up);
+    assert_eq!(rec["metadata"]["event_code"], "entry.console_page");
+    assert_eq!(http(&up, "GET", "/healthz", &[], b"").await.status, 200);
+}
+
+/// Every method of the two services reaches `console` under its own name, with the cookies of the console and the headers it decides with,
+/// and with nothing else of the browser. Its cookies come back.
+#[tokio::test]
+async fn the_api_of_the_console_is_handed_on_with_its_own_cookies_only() {
+    let up = console_front().await;
+    let proto = include_str!("../../../proto/sluis/console/v2alpha1/console.proto");
+    let mut service = "";
+    let mut want = Vec::new();
+    for l in proto.lines() {
+        if let Some(s) = l.strip_prefix("service ") {
+            service = s.trim_end_matches(" {");
+        }
+        if let Some(m) = l.trim().strip_prefix("rpc ") {
+            let m = m.split('(').next().unwrap();
+            want.push(m.to_owned());
+            let path = format!("/api/sluis.console.v2alpha1.{service}/{m}");
+            let h = [
+                JSON,
+                VERSION,
+                ORIGIN,
+                SAME,
+                (
+                    "Cookie",
+                    "other=1; __Host-sluis_console=c.d; __Host-sluis=no",
+                ),
+                ("Cookie", "__Host-sluis_console_signin=s.v"),
+                ("Authorization", "Bearer not-for-the-console"),
+                ("X-Other", "1"),
+            ];
+            let r = http(&up, "POST", &path, &h, b"{}").await;
+            assert_eq!(r.status, 200, "{path}: {}", r.text());
+            assert_eq!(r.all("content-type"), ["application/json"]);
+            assert_eq!(r.all("cache-control"), ["no-store"]);
+            assert_eq!(
+                r.all("set-cookie"),
+                [
+                    "__Host-sluis_console=a.b; Path=/",
+                    "__Host-sluis_console_signin=; Path=/"
+                ]
+            );
+            assert_eq!(r.h("x-inside"), None);
+        }
+    }
+    assert_eq!(want.len(), 16);
+    let calls = console_calls(&up);
+    assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), want);
+    for (method, _, h) in &calls {
+        assert_eq!(
+            h["cookie"], "__Host-sluis_console=c.d; __Host-sluis_console_signin=s.v",
+            "{method}"
+        );
+        assert_eq!(h["origin"], ORIGIN.1, "{method}");
+        assert_eq!(h["sec-fetch-site"], "same-origin", "{method}");
+        assert_eq!(h["sluis-console-api"], "1", "{method}");
+        assert!(
+            !h.contains_key("authorization") && !h.contains_key("x-other"),
+            "{method}"
+        );
+    }
+    // The records name the route. The cookies, and who was asked about, are in none.
+    let body = br#"{"person":"workforce/x","signIn":2,"list":"a.b"}"#;
+    let r = http(
+        &up,
+        "POST",
+        PREPARE_END,
+        &[JSON, VERSION, ORIGIN, SAME],
+        body,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(console_calls(&up)[16].1.contains("workforce/x"));
+    let emitted = up.fake.emitted.lock().unwrap().clone();
+    assert_eq!(emitted.len(), 17);
+    assert!(
+        emitted
+            .iter()
+            .all(|e| e["metadata"]["event_code"] == "entry.console_api")
+    );
+    let all = serde_json::to_string(&emitted).unwrap();
+    for word in ["workforce/x", "c.d", "s.v", "not-for-the-console"] {
+        assert!(!all.contains(word), "{word}: {all}");
+    }
+}
+
+/// What a form, a link, an image or a page of another host can send reaches nothing.
+///
+/// verifies: REQ-SEC-040, REQ-SEC-015
+#[tokio::test]
+async fn the_console_front_refuses_what_is_no_call_of_its_pages() {
+    let up = console_front().await;
+    let good: [(&str, &str); 4] = [JSON, VERSION, ORIGIN, SAME];
+    let query = format!("{LIST_PEOPLE}?x=1");
+    let big = vec![b' '; 70_000];
+    let long = format!("__Host-sluis_console={}", "a".repeat(4097));
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        &'a [(&'a str, &'a str)],
+        &'a [u8],
+        u16,
+        &'a str,
+    );
+    let cases: [Case; 18] = [
+        ("GET", LIST_PEOPLE, &good, b"", 405, "REASON_FAILED"),
+        ("HEAD", LIST_PEOPLE, &good, b"", 405, ""),
+        ("PUT", LIST_PEOPLE, &good, b"{}", 405, "REASON_FAILED"),
+        ("OPTIONS", LIST_PEOPLE, &good, b"", 405, "REASON_FAILED"),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[FORM, VERSION, ORIGIN, SAME],
+            b"a=b",
+            415,
+            "REASON_FAILED",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[("Content-Type", "text/plain"), VERSION, ORIGIN, SAME],
+            b"{}",
+            415,
+            "REASON_FAILED",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[VERSION, ORIGIN, SAME],
+            b"{}",
+            415,
+            "REASON_FAILED",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, ORIGIN, SAME],
+            b"{}",
+            400,
+            "REASON_REFRESH",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, ("Sluis-Console-Api", "2"), ORIGIN, SAME],
+            b"{}",
+            400,
+            "REASON_REFRESH",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, VERSION, ORIGIN, ("Sec-Fetch-Site", "same-site")],
+            b"{}",
+            403,
+            "REASON_NOT_ALLOWED",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, VERSION, ORIGIN, ("Sec-Fetch-Site", "none")],
+            b"{}",
+            403,
+            "REASON_NOT_ALLOWED",
+        ),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &good,
+            br#"{"person":"a"}"#,
+            400,
+            "REASON_INVALID",
+        ),
+        ("POST", LIST_PEOPLE, &good, b"", 400, "REASON_INVALID"),
+        ("POST", LIST_PEOPLE, &good, &big, 413, "REASON_FAILED"),
+        ("POST", &query, &good, b"{}", 400, "REASON_INVALID"),
+        (
+            "POST",
+            LIST_PEOPLE,
+            &[JSON, VERSION, ORIGIN, ("Cookie", &long)],
+            b"{}",
+            400,
+            "REASON_INVALID",
+        ),
+        (
+            "POST",
+            "/api/sluis.persons.v2alpha1.PersonsService/Hold",
+            &good,
+            b"{}",
+            404,
+            "REASON_FAILED",
+        ),
+        ("GET", "/api", &[], b"", 404, "REASON_FAILED"),
+    ];
+    for (i, (m, path, h, body, status, reason)) in cases.into_iter().enumerate() {
+        let r = http(&up, m, path, h, body).await;
+        assert_eq!(r.status, status, "{i} {m} {path}: {}", r.text());
+        assert_eq!(r.h("cache-control"), Some("no-store"), "{i}");
+        if m != "HEAD" {
+            assert_eq!(page_reason(&r), reason, "{i} {m} {path}");
+        }
+    }
+    assert!(console_calls(&up).is_empty());
+}
+
+/// The reason of a refusal of `console` passes on this front when it is a word of the contract. Any other word stays inside, and no other
+/// front ever answers with one.
+#[tokio::test]
+async fn a_reason_passes_on_the_console_front_only_and_only_from_the_contract() {
+    let up = console_front().await;
+    let good = [JSON, VERSION, ORIGIN, SAME];
+    let cases = [
+        (
+            ErrorCode::Unauthenticated,
+            "REASON_SIGNED_OUT",
+            401,
+            "REASON_SIGNED_OUT",
+        ),
+        (
+            ErrorCode::PermissionDenied,
+            "REASON_SIGN_IN_AGAIN",
+            403,
+            "REASON_SIGN_IN_AGAIN",
+        ),
+        (ErrorCode::NotFound, "REASON_GONE", 404, "REASON_GONE"),
+        (
+            ErrorCode::ResourceExhausted,
+            "REASON_BUSY",
+            429,
+            "REASON_BUSY",
+        ),
+        (
+            ErrorCode::PermissionDenied,
+            "call_graph",
+            403,
+            "REASON_FAILED",
+        ),
+        (
+            ErrorCode::PermissionDenied,
+            "REASON_UNSPECIFIED",
+            403,
+            "REASON_FAILED",
+        ),
+        (ErrorCode::Unavailable, "engine", 503, "REASON_UNAVAILABLE"),
+    ];
+    for (code, word, status, want) in cases {
+        *up.fake.error.lock().unwrap() = Some((code, word));
+        let r = http(&up, "POST", LIST_PEOPLE, &good, b"{}").await;
+        assert_eq!(r.status, status, "{word}");
+        assert_eq!(page_reason(&r), want, "{word}");
+        assert!(want == word || !r.text().contains(word), "{}", r.text());
+        assert_eq!(r.h("retry-after"), (status == 429).then_some("5"), "{word}");
+    }
+    let other = up_as(me_as("harness-forwarder", 0)).await;
+    *other.fake.error.lock().unwrap() = Some((ErrorCode::NotFound, "REASON_GONE"));
+    let r = http(
+        &other,
+        "POST",
+        &sessions_path("List"),
+        &[JSON],
+        br#"{"person":"a"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    assert!(!r.text().contains("REASON"), "{}", r.text());
+}
+
+/// One bucket for an address over every method, counted before the body is read. The pages stay there, and `console` hears of no refused
+/// call.
+///
+/// verifies: REQ-SEC-051
+#[tokio::test]
+async fn a_flood_on_the_api_of_the_console_from_one_address_is_refused_after_its_limit() {
+    let up = console_front().await;
+    let bound = RateBound {
+        console_address: lim(2, 3600),
+        ..RateBound::default()
+    };
+    *up.fake.rate_bound.lock().unwrap() = Some(bound);
+    let from = |a: &'static str| [JSON, VERSION, ORIGIN, SAME, (XFF, a)];
+    let who = "/api/sluis.console.v2alpha1.OperatorService/WhoAmI";
+    assert_eq!(
+        http(&up, "POST", LIST_PEOPLE, &from(A), b"{}").await.status,
+        200
+    );
+    assert_eq!(http(&up, "POST", who, &from(A), b"{}").await.status, 200);
+    // The body is not JSON, and that is not looked at any more.
+    let r = http(&up, "POST", who, &from(A), b"{{").await;
+    assert_eq!((r.status, r.h("retry-after")), (429, Some("5")));
+    assert_eq!(page_reason(&r), "REASON_BUSY");
+    assert_eq!(last_record(&up)["status_code"], "rate_console_address");
+    assert_eq!(http(&up, "GET", "/", &from(A)[4..], b"").await.status, 200);
+    assert_eq!(
+        http(&up, "POST", LIST_PEOPLE, &from(B), b"{}").await.status,
+        200
+    );
+    assert_eq!(console_calls(&up).len(), 3);
+}
+
+/// The identity front and the audit front know nothing of the console, and the console front nothing of them.
+#[tokio::test]
+async fn no_other_front_has_the_console_and_the_console_has_no_other_route() {
+    let good = [JSON, VERSION, ORIGIN, SAME];
+    for front in [Front::Identity, Front::Audit] {
+        let up = up_front(me_as("harness-forwarder", 0), front).await;
+        for path in ["/", "/index.html", SCRIPT, "/people"] {
+            assert_eq!(http(&up, "GET", path, &[], b"").await.status, 404, "{path}");
+        }
+        assert_eq!(
+            http(&up, "POST", LIST_PEOPLE, &good, b"{}").await.status,
+            404
+        );
+        assert!(console_calls(&up).is_empty());
+    }
+    let up = console_front().await;
+    for path in ["/token", "/revoke", SEARCH, &sessions_path("List")] {
+        let r = http(&up, "POST", path, &good, b"{}").await;
+        assert_eq!(r.status, 405, "{path}");
+    }
+    for path in ["/authorize", "/.well-known/openid-configuration", "/jwks"] {
+        assert_eq!(
+            http(&up, "GET", path, &[], b"").await.text(),
+            HTML,
+            "{path}"
+        );
+    }
+}
+
+/// A console front without a bundle does not start, and no other front takes one.
+#[tokio::test]
+async fn a_front_starts_only_with_the_bundle_that_is_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let s = |n: &str| d.join(n);
+    let sockets = Sockets {
+        session: s("a"),
+        exchange: s("b"),
+        store: s("c"),
+        audit: s("d"),
+        reader: s("e"),
+        key: s("f"),
+        kv: s("g"),
+        console: s("h"),
+    };
+    bundle(&s("bundle"));
+    let cases = [
+        (Front::Console, None),
+        (Front::Console, Some(s("nothing"))),
+        (Front::Identity, Some(s("bundle"))),
+        (Front::Audit, Some(s("bundle"))),
+    ];
+    for (front, at) in cases {
+        let socket = s("entry.sock");
+        let mut cfg = config(&socket, &sockets, 0o600);
+        cfg.front = front;
+        cfg.bundle = at;
+        let done = entry::serve_with(
+            cfg,
+            std::future::pending(),
+            0,
+            me_as("harness-forwarder", 0),
+        );
+        let got = tokio::time::timeout(Duration::from_secs(5), done).await;
+        assert!(got.expect("it does not start").is_err(), "{front:?}");
+        assert!(!socket.exists(), "{front:?}");
+    }
 }

@@ -193,6 +193,8 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("RateBound", "kv_address.window", Duration),
     ("RateBound", "sessions_address.limit", Show),
     ("RateBound", "sessions_address.window", Duration),
+    ("RateBound", "console_address.limit", Show),
+    ("RateBound", "console_address.window", Duration),
     ("KvStore", "groups[]", Show),
     ("KvStore", "max_versions", Show),
     ("KvStore", "cas_required", Show),

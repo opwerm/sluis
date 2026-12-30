@@ -99,6 +99,8 @@ pub(crate) enum Form {
     Problem,
     /// Problem details with `code`, the Connect code, for the clients of a Connect service.
     Connect,
+    /// As [`Form::Connect`], and with `reason`, a word of the contract of the console, for its pages. No other route tells a reason.
+    Console,
 }
 
 impl Form {
@@ -107,6 +109,7 @@ impl Form {
         match route {
             "token" | "device_authorization" | "revoke" => Self::OAuth,
             "kv" | "search" | "sessions_api" | "persons_api" => Self::Connect,
+            crate::console::API_ROUTE => Self::Console,
             _ => Self::Problem,
         }
     }
@@ -114,7 +117,7 @@ impl Form {
     pub(crate) const fn content_type(self) -> &'static str {
         match self {
             Self::OAuth => "application/json",
-            Self::Problem | Self::Connect => "application/problem+json",
+            Self::Problem | Self::Connect | Self::Console => "application/problem+json",
         }
     }
 }
@@ -131,6 +134,8 @@ pub(crate) struct Refuse {
     code: Option<&'static str>,
     /// A `grant_type` this boundary does not serve, which has an `error` of its own (RFC 6749 section 5.2).
     unsupported_grant: bool,
+    /// The reason that a page of the console gets ([`Form::Console`]): a name of the contract's enumeration.
+    page: Option<&'static str>,
 }
 
 impl Refuse {
@@ -141,7 +146,21 @@ impl Refuse {
             allow: None,
             code: None,
             unsupported_grant: false,
+            page: None,
         }
+    }
+
+    /// The same refusal with a reason for a page of the console.
+    pub(crate) const fn with_page_reason(self, reason: &'static str) -> Self {
+        Self {
+            page: Some(reason),
+            ..self
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn page_reason(&self) -> Option<&'static str> {
+        self.page
     }
 
     pub(crate) const fn unsupported_grant() -> Self {
@@ -194,6 +213,11 @@ pub(crate) fn body(r: &Refuse, form: Form) -> String {
         Form::Connect => {
             let code = r.code.unwrap_or(p.code);
             problem_details(p, &format!(r#""code":"{code}","#))
+        }
+        Form::Console => {
+            let code = r.code.unwrap_or(p.code);
+            let reason = r.page.unwrap_or(crate::console::reason_of(p.status));
+            problem_details(p, &format!(r#""code":"{code}","reason":"{reason}","#))
         }
     }
 }
@@ -342,6 +366,51 @@ mod tests {
         ] {
             let v = parsed(&Refuse::rpc(code), Form::Connect);
             assert_eq!((&v["code"], &v["status"]), (&json!(word), &json!(status)));
+        }
+    }
+
+    /// A page of the console always gets a reason, and no other route tells one, whatever the refusal holds.
+    #[test]
+    fn only_the_console_is_told_a_reason() {
+        for (status, reason) in [
+            (400, "REASON_INVALID"),
+            (404, "REASON_FAILED"),
+            (405, "REASON_FAILED"),
+            (413, "REASON_FAILED"),
+            (415, "REASON_FAILED"),
+            (429, "REASON_BUSY"),
+            (500, "REASON_FAILED"),
+            (501, "REASON_FAILED"),
+            (503, "REASON_UNAVAILABLE"),
+            (504, "REASON_UNAVAILABLE"),
+        ] {
+            let v = parsed(&Refuse::new(status, "any"), Form::Console);
+            assert_eq!(v["reason"], reason, "{status}");
+            assert_eq!(v["code"], row(status).code, "{status}");
+            assert_eq!(v.as_object().unwrap().len(), 5, "{status}");
+        }
+        let told = Refuse::rpc(ErrorCode::FailedPrecondition).with_page_reason("REASON_SELF");
+        let v = parsed(&told, Form::Console);
+        assert_eq!(
+            (&v["reason"], &v["code"]),
+            (&json!("REASON_SELF"), &json!("failed_precondition"))
+        );
+        for form in [Form::OAuth, Form::Problem, Form::Connect] {
+            assert!(!body(&told, form).contains("REASON"), "{form:?}");
+        }
+        assert_eq!(Form::of("console_api"), Form::Console);
+        for route in [
+            "",
+            "health",
+            "console_page",
+            "kv",
+            "search",
+            "sessions_api",
+            "persons_api",
+            "token",
+            "authorize",
+        ] {
+            assert_ne!(Form::of(route), Form::Console, "{route}");
         }
     }
 

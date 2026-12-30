@@ -102,6 +102,8 @@ pub struct Limits {
     pub kv_address: Rate,
     /// The services of an operator over another person, their sign-ins and holds, every method, per source address.
     pub sessions_address: Rate,
+    /// The API of the console, every method, per source address.
+    pub console_address: Rate,
 }
 
 impl Default for Limits {
@@ -113,7 +115,8 @@ impl Default for Limits {
     /// (a mistyped code, the decision), and one code may be entered five times in ten minutes.
     /// An address may call the key-value service 600 times a minute: ten a second for as long as it likes, in a burst of
     /// 600, so a cluster that reads a few hundred secrets at once stays inside. Each call costs one write of the bucket and
-    /// its audit record. The calls over another person's sign-ins are an operator's, typed by hand: sixty a minute.
+    /// its audit record. The calls over another person's sign-ins are an operator's, typed by hand: sixty a minute. A page of the
+    /// console makes a handful of calls when it opens, and operators can share an address: 240 a minute.
     fn default() -> Self {
         Self {
             token_client: Rate::per_minute(1200),
@@ -129,6 +132,7 @@ impl Default for Limits {
             },
             kv_address: Rate::per_minute(600),
             sessions_address: Rate::per_minute(60),
+            console_address: Rate::per_minute(240),
         }
     }
 }
@@ -155,6 +159,7 @@ impl Limits {
             device_user_code: pick(&b.device_user_code, d.device_user_code),
             kv_address: pick(&b.kv_address, d.kv_address),
             sessions_address: pick(&b.sessions_address, d.sessions_address),
+            console_address: pick(&b.console_address, d.console_address),
         }
     }
 }
@@ -175,7 +180,7 @@ pub struct Refused {
 ///
 /// [`Refused`], naming the first field that is out of bounds.
 pub fn check(b: &RateBound) -> Result<(), Refused> {
-    let fields: [(&Field, [&'static str; 2]); 10] = [
+    let fields: [(&Field, [&'static str; 2]); 11] = [
         (
             &b.token_client,
             ["token_client.limit", "token_client.window"],
@@ -212,6 +217,10 @@ pub fn check(b: &RateBound) -> Result<(), Refused> {
         (
             &b.sessions_address,
             ["sessions_address.limit", "sessions_address.window"],
+        ),
+        (
+            &b.console_address,
+            ["console_address.limit", "console_address.window"],
         ),
     ];
     for (m, [limit, window]) in fields {

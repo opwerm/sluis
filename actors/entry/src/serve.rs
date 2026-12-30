@@ -13,6 +13,7 @@ use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::audit::Auditor;
+use crate::bundle::Bundle;
 use crate::handler::{State, handle};
 use crate::routes::Front;
 
@@ -32,6 +33,8 @@ pub struct Sockets {
     pub audit: PathBuf,
     /// `reader`, for the audit front.
     pub reader: PathBuf,
+    /// `console`, for the console front.
+    pub console: PathBuf,
     /// key@, for the keyed hash of a source address (`mac` purpose, the boundary's key).
     pub key: PathBuf,
 }
@@ -47,6 +50,7 @@ impl Sockets {
             store: run_dir.join("store").join(format!("{boundary}.sock")),
             audit: run_dir.join("audit").join(boundary).join("emit.sock"),
             reader: run_dir.join("reader").join(format!("{boundary}.sock")),
+            console: run_dir.join("console").join(format!("{boundary}.sock")),
             key: run_dir
                 .join("key")
                 .join(boundary)
@@ -74,6 +78,8 @@ pub struct Config {
     pub socket_gid: Option<u32>,
     /// The actors it calls.
     pub sockets: Sockets,
+    /// The directory of the console's pages: for [`Front::Console`], and for no other front.
+    pub bundle: Option<PathBuf>,
     /// The release, for the audit record (`sluis_version`).
     pub release: String,
 }
@@ -167,7 +173,16 @@ async fn serve_inner(
         key_socket: None,
         now: None,
     })?;
-    let state = Arc::new(State::new(cfg.front, &cfg.sockets, audit));
+    // Before the socket is there: a front whose pages cannot be read never says that it serves.
+    let bundle = match (cfg.front, &cfg.bundle) {
+        (Front::Console, Some(dir)) => Some(Bundle::load(dir).context("the console's pages")?),
+        (Front::Console, None) => {
+            bail!("the front console needs --bundle, the directory of its pages")
+        }
+        (_, Some(_)) => bail!("only the front console serves pages: --bundle is refused"),
+        (_, None) => None,
+    };
+    let state = Arc::new(State::new(cfg.front, &cfg.sockets, bundle, audit));
     let peers = Arc::new(peers);
     let listener = listen(&cfg.socket, cfg.socket_mode, cfg.socket_gid)?;
     tracing::info!(actor = "entry", boundary = %cfg.boundary, "listening");

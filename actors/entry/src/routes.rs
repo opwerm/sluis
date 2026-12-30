@@ -11,6 +11,8 @@ pub enum Front {
     Identity,
     /// The audit front: the reader's Search.
     Audit,
+    /// The front of the console's host: the files of its pages, and its API under `/api/` (ADR 0027, ADR 0111).
+    Console,
 }
 
 /// `grant_type` of RFC 8693 section 2.1.
@@ -281,6 +283,19 @@ pub(crate) const PERSONS_API_LIST_HOLDS: &[&str] = &[];
 pub(crate) const PERSONS_API_LIST_PASSKEYS: &[&str] = &["person"];
 pub(crate) const PERSONS_API_REMOVE_PASSKEY: &[&str] = &["person", "passkey"];
 
+/// The requests of the console's `OperatorService` and `PeopleService` (ADR 0111), by the proto names; the cookies are headers.
+pub(crate) const CONSOLE_NONE: &[&str] = &[];
+pub(crate) const CONSOLE_START_SIGN_IN: &[&str] = &["again"];
+pub(crate) const CONSOLE_FINISH_SIGN_IN: &[&str] = &["code", "state", "iss"];
+pub(crate) const CONSOLE_PERSON: &[&str] = &["person"];
+pub(crate) const CONSOLE_PREPARE_END: &[&str] = &["person", "all", "sign_in", "agent", "list"];
+pub(crate) const CONSOLE_PREPARE_HOLD: &[&str] = &["person", "reason"];
+pub(crate) const CONSOLE_PREPARE_REMOVE_PASSKEY: &[&str] = &["person", "passkey"];
+pub(crate) const CONSOLE_CONFIRM: &[&str] = &["person", "handle"];
+
+#[cfg(test)]
+pub(crate) use tests::fields as fields_of;
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -295,7 +310,7 @@ mod tests {
     const PERSONS: &str = include_str!("../../../proto/sluis/persons/v2alpha1/persons.proto");
 
     /// The field names of `message <name> { ... }`: the identifier before ` = <number>;`.
-    fn fields(proto: &str, name: &str) -> BTreeSet<String> {
+    pub(crate) fn fields(proto: &str, name: &str) -> BTreeSet<String> {
         let start = proto
             .find(&format!("message {name} {{"))
             .unwrap_or_else(|| panic!("no message {name}"));

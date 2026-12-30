@@ -93,7 +93,7 @@ judge_restore() {
         .github/workflows/* | .github/actions/* | .github/devbox/* | .github/dependabot.yaml) return 0 ;;
         .golangci.yaml | .goreleaser.yaml | tools/ci/*) return 0 ;;
         # The other actors and drivers, and the parts of the kits that the programs under test are not built of.
-        actors/adapter-upstream-oidc/* | actors/ca/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
+        actors/adapter-upstream-oidc/* | actors/ca/* | actors/console/* | actors/entry/* | actors/exchange/* | actors/indexer/*) return 0 ;;
         actors/policy/* | actors/programs/* | actors/reader/* | actors/session/* | actors/signer/* | actors/writer/*) return 0 ;;
         actors/README.md | drivers/README.md | drivers/indexer/* | drivers/writer/* | cli/README.md) return 0 ;;
         kits/go/clientauth/* | kits/go/groupsclaim/* | kits/go/k8stoken/* | kits/go/lifetime/* | kits/go/tokencert/*) return 0 ;;
@@ -139,7 +139,7 @@ judge() {
         docs/architecture/*.md) ;;
         docs/architecture/*) mark go tools rust -- "$said" ;;
         docs/distribution/dependencies.md | docs/concepts/audit.md) mark go tools -- "$said" ;;
-        docs/reference/bootstrap-file.md | docs/reference/problems.md | docs/reference/policy-schema.cedarschema) mark go rust -- "$said" ;;
+        docs/reference/bootstrap-file.md | docs/reference/contracts.md | docs/reference/problems.md | docs/reference/policy-schema.cedarschema) mark go rust -- "$said" ;;
         docs/reference/cli.md | docs/reference/rules.md | docs/runtimes/bare-metal.md) mark go -- "$said" ;;
         docs/reference/approved-libraries.yaml) mark go -- "$said" ;;
         # Every other page, the website, and the prose at the top: no code job reads them.

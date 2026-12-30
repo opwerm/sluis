@@ -1523,6 +1523,9 @@ actions:
   - {<<: *entry, name: entry.kv, example: {caller: harness-forwarder, operation: kv, activity: {id: 1}, sluis: {route: kv, http_status: 200}}}
   - {<<: *entry, name: entry.sessions_api, example: {caller: harness-forwarder, operation: sessions_api, activity: {id: 1}, sluis: {route: sessions_api, http_status: 200}}}
   - {<<: *entry, name: entry.persons_api, example: {caller: harness-forwarder, operation: persons_api, activity: {id: 1}, sluis: {route: persons_api, http_status: 200}}}
+  - {<<: *entry, name: entry.console_api, example: {caller: harness-forwarder, operation: console_api, activity: {id: 1}, sluis: {route: console_api, http_status: 200}}}
+  # A request for a page of the console that is refused; an answered file writes no record, like a health probe.
+  - {<<: *entry, name: entry.console_page, example: {caller: harness-forwarder, operation: console_page, activity: {id: 2}, status: failure, status_code: method, sluis: {route: console_page, http_status: 405}}}
   - {<<: *entry, name: entry.search, example: {caller: harness-forwarder, operation: search, activity: {id: 1}, sluis: {route: search, http_status: 200}}}
 
   # reader (actors/reader/src/audit.rs): at most 16 tenants for one search.

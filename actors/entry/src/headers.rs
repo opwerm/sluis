@@ -12,11 +12,17 @@ use http::header::{
 use sluis_kit::HEADER_CORRELATION;
 
 use crate::handler::Reply;
+use crate::routes::Front;
 
 /// The strict policy. Its `style-src` holds the hash of the one style sheet of the pages of `session`
 /// (actors/session/internal/sessiond/page.go, `pageStyle`), which a Go test there compares: nothing else inline is allowed.
 const CSP: &str = "default-src 'self'; style-src 'self' 'sha256-+4DVFhz/P+dwYukxdbEZJGNpGxwYBfqBM3HEOzGT2sc='; \
 img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
+
+/// The policy of the console's host, on every answer: the pages load the files of their own host, call their own API, and nothing else
+/// (contracts.md "The API of the console"). It has no exception for a route, because no page of it posts a form.
+const CSP_CONSOLE: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; \
+connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// The one inline script of the form_post page, byte for byte: the text between `<script>` and
 /// `</script>`. The policy below allows exactly this text by its hash, and nothing else inline. The page
@@ -109,7 +115,13 @@ pub(crate) enum Relax {
 /// The page gets a policy of its own only with one asked for in `relax`, and only on the route that serves it: a form_post
 /// page on an HTML 200 of the routes of [`is_form_post`], a page of [`crate::pages`] on its own route. Any other response, and a request
 /// for a policy on another route, gets the strict policy, under which the page's script does not run and nothing is posted.
-pub(crate) fn secure(mut resp: Reply, correlation: &str, route: &str, relax: &Relax) -> Reply {
+pub(crate) fn secure(
+    mut resp: Reply,
+    correlation: &str,
+    front: Front,
+    route: &str,
+    relax: &Relax,
+) -> Reply {
     let relaxed = match relax {
         Relax::None => None,
         Relax::FormPost(origin) => is_form_post(&resp, route)
@@ -123,7 +135,10 @@ pub(crate) fn secure(mut resp: Reply, correlation: &str, route: &str, relax: &Re
     let h = resp.headers_mut();
     h.insert(
         CONTENT_SECURITY_POLICY,
-        relaxed.unwrap_or(HeaderValue::from_static(CSP)),
+        relaxed.unwrap_or(HeaderValue::from_static(match front {
+            Front::Identity | Front::Audit => CSP,
+            Front::Console => CSP_CONSOLE,
+        })),
     );
     h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -149,7 +164,14 @@ mod tests {
     use aws_lc_rs::digest::{SHA256, digest};
     use base64::Engine as _;
 
-    use super::{CSP, CSP_FORM_POST, FORM_POST_SCRIPT, form_post_policy};
+    use super::{CSP, CSP_CONSOLE, CSP_FORM_POST, FORM_POST_SCRIPT, form_post_policy};
+
+    /// The policy of the console is the one that contracts.md gives the build of the pages.
+    #[test]
+    fn the_policy_of_the_console_is_the_one_of_the_contract() {
+        let page = include_str!("../../../docs/reference/contracts.md");
+        assert!(page.contains(&format!("`{CSP_CONSOLE}`")));
+    }
 
     /// The form-action directive is the origin of the response and nothing else: the policy is the fixed part, then the
     /// directive, and every other directive is the fixed part's.
