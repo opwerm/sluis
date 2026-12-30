@@ -34,7 +34,7 @@ func TestMacRefusesTheRefreshSuccessorLabelToEveryActorButSession(t *testing.T) 
 	}
 	// The test must reach the label check for the other actors: each holds the rule for Mac on the boundary key.
 	others := 0
-	for _, actor := range []string{"entry", "ca", "exchange", "console", "signer", "policy", "reader", "indexer", "writer", "adapter-github"} {
+	for _, actor := range []string{"entry", "ca", "exchange", "signer", "policy", "reader", "indexer", "writer", "adapter-github"} {
 		if !registry.KeyAllows(actor, registry.ScopeBoundary, "mac", "mac") {
 			continue
 		}

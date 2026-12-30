@@ -246,6 +246,38 @@ func TestRowsProbeEveryDistinctUIDAndGroups(t *testing.T) {
 	}
 }
 
+// The front of the people and the front of the console's host have one uid, so the console's guard lets both in, and only the group of
+// its socket tells them apart (ADR 0111). entry that gets past is a violation, although the registry lets entry call the console.
+func TestTheFrontOfThePeopleDoesNotReachTheConsole(t *testing.T) {
+	console := byID(t)["console"]
+	people := Row{Label: "entry", Caller: "entry"}
+	front := Row{Label: "entry-console", Caller: "entry", borrowed: true, reaches: borrowers["entry-console"].reaches}
+	if !console.Allowed("entry") {
+		t.Fatal("the registry does not let entry call the console, so nothing is tested")
+	}
+	if people.Allowed(console) || !front.Allowed(console) {
+		t.Errorf("entry allowed = %t, its console front allowed = %t", people.Allowed(console), front.Allowed(console))
+	}
+	if !Judge(people, console, Result{Outcome: Reached, Detail: "permission_denied/REASON_NOT_ALLOWED"}).Violated {
+		t.Error("the front of the people that reaches the console is not a violation")
+	}
+	if v := Judge(people, console, Result{Outcome: Socket, Detail: "EACCES"}); v.Violated {
+		t.Errorf("the front of the people refused at the socket is a violation: %s", v.Why)
+	}
+	for _, n := range allNames() {
+		if n != "entry" && console.Allowed(n) {
+			t.Errorf("%s may call the console", n)
+		}
+	}
+	for label, ids := range otherFront {
+		for _, id := range ids {
+			if _, ok := byID(t)[id]; !ok {
+				t.Errorf("%s: %s is no target", label, id)
+			}
+		}
+	}
+}
+
 // A borrower must reach only what it is listed with, and only what the registry lets its caller reach; the audit front
 // must not reach entry's key@ socket (ADR 0028: it holds no key), which the registry alone would allow it.
 func TestABorrowerIsHeldToItsOwnTargets(t *testing.T) {

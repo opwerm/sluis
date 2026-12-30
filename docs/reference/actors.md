@@ -95,10 +95,10 @@ The operator API, as the browser's backend: it turns the operator's cookie into 
 - **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S10. Rust unless its design names a serious trade-off; the single-page application is TypeScript.
 - **Placement:** in the front installation; any number of instances; on bare-metal, serverless, kubernetes.
-- **Ports:** `data`, `keys`, `audit-emit`.
+- **Ports:** `data`.
 - **Calls:** `signin`.
 - **Egress:** none.
-- **Key purposes:** `data` (open), `pseudonym` (mac).
+- **Key purposes:** none.
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0027](/decisions/0027-the-console/), [ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/).
 - **Requirement areas:** [UX](/requirements/ux/), [OPS](/requirements/ops/), [DATA](/requirements/data/).
 - **Standards:** ST-97 ConnectRPC / gRPC / Protobuf.

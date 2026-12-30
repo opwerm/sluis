@@ -159,10 +159,9 @@ impl Commands for Reader {
                 socket: s.service,
                 mode: 0o660,
                 socket_gid: s.socket_gid,
-                // planned: Allow::CallGraph. The registry lets `console` call the reader and gives `entry` no
-                // edge to it, while 0028 "The audit front" has the audit `entry` route to the reader, and the
-                // console does not exist yet. Until actors.yaml names the edge, only the audit front's `entry`
-                // may call.
+                // planned: Allow::CallGraph. The registry gives the reader no caller, while 0028 "The audit front" has the
+                // audit `entry` route to it. The console does not call it (0111). Until actors.yaml names the edge, only the
+                // audit front's `entry` may call.
                 allow: Allow::Exact("entry"),
                 default_deadline: DEFAULT_DEADLINE,
             },

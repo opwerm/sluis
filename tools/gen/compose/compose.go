@@ -84,6 +84,9 @@ type actorSpec struct {
 	State   string
 	Joins   []string // registry names whose group the actor joins although the call graph does not say so
 	Publish bool
+	// OtherFront are actors that the call graph lets this one call and that another service of the same executable calls: this one
+	// neither mounts their sockets nor joins their groups. The registry has one row for entry, and its fronts share the row.
+	OtherFront []string
 	// Vkeys mounts the volume of the log verifier keys, read-only, at /etc/sluis/vkeys (the indexer's --verifier-key-dir).
 	Vkeys bool
 	// ReadsDrivers mounts the socket directory of the drivers of another owner, read-only: the reader connects to
@@ -122,8 +125,9 @@ var actorSpecs = map[string]actorSpec{
 	"policy": {Socket: true, Check: true},
 	// kv: as policy. No route of entry leads to it yet, so nothing outside the project reaches it.
 	"kv": {Socket: true, Check: true},
-	// entry has no check command: its health is the forwarder's probe through it.
-	"entry": {Socket: true, Joins: []string{"harness-forwarder"}},
+	// entry has no check command: its health is the forwarder's probe through it. The console is asked by the front of its own host
+	// (consoleFront), so the identity front cannot open its socket.
+	"entry": {Socket: true, Joins: []string{"harness-forwarder"}, OtherFront: []string{"console"}},
 	// The adapter reads its client secret through store@ (UpstreamSecret, REQ-ISO-106): it has no credential volume.
 	"adapter-upstream-oidc": {Socket: true, Check: true, Egress: true},
 	// session and exchange (M2, "the person"): the other actors are reached on the plan's socket layout by default, so
@@ -676,6 +680,9 @@ func (p *plan) build() error {
 			if c.Name == "store" || c.Name == "key" {
 				continue // the data and keys ports, above
 			}
+			if slices.Contains(spec.OtherFront, c.Name) {
+				continue
+			}
 			if cs, ok := actorSpecs[c.Name]; ok && !cs.Socket {
 				continue // an actor that serves no socket (ca in the first working version) has nothing to mount or to join
 			}
@@ -721,8 +728,8 @@ func (p *plan) build() error {
 	}
 
 	// The audit front (ADR 0028): the same executable as entry with the audit route set, its own listener beside entry's,
-	// and no other actor to call but the reader. The registry gives entry no edge to the reader (the console is the
-	// reader's caller there), so the mounts follow what the audit front does, not the call graph.
+	// and no other actor to call but the reader. The registry gives entry no edge to the reader, so the mounts follow what
+	// the audit front does, not the call graph.
 	if p.built["entry"] && p.built["reader"] {
 		p.svcs = append(p.svcs, p.auditFront(b, fwd, driverDir, auditDir))
 	}

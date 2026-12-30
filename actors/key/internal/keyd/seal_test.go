@@ -282,7 +282,7 @@ func TestSealOpenRules(t *testing.T) {
 func TestBoundaryDataKeyNeedsNoGrant(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
-	// exchange seals and opens the boundary data key (keys.yaml lists exchange and console there), console opens it.
+	// exchange seals and opens the boundary data key (keys.yaml lists it alone there).
 	env, err := seal1(n.client("exchange"), "data", "enrolment-token", "", "x", []byte("tok"), nil)
 	if err != nil {
 		t.Fatalf("boundary data without a grant: %v", err)
@@ -291,10 +291,6 @@ func TestBoundaryDataKeyNeedsNoGrant(t *testing.T) {
 	if err != nil || string(pt) != "tok" {
 		t.Fatalf("Open = %q, %v", pt, err)
 	}
-	pt, err = open1(n.client("console"), "data", "enrolment-token", "", "x", env, nil)
-	if err != nil || string(pt) != "tok" {
-		t.Fatalf("console Open = %q, %v", pt, err)
-	}
 	// The tenant's data key and the boundary's are different keys: the envelope of one does not open as the other.
 	if _, err := open1(n.client("exchange"), "data", "enrolment-token", "acme", "x", env, n.grant("exchange", []string{"acme"}, []string{"open"}, time.Minute)); err == nil {
 		t.Error("a boundary value opened as a tenant's")
@@ -302,7 +298,7 @@ func TestBoundaryDataKeyNeedsNoGrant(t *testing.T) {
 }
 
 // The rule check is about the key in its scope. An actor that may use the tenant data key, and has a grant for it,
-// has no right to the boundary data key, which keys.yaml gives to exchange and console only (record 0006).
+// has no right to the boundary data key, which keys.yaml gives to exchange only (record 0006).
 func TestTenantDataRuleIsNoRightToTheBoundaryDataKey(t *testing.T) {
 	e := newTestEnv(t, "development")
 	n := e.startedNode(nodeOpts{})
@@ -310,9 +306,6 @@ func TestTenantDataRuleIsNoRightToTheBoundaryDataKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exchange seals boundary data: %v", err)
 	}
-	// console may open the boundary key but not seal under it.
-	_, err = seal1(n.client("console"), "data", "enrolment-token", "", "x", []byte("tok"), nil)
-	wantRefusal(t, err, connect.CodePermissionDenied, "rule")
 	for _, actor := range []string{"session", "policy", "signer", "ca", "ssh-ca", "adapter-github", "exporter"} {
 		g := n.grant(actor, []string{"acme"}, []string{"seal", "open"}, time.Minute)
 		t.Run(actor, func(t *testing.T) {

@@ -4,7 +4,7 @@
 //   - the registry itself: one row per actor, closed fields, the three families (work, data, keys), the
 //     layer (core or add-on) and whether the actor is built, who is a credential holder (store, exporter,
 //     key and audit's four pieces; never a work actor), the ports (a work actor has exactly a data, a keys
-//     and an audit-emit port and the ports of its job; a port that is not shared belongs to one family;
+//     and an audit-emit port and the ports of its job, but the console has the data port alone; a port that is not shared belongs to one family;
 //     store has its four ports downward), the calls (to actors, never to store or key, which the ports
 //     reach), the edges of a core actor that belong to an add-on (`call_owners`; an unmarked edge from a
 //     core actor to an add-on actor is an error, record 0044), the egress classes, the key purposes' ops, languages, the spikes that gate a Rust row,
@@ -62,6 +62,9 @@ const RUNTIMES = ['bare-metal', 'serverless', 'kubernetes'];
 const OPS = ['seal', 'open', 'sign', 'mac', 'public-key', 'wrap', 'unwrap', 'certify'];
 const CONTRACTS = ['Upstream', 'FactsSource', 'CredentialMinter', 'Provisioner', 'Notifier'];
 const WORK_PORTS = ['data', 'keys', 'audit-emit'];
+// The work actors that have fewer of them, with the ones they have. The console opens nothing and its owner writes the audit records
+// (record 0111). A port that comes back is a new right, so it is changed here too.
+const FEWER_WORK_PORTS = { console: ['data'] };
 const STORE_PORTS = ['config-source', 'secret-source', 'durable', 'temp'];
 const TOP = ['schema', 'ports', 'addons', 'egress_classes', 'actors', 'audit_pieces', 'platform', 'external_callers', 'not_actors'];
 const EXTERNAL_FIELDS = ['name', 'purpose', 'identity', 'key_purposes', 'adrs'];
@@ -187,7 +190,9 @@ function checkActor(a, at, audit) {
     if (def && def.shared !== true && def.family !== a.family && !(isStrList(def.also) && def.also.includes(a.name))) error(`${at}: port ${port} belongs to the ${def.family} family; a port is shared between families only where the port names the actor under \`also\``);
   }
   if (a.family === 'work') {
-    for (const port of WORK_PORTS) if (!ports.includes(port)) error(`${at}: a work actor has a ${port} port`);
+    const must = FEWER_WORK_PORTS[a.name] ?? WORK_PORTS;
+    for (const port of must) if (!ports.includes(port)) error(`${at}: a work actor has a ${port} port`);
+    for (const port of WORK_PORTS) if (!must.includes(port) && ports.includes(port)) error(`${at}: has no ${port} port (record 0111)`);
     if (ports.includes('listener') && a.name !== 'entry') error(`${at}: only entry has a listener`);
     if (a.name === 'entry' && !ports.includes('listener')) error(`${at}: entry has the listener`);
   }

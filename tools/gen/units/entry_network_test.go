@@ -28,7 +28,8 @@ func directives(body string) map[string][]string {
 // The entry actor has no network on a board: both instances of it (the identity front and the audit front) run in a
 // network namespace of their own with no interface, may open Unix sockets and nothing else, may bind no port, and reach
 // only the sockets of the groups they join. The groups of the identity front are the ones its registry row allows: the
-// callees of its calls, the spool of its audit-emit port, and the group of its own listener (the forwarder's). The audit
+// callees of its calls but the console, the spool of its audit-emit port, and the group of its own listener (the
+// forwarder's). The console front has the edge to the console, and no other front has it. The audit
 // front is the same executable with one more edge than the registry row gives entry, to the reader (ADR 0028); the test
 // holds that edge to exactly that one.
 //
@@ -66,6 +67,11 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 	if len(allowed) < 5 {
 		t.Fatalf("only %d groups derived from the registry: %v", len(allowed), allowed)
 	}
+	// The row lets entry call the console, and only one of the three fronts does (record 0111).
+	const consoleGroup = "sluis-console-%i"
+	if !allowed[consoleGroup] {
+		t.Fatal("the registry row of entry does not let it call the console")
+	}
 
 	files := generate(t)
 	for _, tc := range []struct {
@@ -75,7 +81,7 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 	}{
 		{"sluis-entry@.service", nil, "--socket /run/sluis/entry/%i.sock"},
 		{"sluis-entry-audit@.service", []string{"sluis-reader-%i"}, "--socket /run/sluis/entry/%i-audit.sock"},
-		{"sluis-entry-console@.service", []string{}, "--socket /run/sluis/entry/%i-console.sock"},
+		{"sluis-entry-console@.service", []string{consoleGroup}, "--socket /run/sluis/entry/%i-console.sock"},
 	} {
 		body, ok := files[tc.unit]
 		if !ok {
@@ -117,22 +123,25 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 		// The sockets it can reach are the groups it joins.
 		groups := strings.Fields(one("SupplementaryGroups"))
 		for _, g := range groups {
-			if !allowed[g] && !slices.Contains(tc.extra, g) {
+			if g == consoleGroup && !slices.Contains(tc.extra, g) {
+				t.Errorf("%s joins %s: only the console front calls the console", tc.unit, g)
+			} else if !allowed[g] && !slices.Contains(tc.extra, g) {
 				t.Errorf("%s joins %s, which the registry row of entry does not allow", tc.unit, g)
 			}
 		}
 		if tc.extra == nil {
 			// The identity front has every group of the row: a missing edge would be a break of the front, not of isolation,
 			// but the derivation and the unit must agree both ways, so that this test is not satisfied by an empty list.
+			// The one exception is the console: the edge of the row is the console front's.
 			for g := range allowed {
-				if !slices.Contains(groups, g) {
+				if g != consoleGroup && !slices.Contains(groups, g) {
 					t.Errorf("%s lacks %s, which the registry row of entry gives it", tc.unit, g)
 				}
 			}
 		} else {
 			for _, g := range tc.extra {
 				if !slices.Contains(groups, g) {
-					t.Errorf("%s lacks the one edge beyond the row, %s", tc.unit, g)
+					t.Errorf("%s lacks the edge that only this front has, %s", tc.unit, g)
 				}
 			}
 		}

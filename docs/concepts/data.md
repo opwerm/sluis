@@ -109,7 +109,7 @@ An app and a connection are two things. A provider app that serves the whole ins
 Every kind has exactly one writer. For a durable or temp kind it is an actor, named in the registry; the store refuses any other caller, and learns the caller from the transport, never from the request. For a config or secret kind it is infrastructure code or the publishing pipeline.
 
 - **Two named exceptions:** the restore command of store@ writes back what it restores, and the self-scoped kinds `Lease`, `ReplayGuard` and `SpentGrant` have ids that start with the writing actor's name, so each actor writes only under its own.
-- **The console writes two kinds,** `Switch` and `LogLevelOverride`, and routes every other write to the owner, which validates it with its own logic ([ADR 0027](/decisions/0027-the-console/#writes)).
+- **The console writes two kinds at most,** `Switch` and `LogLevelOverride` (neither yet: their pages are planned), and routes every other write to the owner, which validates it with its own logic ([ADR 0027](/decisions/0027-the-console/#writes)).
 - **The owner follows the subject.** `exchange` owns what a tenant has configured, `signin` owns people and their connections, and the adapter that completes a browser flow owns what the flow makes. key@ writes `DataKeyWrap`, and `ca` writes `TrustBundle`.
 - **When two processes seem to need to write one value,** the value is split into two kinds, one per writer.
 

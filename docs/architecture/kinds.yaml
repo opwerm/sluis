@@ -66,8 +66,9 @@
 #               facts source, upstream, notifier); any other parenthesis is a label and is not read.
 #               One named exception to one writer per kind: the
 #               restore command of store@ writes back the kinds it restores, with the verb `restore`, which
-#               the generator gives to `store` on every backed-up kind and no row names. The console writes
-#               only two kinds itself, Switch and LogLevelOverride; every other write is routed to the owner.
+#               the generator gives to `store` on every backed-up kind and no row names. The console will write
+#               only two kinds itself, Switch and LogLevelOverride, each planned until its page is built;
+#               every other write is routed to the owner.
 #   readers     actors with a get/list/watch rule (store@ itself reads config bounds; not listed).
 #               The store writes a change-log row in the same transaction only for a kind that some
 #               actor may watch (exporter@ watches the exportable kinds, key@ watches DataKeyWrap, policy
@@ -1152,12 +1153,13 @@ kinds:
     class: durable
     treatment: plain
     profile: Operable
-    writer: console
+    writer: none yet (console)
+    status: planned
     readers: [the actor named in the id]
     exportable: no
     backed_up: yes
     merge: tighten
-    notes: "Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id <actor>/<switch>. Deleting a switch returns to config, which is not a loosening. The console writes it itself (with LogLevelOverride, the only kinds it writes): no owning actor has domain logic for it."
+    notes: "Tighten-only switches: pause a reconciler, recovery off, sign-in paused. Id <actor>/<switch>. Deleting a switch returns to config, which is not a loosening. Nobody writes it yet. The console will, with the page for it (ADR 0111), and with LogLevelOverride it is the only kind that it writes itself: no owning actor has domain logic for it."
 
   - name: MaintenanceMode
     serves: data
@@ -1557,13 +1559,14 @@ kinds:
     treatment: plain
     profile: Operable
     layer: {group: Logging, layer: operator}
-    writer: console
+    writer: none yet (console)
+    status: planned
     readers: [every actor (its own id only)]
     watched_by: [every actor (its own id only)]
     exportable: no
     backed_up: no
     ttl: {default: 1h, max: 24h}
-    notes: "A run-time loosening (debug), so it expires. The console writes it itself (with Switch, the only kinds it writes): every actor reads its own id."
+    notes: "A run-time loosening (debug), so it expires. Every actor reads its own id. Nobody writes it yet. The console will, with the page for it (ADR 0111), and with Switch it is the only kind that it writes itself."
 
   - name: PredefinedPolicyLinkTemporary
     serves: work

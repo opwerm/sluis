@@ -5,7 +5,6 @@ g sluis-key-drv-dev -
 # the groups of the directories of key@'s callers: key@ makes the directories, so key@ owns the groups
 g sluis-keyc-000-dev 61700
 g sluis-keyc-001-dev 61701
-g sluis-keyc-002-dev 61702
 g sluis-keyc-003-dev 61703
 g sluis-keyc-004-dev 61704
 g sluis-keyc-005-dev 61705

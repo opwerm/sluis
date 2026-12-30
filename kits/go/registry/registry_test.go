@@ -75,7 +75,7 @@ func TestStoreGolden(t *testing.T) {
 func TestConsoleReadsLittle(t *testing.T) {
 	want := []string{"boundary", "installation-client", // its own client
 		"lease", "log-settings", "maintenance-mode", "meter", "replay-guard", "spent-grant", "tenant", "tunables", "usage-emitter", // as every actor
-		"log-level-override", "switch"} // the two kinds that it is the writer of
+		"log-level-override", "switch"} // as every actor, the items about itself
 	var got []string
 	for _, k := range Kinds() {
 		if StoreAllows("console", k.Segment, "get") || StoreAllows("console", k.Segment, "list") || StoreAllows("console", k.Segment, "watch") {
@@ -86,6 +86,38 @@ func TestConsoleReadsLittle(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("console reads %v, want %v", got, want)
+	}
+}
+
+// Beside reading, the console may do nothing here: it is the writer of no kind (what it writes, every actor writes under its own name),
+// it has no key of key@, and it reaches store@ and session alone (ADR 0111). The two kinds that will be its own have no writer yet.
+func TestConsoleHasNoOtherRight(t *testing.T) {
+	for _, k := range Kinds() {
+		if IsWriter("console", k.Segment) && k.Writer != "self" {
+			t.Errorf("console is the writer of %s", k.Name)
+		}
+		for _, verb := range []string{"create", "update", "delete", "apply", "restore", "list_tenants"} {
+			if StoreAllows("console", k.Segment, verb) && !StoreSelfScopedFor("console", k.Segment, verb) {
+				t.Errorf("console may %s %s, whoever it is about", verb, k.Name)
+			}
+		}
+	}
+	for _, name := range []string{"Switch", "LogLevelOverride"} {
+		k, ok := KindByName(name)
+		if !ok || k.Writer != "none yet" {
+			t.Errorf("%s: the writer is %q", name, k.Writer)
+		}
+		for _, a := range Actors() {
+			if StoreAllows(a.Name, k.Segment, "create") || StoreAllows(a.Name, k.Segment, "update") || StoreAllows(a.Name, k.Segment, "delete") {
+				t.Errorf("%s may write %s, which nobody writes yet", a.Name, name)
+			}
+		}
+	}
+	if m := keyRules["console"]; len(m) != 0 {
+		t.Errorf("console has rules at key@: %v", m)
+	}
+	if got := callees["console"]; !slices.Equal(got, []string{"session", "store"}) {
+		t.Errorf("console calls %v, want session and store alone", got)
 	}
 }
 
@@ -145,13 +177,13 @@ func TestKeyGolden(t *testing.T) {
 	}
 }
 
-// The purpose "data" is two keys: the tenant's, which eleven actors use, and the boundary's, which seals the
-// kinds that have no tenant (EnrolmentToken, PendingEnrolment) and which only exchange and console may use
+// The purpose "data" is two keys: the tenant's, which ten actors use, and the boundary's, which seals the
+// kinds that have no tenant (EnrolmentToken, PendingEnrolment) and which only exchange may use
 // (docs/architecture/keys.yaml, record 0006). A rule for the tenant key is no right to the boundary key.
 func TestKeyDataScope(t *testing.T) {
-	tenantUsers := []string{"session", "console", "exchange", "policy", "signer", "ca", "ssh-ca",
+	tenantUsers := []string{"session", "exchange", "policy", "signer", "ca", "ssh-ca",
 		"adapter-upstream-oidc", "adapter-github", "adapter-slack", "exporter"}
-	boundaryUsers := map[string][]string{"exchange": {"seal", "open"}, "console": {"open"}}
+	boundaryUsers := map[string][]string{"exchange": {"seal", "open"}}
 	for _, actor := range tenantUsers {
 		if !KeyAllows(actor, ScopeTenant, "data", "open") {
 			t.Errorf("%s must open the tenant data key", actor)
@@ -172,7 +204,7 @@ func TestKeyDataScope(t *testing.T) {
 			}
 		}
 	}
-	// nobody outside the two holds a boundary data rule
+	// nobody else holds a boundary data rule
 	for actor, m := range keyRules {
 		if _, ok := m[KeyUse{Scope: ScopeBoundary, Purpose: "data"}]; ok && boundaryUsers[actor] == nil {
 			t.Errorf("%s has a boundary data rule", actor)
@@ -408,7 +440,7 @@ func TestTableSizes(t *testing.T) {
 			}
 		}
 	}
-	if entries != 539 || verbs != 1904 || selfMarks != 733 || keyEntries != 67 || keyOps != 98 {
+	if entries != 539 || verbs != 1896 || selfMarks != 737 || keyEntries != 64 || keyOps != 95 {
 		t.Errorf("store entries %d, verbs %d, self marks %d, key entries %d, key ops %d", entries, verbs, selfMarks, keyEntries, keyOps)
 	}
 }

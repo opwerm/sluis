@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(KINDS.len(), 120);
         assert_eq!(ACTORS.len(), 21);
         assert_eq!(STORE_RULES.len(), 539);
-        assert_eq!(KEY_RULES.len(), 67);
+        assert_eq!(KEY_RULES.len(), 64);
         let verbs: u32 = STORE_RULES
             .iter()
             .map(|r| (r.2 & 0xffff).count_ones())
@@ -390,6 +390,6 @@ mod tests {
             .map(|r| (r.2 >> SELF_SHIFT).count_ones())
             .sum();
         let ops: u32 = KEY_RULES.iter().map(|r| r.3.count_ones()).sum();
-        assert_eq!((verbs, self_marks, ops), (1904, 733, 98));
+        assert_eq!((verbs, self_marks, ops), (1896, 737, 95));
     }
 }

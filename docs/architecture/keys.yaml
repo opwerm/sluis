@@ -320,7 +320,7 @@ data_keys:
   tenant:
     data:
       ops: [seal, open]
-      users: [signin, console, exchange, policy, signer, ca, ssh-ca, adapter-upstream-oidc, adapter-github, adapter-slack, exporter]
+      users: [signin, exchange, policy, signer, ca, ssh-ca, adapter-upstream-oidc, adapter-github, adapter-slack, exporter]
       erased: "tenant exit"
       notes: "Personal and operational data of the tenant."
     pseudonym:
@@ -361,7 +361,7 @@ data_keys:
       notes: "The key behind key's Mac for link ids and index values: UpstreamLink and UpstreamSession ids, by_subject_hash, the directory indexes, and the addresses of the secrets of KV, their folder index and the page tokens of its listings."
     data:
       ops: [seal, open]
-      users: [exchange, console]
+      users: [exchange]
       erased: never
       notes: "Seals a sealed kind that has no tenant in its address (tenant `-`). Every other sealed kind is sealed under its tenant's `data` key, so after the tenant-scoped connections and directory kinds these are EnrolmentToken and PendingEnrolment. The wrap has the same purpose name as the tenant's `data` key and a different address."
   kv_store:

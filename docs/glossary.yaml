@@ -222,7 +222,7 @@ terms:
     avoid: ["permission manifest"]
 
   - term: console
-    definition: "The work actor of the operator API and pages. It checks what the caller may do and routes each write to the actor that owns the kind; it writes only two kinds itself, `Switch` and `LogLevelOverride`."
+    definition: "The work actor of the operator API and pages. It checks what the caller may do and routes each write to the actor that owns the kind; it writes at most two kinds itself, `Switch` and `LogLevelOverride`, and neither until their pages are built."
     category: families
     see: ["0002-families-of-actors#the-console", "0027-the-console"]
     avoid: ["admin API (as an actor)", "part of entry"]

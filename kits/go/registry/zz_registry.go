@@ -236,7 +236,7 @@ var kinds = []Kind{
 	{Name: "PredefinedPolicyLink", Segment: "predefined-policy-link", Class: "durable", Scope: "boundary+tenant", Treatment: "plain", Writer: "exchange",
 		SelfScoped: false, Personal: false, Exportable: false, BackedUp: true, Merge: "tighten", Watched: true,
 		TTLDefault: 0, TTLMax: 0, Indexes: nil},
-	{Name: "Switch", Segment: "switch", Class: "durable", Scope: "boundary", Treatment: "plain", Writer: "console",
+	{Name: "Switch", Segment: "switch", Class: "durable", Scope: "boundary", Treatment: "plain", Writer: "none yet",
 		SelfScoped: false, Personal: false, Exportable: false, BackedUp: true, Merge: "tighten", Watched: false,
 		TTLDefault: 0, TTLMax: 0, Indexes: nil},
 	{Name: "MaintenanceMode", Segment: "maintenance-mode", Class: "durable", Scope: "boundary", Treatment: "plain", Writer: "store",
@@ -323,7 +323,7 @@ var kinds = []Kind{
 	{Name: "SpentGrant", Segment: "spent-grant", Class: "temp", Scope: "boundary+tenant", Treatment: "hashed", Writer: "self",
 		SelfScoped: true, Personal: false, Exportable: false, BackedUp: false, Merge: "", Watched: false,
 		TTLDefault: 2 * time.Minute, TTLMax: 5 * time.Minute, Indexes: nil},
-	{Name: "LogLevelOverride", Segment: "log-level-override", Class: "temp", Scope: "boundary", Treatment: "plain", Writer: "console",
+	{Name: "LogLevelOverride", Segment: "log-level-override", Class: "temp", Scope: "boundary", Treatment: "plain", Writer: "none yet",
 		SelfScoped: false, Personal: false, Exportable: false, BackedUp: false, Merge: "", Watched: true,
 		TTLDefault: 1 * time.Hour, TTLMax: 1 * 24 * time.Hour, Indexes: nil},
 	{Name: "PredefinedPolicyLinkTemporary", Segment: "predefined-policy-link-temporary", Class: "temp", Scope: "boundary+tenant", Treatment: "plain", Writer: "exchange",
@@ -751,13 +751,13 @@ var storeRules = map[string]map[string]uint32{
 		"boundary":            0x0000_0043, // get list watch
 		"installation-client": 0x0000_0043, // get list watch
 		"lease":               0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
-		"log-level-override":  0x0040_007f, // get list create update delete apply watch(self)
+		"log-level-override":  0x0043_0043, // get(self) list(self) watch(self)
 		"log-settings":        0x0043_0043, // get(self) list(self) watch(self)
 		"maintenance-mode":    0x0000_0003, // get list
 		"meter":               0x0000_0043, // get list watch
 		"replay-guard":        0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
 		"spent-grant":         0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
-		"switch":              0x0000_003f, // get list create update delete apply
+		"switch":              0x0003_0003, // get(self) list(self)
 		"tenant":              0x0000_0003, // get list
 		"tunables":            0x0043_0043, // get(self) list(self) watch(self)
 		"usage-emitter":       0x0000_0043, // get list watch
@@ -1236,11 +1236,6 @@ var keyRules = map[string]map[KeyUse]uint8{
 		{Scope: "tenant", Purpose: "data"}:                0x03, // seal open
 		{Scope: "tenant", Purpose: "pseudonym"}:           0x08, // mac
 	},
-	"console": {
-		{Scope: "boundary", Purpose: "data"}:    0x02, // open
-		{Scope: "tenant", Purpose: "data"}:      0x02, // open
-		{Scope: "tenant", Purpose: "pseudonym"}: 0x08, // mac
-	},
 	"entry": {
 		{Scope: "boundary", Purpose: "mac"}:     0x08, // mac
 		{Scope: "tenant", Purpose: "pseudonym"}: 0x08, // mac
@@ -1334,7 +1329,7 @@ var callees = map[string][]string{
 	"adapter-slack":         []string{"key", "policy", "store", "transport"},
 	"adapter-upstream-oidc": []string{"key", "policy", "store", "transport"},
 	"ca":                    []string{"key", "store", "transport"},
-	"console":               []string{"key", "session", "store", "transport"},
+	"console":               []string{"session", "store"},
 	"entry":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "console", "exchange", "key", "kv", "session", "ssh-ca", "store", "transport"},
 	"exchange":              []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "key", "policy", "signer", "store", "transport"},
 	"exporter":              []string{"key", "policy", "store", "transport"},
@@ -1361,14 +1356,14 @@ var callers = map[string][]string{
 	"ca":                    []string{"exchange"},
 	"console":               []string{"entry"},
 	"exchange":              []string{"entry", "session"},
-	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
+	"key":                   []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "kv", "policy", "programs", "reader", "session", "signer", "sluis-node", "ssh-ca", "store", "witness", "writer"},
 	"kv":                    []string{"entry"},
 	"policy":                []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "exchange", "exporter", "indexer", "kv", "programs", "reader", "session", "ssh-ca", "writer"},
 	"session":               []string{"console", "entry"},
 	"signer":                []string{"exchange", "session"},
 	"ssh-ca":                []string{"entry"},
 	"store":                 []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "witness", "writer"},
-	"transport":             []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "console", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"},
+	"transport":             []string{"adapter-github", "adapter-slack", "adapter-upstream-oidc", "ca", "entry", "exchange", "exporter", "indexer", "key", "kv", "policy", "programs", "reader", "session", "signer", "ssh-ca", "store", "writer"},
 }
 
 // uidNames: the append-only list of tools/gen/registry/uids.yaml; the index is the ordinal.
@@ -1393,7 +1388,7 @@ var driverOwners = map[string]string{
 var actors = []Actor{
 	{Name: "entry", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit", "listener"}, Calls: []string{"session", "exchange", "console", "kv", "ssh-ca", "adapter-<vendor>"}, Egress: nil},
 	{Name: "session", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "exchange", "adapter-upstream-oidc"}, Egress: []string{"client-document-hosts", "client-logout-uris"}},
-	{Name: "console", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: []string{"session"}, Egress: nil},
+	{Name: "console", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data"}, Calls: []string{"session"}, Egress: nil},
 	{Name: "exchange", Family: "work", Language: "Go", Holder: false, Ports: []string{"data", "keys", "audit-emit", "fetch"}, Calls: []string{"policy", "signer", "ca", "adapter-<vendor>"}, Egress: []string{"proof-issuer-keys"}},
 	{Name: "signer", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},
 	{Name: "policy", Family: "work", Language: "Rust", Holder: false, Ports: []string{"data", "keys", "audit-emit"}, Calls: nil, Egress: nil},

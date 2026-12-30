@@ -76,8 +76,8 @@ func TestMatchesRulesPage(t *testing.T) {
 			}
 			// the self-scoped marks, for the rows whose condition says so
 			for _, verb := range p.selfVerbs {
-				// A writer reads what it writes, under the rule of its write: the console writes Switch
-				// and LogLevelOverride, and reads all of them, though every actor reads only its own.
+				// A writer reads what it writes, under the rule of its write, and so all of it, also of a kind of which
+				// every other actor reads only its own (as Switch and LogLevelOverride will be, once they have a writer).
 				if p.write && (verb == "get" || verb == "list") {
 					continue
 				}

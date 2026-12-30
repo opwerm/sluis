@@ -32,7 +32,6 @@ services:
       - key-adapter-slack:/v/key-adapter-slack
       - key-adapter-upstream-oidc:/v/key-adapter-upstream-oidc
       - key-ca:/v/key-ca
-      - key-console:/v/key-console
       - key-driver:/v/key-driver
       - key-entry:/v/key-entry
       - key-exchange:/v/key-exchange
@@ -157,14 +156,10 @@ services:
     group_add:
       - "61001"
       - "61012"
-      - "61024"
-      - "61702"
     network_mode: none
     volumes:
       - run-console:/run/sluis/console
       - run-store:/run/sluis/store:ro
-      - key-console:/run/sluis/key/dev/console:ro
-      - audit:/run/sluis/audit/dev:ro
       - run-session:/run/sluis/session:ro
     read_only: true
     cap_drop: [ALL]
@@ -565,7 +560,6 @@ services:
     user: "61000:61000"
     group_add:
       - "61001"
-      - "61002"
       - "61003"
       - "61009"
       - "61012"
@@ -580,7 +574,6 @@ services:
       - key-entry:/run/sluis/key/dev/entry:ro
       - audit:/run/sluis/audit/dev:ro
       - run-session:/run/sluis/session:ro
-      - run-console:/run/sluis/console:ro
       - run-exchange:/run/sluis/exchange:ro
       - run-kv:/run/sluis/kv:ro
       - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
@@ -848,7 +841,6 @@ services:
       - key-adapter-slack:/run/sluis/key/dev/adapter-slack
       - key-adapter-upstream-oidc:/run/sluis/key/dev/adapter-upstream-oidc
       - key-ca:/run/sluis/key/dev/ca
-      - key-console:/run/sluis/key/dev/console
       - key-entry:/run/sluis/key/dev/entry
       - key-exchange:/run/sluis/key/dev/exchange
       - key-exporter:/run/sluis/key/dev/exporter
@@ -1198,7 +1190,6 @@ volumes:
   key-adapter-slack: {}
   key-adapter-upstream-oidc: {}
   key-ca: {}
-  key-console: {}
   key-driver: {}
   key-entry: {}
   key-exchange: {}
