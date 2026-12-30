@@ -9,21 +9,23 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use buffa::Message as _;
 use serde_json::{Value, json};
 use sluis_backup::Item;
 use sluis_backup::datakey::DataKey;
 use sluis_log::entry::{SEAL_KIND, bundle_path, seal_id};
 use sluis_log::merkle::{Range, leaf_hash};
 use sluis_log::note::LogKey;
+use sluis_proto::sluis::key::v2alpha1::KeyRevocation;
 use sluis_store::kvid::{PATH_LABEL, hashed, secret_id};
 use sluis_store::revocation::thumbprint_label;
-use store::restore::prepare::Made;
+use store::restore::prepare::{Made, Withdrawn, withdrawn_text};
 use store::restore::rollforward::Logs;
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
 use super::{Lost, add, assert_no_key, key_file, plan_file, store, wrap_of};
-use crate::{BOUNDARY, sha384, thumbprint};
+use crate::{BOUNDARY, Key, sha384, thumbprint};
 
 const ORIGIN: &str = "example.test/dev/sluis/audit/main";
 /// The id of the log, which is the name of the folder that holds its copy.
@@ -356,6 +358,196 @@ async fn the_log_since_the_archive_revokes_withholds_and_lists() {
     assert_no_key(&said);
 }
 
+/// A node that was withdrawn since the archive is withdrawn in the document too, by the label of its pair, also when the declaration
+/// named no key and when its delivery stopped half way. A log that names something else there is refused.
+///
+/// verifies: REQ-BACKUP-114
+#[tokio::test]
+async fn the_log_since_the_archive_withdraws_a_node() {
+    const LABEL: &str = "wjgghbj62gvqm4cmda277jtyslkavo5536hifl5m2hrzi6p5j2aa";
+    let (lost, archive, _) = lost();
+    let signer = Signer::new();
+    let withdrawal = |label: &str| {
+        json!({
+            "kids": [], "written": [], "already": [], "pending": [], "unknown": [], "recipients": [label],
+            "pending_recipients": [label], "reason": "lost-board",
+        })
+    };
+    let read = |label: &str| {
+        let records = [
+            completed(&archive),
+            record("-", "key.revoke", withdrawal(label)),
+        ];
+        make(&lost, &archive, &Copy::new(&signer, &records).logs(&signer))
+    };
+    let made = read(LABEL).unwrap();
+    let address = format!("{BOUNDARY}/-/key-revocation/recipient/{LABEL}");
+    let added = made.input.add.iter().find(|a| a.address == address);
+    let added = added.expect("the withdrawal is not in the document");
+    let value = STANDARD.decode(&added.value).unwrap();
+    let item = KeyRevocation::decode_from_slice(&value).unwrap();
+    assert_eq!(
+        (item.target_kind.as_str(), item.target.as_str()),
+        ("recipient", LABEL)
+    );
+    assert_eq!(item.reason_code, "lost-board");
+    let said = made.findings.unwrap();
+    for line in [
+        "keys to revoke: 0",
+        "nodes to withdraw, by the label of their pair: 1",
+        &format!("  {LABEL} (lost-board)"),
+    ] {
+        assert!(said.to_text().contains(line), "{line}: {}", said.to_text());
+    }
+    assert_eq!(said.to_json()["nodes_withdrawn"][0]["recipient"], LABEL);
+
+    let said = why(read(&LABEL.to_uppercase()));
+    assert!(said.contains("no pair's label"), "{said}");
+}
+
+/// The item of the withdrawal of a node, with a value that nothing reads.
+fn withdrawal_item(label: &str) -> Item {
+    item(format!("{BOUNDARY}/-/key-revocation/recipient/{label}"))
+}
+
+/// The record of the withdrawal of a node.
+fn withdrawal(label: &str) -> Record {
+    record(
+        "-",
+        "key.revoke",
+        json!({
+            "kids": [], "written": [], "already": [], "pending": [], "unknown": [], "recipients": [label],
+            "reason": "lost-board",
+        }),
+    )
+}
+
+/// A node whose pair was withdrawn gets no wraps: no node would make one for it, and it would open nothing. The archive or the log
+/// says so, and an item that does not decode counts.
+///
+/// verifies: REQ-BACKUP-115
+#[tokio::test]
+async fn a_new_node_with_a_withdrawn_pair_is_refused() {
+    let (mut lost, archive, _) = lost();
+    let label = lost.node.label();
+    let signer = Signer::new();
+    let records = [completed(&archive), withdrawal(&label)];
+    let said = why(make(
+        &lost,
+        &archive,
+        &Copy::new(&signer, &records).logs(&signer),
+    ));
+    let refusal =
+        |by: &str| format!("--for-node is the pair {label}, which was withdrawn, as {by} says");
+    assert!(said.contains(&refusal("the audit log")), "{said}");
+
+    add(&mut lost.content, [withdrawal_item(&label)]);
+    let archive = lost.archive();
+    let make = |rewrap| lost.make(&lost.w.recovery, BOUNDARY, &sha384(&archive), rewrap, None);
+    let said = why(make(Some(lost.rewrap())));
+    assert!(said.contains(&refusal("an item of the archive")), "{said}");
+    // The other way round it would name a node that the archive has no wrap of.
+    assert_eq!(make(None).unwrap().withdrawn, []);
+}
+
+/// The archive keeps the wraps of a stolen node until the operator names it. So `prepare` says which nodes were withdrawn, how many
+/// wraps stay, and whether the log says so or an item alone, which proves nothing. It leaves nothing out by itself.
+///
+/// verifies: REQ-BACKUP-115
+#[tokio::test]
+async fn the_wraps_of_a_withdrawn_node_that_stay_are_named() {
+    let (mut lost, archive, _) = lost();
+    let signer = Signer::new();
+    let stolen = lost.w.node.label();
+    let named = |by_log| Withdrawn {
+        label: stolen.clone(),
+        // For each of the four data keys and the two evidence keys, that for itself and that for the recovery key.
+        wraps: 12,
+        by_log,
+    };
+    // Nobody was withdrawn.
+    let made = make(
+        &lost,
+        &archive,
+        &Copy::new(&signer, &[completed(&archive)]).logs(&signer),
+    )
+    .unwrap();
+    assert_eq!(made.withdrawn, []);
+    assert_eq!(withdrawn_text(&made.withdrawn), "");
+
+    // The log says so.
+    let records = [completed(&archive), withdrawal(&stolen)];
+    let made = make(&lost, &archive, &Copy::new(&signer, &records).logs(&signer)).unwrap();
+    assert_eq!(made.withdrawn, [named(true)]);
+    let text = withdrawn_text(&made.withdrawn);
+    assert!(
+        text.contains(&format!("  {stolen}: 12 (the audit log says so)\n")),
+        "{text}"
+    );
+    assert!(text.contains("--without-recipient LABEL"), "{text}");
+
+    // An item of the archive says so. One for the recovery key and one for a pair without a wrap say nothing of use.
+    add(
+        &mut lost.content,
+        [&stolen, &lost.w.recovery.label(), &Key::new().label()]
+            .map(|label| withdrawal_item(label)),
+    );
+    let archive = lost.archive();
+    let made = lost
+        .make(
+            &lost.w.recovery,
+            BOUNDARY,
+            &sha384(&archive),
+            Some(lost.rewrap()),
+            None,
+        )
+        .unwrap();
+    assert_eq!(made.withdrawn, [named(false)]);
+    let text = withdrawn_text(&made.withdrawn);
+    assert!(
+        text.contains(&format!("  {stolen}: 12 (only an item of the archive says")),
+        "{text}"
+    );
+    // The document is the same as without the items.
+    assert!(made.input.withhold.is_empty());
+    assert!(
+        made.input
+            .add
+            .iter()
+            .all(|a| !a.address.contains("key-revocation"))
+    );
+
+    // Both: the log comes first, whatever the labels are.
+    add(&mut lost.content, {
+        let (holder, maker) = (Key::new(), Key::new());
+        let (tenant, key) = EVIDENCE[0];
+        let wrap = wrap_of(tenant, "evidence", tenant, "evidence", key, &holder, &maker);
+        [
+            wrap,
+            withdrawal_item(&holder.label()),
+            withdrawal_item(&maker.label()),
+        ]
+    });
+    let archive = lost.archive();
+    let records = [completed(&archive), withdrawal(&stolen)];
+    let made = make(&lost, &archive, &Copy::new(&signer, &records).logs(&signer)).unwrap();
+    assert_eq!(made.withdrawn.len(), 3);
+    assert_eq!(made.withdrawn[0], named(true));
+
+    // A long list does not fill the screen.
+    let of = |n: u64| Withdrawn {
+        label: format!("pair-{n}"),
+        wraps: n,
+        by_log: false,
+    };
+    let text = withdrawn_text(&(0..25).map(of).collect::<Vec<_>>());
+    assert!(
+        text.contains("  pair-19: 19 (") && text.contains("  and 5 more\n"),
+        "{text}"
+    );
+    assert!(!text.contains("pair-20"), "{text}");
+}
+
 /// verifies: REQ-BACKUP-083
 #[tokio::test]
 async fn prepare_refuses_a_log_that_is_changed_cut_short_or_signed_otherwise() {
@@ -462,7 +654,10 @@ async fn the_command_reads_a_copy_of_the_log() {
     // A version of this release, so that the records are not of a newer one.
     let mut done = completed(&archive);
     done.release = sluis_version::VERSION;
-    let copy = Copy::new(&signer, std::slice::from_ref(&done));
+    let stolen = lost.w.node.label();
+    let mut withdrawn = withdrawal(&stolen);
+    withdrawn.release = sluis_version::VERSION;
+    let copy = Copy::new(&signer, &[done, withdrawn]);
     let log = path(&copy.dir());
 
     for usage in [
@@ -482,7 +677,21 @@ async fn the_command_reads_a_copy_of_the_log() {
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("keys to revoke: 0"), "{said}");
     assert!(!said.contains("without the audit log"), "{said}");
+    assert!(
+        said.contains(&format!("  {stolen}: 12 (the audit log says so)")),
+        "{said}"
+    );
     assert!(out.exists());
+
+    std::fs::remove_file(&out).unwrap();
+    let (code, said) = with(&["--log", &log, "--log-key", &key, "--output", "json"]);
+    assert_eq!(code, Some(0), "{said}");
+    let told = said.lines().find(|l| l.starts_with('{')).unwrap();
+    let told: Value = serde_json::from_str(told).unwrap();
+    assert_eq!(
+        told["withdrawn_with_wraps"],
+        json!([{ "recipient": stolen, "wraps": 12, "by_log": true }])
+    );
 }
 
 /// The removal of a wrap for a recipient that the KeyPlan does not list withdraws nothing: the tenant keeps its keys and

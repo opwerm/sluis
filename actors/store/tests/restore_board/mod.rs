@@ -68,13 +68,15 @@ async fn ready_with(more: Vec<Item>) -> (Lost, Vec<u8>, Input) {
 /// A revocation of a new key id, as `prepare` adds one.
 fn revocation() -> (String, Added) {
     let kid = thumbprint();
-    let address = format!(
-        "{BOUNDARY}/-/key-revocation/kid/{}",
-        thumbprint_label(&kid).unwrap()
-    );
+    revocation_of("kid", &kid, &thumbprint_label(&kid).unwrap())
+}
+
+/// The revocation of a target, whose id has the label.
+fn revocation_of(kind: &str, target: &str, label: &str) -> (String, Added) {
+    let address = format!("{BOUNDARY}/-/key-revocation/{kind}/{label}");
     let value = KeyRevocation {
-        target_kind: "kid".to_owned(),
-        target: kid.clone(),
+        target_kind: kind.to_owned(),
+        target: target.to_owned(),
         reason_code: "compromise".to_owned(),
         revoked_at: buffa::MessageField::some(buffa_types::google::protobuf::Timestamp {
             seconds: 1_793_800_000,
@@ -83,7 +85,7 @@ fn revocation() -> (String, Added) {
         ..KeyRevocation::default()
     }
     .encode_to_vec();
-    let index = format!("kid/{kid}");
+    let index = format!("{kind}/{target}");
     let added = Added::new(address.clone(), &value, &[("by_target", index.as_bytes())]);
     (address, added)
 }
@@ -134,12 +136,17 @@ fn row<'a>(p: &'a Plan, kind: &str) -> &'a store::restore::plan::Row {
     p.kinds.iter().find(|r| r.kind == kind).unwrap()
 }
 
-/// verifies: REQ-BACKUP-047, REQ-BACKUP-108
+/// verifies: REQ-BACKUP-047, REQ-BACKUP-108, REQ-BACKUP-114
 #[tokio::test]
 async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     let (lost, archive, mut input) = ready_with([PASSKEY, PASSKEY_KEPT].map(held).to_vec()).await;
     let (revoked, added) = revocation();
     input.add.push(added);
+    // A node that was withdrawn, by the label of its pair.
+    let stolen = Key::new().label();
+    let (withdrawn, added) = revocation_of("recipient", &stolen, &stolen);
+    input.add.push(added);
+    input.add.sort_by(|a, b| a.address.cmp(&b.address));
     input.withhold = [SECRET, VERSION, PASSKEY].map(str::to_owned).to_vec();
     // Revocations and withheld items are what a read log gives.
     input.without_log = false;
@@ -159,12 +166,12 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     assert_eq!(p.digest, again.digest);
 
     let w = &p.withdrawals;
-    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (4, 1, 3));
+    assert_eq!((w.wraps_added, w.revocations_added, w.withheld), (4, 2, 3));
     assert!(!w.without_log);
     assert_eq!(w.prepared_sha384.as_deref(), Some(doc.sha384.as_str()));
     assert_eq!(row(&p, "kv-secret").to_write(), 1);
     assert_eq!(row(&p, "kv-version").to_write(), 0);
-    assert_eq!(row(&p, "key-revocation").to_write(), 1);
+    assert_eq!(row(&p, "key-revocation").to_write(), 2);
     assert_eq!(row(&p, "staff-passkey").to_write(), 1);
     let said = format!("{}{}", p.to_text(), p.to_json());
     assert!(
@@ -197,6 +204,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         .map(|(key, ..)| String::from_utf8(key).unwrap())
         .collect();
     assert!(held.iter().any(|k| k == KEPT) && held.contains(&revoked));
+    assert!(held.contains(&withdrawn));
     assert!(held.iter().any(|k| k == PASSKEY_KEPT));
     assert!(
         !held
@@ -217,7 +225,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
         assert_eq!(said["prepared_sha384"], doc.sha384.as_str());
         assert_eq!(said["node_thumbprint"], lost.node.label());
         assert_eq!(said["wraps_added"], 4);
-        assert_eq!(said["revocations_added"], 1);
+        assert_eq!(said["revocations_added"], 2);
         assert_eq!(said["withheld"], 3);
         assert_eq!(said["without_log"], false);
     }
@@ -397,6 +405,12 @@ async fn the_board_refuses_a_document_that_does_more_than_it_may() {
         let (_, mut a) = revocation();
         a.address = revocation().0;
         i.add.push(a);
+    })
+    .await;
+    refused("a recipient that is no pair's label", &|i| {
+        let kid = thumbprint();
+        let label = thumbprint_label(&kid).unwrap();
+        i.add.push(revocation_of("recipient", &kid, &label).1);
     })
     .await;
     refused("to withhold a person", &|i| {

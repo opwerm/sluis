@@ -227,7 +227,7 @@ mod tests {
         let v = vectors();
         let rows = v["ids"].as_array().unwrap();
         assert!(rows.len() >= 10, "a sweep over nothing proves nothing");
-        let mut kids = 0;
+        let (mut kids, mut labels) = (0, 0);
         for r in rows {
             let (kind, target, id) = (
                 r["target_kind"].as_str().unwrap(),
@@ -243,7 +243,12 @@ mod tests {
                 assert_eq!(kid_item_id(target).as_deref(), Some(id), "{target}");
                 kids += 1;
             }
-            if kind == "kid" || kind == "recipient" {
+            // A recipient is also named by the label of its pair, which is in the id as it is.
+            if kind == "recipient" && target.len() == 52 {
+                assert_eq!(id, format!("recipient/{target}"));
+                assert_eq!(thumbprint_label(target), None, "{target}");
+                labels += 1;
+            } else if kind == "kid" || kind == "recipient" {
                 assert_eq!(
                     thumbprint_label(target).as_deref(),
                     id.split_once('/').map(|(_, l)| l),
@@ -252,6 +257,7 @@ mod tests {
             }
         }
         assert!(kids >= 3, "{kids} kid rows");
+        assert!(labels >= 2, "{labels} rows of a pair's label");
     }
 
     #[test]

@@ -231,11 +231,15 @@ fn wrap_ok(id: &str, item: &Item) -> bool {
     })
 }
 
-/// Whether the value and the index of an added revocation are those of a key id. store@'s own values hook holds the
-/// rest of it to its address.
+/// Whether the value and the index of an added revocation are those of a key id, or of a recipient by the label of its pair. store@'s
+/// own values hook holds the rest of it to its address.
 fn revocation_ok(item: &Item) -> bool {
     KeyRevocation::decode_from_slice(&item.value).is_ok_and(|r| {
-        r.target_kind == "kid" && indexes_are(item, &[("by_target", &format!("kid/{}", r.target))])
+        (r.target_kind == "kid" || r.target_kind == "recipient" && is_label(&r.target))
+            && indexes_are(
+                item,
+                &[("by_target", &format!("{}/{}", r.target_kind, r.target))],
+            )
     })
 }
 
