@@ -181,6 +181,18 @@ func (e *env) consoleCalls() map[string]func() error {
 			_, err := c.OperatorToken(ctx, connect.NewRequest(&sessionv2alpha1.OperatorTokenRequest{}))
 			return err
 		},
+		"Operator": func() error {
+			_, err := c.Operator(ctx, connect.NewRequest(&sessionv2alpha1.OperatorRequest{}))
+			return err
+		},
+		"ConsoleSignOut": func() error {
+			_, err := c.ConsoleSignOut(ctx, connect.NewRequest(&sessionv2alpha1.ConsoleSignOutRequest{}))
+			return err
+		},
+		"GetPerson": func() error {
+			_, err := c.GetPerson(ctx, connect.NewRequest(&sessionv2alpha1.GetPersonRequest{}))
+			return err
+		},
 		"PrepareEnd": func() error {
 			_, err := c.PrepareEnd(ctx, connect.NewRequest(&sessionv2alpha1.PrepareEndRequest{}))
 			return err
@@ -230,7 +242,11 @@ func TestOnlyTheConsoleCallsTheConsoleService(t *testing.T) {
 	// The console itself passes the socket, and is refused by the call alone.
 	c = consoleEnv(t)
 	for name, call := range c.consoleCalls() {
-		if _, word := refusalOf(t, call()); word == "" || word == "call" {
+		err := call()
+		if name == "ConsoleSignOut" && err == nil {
+			continue // without a cookie nobody is signed in, which is what the call is for
+		}
+		if _, word := refusalOf(t, err); word == "" || word == "call" {
 			t.Errorf("%s from the console: the word is %q", name, word)
 		}
 	}
@@ -499,7 +515,7 @@ func TestACookieDiesWithTheHostOfTheConsole(t *testing.T) {
 
 // The cookie is a pointer to a sign-in, and is worth nothing once that has ended in any way.
 //
-// verifies: REQ-SUBJ-091
+// verifies: REQ-SUBJ-091, REQ-SUBJ-099
 func TestASignInThatEndedGivesNoToken(t *testing.T) {
 	for name, end := range map[string]func(c *consoles){
 		"the operator signed out": func(c *consoles) {
@@ -534,6 +550,11 @@ func TestASignInThatEndedGivesNoToken(t *testing.T) {
 			if c.count(sessiond.ActionToken, "session_ended") != 1 {
 				t.Error("the refusal is not recorded")
 			}
+			_, err = c.operator(c.cookie)
+			wantRefusal(t, "who the operator is, "+name, err, connect.CodeUnauthenticated, "cookie")
+			if c.count(sessiond.ActionToken, "session_ended") != 2 {
+				t.Error("that refusal is not recorded")
+			}
 		})
 	}
 }
@@ -541,7 +562,7 @@ func TestASignInThatEndedGivesNoToken(t *testing.T) {
 // Who may have a token: a person who used more than one factor, whatever policy says; whom policy allows the console and the
 // audience `sessions`; and who is not held.
 //
-// verifies: REQ-SUBJ-091
+// verifies: REQ-SUBJ-091, REQ-SUBJ-099
 func TestAnOperatorWhoMayNotGetsNoToken(t *testing.T) {
 	exchange := func(answer func(*policyv2alpha1.DecideRequest) (*policyv2alpha1.DecideResponse, error)) func(*consoles) {
 		return func(c *consoles) {
@@ -565,11 +586,12 @@ func TestAnOperatorWhoMayNotGetsNoToken(t *testing.T) {
 		"no methods stated": {func(c *consoles) {
 			c.editChain(c.sid(), func(s *sessionv2alpha1.SessionChain) { s.Amr, s.AmrPresent = nil, false })
 		}, connect.CodePermissionDenied, "step_up", "step_up"},
-		"policy refuses the console":         {func(c *consoles) { c.policy.decide = denyAction("token.issue") }, connect.CodePermissionDenied, "rule", "denied"},
-		"policy refuses the audience":        {exchange(denyAll), connect.CodePermissionDenied, "rule", "denied"},
-		"policy wants a newer sign-in":       {exchange(stepUp), connect.CodePermissionDenied, "step_up", "step_up"},
-		"the audience is not declared":       {func(c *consoles) { c.store.remove("installation-client", "", "sessions") }, connect.CodeFailedPrecondition, "audience", "resource"},
-		"the operator is held, policy or no": {func(c *consoles) { c.placeHoldOn(c.sid()); c.policy.decide = nil }, connect.CodePermissionDenied, "rule", "held"},
+		"policy refuses the console":                    {func(c *consoles) { c.policy.decide = denyAction("token.issue") }, connect.CodePermissionDenied, "rule", "denied"},
+		"policy wants a newer sign-in":                  {func(c *consoles) { c.policy.decide = stepUp }, connect.CodePermissionDenied, "step_up", "step_up"},
+		"policy refuses the audience":                   {exchange(denyAll), connect.CodePermissionDenied, "rule", "denied"},
+		"policy wants a newer sign-in for the audience": {exchange(stepUp), connect.CodePermissionDenied, "step_up", "step_up"},
+		"the audience is not declared":                  {func(c *consoles) { c.store.remove("installation-client", "", "sessions") }, connect.CodeFailedPrecondition, "audience", "resource"},
+		"the operator is held, policy or no":            {func(c *consoles) { c.placeHoldOn(c.sid()); c.policy.decide = nil }, connect.CodePermissionDenied, "rule", "held"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := consoleEnv(t)
@@ -587,6 +609,18 @@ func TestAnOperatorWhoMayNotGetsNoToken(t *testing.T) {
 			}
 			if c.count(sessiond.ActionToken, x.reason) != 1 {
 				t.Errorf("the record has not the reason %s: %s", x.reason, c.text(sessiond.ActionToken))
+			}
+			// Who the operator is depends on the same, but for the audience.
+			_, err = c.operator(cookie)
+			if strings.Contains(name, "audience") {
+				if err != nil {
+					t.Errorf("who the operator is: %v", err)
+				}
+				return
+			}
+			wantRefusal(t, "who the operator is, "+name, err, x.code, x.word)
+			if c.count(sessiond.ActionToken, x.reason) != 2 {
+				t.Errorf("that record has not the reason %s: %s", x.reason, c.text(sessiond.ActionToken))
 			}
 		})
 	}
@@ -803,6 +837,11 @@ func TestATokenOfAConsoleThatIsNoMoreDoesNothing(t *testing.T) {
 			wantRefusal(t, "List", err, connect.CodePermissionDenied, "client")
 			_, err = s.PrepareEnd(ctx, ask(c.token, &sessionv2alpha1.PrepareEndRequest{Person: otherPerson, All: true}))
 			wantRefusal(t, "PrepareEnd", err, connect.CodePermissionDenied, "client")
+			_, err = s.GetPerson(ctx, ask(c.token, &sessionv2alpha1.GetPersonRequest{Person: otherPerson}))
+			wantRefusal(t, "GetPerson", err, connect.CodePermissionDenied, "client")
+			if _, err = s.Operator(ctx, connect.NewRequest(&sessionv2alpha1.OperatorRequest{Cookie: c.cookie})); err == nil {
+				t.Error("the cookie says who the operator is")
+			}
 			if !c.has(theirs.id()) {
 				t.Error("something ended")
 			}

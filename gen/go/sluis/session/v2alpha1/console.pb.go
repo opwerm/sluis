@@ -1,5 +1,6 @@
-// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console, the token that
-// the console acts with, and the two steps of each action that ends or blocks something. `entry` routes none of it.
+// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console and its end, who
+// the operator is, the token that the console acts with, one person by account, and the two steps of each action that ends or
+// blocks something. `entry` routes none of it.
 //
 // The console is the sign-in client that `Boundary.console_client` names. It redeems the code of a sign-in with ConsoleSignIn and
 // not at the token endpoint, so no ID token, access token or refresh token of that client is ever made: the browser gets a sealed
@@ -35,10 +36,11 @@ package sessionv2alpha1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
-	v2alpha11 "sluis.id/gen/go/sluis/persons/v2alpha1"
-	v2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
+	v2alpha1 "sluis.id/gen/go/sluis/persons/v2alpha1"
+	v2alpha11 "sluis.id/gen/go/sluis/sessions/v2alpha1"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -250,6 +252,323 @@ func (x *OperatorTokenResponse) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type OperatorRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cookie        string                 `protobuf:"bytes,1,opt,name=cookie,proto3" json:"cookie,omitempty"` // the value of __Host-sluis_console
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperatorRequest) Reset() {
+	*x = OperatorRequest{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperatorRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperatorRequest) ProtoMessage() {}
+
+func (x *OperatorRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperatorRequest.ProtoReflect.Descriptor instead.
+func (*OperatorRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *OperatorRequest) GetCookie() string {
+	if x != nil {
+		return x.Cookie
+	}
+	return ""
+}
+
+// OperatorResponse is about the operator of the cookie and nobody else. It is refused as OperatorToken is, but for the right to the
+// audience `sessions`, which it does not ask about. Looking at oneself leaves no audit record; a refusal does.
+type OperatorResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Accounts []string               `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`                 // the accounts of the sign-in, "<upstream>/<subject claim value>"
+	Name     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`                         // what the upstream said at the last sign-in there; empty when it gave none, or it cannot be read
+	Email    string                 `protobuf:"bytes,3,opt,name=email,proto3" json:"email,omitempty"`                       // as name
+	ProvedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=proved_at,json=provedAt,proto3" json:"proved_at,omitempty"` // when the operator last proved who they are; absent when nobody stated it
+	// Until when `session` takes an action (everything but reading) from this sign-in at most: 15 minutes after proved_at. It may have
+	// passed. Policy can make it shorter. Absent when every action needs a new sign-in, because the time is missing or cannot be right.
+	FreshUntil    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=fresh_until,json=freshUntil,proto3" json:"fresh_until,omitempty"`
+	EndsAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"` // when the sign-in at the console ends by itself
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperatorResponse) Reset() {
+	*x = OperatorResponse{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperatorResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperatorResponse) ProtoMessage() {}
+
+func (x *OperatorResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperatorResponse.ProtoReflect.Descriptor instead.
+func (*OperatorResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *OperatorResponse) GetAccounts() []string {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+func (x *OperatorResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OperatorResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *OperatorResponse) GetProvedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ProvedAt
+	}
+	return nil
+}
+
+func (x *OperatorResponse) GetFreshUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FreshUntil
+	}
+	return nil
+}
+
+func (x *OperatorResponse) GetEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndsAt
+	}
+	return nil
+}
+
+type ConsoleSignOutRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cookie        string                 `protobuf:"bytes,1,opt,name=cookie,proto3" json:"cookie,omitempty"` // the value of __Host-sluis_console
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConsoleSignOutRequest) Reset() {
+	*x = ConsoleSignOutRequest{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConsoleSignOutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConsoleSignOutRequest) ProtoMessage() {}
+
+func (x *ConsoleSignOutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConsoleSignOutRequest.ProtoReflect.Descriptor instead.
+func (*ConsoleSignOutRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ConsoleSignOutRequest) GetCookie() string {
+	if x != nil {
+		return x.Cookie
+	}
+	return ""
+}
+
+// ConsoleSignOutResponse says that nobody is signed in at the console by this cookie any more: it was ended now or before, or the
+// cookie is none of this console. A token of OperatorToken that is out does nothing from then on. The browser's own sign-in at sluis
+// stays, with its other programs.
+type ConsoleSignOutResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Policy gives no right to end this sign-in, as for an operator who is held. The sign-in is still there: it gives no token while
+	// policy says so, and works again when that changes before it has run out. The console takes the cookie from the browser all the
+	// same.
+	NotEnded      bool `protobuf:"varint,1,opt,name=not_ended,json=notEnded,proto3" json:"not_ended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConsoleSignOutResponse) Reset() {
+	*x = ConsoleSignOutResponse{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConsoleSignOutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConsoleSignOutResponse) ProtoMessage() {}
+
+func (x *ConsoleSignOutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConsoleSignOutResponse.ProtoReflect.Descriptor instead.
+func (*ConsoleSignOutResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ConsoleSignOutResponse) GetNotEnded() bool {
+	if x != nil {
+		return x.NotEnded
+	}
+	return false
+}
+
+type GetPersonRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Person        string                 `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"` // "<upstream>/<subject claim value>"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPersonRequest) Reset() {
+	*x = GetPersonRequest{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPersonRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPersonRequest) ProtoMessage() {}
+
+func (x *GetPersonRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPersonRequest.ProtoReflect.Descriptor instead.
+func (*GetPersonRequest) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetPersonRequest) GetPerson() string {
+	if x != nil {
+		return x.Person
+	}
+	return ""
+}
+
+// GetPersonResponse is one entry of ListPeople. It needs the same right, about everybody, and is recorded before it is answered, as a
+// look at this one person. An account that nobody has signed in with is `not_found`.
+type GetPersonResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// `person` is the account of the request. Of somebody of whom nothing is kept yet, or it cannot be read, it is that and `held` alone.
+	Person        *v2alpha1.KnownPerson `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPersonResponse) Reset() {
+	*x = GetPersonResponse{}
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPersonResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPersonResponse) ProtoMessage() {}
+
+func (x *GetPersonResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPersonResponse.ProtoReflect.Descriptor instead.
+func (*GetPersonResponse) Descriptor() ([]byte, []int) {
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetPersonResponse) GetPerson() *v2alpha1.KnownPerson {
+	if x != nil {
+		return x.Person
+	}
+	return nil
+}
+
 // PrepareEndRequest names what to end as sluis.sessions.v2alpha1.EndRequest does: everything, or one entry of a list.
 type PrepareEndRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -264,7 +583,7 @@ type PrepareEndRequest struct {
 
 func (x *PrepareEndRequest) Reset() {
 	*x = PrepareEndRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[4]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -276,7 +595,7 @@ func (x *PrepareEndRequest) String() string {
 func (*PrepareEndRequest) ProtoMessage() {}
 
 func (x *PrepareEndRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[4]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -289,7 +608,7 @@ func (x *PrepareEndRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareEndRequest.ProtoReflect.Descriptor instead.
 func (*PrepareEndRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{4}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PrepareEndRequest) GetPerson() string {
@@ -328,24 +647,28 @@ func (x *PrepareEndRequest) GetAgent() uint32 {
 }
 
 type PrepareEndResponse struct {
-	state            protoimpl.MessageState   `protogen:"open.v1"`
-	Handle           string                   `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`                                              // for ConfirmEnd; it works once, and for its operator only
-	ExpiresAt        *timestamppb.Timestamp   `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                       // when the handle stops working
-	SignIns          []*EndingSignIn          `protobuf:"bytes,3,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the browser sign-ins that end, each with everything under it; those that are `ended` after the live ones
-	Agents           []*v2alpha1.AgentSession `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`                                              // the agent sessions that end
-	Applications     []*v2alpha1.Application  `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`                                  // the applications and devices that end and are under no sign-in shown here
-	ApplicationsEnd  uint32                   `protobuf:"varint,6,opt,name=applications_end,json=applicationsEnd,proto3" json:"applications_end,omitempty"`    // how many sessions of applications and devices end, those under a sign-in included
-	SignInsStay      uint32                   `protobuf:"varint,7,opt,name=sign_ins_stay,json=signInsStay,proto3" json:"sign_ins_stay,omitempty"`              // how many live sign-ins stay
-	AgentsStay       uint32                   `protobuf:"varint,8,opt,name=agents_stay,json=agentsStay,proto3" json:"agents_stay,omitempty"`                   // how many agent sessions stay
-	ApplicationsStay uint32                   `protobuf:"varint,9,opt,name=applications_stay,json=applicationsStay,proto3" json:"applications_stay,omitempty"` // how many sessions of applications and devices stay
-	More             bool                     `protobuf:"varint,10,opt,name=more,proto3" json:"more,omitempty"`                                                // the person has more than was read: each number here is "at least"
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state            protoimpl.MessageState    `protogen:"open.v1"`
+	Handle           string                    `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`                                              // for ConfirmEnd; it works once, and for its operator only
+	ExpiresAt        *timestamppb.Timestamp    `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                       // when the handle stops working
+	SignIns          []*EndingSignIn           `protobuf:"bytes,3,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the browser sign-ins that end, each with everything under it; those that are `ended` after the live ones
+	Agents           []*v2alpha11.AgentSession `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`                                              // the agent sessions that end
+	Applications     []*v2alpha11.Application  `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`                                  // the applications and devices that end and are under no sign-in shown here
+	ApplicationsEnd  uint32                    `protobuf:"varint,6,opt,name=applications_end,json=applicationsEnd,proto3" json:"applications_end,omitempty"`    // how many sessions of applications and devices end, those under a sign-in included
+	SignInsStay      uint32                    `protobuf:"varint,7,opt,name=sign_ins_stay,json=signInsStay,proto3" json:"sign_ins_stay,omitempty"`              // how many live sign-ins stay
+	AgentsStay       uint32                    `protobuf:"varint,8,opt,name=agents_stay,json=agentsStay,proto3" json:"agents_stay,omitempty"`                   // how many agent sessions stay
+	ApplicationsStay uint32                    `protobuf:"varint,9,opt,name=applications_stay,json=applicationsStay,proto3" json:"applications_stay,omitempty"` // how many sessions of applications and devices stay
+	More             bool                      `protobuf:"varint,10,opt,name=more,proto3" json:"more,omitempty"`                                                // the person has more than was read: each number here is "at least"
+	// For how long after the ending, at most, a program that only checks the signature still takes a token that is out already: the
+	// longest lifetime of the tokens of what ends, as the configuration has it now. A token from before a lifetime was shortened can
+	// work longer, and none works longer than an hour. Absent when nothing ends.
+	TokensWorkFor *durationpb.Duration `protobuf:"bytes,11,opt,name=tokens_work_for,json=tokensWorkFor,proto3" json:"tokens_work_for,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PrepareEndResponse) Reset() {
 	*x = PrepareEndResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[5]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +680,7 @@ func (x *PrepareEndResponse) String() string {
 func (*PrepareEndResponse) ProtoMessage() {}
 
 func (x *PrepareEndResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[5]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +693,7 @@ func (x *PrepareEndResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareEndResponse.ProtoReflect.Descriptor instead.
 func (*PrepareEndResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{5}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PrepareEndResponse) GetHandle() string {
@@ -394,14 +717,14 @@ func (x *PrepareEndResponse) GetSignIns() []*EndingSignIn {
 	return nil
 }
 
-func (x *PrepareEndResponse) GetAgents() []*v2alpha1.AgentSession {
+func (x *PrepareEndResponse) GetAgents() []*v2alpha11.AgentSession {
 	if x != nil {
 		return x.Agents
 	}
 	return nil
 }
 
-func (x *PrepareEndResponse) GetApplications() []*v2alpha1.Application {
+func (x *PrepareEndResponse) GetApplications() []*v2alpha11.Application {
 	if x != nil {
 		return x.Applications
 	}
@@ -443,11 +766,18 @@ func (x *PrepareEndResponse) GetMore() bool {
 	return false
 }
 
+func (x *PrepareEndResponse) GetTokensWorkFor() *durationpb.Duration {
+	if x != nil {
+		return x.TokensWorkFor
+	}
+	return nil
+}
+
 // EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it. One that is `ended` has ended
 // already, and what is left under it ends.
 type EndingSignIn struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SignIn        *v2alpha1.SignIn       `protobuf:"bytes,1,opt,name=sign_in,json=signIn,proto3" json:"sign_in,omitempty"` // as a list shows it: its applications are one entry for each client
+	SignIn        *v2alpha11.SignIn      `protobuf:"bytes,1,opt,name=sign_in,json=signIn,proto3" json:"sign_in,omitempty"` // as a list shows it: its applications are one entry for each client
 	Applications  uint32                 `protobuf:"varint,2,opt,name=applications,proto3" json:"applications,omitempty"`  // how many sessions of applications and devices are under it; "at least" with `more`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -455,7 +785,7 @@ type EndingSignIn struct {
 
 func (x *EndingSignIn) Reset() {
 	*x = EndingSignIn{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[6]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -467,7 +797,7 @@ func (x *EndingSignIn) String() string {
 func (*EndingSignIn) ProtoMessage() {}
 
 func (x *EndingSignIn) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[6]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -480,10 +810,10 @@ func (x *EndingSignIn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EndingSignIn.ProtoReflect.Descriptor instead.
 func (*EndingSignIn) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{6}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *EndingSignIn) GetSignIn() *v2alpha1.SignIn {
+func (x *EndingSignIn) GetSignIn() *v2alpha11.SignIn {
 	if x != nil {
 		return x.SignIn
 	}
@@ -507,7 +837,7 @@ type ConfirmEndRequest struct {
 
 func (x *ConfirmEndRequest) Reset() {
 	*x = ConfirmEndRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[7]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -519,7 +849,7 @@ func (x *ConfirmEndRequest) String() string {
 func (*ConfirmEndRequest) ProtoMessage() {}
 
 func (x *ConfirmEndRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[7]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -532,7 +862,7 @@ func (x *ConfirmEndRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmEndRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmEndRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{7}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ConfirmEndRequest) GetPerson() string {
@@ -572,7 +902,7 @@ type ConfirmEndResponse struct {
 
 func (x *ConfirmEndResponse) Reset() {
 	*x = ConfirmEndResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[8]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -584,7 +914,7 @@ func (x *ConfirmEndResponse) String() string {
 func (*ConfirmEndResponse) ProtoMessage() {}
 
 func (x *ConfirmEndResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[8]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -597,7 +927,7 @@ func (x *ConfirmEndResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmEndResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmEndResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{8}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ConfirmEndResponse) GetSignInsEnded() uint32 {
@@ -652,7 +982,7 @@ type PrepareHoldRequest struct {
 
 func (x *PrepareHoldRequest) Reset() {
 	*x = PrepareHoldRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[9]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +994,7 @@ func (x *PrepareHoldRequest) String() string {
 func (*PrepareHoldRequest) ProtoMessage() {}
 
 func (x *PrepareHoldRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[9]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +1007,7 @@ func (x *PrepareHoldRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareHoldRequest.ProtoReflect.Descriptor instead.
 func (*PrepareHoldRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{9}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PrepareHoldRequest) GetPerson() string {
@@ -706,7 +1036,7 @@ type PrepareHoldResponse struct {
 
 func (x *PrepareHoldResponse) Reset() {
 	*x = PrepareHoldResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[10]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -718,7 +1048,7 @@ func (x *PrepareHoldResponse) String() string {
 func (*PrepareHoldResponse) ProtoMessage() {}
 
 func (x *PrepareHoldResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[10]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -731,7 +1061,7 @@ func (x *PrepareHoldResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareHoldResponse.ProtoReflect.Descriptor instead.
 func (*PrepareHoldResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{10}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PrepareHoldResponse) GetHandle() string {
@@ -758,7 +1088,7 @@ type ConfirmHoldRequest struct {
 
 func (x *ConfirmHoldRequest) Reset() {
 	*x = ConfirmHoldRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[11]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -770,7 +1100,7 @@ func (x *ConfirmHoldRequest) String() string {
 func (*ConfirmHoldRequest) ProtoMessage() {}
 
 func (x *ConfirmHoldRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[11]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -783,7 +1113,7 @@ func (x *ConfirmHoldRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmHoldRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmHoldRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{11}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ConfirmHoldRequest) GetPerson() string {
@@ -810,7 +1140,7 @@ type ConfirmHoldResponse struct {
 
 func (x *ConfirmHoldResponse) Reset() {
 	*x = ConfirmHoldResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[12]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -822,7 +1152,7 @@ func (x *ConfirmHoldResponse) String() string {
 func (*ConfirmHoldResponse) ProtoMessage() {}
 
 func (x *ConfirmHoldResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[12]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -835,7 +1165,7 @@ func (x *ConfirmHoldResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmHoldResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmHoldResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{12}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ConfirmHoldResponse) GetAlreadyHeld() bool {
@@ -862,7 +1192,7 @@ type PrepareRemovePasskeyRequest struct {
 
 func (x *PrepareRemovePasskeyRequest) Reset() {
 	*x = PrepareRemovePasskeyRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[13]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -874,7 +1204,7 @@ func (x *PrepareRemovePasskeyRequest) String() string {
 func (*PrepareRemovePasskeyRequest) ProtoMessage() {}
 
 func (x *PrepareRemovePasskeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[13]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -887,7 +1217,7 @@ func (x *PrepareRemovePasskeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareRemovePasskeyRequest.ProtoReflect.Descriptor instead.
 func (*PrepareRemovePasskeyRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{13}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PrepareRemovePasskeyRequest) GetPerson() string {
@@ -908,7 +1238,7 @@ type PrepareRemovePasskeyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`                                  // for ConfirmRemovePasskey; it works once, and for its operator only
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`           // when the handle stops working
-	Passkey       *v2alpha11.Passkey     `protobuf:"bytes,3,opt,name=passkey,proto3" json:"passkey,omitempty"`                                // the passkey that goes
+	Passkey       *v2alpha1.Passkey      `protobuf:"bytes,3,opt,name=passkey,proto3" json:"passkey,omitempty"`                                // the passkey that goes
 	PasskeysStay  uint32                 `protobuf:"varint,4,opt,name=passkeys_stay,json=passkeysStay,proto3" json:"passkeys_stay,omitempty"` // how many other passkeys the person has
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -916,7 +1246,7 @@ type PrepareRemovePasskeyResponse struct {
 
 func (x *PrepareRemovePasskeyResponse) Reset() {
 	*x = PrepareRemovePasskeyResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[14]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -928,7 +1258,7 @@ func (x *PrepareRemovePasskeyResponse) String() string {
 func (*PrepareRemovePasskeyResponse) ProtoMessage() {}
 
 func (x *PrepareRemovePasskeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[14]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -941,7 +1271,7 @@ func (x *PrepareRemovePasskeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareRemovePasskeyResponse.ProtoReflect.Descriptor instead.
 func (*PrepareRemovePasskeyResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{14}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PrepareRemovePasskeyResponse) GetHandle() string {
@@ -958,7 +1288,7 @@ func (x *PrepareRemovePasskeyResponse) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *PrepareRemovePasskeyResponse) GetPasskey() *v2alpha11.Passkey {
+func (x *PrepareRemovePasskeyResponse) GetPasskey() *v2alpha1.Passkey {
 	if x != nil {
 		return x.Passkey
 	}
@@ -982,7 +1312,7 @@ type ConfirmRemovePasskeyRequest struct {
 
 func (x *ConfirmRemovePasskeyRequest) Reset() {
 	*x = ConfirmRemovePasskeyRequest{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[15]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -994,7 +1324,7 @@ func (x *ConfirmRemovePasskeyRequest) String() string {
 func (*ConfirmRemovePasskeyRequest) ProtoMessage() {}
 
 func (x *ConfirmRemovePasskeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[15]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1007,7 +1337,7 @@ func (x *ConfirmRemovePasskeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmRemovePasskeyRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmRemovePasskeyRequest) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{15}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ConfirmRemovePasskeyRequest) GetPerson() string {
@@ -1035,7 +1365,7 @@ type ConfirmRemovePasskeyResponse struct {
 
 func (x *ConfirmRemovePasskeyResponse) Reset() {
 	*x = ConfirmRemovePasskeyResponse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[16]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1047,7 +1377,7 @@ func (x *ConfirmRemovePasskeyResponse) String() string {
 func (*ConfirmRemovePasskeyResponse) ProtoMessage() {}
 
 func (x *ConfirmRemovePasskeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[16]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1060,7 +1390,7 @@ func (x *ConfirmRemovePasskeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmRemovePasskeyResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmRemovePasskeyResponse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{16}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ConfirmRemovePasskeyResponse) GetPasskey() string {
@@ -1100,7 +1430,7 @@ type ConsoleCookie struct {
 
 func (x *ConsoleCookie) Reset() {
 	*x = ConsoleCookie{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[17]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1112,7 +1442,7 @@ func (x *ConsoleCookie) String() string {
 func (*ConsoleCookie) ProtoMessage() {}
 
 func (x *ConsoleCookie) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[17]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1125,7 +1455,7 @@ func (x *ConsoleCookie) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsoleCookie.ProtoReflect.Descriptor instead.
 func (*ConsoleCookie) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{17}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ConsoleCookie) GetClientId() string {
@@ -1186,7 +1516,7 @@ type Confirmation struct {
 
 func (x *Confirmation) Reset() {
 	*x = Confirmation{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[18]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1528,7 @@ func (x *Confirmation) String() string {
 func (*Confirmation) ProtoMessage() {}
 
 func (x *Confirmation) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[18]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1541,7 @@ func (x *Confirmation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Confirmation.ProtoReflect.Descriptor instead.
 func (*Confirmation) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{18}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Confirmation) GetAction() string {
@@ -1316,7 +1646,7 @@ type ConfirmedSignIn struct {
 
 func (x *ConfirmedSignIn) Reset() {
 	*x = ConfirmedSignIn{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[19]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1328,7 +1658,7 @@ func (x *ConfirmedSignIn) String() string {
 func (*ConfirmedSignIn) ProtoMessage() {}
 
 func (x *ConfirmedSignIn) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[19]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1341,7 +1671,7 @@ func (x *ConfirmedSignIn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmedSignIn.ProtoReflect.Descriptor instead.
 func (*ConfirmedSignIn) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{19}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ConfirmedSignIn) GetId() string {
@@ -1369,7 +1699,7 @@ type ConfirmationUse struct {
 
 func (x *ConfirmationUse) Reset() {
 	*x = ConfirmationUse{}
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[20]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1381,7 +1711,7 @@ func (x *ConfirmationUse) String() string {
 func (*ConfirmationUse) ProtoMessage() {}
 
 func (x *ConfirmationUse) ProtoReflect() protoreflect.Message {
-	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[20]
+	mi := &file_sluis_session_v2alpha1_console_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1394,7 +1724,7 @@ func (x *ConfirmationUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmationUse.ProtoReflect.Descriptor instead.
 func (*ConfirmationUse) Descriptor() ([]byte, []int) {
-	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{20}
+	return file_sluis_session_v2alpha1_console_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ConfirmationUse) GetAction() string {
@@ -1408,7 +1738,7 @@ var File_sluis_session_v2alpha1_console_proto protoreflect.FileDescriptor
 
 const file_sluis_session_v2alpha1_console_proto_rawDesc = "" +
 	"\n" +
-	"$sluis/session/v2alpha1/console.proto\x12\x16sluis.session.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a$sluis/persons/v2alpha1/persons.proto\x1a&sluis/sessions/v2alpha1/sessions.proto\"r\n" +
+	"$sluis/session/v2alpha1/console.proto\x12\x16sluis.session.v2alpha1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a$sluis/persons/v2alpha1/persons.proto\x1a&sluis/sessions/v2alpha1/sessions.proto\"r\n" +
 	"\x14ConsoleSignInRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12!\n" +
 	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12#\n" +
@@ -1421,13 +1751,31 @@ const file_sluis_session_v2alpha1_console_proto_rawDesc = "" +
 	"\x15OperatorTokenResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x129\n" +
 	"\n" +
-	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x81\x01\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\")\n" +
+	"\x0fOperatorRequest\x12\x16\n" +
+	"\x06cookie\x18\x01 \x01(\tR\x06cookie\"\x83\x02\n" +
+	"\x10OperatorResponse\x12\x1a\n" +
+	"\baccounts\x18\x01 \x03(\tR\baccounts\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05email\x18\x03 \x01(\tR\x05email\x127\n" +
+	"\tproved_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bprovedAt\x12;\n" +
+	"\vfresh_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"freshUntil\x123\n" +
+	"\aends_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\"/\n" +
+	"\x15ConsoleSignOutRequest\x12\x16\n" +
+	"\x06cookie\x18\x01 \x01(\tR\x06cookie\"5\n" +
+	"\x16ConsoleSignOutResponse\x12\x1b\n" +
+	"\tnot_ended\x18\x01 \x01(\bR\bnotEnded\"*\n" +
+	"\x10GetPersonRequest\x12\x16\n" +
+	"\x06person\x18\x01 \x01(\tR\x06person\"P\n" +
+	"\x11GetPersonResponse\x12;\n" +
+	"\x06person\x18\x01 \x01(\v2#.sluis.persons.v2alpha1.KnownPersonR\x06person\"\x81\x01\n" +
 	"\x11PrepareEndRequest\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x10\n" +
 	"\x03all\x18\x02 \x01(\bR\x03all\x12\x18\n" +
 	"\asession\x18\x03 \x01(\rR\asession\x12\x12\n" +
 	"\x04list\x18\x04 \x01(\tR\x04list\x12\x14\n" +
-	"\x05agent\x18\x05 \x01(\rR\x05agent\"\xe2\x03\n" +
+	"\x05agent\x18\x05 \x01(\rR\x05agent\"\xa5\x04\n" +
 	"\x12PrepareEndResponse\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x129\n" +
 	"\n" +
@@ -1441,7 +1789,8 @@ const file_sluis_session_v2alpha1_console_proto_rawDesc = "" +
 	"agentsStay\x12+\n" +
 	"\x11applications_stay\x18\t \x01(\rR\x10applicationsStay\x12\x12\n" +
 	"\x04more\x18\n" +
-	" \x01(\bR\x04more\"l\n" +
+	" \x01(\bR\x04more\x12A\n" +
+	"\x0ftokens_work_for\x18\v \x01(\v2\x19.google.protobuf.DurationR\rtokensWorkFor\"l\n" +
 	"\fEndingSignIn\x128\n" +
 	"\asign_in\x18\x01 \x01(\v2\x1f.sluis.sessions.v2alpha1.SignInR\x06signIn\x12\"\n" +
 	"\fapplications\x18\x02 \x01(\rR\fapplications\"C\n" +
@@ -1514,10 +1863,13 @@ const file_sluis_session_v2alpha1_console_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\"\n" +
 	"\fapplications\x18\x02 \x01(\rR\fapplications\")\n" +
 	"\x0fConfirmationUse\x12\x16\n" +
-	"\x06action\x18\x01 \x01(\tR\x06action2\x8e\a\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action2\xc0\t\n" +
 	"\x0eConsoleService\x12l\n" +
 	"\rConsoleSignIn\x12,.sluis.session.v2alpha1.ConsoleSignInRequest\x1a-.sluis.session.v2alpha1.ConsoleSignInResponse\x12l\n" +
-	"\rOperatorToken\x12,.sluis.session.v2alpha1.OperatorTokenRequest\x1a-.sluis.session.v2alpha1.OperatorTokenResponse\x12c\n" +
+	"\rOperatorToken\x12,.sluis.session.v2alpha1.OperatorTokenRequest\x1a-.sluis.session.v2alpha1.OperatorTokenResponse\x12]\n" +
+	"\bOperator\x12'.sluis.session.v2alpha1.OperatorRequest\x1a(.sluis.session.v2alpha1.OperatorResponse\x12o\n" +
+	"\x0eConsoleSignOut\x12-.sluis.session.v2alpha1.ConsoleSignOutRequest\x1a..sluis.session.v2alpha1.ConsoleSignOutResponse\x12`\n" +
+	"\tGetPerson\x12(.sluis.session.v2alpha1.GetPersonRequest\x1a).sluis.session.v2alpha1.GetPersonResponse\x12c\n" +
 	"\n" +
 	"PrepareEnd\x12).sluis.session.v2alpha1.PrepareEndRequest\x1a*.sluis.session.v2alpha1.PrepareEndResponse\x12c\n" +
 	"\n" +
@@ -1540,69 +1892,88 @@ func file_sluis_session_v2alpha1_console_proto_rawDescGZIP() []byte {
 	return file_sluis_session_v2alpha1_console_proto_rawDescData
 }
 
-var file_sluis_session_v2alpha1_console_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_sluis_session_v2alpha1_console_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_sluis_session_v2alpha1_console_proto_goTypes = []any{
 	(*ConsoleSignInRequest)(nil),         // 0: sluis.session.v2alpha1.ConsoleSignInRequest
 	(*ConsoleSignInResponse)(nil),        // 1: sluis.session.v2alpha1.ConsoleSignInResponse
 	(*OperatorTokenRequest)(nil),         // 2: sluis.session.v2alpha1.OperatorTokenRequest
 	(*OperatorTokenResponse)(nil),        // 3: sluis.session.v2alpha1.OperatorTokenResponse
-	(*PrepareEndRequest)(nil),            // 4: sluis.session.v2alpha1.PrepareEndRequest
-	(*PrepareEndResponse)(nil),           // 5: sluis.session.v2alpha1.PrepareEndResponse
-	(*EndingSignIn)(nil),                 // 6: sluis.session.v2alpha1.EndingSignIn
-	(*ConfirmEndRequest)(nil),            // 7: sluis.session.v2alpha1.ConfirmEndRequest
-	(*ConfirmEndResponse)(nil),           // 8: sluis.session.v2alpha1.ConfirmEndResponse
-	(*PrepareHoldRequest)(nil),           // 9: sluis.session.v2alpha1.PrepareHoldRequest
-	(*PrepareHoldResponse)(nil),          // 10: sluis.session.v2alpha1.PrepareHoldResponse
-	(*ConfirmHoldRequest)(nil),           // 11: sluis.session.v2alpha1.ConfirmHoldRequest
-	(*ConfirmHoldResponse)(nil),          // 12: sluis.session.v2alpha1.ConfirmHoldResponse
-	(*PrepareRemovePasskeyRequest)(nil),  // 13: sluis.session.v2alpha1.PrepareRemovePasskeyRequest
-	(*PrepareRemovePasskeyResponse)(nil), // 14: sluis.session.v2alpha1.PrepareRemovePasskeyResponse
-	(*ConfirmRemovePasskeyRequest)(nil),  // 15: sluis.session.v2alpha1.ConfirmRemovePasskeyRequest
-	(*ConfirmRemovePasskeyResponse)(nil), // 16: sluis.session.v2alpha1.ConfirmRemovePasskeyResponse
-	(*ConsoleCookie)(nil),                // 17: sluis.session.v2alpha1.ConsoleCookie
-	(*Confirmation)(nil),                 // 18: sluis.session.v2alpha1.Confirmation
-	(*ConfirmedSignIn)(nil),              // 19: sluis.session.v2alpha1.ConfirmedSignIn
-	(*ConfirmationUse)(nil),              // 20: sluis.session.v2alpha1.ConfirmationUse
-	(*timestamppb.Timestamp)(nil),        // 21: google.protobuf.Timestamp
-	(*v2alpha1.AgentSession)(nil),        // 22: sluis.sessions.v2alpha1.AgentSession
-	(*v2alpha1.Application)(nil),         // 23: sluis.sessions.v2alpha1.Application
-	(*v2alpha1.SignIn)(nil),              // 24: sluis.sessions.v2alpha1.SignIn
-	(*v2alpha11.Passkey)(nil),            // 25: sluis.persons.v2alpha1.Passkey
+	(*OperatorRequest)(nil),              // 4: sluis.session.v2alpha1.OperatorRequest
+	(*OperatorResponse)(nil),             // 5: sluis.session.v2alpha1.OperatorResponse
+	(*ConsoleSignOutRequest)(nil),        // 6: sluis.session.v2alpha1.ConsoleSignOutRequest
+	(*ConsoleSignOutResponse)(nil),       // 7: sluis.session.v2alpha1.ConsoleSignOutResponse
+	(*GetPersonRequest)(nil),             // 8: sluis.session.v2alpha1.GetPersonRequest
+	(*GetPersonResponse)(nil),            // 9: sluis.session.v2alpha1.GetPersonResponse
+	(*PrepareEndRequest)(nil),            // 10: sluis.session.v2alpha1.PrepareEndRequest
+	(*PrepareEndResponse)(nil),           // 11: sluis.session.v2alpha1.PrepareEndResponse
+	(*EndingSignIn)(nil),                 // 12: sluis.session.v2alpha1.EndingSignIn
+	(*ConfirmEndRequest)(nil),            // 13: sluis.session.v2alpha1.ConfirmEndRequest
+	(*ConfirmEndResponse)(nil),           // 14: sluis.session.v2alpha1.ConfirmEndResponse
+	(*PrepareHoldRequest)(nil),           // 15: sluis.session.v2alpha1.PrepareHoldRequest
+	(*PrepareHoldResponse)(nil),          // 16: sluis.session.v2alpha1.PrepareHoldResponse
+	(*ConfirmHoldRequest)(nil),           // 17: sluis.session.v2alpha1.ConfirmHoldRequest
+	(*ConfirmHoldResponse)(nil),          // 18: sluis.session.v2alpha1.ConfirmHoldResponse
+	(*PrepareRemovePasskeyRequest)(nil),  // 19: sluis.session.v2alpha1.PrepareRemovePasskeyRequest
+	(*PrepareRemovePasskeyResponse)(nil), // 20: sluis.session.v2alpha1.PrepareRemovePasskeyResponse
+	(*ConfirmRemovePasskeyRequest)(nil),  // 21: sluis.session.v2alpha1.ConfirmRemovePasskeyRequest
+	(*ConfirmRemovePasskeyResponse)(nil), // 22: sluis.session.v2alpha1.ConfirmRemovePasskeyResponse
+	(*ConsoleCookie)(nil),                // 23: sluis.session.v2alpha1.ConsoleCookie
+	(*Confirmation)(nil),                 // 24: sluis.session.v2alpha1.Confirmation
+	(*ConfirmedSignIn)(nil),              // 25: sluis.session.v2alpha1.ConfirmedSignIn
+	(*ConfirmationUse)(nil),              // 26: sluis.session.v2alpha1.ConfirmationUse
+	(*timestamppb.Timestamp)(nil),        // 27: google.protobuf.Timestamp
+	(*v2alpha1.KnownPerson)(nil),         // 28: sluis.persons.v2alpha1.KnownPerson
+	(*v2alpha11.AgentSession)(nil),       // 29: sluis.sessions.v2alpha1.AgentSession
+	(*v2alpha11.Application)(nil),        // 30: sluis.sessions.v2alpha1.Application
+	(*durationpb.Duration)(nil),          // 31: google.protobuf.Duration
+	(*v2alpha11.SignIn)(nil),             // 32: sluis.sessions.v2alpha1.SignIn
+	(*v2alpha1.Passkey)(nil),             // 33: sluis.persons.v2alpha1.Passkey
 }
 var file_sluis_session_v2alpha1_console_proto_depIdxs = []int32{
-	21, // 0: sluis.session.v2alpha1.OperatorTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	21, // 1: sluis.session.v2alpha1.PrepareEndResponse.expires_at:type_name -> google.protobuf.Timestamp
-	6,  // 2: sluis.session.v2alpha1.PrepareEndResponse.sign_ins:type_name -> sluis.session.v2alpha1.EndingSignIn
-	22, // 3: sluis.session.v2alpha1.PrepareEndResponse.agents:type_name -> sluis.sessions.v2alpha1.AgentSession
-	23, // 4: sluis.session.v2alpha1.PrepareEndResponse.applications:type_name -> sluis.sessions.v2alpha1.Application
-	24, // 5: sluis.session.v2alpha1.EndingSignIn.sign_in:type_name -> sluis.sessions.v2alpha1.SignIn
-	21, // 6: sluis.session.v2alpha1.PrepareHoldResponse.expires_at:type_name -> google.protobuf.Timestamp
-	21, // 7: sluis.session.v2alpha1.PrepareRemovePasskeyResponse.expires_at:type_name -> google.protobuf.Timestamp
-	25, // 8: sluis.session.v2alpha1.PrepareRemovePasskeyResponse.passkey:type_name -> sluis.persons.v2alpha1.Passkey
-	21, // 9: sluis.session.v2alpha1.Confirmation.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 10: sluis.session.v2alpha1.Confirmation.sign_ins:type_name -> sluis.session.v2alpha1.ConfirmedSignIn
-	21, // 11: sluis.session.v2alpha1.Confirmation.shown_at:type_name -> google.protobuf.Timestamp
-	0,  // 12: sluis.session.v2alpha1.ConsoleService.ConsoleSignIn:input_type -> sluis.session.v2alpha1.ConsoleSignInRequest
-	2,  // 13: sluis.session.v2alpha1.ConsoleService.OperatorToken:input_type -> sluis.session.v2alpha1.OperatorTokenRequest
-	4,  // 14: sluis.session.v2alpha1.ConsoleService.PrepareEnd:input_type -> sluis.session.v2alpha1.PrepareEndRequest
-	7,  // 15: sluis.session.v2alpha1.ConsoleService.ConfirmEnd:input_type -> sluis.session.v2alpha1.ConfirmEndRequest
-	9,  // 16: sluis.session.v2alpha1.ConsoleService.PrepareHold:input_type -> sluis.session.v2alpha1.PrepareHoldRequest
-	11, // 17: sluis.session.v2alpha1.ConsoleService.ConfirmHold:input_type -> sluis.session.v2alpha1.ConfirmHoldRequest
-	13, // 18: sluis.session.v2alpha1.ConsoleService.PrepareRemovePasskey:input_type -> sluis.session.v2alpha1.PrepareRemovePasskeyRequest
-	15, // 19: sluis.session.v2alpha1.ConsoleService.ConfirmRemovePasskey:input_type -> sluis.session.v2alpha1.ConfirmRemovePasskeyRequest
-	1,  // 20: sluis.session.v2alpha1.ConsoleService.ConsoleSignIn:output_type -> sluis.session.v2alpha1.ConsoleSignInResponse
-	3,  // 21: sluis.session.v2alpha1.ConsoleService.OperatorToken:output_type -> sluis.session.v2alpha1.OperatorTokenResponse
-	5,  // 22: sluis.session.v2alpha1.ConsoleService.PrepareEnd:output_type -> sluis.session.v2alpha1.PrepareEndResponse
-	8,  // 23: sluis.session.v2alpha1.ConsoleService.ConfirmEnd:output_type -> sluis.session.v2alpha1.ConfirmEndResponse
-	10, // 24: sluis.session.v2alpha1.ConsoleService.PrepareHold:output_type -> sluis.session.v2alpha1.PrepareHoldResponse
-	12, // 25: sluis.session.v2alpha1.ConsoleService.ConfirmHold:output_type -> sluis.session.v2alpha1.ConfirmHoldResponse
-	14, // 26: sluis.session.v2alpha1.ConsoleService.PrepareRemovePasskey:output_type -> sluis.session.v2alpha1.PrepareRemovePasskeyResponse
-	16, // 27: sluis.session.v2alpha1.ConsoleService.ConfirmRemovePasskey:output_type -> sluis.session.v2alpha1.ConfirmRemovePasskeyResponse
-	20, // [20:28] is the sub-list for method output_type
-	12, // [12:20] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	27, // 0: sluis.session.v2alpha1.OperatorTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 1: sluis.session.v2alpha1.OperatorResponse.proved_at:type_name -> google.protobuf.Timestamp
+	27, // 2: sluis.session.v2alpha1.OperatorResponse.fresh_until:type_name -> google.protobuf.Timestamp
+	27, // 3: sluis.session.v2alpha1.OperatorResponse.ends_at:type_name -> google.protobuf.Timestamp
+	28, // 4: sluis.session.v2alpha1.GetPersonResponse.person:type_name -> sluis.persons.v2alpha1.KnownPerson
+	27, // 5: sluis.session.v2alpha1.PrepareEndResponse.expires_at:type_name -> google.protobuf.Timestamp
+	12, // 6: sluis.session.v2alpha1.PrepareEndResponse.sign_ins:type_name -> sluis.session.v2alpha1.EndingSignIn
+	29, // 7: sluis.session.v2alpha1.PrepareEndResponse.agents:type_name -> sluis.sessions.v2alpha1.AgentSession
+	30, // 8: sluis.session.v2alpha1.PrepareEndResponse.applications:type_name -> sluis.sessions.v2alpha1.Application
+	31, // 9: sluis.session.v2alpha1.PrepareEndResponse.tokens_work_for:type_name -> google.protobuf.Duration
+	32, // 10: sluis.session.v2alpha1.EndingSignIn.sign_in:type_name -> sluis.sessions.v2alpha1.SignIn
+	27, // 11: sluis.session.v2alpha1.PrepareHoldResponse.expires_at:type_name -> google.protobuf.Timestamp
+	27, // 12: sluis.session.v2alpha1.PrepareRemovePasskeyResponse.expires_at:type_name -> google.protobuf.Timestamp
+	33, // 13: sluis.session.v2alpha1.PrepareRemovePasskeyResponse.passkey:type_name -> sluis.persons.v2alpha1.Passkey
+	27, // 14: sluis.session.v2alpha1.Confirmation.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 15: sluis.session.v2alpha1.Confirmation.sign_ins:type_name -> sluis.session.v2alpha1.ConfirmedSignIn
+	27, // 16: sluis.session.v2alpha1.Confirmation.shown_at:type_name -> google.protobuf.Timestamp
+	0,  // 17: sluis.session.v2alpha1.ConsoleService.ConsoleSignIn:input_type -> sluis.session.v2alpha1.ConsoleSignInRequest
+	2,  // 18: sluis.session.v2alpha1.ConsoleService.OperatorToken:input_type -> sluis.session.v2alpha1.OperatorTokenRequest
+	4,  // 19: sluis.session.v2alpha1.ConsoleService.Operator:input_type -> sluis.session.v2alpha1.OperatorRequest
+	6,  // 20: sluis.session.v2alpha1.ConsoleService.ConsoleSignOut:input_type -> sluis.session.v2alpha1.ConsoleSignOutRequest
+	8,  // 21: sluis.session.v2alpha1.ConsoleService.GetPerson:input_type -> sluis.session.v2alpha1.GetPersonRequest
+	10, // 22: sluis.session.v2alpha1.ConsoleService.PrepareEnd:input_type -> sluis.session.v2alpha1.PrepareEndRequest
+	13, // 23: sluis.session.v2alpha1.ConsoleService.ConfirmEnd:input_type -> sluis.session.v2alpha1.ConfirmEndRequest
+	15, // 24: sluis.session.v2alpha1.ConsoleService.PrepareHold:input_type -> sluis.session.v2alpha1.PrepareHoldRequest
+	17, // 25: sluis.session.v2alpha1.ConsoleService.ConfirmHold:input_type -> sluis.session.v2alpha1.ConfirmHoldRequest
+	19, // 26: sluis.session.v2alpha1.ConsoleService.PrepareRemovePasskey:input_type -> sluis.session.v2alpha1.PrepareRemovePasskeyRequest
+	21, // 27: sluis.session.v2alpha1.ConsoleService.ConfirmRemovePasskey:input_type -> sluis.session.v2alpha1.ConfirmRemovePasskeyRequest
+	1,  // 28: sluis.session.v2alpha1.ConsoleService.ConsoleSignIn:output_type -> sluis.session.v2alpha1.ConsoleSignInResponse
+	3,  // 29: sluis.session.v2alpha1.ConsoleService.OperatorToken:output_type -> sluis.session.v2alpha1.OperatorTokenResponse
+	5,  // 30: sluis.session.v2alpha1.ConsoleService.Operator:output_type -> sluis.session.v2alpha1.OperatorResponse
+	7,  // 31: sluis.session.v2alpha1.ConsoleService.ConsoleSignOut:output_type -> sluis.session.v2alpha1.ConsoleSignOutResponse
+	9,  // 32: sluis.session.v2alpha1.ConsoleService.GetPerson:output_type -> sluis.session.v2alpha1.GetPersonResponse
+	11, // 33: sluis.session.v2alpha1.ConsoleService.PrepareEnd:output_type -> sluis.session.v2alpha1.PrepareEndResponse
+	14, // 34: sluis.session.v2alpha1.ConsoleService.ConfirmEnd:output_type -> sluis.session.v2alpha1.ConfirmEndResponse
+	16, // 35: sluis.session.v2alpha1.ConsoleService.PrepareHold:output_type -> sluis.session.v2alpha1.PrepareHoldResponse
+	18, // 36: sluis.session.v2alpha1.ConsoleService.ConfirmHold:output_type -> sluis.session.v2alpha1.ConfirmHoldResponse
+	20, // 37: sluis.session.v2alpha1.ConsoleService.PrepareRemovePasskey:output_type -> sluis.session.v2alpha1.PrepareRemovePasskeyResponse
+	22, // 38: sluis.session.v2alpha1.ConsoleService.ConfirmRemovePasskey:output_type -> sluis.session.v2alpha1.ConfirmRemovePasskeyResponse
+	28, // [28:39] is the sub-list for method output_type
+	17, // [17:28] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_sluis_session_v2alpha1_console_proto_init() }
@@ -1616,7 +1987,7 @@ func file_sluis_session_v2alpha1_console_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sluis_session_v2alpha1_console_proto_rawDesc), len(file_sluis_session_v2alpha1_console_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

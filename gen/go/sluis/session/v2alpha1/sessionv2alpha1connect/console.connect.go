@@ -1,5 +1,6 @@
-// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console, the token that
-// the console acts with, and the two steps of each action that ends or blocks something. `entry` routes none of it.
+// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console and its end, who
+// the operator is, the token that the console acts with, one person by account, and the two steps of each action that ends or
+// blocks something. `entry` routes none of it.
 //
 // The console is the sign-in client that `Boundary.console_client` names. It redeems the code of a sign-in with ConsoleSignIn and
 // not at the token endpoint, so no ID token, access token or refresh token of that client is ever made: the browser gets a sealed
@@ -65,6 +66,14 @@ const (
 	// ConsoleServiceOperatorTokenProcedure is the fully-qualified name of the ConsoleService's
 	// OperatorToken RPC.
 	ConsoleServiceOperatorTokenProcedure = "/sluis.session.v2alpha1.ConsoleService/OperatorToken"
+	// ConsoleServiceOperatorProcedure is the fully-qualified name of the ConsoleService's Operator RPC.
+	ConsoleServiceOperatorProcedure = "/sluis.session.v2alpha1.ConsoleService/Operator"
+	// ConsoleServiceConsoleSignOutProcedure is the fully-qualified name of the ConsoleService's
+	// ConsoleSignOut RPC.
+	ConsoleServiceConsoleSignOutProcedure = "/sluis.session.v2alpha1.ConsoleService/ConsoleSignOut"
+	// ConsoleServiceGetPersonProcedure is the fully-qualified name of the ConsoleService's GetPerson
+	// RPC.
+	ConsoleServiceGetPersonProcedure = "/sluis.session.v2alpha1.ConsoleService/GetPerson"
 	// ConsoleServicePrepareEndProcedure is the fully-qualified name of the ConsoleService's PrepareEnd
 	// RPC.
 	ConsoleServicePrepareEndProcedure = "/sluis.session.v2alpha1.ConsoleService/PrepareEnd"
@@ -89,6 +98,9 @@ const (
 type ConsoleServiceClient interface {
 	ConsoleSignIn(context.Context, *connect.Request[v2alpha1.ConsoleSignInRequest]) (*connect.Response[v2alpha1.ConsoleSignInResponse], error)
 	OperatorToken(context.Context, *connect.Request[v2alpha1.OperatorTokenRequest]) (*connect.Response[v2alpha1.OperatorTokenResponse], error)
+	Operator(context.Context, *connect.Request[v2alpha1.OperatorRequest]) (*connect.Response[v2alpha1.OperatorResponse], error)
+	ConsoleSignOut(context.Context, *connect.Request[v2alpha1.ConsoleSignOutRequest]) (*connect.Response[v2alpha1.ConsoleSignOutResponse], error)
+	GetPerson(context.Context, *connect.Request[v2alpha1.GetPersonRequest]) (*connect.Response[v2alpha1.GetPersonResponse], error)
 	PrepareEnd(context.Context, *connect.Request[v2alpha1.PrepareEndRequest]) (*connect.Response[v2alpha1.PrepareEndResponse], error)
 	ConfirmEnd(context.Context, *connect.Request[v2alpha1.ConfirmEndRequest]) (*connect.Response[v2alpha1.ConfirmEndResponse], error)
 	PrepareHold(context.Context, *connect.Request[v2alpha1.PrepareHoldRequest]) (*connect.Response[v2alpha1.PrepareHoldResponse], error)
@@ -118,6 +130,24 @@ func NewConsoleServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+ConsoleServiceOperatorTokenProcedure,
 			connect.WithSchema(consoleServiceMethods.ByName("OperatorToken")),
+			connect.WithClientOptions(opts...),
+		),
+		operator: connect.NewClient[v2alpha1.OperatorRequest, v2alpha1.OperatorResponse](
+			httpClient,
+			baseURL+ConsoleServiceOperatorProcedure,
+			connect.WithSchema(consoleServiceMethods.ByName("Operator")),
+			connect.WithClientOptions(opts...),
+		),
+		consoleSignOut: connect.NewClient[v2alpha1.ConsoleSignOutRequest, v2alpha1.ConsoleSignOutResponse](
+			httpClient,
+			baseURL+ConsoleServiceConsoleSignOutProcedure,
+			connect.WithSchema(consoleServiceMethods.ByName("ConsoleSignOut")),
+			connect.WithClientOptions(opts...),
+		),
+		getPerson: connect.NewClient[v2alpha1.GetPersonRequest, v2alpha1.GetPersonResponse](
+			httpClient,
+			baseURL+ConsoleServiceGetPersonProcedure,
+			connect.WithSchema(consoleServiceMethods.ByName("GetPerson")),
 			connect.WithClientOptions(opts...),
 		),
 		prepareEnd: connect.NewClient[v2alpha1.PrepareEndRequest, v2alpha1.PrepareEndResponse](
@@ -163,6 +193,9 @@ func NewConsoleServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 type consoleServiceClient struct {
 	consoleSignIn        *connect.Client[v2alpha1.ConsoleSignInRequest, v2alpha1.ConsoleSignInResponse]
 	operatorToken        *connect.Client[v2alpha1.OperatorTokenRequest, v2alpha1.OperatorTokenResponse]
+	operator             *connect.Client[v2alpha1.OperatorRequest, v2alpha1.OperatorResponse]
+	consoleSignOut       *connect.Client[v2alpha1.ConsoleSignOutRequest, v2alpha1.ConsoleSignOutResponse]
+	getPerson            *connect.Client[v2alpha1.GetPersonRequest, v2alpha1.GetPersonResponse]
 	prepareEnd           *connect.Client[v2alpha1.PrepareEndRequest, v2alpha1.PrepareEndResponse]
 	confirmEnd           *connect.Client[v2alpha1.ConfirmEndRequest, v2alpha1.ConfirmEndResponse]
 	prepareHold          *connect.Client[v2alpha1.PrepareHoldRequest, v2alpha1.PrepareHoldResponse]
@@ -179,6 +212,21 @@ func (c *consoleServiceClient) ConsoleSignIn(ctx context.Context, req *connect.R
 // OperatorToken calls sluis.session.v2alpha1.ConsoleService.OperatorToken.
 func (c *consoleServiceClient) OperatorToken(ctx context.Context, req *connect.Request[v2alpha1.OperatorTokenRequest]) (*connect.Response[v2alpha1.OperatorTokenResponse], error) {
 	return c.operatorToken.CallUnary(ctx, req)
+}
+
+// Operator calls sluis.session.v2alpha1.ConsoleService.Operator.
+func (c *consoleServiceClient) Operator(ctx context.Context, req *connect.Request[v2alpha1.OperatorRequest]) (*connect.Response[v2alpha1.OperatorResponse], error) {
+	return c.operator.CallUnary(ctx, req)
+}
+
+// ConsoleSignOut calls sluis.session.v2alpha1.ConsoleService.ConsoleSignOut.
+func (c *consoleServiceClient) ConsoleSignOut(ctx context.Context, req *connect.Request[v2alpha1.ConsoleSignOutRequest]) (*connect.Response[v2alpha1.ConsoleSignOutResponse], error) {
+	return c.consoleSignOut.CallUnary(ctx, req)
+}
+
+// GetPerson calls sluis.session.v2alpha1.ConsoleService.GetPerson.
+func (c *consoleServiceClient) GetPerson(ctx context.Context, req *connect.Request[v2alpha1.GetPersonRequest]) (*connect.Response[v2alpha1.GetPersonResponse], error) {
+	return c.getPerson.CallUnary(ctx, req)
 }
 
 // PrepareEnd calls sluis.session.v2alpha1.ConsoleService.PrepareEnd.
@@ -215,6 +263,9 @@ func (c *consoleServiceClient) ConfirmRemovePasskey(ctx context.Context, req *co
 type ConsoleServiceHandler interface {
 	ConsoleSignIn(context.Context, *connect.Request[v2alpha1.ConsoleSignInRequest]) (*connect.Response[v2alpha1.ConsoleSignInResponse], error)
 	OperatorToken(context.Context, *connect.Request[v2alpha1.OperatorTokenRequest]) (*connect.Response[v2alpha1.OperatorTokenResponse], error)
+	Operator(context.Context, *connect.Request[v2alpha1.OperatorRequest]) (*connect.Response[v2alpha1.OperatorResponse], error)
+	ConsoleSignOut(context.Context, *connect.Request[v2alpha1.ConsoleSignOutRequest]) (*connect.Response[v2alpha1.ConsoleSignOutResponse], error)
+	GetPerson(context.Context, *connect.Request[v2alpha1.GetPersonRequest]) (*connect.Response[v2alpha1.GetPersonResponse], error)
 	PrepareEnd(context.Context, *connect.Request[v2alpha1.PrepareEndRequest]) (*connect.Response[v2alpha1.PrepareEndResponse], error)
 	ConfirmEnd(context.Context, *connect.Request[v2alpha1.ConfirmEndRequest]) (*connect.Response[v2alpha1.ConfirmEndResponse], error)
 	PrepareHold(context.Context, *connect.Request[v2alpha1.PrepareHoldRequest]) (*connect.Response[v2alpha1.PrepareHoldResponse], error)
@@ -240,6 +291,24 @@ func NewConsoleServiceHandler(svc ConsoleServiceHandler, opts ...connect.Handler
 		ConsoleServiceOperatorTokenProcedure,
 		svc.OperatorToken,
 		connect.WithSchema(consoleServiceMethods.ByName("OperatorToken")),
+		connect.WithHandlerOptions(opts...),
+	)
+	consoleServiceOperatorHandler := connect.NewUnaryHandler(
+		ConsoleServiceOperatorProcedure,
+		svc.Operator,
+		connect.WithSchema(consoleServiceMethods.ByName("Operator")),
+		connect.WithHandlerOptions(opts...),
+	)
+	consoleServiceConsoleSignOutHandler := connect.NewUnaryHandler(
+		ConsoleServiceConsoleSignOutProcedure,
+		svc.ConsoleSignOut,
+		connect.WithSchema(consoleServiceMethods.ByName("ConsoleSignOut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	consoleServiceGetPersonHandler := connect.NewUnaryHandler(
+		ConsoleServiceGetPersonProcedure,
+		svc.GetPerson,
+		connect.WithSchema(consoleServiceMethods.ByName("GetPerson")),
 		connect.WithHandlerOptions(opts...),
 	)
 	consoleServicePrepareEndHandler := connect.NewUnaryHandler(
@@ -284,6 +353,12 @@ func NewConsoleServiceHandler(svc ConsoleServiceHandler, opts ...connect.Handler
 			consoleServiceConsoleSignInHandler.ServeHTTP(w, r)
 		case ConsoleServiceOperatorTokenProcedure:
 			consoleServiceOperatorTokenHandler.ServeHTTP(w, r)
+		case ConsoleServiceOperatorProcedure:
+			consoleServiceOperatorHandler.ServeHTTP(w, r)
+		case ConsoleServiceConsoleSignOutProcedure:
+			consoleServiceConsoleSignOutHandler.ServeHTTP(w, r)
+		case ConsoleServiceGetPersonProcedure:
+			consoleServiceGetPersonHandler.ServeHTTP(w, r)
 		case ConsoleServicePrepareEndProcedure:
 			consoleServicePrepareEndHandler.ServeHTTP(w, r)
 		case ConsoleServiceConfirmEndProcedure:
@@ -311,6 +386,18 @@ func (UnimplementedConsoleServiceHandler) ConsoleSignIn(context.Context, *connec
 
 func (UnimplementedConsoleServiceHandler) OperatorToken(context.Context, *connect.Request[v2alpha1.OperatorTokenRequest]) (*connect.Response[v2alpha1.OperatorTokenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.ConsoleService.OperatorToken is not implemented"))
+}
+
+func (UnimplementedConsoleServiceHandler) Operator(context.Context, *connect.Request[v2alpha1.OperatorRequest]) (*connect.Response[v2alpha1.OperatorResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.ConsoleService.Operator is not implemented"))
+}
+
+func (UnimplementedConsoleServiceHandler) ConsoleSignOut(context.Context, *connect.Request[v2alpha1.ConsoleSignOutRequest]) (*connect.Response[v2alpha1.ConsoleSignOutResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.ConsoleService.ConsoleSignOut is not implemented"))
+}
+
+func (UnimplementedConsoleServiceHandler) GetPerson(context.Context, *connect.Request[v2alpha1.GetPersonRequest]) (*connect.Response[v2alpha1.GetPersonResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sluis.session.v2alpha1.ConsoleService.GetPerson is not implemented"))
 }
 
 func (UnimplementedConsoleServiceHandler) PrepareEnd(context.Context, *connect.Request[v2alpha1.PrepareEndRequest]) (*connect.Response[v2alpha1.PrepareEndResponse], error) {

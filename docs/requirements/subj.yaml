@@ -1377,3 +1377,45 @@ requirements:
     tests: [actors/session/internal/sessiond/ended_signin_test.go]
     verification:
       - {kind: integration-test, ref: "an ending cut off with some 680 applications left is finished by a new list, the old one, everything in one round and the command line; a live sign-in is never shown as ended"}
+  - id: REQ-SUBJ-099
+    area: SUBJ
+    statement: "session MUST say who an operator is only for the cookie of a live sign-in at the console, after the checks that a token from that cookie needs but for the right to the audience."
+    rationale: "The console shows on each page who is acting and until when, and a cookie that gives no token must give no name either (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go, actors/session/internal/sessiond/console_test.go]
+    verification:
+      - {kind: integration-test, ref: "the account, name, address and times of the cookie's operator; refused to another caller, for a foreign, altered or ended sign-in, one factor, a held operator and a denial"}
+  - id: REQ-SUBJ-100
+    area: SUBJ
+    statement: "session MUST show one person by account only to an operator with the right to the whole list, after a record that names that person by pseudonyms."
+    rationale: "A look at one person and a reading of everybody are different facts for whoever reads the audit log, and neither may be easier to get than the other (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go]
+    verification:
+      - {kind: integration-test, ref: "refused without person.list, with a token of the command line and without the record; an unknown account is not found, and one with no name kept is the account alone"}
+  - id: REQ-SUBJ-101
+    area: SUBJ
+    statement: "session MUST list no more people in one answer than a page can hold in 1 MiB of JSON with what the console adds to each, and say that there are more."
+    rationale: "A reply above the limit fails as a whole, and then an operator sees nobody; a list that says it is cut still shows most people (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go]
+    verification:
+      - {kind: integration-test, ref: "1000 people with the longest texts, with texts that JSON escapes and with everybody held stay under 1 MiB, and a cut list says so"}

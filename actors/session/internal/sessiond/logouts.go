@@ -113,5 +113,9 @@ func (s *Service) logoutsOf(ctx context.Context, tenant, subject string) (*sessi
 		res.More = true
 		res.Logouts = res.Logouts[:min(len(res.Logouts), logoutsShown)]
 	}
+	clients := s.clientNames(ctx)
+	for _, l := range res.Logouts {
+		l.Name = clients(l.GetClient()).GetDisplayName()
+	}
 	return res, nil
 }

@@ -49,6 +49,7 @@ type Application struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Client        string                 `protobuf:"bytes,1,opt,name=client,proto3" json:"client,omitempty"`                              // the client id
 	RefreshedAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=refreshed_at,json=refreshedAt,proto3" json:"refreshed_at,omitempty"` // its last renewal
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`                                  // the name that people are shown for it, as the configuration has it now; empty when it has none, or it was not read
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -95,6 +96,13 @@ func (x *Application) GetRefreshedAt() *timestamppb.Timestamp {
 		return x.RefreshedAt
 	}
 	return nil
+}
+
+func (x *Application) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
 }
 
 // SignIn is one browser sign-in of the person: what the person's own page of sign-ins shows.
@@ -203,8 +211,13 @@ type AgentSession struct {
 	EndsAt         *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`                         // when it ends by itself
 	RefreshedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=refreshed_at,json=refreshedAt,proto3" json:"refreshed_at,omitempty"`          // its last renewal
 	ChangingScopes []string               `protobuf:"bytes,7,rep,name=changing_scopes,json=changingScopes,proto3" json:"changing_scopes,omitempty"` // the scopes of `scopes` that changed something when the person allowed them
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// What the configuration says now, which can be other words than the person was shown. Empty where it says nothing any more, or was
+	// not read.
+	Name          string   `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`                                     // the name of the agent
+	ResourceName  string   `protobuf:"bytes,9,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"` // the name of the service that it may use
+	ScopeTexts    []string `protobuf:"bytes,10,rep,name=scope_texts,json=scopeTexts,proto3" json:"scope_texts,omitempty"`      // what each scope of `scopes` lets it do: as many entries, in the same order
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentSession) Reset() {
@@ -282,6 +295,27 @@ func (x *AgentSession) GetRefreshedAt() *timestamppb.Timestamp {
 func (x *AgentSession) GetChangingScopes() []string {
 	if x != nil {
 		return x.ChangingScopes
+	}
+	return nil
+}
+
+func (x *AgentSession) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AgentSession) GetResourceName() string {
+	if x != nil {
+		return x.ResourceName
+	}
+	return ""
+}
+
+func (x *AgentSession) GetScopeTexts() []string {
+	if x != nil {
+		return x.ScopeTexts
 	}
 	return nil
 }
@@ -627,6 +661,7 @@ type Logout struct {
 	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`             // when the session ended at sluis
 	DecidedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`       // when the state became told, given_up or no_address
 	NextAttempt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=next_attempt,json=nextAttempt,proto3" json:"next_attempt,omitempty"` // with not_reached: not before this
+	Name          string                 `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`                                  // the name of the program, as that of an Application
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -703,6 +738,13 @@ func (x *Logout) GetNextAttempt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Logout) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type ListLogoutsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Logouts       []*Logout              `protobuf:"bytes,1,rep,name=logouts,proto3" json:"logouts,omitempty"` // the session that ended last comes first; each is listed for 24 hours after its end
@@ -759,10 +801,11 @@ var File_sluis_sessions_v2alpha1_sessions_proto protoreflect.FileDescriptor
 
 const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"\n" +
-	"&sluis/sessions/v2alpha1/sessions.proto\x12\x17sluis.sessions.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\"d\n" +
+	"&sluis/sessions/v2alpha1/sessions.proto\x12\x17sluis.sessions.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\"x\n" +
 	"\vApplication\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12=\n" +
-	"\frefreshed_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\"\xde\x02\n" +
+	"\frefreshed_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\xde\x02\n" +
 	"\x06SignIn\x129\n" +
 	"\n" +
 	"started_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x123\n" +
@@ -771,7 +814,7 @@ const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"\apasskey\x18\x04 \x01(\bR\apasskey\x12H\n" +
 	"\fapplications\x18\x05 \x03(\v2$.sluis.sessions.v2alpha1.ApplicationR\fapplications\x12\x14\n" +
 	"\x05ended\x18\x06 \x01(\bR\x05ended\x121\n" +
-	"\x14application_sessions\x18\a \x01(\rR\x13applicationSessions\"\xbf\x02\n" +
+	"\x14application_sessions\x18\a \x01(\rR\x13applicationSessions\"\x99\x03\n" +
 	"\fAgentSession\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12'\n" +
 	"\x0fresource_client\x18\x02 \x01(\tR\x0eresourceClient\x12\x16\n" +
@@ -780,7 +823,12 @@ const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x123\n" +
 	"\aends_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\x12=\n" +
 	"\frefreshed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\x12'\n" +
-	"\x0fchanging_scopes\x18\a \x03(\tR\x0echangingScopes\"%\n" +
+	"\x0fchanging_scopes\x18\a \x03(\tR\x0echangingScopes\x12\x12\n" +
+	"\x04name\x18\b \x01(\tR\x04name\x12#\n" +
+	"\rresource_name\x18\t \x01(\tR\fresourceName\x12\x1f\n" +
+	"\vscope_texts\x18\n" +
+	" \x03(\tR\n" +
+	"scopeTexts\"%\n" +
 	"\vListRequest\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\"\x9f\x02\n" +
 	"\fListResponse\x12:\n" +
@@ -810,7 +858,7 @@ const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"incomplete\x120\n" +
 	"\x14agent_sessions_ended\x18\x05 \x01(\rR\x12agentSessionsEnded\",\n" +
 	"\x12ListLogoutsRequest\x12\x16\n" +
-	"\x06person\x18\x01 \x01(\tR\x06person\"\x83\x02\n" +
+	"\x06person\x18\x01 \x01(\tR\x06person\"\x97\x02\n" +
 	"\x06Logout\x12\x16\n" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -818,7 +866,8 @@ const file_sluis_sessions_v2alpha1_sessions_proto_rawDesc = "" +
 	"\bended_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\aendedAt\x129\n" +
 	"\n" +
 	"decided_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\x12=\n" +
-	"\fnext_attempt\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vnextAttempt\"d\n" +
+	"\fnext_attempt\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vnextAttempt\x12\x12\n" +
+	"\x04name\x18\a \x01(\tR\x04name\"d\n" +
 	"\x13ListLogoutsResponse\x129\n" +
 	"\alogouts\x18\x01 \x03(\v2\x1f.sluis.sessions.v2alpha1.LogoutR\alogouts\x12\x12\n" +
 	"\x04more\x18\x02 \x01(\bR\x04more2\xa2\x02\n" +

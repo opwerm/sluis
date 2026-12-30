@@ -186,6 +186,12 @@
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
+      "person": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "person_account": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "unnamed": {
        "$ref": "defs.schema.json#/$defs/uint"
       },

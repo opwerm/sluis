@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
+	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	sessionsv2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
 	"sluis.id/kits/go/audit"
@@ -82,13 +83,14 @@ func (s *Service) asOperator(h http.Header) letIn {
 type operatorAsk struct {
 	action     audit.Action
 	verbs, ops []string
-	// everybody is set for a call that names no account: the resource is the boundary.
-	everybody bool
+	// everybody is set for a call whose resource is the boundary. It names no account, but for one that shows an entry of what the
+	// right shows of everybody: one is set then, the account is checked and recorded, and policy is not told it.
+	everybody, one bool
 	// tighten is set for a call that only tightens (a hold): nothing about its audit record holds it back.
 	tighten bool
-	// twoSteps is set for the calls of the console's two steps (console_confirm.go), which take a token of the console's client
-	// and no other.
-	twoSteps bool
+	// atConsole is set for the calls of ConsoleService, which take a token of the console's client and no other: the two steps
+	// (console_confirm.go) and the look at one person.
+	atConsole bool
 }
 
 // sealOperatorList makes the handle of a list, "<id>.<base64url envelope>" as the list of a person's page.
@@ -162,10 +164,10 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 		return nil, unavailable("boundary", err)
 	}
 	c := &operatorCall{action: action, tenant: b.GetDefaultTenant(), account: account, facts: map[string]any{}}
-	upstream, claim, ok := accountOf(account)
-	named := ok
-	if a.everybody {
-		ok = true
+	upstream, claim, named := accountOf(account)
+	ok := named
+	if a.everybody && !a.one {
+		named, ok = false, true
 	}
 	t, rejected, err := s.checkBearer(ctx, authorization, sessionsAudience, "")
 	if err != nil {
@@ -178,7 +180,7 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	} else {
 		c.tenant, c.subject = rejected.tenant, rejected.subject
 	}
-	if named && !a.everybody {
+	if named {
 		c.upstream, c.claim = upstream, claim
 		if err := s.pseudonym(ctx, c, "person_account", subjectAccount, account); err != nil && t != nil {
 			if !a.tighten {
@@ -197,19 +199,16 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	// The chain says that the sign-in was made at the console, and that does not change with the configuration: when the boundary
 	// names no console or another one by now, the token is not one of an ordinary client, and does nothing.
 	console := isConsole(b, t.client)
-	if (a.twoSteps || t.chain.GetConsole()) && !console {
+	if (a.atConsole || t.chain.GetConsole()) && !console {
 		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "client", reasonBearerClient)
 	}
 	if !ok {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "person", reasonRequest)
 	}
 	// The operator's accounts and how they signed in are those of the sign-in the token was exchanged from.
-	var facts sessionv2alpha1.SignInFacts
-	switch err := s.keys.openChain(ctx, c.tenant, t.claims.SID, t.chain.GetSealedFacts(), &facts); {
-	case errors.Is(err, errNotOurs):
-		return nil, internal("chain", err)
-	case err != nil:
-		return nil, unavailable("key", err)
+	accounts, err := s.accountsOfChain(ctx, c.tenant, t.claims.SID, t.chain)
+	if err != nil {
+		return nil, err
 	}
 	state, err := s.stateOf(ctx, c.tenant, c.operator)
 	if err != nil {
@@ -222,9 +221,12 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	}
 	ch := t.chain
 	c.ask = question{
-		tenant: c.tenant, subject: c.operator, accounts: facts.GetAccounts(), state: state,
+		tenant: c.tenant, subject: c.operator, accounts: accounts, state: state,
 		assure: assuranceFrom(ch.GetAuthTime(), ch.Acr, ch.GetAmr(), ch.GetAmrPresent()),
 		action: action.Name, account: account, verbs: a.verbs, ops: a.ops,
+	}
+	if a.everybody {
+		c.ask.account = ""
 	}
 	if err := s.askOperator(ctx, c); err != nil {
 		return nil, err
@@ -369,17 +371,18 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 
 	res := &sessionsv2alpha1.ListResponse{More: more, MoreApplications: moreChains, Unreadable: read.unreadable > 0}
 	list := &sessionv2alpha1.OperatorSessionList{Operator: c.operator, Tenant: c.tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
+	clients := s.clientNames(ctx)
 	for _, o := range shown {
-		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], len(under[o.id]), life))
+		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], len(under[o.id]), life, clients))
 		list.Targets = append(list.Targets, o.id)
 	}
 	for _, e := range ended {
-		res.SignIns = append(res.SignIns, endedEntry(e, apps[e.id], len(under[e.id])))
+		res.SignIns = append(res.SignIns, endedEntry(e, apps[e.id], len(under[e.id]), clients))
 		list.Targets = append(list.Targets, e.id)
 	}
 	res.MoreAgents = moreAgents
 	for _, a := range agents {
-		res.Agents = append(res.Agents, agentEntry(a))
+		res.Agents = append(res.Agents, agentEntry(a, clients))
 		list.AgentTargets = append(list.AgentTargets, a.id)
 	}
 	if res.List, err = s.sealOperatorList(ctx, list); err != nil {
@@ -396,47 +399,96 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 }
 
 // signInEntry is what an operator is told of a sign-in, with the applications under it, of which there are n sessions.
-func signInEntry(o *browserSession, apps []appUse, n int, life Lifetimes) *sessionsv2alpha1.SignIn {
+func signInEntry(o *browserSession, apps []appUse, n int, life Lifetimes, clients clientNames) *sessionsv2alpha1.SignIn {
 	started, ends, proved, passkey := signInTimes(o, life)
 	return &sessionsv2alpha1.SignIn{
 		StartedAt: timestamppb.New(started), EndsAt: timestamppb.New(ends), ProvedAt: timestamppb.New(proved), Passkey: passkey,
-		Applications: applicationEntries(apps), ApplicationSessions: uint32(n), //nolint:gosec // a part of a bounded reading
+		Applications: applicationEntries(apps, clients), ApplicationSessions: uint32(n), //nolint:gosec // a part of a bounded reading
 	}
 }
 
 // endedEntry is signInEntry for a sign-in that is gone. What is known of it is what its applications say.
-func endedEntry(o endedSignIn, apps []appUse, n int) *sessionsv2alpha1.SignIn {
-	e := &sessionsv2alpha1.SignIn{Ended: true, Applications: applicationEntries(apps), ApplicationSessions: uint32(n)} //nolint:gosec // as above
+func endedEntry(o endedSignIn, apps []appUse, n int, clients clientNames) *sessionsv2alpha1.SignIn {
+	e := &sessionsv2alpha1.SignIn{Ended: true, Applications: applicationEntries(apps, clients), ApplicationSessions: uint32(n)} //nolint:gosec // as above
 	if !o.started.IsZero() {
 		e.StartedAt = timestamppb.New(o.started)
 	}
 	return e
 }
 
-func applicationEntries(apps []appUse) []*sessionsv2alpha1.Application {
+func applicationEntries(apps []appUse, clients clientNames) []*sessionsv2alpha1.Application {
 	var out []*sessionsv2alpha1.Application
 	for _, a := range apps {
-		out = append(out, applicationEntry(a))
+		out = append(out, applicationEntry(a, clients))
 	}
 	return out
 }
 
-func applicationEntry(a appUse) *sessionsv2alpha1.Application {
-	return &sessionsv2alpha1.Application{Client: a.client, RefreshedAt: timestamppb.New(a.refreshed)}
+func applicationEntry(a appUse, clients clientNames) *sessionsv2alpha1.Application {
+	return &sessionsv2alpha1.Application{Client: a.client, RefreshedAt: timestamppb.New(a.refreshed), Name: clients(a.client).GetDisplayName()}
 }
 
 // agentEntry is what an operator is told of an agent session.
-func agentEntry(a heldChain) *sessionsv2alpha1.AgentSession {
+func agentEntry(a heldChain, clients clientNames) *sessionsv2alpha1.AgentSession {
+	resource := declaredAt(clients(a.rec.GetResourceClient()), a.rec.GetResource())
 	e := &sessionsv2alpha1.AgentSession{
 		Client: a.clientID, ResourceClient: a.rec.GetResourceClient(), Scopes: allowedScopes(a.rec.GetScope()),
 		StartedAt: timestamppb.New(consentedAt(a)), EndsAt: a.rec.GetEndsAt(), RefreshedAt: a.rec.GetRefreshedAt(),
+		Name: clients(a.clientID).GetDisplayName(), ResourceName: resource.GetDisplayName(),
 	}
 	for _, name := range e.Scopes {
 		if slices.Contains(a.rec.GetConsent().GetChangingScopes(), name) {
 			e.ChangingScopes = append(e.ChangingScopes, name)
 		}
+		e.ScopeTexts = append(e.ScopeTexts, declaredScope(resource.GetScopes(), name).GetText())
 	}
 	return e
+}
+
+// clientNames is the declaration of a client as the configuration has it now, for the names in an answer: nil for one that it does not
+// have, and once it could not be read. A name decides nothing, so an answer is given without it.
+type clientNames func(id string) *configv2alpha1.InstallationClient
+
+// clientNames reads each client once.
+func (s *Service) clientNames(ctx context.Context) clientNames {
+	read, failed := s.clientReader(ctx), false
+	return func(id string) *configv2alpha1.InstallationClient {
+		if failed {
+			return nil
+		}
+		cl, err := read(id)
+		failed = err != nil // unavailable has logged it
+		return cl
+	}
+}
+
+// clientReader reads the declaration of a client, each once, and nil for one that is not declared.
+func (s *Service) clientReader(ctx context.Context) func(id string) (*configv2alpha1.InstallationClient, error) {
+	read := map[string]*configv2alpha1.InstallationClient{}
+	return func(id string) (*configv2alpha1.InstallationClient, error) {
+		if cl, ok := read[id]; ok || id == "" {
+			return cl, nil
+		}
+		cl, err := s.opts.Config.Client(ctx, id)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			cl = nil
+		case err != nil:
+			return nil, unavailable("client", err)
+		}
+		read[id] = cl
+		return cl, nil
+	}
+}
+
+// declaredAt is the resource of the address that cl declares, or nil.
+func declaredAt(cl *configv2alpha1.InstallationClient, uri string) *configv2alpha1.ClientResource {
+	for _, r := range cl.GetResources() {
+		if r.GetUri() == uri {
+			return r
+		}
+	}
+	return nil
 }
 
 // endTarget is what an EndRequest and a PrepareEndRequest name: everything, or one entry of a list.
