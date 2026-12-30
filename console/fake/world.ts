@@ -176,7 +176,7 @@ export function makeWorld(now: Date): World {
       passkeys: [key('x1y2z3w4', PasskeyKind.UNSPECIFIED)],
       logouts: [{ program: programs.photos, told: Told.UNSPECIFIED, endedAt: at(3 * HOUR) }],
     },
-    // An ending was cut off, and the lists are not whole.
+    // A sign-in has ended and something under it is left, and the lists are not whole.
     {
       ...nobody,
       account: 'corp/1071',

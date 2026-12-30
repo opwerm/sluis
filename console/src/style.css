@@ -307,6 +307,19 @@ ul.cards {
 .card > :last-child {
   margin-bottom: 0;
 }
+.acts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+.acts .details {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.acts .details > dl {
+  margin: 0;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -316,9 +329,6 @@ ul.cards {
 }
 .row p {
   margin: 0;
-}
-.after {
-  margin-top: var(--ui-space-3);
 }
 .asof {
   margin: 0;
@@ -467,7 +477,10 @@ dialog {
     grid-column: 1;
     margin-bottom: var(--ui-space-2);
   }
-  .card .row > button,
+  .acts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .action button,
   .buttons button {
     width: 100%;
   }

@@ -163,7 +163,7 @@ flow('the list: who is blocked, "You", the notes, and a search that asks nobody'
   const card = (name: string) => s.page.getByRole('listitem').filter({ hasText: name });
   assert.match(await card('Alice Example').first().innerText(), /You/);
   assert.match(await card('corp/1043').innerText(), /Blocked[\s\S]*by Alice Example \(corp\/1001\): "Laptop stolen"/);
-  assert.match(await card('corp/1066').innerText(), /Not known if blocked[\s\S]*Sign-ins not known/);
+  assert.match(await card('corp/1066').innerText(), /Not known if blocked/);
   assert.match(await card('partner/erin').innerText(), /by root on the node node-2/);
   const text = await s.page.locator('main').innerText();
   assert.match(text, /Not everybody is in this list/);
@@ -202,6 +202,13 @@ flow('a list that could not be read is never an empty list', async (s) => {
   s.fake.world = { people: [], more: false, unnamed: 0, unreadable: 0 };
   await s.goto('/');
   await s.page.getByText('Nobody has signed in here yet.').waitFor();
+});
+
+flow('counts that nobody gave are left out, and are never "No sign-ins"', async (s) => {
+  for (const p of s.fake.world.people) p.uncounted = true;
+  await s.goto('/');
+  assert.match(await s.page.locator('.cards').innerText(), /Bob Example/);
+  assert.doesNotMatch(await s.page.locator('.cards').innerText(), /sign-ins|agent|unknown/i);
 });
 
 // ---- one person -------------------------------------------------------------------------------------------------------------
@@ -267,6 +274,15 @@ flow('nothing that an operator does to others is offered for themselves', async 
   assert.equal(await s.button(/^Remove this passkey/).count(), 0);
   await s.button('End everything').click();
   await dialog(s).getByText('This can end your own sign-in at this console too.').waitFor();
+});
+
+flow('a sign-in that ended with something left says how much, and not why', async (s) => {
+  const grace = s.fake.person('corp/1071');
+  await s.goto(personAddress('corp/1071'));
+  await s.page.getByText('This sign-in has ended, but 2 sessions of programs are left. They renew no more. End them too.').waitFor();
+  Object.assign(grace.signIns[1] ?? {}, { sessions: 1 });
+  await part(s, 'sign-ins').getByRole('button', { name: 'Read again' }).click();
+  await s.page.getByText('This sign-in has ended, but 1 session of a program is left. It renews no more. End it too.').waitFor();
 });
 
 // ---- ending -----------------------------------------------------------------------------------------------------------------
@@ -494,6 +510,37 @@ flow('a removal that was not finished offers the same passkey again', async (s) 
   await press(s, 'Remove this passkey');
   await s.page.getByText('The passkey is still there.').waitFor();
   assert.doesNotMatch(await outcome(s), /is removed/);
+});
+
+// ---- the order --------------------------------------------------------------------------------------------------------------
+
+flow('the button of a card stands in the document where it is seen: after the details on a narrow screen', async (s) => {
+  await s.goto(BOB);
+  const order = () =>
+    s.page.locator('.acts').evaluateAll((cards) =>
+      cards.map((card) => {
+        const parts = [...card.children].map((e) => ({ name: e.className || 'title', box: e.getBoundingClientRect() }));
+        const seen = [...parts].sort((a, b) => (a.box.bottom <= b.box.top ? -1 : b.box.bottom <= a.box.top ? 1 : a.box.left - b.box.left));
+        return { inDocument: parts.map((p) => p.name).join(), seen: seen.map((p) => p.name).join() };
+      }),
+    );
+  const check = async (want: string) => {
+    const cards = await order();
+    assert.equal(cards.length, 5);
+    for (const card of cards) assert.deepEqual(card, { inDocument: want, seen: want });
+  };
+  const onNarrow = s.page.viewportSize()?.width === 390;
+  const [wide, narrow] = ['title,action,details', 'title,details,action'];
+  await check(onNarrow ? narrow : wide);
+  // The window changes its width: the button moves and keeps the focus.
+  await s.button(/^End this agent/).focus();
+  await s.page.setViewportSize({ width: onNarrow ? 1440 : 390, height: 900 });
+  await s.page
+    .locator(onNarrow ? '.action + .details' : '.details + .action')
+    .first()
+    .waitFor();
+  await check(onNarrow ? wide : narrow);
+  assert.match(await focused(s), /^BUTTON End this agent/);
 });
 
 // ---- the keyboard -----------------------------------------------------------------------------------------------------------

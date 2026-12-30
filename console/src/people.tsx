@@ -98,6 +98,7 @@ function PeopleList({ list, search, onSearch }: { list: ListPeopleResponse; sear
 function PersonCard({ person }: { person: Person }) {
   const name = called(person);
   const email = plain(person.email);
+  const open = openWords(person);
   return (
     <li className="card">
       <div className="row">
@@ -109,7 +110,7 @@ function PersonCard({ person }: { person: Person }) {
           {person.blocked === Blocked.YES && <span className="badge held">Blocked</span>}
           {person.blocked === Blocked.UNSPECIFIED && <span className="badge unknown">Not known if blocked</span>}
         </h2>
-        <p className="help">{openWords(person)}</p>
+        {open && <p className="help">{open}</p>}
       </div>
       <div className="help">
         {email && email !== name && (
