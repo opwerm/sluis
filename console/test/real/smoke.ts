@@ -23,6 +23,11 @@ const policies = new Set<string>();
 /** Every call of the API with its answer, in order. */
 const calls: string[] = [];
 let answered = 0;
+/**
+ * A browser drops every open call when an interface of the machine comes or goes, as with each container that another job starts. The
+ * pages say then that a step was not confirmed, which is right, and this test cannot go on.
+ */
+let disturbed = false;
 
 async function open(options: Parameters<typeof browser.newContext>[0] = {}): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
@@ -34,6 +39,9 @@ async function open(options: Parameters<typeof browser.newContext>[0] = {}): Pro
   });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
+  page.on('requestfailed', (q) => {
+    if (q.failure()?.errorText === 'net::ERR_NETWORK_CHANGED') disturbed = true;
+  });
   return { context, page };
 }
 
@@ -67,6 +75,9 @@ async function watched(options: Parameters<typeof browser.newContext>[0] = {}) {
       if (headers['cache-control'] !== 'no-store') faults.push(`the answer of ${r.url()} may be kept`);
     }
   });
+  page.on('requestfailed', (r) => {
+    calls.push(`${r.url().split('/').at(-1)} FAILED ${r.failure()?.errorText} at ${new Date().toISOString()}`);
+  });
   return { context, page };
 }
 
@@ -92,6 +103,8 @@ async function enter(at: Page, user: 'alice' | 'bob') {
   await provider(at, user);
 }
 
+class Disturbed extends Error {}
+
 async function step(name: string, run: () => Promise<void>) {
   const [from, before] = [Date.now(), calls.length];
   try {
@@ -101,6 +114,11 @@ async function step(name: string, run: () => Promise<void>) {
     console.log(
       `FAIL ${name}\n     calls: ${calls.slice(before).join(', ')}\n     the page:\n${(await text().catch(() => 'none')).replace(/^/gm, '       | ')}`,
     );
+    if (disturbed) {
+      console.log('The network interfaces of this machine changed during the test, and the browser dropped its calls (ERR_NETWORK_CHANGED). Run it again.');
+      process.exitCode = 75;
+      throw new Disturbed();
+    }
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'failed.png') }).catch(() => undefined);
     throw e;
   }
@@ -126,14 +144,22 @@ async function picture(name: string, again: (at: Page) => Promise<void> = async 
   await phone.context.close();
 }
 
+/** Waits until the page has read the person again after what `press` does: before that it still shows some of what was there. */
+async function reread(press: () => Promise<void>) {
+  const reads = ['GetPerson', 'ListSignIns', 'ListPasskeys', 'ListLogouts'].map((name) =>
+    page.waitForResponse((a) => a.url().endsWith(`/${name}`)).then((a) => a.finished()),
+  );
+  await Promise.all([press(), ...reads]);
+  await dialog.waitFor({ state: 'detached' });
+  await settled();
+}
+
 /** Presses the button of an action and the one of its question, and gives what the page then says. */
 async function act(first: Locator, second: string | RegExp, look: () => Promise<void> = async () => undefined): Promise<string> {
   await first.click();
   await settled();
   await look();
-  await dialog.getByRole('button', { name: second }).click();
-  await dialog.waitFor({ state: 'detached' });
-  await settled();
+  await reread(() => dialog.getByRole('button', { name: second }).click());
   const note = page.locator('[data-note="outcome"]');
   assert.equal(await note.evaluate((n) => n === document.activeElement), true, 'the outcome has the focus');
   return note.innerText();
@@ -158,7 +184,7 @@ try {
       await row.getByRole('link').click();
       await settled();
       if (await button('Lift the block').count()) await act(button('Lift the block'), 'Lift the block');
-      if (await button('End everything').isEnabled()) await act(button('End everything'), 'End everything');
+      if (await button(/^End this (sign-in|agent)/).count()) await act(button('End everything'), 'End everything');
       while (await button(/^Remove this passkey/).count()) await act(button(/^Remove this passkey/).first(), 'Remove this passkey');
     });
 
@@ -226,15 +252,17 @@ try {
     await settled();
     await ask(page);
     await picture('block', ask);
-    await dialog.getByRole('button', { name: `Block ${name}` }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await settled();
+    await reread(() => dialog.getByRole('button', { name: `Block ${name}` }).click());
+    await page.locator('[data-note="outcome"]').getByText(REASON).waitFor();
     const said = await page.locator('[data-note="outcome"]').innerText();
     assert.match(said, /Ended: 1 sign-in/);
     await heading(`${name} is blocked`);
     assert.match(said, new RegExp(REASON));
     assert.equal(await again.renews(), false);
-    await assert.rejects(new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob').then(() => stopped(p))));
+    await assert.rejects(
+      new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob').then(() => notStopped(p))),
+      /^Error: (stopped at sluis|sluis-cli: the sign-in ended with access_denied)/,
+    );
   });
   await picture('blocked');
   await step('the list shows the block', async () => {
@@ -304,13 +332,15 @@ try {
   assert.match([...policies][0] ?? '', /^default-src 'none'; script-src 'self';/);
   assert.doesNotMatch([...policies][0] ?? '', /unsafe/);
   console.log(`ok   ${answered} answers of the API, no fault in any page; the policy: ${[...policies][0]}`);
+} catch (e) {
+  if (!(e instanceof Disturbed)) throw e;
 } finally {
   await browser.close();
   rmSync(home, { recursive: true, force: true });
 }
 
-/** The page of sluis that says that somebody may not sign in: the way to the program ends there. */
-async function stopped(at: Page): Promise<never> {
+/** Whether the way to the program goes on. For somebody who may not sign in it can end at a page of sluis. */
+async function notStopped(at: Page): Promise<void> {
   await at.waitForLoadState();
-  throw new Error(`stopped at ${at.url().split('?')[0]}`);
+  if (at.url().startsWith(`${ISSUER}/`)) throw new Error(`stopped at sluis: ${(await at.locator('body').innerText()).split('\n')[0]}`);
 }
