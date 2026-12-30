@@ -90,6 +90,9 @@ const dialog = page.getByRole('dialog');
 const heading = (name: string | RegExp, at: Page = page) => at.getByRole('heading', { level: 1, name }).waitFor();
 const part = (id: string) => page.locator(`[data-part="${id}"]`);
 
+/** Until the button of an open question can be pressed. */
+const awake = (at: Page) => at.waitForFunction(() => !document.querySelector('dialog button[aria-disabled="true"]'));
+
 async function settled(at: Page = page) {
   await at.locator('main h1').first().waitFor();
   await at.waitForFunction(
@@ -131,6 +134,7 @@ async function picture(name: string, again: (at: Page) => Promise<void> = async 
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
   const whole = (await dialog.count()) === 0;
+  await awake(page);
   await page.screenshot({ path: join(SHOTS, `${name}-1440-light.png`), fullPage: whole });
   const phone = await watched({
     viewport: { width: 390, height: 844 },
@@ -141,6 +145,7 @@ async function picture(name: string, again: (at: Page) => Promise<void> = async 
   await phone.page.goto(page.url());
   await settled(phone.page);
   await again(phone.page);
+  await awake(phone.page);
   await phone.page.screenshot({ path: join(SHOTS, `${name}-390-dark.png`), fullPage: whole });
   await phone.context.close();
 }

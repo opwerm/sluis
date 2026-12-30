@@ -15,6 +15,7 @@ for (const scene of SCENES.filter((x) => x.name.startsWith(only))) {
     for (const colour of ['light', 'dark'] as const) {
       const s = await Stage.open(browser, width, { colour, signedIn: scene.signedIn !== false });
       await scene.show(s);
+      await s.awake();
       const dialog = (await s.page.locator('dialog[open]').count()) > 0;
       await s.page.screenshot({ path: join(out, `${scene.name}-${width}-${colour}.png`), fullPage: !dialog });
       if (s.faults.length > 0) console.error(scene.name, s.faults);

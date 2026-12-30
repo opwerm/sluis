@@ -18,6 +18,7 @@ for (const scene of SCENES) {
       const s = await Stage.open(browser, width, { signedIn: scene.signedIn !== false });
       try {
         await scene.show(s);
+        await s.awake();
         assert.equal(await s.overflow(), 0, 'the page is wider than the window');
         assert.deepEqual(s.faults, []);
 

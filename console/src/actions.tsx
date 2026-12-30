@@ -1,5 +1,5 @@
 import type { Duration } from '@bufbuild/protobuf/wkt';
-import { type ReactNode, useCallback, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { noAnswer, type Refusal } from './api.ts';
 import { useConsole } from './console.ts';
 import { AgentFacts, HoldLine, PasskeyFacts } from './facts.tsx';
@@ -70,6 +70,37 @@ function Whom({ about }: { about: About }) {
   );
 }
 
+/** How long a button that does something is on the screen before it can be pressed. */
+const GUARD_MS = 700;
+
+/**
+ * The question opens under the finger that asked for it, and its button can be where the first one was. The second tap of a double tap
+ * is no answer: the button takes nothing until it was on the screen for a moment, and never the later clicks of a row. It is there for
+ * the keyboard and for whoever has the page read out all the time, and says that it cannot be pressed yet. A key press has `detail` 0.
+ */
+function Act({ danger, working, run, children }: { danger: boolean; working: boolean; run: () => void; children: ReactNode }) {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    // The first frame draws the button, and the second one begins after that. A tab that nobody sees draws none.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => setSeen(true), GUARD_MS);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, []);
+  const off = working || !seen;
+  return (
+    <button type="button" className={danger ? 'danger' : ''} aria-disabled={off} onClick={(e) => !off && e.detail <= 1 && run()}>
+      <span>{children}</span>
+    </button>
+  );
+}
+
 /** "Cancel" and the button that does it. The button is never the first one, and never has the focus by itself. */
 function Buttons(props: {
   onClose: () => void;
@@ -84,9 +115,9 @@ function Buttons(props: {
         {props.cancel ?? 'Cancel'}
       </button>
       {action && (
-        <button type="button" className={action.danger ? 'danger' : ''} aria-disabled={working} onClick={action.run}>
-          <span>{action.label}</span>
-        </button>
+        <Act danger={action.danger} working={working} run={action.run}>
+          {action.label}
+        </Act>
       )}
     </div>
   );
