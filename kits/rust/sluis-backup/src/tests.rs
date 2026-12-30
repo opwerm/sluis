@@ -996,6 +996,7 @@ fn each_backed_up_kind_has_the_class_that_was_chosen_for_it() {
         "kv-version",
         "tenant",
         "person",
+        "person-name",
         "upstream-link",
         "upstream-pin",
         "person-hold",
