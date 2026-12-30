@@ -114,9 +114,9 @@ message ConfirmEndResponse {
   uint32 applications_not_shown = 6;
 }
 
-// What no answer can know: an application that was redeeming its code at the moment its sign-in ended can begin after the last
-// reading. No number has it. Its first token works until it ends, and its first renewal is refused, ends it and tells it of the
-// sign-out.
+// An application that is redeeming its code at the moment its sign-in ends does not escape. Either the last reading finds it, and
+// it ends and is counted, or it finds the sign-in gone, gets no token and is in no number. If one were left all the same, its first
+// renewal is refused, ends it and tells it of the sign-out.
 
 message PrepareHoldRequest {
   string person = 1;  // "<upstream>/<subject claim value>"

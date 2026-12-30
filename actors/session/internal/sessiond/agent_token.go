@@ -60,8 +60,7 @@ var errGateContention = errors.New("sessiond: the agent sessions of the person k
 //
 // The code counts only while the browser session in which the person allowed the agent lives: the end of it, here, from
 // another browser or by an operator, is the end of the code. It is asked before anything is written, and again after the
-// chain is. An ending of everything deletes the browser sessions first and lists the chains after that: it finds this chain,
-// or this redemption finds the browser session gone.
+// chain is (endedMeanwhile).
 func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, version uint64, ac *sessionv2alpha1.AuthCode, pkce string) (*connect.Response[typev2alpha1.HttpReply], error) {
 	subject := ac.GetSubject()
 	person := personSubject(tc.tenant, subject)
@@ -216,14 +215,10 @@ func (s *Service) issueAgent(ctx context.Context, tc *tokenCtx, id string, versi
 	if !begun {
 		return nil, unavailable("store", errGateContention)
 	}
-	switch alive, err := s.sessionAlive(ctx, tc.tenant, ac.GetBrowserSession()); {
+	switch over, err := s.endedMeanwhile(ctx, tc, ac.GetBrowserSession(), sid, v.grant); {
 	case err != nil:
 		return nil, err
-	case !alive:
-		// Nobody has the refresh token of this chain, and the client never heard of it, so it is owed no logout token.
-		if _, err := s.endedChain(ctx, tc, sid, v.grant, 0, reasonSignedOut, false, nil); err != nil {
-			return nil, err
-		}
+	case over:
 		return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
 	}
 

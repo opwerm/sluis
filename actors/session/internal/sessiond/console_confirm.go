@@ -340,9 +340,8 @@ type confirmedEnd struct {
 // has only the token that is out, which works until it ends and can be exchanged while its chain is there. Then come the agent
 // sessions, which last longest, and the applications.
 //
-// One application can escape the last reading: a redemption that found the sign-in alive before the delete can write its chain
-// after it. It is in no number of the answer. Its first token works until it ends, and its first renewal is refused, ends the
-// chain and tells the client.
+// A redemption that found the sign-in alive before the delete can write its chain after the last reading. It then finds the
+// sign-in gone, ends that chain itself and gives no token (endedMeanwhile), and the chain is in no number of the answer.
 func (s *Service) endConfirmed(ctx context.Context, c *operatorCall, subject string, h *sessionv2alpha1.Confirmation) (done confirmedEnd, err error) {
 	ask := s.operatorGrant(c)
 	// use takes the grant for the next delete, while there is time for one.

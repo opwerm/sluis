@@ -27,9 +27,9 @@ import (
 //
 // The session that ends is the one the sealed cookie names, and the chains are those of its subject that name it, so a
 // request can end nobody else's. A client can start this page too (endsession.go, /end_session). A chain that names a
-// BrowserSession also lives only while the item exists (sessionAlive, asked when a code is redeemed and at every
-// refresh), so a chain that the listing missed gets no more tokens. Agent sessions are not ended (0018), and the page
-// says so. The session at the identity provider is not touched.
+// BrowserSession also lives only while the item exists (sessionAlive, asked when a code is redeemed, again once its chain
+// is written, and at every refresh), so a chain that the listing missed gets no more tokens. Agent sessions are not ended
+// (0018), and the page says so. The session at the identity provider is not touched.
 
 const (
 	// labelChainSubject makes the by_subject index of a SessionChain: a keyed hash of the subject.
@@ -60,6 +60,19 @@ func (s *Service) sessionAlive(ctx context.Context, tenant, id string) (bool, er
 		return false, unavailable("store", err)
 	}
 	return true, nil
+}
+
+// endedMeanwhile says whether the BrowserSession session ended while the chain sid was being written, and then ends the chain. A
+// redemption asks it after the write and before it answers. An ending deletes the BrowserSession before it lists the chains for
+// the last time, so either that listing finds the chain or this finds the BrowserSession gone. The client never heard of the
+// chain, so it is owed no logout token.
+func (s *Service) endedMeanwhile(ctx context.Context, tc *tokenCtx, session, sid string, grant []byte) (bool, error) {
+	alive, err := s.sessionAlive(ctx, tc.tenant, session)
+	if err != nil || alive {
+		return false, err
+	}
+	_, err = s.endedChain(ctx, tc, sid, grant, 0, reasonSignedOut, false, nil)
+	return true, err
 }
 
 // sessionChain is a chain of a person, as the listing found it.
