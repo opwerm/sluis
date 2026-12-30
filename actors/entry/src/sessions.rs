@@ -217,6 +217,11 @@ mod tests {
             route("/sluis.persons.v2alpha1.PersonsService/Hold"),
             Some(("persons_api", Some(Method::Hold)))
         );
+        // The list of the people is for the console on the node, and has no way in from outside (ADR 0111).
+        assert_eq!(
+            route("/sluis.persons.v2alpha1.PersonsService/ListPeople"),
+            Some(("persons_api", None))
+        );
         assert_eq!(
             route("/sluis.sessions.v2alpha1.SessionsService/Hold"),
             Some(("sessions_api", None))

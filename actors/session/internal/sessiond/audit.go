@@ -32,6 +32,8 @@ const (
 	ActionPersonHold    = "person.hold"
 	ActionPersonRelease = "person.release"
 	ActionPersonHolds   = "person.holds"
+	// ActionPersonList is an operator's reading of who has signed in (ADR 0111).
+	ActionPersonList = "person.list"
 	// ActionPersonPasskeys and ActionPersonPasskeyRemove are an operator's calls over another person's passkeys (ADR 0106).
 	ActionPersonPasskeys      = "person.passkeys"
 	ActionPersonPasskeyRemove = "person.passkey_remove"
@@ -78,6 +80,7 @@ var (
 	actionPersonHold    = audit.Action{Name: ActionPersonHold, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Hold"}
 	actionPersonRelease = audit.Action{Name: ActionPersonRelease, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Release"}
 	actionPersonHolds   = audit.Action{Name: ActionPersonHolds, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Holds"}
+	actionPersonList    = audit.Action{Name: ActionPersonList, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person List"}
 
 	actionPersonPasskeys      = audit.Action{Name: ActionPersonPasskeys, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkeys"}
 	actionPersonPasskeyRemove = audit.Action{Name: ActionPersonPasskeyRemove, ClassUID: classAuthentication, ActivityID: 99, ActivityName: "Person Passkey Remove"}

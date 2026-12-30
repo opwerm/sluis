@@ -839,6 +839,20 @@ kinds:
     merge: tighten
     notes: "An operator holds a person (who, when, why); the console routes the write to signin. A hold of root on a node names the node in place of an operator (ADR 0105). The reason is free text, so sealed. Operable and tenant-scoped: a hold is written by an operator about one tenant's person."
 
+  - name: PersonName
+    serves: work
+    scope: boundary+tenant
+    class: durable
+    treatment: sealed
+    personal: true
+    profile: "-"
+    writer: signin
+    readers: [signin]
+    exportable: no
+    backed_up: yes
+    merge: latest
+    notes: "Id is the subject. The name and the e-mail address of a person as the upstream gave them at the last sign-in there, with the account and the time (ADR 0111). Each sign-in at the upstream writes the item again. It is shown to an operator whom policy allows and used for nothing else: it identifies nobody, and policy, logs and audit records do not have it. An upstream whose scopes hold neither `profile` nor `email` gives neither."
+
   - name: ErasureHold
     serves: work
     scope: boundary+tenant

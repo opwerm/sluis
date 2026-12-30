@@ -18,12 +18,11 @@ import (
 	personsv2alpha1 "sluis.id/gen/go/sluis/persons/v2alpha1"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
-	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/store"
 )
 
 // The persons service (ADR 0099): an operator holds and releases a person, and reads who is held. The passkeys of a person are
-// in persons_passkeys.go. A call takes the steps of the sessions service (operator.go) in the same order: the token, policy about
+// in persons_passkeys.go, and the list of people in persons_people.go. A call takes the steps of the sessions service (operator.go) in the same order: the token, policy about
 // the account, then the person of the account. Root on the node makes the same calls on a socket of its own, without a token (root.go).
 //
 // A hold only tightens, so nothing about its audit record holds it back: the hold is written, and then recorded; a lost
@@ -52,10 +51,15 @@ var errHoldMoved = errors.New("sessiond: the hold was changed while it was being
 // validHoldReason says whether reason is text an operator can read back as it was typed: 1 to 256 bytes of UTF-8, not
 // blank, with no control, format or invisible character.
 func validHoldReason(reason string) bool {
-	if len(reason) > maxHoldReason || !utf8.ValidString(reason) || strings.TrimSpace(reason) == "" {
+	return len(reason) <= maxHoldReason && legible(reason)
+}
+
+// legible says whether text is UTF-8 that is not blank and has no control, format or invisible character.
+func legible(text string) bool {
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" {
 		return false
 	}
-	return strings.IndexFunc(reason, func(r rune) bool {
+	return strings.IndexFunc(text, func(r rune) bool {
 		// U+2800 is the blank braille pattern, a symbol that shows nothing.
 		return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || r == '⠀'
 	}) < 0
@@ -228,40 +232,9 @@ func (s *Service) removeHold(ctx context.Context, c *operatorCall, subject strin
 	return nil
 }
 
-// openHolds opens the values of the items of a listing, at most openBatch of them, as openSignIns does: an entry that
-// cannot be read is nil, and a batch that key@ refuses is opened one by one.
+// openHolds opens the values of the items of a listing, as openPeople does the names. An entry that cannot be read is nil.
 func (s *Service) openHolds(ctx context.Context, tenant string, items []*storev2alpha1.Item, grant []byte) ([]*sessionv2alpha1.PersonHold, error) {
-	out := make([]*sessionv2alpha1.PersonHold, len(items))
-	batch := make([]flowItem, len(items))
-	for i, it := range items {
-		out[i] = &sessionv2alpha1.PersonHold{}
-		batch[i] = flowItem{id: it.GetAddress().GetId(), envelope: it.GetValue(), m: out[i]}
-	}
-	at := func(id string) *typev2alpha1.Address {
-		return &typev2alpha1.Address{Kind: holdSegment, Tenant: tenant, Id: id}
-	}
-	err := s.keys.openAll(ctx, "data", at, grant, batch)
-	switch {
-	case errors.Is(err, errNotOurs):
-		for i, it := range items {
-			out[i] = &sessionv2alpha1.PersonHold{}
-			switch err := s.keys.openData(ctx, holdSegment, tenant, it.GetAddress().GetId(), it.GetValue(), out[i], grant); {
-			case errors.Is(err, errNotOurs):
-				out[i] = nil
-			case err != nil:
-				return nil, err
-			}
-		}
-	case err != nil:
-		return nil, err
-	}
-	// A value with no account is not a hold that session wrote.
-	for i, h := range out {
-		if h.GetAccount() == "" {
-			out[i] = nil
-		}
-	}
-	return out, nil
+	return openSealed(ctx, s.keys, holdSegment, tenant, items, grant, func() *sessionv2alpha1.PersonHold { return &sessionv2alpha1.PersonHold{} })
 }
 
 // ListHolds says who is held. The record is made before the answer.

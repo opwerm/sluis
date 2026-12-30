@@ -257,15 +257,20 @@ func (x *CompleteRequest) GetIss() string {
 
 // Assertion is what the upstream says about the person, verified.
 type Assertion struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Issuer        string                 `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`                                 // the upstream's issuer
-	SubjectClaim  string                 `protobuf:"bytes,2,opt,name=subject_claim,json=subjectClaim,proto3" json:"subject_claim,omitempty"` // the name of the claim that holds the subject
-	Subject       string                 `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`                               // the value of that claim
-	Acr           *string                `protobuf:"bytes,4,opt,name=acr,proto3,oneof" json:"acr,omitempty"`                                 // the authentication context class, if the upstream said one
-	Amr           []string               `protobuf:"bytes,5,rep,name=amr,proto3" json:"amr,omitempty"`                                       // the authentication methods
-	AmrPresent    bool                   `protobuf:"varint,6,opt,name=amr_present,json=amrPresent,proto3" json:"amr_present,omitempty"`      // true when the upstream said anything about amr, even an empty list
-	AuthTime      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=auth_time,json=authTime,proto3" json:"auth_time,omitempty"`             // when the person authenticated, if the upstream said so
-	OrgId         string                 `protobuf:"bytes,8,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`                      // the organisation claim, if configured and present
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Issuer       string                 `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`                                 // the upstream's issuer
+	SubjectClaim string                 `protobuf:"bytes,2,opt,name=subject_claim,json=subjectClaim,proto3" json:"subject_claim,omitempty"` // the name of the claim that holds the subject
+	Subject      string                 `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`                               // the value of that claim
+	Acr          *string                `protobuf:"bytes,4,opt,name=acr,proto3,oneof" json:"acr,omitempty"`                                 // the authentication context class, if the upstream said one
+	Amr          []string               `protobuf:"bytes,5,rep,name=amr,proto3" json:"amr,omitempty"`                                       // the authentication methods
+	AmrPresent   bool                   `protobuf:"varint,6,opt,name=amr_present,json=amrPresent,proto3" json:"amr_present,omitempty"`      // true when the upstream said anything about amr, even an empty list
+	AuthTime     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=auth_time,json=authTime,proto3" json:"auth_time,omitempty"`             // when the person authenticated, if the upstream said so
+	OrgId        string                 `protobuf:"bytes,8,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`                      // the organisation claim, if configured and present
+	// The name and email claims of OpenID Connect Core 1.0 section 5.1, for an operator to recognise the person by (0111). They
+	// identify nobody. name is read only when the upstream's scopes hold `profile`, and email only when they hold `email`. Empty when
+	// the upstream sent none, or one that is no string or longer than 256 bytes.
+	Name          string `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	Email         string `protobuf:"bytes,10,opt,name=email,proto3" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -356,6 +361,20 @@ func (x *Assertion) GetOrgId() string {
 	return ""
 }
 
+func (x *Assertion) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Assertion) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
 // CompleteResponse carries the assertion.
 type CompleteResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -426,7 +445,7 @@ const file_sluis_integration_v2alpha1_upstream_proto_rawDesc = "" +
 	"\fredirect_uri\x18\x03 \x01(\tR\vredirectUri\x12#\n" +
 	"\rcode_verifier\x18\x04 \x01(\tR\fcodeVerifier\x12\x14\n" +
 	"\x05nonce\x18\x05 \x01(\tR\x05nonce\x12\x10\n" +
-	"\x03iss\x18\x06 \x01(\tR\x03iss\"\x84\x02\n" +
+	"\x03iss\x18\x06 \x01(\tR\x03iss\"\xae\x02\n" +
 	"\tAssertion\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12#\n" +
 	"\rsubject_claim\x18\x02 \x01(\tR\fsubjectClaim\x12\x18\n" +
@@ -436,7 +455,10 @@ const file_sluis_integration_v2alpha1_upstream_proto_rawDesc = "" +
 	"\vamr_present\x18\x06 \x01(\bR\n" +
 	"amrPresent\x127\n" +
 	"\tauth_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bauthTime\x12\x15\n" +
-	"\x06org_id\x18\b \x01(\tR\x05orgIdB\x06\n" +
+	"\x06org_id\x18\b \x01(\tR\x05orgId\x12\x12\n" +
+	"\x04name\x18\t \x01(\tR\x04name\x12\x14\n" +
+	"\x05email\x18\n" +
+	" \x01(\tR\x05emailB\x06\n" +
 	"\x04_acr\"W\n" +
 	"\x10CompleteResponse\x12C\n" +
 	"\tassertion\x18\x01 \x01(\v2%.sluis.integration.v2alpha1.AssertionR\tassertion2\xd6\x01\n" +

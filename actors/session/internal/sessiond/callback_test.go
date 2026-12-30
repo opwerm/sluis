@@ -219,9 +219,9 @@ func TestCallbackAsksPolicyWithTheFacts(t *testing.T) {
 	if ctx.Acr != nil || !ctx.GetAmrPresent() || len(ctx.GetAmr()) != 3 || ctx.AuthAge == nil || *ctx.AuthAge != 30 {
 		t.Errorf("context = %v", ctx)
 	}
-	// What the grant must allow: creates, and seal and open under the tenant's keys. No mac: a person's subject is made of
+	// What the grant must allow: creates, the write of the person's name (ADR 0111), and seal and open under the tenant's keys. No mac: a person's subject is made of
 	// no key (ADR 0019).
-	if strings.Join(r.GetGrantStoreVerbs(), ",") != "create" || strings.Join(r.GetGrantKeyOps(), ",") != "seal,open" {
+	if strings.Join(r.GetGrantStoreVerbs(), ",") != "create,apply" || strings.Join(r.GetGrantKeyOps(), ",") != "seal,open" {
 		t.Errorf("verbs %v ops %v", r.GetGrantStoreVerbs(), r.GetGrantKeyOps())
 	}
 }

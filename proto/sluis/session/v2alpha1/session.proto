@@ -265,6 +265,16 @@ message PersonHold {
   string node = 6;                          // the node whose root set the hold (0105); empty when an operator did
 }
 
+// PersonName is the kind PersonName (0111): what an operator recognises a person by. The id is the person's subject. The value is
+// sealed under the tenant's data key. Each sign-in at the upstream writes the whole item again, so a claim that the upstream no
+// longer sends is gone. None of it identifies the person, reaches policy or stands in a log or an audit record.
+message PersonName {
+  string account = 1;                     // the account of that sign-in, "<upstream>/<subject claim value>"
+  string name = 2;                        // the name as the upstream gave it; empty when it gave none
+  string email = 3;                       // the e-mail address as the upstream gave it; empty when it gave none
+  google.protobuf.Timestamp seen_at = 4;  // when that sign-in was
+}
+
 // SignInFacts are the facts about a person that policy needs to decide again: an AuthCode and an approved DeviceCode hold them
 // sealed with the cookie key, which is enough for a code that lives for minutes, and a SessionChain holds them sealed with the
 // tenant's chain key, which a tenant's exit deletes (0006, "Data keys"). None of these kinds may hold the account value in

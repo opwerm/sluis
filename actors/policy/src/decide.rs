@@ -35,8 +35,8 @@ struct Spec {
     /// Whether the question is a workload's about keys of programs ([`crate::program`]).
     program: bool,
     /// Whether the question is a person's about other people (ADR 0098, ADR 0099, ADR 0106): the resource is one of them, named by
-    /// an account, or the boundary for [`HOLDS`], which is about everybody. The asker's grant names are found first here
-    /// too.
+    /// an account, or the boundary for [`HOLDS`] and [`PEOPLE`], which are about everybody. The asker's grant names are found first
+    /// here too.
     account: bool,
     /// The most a grant of this action may allow, whatever the asker asks and the registry gives
     /// the asker: an action cannot widen its own grant (ADR 0007 "Sealed grants"). The store verbs
@@ -89,6 +89,12 @@ const fn program_action(name: &'static str, ops: &'static [&'static str]) -> Spe
 /// The action that lists who is held: its resource is the boundary.
 pub(crate) const HOLDS: &str = "person.holds";
 
+/// The action that lists everybody who has signed in (ADR 0111): about everybody, as [`HOLDS`].
+pub(crate) const PEOPLE: &str = "person.list";
+
+/// The operator's actions that are about everybody: their resource is the boundary and never an account.
+const ABOUT_EVERYBODY: [&str; 2] = [HOLDS, PEOPLE];
+
 /// The action that holds a person, the one whose allow only tightens.
 pub(crate) const HOLD: &str = "person.hold";
 /// The action that lists the passkeys of another person (ADR 0106).
@@ -127,7 +133,7 @@ const fn operator_action(
 
 /// The actions this build decides: the ones whose facts the contract carries (policy.proto). The
 /// others of the schema (`artifact.sign`, `policy.link`) get their facts with their first asker.
-const ACTIONS: [Spec; 24] = [
+const ACTIONS: [Spec; 25] = [
     // A server in front exchanges an agent's token for the server behind it (ADR 0097 "The second server"): asked beside
     // `token.exchange`, and both must allow. No rule that existed before permits it, so a pair of servers that no rule names
     // is refused. The allow hands out nothing: `exchange` uses no grant of it.
@@ -150,6 +156,7 @@ const ACTIONS: [Spec; 24] = [
     operator_action(HOLD, &["create", "update"], &["seal", "open"]),
     operator_action("person.release", &["update", "delete"], &["open"]),
     operator_action(HOLDS, &["list"], &["open"]),
+    operator_action(PEOPLE, &["list"], &["open"]),
     // `session` opens a passkey by rule, so `open` is for the link alone here. A removal seals nothing and writes nothing: it
     // deletes, and store@ takes this grant for the kind `StaffPasskey` and for no other (actors/store/src/grant.rs).
     operator_action(PASSKEYS, &["list"], &["open"]),
@@ -529,7 +536,7 @@ impl Engine {
             }
             // The other person, by the account the operator named (ADR 0098). `policy` is not told whether there is such a
             // person, nor anything about them: an account that nobody has is decided as one that somebody has.
-            "Account" if spec.account && spec.name != HOLDS => {
+            "Account" if spec.account && !ABOUT_EVERYBODY.contains(&spec.name) => {
                 let up = account_upstream(&r.id).ok_or(invalid("resource.id"))?;
                 // The operator's own account gets its entity with the operator's, below.
                 if person
@@ -540,7 +547,7 @@ impl Engine {
                 }
                 ("Account", r.id.clone())
             }
-            "Boundary" if spec.account && spec.name != HOLDS => {
+            "Boundary" if spec.account && !ABOUT_EVERYBODY.contains(&spec.name) => {
                 return Err(invalid("resource.type"));
             }
             "Boundary" if r.id == self.boundary => ("Boundary", self.boundary.clone()),

@@ -393,6 +393,7 @@ func TestAHeldOperatorDoesNothing(t *testing.T) {
 			_, err := o.persons.ListHolds(context.Background(), ask(o.token, &personsv2alpha1.ListHoldsRequest{}))
 			return err
 		},
+		"person.list":           func() error { _, err := o.people(); return err },
 		"person.passkeys":       func() error { _, err := o.passkeys(otherPerson); return err },
 		"person.passkey_remove": func() error { _, err := o.removePasskey(otherPerson, "abcdefgh"); return err },
 	}

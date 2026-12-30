@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! The decisions about holding a person (ADR 0099) and about their passkeys (ADR 0106): who may do each, what each question may
-//! say, and which allow only tightens.
+//! The decisions about holding a person (ADR 0099), about their passkeys (ADR 0106) and about the list of the people (ADR 0111): who may
+//! do each, what each question may say, and which allow only tightens.
 
 mod common;
 
@@ -55,12 +55,13 @@ fn allows(e: &Engine, req: &DecideRequest) -> bool {
         .allow
 }
 
-/// The five questions of the person of `operator`.
-fn questions(operator: &str) -> [DecideRequest; 5] {
+/// The six questions of the person of `operator`.
+fn questions(operator: &str) -> [DecideRequest; 6] {
     [
         ask("person.hold", operator, ("Account", OTHER)),
         ask("person.release", operator, ("Account", OTHER)),
         ask("person.holds", operator, ("Boundary", "dev")),
+        ask("person.list", operator, ("Boundary", "dev")),
         ask("person.passkeys", operator, ("Account", OTHER)),
         ask("person.passkey_remove", operator, ("Account", OTHER)),
     ]
@@ -143,6 +144,30 @@ fn the_grants_of_the_passkeys_are_narrow() {
     );
 }
 
+/// The names and e-mail addresses of everybody need a rule of their own, and the grant of the list reads and writes nothing.
+///
+/// verifies: REQ-SUBJ-088
+#[test]
+fn the_list_of_people_is_a_right_of_its_own() {
+    let mut i = local_inputs();
+    let people = ask("person.list", OPERATOR, ("Boundary", "dev"));
+    let holds = ask("person.holds", OPERATOR, ("Boundary", "dev"));
+    let with = |i: &mut Inputs, action: &str| {
+        i.policies = vec![PolicyDoc {
+            file: "rules".into(),
+            cedar: format!(
+                "@id(\"one\")\npermit (principal is Person, action == Action::\"{action}\", resource is Boundary);"
+            ),
+        }];
+        engine(i)
+    };
+    let e = with(&mut i, "person.holds");
+    assert!(allows(&e, &holds) && !allows(&e, &people));
+    let e = with(&mut i, "person.list");
+    assert!(allows(&e, &people) && !allows(&e, &holds));
+    assert_eq!(caps("person.list"), Some((&["list"][..], &["open"][..])));
+}
+
 #[test]
 fn the_right_to_hold_can_be_wider_than_the_right_to_release() {
     let mut i = local_inputs();
@@ -184,11 +209,15 @@ fn a_question_that_is_not_one_is_refused() {
         }
     }
     for ty in ["Person", "Account", "Client"] {
-        let r = ask("person.holds", OPERATOR, (ty, OTHER));
-        assert_eq!(path(&r, "session"), "resource.type", "{ty}");
+        for action in ["person.holds", "person.list"] {
+            let r = ask(action, OPERATOR, (ty, OTHER));
+            assert_eq!(path(&r, "session"), "resource.type", "{action} {ty}");
+        }
     }
-    let r = ask("person.holds", OPERATOR, ("Boundary", "other"));
-    assert_eq!(path(&r, "session"), "resource.id");
+    for action in ["person.holds", "person.list"] {
+        let r = ask(action, OPERATOR, ("Boundary", "other"));
+        assert_eq!(path(&r, "session"), "resource.id", "{action}");
+    }
 }
 
 #[test]
@@ -197,6 +226,7 @@ fn only_a_hold_is_handed_out_without_its_record() {
     for action in [
         "person.release",
         "person.holds",
+        "person.list",
         "person.passkeys",
         "person.passkey_remove",
         "session.end",
@@ -219,13 +249,14 @@ async fn a_hold_is_allowed_while_the_audit_log_is_away_and_nothing_else_is() {
         r.grant_key_ops = ["seal", "open"].map(String::from).to_vec();
         r
     };
-    let [hold, release, holds, passkeys, removal] = questions(OPERATOR).map(wanting);
+    let [hold, release, holds, people, passkeys, removal] = questions(OPERATOR).map(wanting);
     let end = wanting(ask("session.end", OPERATOR, ("Account", OTHER)));
     let traded = token("token.exchange", &["workforce/u-1001"], "live", fresh_mfa());
     // With the log there, each of them is allowed.
     for (r, asker) in [
         (&release, &rig),
         (&holds, &rig),
+        (&people, &rig),
         (&passkeys, &rig),
         (&removal, &rig),
         (&end, &rig),
@@ -242,6 +273,7 @@ async fn a_hold_is_allowed_while_the_audit_log_is_away_and_nothing_else_is() {
     for (r, asker) in [
         (release, &rig),
         (holds, &rig),
+        (people, &rig),
         (passkeys, &rig),
         (removal, &rig),
         (end, &rig),

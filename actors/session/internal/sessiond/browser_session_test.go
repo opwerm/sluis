@@ -228,7 +228,8 @@ func TestAReturningBrowserIsAdmittedFromItsSession(t *testing.T) {
 	if last.GetPerson().GetSubject() != first["sub"] || !slices.Equal(last.GetPerson().GetAccounts(), []string{"workforce/alice"}) || last.GetContext().GetAuthAge() != 6*3600+30 {
 		t.Errorf("policy was asked %v", last)
 	}
-	if !isSignInQuestion(last) {
+	// The upstream was not asked, so there is no name to write, and the grant does not reach that far.
+	if !slices.Equal(last.GetGrantStoreVerbs(), []string{"create"}) {
 		t.Errorf("the grant asks for %v", last.GetGrantStoreVerbs())
 	}
 }

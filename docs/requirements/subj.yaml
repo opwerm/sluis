@@ -1167,3 +1167,87 @@ requirements:
       - {kind: integration-test, ref: "persons hold, persons remove-passkey and sessions end print one line for each program, the worst state first, and ask again until no program waits or ten seconds have passed"}
       - {kind: integration-test, ref: "with a list that is refused, not served, not available or never answered, the command says what was ended, why the programs are not shown and which command shows them, and exits as before"}
       - {kind: integration-test, ref: "with --keep-sign-ins, after sessions end --agent and after an end that found nothing, no program is asked for"}
+  - id: REQ-SUBJ-084
+    area: SUBJ
+    statement: "session MUST keep the name and the e-mail address of a person only sealed under the tenant's data key."
+    rationale: "They are personal data that an operator needs to recognise a person, and a copy of the store must not show them (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go]
+    verification:
+      - {kind: integration-test, ref: "after a sign-in the item opens to the name and the address, and no stored item of the person holds either in clear"}
+  - id: REQ-SUBJ-085
+    area: SUBJ
+    statement: "session MUST replace the kept name and e-mail address of a person at each sign-in through the upstream with what the upstream says then."
+    rationale: "Old names mislead an operator, and an address that the upstream no longer gives is no longer sluis's to keep (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go]
+    verification:
+      - {kind: integration-test, ref: "a second sign-in with another name and no address leaves the new name alone, and a sign-in without the upstream writes nothing"}
+  - id: REQ-SUBJ-086
+    area: SUBJ
+    statement: "sluis MUST NOT write the kept name or e-mail address of a person to a log or an audit record, or send it to policy."
+    rationale: "Logs and records go to other places and live longer than the person's data, and an address identifies nobody (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go, actors/adapter-upstream-oidc/internal/upstreamd/service_test.go]
+    verification:
+      - {kind: integration-test, ref: "a scan of the log lines, the audit records and the questions to policy of sign-ins, a hold and a list finds no name and no address"}
+  - id: REQ-SUBJ-087
+    area: SUBJ
+    statement: "session MUST NOT refuse a sign-in because the name or the e-mail address of the person is missing, malformed or cannot be written."
+    rationale: "Nothing is decided by them, so they must not keep anybody out (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go]
+    verification:
+      - {kind: integration-test, ref: "a sign-in succeeds with no name, with one that cannot be shown and with a store that refuses the write"}
+  - id: REQ-SUBJ-088
+    area: SUBJ
+    statement: "session MUST list the people who have signed in only to an operator whom policy allows person.list, and only after the audit record of the list is written."
+    rationale: "The list is the personal data of everybody, so it is a right of its own and every reading of it is known (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go, actors/policy/tests/persons.rs]
+    verification:
+      - {kind: integration-test, ref: "the list is refused by a policy without the rule, to an agent's token, to a token for another audience and with an audit log that takes nothing"}
+  - id: REQ-SUBJ-089
+    area: SUBJ
+    statement: "session MUST NOT list the people to root on a node."
+    rationale: "Root needs an account to shut it out, and no names (ADR 0111, ADR 0105)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    issues: [793]
+    tests: [actors/session/internal/sessiond/persons_people_test.go]
+    verification:
+      - {kind: integration-test, ref: "the call on the admin socket is not implemented, and policy refuses the action to root on a node"}

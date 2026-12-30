@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -336,6 +337,53 @@ func TestCompleteBoundsTheSubjectClaimAt255Characters(t *testing.T) {
 				t.Fatal("an assertion was returned")
 			}
 			refused(t, err, "INVALID", connect.CodeInvalidArgument, "id_token.preferred_username")
+		})
+	}
+}
+
+// The name and the e-mail address are read only for the scopes that the upstream is configured with, and one that cannot be used is
+// left out: nobody is kept from signing in by it (ADR 0111).
+//
+// verifies: REQ-SUBJ-086
+func TestTheNameAndTheAddressComeWithTheirScopes(t *testing.T) {
+	const name, email = "Pat Pérez", "pat.perez@example.test"
+	cases := []struct {
+		name                string
+		scopes              []string
+		claims              map[string]any
+		wantName, wantEmail string
+	}{
+		{"both scopes", []string{"profile", "email"}, map[string]any{"name": name, "email": email}, name, email},
+		{"profile alone", []string{"profile"}, map[string]any{"name": name, "email": email}, name, ""},
+		{"email alone", []string{"email"}, map[string]any{"name": name, "email": email}, "", email},
+		{"neither scope", nil, map[string]any{"name": name, "email": email}, "", ""},
+		{"not sent", []string{"profile", "email"}, nil, "", ""},
+		{"no strings", []string{"profile", "email"}, map[string]any{"name": 42, "email": []string{email}}, "", ""},
+		{"256 bytes", []string{"profile"}, map[string]any{"name": strings.Repeat("a", 256)}, strings.Repeat("a", 256), ""},
+		{"257 bytes", []string{"profile"}, map[string]any{"name": strings.Repeat("a", 257)}, "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, func(o *envOptions, idp *fakeIDP) {
+				o.upstream.Scopes = c.scopes
+				idp.claims = func(m map[string]any) {
+					delete(m, "name")
+					delete(m, "email")
+					maps.Copy(m, c.claims)
+				}
+			})
+			a, err := f.complete(context.Background(), f.completeReq())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.GetName() != c.wantName || a.GetEmail() != c.wantEmail {
+				t.Errorf("name %q, e-mail %q", a.GetName(), a.GetEmail())
+			}
+			for _, m := range f.transport.records() {
+				if b := string(m.GetPayload()); strings.Contains(b, email) || strings.Contains(b, "Pérez") {
+					t.Errorf("a record holds the name or the address: %s", b)
+				}
+			}
 		})
 	}
 }

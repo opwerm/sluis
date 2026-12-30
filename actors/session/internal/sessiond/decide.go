@@ -38,7 +38,7 @@ type question struct {
 	// is the one a token exchange asks. requires replaces the client's requires when it is set.
 	requester *configv2alpha1.InstallationClient
 	requires  []string
-	// action is set for an operator's question (session.list, session.end, person.hold, person.release, person.holds,
+	// action is set for an operator's question (session.list, session.end, person.hold, person.release, person.holds, person.list,
 	// person.passkeys, person.passkey_remove): the facts are the operator's and there is no client. account names the other
 	// person, who is the resource; without it the question is about everybody, and the resource is the boundary.
 	action, account string
