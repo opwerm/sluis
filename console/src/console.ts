@@ -13,6 +13,11 @@ export interface Console {
     input: MessageInitShape<I>,
     signal?: AbortSignal,
   ) => Promise<MessageShape<O>>;
+  /**
+   * Does a step that changes something, with all of its calls. It goes on to its end when the sign-in at the console ends in the middle:
+   * the operator has asked for it. The frame then says that nobody saw how it ended.
+   */
+  during: (step: () => Promise<void>) => Promise<void>;
   /** Goes to an address of this bundle without loading it again. */
   go: (address: string) => void;
   /** Sends the browser to the sign-in of sluis and remembers this page. It gives the refusal when that does not work. */

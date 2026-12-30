@@ -49,18 +49,23 @@ export function useNow(): Date {
   return now;
 }
 
-/** Runs one step at a time: a second press while the first one works does nothing. */
-export function useStep(): { working: boolean; run: (step: () => Promise<void>) => void } {
+const doIt = (step: () => Promise<void>) => step();
+
+/** Runs one step at a time: a second press while the first one works does nothing. `during` gets every step and does it. */
+export function useStep(during: (step: () => Promise<void>) => Promise<void> = doIt): { working: boolean; run: (step: () => Promise<void>) => void } {
   const [working, setWorking] = useState(false);
   const at = useRef(false);
-  const run = useCallback((step: () => Promise<void>) => {
-    if (at.current) return;
-    at.current = true;
-    setWorking(true);
-    void step().finally(() => {
-      at.current = false;
-      setWorking(false);
-    });
-  }, []);
+  const run = useCallback(
+    (step: () => Promise<void>) => {
+      if (at.current) return;
+      at.current = true;
+      setWorking(true);
+      void during(step).finally(() => {
+        at.current = false;
+        setWorking(false);
+      });
+    },
+    [during],
+  );
   return { working, run };
 }

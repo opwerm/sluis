@@ -125,7 +125,7 @@ function Buttons(props: {
 
 function usePrepared<T>(prepare: (signal: AbortSignal) => Promise<T>) {
   const prepared = useReading(prepare);
-  return { prepared, step: useStep(), again: prepared.again };
+  return { prepared, step: useStep(useConsole().during), again: prepared.again };
 }
 
 /** Shows what a Prepare said, or why there is nothing to show. An answer from before is not shown while a new one is on its way. */

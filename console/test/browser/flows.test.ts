@@ -251,6 +251,34 @@ flow('a tab that is seen again asks whether the sign-in goes on, and not more of
   assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|1042/);
 });
 
+flow('a computer that slept with the page in front shows nobody any more, without a word from the browser', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto(BOB);
+  // The clock goes on and the timers do not, as in a sleep.
+  await s.page.clock.setSystemTime(new Date(s.fake.now().getTime() + 20 * 3_600_000));
+  await s.page.clock.runFor(31_000);
+  await heading(s, 'You are signed out');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|1042/);
+});
+
+flow('the words of the search go when another operator has signed in', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto('/');
+  const search = s.page.getByLabel('Search');
+  await search.fill('Bob');
+  const again = async () => {
+    await s.page.clock.runFor(61_000);
+    await Promise.all([s.page.waitForResponse(/WhoAmI$/), seen(s, 'visible')]);
+    await s.settled();
+  };
+  await again();
+  assert.equal(await search.inputValue(), 'Bob');
+  s.fake.operator = { account: 'corp/1080', name: 'Ivan Example' };
+  await again();
+  await s.page.locator('footer').getByText('Ivan Example').waitFor();
+  assert.equal(await search.inputValue(), '');
+});
+
 flow('a computer whose clock is far ahead does not sign the operator out', async (s) => {
   await s.page.clock.install({ time: new Date(s.fake.now().getTime() + 24 * 3_600_000) });
   await s.goto(BOB);
@@ -557,6 +585,88 @@ flow('signed out, or another version, in the middle of a step: the page says tha
   await part(s, 'passkeys').getByRole('button', { name: 'Read again' }).click();
   await heading(s, 'You are signed out');
   assert.doesNotMatch(await s.page.locator('body').innerText(), /did not confirm/);
+});
+
+const UNSURE = 'sluis did not confirm your last step.';
+
+flow('when sluis says "signed out" to something else while a step is at work, the warning is there and stays', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await askFor(s, BOB, 'End everything');
+  await s.page.clock.runFor(61_000);
+  s.fake.refuse('confirmEnd', Reason.UNAVAILABLE, { done: true });
+  const open = s.fake.hold('confirmEnd');
+  await press(s, 'End everything');
+  await dialog(s).getByText('Ending…').waitFor();
+  s.fake.refuse('whoAmI', Reason.SIGNED_OUT);
+  await seen(s, 'visible');
+  await heading(s, 'You are signed out');
+  await s.page.getByText(UNSURE).waitFor();
+  await Promise.all([s.page.waitForResponse(/ConfirmEnd$/), open()]);
+  await s.page.clock.runFor(100);
+  await s.page.getByText(UNSURE).waitFor();
+});
+
+flow('a late "signed out" does not take the warning away', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await askFor(s, BOB, 'End everything');
+  await s.page.clock.runFor(61_000);
+  s.fake.refuse('confirmEnd', Reason.SIGNED_OUT, { done: true });
+  const [confirm, who] = [s.fake.hold('confirmEnd'), s.fake.hold('whoAmI')];
+  await press(s, 'End everything');
+  await dialog(s).getByText('Ending…').waitFor();
+  s.fake.refuse('whoAmI', Reason.SIGNED_OUT);
+  await seen(s, 'visible');
+  confirm();
+  await s.page.getByText(UNSURE).waitFor();
+  await Promise.all([s.page.waitForResponse(/WhoAmI$/), who()]);
+  await s.page.clock.runFor(100);
+  await s.page.getByText(UNSURE).waitFor();
+});
+
+flow('a late "signed out" does not take the page after a sign-out away', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto(BOB);
+  await s.page.clock.runFor(61_000);
+  const who = s.fake.hold('whoAmI');
+  await seen(s, 'visible');
+  await s.button('Sign out').click();
+  const link = s.page.getByRole('link', { name: 'End the sign-in of this browser' });
+  await link.waitFor();
+  await Promise.all([s.page.waitForResponse(/WhoAmI$/), who()]);
+  await s.page.clock.runFor(100);
+  assert.equal(await link.count(), 1);
+  assert.doesNotMatch(await s.page.locator('main').innerText(), /has ended|did not confirm/);
+});
+
+flow('a block that was confirmed goes on to its end when the sign-in at the console ends in the middle, and the page warns', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto(BOB);
+  await s.page.clock.runFor(7 * 3_600_000 - 20_000);
+  await s.button('Block Bob Example').click();
+  await s.settled();
+  await dialog(s).getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  const open = s.fake.hold('prepareHold');
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByText('Blocking, then ending…').waitFor();
+  await s.page.clock.runFor(20_000);
+  await heading(s, 'You are signed out');
+  await s.page.getByText(UNSURE).waitFor();
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|1042/);
+  await Promise.all([s.page.waitForResponse(/ConfirmEnd$/), open()]);
+  const bob = s.fake.person('corp/1042');
+  assert.equal(bob.blocked, Blocked.YES);
+  assert.deepEqual([bob.signIns.length, bob.agents.length], [0, 0]);
+  await s.page.getByText(UNSURE).waitFor();
+});
+
+flow('a block whose first call is refused with "signed out" has changed nothing, and the page does not say that it may have', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  await dialog(s).getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  s.fake.signOutAll();
+  await press(s, 'Block Bob Example');
+  await heading(s, 'You are signed out');
+  assert.equal(await s.page.getByText(UNSURE).count(), 0);
+  assert.equal(s.fake.person('corp/1042').blocked, Blocked.NO);
 });
 
 flow('a question that was open for too long is read again before anything ends', async (s) => {

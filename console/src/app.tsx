@@ -31,8 +31,20 @@ export function App({ arrival }: { arrival: Arrival }) {
   const [route, setRoute] = useState<Route>(() => routeOf(location));
   const [search, setSearch] = useState<Search>({ words: '', blocked: false });
   const [turn, setTurn] = useState(0);
-  // How many calls that change something are on their way.
-  const changing = useRef(0);
+  // How many steps that change something are at work, each from its first call to its last one.
+  const steps = useRef(0);
+  const during = useCallback<Console['during']>(async (step) => {
+    steps.current += 1;
+    try {
+      await step();
+    } finally {
+      steps.current -= 1;
+    }
+  }, []);
+  // The first one that says that the sign-in is over is heard, and what comes later takes nothing off the screen again.
+  const leave = useCallback((next: Standing & { is: 'out' | 'refused' }, unsure = steps.current > 0) => {
+    setStanding((s) => (s.is === 'in' ? { ...next, unsure } : s));
+  }, []);
 
   const go = useCallback((address: string, replace = false) => {
     if (replace) history.replaceState(null, '', address);
@@ -73,38 +85,38 @@ export function App({ arrival }: { arrival: Arrival }) {
 
   const call = useCallback<Console['call']>(
     async <I extends DescMessage, O extends DescMessage>(method: DescMethodUnary<I, O>, input: MessageInitShape<I>, signal?: AbortSignal) => {
-      const changes = CHANGES.has(method.name) ? 1 : 0;
-      changing.current += changes;
       try {
         return await callApi(method, input, signal);
       } catch (e) {
         // Signed out, or another version: this holds for the whole console, and nothing of a person stays on the screen.
         if (e instanceof Refusal && (e.reason === Reason.SIGNED_OUT || e.reason === Reason.REFRESH))
-          setStanding({ ...standingOf(e, 'ended'), unsure: changes > 0 });
+          // PrepareHold is the first call of a block, and the step stops there: nothing has changed.
+          leave(standingOf(e, 'ended'), method.name !== 'PrepareHold' && steps.current > 0);
         throw e;
-      } finally {
-        changing.current -= changes;
       }
     },
-    [],
+    [leave],
   );
 
   const now = useNow();
   const me = standing.is === 'in' ? standing.me : undefined;
   useEnd(
     me,
+    now,
     call,
-    useCallback((next: WhoAmIResponse | undefined) => {
-      const unsure = changing.current > 0;
-      setStanding((s) => (s.is !== 'in' ? s : next ? { is: 'in', me: next } : { is: 'out', why: 'ended', unsure }));
-    }, []),
+    useCallback(
+      (next: WhoAmIResponse | undefined) => {
+        if (next) setStanding((s) => (s.is === 'in' ? { is: 'in', me: next } : s));
+        else leave({ is: 'out', why: 'ended' });
+      },
+      [leave],
+    ),
   );
-  // The words of the search can be a name.
-  const inside = me !== undefined;
-  useEffect(() => {
-    if (!inside) setSearch({ words: '', blocked: false });
-  }, [inside]);
-  const value = useMemo(() => me && { me, now, call, go, signIn }, [me, now, call, go, signIn]);
+  // The words of the search can be a name. They go with the operator who wrote them, before the next one sees anything.
+  const operator = me?.accounts.join(' ');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another operator, or none, is what clears them
+  useLayoutEffect(() => setSearch({ words: '', blocked: false }), [operator]);
+  const value = useMemo(() => me && { me, now, call, during, go, signIn }, [me, now, call, during, go, signIn]);
 
   useTitle(standing, route, me);
 
@@ -115,11 +127,12 @@ export function App({ arrival }: { arrival: Arrival }) {
           onLeft={(url) => {
             // The address still names a person, and whoever signs in next is somebody else, perhaps.
             go('/', true);
-            setStanding({ is: 'out', why: 'left', url });
+            const unsure = steps.current > 0;
+            setStanding((s) => ({ is: 'out', why: 'left', url, unsure: unsure || (s.is === 'out' && s.unsure === true) }));
           }}
         >
           {/* Another operator can have signed in in another tab: what the one before could see goes. */}
-          <Page key={value.me.accounts.join(' ')} route={route} search={search} onSearch={setSearch} />
+          <Page key={operator} route={route} search={search} onSearch={setSearch} />
         </Frame>
       </ConsoleContext>
     );
@@ -161,19 +174,22 @@ const TIMER_MS = 2 ** 31 - 1;
  * Nothing of a person stays on the screen after the sign-in at the console: not when its time is over, and not when it was ended
  * elsewhere and the operator comes back to the tab. `heard` gets what sluis says now, or nothing when the sign-in is over.
  */
-function useEnd(me: WhoAmIResponse | undefined, call: Console['call'], heard: (me: WhoAmIResponse | undefined) => void) {
+function useEnd(me: WhoAmIResponse | undefined, tick: Date, call: Console['call'], heard: (me: WhoAmIResponse | undefined) => void) {
+  // When the sign-in is over by the clock of this computer, or nothing when that clock cannot say it.
+  const over = useRef<number>(undefined);
   useEffect(() => {
+    over.current = undefined;
     if (!me) return;
     let asked = Date.now();
     // sluis has just said that the sign-in goes on. When it is over by the clock of this computer, that clock is wrong and says nothing.
     const end = dateOf(me.endsAt)?.getTime() ?? 0;
     const left = end - asked;
+    if (left > 0) over.current = end;
     const timer = left > 0 && left < TIMER_MS ? setTimeout(() => heard(undefined), left) : undefined;
     const look = () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
-      // A computer that slept has not run the timer.
-      if (left > 0 && now >= end) return heard(undefined);
+      if (over.current !== undefined && now >= over.current) return heard(undefined);
       if (now - asked < ASK_MS) return;
       asked = now;
       // "Signed out" and "another version" are taken care of in `call`. Without an answer nothing new is known.
@@ -185,10 +201,11 @@ function useEnd(me: WhoAmIResponse | undefined, call: Console['call'], heard: (m
       document.removeEventListener('visibilitychange', look);
     };
   }, [me, call, heard]);
+  // A computer that slept has not run the timer in time, and with the tab in front nothing says that it is seen again.
+  useEffect(() => {
+    if (over.current !== undefined && tick.getTime() >= over.current) heard(undefined);
+  }, [tick, heard]);
 }
-
-/** The calls that change something for a person. */
-const CHANGES = new Set(['ConfirmEnd', 'ConfirmHold', 'Release', 'ConfirmRemovePasskey']);
 
 function Unsure() {
   return <p className="note">sluis did not confirm your last step. All of it or a part of it may have happened: look at the person again before you go on.</p>;
