@@ -31,6 +31,8 @@ export function App({ arrival }: { arrival: Arrival }) {
   const [route, setRoute] = useState<Route>(() => routeOf(location));
   const [search, setSearch] = useState<Search>({ words: '', blocked: false });
   const [turn, setTurn] = useState(0);
+  // How many calls that change something are on their way.
+  const changing = useRef(0);
 
   const go = useCallback((address: string, replace = false) => {
     if (replace) history.replaceState(null, '', address);
@@ -71,13 +73,17 @@ export function App({ arrival }: { arrival: Arrival }) {
 
   const call = useCallback<Console['call']>(
     async <I extends DescMessage, O extends DescMessage>(method: DescMethodUnary<I, O>, input: MessageInitShape<I>, signal?: AbortSignal) => {
+      const changes = CHANGES.has(method.name) ? 1 : 0;
+      changing.current += changes;
       try {
         return await callApi(method, input, signal);
       } catch (e) {
         // Signed out, or another version: this holds for the whole console, and nothing of a person stays on the screen.
         if (e instanceof Refusal && (e.reason === Reason.SIGNED_OUT || e.reason === Reason.REFRESH))
-          setStanding({ ...standingOf(e, 'ended'), unsure: CHANGES.has(method.name) });
+          setStanding({ ...standingOf(e, 'ended'), unsure: changes > 0 });
         throw e;
+      } finally {
+        changing.current -= changes;
       }
     },
     [],
@@ -85,6 +91,19 @@ export function App({ arrival }: { arrival: Arrival }) {
 
   const now = useNow();
   const me = standing.is === 'in' ? standing.me : undefined;
+  useEnd(
+    me,
+    call,
+    useCallback((next: WhoAmIResponse | undefined) => {
+      const unsure = changing.current > 0;
+      setStanding((s) => (s.is !== 'in' ? s : next ? { is: 'in', me: next } : { is: 'out', why: 'ended', unsure }));
+    }, []),
+  );
+  // The words of the search can be a name.
+  const inside = me !== undefined;
+  useEffect(() => {
+    if (!inside) setSearch({ words: '', blocked: false });
+  }, [inside]);
   const value = useMemo(() => me && { me, now, call, go, signIn }, [me, now, call, go, signIn]);
 
   useTitle(standing, route, me);
@@ -99,7 +118,8 @@ export function App({ arrival }: { arrival: Arrival }) {
             setStanding({ is: 'out', why: 'left', url });
           }}
         >
-          <Page route={route} search={search} onSearch={setSearch} />
+          {/* Another operator can have signed in in another tab: what the one before could see goes. */}
+          <Page key={value.me.accounts.join(' ')} route={route} search={search} onSearch={setSearch} />
         </Frame>
       </ConsoleContext>
     );
@@ -130,6 +150,41 @@ export function App({ arrival }: { arrival: Arrival }) {
       )}
     </>
   );
+}
+
+/** `sluis` is asked at most this often when the operator comes back to the tab. */
+const ASK_MS = 60_000;
+/** The longest time that a timer of the browser takes. */
+const TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Nothing of a person stays on the screen after the sign-in at the console: not when its time is over, and not when it was ended
+ * elsewhere and the operator comes back to the tab. `heard` gets what sluis says now, or nothing when the sign-in is over.
+ */
+function useEnd(me: WhoAmIResponse | undefined, call: Console['call'], heard: (me: WhoAmIResponse | undefined) => void) {
+  useEffect(() => {
+    if (!me) return;
+    let asked = Date.now();
+    // sluis has just said that the sign-in goes on. When it is over by the clock of this computer, that clock is wrong and says nothing.
+    const end = dateOf(me.endsAt)?.getTime() ?? 0;
+    const left = end - asked;
+    const timer = left > 0 && left < TIMER_MS ? setTimeout(() => heard(undefined), left) : undefined;
+    const look = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      // A computer that slept has not run the timer.
+      if (left > 0 && now >= end) return heard(undefined);
+      if (now - asked < ASK_MS) return;
+      asked = now;
+      // "Signed out" and "another version" are taken care of in `call`. Without an answer nothing new is known.
+      call(OperatorService.method.whoAmI, {}).then(heard, () => undefined);
+    };
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [me, call, heard]);
 }
 
 /** The calls that change something for a person. */

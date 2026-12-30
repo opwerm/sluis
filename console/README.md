@@ -32,7 +32,7 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 ## Rules
 
 - **The policy of the console is exact.** No inline script or style, no `data:` address, no other host and no `eval`. A browser test fails on the first thing that the policy stops.
-- **Nothing of a person is kept.** The one thing in a store of the browser is the address to go back to, in `sessionStorage`, during a sign-in. A handle is in the memory of the open question.
+- **The pages store nothing of a person,** with one exception: the address to go back to, in `sessionStorage`, during a sign-in. A handle is in the memory of the open question. When the sign-in at the console ends, also by time, the screen shows nobody any more. The history of the browser is another matter: it keeps the addresses of the pages that were open, and so the accounts in them.
 - **An account is behind the `#` of an address,** as in `/person#corp/1042`. A browser never sends that part, so the account is in no log and in no `Referer`, and the page can still be loaded again and sent to a colleague. An account can hold an e-mail address, so it is never in the path. The title of the window names nobody.
 - **Text from people and other systems goes through `plain`,** and is shown as text. Characters that turn the line or cannot be seen become a mark.
 - **The code of a sign-in is sent once.** `src/main.tsx` takes it out of the address before anything else, and a page that is loaded again asks who is signed in. sluis ends the sign-in of a code that comes twice.
