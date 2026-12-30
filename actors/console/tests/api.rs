@@ -256,6 +256,7 @@ fn a_sign_in() -> sessions::SignIn {
         proved_at: at(20).into(),
         passkey: true,
         applications: vec![program("mail"), program("wiki")],
+        application_sessions: 3,
         ..Default::default()
     }
 }
@@ -308,6 +309,13 @@ impl SessionsService for FakeSessions {
                 sessions::SignIn {
                     passkey: false,
                     ..a_sign_in()
+                },
+                // An ending that was cut off: the times are gone with the sign-in, and one session of a program is left.
+                sessions::SignIn {
+                    ended: true,
+                    applications: vec![program("mail")],
+                    application_sessions: 1,
+                    ..Default::default()
                 }
             ],
             agents: vec![an_agent()],
@@ -1297,12 +1305,21 @@ async fn the_sign_ins_agents_passkeys_and_logouts_of_a_person() {
     let numbers: Vec<u32> = r.sign_ins.iter().map(|s| s.number).collect();
     assert_eq!(
         numbers,
-        [1, 2],
+        [1, 2, 3],
         "the numbers are the places in the list of session"
     );
     let s = &r.sign_ins[0];
     assert_eq!(s.proof, api::Proof::PROOF_PASSKEY);
     assert_eq!(r.sign_ins[1].proof, api::Proof::PROOF_PROVIDER);
+    assert_eq!((s.ended, s.sessions), (false, 3));
+    let e = &r.sign_ins[2];
+    assert_eq!((e.ended, e.sessions, e.programs.len()), (true, 1, 1));
+    assert_eq!(
+        e.proof,
+        api::Proof::PROOF_UNSPECIFIED,
+        "nothing says how the person of an ended sign-in proved who they are"
+    );
+    assert!(e.started_at.is_unset() && e.ends_at.is_unset() && e.proved_at.is_unset());
     assert_eq!(
         (s.started_at.seconds, s.ends_at.seconds, s.proved_at.seconds),
         (10, 90, 20)

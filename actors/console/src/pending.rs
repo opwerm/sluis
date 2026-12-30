@@ -3,7 +3,6 @@
 //! When a call of `session` gives one of them, its function here goes, and the caller reads the answer. planned: issue 960.
 
 use sluis_proto::sluis::console::v2alpha1 as api;
-use sluis_proto::sluis::sessions::v2alpha1 as sessions;
 
 /// Who the operator is: their accounts, name and address, when they proved who they are, and until when that is fresh.
 ///
@@ -48,17 +47,4 @@ pub fn permission(scope: &str, changes: bool) -> api::Permission {
         changes,
         ..api::Permission::default()
     }
-}
-
-/// How many sessions of programs are under a sign-in of a list. A list has one entry for each program and does not say how many sessions
-/// it has, so this is the least there can be. The answer of a Prepare has the number itself.
-#[must_use]
-pub fn sessions_of(s: &sessions::SignIn) -> u32 {
-    u32::try_from(s.applications.len()).unwrap_or(u32::MAX)
-}
-
-/// Whether a sign-in of a list has ended already, with sessions left under it. A list has only live ones until it says so.
-#[must_use]
-pub const fn has_ended(_s: &sessions::SignIn) -> bool {
-    false
 }
