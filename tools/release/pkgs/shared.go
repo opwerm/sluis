@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -55,13 +56,19 @@ func Relation(f Format, name, op, version string) string {
 	}
 }
 
-// External is a dependency on something outside the release, by family. The names are the same on Ubuntu 26.04, Rocky Linux 10
-// and Amazon Linux 2023 for now; a name that differs between the families is written here as it comes (the matrix of
-// docs/distribution/dependencies.md is the list, and a test holds the floor to the boards deploy).
+// External is a dependency on something outside the release, by its name in Debian and Ubuntu. Where Rocky Linux and Amazon Linux call
+// it something else, rpmNames has that name (the matrix of docs/distribution/dependencies.md is the list, and a test holds the floors
+// to the boards deploy).
 type External struct{ Name, Op, Version string }
 
-// Rel writes the dependency in the syntax of the format.
-func (e External) Rel(f Format) string { return Relation(f, e.Name, e.Op, e.Version) }
+// Rel writes the dependency in the syntax of the format, with the name of its family.
+func (e External) Rel(f Format) string {
+	name := e.Name
+	if n := rpmNames[name]; f == RPM && n != "" {
+		name = n
+	}
+	return Relation(f, name, e.Op, e.Version)
+}
 
 // Externals are the Depends, Recommends and Suggests of a package on the system, per format.
 func Externals(s Spec) (depends, recommends, suggests []External) {
@@ -82,6 +89,9 @@ func Externals(s Spec) (depends, recommends, suggests []External) {
 			depends = append(depends, External{"ca-certificates", "", ""})
 			break
 		}
+	}
+	if slices.ContainsFunc(s.Execs, func(e Exec) bool { return e.Native }) {
+		depends = append(depends, cardExternals...)
 	}
 	return depends, nil, suggests
 }

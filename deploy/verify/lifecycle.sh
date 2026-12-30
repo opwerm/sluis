@@ -329,6 +329,10 @@ record_facts() {
     } >"$out/$node.facts.tsv"
 }
 
+# key_driver_is NAME: key@ of the boundary dev requires that key driver and no other, as systemd has loaded the unit.
+card_form=/usr/share/sluis/key-yubikey-piv/sluis-key@.service
+key_driver_is() { [ "$(x 'systemctl show -p Requires --value sluis-key@dev.service' | tr ' ' '\n' | grep '^sluis-drv-key-')" = "sluis-drv-key-$1@dev.service" ]; }
+
 # ============================================================== the fresh container
 step_install() {
     fails=()
@@ -357,8 +361,8 @@ step_install() {
     chk "sluis version says $version" x "sluis version | head -1 | grep -q '^sluis $version '"
     local e bad_exe=0 execs want_execs
     execs=$(x 'find /usr/libexec/sluis -type f')
-    want_execs=$(grep -c '^    source: archive' "$root/deploy/release/images.yaml")
-    # The count is the number of executables the release builds from archives (images.yaml): a find that listed nothing, or fewer, is
+    want_execs=$(grep -Ec '^    source: (archive|native)$' "$root/deploy/release/images.yaml")
+    # The count is the number of executables the release packs from archives (images.yaml): a find that listed nothing, or fewer, is
     # not a pass of "every executable runs".
     if [ "$(grep -c . <<<"$execs")" -lt "$want_execs" ] || [ "$want_execs" -lt 15 ]; then bad "the packages hold $(grep -c . <<<"$execs") executables below /usr/libexec/sluis, the release builds $want_execs"; fi
     for e in $execs; do
@@ -367,6 +371,15 @@ step_install() {
     [ "$bad_exe" -eq 0 ] && ok "every executable runs and says $version" || bad "$bad_exe executables do not say $version"
     chk "the units are template units, 0644 root:root, and the owner of an executable holds its unit" x \
         'n=0; for f in /usr/lib/systemd/system/sluis-*@.service; do [ "$(stat -c "%a %U:%G" $f)" = "644 root:root" ] || exit 1; n=$((n+1)); done; [ $n -ge 15 ]'
+    # The package of the card driver is installed beside the software driver's, and changes nothing until the board links its files
+    # (docs/runtimes/bare-metal.md, "A board with the packages chooses the card driver"; REQ-DEPLOY-064): the link below is that
+    # choice, and is taken back.
+    chk "key@ starts the software key driver, with the package of the card driver installed" key_driver_is software
+    chk "nothing of sluis is in /etc/systemd or /etc/polkit-1" x '! find /etc/systemd /etc/polkit-1 -name "*sluis*" 2>/dev/null | grep .'
+    chk "the card form of key@ is linked" x "ln -s $card_form /etc/systemd/system/sluis-key@.service && systemctl daemon-reload"
+    chk "key@ then starts the card driver" key_driver_is yubikey-piv
+    chk "the link is removed" x 'rm /etc/systemd/system/sluis-key@.service && systemctl daemon-reload'
+    chk "key@ starts the software key driver again" key_driver_is software
     chk "sluis doctor passes" x 'sluis doctor'
     finish install "$(installed_line)"
 }

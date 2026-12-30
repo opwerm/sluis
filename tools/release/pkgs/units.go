@@ -57,7 +57,8 @@ func readUnitIndex(dir string) ([]unitRow, error) {
 // AttachUnits gives each package the units whose executable it holds, its sysusers.d and tmpfiles.d file, and the maintainer
 // scripts that make the users and directories and restart what runs on an upgrade. A unit whose executable no package holds yet (the
 // console, the quota module, the adapters and the SSH CA have a unit and no code) is in no package: a unit that cannot start is not
-// shipped. The files are read from dir, the output of tools/gen/units.
+// shipped. The package of the card driver also gets the card files (native.go). The files are read from dir, the output of
+// tools/gen/units.
 func AttachUnits(specs []Spec, dir string) error {
 	rows, err := readUnitIndex(dir)
 	if err != nil {
@@ -101,6 +102,13 @@ func AttachUnits(specs []Spec, dir string) error {
 					return err
 				}
 			}
+		}
+		if s.Name == cardPackage {
+			card, err := cardExtra(dir)
+			if err != nil {
+				return err
+			}
+			s.Extra = append(s.Extra, card...)
 		}
 		sort.Strings(s.Units)
 		sort.Slice(s.Extra, func(a, b int) bool { return s.Extra[a].Path < s.Extra[b].Path })

@@ -132,7 +132,7 @@ The lines add to those of the unit. A package update keeps the drop-in, and a re
 
 ### The card driver
 
-The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/README.md)). Its pages cover the card ([slots, PIN and touch](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md)), the card service on a board ([PC/SC and cards on boards](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/pcsc-and-cards-on-boards.md)), the card session after a restart ([restart and session reset](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/restart-and-session-reset.md)) and what it needs at run time ([runtime dependencies](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/runtime-dependencies.md)). A board runs it in place of the software key driver when the deploy runs with `SLUIS_BOARDS_KEY_DRIVER=yubikey-piv`. What sluis adds as the host:
+The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/README.md)). Its pages cover the card ([slots, PIN and touch](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/slots-pin-touch.md)), the card service on a board ([PC/SC and cards on boards](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/pcsc-and-cards-on-boards.md)), the card session after a restart ([restart and session reset](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/restart-and-session-reset.md)) and what it needs at run time ([runtime dependencies](https://github.com/opwerm/atoom/blob/master/key/yubikeypiv/docs/runtime-dependencies.md)). A board runs it in place of the software key driver when the deploy runs with `SLUIS_BOARDS_KEY_DRIVER=yubikey-piv`, or, on a board that runs the packages, when [the board chooses it](#a-board-with-the-packages-chooses-the-card-driver). What sluis adds as the host:
 
 - **The unit** `sluis-drv-key-yubikey-piv@.service` requires `pcscd.socket`, runs as its own uid under the hardening of every driver unit, and has a runtime directory of its own for the admin socket that takes the PIN. The unit of key@ requires the card driver in place of the software one.
 - **The card service is closed to everyone else** by two locks: the socket of `pcscd` is readable by a group that only the card driver joins, and, where `pcscd` asks polkit, a rule admits root and the card driver's user and no one else ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)).
@@ -143,6 +143,44 @@ The card driver is atoom's `key/yubikeypiv` ([README](https://github.com/opwerm/
 - **The board starts locked.** The driver has no PIN until `sluis node unlock NODE` delivers it on the admin socket, as root on the board ([the command](/reference/cli/#sluis-node-unlock)). `boards-unlock` does it from the workstation for one board: the PIN comes from standard input, goes through the ssh session, and never into an argument, an environment variable or a log line. `boards-status` prints `locked` or `unlocked`, asked of the driver and not read from a journal.
 - **Switching a board to the card, or back, goes one board at a time.** A new card is a new wrapping key and a new token key, and a data key is wrapped only to the keys the `KeyPlan` lists ([Who may receive a wrap](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap)), so a switch is a rewrap. The deploy refuses a run that switches more than one board, and marks the switched board pending until `boards-key-check` shows its key listed and the wrap set complete.
 - **The first board of a new `KeyPlan` needs its PIN by hand.** A peer releases a locked board only if its own `KeyPlan` lists the board. After a new `KeyPlan` that lists a key the old one does not, the first board to get the new `KeyPlan` has no peer that holds it, so the deploy ends `locked`, which is expected; the next boards then unlock from it with no operator step. Prefer one board at a time when the `KeyPlan` has changed.
+
+### A board with the packages chooses the card driver
+
+The card driver is in a package of its own, `sluis-driver-key-yubikey-piv`, and no other package needs it. **Installing it does not change which driver a board runs.** It adds the driver, its user and its unit, which nothing starts, and it brings the card service of the operating system with it. The files that make a board use the card are in `/usr/share/sluis/key-yubikey-piv/`, where neither systemd nor polkit reads them. A board without the package is as it was.
+
+A board chooses the driver with links to those files, so an update of the package updates them too. The example is for the boundary `dev`, the one the packages are made for. Do one board at a time, because [a new card is a new wrapping key](#the-card-driver), and list the card's keys in the `KeyPlan` first:
+
+1. **Install the package**, and name the board's card in `/etc/sluis/yubikey-piv-dev.env`, mode 0600. The reader is needed only on a board with several:
+
+   ```sh
+   SLUIS_CARD_SERIAL=1234567
+   SLUIS_CARD_READER="the exact PC/SC reader name"
+   ```
+
+2. **Close the card service** to everyone but the driver. This also shuts out other programs of the board that use a card:
+
+   ```sh
+   mkdir -p /etc/systemd/system/pcscd.socket.d
+   ln -s /usr/share/sluis/key-yubikey-piv/pcscd-socket.conf /etc/systemd/system/pcscd.socket.d/10-sluis.conf
+   ln -s /usr/share/sluis/key-yubikey-piv/pcsc-polkit.rules /etc/polkit-1/rules.d/49-sluis-pcsc.rules
+   ```
+
+   Where `pcscd` runs as a user of its own (Ubuntu 26.04: `systemctl show -p User pcscd.service` prints a name), its directory must be that user's before the socket is made, or systemd gives the socket to that user and the driver is refused:
+
+   ```sh
+   echo 'd /run/pcscd 0755 pcscd pcscd -' > /etc/tmpfiles.d/sluis-pcscd-dev.conf
+   systemd-tmpfiles --create /etc/tmpfiles.d/sluis-pcscd-dev.conf
+   ```
+
+3. **Choose the driver.** This link is the choice: it puts the form of key@ that requires the card driver in place of the packaged one. Without it key@ starts the software driver.
+
+   ```sh
+   ln -s /usr/share/sluis/key-yubikey-piv/sluis-key@.service /etc/systemd/system/sluis-key@.service
+   ```
+
+4. **Start it**: `systemctl daemon-reload`, `systemctl stop pcscd.service`, `systemctl restart polkit.service pcscd.socket`, `systemctl stop sluis-drv-key-software@dev.service`, then `systemctl restart sluis-key@dev.service`. The board is now locked until it gets its PIN ([the card driver](#the-card-driver)).
+
+**To go back**, remove the links and the file in `/etc/tmpfiles.d`, then `systemctl daemon-reload` and start key@ again. Do it before you remove the package: with the package gone the link names no file, and systemd then finds no key@ at all, so key@ does not start. It does not fall back to the software driver. An update of the package restarts a running card driver, which locks the board until a peer or an operator gives the PIN.
 
 ### The backup recovery key
 

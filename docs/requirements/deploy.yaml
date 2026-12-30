@@ -460,8 +460,8 @@ requirements:
     standards: []
     verification:
       - {kind: integration-test, ref: "tools/gen/units: the card packages, the systemd and glibc floors and the rqlite version of the deploy are the ones the matrix names; later forms are checked when built"}
-      - {kind: integration-test, ref: "tools/release/packages: the dependencies of the built packages are the listed ones (systemd on sluis alone, none on sluis-cli); the card driver and the Lambda forms are not built"}
-      - {kind: integration-test, ref: "install tier: every package installs with the distribution's repositories off, on an image that holds the matrix's dependencies alone (systemd, ca-certificates)"}
+      - {kind: integration-test, ref: "tools/release/packages: the built packages declare the listed dependencies (systemd on sluis alone, none on sluis-cli, the card service on the card driver alone); no Lambda form is built"}
+      - {kind: integration-test, ref: "install tier: every package installs with the distribution's repositories off, on an image that holds the matrix's dependencies alone (systemd, ca-certificates, the card service)"}
   - id: REQ-DEPLOY-033
     area: DEPLOY
     statement: "On every supported host operating system family, sluis MUST run with the mandatory access control that the distribution enables by default (SELinux enforcing with the targeted policy on the RHEL family, AppArmor enabled on the Debian and Ubuntu family) and cause no denial in install, start, unlock, normal operation or uninstall."
@@ -849,3 +849,16 @@ requirements:
     issues: [1822]
     verification:
       - {kind: integration-test, ref: "the deploy refuses a certificate marked as a certificate authority; no deploy step reads a node's private key off the node"}
+  - id: REQ-DEPLOY-064
+    area: DEPLOY
+    statement: "Installing the package of the card driver MUST NOT change the key driver that a board runs."
+    rationale: "A board changes its key driver only by a choice of its operator, because a new card is a new wrapping key, so the package has the files of that choice where neither systemd nor polkit reads them (docs/runtimes/bare-metal.md, A board with the packages chooses the card driver)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: [bare-metal]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "tools/release/pkgs, tools/release/packages: the package has the card form of key@ and the locks of the card service in /usr/share alone; a package that has one in use is refused"}
+      - {kind: integration-test, ref: "install tier: with every package installed key@ requires the software driver; with the link of the card form it requires the card driver; without it again the software one"}

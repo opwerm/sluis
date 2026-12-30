@@ -169,6 +169,8 @@ func TestTheRehearsalRunsOnlyWhenTheChangeCanAffectTheRelease(t *testing.T) {
 		"the local installation":              {"merge_group", write(map[string]string{"deploy/local/local.sh": "x\n"}), "true"},
 		"a smoke":                             {"merge_group", write(map[string]string{"tests/e2e/spine/smoke.go": "x\n"}), "true"},
 		"the release tools":                   {"merge_group", write(map[string]string{"tools/release/publish.go": "x\n"}), "true"},
+		"the native build":                    {"merge_group", write(map[string]string{"deploy/boards/native-build.sh": "x\n"}), "true"},
+		"the native workflow":                 {"merge_group", write(map[string]string{".github/workflows/native.yaml": "x: 1\n"}), "true"},
 		"the version stamp":                   {"merge_group", write(map[string]string{"kits/go/version/version.go": "x\n"}), "true"},
 		"the release workflow":                {"merge_group", write(map[string]string{".github/workflows/release.yaml": "x: 1\n"}), "true"},
 		"the checks workflow":                 {"merge_group", write(map[string]string{".github/workflows/checks.yaml": "x: 1\n"}), "true"},

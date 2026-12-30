@@ -249,3 +249,10 @@ images:
     licence: MIT
     layers: 2
     files: [/usr/libexec/sluis/vendor/rqlited, /usr/share/doc/sluis/vendor-rqlite/LICENSE]
+# The executables that the native build makes (deploy/boards/native.list): each has an archive and a package, and no image.
+native:
+  - name: driver-key-yubikey-piv
+    package: sluis-driver-key-yubikey-piv
+    source: native
+    bin: yubikey-piv
+    files: [/usr/libexec/sluis/drivers/key/yubikey-piv]
