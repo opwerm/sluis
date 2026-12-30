@@ -1639,7 +1639,7 @@ local-backup-smoke:
 # the durable and temp stores; `store restore plan` and `apply` restore, and a second apply is refused; everything starts
 # again, a second archive holds the items of the first, the secret reads under a new ETag, the old refresh token is refused
 # and `sluis audit verify` checks the log. It acts only on a project whose containers this checkout made. Needs Docker. The
-# job `smokes` of CI runs it.
+# jobs `smokes` and `smokes-browser` of CI run it.
 local-restore-smoke:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person restore
@@ -1651,7 +1651,7 @@ local-restore-smoke:
 # for it with the recovery pair, `plan` and `apply` restore, and what a user and the operator see is checked. `just
 # local-lost-node-smoke stolen` also takes the lost node out of the KeyPlan and leaves its wraps out. The installation
 # that stays is the new node's, with a new audit log. It acts only on a project whose containers this checkout made. Needs
-# Docker. The job `smokes` of CI runs the form `stolen`, last.
+# Docker. The job `smokes-browser` of CI runs the form `stolen`, last.
 local-lost-node-smoke *variant:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person lost-node {{ variant }}
@@ -1711,7 +1711,7 @@ local-login-headless user='alice':
 # `local-idp`): a headless Chromium with a virtual authenticator, the root of the run in the NSS database of a home of its own, the
 # registration flow, the script under its Content-Security-Policy, the Strict cookie, the sign-in with the passkey, and the refusals (tests/e2e/passkey/rig.mjs).
 # Needs Chrome or Chromium and `certutil` (libnss3-tools; CERTUTIL names it). Deletes every passkey of the test tenant at the start and at the end (the ones it did not make as well; it prints a warning
-# with the count it found) and lifts the hold it places. About 4 minutes. The job `smokes` of CI runs it.
+# with the count it found) and lifts the hold it places. About 4 minutes. The job `smokes-browser` of CI runs it.
 local-passkey-smoke:
     CGO_ENABLED=0 go build -o dist/local/spine ./tests/e2e/spine
     CGO_ENABLED=0 go build -o dist/local/audit-search ./tools/harness/audit-search
