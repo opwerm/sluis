@@ -178,7 +178,8 @@ func (s *Service) signInsOf(ctx context.Context, tenant, subject string) (signIn
 	return out, nil
 }
 
-// endedSignIn is a browser sign-in that is gone while applications under it still work, because its ending was cut off.
+// endedSignIn is a browser sign-in that is gone while applications under it are left: its ending was cut off or missed one, or it ran
+// out before them.
 type endedSignIn struct {
 	id      string
 	started time.Time

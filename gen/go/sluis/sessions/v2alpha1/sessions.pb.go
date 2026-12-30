@@ -105,8 +105,9 @@ type SignIn struct {
 	ProvedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=proved_at,json=provedAt,proto3" json:"proved_at,omitempty"`    // when the person last proved who they are
 	Passkey      bool                   `protobuf:"varint,4,opt,name=passkey,proto3" json:"passkey,omitempty"`                     // that proof was a passkey, and not the identity provider
 	Applications []*Application         `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`            // sorted by client id
-	// The sign-in has ended already, and applications under it are left, because the ending was cut off. They renew no more. Its
-	// number ends them, as that of a live sign-in does. Such an entry has started_at and no other time, and stands after the live ones.
+	// The sign-in has ended, and application_sessions applications under it are left. Nothing says why: an ending that was cut off, or
+	// a sign-in that ran out before them. They renew no more. Its number ends them, as that of a live sign-in does. Such an entry has
+	// no ends_at and no proved_at, and no started_at either when not everything of the person was read. It stands after the live ones.
 	Ended               bool   `protobuf:"varint,6,opt,name=ended,proto3" json:"ended,omitempty"`
 	ApplicationSessions uint32 `protobuf:"varint,7,opt,name=application_sessions,json=applicationSessions,proto3" json:"application_sessions,omitempty"` // how many sessions of applications and devices are under it: one client can have several
 	unknownFields       protoimpl.UnknownFields

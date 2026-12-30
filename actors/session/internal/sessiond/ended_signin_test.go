@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"sluis.id/actors/session/internal/sessiond"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
@@ -124,6 +125,34 @@ func TestAnEndingThatWasCutOffIsListedAndCanBeFinished(t *testing.T) {
 	}
 }
 
+// Ending everything takes an ended sign-in whole, however many applications are left under it, so one round is enough.
+//
+// verifies: REQ-SUBJ-098
+func TestEverythingEndsWhatACutOffEndingLeftInOneRound(t *testing.T) {
+	c := newConsoles(t)
+	live, _ := c.another(otherWho)
+	c.clk.advance(time.Second)
+	_, rt := c.another(otherWho)
+	c.copiesOf("session-chain", sidOf(rt), "0", 1200)
+	c.cutOff()
+	left := len(c.store.ids("session-chain", testTenant)) - 2 // the operator's own and the one of the live sign-in
+	if left <= 500 {
+		t.Fatalf("%d left", left)
+	}
+	p := c.mustPrepareEnd()
+	if s := p.GetSignIns(); len(s) != 2 || s[0].GetSignIn().GetEnded() || !s[1].GetSignIn().GetEnded() || int(s[1].GetApplications()) != left ||
+		len(p.GetApplications()) != 0 || int(p.GetApplicationsEnd()) != left+1 || p.GetApplicationsStay() != 0 || p.GetSignInsStay() != 0 || p.GetMore() {
+		t.Fatalf("%v", p)
+	}
+	done := c.mustConfirmEnd(p.GetHandle())
+	if done.GetSignInsEnded() != 1 || int(done.GetApplicationsEnded()) != left+1 || done.GetApplicationsNotShown() != 0 || done.GetLeft() != 0 || done.GetIncomplete() {
+		t.Errorf("%v", done)
+	}
+	if ids := c.store.ids("session-chain", testTenant); c.has(live.id()) || !slices.Equal(ids, []string{c.sid()}) {
+		t.Errorf("%d sessions are left", len(ids))
+	}
+}
+
 // A sign-in is shown as ended only when it is gone. After a reading that is not whole each one is looked up, and one that began
 // between the readings of the list is found by the second.
 //
@@ -148,30 +177,44 @@ func TestALiveSignInIsNeverShownAsEnded(t *testing.T) {
 			t.Error("the live sign-in ended")
 		}
 	})
-	t.Run("one that began between the readings", func(t *testing.T) {
-		c := newConsoles(t)
-		theirs, rt := c.another(otherWho)
-		bs, ch := key("browser-session", testTenant, theirs.id()), key("session-chain", testTenant, sidOf(rt))
-		c.store.mu.Lock()
-		session, chain := c.store.items[bs], c.store.items[ch]
-		delete(c.store.items, bs)
-		delete(c.store.items, ch)
-		n := 0
-		c.store.afterList = func(s *fakeStore) {
-			if n++; n == 1 {
-				s.items[bs], s.items[ch] = session, chain
+	for by, shown := range map[string]func(c *consoles) []*sessionsv2alpha1.SignIn{
+		"the list": func(c *consoles) []*sessionsv2alpha1.SignIn { return c.mustList(otherPerson).GetSignIns() },
+		"the first step for everything": func(c *consoles) (out []*sessionsv2alpha1.SignIn) {
+			p := c.mustPrepareEnd()
+			for _, s := range p.GetSignIns() {
+				out = append(out, s.GetSignIn())
 			}
-		}
-		c.store.mu.Unlock()
-		for _, s := range c.mustList(otherPerson).GetSignIns() {
-			if s.GetEnded() {
-				t.Errorf("%v", s)
+			if len(p.GetApplications()) != 0 {
+				c.t.Errorf("its application by itself: %v", p)
 			}
-		}
-		if n < 2 {
-			t.Fatalf("%d readings", n)
-		}
-	})
+			return out
+		},
+	} {
+		t.Run("one that began between the readings: "+by, func(t *testing.T) {
+			c := newConsoles(t)
+			theirs, rt := c.another(otherWho)
+			bs, ch := key("browser-session", testTenant, theirs.id()), key("session-chain", testTenant, sidOf(rt))
+			c.store.mu.Lock()
+			session, chain := c.store.items[bs], c.store.items[ch]
+			delete(c.store.items, bs)
+			delete(c.store.items, ch)
+			n := 0
+			c.store.afterList = func(s *fakeStore) {
+				if n++; n == 1 {
+					s.items[bs], s.items[ch] = session, chain
+				}
+			}
+			c.store.mu.Unlock()
+			for _, s := range shown(c) {
+				if s.GetEnded() {
+					t.Errorf("%v", s)
+				}
+			}
+			if n < 2 {
+				t.Fatalf("%d readings", n)
+			}
+		})
+	}
 }
 
 // The list has room for 50 sign-ins, live and ended together, and says that there are more.
@@ -192,6 +235,14 @@ func TestTheListOfEndedSignInsHasABound(t *testing.T) {
 	list := c.mustList(otherPerson)
 	if n := len(list.GetSignIns()); n != 50 || !list.GetMore() || list.GetSignIns()[0].GetEnded() || !list.GetSignIns()[49].GetEnded() {
 		t.Errorf("%d, more %v", n, list.GetMore())
+	}
+	// So has the handle for everything. It names the applications of the others one by one, and ends them all.
+	p := c.mustPrepareEnd()
+	if len(p.GetSignIns()) != 50 || len(p.GetApplications()) != 11 || p.GetApplicationsEnd() != 61 || p.GetApplicationsStay() != 0 {
+		t.Errorf("%d sign-ins, %d applications, %d end, %d stay", len(p.GetSignIns()), len(p.GetApplications()), p.GetApplicationsEnd(), p.GetApplicationsStay())
+	}
+	if done := c.mustConfirmEnd(p.GetHandle()); done.GetApplicationsEnded() != 61 || done.GetLeft() != 0 || done.GetIncomplete() {
+		t.Errorf("%v", done)
 	}
 }
 
@@ -360,5 +411,56 @@ func TestAnApplicationThatASignOutMissedIsToldAtItsFirstRenewal(t *testing.T) {
 	assertOAuth(t, c.env.token(refreshRequest(rt)), http.StatusBadRequest, "invalid_grant")
 	if c.hasChain(sidOf(rt)) || !slices.Contains(c.notices(), sidOf(rt)) {
 		t.Errorf("the chain is there: %v, notices %v", c.hasChain(sidOf(rt)), c.notices())
+	}
+}
+
+// The same when the person is held by then, as after a theft. Policy gives no grant to end the session, so it stays, refused, until
+// an operator ends it or the person is released; the application is told at the first renewal, once.
+//
+// verifies: REQ-SESS-009
+func TestAnApplicationOfAHeldPersonThatASignOutMissedIsToldOnce(t *testing.T) {
+	for name, end := range map[string]func(c *consoles, rt string){
+		"an operator ends it": func(c *consoles, _ string) {
+			if done := c.mustConfirmEnd(c.mustPrepareEnd().GetHandle()); done.GetApplicationsEnded() != 1 || done.GetLeft() != 0 {
+				c.t.Errorf("%v", done)
+			}
+		},
+		"the person is released": func(c *consoles, rt string) {
+			if _, err := c.release(otherPerson); err != nil {
+				c.t.Fatal(err)
+			}
+			assertOAuth(c.t, c.env.token(refreshRequest(rt)), http.StatusBadRequest, "invalid_grant")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newConsoles(t)
+			theirs, rt := c.another(otherWho)
+			_, other := c.another(otherWho) // its sign-in is there: a hold alone tells nobody
+			c.store.remove("browser-session", testTenant, theirs.id())
+			h, err := c.prepareHold(otherPerson, why)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.confirmHold(otherPerson, h.GetHandle()); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				assertOAuth(t, c.env.token(refreshRequest(rt)), http.StatusBadRequest, "invalid_grant")
+				assertOAuth(t, c.env.token(refreshRequest(other)), http.StatusBadRequest, "invalid_grant")
+				c.clk.advance(time.Second)
+			}
+			first := c.notice(sidOf(rt))
+			if got := c.notices(); !slices.Equal(got, []string{sidOf(rt)}) || first.GetClientId() != testClient || len(first.GetPersonIndex()) == 0 {
+				t.Fatalf("notices %v, %v", got, first)
+			}
+			if !c.hasChain(sidOf(rt)) {
+				t.Fatal("the session ended without a grant")
+			}
+			c.store.remove("session-chain", testTenant, sidOf(other))
+			end(c, rt)
+			if c.hasChain(sidOf(rt)) || !proto.Equal(c.notice(sidOf(rt)), first) {
+				t.Errorf("the session is there: %v, the notice is %v", c.hasChain(sidOf(rt)), c.notice(sidOf(rt)))
+			}
+		})
 	}
 }

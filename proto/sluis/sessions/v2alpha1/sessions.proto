@@ -45,8 +45,9 @@ message SignIn {
   google.protobuf.Timestamp proved_at = 3;   // when the person last proved who they are
   bool passkey = 4;                          // that proof was a passkey, and not the identity provider
   repeated Application applications = 5;     // sorted by client id
-  // The sign-in has ended already, and applications under it are left, because the ending was cut off. They renew no more. Its
-  // number ends them, as that of a live sign-in does. Such an entry has started_at and no other time, and stands after the live ones.
+  // The sign-in has ended, and application_sessions applications under it are left. Nothing says why: an ending that was cut off, or
+  // a sign-in that ran out before them. They renew no more. Its number ends them, as that of a live sign-in does. Such an entry has
+  // no ends_at and no proved_at, and no started_at either when not everything of the person was read. It stands after the live ones.
   bool ended = 6;
   uint32 application_sessions = 7;  // how many sessions of applications and devices are under it: one client can have several
 }

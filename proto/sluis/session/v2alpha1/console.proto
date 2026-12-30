@@ -74,7 +74,7 @@ message PrepareEndRequest {
 message PrepareEndResponse {
   string handle = 1;                                             // for ConfirmEnd; it works once, and for its operator only
   google.protobuf.Timestamp expires_at = 2;                      // when the handle stops working
-  repeated EndingSignIn sign_ins = 3;                            // the browser sign-ins that end, each with everything under it
+  repeated EndingSignIn sign_ins = 3;                            // the browser sign-ins that end, each with everything under it; those that are `ended` after the live ones
   repeated sluis.sessions.v2alpha1.AgentSession agents = 4;      // the agent sessions that end
   repeated sluis.sessions.v2alpha1.Application applications = 5;  // the applications and devices that end and are under no sign-in shown here
   uint32 applications_end = 6;                                   // how many sessions of applications and devices end, those under a sign-in included
@@ -116,7 +116,8 @@ message ConfirmEndResponse {
 
 // An application that is redeeming its code at the moment its sign-in ends does not escape. Either the last reading finds it, and
 // it ends and is counted, or it finds the sign-in gone, gets no token and is in no number. If one were left all the same, its first
-// renewal is refused, ends it and tells it of the sign-out.
+// renewal is refused, ends it and tells it of the sign-out. When the person is held as well, policy gives nobody the right to end it
+// then: it is refused and told, and stays in the lists until it expires or an operator ends it.
 
 message PrepareHoldRequest {
   string person = 1;  // "<upstream>/<subject claim value>"
