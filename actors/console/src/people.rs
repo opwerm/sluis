@@ -98,7 +98,7 @@ fn program_use(a: sessions::Application) -> api::ProgramUse {
 
 /// A sign-in as `session` lists it. `number` is its place in the list, and 0 in the answer of a Prepare.
 fn sign_in(s: sessions::SignIn, number: u32, sessions: u32) -> api::SignIn {
-    let ended = pending::has_ended(&s);
+    let ended = s.ended;
     api::SignIn {
         number,
         ended,
@@ -145,7 +145,7 @@ pub fn sign_ins(r: sessions::ListResponse, as_of: Timestamp) -> api::ListSignIns
             .into_iter()
             .enumerate()
             .map(|(i, s)| {
-                let n = pending::sessions_of(&s);
+                let n = s.application_sessions;
                 sign_in(s, number(i), n)
             })
             .collect(),
