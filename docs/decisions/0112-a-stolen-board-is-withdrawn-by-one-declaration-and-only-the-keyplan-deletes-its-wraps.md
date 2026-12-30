@@ -6,6 +6,8 @@
 
 Proposal: [issue #1365](https://github.com/truvity/sluis/issues/1365).
 
+> **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** Under "Consequences" and "Follow-ups": 0115 decides new generations for the other data keys. A command that removes a generation that was passed over stays open.
+
 ## Context
 
 [0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/#boards) says that a stolen board is removed at once by a `KeyRevocation` item: `key@` makes no new wrap for it and deletes the wraps that it has. Two things about that are not right.

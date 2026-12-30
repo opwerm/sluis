@@ -24,6 +24,8 @@ Proposal: [issue #1029](https://github.com/truvity/sluis/issues/1029).
 
 > **Amended 2026-12-30 by [0112](/decisions/0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps/).** Under "Who may receive a wrap": while the `KeyPlan` still lists a board that was withdrawn, it gets no wrap, and no wrap that it made for another board is opened.
 
+> **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** `least_generations` of the `KeyPlan` also names purposes and tenants, not only a KV store or a key of a program (planned).
+
 ## Context
 
 sluis stores keys only closed: each data key is wrapped for the card of each board and for the backup recovery key ([0006](/decisions/0006-keys-and-sealing/#datakeywrap)), and each backup archive has a key of its own that is wrapped the same way ([0010](/decisions/0010-backup-and-recovery/)). All these wraps use ECDH on P-384 and nothing else.

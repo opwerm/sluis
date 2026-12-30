@@ -13,6 +13,8 @@ Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
 
 > **Amended 2026-12-30 by [0112](/decisions/0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps/).** The newest generation of a store's key is the highest one that is at most 1024 above the one below it.
 
+> **Amended 2026-12-31 by [0115](/decisions/0115-every-data-key-that-seals-gets-new-generations-and-an-operator-retires-the-old-ones/).** Under "What KV is": a generation of a store's key is retired with the command of 0115, which is not built yet. The automatic rewrap pass after a key event is not built either.
+
 ## Context
 
 An installation on a few boards needs a key-value store for static secrets, like the key-value stores of OpenBao and AWS SSM, with an audit record of every access. External Secrets (ESO) must read it, from sluis itself and not from a cloud parameter store, so that a board installation needs no cloud for its consumers.
