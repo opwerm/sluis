@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
 	"fmt"
@@ -50,17 +51,29 @@ func fakeELF(machine elf.Machine, version string) []byte {
 	return b.Bytes()
 }
 
+// member is a file of an archive.
+type member struct {
+	n    string
+	mode int64
+	b    []byte
+}
+
+// fakePages are the smallest pages of the console: the page, a script with the hash of its content in its name, and the licence texts.
+func fakePages() []member {
+	script := []byte("export {};\n")
+	sum := sha256.Sum256(script)
+	name := fmt.Sprintf("assets/console-%x.js", sum[:8])
+	return []member{{"pages/index.html", 0o644, []byte(`<!doctype html><script type="module" src="/` + name + `"></script>`)},
+		{"pages/" + name, 0o644, script}, {"pages/third-party-licences.txt", 0o644, []byte("MIT\n")}}
+}
+
 // writeArchive writes an archive as GoReleaser does: the executable and LICENSE, mode 0755 and 0644, the commit's time.
-func writeArchive(t *testing.T, p string, bin string, exe []byte) {
+func writeArchive(t *testing.T, p string, bin string, exe []byte, more ...member) {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
-	for _, f := range []struct {
-		n    string
-		mode int64
-		b    []byte
-	}{{"LICENSE", 0o644, []byte("MIT License\n")}, {bin, 0o755, exe}} {
+	for _, f := range append([]member{{"LICENSE", 0o644, []byte("MIT License\n")}, {bin, 0o755, exe}}, more...) {
 		if err := tw.WriteHeader(&tar.Header{Name: f.n, Mode: f.mode, Size: int64(len(f.b)), ModTime: commitTime, Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +107,11 @@ func fakeDist(t *testing.T, version string, specs []Spec) string {
 				if ex.Native {
 					exe = elftest.Card(m, version)
 				}
-				writeArchive(t, filepath.Join(dist, fmt.Sprintf("%s_%s_linux_%s.tar.gz", ex.Archive, version, arch)), ex.Bin, exe)
+				var more []member
+				if ex.Archive == PagesArchive {
+					more = fakePages()
+				}
+				writeArchive(t, filepath.Join(dist, fmt.Sprintf("%s_%s_linux_%s.tar.gz", ex.Archive, version, arch)), ex.Bin, exe, more...)
 			}
 		}
 	}

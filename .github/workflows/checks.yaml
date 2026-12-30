@@ -557,6 +557,9 @@ jobs:
           # A stale package list or a failed install does not fail the job: the rig then pins the root's public key instead (it says so).
           command -v certutil >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libnss3-tools; } || echo "certutil is not installed; the rig uses its fallback"
           devbox run -- just local-passkey-smoke
+      # The pages of the console against the real program (console/test/real/smoke.ts), with the Chrome of the runner.
+      - name: The console in a real browser
+        run: CHROME=google-chrome devbox run -- just local-console-smoke
       # REQ-AUDIT-180 on the project that the smokes used: with no traffic it writes at most 60 audit records an hour. The step
       # waits 90 s for the tail of the smokes, reads the audit log once, and fails over 3 records in the next 180 s, on a summary
       # of folded refusals anywhere in the run (key@ stops the facts of a flood about 5.5 minutes after it began, and in this job
@@ -697,6 +700,7 @@ jobs:
                 tools/release/* | tools/gen/release/* | tools/gen/compose/*) run=true ;;
                 tests/e2e/* | tests/installations/local/*) run=true ;;
                 kits/go/version/* | kits/rust/sluis-version/*) run=true ;;
+                console/scripts/* | console/package.json | console/yarn.lock | console/.yarnrc.yml) run=true ;;
                 .github/workflows/checks.yaml | .github/workflows/native.yaml | .github/workflows/release.yaml) run=true ;;
                 # Embedded in an actor: the policy schema page is compiled into the policy actor (actors/policy/src/schema.rs).
                 docs/reference/*.cedarschema) run=true ;;

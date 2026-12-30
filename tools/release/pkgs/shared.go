@@ -102,6 +102,7 @@ type ArchiveEntry struct {
 	Mode    int64
 	ModTime time.Time
 	Licence []byte
+	Pages   map[string][]byte // the pages of the console, by their name among them (pages.go); nil in every archive but one
 }
 
 // ReadArchive reads the executable bin and LICENSE of <dist>/<prefix>_<version>_linux_<arch>.tar.gz.
@@ -124,6 +125,17 @@ func ReadArchive(dist, prefix, version, arch, bin string) (ArchiveEntry, error) 
 		}
 		if err != nil {
 			return e, fmt.Errorf("%s: %w", p, err)
+		}
+		if name, ok := IsPage(h.Name); ok && prefix == PagesArchive && h.Typeflag == tar.TypeReg {
+			body, err := io.ReadAll(tr)
+			if err != nil {
+				return e, err
+			}
+			if e.Pages == nil {
+				e.Pages = map[string][]byte{}
+			}
+			e.Pages[name] = body
+			continue
 		}
 		switch h.Name {
 		case bin:

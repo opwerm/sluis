@@ -347,7 +347,12 @@ archives:
     ids: [actor-console]
     formats: [tar.gz]
     name_template: "sluis-actor-console_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE]
+    # The pages of the console, which `just console-build` makes before this runs (tools/release/pkgs/pages.go).
+    files:
+      - LICENSE
+      - src: console/dist/**
+        dst: pages
+        info: { mode: 0644, mtime: "{{ .CommitDate }}" }
   - id: actor-entry
     ids: [actor-entry]
     formats: [tar.gz]
