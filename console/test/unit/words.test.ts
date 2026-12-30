@@ -16,12 +16,14 @@ import {
 import { endedOutcome, heldOutcome, releasedOutcome, removedOutcome } from '../../src/outcome.ts';
 import { cameBack, personAddress, rememberPlace, routeOf, safeAddress, takePlace } from '../../src/route.ts';
 import { called, cut, plain, program } from '../../src/text.ts';
-import { dateOf, longer, moment, sentence } from '../../src/time.ts';
-import { endsWords, logoutRows, matches, openWords, programWords, reasonFault, staysWords } from '../../src/words.ts';
+import { after, dateOf, longer, moment, sentence } from '../../src/time.ts';
+import { endsWords, logoutRows, matches, nothingOpen, openWords, programWords, reasonFault, restWords, staysWords } from '../../src/words.ts';
 
 test('characters that nobody sees, or that turn the line, become a mark', () => {
   assert.equal(plain('Alice\u202Ecod.exe'), 'Alice\uFFFDcod.exe');
   assert.equal(plain('a\u200Bb\u2066c\u00ADd\nd\u3164e\u{E0041}f'), 'a\uFFFDb\uFFFDc\uFFFDd\uFFFDd\uFFFDe\uFFFDf');
+  // Code points that Unicode keeps for what is drawn as nothing, those without a character too, and the empty Braille cell.
+  assert.equal(plain('a\u{E0000}b\u{1D173}c\u2065d\uFFF0e\u034Ff\uFE0Fg\u{E0FFF}h\u2800i'), 'a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf\uFFFDg\uFFFDh\uFFFDi');
   assert.equal(plain('  a\u00A0\u3000 b '), 'a b');
   assert.equal(plain(`Z${'\u0351'.repeat(40)}`), `Z${'\u0351'.repeat(3)}`);
   assert.equal(plain('Zoë 山田 Ж <b>'), 'Zoë 山田 Ж <b>');
@@ -78,6 +80,7 @@ test('times: words for the days beside today, and no invalid date ever', () => {
   assert.equal(dateOf(undefined), undefined);
   assert.equal(dateOf({ ...timestampFromDate(now), seconds: 10n ** 15n }), undefined);
   assert.equal(dateOf({ ...timestampFromDate(now), seconds: 0n }), undefined);
+  assert.equal(moment(after(new Date(2026, 11, 30, 10, 24, 30), durationFromMs(600_000)), now), 'today, 10:35');
   assert.equal(longer(durationFromMs(600_000)), '10 more minutes');
   assert.equal(longer(durationFromMs(60_500)), '2 more minutes');
   assert.equal(longer(durationFromMs(3 * 3_600_000 + 1)), '4 more hours');
@@ -158,15 +161,34 @@ test('what would end is said with everything under it, and "at least" when there
   assert.equal(programWords({ programs: [], sessions: 2 } as never), '2 sessions of programs that are not known');
 });
 
-const ended = (target: 'all' | 'sign-in' | 'agent', r: MessageInitShape<typeof ConfirmEndResponseSchema>) =>
-  endedOutcome(target, create(ConfirmEndResponseSchema, r));
+test('what one step for everything leaves open is said, and is never "nothing is open"', () => {
+  assert.equal(restWords(plan({ signIns: [{}] })), '');
+  assert.equal(restWords(plan({ signInsStay: 1, agentsStay: 10, sessionsStay: 2 })), '1 sign-in, 10 agents, 2 sessions of programs');
+  assert.ok(nothingOpen(plan({})));
+  for (const open of [{ signIns: [{}] }, { agents: [{}] }, { sessionsEnd: 1 }, { more: true }, { agentsStay: 1 }, { sessionsStay: 1 }])
+    assert.ok(!nothingOpen(plan(open)), Object.keys(open).join());
+});
+
+const NOW = new Date(2026, 11, 30, 10, 24);
+const ended = (target: 'all' | 'sign-in' | 'agent', r: MessageInitShape<typeof ConfirmEndResponseSchema>, tokens = 600_000) =>
+  endedOutcome(target, create(ConfirmEndResponseSchema, r), durationFromMs(tokens), NOW);
 
 test('the outcome says that nothing is left only when that is so', () => {
   assert.deepEqual(ended('all', { signInsEnded: 2, agentsEnded: 1, sessionsEnded: 3 }), {
     complete: true,
-    lines: ['Ended: 2 sign-ins, 1 agent, 3 sessions of programs.', 'Nothing is left that sluis knows of.'],
+    lines: [
+      'Ended: 2 sign-ins, 1 agent, 3 sessions of programs.',
+      'Nothing is left that sluis knows of.',
+      'Tokens that are out already work until today at 10:34 at the latest.',
+      'Look at "Were the programs told?" too: a program that was not told can go on with a sign-in of its own.',
+    ],
   });
-  assert.deepEqual(ended('sign-in', { signInsEnded: 1, sessionsEnded: 3 }).lines, ['The sign-in has ended, with everything under it: 3 sessions of programs.']);
+  assert.equal(ended('sign-in', { signInsEnded: 1, sessionsEnded: 3 }).lines[0], 'The sign-in has ended, with everything under it: 3 sessions of programs.');
+  // Of an agent no program is told, no token works for no time, and where nothing ended there is nothing to add.
+  assert.deepEqual(ended('agent', { agentsEnded: 1 }, 0).lines, ['The agent has ended.']);
+  assert.deepEqual(ended('all', {}).lines, ['Nothing was open, so nothing ended.']);
+  const unknown = endedOutcome('agent', create(ConfirmEndResponseSchema, { agentsEnded: 1 }), undefined, NOW);
+  assert.match(unknown.lines.join(' '), /It is not known how long tokens/);
   for (const target of ['all', 'sign-in', 'agent'] as const) {
     for (const r of [{ incomplete: true }, { left: 1 }, { left: 2, incomplete: true, signInsEnded: 1 }]) {
       const o = ended(target, r);

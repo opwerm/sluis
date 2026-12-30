@@ -37,6 +37,7 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 - **Text from people and other systems goes through `plain`,** and is shown as text. Characters that turn the line or cannot be seen become a mark.
 - **The code of a sign-in is sent once.** `src/main.tsx` takes it out of the address before anything else, and a page that is loaded again asks who is signed in. sluis ends the sign-in of a code that comes twice.
 - **The second tap of a double tap is no answer.** The button of a question takes nothing until it was on the screen for 700 milliseconds. Every such button is an `Act`.
+- **Whether somebody is blocked is never said in the line of the name.** A person can choose the name, so the state is a badge beside it.
 - **A second step that was refused may have happened.** Whatever the reason, the page says so and reads the person again.
 - **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0. The list of people leaves its counts out when the console gives none.
 - **The order in the document is the order that is seen,** at each width. `ActionCard` moves its button; a style sheet never does.

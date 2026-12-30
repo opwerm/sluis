@@ -56,6 +56,7 @@ const press = async (s: Stage, name: string | RegExp) => {
 const outcome = (s: Stage) => s.page.locator('[data-note="outcome"]').innerText();
 const focused = (s: Stage) => s.page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.textContent}`);
 const heading = (s: Stage, name: string | RegExp) => s.page.getByRole('heading', { level: 1, name }).waitFor();
+const isBlocked = (s: Stage) => s.page.locator('.title').getByText('Blocked', { exact: true }).waitFor();
 const part = (s: Stage, id: string) => s.page.locator(`[data-part="${id}"]`);
 
 async function askFor(s: Stage, address: string, button: string | RegExp) {
@@ -233,6 +234,8 @@ flow('the list: who is blocked, "You", the notes, and a search that asks nobody'
   assert.match(await card('corp/1043').innerText(), /Blocked[\s\S]*by Alice Example \(corp\/1001\): "Laptop stolen"/);
   assert.match(await card('corp/1066').innerText(), /Not known if blocked/);
   assert.match(await card('partner/erin').innerText(), /by root on the node node-2/);
+  // Somebody with a stolen passkey signs in without the identity provider, and this time does not move.
+  assert.match(await card('corp/1057').innerText(), /Last sign-in at the identity provider: 18 December, 15:02/);
   const text = await s.page.locator('main').innerText();
   assert.match(text, /Not everybody is in this list/);
   assert.match(text, /2 more people have signed in, and sluis knows no name of them/);
@@ -407,6 +410,7 @@ flow('ending everything: what was told to the programs is there after it', async
   await s.page.getByText('Nothing is left that sluis knows of.').waitFor();
   await s.settled();
   assert.match(await outcome(s), /Ended: 2 sign-ins, 1 agent, 3 sessions of programs/);
+  assert.match(await outcome(s), /Tokens that are out already work until today at 10:35 at the latest\.\s+Look at "Were the programs told\?" too/);
   const told = await part(s, 'told').innerText();
   for (const word of ['Told', 'Not reached yet', 'Cannot be told', 'Next try 10:26', 'Sign Bob Example out there by hand'])
     assert.ok(told.includes(word), told);
@@ -520,6 +524,31 @@ flow('a list that is too old sends back to the page, which is read again', async
   assert.equal(names(s).filter((n) => n === 'listSignIns').length, 2);
 });
 
+flow('more than one step takes: the question says what stays open, and the page offers the next round', async (s) => {
+  const bob = s.fake.person('corp/1042');
+  bob.agents = Array.from({ length: 60 }, () => ({ ...bob.agents[0] }));
+  await askFor(s, BOB, 'Block Bob Example');
+  assert.match(await part(s, 'agents').innerText(), /"End everything" ends the agents that are not listed too, and can take more than one round/);
+  const rest = /This is more than one round takes\. Still open after it: 10 agents\. The page then offers the next round/;
+  assert.match(await dialog(s).innerText(), rest);
+  await press(s, 'Cancel');
+  await s.button('End everything').click();
+  await s.settled();
+  assert.match(await dialog(s).innerText(), /50 agents/);
+  assert.match(await dialog(s).innerText(), rest);
+  await press(s, 'End everything');
+  await s.button('See what is left and end it').waitFor();
+  assert.match(await outcome(s), /10 things are still open/);
+  assert.doesNotMatch(await outcome(s), /Nothing is left/);
+  await s.settled();
+  await s.button('See what is left and end it').click();
+  await s.settled();
+  assert.doesNotMatch(await dialog(s).innerText(), /more than one round/);
+  await press(s, 'End everything');
+  await s.page.getByText('Nothing is left that sluis knows of.').waitFor();
+  assert.equal(bob.agents.length, 0);
+});
+
 // The question opens where the finger is, and its button can be under it: at 390 pixels it was, for each of these.
 const taps = [
   { call: 'release', at: CAROL, button: 'Lift the block', does: 'Lift the block' },
@@ -586,7 +615,7 @@ flow('a block: first the block, then the ending, with a reason that must be ther
   await why.press('Enter');
   assert.ok(!names(s).includes('prepareHold'));
   await press(s, 'Block Bob Example');
-  await heading(s, 'Bob Example is blocked');
+  await isBlocked(s);
   await s.settled();
   assert.deepEqual(
     names(s).filter((n) => /^(prepare|confirm)/.test(n)),
@@ -603,9 +632,9 @@ flow('a block that the page cannot read back is still said', async (s) => {
   s.fake.refuse('getPerson', Reason.UNAVAILABLE);
   await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
   await press(s, 'Block Bob Example');
-  await heading(s, 'Bob Example is blocked');
+  await isBlocked(s);
   await s.settled();
-  assert.match(await outcome(s), /Bob Example is blocked since a moment ago/);
+  assert.match(await outcome(s), /^Blocked since a moment ago\./);
   assert.equal(await s.button('Block Bob Example').count(), 0);
 });
 
@@ -615,7 +644,7 @@ flow('a block that was there already keeps its first reason, and the page says s
   s.fake.recordMissing = true;
   await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
   await press(s, 'Block Bob Example');
-  await heading(s, 'Bob Example is blocked');
+  await isBlocked(s);
   await s.settled();
   assert.match(await outcome(s), /"Phone lost"[\s\S]*There was a block already[\s\S]*audit log has no complete record/);
 });
@@ -628,7 +657,7 @@ flow('when the ending fails after the block, the page says both, and asks for th
   await dialog(s).getByRole('heading', { name: 'End everything?' }).waitFor();
   assert.match(
     await dialog(s).innerText(),
-    /Bob Example is blocked\. sluis did not confirm the ending of the sign-ins and agents\. All of it or a part of it may have happened/,
+    /The block is set\. sluis did not confirm the ending of the sign-ins and agents\. All of it or a part of it may have happened/,
   );
   await s.settled();
   assert.match(await dialog(s).innerText(), /The block, the passkeys and the settings/);
@@ -665,7 +694,7 @@ flow('a block that was refused before it began has changed nothing, and one that
   await press(s, 'Block Bob Example');
   await s.page.getByText('sluis did not confirm the block.').waitFor();
   assert.ok(!names(s).includes('confirmEnd'));
-  await heading(s, 'Bob Example is blocked');
+  await isBlocked(s);
 });
 
 flow('lifting a block asks once', async (s) => {
@@ -679,6 +708,68 @@ flow('lifting a block asks once', async (s) => {
   assert.equal(await s.page.getByRole('heading', { level: 1 }).innerText(), 'Carol Example');
   assert.doesNotMatch(await outcome(s), /Blocked/);
   assert.equal(s.fake.person('corp/1043').blocked, Blocked.NO);
+});
+
+flow('the block is read again before it is lifted, and another one than the page showed is said', async (s) => {
+  const carol = s.fake.person('corp/1043');
+  await s.goto(CAROL);
+  assert.match(await outcome(s), /Laptop stolen/);
+  Object.assign(carol, { hold: { reason: 'Seen in another country', heldBy: ['corp/1080'] } });
+  await s.button('Lift the block').click();
+  await s.settled();
+  const asked = await dialog(s).innerText();
+  assert.match(asked, /This is not the block that the page showed\.[\s\S]*by corp\/1080: "Seen in another country"/);
+  assert.doesNotMatch(asked, /Laptop stolen/);
+  await press(s, 'Cancel');
+  await s.page.locator('[data-note="outcome"]').getByText('Seen in another country').waitFor();
+  await s.settled();
+  await s.button('Lift the block').click();
+  await s.settled();
+  assert.equal(await dialog(s).locator('[data-note="changed"]').count(), 0);
+  await press(s, 'Cancel');
+  // Somebody else has lifted it.
+  Object.assign(carol, { blocked: Blocked.NO, hold: undefined });
+  await s.button('Lift the block').click();
+  await dialog(s).getByText('There is no block any more, so there is nothing to lift.').waitFor();
+  assert.deepEqual(await dialog(s).getByRole('button').allInnerTexts(), ['Close']);
+  await press(s, 'Close');
+  await s.button('Block Carol Example').waitFor();
+  assert.ok(!names(s).includes('release'));
+});
+
+flow('a block that cannot be read is not lifted', async (s) => {
+  await s.goto(CAROL);
+  s.fake.refuse('getPerson', Reason.UNAVAILABLE, { times: 1 });
+  await s.button('Lift the block').click();
+  await dialog(s).getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(await dialog(s).getByRole('button', { name: 'Lift the block' }).count(), 0);
+  await press(s, 'Try again');
+  await dialog(s).getByText('Laptop stolen').waitFor();
+});
+
+flow('how old the name and the block are is said, and they can be read again alone', async (s) => {
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.goto(BOB);
+  const who = part(s, 'person');
+  assert.match(await who.innerText(), /Blocked or not, as of today, 10:24\. Read again/);
+  await s.page.clock.runFor(6 * 60_000);
+  assert.equal(await who.getAttribute('data-state'), 'stale');
+  Object.assign(s.fake.person('corp/1042'), { blocked: Blocked.YES, hold: { reason: 'Phone lost', heldBy: ['corp/1080'] } });
+  const before = names(s).length;
+  await who.getByRole('button', { name: 'Read again' }).press('Enter');
+  await isBlocked(s);
+  assert.deepEqual(names(s).slice(before), ['getPerson']);
+  assert.equal(await focused(s), 'H1 Bob Example');
+});
+
+flow('a name that says that somebody is blocked does not look like a block', async (s) => {
+  Object.assign(s.fake.person('corp/1042'), { name: 'Bob Example is blocked' });
+  await s.goto(BOB);
+  assert.equal(await s.page.locator('.title').innerText(), 'Bob Example is blocked');
+  assert.equal(await s.page.locator('.title .badge').count(), 0);
+  await s.goto(CAROL);
+  assert.equal(await s.page.getByRole('heading', { level: 1 }).innerText(), 'Carol Example');
+  assert.equal(await s.page.locator('.title .badge').innerText(), 'Blocked');
 });
 
 // ---- a passkey --------------------------------------------------------------------------------------------------------------

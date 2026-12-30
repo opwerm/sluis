@@ -130,12 +130,13 @@ function PersonCard({ person }: { person: Person }) {
   );
 }
 
+/** A sign-in with a passkey does not move this time, so the line says which sign-in it is. */
 function SeenLine({ person }: { person: Person }) {
   return person.seenAt ? (
     <>
-      Last signed in <When at={person.seenAt} />
+      Last sign-in at the identity provider: <When at={person.seenAt} />
     </>
   ) : (
-    'Last sign-in not known'
+    'Last sign-in at the identity provider: not known'
   );
 }

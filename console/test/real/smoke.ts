@@ -280,6 +280,7 @@ try {
     );
     assert.match(said, /Ended: 1 sign-in, 1 agent/);
     assert.match(said, /Nothing is left that sluis knows of/);
+    assert.match(said, /Tokens that are out already work until .* at the latest/);
     assert.match(await text(part('sign-ins')), /No sign-ins/);
     assert.match(await text(part('agents')), /No agents/);
     assert.deepEqual([await onLaptop.renews(), await agent.renews()], [false, false]);
@@ -302,7 +303,7 @@ try {
     await page.locator('[data-note="outcome"]').getByText(REASON).waitFor();
     const said = await page.locator('[data-note="outcome"]').innerText();
     assert.match(said, /Ended: 1 sign-in/);
-    await heading(`${name} is blocked`);
+    await page.locator('.title').getByText('Blocked', { exact: true }).waitFor();
     assert.match(said, new RegExp(REASON));
     assert.equal(await again.renews(), false);
     await assert.rejects(
@@ -326,7 +327,12 @@ try {
     assert.match(await text(part('passkeys')), /No passkeys/);
   });
   await step('lifting the block', async () => {
-    const said = await act(button('Lift the block'), 'Lift the block');
+    const said = await act(button('Lift the block'), 'Lift the block', () =>
+      picture('lift', async (at) => {
+        await button('Lift the block', at).click();
+        await settled(at);
+      }),
+    );
     assert.match(said, /The block is lifted/);
     await new Program('sluis-cli').signIn(desktop.page, {}, (p) => provider(p, 'bob'));
     await page.reload();

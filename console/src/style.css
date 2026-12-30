@@ -133,6 +133,16 @@ h1 {
   margin: 0 0 var(--ui-space-2);
   text-wrap: balance;
 }
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  margin: 0 0 var(--ui-space-2);
+}
+.title h1 {
+  margin: 0;
+}
 h2 {
   font-size: var(--ui-text-lg);
   line-height: 1.3;

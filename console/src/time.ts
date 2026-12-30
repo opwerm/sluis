@@ -47,6 +47,12 @@ export function longer(d: Duration): string {
   return `${Math.ceil(minutes / 60)} more hours`;
 }
 
+/** The end of a time that begins now, at a whole minute and never too early. */
+export function after(now: Date, d: Duration): Date {
+  const end = now.getTime() + Number(d.seconds) * 1000 + Math.ceil(d.nanos / 1_000_000);
+  return new Date(Math.ceil(end / 60_000) * 60_000);
+}
+
 export function zone(): string {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }

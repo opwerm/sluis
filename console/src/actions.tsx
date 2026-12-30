@@ -3,14 +3,14 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { noAnswer, type Refusal } from './api.ts';
 import { useConsole } from './console.ts';
 import { AgentFacts, HoldLine, PasskeyFacts } from './facts.tsx';
-import { type Hold, PeopleService, type PrepareEndResponse, Reason } from './gen/sluis/console/v2alpha1/console_pb.js';
+import { Blocked, type Hold, PeopleService, type PrepareEndResponse, Reason } from './gen/sluis/console/v2alpha1/console_pb.js';
 import { endedOutcome, heldOutcome, type Outcome, releasedOutcome, removedOutcome, type Target, unsureOutcome } from './outcome.ts';
 import { Dialog, RefusalNote, Waiting, When } from './parts.tsx';
 import { type Reading, refusalOf, useReading, useStep } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { capital, count, cut, plain, program } from './text.ts';
 import { longer } from './time.ts';
-import { endsWords, kindWords, programWords, proofWords, REASON_BYTES, reasonFault, staysWords } from './words.ts';
+import { endsWords, kindWords, nothingOpen, programWords, proofWords, REASON_BYTES, reasonFault, restWords, staysWords } from './words.ts';
 
 // What ends, blocks or removes something: first what would happen, then the button that does it. A handle is in the memory of the
 // open question and nowhere else, and it goes with the question.
@@ -21,7 +21,7 @@ export type Ask =
   | { kind: 'end-sign-in'; number: number; list: string }
   | { kind: 'end-agent'; number: number; list: string }
   | { kind: 'block' }
-  | { kind: 'release'; hold: Hold | undefined }
+  | { kind: 'release'; shown: Hold | undefined } // the block that the page shows
   | { kind: 'remove-passkey'; id: string };
 
 export interface About {
@@ -143,11 +143,6 @@ const TARGETS: Record<'end-all' | 'end-sign-in' | 'end-agent', { target: Target;
   'end-agent': { target: 'agent', title: 'End this agent?', label: 'End this agent' },
 };
 
-/** Whether a whole answer says that nothing is open. */
-function nothingEnds(data: PrepareEndResponse | undefined): boolean {
-  return data !== undefined && data.signIns.length + data.agents.length + data.sessionsEnd === 0 && !data.more;
-}
-
 function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'end-all' | 'end-sign-in' | 'end-agent' }>>) {
   const { call } = useConsole();
   const { target, title, label } = TARGETS[ask.kind];
@@ -170,7 +165,7 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
   const { data } = prepared;
   // A list that is too old, or an entry that is gone, cannot be prepared again: its numbers are those of the list.
   const old = prepared.refusal && target !== 'all' && sayingOf(prepared.refusal).state === 'stale';
-  const nothing = target === 'all' && nothingEnds(data);
+  const nothing = target === 'all' && data !== undefined && nothingOpen(data);
   const ready = !prepared.busy && !prepared.refusal && data !== undefined && !nothing;
 
   const end = () =>
@@ -178,7 +173,7 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
       if (!data) return;
       try {
         const answer = await call(PeopleService.method.confirmEnd, { person: about.account, handle: data.handle });
-        const outcome = endedOutcome(target, answer);
+        const outcome = endedOutcome(target, answer, data.tokensWorkFor);
         onDone(outcome, outcome.complete ? {} : { again: ask.kind === 'end-all' ? { kind: 'end-all' } : ask });
       } catch (e) {
         // The numbers of the list are old now, so one entry is asked for from the page that was read again.
@@ -251,13 +246,22 @@ function WhatEnds({ data, target, about }: { data: PrepareEndResponse; target: T
       </dl>
       {agent && <AgentFacts agent={agent} />}
       {target === 'all' && about.you && <p>This can end your own sign-in at this console too.</p>}
-      <More more={data.more} />
+      <More data={data} all={target === 'all'} />
     </>
   );
 }
 
-function More({ more }: { more: boolean }) {
-  if (!more) return null;
+/** What this step does not take. One handle has a bound, and sluis says what is over it also when it has read everything. */
+function More({ data, all }: { data: PrepareEndResponse; all: boolean }) {
+  const rest = all ? restWords(data) : '';
+  if (rest)
+    return (
+      <p className="note" data-note="more">
+        This is more than one round takes. Still open after it: {data.more && 'at least '}
+        {rest}. The page then offers the next round.
+      </p>
+    );
+  if (!data.more) return null;
   return (
     <p className="note" data-note="more">
       There is more than is counted here. This step may not end all of it; the page then offers it again.
@@ -292,7 +296,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
   const alone = !prepared.busy && prepared.refusal && (prepared.refusal.reason === Reason.NOT_ALLOWED || noAnswer(prepared.refusal));
   const ready = !prepared.busy && !refused && (alone || (data !== undefined && !prepared.refusal));
   // Where nothing ends, sluis gives no time for the tokens, and that is not "unknown".
-  const nothing = !alone && nothingEnds(data);
+  const nothing = !alone && data !== undefined && nothingOpen(data);
 
   const wrong = (text: string) => {
     setFault(text);
@@ -325,12 +329,12 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
         const line = 'Nothing has ended yet: what was open can go on until its next renewal.';
         onDone(
           { complete: false, lines: [...held.lines, line] },
-          allowed ? { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(about, line) }, held: true } : { held: true },
+          allowed ? { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(line) }, held: true } : { held: true },
         );
         return;
       }
       try {
-        const ended = endedOutcome('all', await call(PeopleService.method.confirmEnd, { person, handle: data.handle }));
+        const ended = endedOutcome('all', await call(PeopleService.method.confirmEnd, { person, handle: data.handle }), data.tokensWorkFor);
         const lines = [...held.lines, ...ended.lines];
         onDone({ complete: held.complete && ended.complete, lines }, ended.complete ? { held: true } : { again: { kind: 'end-all' }, held: true });
       } catch (e) {
@@ -338,7 +342,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
         const line = lines.join(' ');
         onDone(
           { complete: false, lines: [...held.lines, ...lines] },
-          { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(about, line) }, held: true },
+          { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(line) }, held: true },
         );
       }
     });
@@ -380,7 +384,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
               The passkeys and the settings of <bdi>{about.name}</bdi>. {!nothing && <Tokens left={data?.tokensWorkFor} />}
             </dd>
           </dl>
-          {data && !alone && <More more={data.more} />}
+          {data && !alone && <More data={data} all />}
           <label htmlFor={id}>Why? Other operators see this.</label>
           <input
             id={id}
@@ -426,15 +430,33 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
   );
 }
 
-function blockedBut(about: About, line: string): string {
-  return `${about.name} is blocked. ${line} You can end it here.`;
+function blockedBut(line: string): string {
+  return `The block is set. ${line} You can end it here.`;
 }
 
 // ---- lifting a block ------------------------------------------------------------------------------------------------------
 
-function ReleaseQuestion({ ask, about, onClose, onDone }: Question<Extract<Ask, { kind: 'release' }>>) {
+/** Whether both are the same block. The name of who set it is looked up each time, and says nothing here. */
+function sameHold(a: Hold, b: Hold): boolean {
+  const all = (h: Hold) => [`${h.heldAt?.seconds}.${h.heldAt?.nanos}`, h.reason, h.heldByNode, ...h.heldBy].join('\n');
+  return all(a) === all(b);
+}
+
+/**
+ * The block is read again when the question opens: the page can be old, and Release lifts whatever block is there then. It cannot name
+ * the one that it means, so a block that is set while the question is open is lifted too.
+ */
+function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'release' }>>) {
   const { call } = useConsole();
-  const step = useStep();
+  const { prepared, step, again } = usePrepared(
+    useCallback((signal: AbortSignal) => call(PeopleService.method.getPerson, { person: about.account }, signal), [call, about.account]),
+  );
+  const person = prepared.data?.person;
+  const none = person?.blocked === Blocked.NO;
+  const other = !none && ask.shown !== undefined && person?.hold !== undefined && !sameHold(ask.shown, person.hold);
+  const ready = !prepared.busy && !prepared.refusal && person !== undefined && !none;
+  // What stands on the page is not true any more.
+  const close = none || other ? onLook : onClose;
   const release = () =>
     step.run(async () => {
       try {
@@ -444,21 +466,39 @@ function ReleaseQuestion({ ask, about, onClose, onDone }: Question<Extract<Ask, 
       }
     });
   return (
-    <Dialog title="Lift the block?" under={<Whom about={about} />} working={step.working} onClose={onClose}>
-      <p>
-        <HoldLine hold={ask.hold} />
-      </p>
-      <dl>
-        <dt>From now on</dt>
-        <dd>
-          Whoever has a passkey of <bdi>{about.name}</bdi>, or can sign in at the identity provider as <bdi>{about.name}</bdi>, can sign in again
-        </dd>
-        <dt>Stays</dt>
-        <dd>What has ended stays ended</dd>
-      </dl>
-      <p>Was a passkey on a stolen device? Remove it first.</p>
+    <Dialog title="Lift the block?" under={<Whom about={about} />} working={step.working} onClose={close}>
+      <Prepared prepared={prepared} again={again} waiting="Reading the block…">
+        {() =>
+          none ? (
+            <p>There is no block any more, so there is nothing to lift.</p>
+          ) : (
+            <>
+              {other && (
+                <p className="note" data-note="changed">
+                  <strong>This is not the block that the page showed.</strong> It was set after the page was read. Read it before you lift it.
+                </p>
+              )}
+              <p>{person?.blocked === Blocked.YES ? <HoldLine hold={person.hold} /> : 'It is not known whether there is a block now.'}</p>
+              <dl>
+                <dt>From now on</dt>
+                <dd>
+                  Whoever has a passkey of <bdi>{about.name}</bdi>, or can sign in at the identity provider as <bdi>{about.name}</bdi>, can sign in again
+                </dd>
+                <dt>Stays</dt>
+                <dd>What has ended stays ended</dd>
+              </dl>
+              <p>Was a passkey on a stolen device? Remove it first.</p>
+            </>
+          )
+        }
+      </Prepared>
       {step.working && <Waiting>Lifting the block…</Waiting>}
-      <Buttons working={step.working} onClose={onClose} action={{ label: 'Lift the block', danger: false, run: release }} />
+      <Buttons
+        working={step.working}
+        onClose={close}
+        cancel={ready ? 'Cancel' : 'Close'}
+        action={ready ? { label: 'Lift the block', danger: false, run: release } : undefined}
+      />
     </Dialog>
   );
 }

@@ -120,6 +120,8 @@ export class Fake {
   operatorUnknown = false;
   afterEnd: { left?: number; incomplete?: boolean; sessionsNotShown?: number } = {};
   recordMissing = false;
+  /** How many sign-ins, and how many agents, one list shows and one handle takes. */
+  takes = 50;
   /** Set on the answers of Prepare calls: there is more than was read. */
   moreEnds = false;
   /** Every call that came in, in order. */
@@ -355,12 +357,12 @@ export class Fake {
       case 'listSignIns': {
         const x = this.person(as(p.listSignIns).person);
         return {
-          signIns: x.signIns.map((s, i) => ({ ...s, number: i + 1 })),
-          agents: x.agents.map((a, i) => ({ ...a, number: i + 1 })),
+          signIns: x.signIns.slice(0, this.takes).map((s, i) => ({ ...s, number: i + 1 })),
+          agents: x.agents.slice(0, this.takes).map((a, i) => ({ ...a, number: i + 1 })),
           list: this.give({ list: { ...x, signIns: [...x.signIns], agents: [...x.agents] } }),
-          moreSignIns: x.cutOff,
+          moreSignIns: x.cutOff || x.signIns.length > this.takes,
           morePrograms: x.cutOff,
-          moreAgents: x.cutOff,
+          moreAgents: x.cutOff || x.agents.length > this.takes,
           unreadable: x.unreadable,
           asOf,
         };
@@ -451,8 +453,9 @@ export class Fake {
 
   private prepareEnd(input: MessageShape<typeof PeopleService.method.prepareEnd.input>) {
     const x = this.person(input.person);
-    let signIns = x.signIns;
-    let agents = x.agents;
+    // What does not fit is only in the numbers of what stays: `more` is for what could not be read.
+    let signIns = x.signIns.slice(0, this.takes);
+    let agents = x.agents.slice(0, this.takes);
     if (input.target.case !== 'all') {
       const { list } = this.take(input.list, true);
       const at = (input.target.value ?? 0) - 1;
@@ -484,7 +487,8 @@ export class Fake {
         ];
       }
       const done = this.afterEnd.incomplete ? 0 : 1;
-      return { signInsEnded: signIns.length * done, agentsEnded: agents.length * done, sessionsEnded: sessions * done, ...this.afterEnd };
+      const left = input.target.case === 'all' ? x.signIns.length + x.agents.length : 0;
+      return { signInsEnded: signIns.length * done, agentsEnded: agents.length * done, sessionsEnded: sessions * done, left, ...this.afterEnd };
     };
     return {
       handle: this.give({ run }),

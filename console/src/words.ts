@@ -1,5 +1,5 @@
 import { Blocked, type Logout, PasskeyKind, type Person, type PrepareEndResponse, Proof, type SignIn, Told } from './gen/sluis/console/v2alpha1/console_pb.js';
-import { capital, count, folded, plain, program } from './text.ts';
+import { capital, count, counts, folded, plain, program } from './text.ts';
 
 // The words for what an answer says, without anything of a page.
 
@@ -45,6 +45,11 @@ export function kindWords(k: PasskeyKind): string {
   return 'Passkey of a kind that is not known';
 }
 
+/** Whether a whole answer about everything says that nothing is open. */
+export function nothingOpen(d: PrepareEndResponse): boolean {
+  return d.signIns.length + d.agents.length + d.sessionsEnd === 0 && restWords(d) === '' && !d.more;
+}
+
 /** "2 sign-ins with everything under them, 2 programs, 1 agent". */
 export function endsWords(d: PrepareEndResponse): string {
   const parts: string[] = [];
@@ -55,6 +60,11 @@ export function endsWords(d: PrepareEndResponse): string {
   if (d.agents.length > 0) parts.push(count(d.agents.length, 'agent'));
   const words = parts.join(', ') || (d.more ? 'more than could be read' : 'nothing, because nothing is open');
   return d.more && parts.length > 0 ? `At least ${words}` : capital(words);
+}
+
+/** What one step for everything leaves open, because it takes only so many: "1 sign-in, 10 agents". Empty when it takes all. */
+export function restWords(d: PrepareEndResponse): string {
+  return counts([d.signInsStay, 'sign-in'], [d.agentsStay, 'agent'], [d.sessionsStay, 'session of a program', 'sessions of programs']);
 }
 
 export function staysWords(d: PrepareEndResponse, inside: boolean): string {
