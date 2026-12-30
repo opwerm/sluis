@@ -376,6 +376,7 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         findings,
         older_wraps_left_out,
         wraps_passed_over,
+        withdrawn,
     } = prepare::prepare(&request)?;
     let sha384 = input.write_new(&path("out").context("--out")?)?;
     let added = input.added_by_kind();
@@ -388,6 +389,10 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
             "older_wraps_left_out": older_wraps_left_out,
             "wraps_passed_over": wraps_passed_over,
             "keys_left_out": input.without_keys,
+            "withdrawn_with_wraps": withdrawn
+                .iter()
+                .map(|w| serde_json::json!({ "recipient": w.label, "wraps": w.wraps, "by_log": w.by_log }))
+                .collect::<Vec<_>>(),
             "log": findings.as_ref().map(rollforward::Findings::to_json),
         });
         writeln!(out, "{json}")?;
@@ -425,9 +430,10 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
             Some(findings) => write!(out, "{}", findings.to_text())?,
             None => writeln!(
                 out,
-                "without the audit log: what was withdrawn after the backup comes back: revoked keys, deleted secrets and removed passkeys"
+                "without the audit log: what was withdrawn after the backup comes back: revoked keys and nodes, deleted secrets and removed passkeys"
             )?,
         }
+        write!(out, "{}", prepare::withdrawn_text(&withdrawn))?;
     }
     Ok(())
 }

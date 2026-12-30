@@ -99,7 +99,21 @@
     {
       "name": "least generations of a store and of a program's key",
       "kind": "KeyPlan",
-      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"program_key": "photos.root", "generation": 4294967295}]}}
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"program_key": "photos.root", "generation": 4294901759}]}}
+    },
+    {
+      "name": "a least generation that leaves too few numbers for rotations",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"program_key": "photos.root", "generation": 4294901760}]}},
+      "refused_path": "least_generations[1].generation",
+      "rule": "is at most 4294901759: a rotation needs a number above it"
+    },
+    {
+      "name": "the highest number as a least generation",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 4294967295}]}},
+      "refused_path": "least_generations[0].generation",
+      "rule": "is at most 4294901759: a rotation needs a number above it"
     },
     {
       "name": "a least generation of nothing",

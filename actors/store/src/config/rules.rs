@@ -811,6 +811,9 @@ pub(crate) fn is_thumbprint(s: &str) -> bool {
 /// The longest node name, as key@ and the card driver bound it (`pinrelease.MaxNodeChars`).
 const NODE_MAX: usize = 64;
 
+/// The highest least generation: the 65,536 numbers above it are left for rotations (plan.go `maxLeastGeneration`).
+const LEAST_GENERATION_MAX: u32 = 4_294_901_759;
+
 fn key_plan(p: &pb::KeyPlan) -> F {
     let cache_ttl = duration(p.cache_ttl.as_option(), "cache_ttl")?;
     if cache_ttl > KEY_CACHE_TTL_MAX {
@@ -850,6 +853,12 @@ fn key_plan(p: &pb::KeyPlan) -> F {
         }
         if l.generation == 0 {
             return no(format!("{at}.generation"), "starts at 1");
+        }
+        if l.generation > LEAST_GENERATION_MAX {
+            return no(
+                format!("{at}.generation"),
+                "is at most 4294901759: a rotation needs a number above it",
+            );
         }
         if p.least_generations[..i]
             .iter()
@@ -5180,7 +5189,7 @@ mod tests {
     /// The cases of a plan, which key@ reads too (actors/key/internal/keyd/pair_plan_test.go): the same KeyPlans are accepted
     /// and the same refused, naming the field, its index and the rule. A BackupPlan is judged here alone.
     ///
-    /// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-BACKUP-107
+    /// verifies: REQ-KEYS-295, REQ-KEYS-302, REQ-KEYS-303, REQ-KEYS-362, REQ-BACKUP-107
     #[test]
     fn the_shared_cases_of_plans_are_judged_as_key_judges_them() {
         let f: serde_json::Value = serde_json::from_str(include_str!(

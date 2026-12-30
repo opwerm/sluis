@@ -56,6 +56,10 @@ fn key_revocation_ok(tenant: &str, id: &str, bytes: &[u8]) -> bool {
         return false;
     }
     let want = match m.target_kind.as_str() {
+        // The label of a pair, as the KeyPlan lists it, has no upper case: it stands in the id as it is.
+        "recipient" if sluis_backup::pair::is_label(&m.target) => {
+            Some(format!("recipient/{}", m.target))
+        }
         "kid" | "recipient" => sluis_store::revocation::thumbprint_label(&m.target)
             .map(|l| format!("{}/{l}", m.target_kind)),
         "purpose" => atoom_blocks_state::address::valid_part(&m.target)
@@ -175,7 +179,7 @@ mod tests {
     /// verifies: REQ-KEYS-091
     /// The id of an item is the one that names its target, with the encoding of the shared vectors (which key@ in Go and
     /// the readers to come in Rust hold to): the label of a kid or a recipient is the lower-case base32 of its
-    /// thumbprint.
+    /// thumbprint, and a recipient that is named by the label of its pair stands in the id as it is.
     #[test]
     fn a_key_revocation_is_valid_only_under_the_id_that_names_its_target() {
         let v = vectors();
@@ -225,7 +229,7 @@ mod tests {
                 Some(false),
                 "{kind} {target} in tenant {other:?}"
             );
-            if kind == "kid" || kind == "recipient" {
+            if kind == "kid" || kind == "recipient" && target.len() == 43 {
                 assert_eq!(
                     sluis_store::revocation::thumbprint_label(target).as_deref(),
                     id.split_once('/').map(|x| x.1)

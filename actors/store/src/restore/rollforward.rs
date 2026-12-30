@@ -21,6 +21,7 @@ use sluis_audit::{Emitter, PRODUCT};
 use sluis_backup::Item;
 use sluis_backup::datakey::DataKey;
 use sluis_backup::envelope::{Address, EVIDENCE, envelope_header, open_envelope};
+use sluis_backup::pair::is_label;
 use sluis_kit::cli::{Refused, Usage};
 use sluis_log::copy;
 use sluis_log::entry::{self, Entry, Opened, RecordEntry, SEAL_KIND, seal_id};
@@ -40,6 +41,9 @@ const BEFORE_MS: i64 = 60_000;
 /// The purpose of the data keys that the records are sealed under, and of the one that names a KV secret's item.
 const EVIDENCE_PURPOSE: &str = "evidence";
 pub(super) const MAC_PURPOSE: &str = "mac";
+/// The target kinds of a revocation that a declaration writes: a key by its id, and a node by the label of its pair.
+const KID: &str = "kid";
+pub(super) const RECIPIENT: &str = "recipient";
 /// The action that removes a passkey (ADR 0106).
 const PASSKEY_REMOVE: &str = "person.passkey_remove";
 
@@ -110,8 +114,9 @@ fn action(name: &str) -> anyhow::Result<Option<Act>> {
 /// What one record says, in the words of its members.
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
+    /// What is revoked: the target kind of its item, and the target.
     Revoke {
-        kids: Vec<String>,
+        targets: Vec<(&'static str, String)>,
         reason: String,
     },
     Secret {
@@ -132,16 +137,25 @@ fn effect(act: Act, success: bool, members: &Value) -> anyhow::Result<Effect> {
     let incomplete = || refused("a record of the log does not say what its action needs");
     Ok(match act {
         Act::Revoke => {
-            let mut kids = Vec::new();
-            // What is revoked, and what a delivery that stopped has still to revoke.
-            for name in ["written", "already", "pending"] {
-                let of = members.get(name).and_then(Value::as_array);
-                for kid in of.ok_or_else(incomplete)? {
-                    kids.push(kid.as_str().ok_or_else(incomplete)?.to_owned());
+            let mut targets = Vec::new();
+            // What is revoked, and what a delivery that stopped has still to revoke. The recipients are every one that was named; a
+            // record of a declaration that names none, or of an earlier release, has no such member.
+            for (name, kind) in [
+                ("written", KID),
+                ("already", KID),
+                ("pending", KID),
+                ("recipients", RECIPIENT),
+            ] {
+                let of = match members.get(name) {
+                    None if kind == RECIPIENT => continue,
+                    of => of.and_then(Value::as_array).ok_or_else(incomplete)?,
+                };
+                for target in of {
+                    targets.push((kind, target.as_str().ok_or_else(incomplete)?.to_owned()));
                 }
             }
             Effect::Revoke {
-                kids,
+                targets,
                 reason: text("reason").ok_or_else(incomplete)?.to_owned(),
             }
         }
@@ -190,8 +204,8 @@ struct Checked {
 #[derive(Debug, Default)]
 pub struct Findings {
     logs: Vec<Checked>,
-    /// The keys to revoke: the reason and the time of the first record, by key id.
-    revoked: BTreeMap<String, (i64, String)>,
+    /// The keys and the nodes to revoke: the time and the reason of the first record, by the target kind and the target.
+    revoked: BTreeMap<(&'static str, String), (i64, String)>,
     /// The secrets that were deleted or destroyed, as `store/path`, and how many items of the archive that withholds.
     withheld: BTreeMap<(String, String), (bool, u64)>,
     /// The passkeys that were removed, as the tenant and the id of the item, and whether the archive has it.
@@ -391,9 +405,12 @@ impl Records<'_> {
         };
         let f = &mut self.findings;
         match effect(act, success, members)? {
-            Effect::Revoke { kids, reason } => {
-                for kid in kids {
-                    let first = f.revoked.entry(kid).or_insert((e.time_ms, reason.clone()));
+            Effect::Revoke { targets, reason } => {
+                for target in targets {
+                    let first = f
+                        .revoked
+                        .entry(target)
+                        .or_insert((e.time_ms, reason.clone()));
                     if e.time_ms < first.0 {
                         *first = (e.time_ms, reason.clone());
                     }
@@ -432,14 +449,25 @@ impl Records<'_> {
     }
 }
 
-/// The revocation of a key, as `key@` writes it.
-fn revocation(boundary: &str, kid: &str, reason: &str, at_ms: i64) -> anyhow::Result<Added> {
-    let label = thumbprint_label(kid).ok_or_else(|| {
-        refused("a revocation of the log names a key id that is not a thumbprint")
-    })?;
+/// The revocation of a key or of a node, as `key@` writes it.
+fn revocation(
+    boundary: &str,
+    (kind, target): (&str, &str),
+    reason: &str,
+    at_ms: i64,
+) -> anyhow::Result<Added> {
+    let label = if kind == RECIPIENT {
+        is_label(target)
+            .then(|| target.to_owned())
+            .ok_or_else(|| refused("a revocation of the log names a node that is no pair's label"))
+    } else {
+        thumbprint_label(target).ok_or_else(|| {
+            refused("a revocation of the log names a key id that is not a thumbprint")
+        })
+    }?;
     let value = KeyRevocation {
-        target_kind: "kid".to_owned(),
-        target: kid.to_owned(),
+        target_kind: kind.to_owned(),
+        target: target.to_owned(),
         reason_code: reason.to_owned(),
         revoked_at: MessageField::some(Timestamp {
             seconds: at_ms.div_euclid(1000),
@@ -450,9 +478,9 @@ fn revocation(boundary: &str, kid: &str, reason: &str, at_ms: i64) -> anyhow::Re
     }
     .encode_to_vec();
     Ok(Added::new(
-        format!("{boundary}/-/{REVOCATION_KIND}/kid/{label}"),
+        format!("{boundary}/-/{REVOCATION_KIND}/{kind}/{label}"),
         &value,
-        &[("by_target", format!("kid/{kid}").as_bytes())],
+        &[("by_target", format!("{kind}/{target}").as_bytes())],
     ))
 }
 
@@ -546,8 +574,8 @@ pub(super) fn forward(logs: &Logs, of: &Of<'_>) -> anyhow::Result<Forward> {
     }
     let mut findings = records.findings;
     let mut add = Vec::new();
-    for (kid, (at_ms, reason)) in &findings.revoked {
-        add.push(revocation(of.boundary, kid, reason, *at_ms)?);
+    for ((kind, target), (at_ms, reason)) in &findings.revoked {
+        add.push(revocation(of.boundary, (*kind, target), reason, *at_ms)?);
     }
     let mut withhold = withheld(of.keys, of.kv, &mut findings.withheld)?;
     // A passkey that was added and removed after the archive is not in it, and `plan` refuses to withhold what is not there.
@@ -597,6 +625,14 @@ impl Findings {
             })
     }
 
+    /// The targets to revoke of one kind, each with its reason.
+    pub(super) fn revoked_of(&self, kind: &'static str) -> impl Iterator<Item = (&str, &str)> {
+        self.revoked
+            .iter()
+            .filter(move |((k, _), _)| *k == kind)
+            .map(|((_, target), (_, reason))| (target.as_str(), reason.as_str()))
+    }
+
     /// The lists, for the operator.
     #[must_use]
     pub fn to_text(&self) -> String {
@@ -615,9 +651,14 @@ impl Findings {
                 time(log.newest_ms)
             )?;
         }
-        writeln!(s, "keys to revoke: {}", self.revoked.len())?;
-        for (kid, (_, reason)) in &self.revoked {
-            writeln!(s, "  {} ({})", shown(kid), shown(reason))?;
+        for (title, kind) in [
+            ("keys to revoke", KID),
+            ("nodes to withdraw, by the label of their pair", RECIPIENT),
+        ] {
+            writeln!(s, "{title}: {}", self.revoked_of(kind).count())?;
+            for (target, reason) in self.revoked_of(kind) {
+                writeln!(s, "  {} ({})", shown(target), shown(reason))?;
+            }
         }
         writeln!(
             s,
@@ -689,9 +730,12 @@ impl Findings {
             })
             .collect();
         let revoked: Vec<Value> = self
-            .revoked
-            .iter()
-            .map(|(kid, (_, reason))| json!({ "kid": kid, "reason": reason }))
+            .revoked_of(KID)
+            .map(|(kid, reason)| json!({ "kid": kid, "reason": reason }))
+            .collect();
+        let nodes: Vec<Value> = self
+            .revoked_of(RECIPIENT)
+            .map(|(label, reason)| json!({ "recipient": label, "reason": reason }))
             .collect();
         let gone: Vec<Value> = self
             .gone()
@@ -703,7 +747,7 @@ impl Findings {
             .map(|((tenant, id), held)| json!({ "tenant": tenant, "passkey": id, "items": u64::from(*held) }))
             .collect();
         json!({
-            "logs": logs, "revoked": revoked, "withheld": gone, "passkeys_removed": removed, "written": self.written,
+            "logs": logs, "revoked": revoked, "nodes_withdrawn": nodes, "withheld": gone, "passkeys_removed": removed, "written": self.written,
             "settings_changed": self.settings, "undeleted": self.undeleted, "store_keys_rotated": self.store_keys,
             "certificates_installed": self.certificates, "sign_ins": self.sign_ins, "passkeys": self.passkeys,
             "unopened": self.unopened, "possible_withdrawals": self.possible_withdrawals,

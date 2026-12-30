@@ -24,7 +24,7 @@ use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
 use serde_json::Value;
 use sluis_backup::datakey::{CheckedItem, DataKey, WrapContext};
-use sluis_backup::pair::{DATA_KEY_FORM, PAIR_PUBLIC_LEN, PairRecipient};
+use sluis_backup::pair::{DATA_KEY_FORM, PAIR_PUBLIC_LEN, PairRecipient, is_label};
 use sluis_backup::sluis::{LABELS, SCHEMA_VERSION};
 use sluis_backup::{ArchiveKey, Error, Identity, Item, Labels, Reader, Recipient as _, Stanza};
 use sluis_kit::BACKUP_ARCHIVE_MAX;
@@ -33,10 +33,10 @@ use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 
 use super::input::{self, Added, Input};
 use super::prepared::{
-    Ends, KV_SECRET_KIND, KV_VERSION_KIND, NAMED_PURPOSES, PASSKEY_KIND, WRAP_KIND, WrapForm,
-    WrapId, data_key_at, older_wraps_hint, wrap_form,
+    Ends, KV_SECRET_KIND, KV_VERSION_KIND, NAMED_PURPOSES, PASSKEY_KIND, REVOCATION_KIND,
+    WRAP_KIND, WrapForm, WrapId, data_key_at, older_wraps_hint, wrap_form,
 };
-use super::rollforward::{self, Findings, Logs, MAC_PURPOSE};
+use super::rollforward::{self, Findings, Logs, MAC_PURPOSE, RECIPIENT};
 use super::source::{ArchiveSource, KeyFile};
 use crate::config::rules::is_older_key;
 
@@ -80,6 +80,46 @@ pub struct Made {
     /// The wraps for `--identity` that another wrap of their key stood in for: by a pair that is no maker, that did not open, or that
     /// hold another key than the item of the data key says.
     pub wraps_passed_over: u64,
+    /// The withdrawn nodes whose wraps the document leaves in the archive, those that the log names first.
+    pub withdrawn: Vec<Withdrawn>,
+}
+
+/// A node that was withdrawn, and whose data key wraps are in the archive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Withdrawn {
+    /// The label of its pair.
+    pub label: String,
+    /// The wraps for it and by it.
+    pub wraps: u64,
+    /// The audit log says so. Else only an item of the archive does, and whoever could write the store may have put that there.
+    pub by_log: bool,
+}
+
+/// The warning about the nodes of [`Made::withdrawn`]; empty when there are none. The operator decides, because the item of a
+/// withdrawal in an archive proves nothing: only a node that is really stolen loses its wraps.
+#[must_use]
+pub fn withdrawn_text(of: &[Withdrawn]) -> String {
+    if of.is_empty() {
+        return String::new();
+    }
+    let mut lines = vec!["warning: the archive has data key wraps for or by nodes that were withdrawn, and a restore keeps them:".to_owned()];
+    for w in of.iter().take(NAMED) {
+        let says = if w.by_log {
+            "the audit log says so"
+        } else {
+            "only an item of the archive says so, which proves nothing: compare it with your own record"
+        };
+        lines.push(format!("  {}: {} ({says})", w.label, w.wraps));
+    }
+    let more = of.len().saturating_sub(NAMED);
+    if more > 0 {
+        lines.push(format!("  and {more} more"));
+    }
+    lines.push(
+        "  for each one that is really stolen, give `--without-recipient LABEL` to `store restore plan` and `store restore apply`"
+            .to_owned(),
+    );
+    lines.join("\n") + "\n"
 }
 
 fn refused(why: impl Into<String>) -> anyhow::Error {
@@ -219,6 +259,8 @@ pub(super) struct DataKeys<'a> {
     keys: BTreeMap<(&'a str, &'a str, &'a str), OfKey<'a>>,
     /// The wraps of an older release.
     older: u64,
+    /// How many wraps are for or by each pair, by its label: those that `--without-recipient` leaves out.
+    of_pair: BTreeMap<&'a str, u64>,
     /// The addresses of the wraps for `--identity` that were passed over.
     passed_over: RefCell<BTreeSet<String>>,
     /// The addresses of the data keys that the operator named.
@@ -265,6 +307,7 @@ impl<'a> DataKeys<'a> {
     ) -> anyhow::Result<Self> {
         let mut keys: BTreeMap<_, OfKey<'a>> = BTreeMap::new();
         let mut older = 0;
+        let mut of_pair = BTreeMap::new();
         let mut left_out = BTreeSet::new();
         let node = |label: &str| makers.iter().any(|m| m.label() == label);
         for item in wraps {
@@ -298,6 +341,9 @@ impl<'a> DataKeys<'a> {
             ) = (form, id.ends)
             {
                 of_key.served |= node(recipient) && (node(maker) || maker == identity.label());
+                for label in BTreeSet::from([recipient, maker]) {
+                    *of_pair.entry(label).or_default() += 1;
+                }
             }
             match id.ends {
                 None if form == WrapForm::Key => of_key.item = Some(item),
@@ -322,6 +368,7 @@ impl<'a> DataKeys<'a> {
             makers: makers.iter().map(|m| (m.label(), m)).collect(),
             keys,
             older,
+            of_pair,
             passed_over: RefCell::default(),
             without: left_out
                 .iter()
@@ -620,17 +667,78 @@ fn milliseconds(at: &str) -> anyhow::Result<i64> {
     Ok(t.seconds * 1000 + i64::from(t.nanos) / 1_000_000)
 }
 
+/// The labels of the nodes that a withdrawal names, and whether the log has one. An item of the archive counts by its address alone,
+/// as key@ reads it: one that does not decode withdraws too.
+fn withdrawn_labels(
+    boundary: &str,
+    items: &[Item],
+    findings: Option<&Findings>,
+) -> BTreeMap<String, bool> {
+    let prefix = format!("{boundary}/-/{REVOCATION_KIND}/{RECIPIENT}/");
+    let mut labels: BTreeMap<String, bool> = items
+        .iter()
+        .filter_map(|item| item.address.strip_prefix(&prefix))
+        .filter(|label| is_label(label))
+        .map(|label| (label.to_owned(), false))
+        .collect();
+    for (label, _) in findings.into_iter().flat_map(|f| f.revoked_of(RECIPIENT)) {
+        labels.insert(label.to_owned(), true);
+    }
+    labels
+}
+
+/// Holds the document to the withdrawals of nodes: the new node may be none of them, because no node would wrap a key for it and it
+/// would open nothing. Gives those whose wraps stay in the archive.
+fn check_withdrawn(
+    labels: BTreeMap<String, bool>,
+    node: Option<&str>,
+    keys: &DataKeys<'_>,
+) -> anyhow::Result<Vec<Withdrawn>> {
+    if let Some((label, by_log)) = node.and_then(|node| labels.get_key_value(node)) {
+        let says = if *by_log {
+            "as the audit log says"
+        } else {
+            "as an item of the archive says"
+        };
+        return Err(refused(format!(
+            "--for-node is the pair {label}, which was withdrawn, {says}: a withdrawal is for ever, so make a new pair on the node"
+        )));
+    }
+    let mut withdrawn: Vec<Withdrawn> = labels
+        .into_iter()
+        // Nobody withdraws a recovery pair, and the plan does not leave its wraps out.
+        .filter(|(label, _)| label != keys.identity.label())
+        .filter_map(|(label, by_log)| {
+            let wraps = *keys.of_pair.get(label.as_str())?;
+            Some(Withdrawn {
+                label,
+                wraps,
+                by_log,
+            })
+        })
+        .collect();
+    withdrawn.sort_by_key(|w| !w.by_log);
+    Ok(withdrawn)
+}
+
 /// Reads the archive, and the copies of the audit log when there are any, and makes the document. Nothing is written.
 ///
 /// # Errors
 ///
 /// [`Refused`]: the archive does not verify, has another digest or boundary or schema version than given, or
 /// `--identity` cannot open it or one of its data keys; a copy of the log does not verify, holds no `backup.completed` of
-/// the archive, or holds what this release cannot act on. [`Usage`] when there is no archive or a copy cannot be read.
+/// the archive, or holds what this release cannot act on; the pair of the new node was withdrawn. [`Usage`] when there is no archive
+/// or a copy cannot be read.
 pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
     let archive = read_archive(
         request,
-        &[WRAP_KIND, KV_SECRET_KIND, KV_VERSION_KIND, PASSKEY_KIND],
+        &[
+            WRAP_KIND,
+            KV_SECRET_KIND,
+            KV_VERSION_KIND,
+            PASSKEY_KIND,
+            REVOCATION_KIND,
+        ],
     )?;
     let mut input = Input {
         format: input::FORMAT.to_owned(),
@@ -692,8 +800,18 @@ pub fn prepare(request: &Request<'_>) -> anyhow::Result<Made> {
         input.logs = forward.logs;
         findings = Some(forward.findings);
     }
+    let withdrawn = check_withdrawn(
+        withdrawn_labels(
+            request.boundary,
+            of_kind(REVOCATION_KIND),
+            findings.as_ref(),
+        ),
+        input.node_thumbprint.as_deref(),
+        &keys,
+    )?;
     input.add.sort_by(|a, b| a.address.cmp(&b.address));
     Ok(Made {
+        withdrawn,
         input,
         findings,
         older_wraps_left_out: keys.older,
