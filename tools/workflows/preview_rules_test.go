@@ -43,7 +43,7 @@ func previewProblems(w candWF, raw string) []string {
 	if !asked || w.Jobs["changes"].If != "" {
 		out = append(out, "the job changes does not ask preview-changed.sh")
 	}
-	for _, id := range []string{"previous", "rust"} {
+	for _, id := range []string{"previous", "rust", "native"} {
 		if j := w.Jobs[id]; j.Needs != "changes" || j.If != "${{ needs.changes.outputs.build == 'true' }}" {
 			out = append(out, fmt.Sprintf("job %s does not build on the word of the job changes", id))
 		}

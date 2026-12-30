@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # The card build is cgo and needs pkg-config and libpcsclite-dev, as the job `native-arm64` of checks.yaml installs them;
+  # The card build is cgo and needs pkg-config and libpcsclite-dev, as native.yaml installs them;
   # the tagged scan fails, and so does this job, when they are missing. apt needs a runner of GitHub's.
   advisories:
     name: 'govulncheck, cargo audit, osv-scanner'

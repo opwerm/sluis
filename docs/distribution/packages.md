@@ -64,7 +64,7 @@ The adapters are actors. atoom's drivers install at `/usr/bin/atoom-<id>`.
 
 - **No package carries a driver.** A driver is a package of atoom, `atoom-driver-<port>-<driver>`, and the unit of its holder starts it; only the holder can open its socket ([0003](/decisions/0003-units-transports-and-fusion/#units)). The one sluis package that depends on atoom packages is a meta-package, which lists the driver packages its installation runs. For the boards that is, for example, `atoom-driver-store-rqlite`, `atoom-driver-key-yubikeypiv` and the file and credential source drivers. A KMS-only host installs no card driver and no pcscd. The system dependencies of a driver are its package's ([atoom packages](https://github.com/opwerm/atoom/blob/master/docs/packages.md)).
 <!-- terms-allow: sluis-driver -->
-- **Open:** until the switch to atoom's packages, the tree still builds and packages its driver host executables as `sluis-driver-*`. After the switch, sluis's package list has no driver in it ([0013](/decisions/0013-release-train-packaging-and-distribution/#consequences)).
+- **Open:** until the switch to atoom's packages, the tree still builds and packages its driver host executables as `sluis-driver-*`, the card driver among them ([how a board chooses it](/runtimes/bare-metal/#a-board-with-the-packages-chooses-the-card-driver)). After the switch, sluis's package list has no driver in it ([0013](/decisions/0013-release-train-packaging-and-distribution/#consequences)).
 - **A package that holds work actors depends on the foundation packages and on no other such package.** A host that runs the foundation only installs no work actor.
 - **The audit pieces are audit's packages.** The console embeds audit's page bundle ([0027](/decisions/0027-the-console/)).
 - **Meta-packages exist only for bare-metal installations that install from packages.** The local installation runs images and has none.
@@ -209,9 +209,9 @@ Each executable is a tarball per architecture, with its checksum beside it. Use 
 | Contents | The executable and `LICENSE` |
 | Beside it | A `.sha256` file; all of them are listed in the release's `SHA256SUMS` |
 
-The executables are static: Go with cgo off, Rust as musl through cargo-zigbuild. The one build that links a C library is key@'s, which links `piv-go` and talks to the card service; it is built in a native job per architecture, in a pinned older userland, and a test fails the job when an executable asks for a glibc symbol newer than 2.34 (REQ-DEPLOY-032). A tarball does not yet place the executable at its install path; the packages and the images do.
+The executables are static: Go with cgo off, Rust as musl through cargo-zigbuild. The one that links a C library is the card driver, which links `piv-go` and talks to the card service. It is built natively for each architecture in a pinned older userland (`native.yaml`; `just build-native` on a workstation), and a test fails that build when an executable asks for a glibc symbol newer than 2.34 (REQ-DEPLOY-032). GoReleaser then packs that file and fails when it is missing or of another version. It has a tarball and a package, and no image. A tarball does not yet place the executable at its install path; the packages and the images do.
 
-The build is `.goreleaser.yaml`, which `just release-gen` writes from the tree; CI fails while the file differs. GoReleaser only builds (`just release-build`, with no token). `tools/release check-dist` fails on an executable that holds the workspace path, is not a static ELF of its architecture, or lacks the release version.
+The build is `.goreleaser.yaml`, which `just release-gen` writes from the tree; CI fails while the file differs. GoReleaser only builds (`just release-build`, with no token). `tools/release check-dist` fails on an executable that holds the workspace path, is not a static ELF of its architecture, or lacks the release version. It holds the card driver to its own rule: `libpcsclite` and the C library, and nothing newer than glibc 2.34.
 
 ## Lambda zips
 

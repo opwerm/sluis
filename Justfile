@@ -763,11 +763,14 @@ musl-alloc-check:
     "$out/check"
 
 # The executables that link a C library (deploy/boards/native.list: the card driver, which talks to pcscd through
-# libpcsclite) for arm64, built natively inside an Ubuntu 22.04 userland with docker buildx and QEMU, into
-# dist/native/arm64/. `build-arm64` leaves them out of its cross-compile (CGO off) and picks this output up. CI builds
-# the same on a hosted arm64 runner (the job native-arm64 of checks.yaml).
-build-arm64-native:
-    deploy/boards/build-arm64-native.sh
+# libpcsclite) for one architecture, built natively inside an Ubuntu 22.04 userland with docker buildx, and with QEMU for the other
+# architecture than this machine's, into dist/native/<arch>/. SLUIS_VERSION is the version to stamp: `release-build` packs only
+# executables of its own version. CI builds the same on a hosted runner of each architecture (native.yaml).
+build-native arch="arm64":
+    deploy/boards/build-native.sh {{ arch }}
+
+# The native executables for the boards deploy: `build-arm64` leaves them out of its cross-compile (CGO off) and picks this output up.
+build-arm64-native: (build-native "arm64")
 
 # The systemd units, users and directories of the boards, from the registries, into deploy/boards/units/.
 # `go test ./tools/gen/units` (part of go-test) fails while the committed files differ from what this makes.
@@ -787,7 +790,8 @@ release-gen:
     go run ./tools/gen/release
 
 # A quick dry run of the archives: GoReleaser builds every archive and the checksums into dist/release, and nothing is
-# published and no image is built (that is `release-rehearsal`, which needs Docker). It needs no tag (the version is
+# published and no image is built (that is `release-rehearsal`, which needs Docker). The executables that link a C library must be there,
+# at the version of the snapshot (`build-native`, once for each architecture; the build says which version). It needs no tag (the version is
 # v0.1.0-alpha.0 and the commit), no token and no network beyond the module caches. Then `tools/release` checks what came
 # out against the configuration: every archive, its hash in SHA256SUMS and in its .sha256, a static ELF of the
 # architecture, the version stamped.
@@ -804,7 +808,8 @@ release-snapshot: rust-toolchain
 # The build half of a release: GoReleaser builds every executable, the archives, the checksums and the SBOMs of the archives into
 # dist/release. It publishes nothing and it holds no credential: the build runs the build scripts and macros of every
 # dependency, so the tokens are taken out of its environment (the job `build` of release.yaml gives it none, and the rehearsal has
-# none). The version is that of GORELEASER_CURRENT_TAG, v0.1.0-alpha.0 when unset; `skip` is what GoReleaser leaves out, and a
+# none). The executables that link a C library are taken from dist/native, where `build-native` (in CI native.yaml) has put them at the same
+# version, and the build fails without them. The version is that of GORELEASER_CURRENT_TAG, v0.1.0-alpha.0 when unset; `skip` is what GoReleaser leaves out, and a
 # release leaves out `validate` only if it must not check the tag against HEAD.
 release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch="": rust-toolchain
     #!/usr/bin/env bash
@@ -882,7 +887,8 @@ release-repo-smoke *platforms: release-repo
 # The preview packages of the commit that is checked out (docs/distribution/packages.md, "Preview packages"): the build and the packages
 # of a release, at the version tools/release/preview-version.sh gives the commit, into dist/preview/<version>, the directory the
 # preview repository is made from. It needs the history and the tags. With an architecture (amd64 or arm64) it builds that one alone:
-# preview.yaml does so for arm64, the architecture of the test hosts.
+# preview.yaml does so for arm64, the architecture of the test hosts. Before it:
+# `SLUIS_VERSION=$(tools/release/preview-version.sh) just build-native <arch>`.
 preview-packages arch="":
     #!/usr/bin/env bash
     set -euo pipefail

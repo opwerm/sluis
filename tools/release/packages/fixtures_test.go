@@ -15,6 +15,7 @@ import (
 	"github.com/goreleaser/nfpm/v2"
 
 	. "sluis.id/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	"sluis.id/tools/release/pkgs/elftest"
 )
 
 const testVersion = "2.0.0-alpha.1"
@@ -78,8 +79,8 @@ func writeArchive(t *testing.T, p string, bin string, exe []byte) {
 	}
 }
 
-// fakeDist writes a dist directory for the specs: metadata.json and an archive of a fake static executable for each executable and
-// architecture.
+// fakeDist writes a dist directory for the specs: metadata.json and an archive of a fake executable for each executable and
+// architecture, static or, for a native one, linked as the card driver is.
 func fakeDist(t *testing.T, version string, specs []Spec) string {
 	t.Helper()
 	dist := t.TempDir()
@@ -89,7 +90,11 @@ func fakeDist(t *testing.T, version string, specs []Spec) string {
 	for _, s := range specs {
 		for _, ex := range s.Execs {
 			for arch, m := range Arches {
-				writeArchive(t, filepath.Join(dist, fmt.Sprintf("%s_%s_linux_%s.tar.gz", ex.Archive, version, arch)), ex.Bin, fakeELF(m, version))
+				exe := fakeELF(m, version)
+				if ex.Native {
+					exe = elftest.Card(m, version)
+				}
+				writeArchive(t, filepath.Join(dist, fmt.Sprintf("%s_%s_linux_%s.tar.gz", ex.Archive, version, arch)), ex.Bin, exe)
 			}
 		}
 	}

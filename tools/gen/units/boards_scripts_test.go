@@ -176,8 +176,8 @@ func dockerignoreExcludes(t *testing.T, patterns []string, rel string) bool {
 	return excluded
 }
 
-// just build-arm64-native builds the card driver in Docker from deploy/boards/Dockerfile.native, whose context leaves out what
-// Dockerfile.native.dockerignore lists (docs, site, ...). The job native-arm64 does not use that file, so a test of the driver
+// just build-native builds the card driver in Docker from deploy/boards/Dockerfile.native, whose context leaves out what
+// Dockerfile.native.dockerignore lists (docs, site, ...). native.yaml does not use that file, so a test of the driver
 // that reads a file outside the driver (the key plan in docs/architecture/keys.yaml, the burst of key@ in actors/) and a context
 // that left it out passed CI and failed the recipe. This reads every string literal of the tests of each package of native.list
 // that begins with "../", resolves it, and requires that the file exists and is in the context.
@@ -245,7 +245,7 @@ func TestNativeBuildContextHoldsTheFilesTheDriverTestsRead(t *testing.T) {
 					t.Errorf("%s reads %q, which is %s and does not exist", strings.TrimPrefix(path, root+"/"), s, rel)
 				} else if dockerignoreExcludes(t, patterns, rel) {
 					t.Errorf("%s reads %s, which deploy/boards/Dockerfile.native.dockerignore leaves out of the build context: "+
-						"just build-arm64-native would fail; add \"!%s\" after the pattern that excludes it", strings.TrimPrefix(path, root+"/"), rel, rel)
+						"just build-native would fail; add \"!%s\" after the pattern that excludes it", strings.TrimPrefix(path, root+"/"), rel, rel)
 				}
 				return true
 			})

@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"sluis.id/tools/release/pkgs"
+	"sluis.id/tools/release/pkgs/elftest"
 )
 
 const (
@@ -74,13 +77,19 @@ func archive(t *testing.T, files map[string][]byte) []byte {
 // release writes a dist directory of one executable, "key", for both architectures, and its configuration.
 func release(t *testing.T, mutate func(dist string)) (cfg, dist string) {
 	t.Helper()
+	return releaseOf(t, "", func(m elf.Machine) []byte { return fakeELF(m, false, version) }, mutate)
+}
+
+// releaseOf is release with more lines of the build in the configuration and another executable.
+func releaseOf(t *testing.T, build string, exe func(elf.Machine) []byte, mutate func(dist string)) (cfg, dist string) {
+	t.Helper()
 	dir := t.TempDir()
 	dist = filepath.Join(dir, "dist")
 	if err := os.Mkdir(dist, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	cfg = filepath.Join(dir, ".goreleaser.yaml")
-	conf := "builds:\n  - id: actor-key\n    binary: key\narchives:\n  - id: actor-key\n    ids: [actor-key]\n    name_template: \"sluis-actor-key_{{ .Version }}_{{ .Os }}_{{ .Arch }}\"\n"
+	conf := "builds:\n  - id: actor-key\n    binary: key\n" + build + "archives:\n  - id: actor-key\n    ids: [actor-key]\n    name_template: \"sluis-actor-key_{{ .Version }}_{{ .Os }}_{{ .Arch }}\"\n"
 	write := func(p string, b []byte) {
 		if err := os.WriteFile(p, b, 0o644); err != nil { //nolint:gosec // a test file
 			t.Fatal(err)
@@ -91,7 +100,7 @@ func release(t *testing.T, mutate func(dist string)) (cfg, dist string) {
 	var sums strings.Builder
 	for arch, m := range map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64} {
 		name := fmt.Sprintf("sluis-actor-key_%s_linux_%s.tar.gz", version, arch)
-		body := archive(t, map[string][]byte{"key": fakeELF(m, false, version), "LICENSE": []byte("MIT")})
+		body := archive(t, map[string][]byte{"key": exe(m), "LICENSE": []byte("MIT")})
 		sum := sha256.Sum256(body)
 		line := hex.EncodeToString(sum[:]) + "  " + name + "\n"
 		sums.WriteString(line)
@@ -103,6 +112,32 @@ func release(t *testing.T, mutate func(dist string)) (cfg, dist string) {
 		mutate(dist)
 	}
 	return cfg, dist
+}
+
+// An executable that the native build made is linked, and the build of its archive says so with its tool; without that it must be static.
+func TestOnlyANativeBuildMayBeLinked(t *testing.T) {
+	for name, c := range map[string]struct {
+		tool, want string
+		exe        func(elf.Machine) []byte
+	}{
+		"a card driver of the native build": {pkgs.NativeTool, "", func(m elf.Machine) []byte { return elftest.Card(m, version) }},
+		"a card driver of another build":    {"./tools/release/other.sh", "it is not static", func(m elf.Machine) []byte { return elftest.Card(m, version) }},
+		"a static one of the native build":  {pkgs.NativeTool, "could not open a card", func(m elf.Machine) []byte { return fakeELF(m, false, version) }},
+		"a newer glibc": {pkgs.NativeTool, "newer than the floor", func(m elf.Machine) []byte {
+			return elftest.Dynamic(m, version, elftest.CardLibraries, "GLIBC_2.38")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, dist := releaseOf(t, "    tool: "+c.tool+"\n", c.exe, nil)
+			p := CheckDist(cfg, dist)
+			if c.want == "" && len(p) != 0 {
+				t.Errorf("refused: %v", p)
+			}
+			if c.want != "" && !strings.Contains(strings.Join(p, "\n"), c.want) {
+				t.Errorf("no problem with %q: %v", c.want, p)
+			}
+		})
+	}
 }
 
 func TestAGoodDistPasses(t *testing.T) {

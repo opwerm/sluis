@@ -74,7 +74,7 @@ jobs:
     name: build the test for the board
     needs: inputs
     runs-on: ubuntu-24.04-arm
-    # The build userland of the card driver, as in the job native-arm64 of checks.yaml.
+    # The build userland of the card driver, as in native.yaml.
     container: ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
     timeout-minutes: 30
     permissions:

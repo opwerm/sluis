@@ -4,7 +4,8 @@
 # One build and one archive per executable of actors/, drivers/ and cli/, for linux on amd64 and arm64 (ADR 0013,
 # "One version"): Go with CGO off and -trimpath, Rust through cargo-zigbuild, under cargo auditable and with the build paths
 # remapped, to static musl, both stamped with the release version.
-# The executables that link a C library (deploy/boards/native.list) are not here: they are built in the native job.
+# An executable that links a C library (deploy/boards/native.list) cannot be cross-compiled: the native build (.github/workflows/native.yaml;
+# `just build-native`) has made it before this runs, for each architecture, and its `tool` only takes that file.
 #
 # GoReleaser only builds here: `goreleaser release --skip=publish` runs with no token, because the build runs the
 # build scripts of every dependency. Publishing is a second step with the credentials (`just release-publish`,
@@ -255,6 +256,15 @@ builds:
     flags: [-trimpath]
     ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: driver-key-yubikey-piv
+    builder: go
+    main: ./drivers/key/yubikey-piv
+    binary: yubikey-piv
+    tool: ./tools/release/native-go.sh
+    goos: [linux]
+    goarch: [amd64, arm64]
+    env: ["SLUIS_VERSION={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
   - id: driver-store-credential
     builder: rust
     dir: .
@@ -421,6 +431,11 @@ archives:
     ids: [driver-key-software]
     formats: [tar.gz]
     name_template: "sluis-driver-key-software_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: driver-key-yubikey-piv
+    ids: [driver-key-yubikey-piv]
+    formats: [tar.gz]
+    name_template: "sluis-driver-key-yubikey-piv_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: driver-store-credential
     ids: [driver-store-credential]

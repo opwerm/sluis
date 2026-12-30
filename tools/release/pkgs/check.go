@@ -30,6 +30,12 @@ var allowedExternal = map[string]External{
 	"ca-certificates": {"ca-certificates", "", ""},
 	"systemd":         {"systemd", ">=", SystemdFloor},
 	"xdg-utils":       {"xdg-utils", "", ""},
+	// The card driver's, by the Debian name (commonName).
+	"pcscd":        {"pcscd", "", ""},
+	"libpcsclite1": {"libpcsclite1", "", ""},
+	"libccid":      {"libccid", "", ""},
+	"polkitd":      {"polkitd", "", ""},
+	"libc6":        {"libc6", ">=", "2.34"},
 }
 
 // rpmlibFloor is what rpm 4.16.1.3 of Amazon Linux 2023 provides (MEASURED 2026-11-08, `rpm --showrc` in amazonlinux:2023): the
@@ -67,8 +73,12 @@ var rpmTags = map[uint32]bool{63: true, 100: true, 1000: true, 1001: true, 1002:
 // /var/lib/sluis-state) is installation data or state, and a package does not own it (decision D7: a package never deletes state
 // or users, so it ships none).
 func installPrefixes(pkg string) []string {
-	return []string{"/usr/bin/", "/usr/libexec/sluis/", "/usr/share/doc/" + pkg + "/", "/usr/lib/systemd/system/", "/usr/lib/systemd/system-generators/",
+	res := []string{"/usr/bin/", "/usr/libexec/sluis/", "/usr/share/doc/" + pkg + "/", "/usr/lib/systemd/system/", "/usr/lib/systemd/system-generators/",
 		"/usr/lib/sysusers.d/", "/usr/lib/tmpfiles.d/"}
+	if pkg == cardPackage {
+		res = append(res, cardDir)
+	}
+	return res
 }
 
 // Check reads every package of Out back and returns every problem, sorted. It is the lint of the packages (REQ-SUPPLY-047,
@@ -361,7 +371,7 @@ func checkDeps(pk *Pkg, s Spec, f Format, pv string, release map[string]bool) []
 				}
 				continue
 			}
-			a, ok := allowedExternal[r.Name]
+			a, ok := allowedExternal[commonName(f, r.Name)]
 			if !ok || a.Op != r.Op || a.Version != r.Version {
 				bad("%s %q is neither a package of the release nor on the list of External dependencies (check.go and the matrix of docs/distribution/dependencies.md)", kind, r.Raw)
 			}
@@ -502,13 +512,18 @@ func dirAllowed(p string, prefixes []string) bool {
 }
 
 // PrivateDirs are the directories a package declares: the ones below /usr/libexec/sluis that its executables sit in, which the
-// packages of one release share, and the one of its documentation. An .rpm lists only the directories it declares, so `rpm -e`
+// packages of one release share, the one of its documentation, and those of the card files. An .rpm lists only the directories it declares, so `rpm -e`
 // removes the last owner's directory; a .deb has them all.
 func PrivateDirs(s Spec) []string {
 	set := map[string]bool{"/usr/share/doc/" + s.Name: true}
 	for _, e := range s.Execs {
 		for d := path.Dir(e.Dest); strings.HasPrefix(d, "/usr/libexec/sluis"); d = path.Dir(d) {
 			set[d] = true
+		}
+	}
+	for _, x := range s.Extra {
+		if strings.HasPrefix(x.Path, cardDir) {
+			set[path.Dir(x.Path)], set[path.Dir(path.Dir(x.Path))] = true, true
 		}
 	}
 	var res []string
@@ -529,7 +544,8 @@ func underAny(p string, prefixes []string) bool {
 }
 
 // checkExecs proves, for each executable of the package, that it is the file of its archive, byte for byte (the images hold the
-// same file, ADR 0013), and that the archive's file is a static ELF of the architecture with the release version in it.
+// same file, ADR 0013), and that the archive's file is an ELF of the architecture with the release version in it, which is static, or
+// linked as a native executable may be.
 func checkExecs(pk *Pkg, s Spec, arch string, in CheckInput) []string {
 	var problems []string
 	bad := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
@@ -543,7 +559,7 @@ func checkExecs(pk *Pkg, s Spec, arch string, in CheckInput) []string {
 			bad("%s: %v", ex.Dest, err)
 			continue
 		}
-		for _, p := range checkELF(e.Exe, Arches[arch], in.Version) {
+		for _, p := range checkELF(e.Exe, Arches[arch], in.Version, ex.Native) {
 			bad("%s (from the archive %s): %s", ex.Dest, ex.Archive, p)
 		}
 		sum := sha256.Sum256(e.Exe)
@@ -558,8 +574,9 @@ func checkExecs(pk *Pkg, s Spec, arch string, in CheckInput) []string {
 var Arches = map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}
 
 // checkELF says what is wrong with an executable of a release: not a 64-bit little-endian ELF of the machine, a dynamic loader or
-// a shared library (it must be static, ADR 0013), or no release version in it (the build did not stamp it).
-func checkELF(data []byte, machine elf.Machine, version string) []string {
+// a shared library (it must be static, ADR 0013; a native one is held to NativeProblems), or no release version in it (the build did
+// not stamp it).
+func checkELF(data []byte, machine elf.Machine, version string, native bool) []string {
 	f, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		return []string{"is not an ELF file: " + err.Error()}
@@ -572,6 +589,20 @@ func checkELF(data []byte, machine elf.Machine, version string) []string {
 	if f.Machine != machine {
 		problems = append(problems, fmt.Sprintf("is for %v, want %v", f.Machine, machine))
 	}
+	if native {
+		problems = append(problems, NativeProblems(f)...)
+	} else {
+		problems = append(problems, StaticProblems(f)...)
+	}
+	if !bytes.Contains(data, []byte(version)) {
+		problems = append(problems, "does not hold the release version "+version+": the build did not stamp it")
+	}
+	return problems
+}
+
+// StaticProblems says why an executable is not static.
+func StaticProblems(f *elf.File) []string {
+	var problems []string
 	for _, p := range f.Progs {
 		if p.Type == elf.PT_INTERP {
 			problems = append(problems, "asks for a dynamic loader (PT_INTERP): it is not static")
@@ -579,9 +610,6 @@ func checkELF(data []byte, machine elf.Machine, version string) []string {
 	}
 	if libs, err := f.ImportedLibraries(); err == nil && len(libs) > 0 {
 		problems = append(problems, "needs shared libraries "+strings.Join(libs, ", ")+": it is not static")
-	}
-	if !bytes.Contains(data, []byte(version)) {
-		problems = append(problems, "does not hold the release version "+version+": the build did not stamp it")
 	}
 	return problems
 }
@@ -664,16 +692,17 @@ func checkParity(d, r *Pkg) []string {
 			bad("the script %s is in the .rpm only", k)
 		}
 	}
-	rels := func(rs []Rel) string {
+	// The two families name some dependencies differently, so they are compared by the Debian name.
+	rels := func(rs []Rel, f Format) string {
 		var res []string
 		for _, r := range rs {
-			res = append(res, r.Name+" "+r.Op+" "+r.Version)
+			res = append(res, commonName(f, r.Name)+" "+r.Op+" "+r.Version)
 		}
 		sort.Strings(res)
 		return strings.Join(res, "|")
 	}
-	if rels(d.Depends) != rels(r.Depends) || rels(d.Recommends) != rels(r.Recommends) || rels(d.Suggests) != rels(r.Suggests) {
-		bad("the dependencies differ: .deb %q, .rpm %q", rels(d.Depends), rels(r.Depends))
+	if rels(d.Depends, Deb) != rels(r.Depends, RPM) || rels(d.Recommends, Deb) != rels(r.Recommends, RPM) || rels(d.Suggests, Deb) != rels(r.Suggests, RPM) {
+		bad("the dependencies differ: .deb %q, .rpm %q", rels(d.Depends, Deb), rels(r.Depends, RPM))
 	}
 	return problems
 }

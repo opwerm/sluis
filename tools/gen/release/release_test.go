@@ -49,11 +49,11 @@ func TestCommittedFilesAreWhatTheGeneratorMakes(t *testing.T) {
 
 type goreleaser struct {
 	Builds []struct {
-		ID, Builder, Binary string
-		Targets             []string
-		Goarch              []string
-		Env                 []string
-		Flags               []string
+		ID, Builder, Binary, Tool string
+		Targets                   []string
+		Goarch                    []string
+		Env                       []string
+		Flags                     []string
 	}
 	Archives []struct {
 		ID  string
@@ -70,12 +70,21 @@ func parsed(t *testing.T, cfg string) goreleaser {
 	return g
 }
 
-// TestEveryExecutableOfTheTreeIsBuiltAndArchivedOrIsNative: the sweep is not empty, every executable has a build and an
-// archive of its own for both architectures, and the one that needs cgo is named as the native job's, not dropped.
-func TestEveryExecutableOfTheTreeIsBuiltAndArchivedOrIsNative(t *testing.T) {
+// TestEveryExecutableOfTheTreeIsBuiltAndArchived: the sweep is not empty, every executable has a build and an archive of its own for both
+// architectures, and the one that needs cgo, and no other, is taken from the native build.
+func TestEveryExecutableOfTheTreeIsBuiltAndArchived(t *testing.T) {
 	execs := discover(t)
 	if len(execs) < 10 {
 		t.Fatalf("found %d executables: the sweep looks empty", len(execs))
+	}
+	native := map[string]bool{}
+	for _, e := range execs {
+		if e.Native() {
+			native[e.Name()] = true
+		}
+	}
+	if len(native) != 1 || !native["driver-key-yubikey-piv"] {
+		t.Errorf("the native executables are %v, want the card driver alone", native)
 	}
 	g := parsed(t, Render(execs))
 	builds := map[string]bool{}
@@ -83,13 +92,19 @@ func TestEveryExecutableOfTheTreeIsBuiltAndArchivedOrIsNative(t *testing.T) {
 		if builds[b.ID] {
 			t.Errorf("build %s twice", b.ID)
 		}
+		if (b.Tool == nativeTool) != native[b.ID] {
+			t.Errorf("%s has the tool %q: a cross-compiled card driver opens no card, and only it is built natively", b.ID, b.Tool)
+		}
 		builds[b.ID] = true
 		switch b.Builder {
 		case "go":
 			if len(b.Goarch) != 2 {
 				t.Errorf("%s: goarch %v, want amd64 and arm64", b.ID, b.Goarch)
 			}
-			if !contains(b.Env, "CGO_ENABLED=0") {
+			switch {
+			case native[b.ID] && !contains(b.Env, "SLUIS_VERSION={{ .Version }}"):
+				t.Errorf("%s: %s is not told the version it must find", b.ID, nativeTool)
+			case !native[b.ID] && !contains(b.Env, "CGO_ENABLED=0"):
 				t.Errorf("%s: a Go build of the release has CGO on", b.ID)
 			}
 		case "rust":
@@ -110,24 +125,13 @@ func TestEveryExecutableOfTheTreeIsBuiltAndArchivedOrIsNative(t *testing.T) {
 			t.Errorf("archive %s takes %v", a.ID, a.IDs)
 		}
 	}
-	native := 0
 	for _, e := range execs {
-		if e.Native() {
-			native++
-			if builds[e.Name()] || archives[e.Name()] {
-				t.Errorf("%s needs cgo and is in the cross build", e.Dir)
-			}
-			continue
-		}
 		if !builds[e.Name()] || !archives[e.Name()] {
 			t.Errorf("%s (%s) has no build or no archive", e.Dir, e.Name())
 		}
 	}
-	if native != 1 {
-		t.Errorf("%d native executables, want the card driver alone", native)
-	}
-	if len(builds) != len(execs)-native || len(archives) != len(builds) {
-		t.Errorf("%d executables, %d native, %d builds, %d archives", len(execs), native, len(builds), len(archives))
+	if len(builds) != len(execs) || len(archives) != len(builds) {
+		t.Errorf("%d executables, %d builds, %d archives", len(execs), len(builds), len(archives))
 	}
 }
 
@@ -204,8 +208,8 @@ func TestCombineRefusesWhatWouldShipTheWrongThing(t *testing.T) {
 	if _, err := Combine(nil, nil, nil); err == nil {
 		t.Error("an empty release was accepted")
 	}
-	if !strings.Contains(Render([]Exec{{Dir: "actors/key", Lang: "go", Bin: "key", Tags: "t"}}), "builds:\n\narchives:") {
-		t.Error("a native executable is in the cross build")
+	if out := Render([]Exec{{Dir: "actors/key", Lang: "go", Bin: "key", Tags: "t"}}); strings.Contains(out, "CGO_ENABLED") || !strings.Contains(out, "    tool: "+nativeTool+"\n") {
+		t.Errorf("a native executable is in the cross build:\n%s", out)
 	}
 }
 
@@ -221,6 +225,10 @@ func TestEveryImageIsOneExecutableOnAPinnedBase(t *testing.T) {
 			Layers                                                 int
 			Files                                                  []string
 		} `yaml:"images"`
+		Native []struct {
+			Name, Dockerfile, Package, Source, Bin string
+			Files                                  []string
+		} `yaml:"native"`
 	}
 	if err := yaml.Unmarshal([]byte(RenderImages(execs)), &list); err != nil {
 		t.Fatal(err)
@@ -251,6 +259,10 @@ func TestEveryImageIsOneExecutableOnAPinnedBase(t *testing.T) {
 	}
 	for missing := range want {
 		t.Errorf("no image %s", missing)
+	}
+	// The native executables are a list beside the images: a package is made of each, and no image.
+	if len(list.Native) != 1 || list.Native[0].Name != "driver-key-yubikey-piv" || list.Native[0].Source != "native" || list.Native[0].Dockerfile != "" {
+		t.Errorf("the native executables of the list are %+v, want the card driver alone", list.Native)
 	}
 	local, err := os.ReadFile(filepath.Join(root, "deploy/local/Dockerfile"))
 	if err != nil {

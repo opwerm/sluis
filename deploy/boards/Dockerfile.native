@@ -1,12 +1,14 @@
 # The native build of the executables that link a C library (deploy/boards/native.list), in an Ubuntu 22.04 userland of
-# the platform it is built for. `just build-arm64-native` runs it with `docker buildx build --platform linux/arm64`;
-# on a host of another architecture the platform runs under QEMU. CI does not use this file: its job runs
-# native-build.sh in an ubuntu:22.04 container on a hosted arm64 runner.
+# the platform it is built for. `just build-native` runs it with `docker buildx build --platform linux/<arch>`;
+# on a host of another architecture the platform runs under QEMU. CI does not use this file: native.yaml runs
+# native-build.sh in an ubuntu:22.04 container on a hosted runner of each architecture.
 #
 # The base is pinned by the digest of the multi-architecture index (ubuntu:22.04, checked 2026-11-04).
 FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f AS build
 # The race detector (ThreadSanitizer) does not run under QEMU; the CI job runs the tests with it on a real arm64 host.
 ENV SLUIS_NATIVE_RACE=0
+# The version to stamp.
+ARG SLUIS_VERSION=0.0.0-dev
 WORKDIR /src
 COPY . /src
 RUN deploy/boards/native-build.sh

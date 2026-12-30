@@ -28,6 +28,7 @@ type config struct {
 	Builds []struct {
 		ID     string `yaml:"id"`
 		Binary string `yaml:"binary"`
+		Tool   string `yaml:"tool"`
 	} `yaml:"builds"`
 	SBOMs []struct {
 		ID string `yaml:"id"`
@@ -59,7 +60,7 @@ var nameTemplate = regexp.MustCompile(`^([a-z0-9-]+)_\{\{ \.Version \}\}_\{\{ \.
 // CheckDist reads what a GoReleaser run left in dist, against the configuration it ran with, and returns every problem.
 // It proves, for each archive the configuration names and each architecture: the archive exists, SHA256SUMS and the .sha256
 // beside it carry its real hash, it holds the executable and the licence and nothing else, the executable is a static ELF
-// of the architecture, and the release version is in it. An archive nobody asked for is a problem too.
+// of the architecture (or one that the native build made and that is linked as it may be), and the release version is in it. An archive nobody asked for is a problem too.
 func CheckDist(configPath, dist string) []string { return checkDist(configPath, dist, false, "") }
 
 // checkDist is CheckDist; late says that sums-add has run, so SHA256SUMS may also list what the release job adds to it. Before
@@ -100,9 +101,9 @@ func checkDist(configPath, dist string, late bool, arch string) []string {
 		forbidden = append(forbidden, home)
 	}
 
-	binaryOf := map[string]string{}
+	binaryOf, native := map[string]string{}, map[string]bool{}
 	for _, b := range cfg.Builds {
-		binaryOf[b.ID] = b.Binary
+		binaryOf[b.ID], native[b.ID] = b.Binary, b.Tool == pkgs.NativeTool
 	}
 
 	sums, err := readSums(filepath.Join(dist, "SHA256SUMS"))
@@ -145,7 +146,7 @@ func checkDist(configPath, dist string, late bool, arch string) []string {
 			case len(each) != 1 || each[name] != hexSum:
 				bad("%s.sha256 does not hold exactly the hash of the archive", name)
 			}
-			for _, p := range checkArchive(name, body, bin, machine, version, forbidden) {
+			for _, p := range checkArchive(name, body, bin, machine, version, forbidden, native[a.ID]) {
 				bad("%s", p)
 			}
 			// With an sboms stage, the SPDX document of the archive is a release file too, and SHA256SUMS covers it.
@@ -208,9 +209,9 @@ func readSums(path string) (map[string]string, error) {
 	return res, nil
 }
 
-// checkArchive reads one .tar.gz: the executable bin and LICENSE, nothing else; the executable is a static ELF of the machine
-// that holds the version.
-func checkArchive(name string, body []byte, bin string, machine elf.Machine, version string, forbidden []string) []string {
+// checkArchive reads one .tar.gz: the executable bin and LICENSE, nothing else; the executable is an ELF of the machine that holds the
+// version, static or, with native, linked as a native one may be.
+func checkArchive(name string, body []byte, bin string, machine elf.Machine, version string, forbidden []string, native bool) []string {
 	var problems []string
 	bad := func(format string, a ...any) { problems = append(problems, name+": "+fmt.Sprintf(format, a...)) }
 	zr, err := gzip.NewReader(bytes.NewReader(body))
@@ -239,7 +240,7 @@ func checkArchive(name string, body []byte, bin string, machine elf.Machine, ver
 				bad("%v", err)
 				continue
 			}
-			for _, p := range checkExecutable(data, machine, version, forbidden) {
+			for _, p := range checkExecutable(data, machine, version, forbidden, native) {
 				bad("%s: %s", bin, p)
 			}
 		default:
@@ -255,8 +256,9 @@ func checkArchive(name string, body []byte, bin string, machine elf.Machine, ver
 }
 
 // checkExecutable says what is wrong with an executable of a release: not an ELF of the machine, an interpreter or a shared
-// library (it must be static, ADR 0013), or no release version in it (the build did not stamp it).
-func checkExecutable(data []byte, machine elf.Machine, version string, forbidden []string) []string {
+// library (it must be static, ADR 0013; a native one is held to pkgs.NativeProblems), or no release version in it (the build did not
+// stamp it).
+func checkExecutable(data []byte, machine elf.Machine, version string, forbidden []string, native bool) []string {
 	f, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		return []string{"is not an ELF file: " + err.Error()}
@@ -269,13 +271,10 @@ func checkExecutable(data []byte, machine elf.Machine, version string, forbidden
 	if f.Machine != machine {
 		problems = append(problems, fmt.Sprintf("is for %v, want %v", f.Machine, machine))
 	}
-	for _, p := range f.Progs {
-		if p.Type == elf.PT_INTERP {
-			problems = append(problems, "asks for a dynamic loader (PT_INTERP): it is not static")
-		}
-	}
-	if libs, err := f.ImportedLibraries(); err == nil && len(libs) > 0 {
-		problems = append(problems, "needs shared libraries "+strings.Join(libs, ", ")+": it is not static")
+	if native {
+		problems = append(problems, pkgs.NativeProblems(f)...)
+	} else {
+		problems = append(problems, pkgs.StaticProblems(f)...)
 	}
 	for _, path := range forbidden {
 		if bytes.Contains(data, []byte(path)) {

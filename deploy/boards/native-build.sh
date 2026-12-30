@@ -2,9 +2,9 @@
 # Build the executables of deploy/boards/native.list natively, with cgo, and test them, inside an Ubuntu 22.04 userland.
 #
 # It runs as root in an `ubuntu:22.04` of the architecture it builds for:
-#   - in CI, as the steps of the job `native-arm64`, whose container is ubuntu:22.04 on a hosted arm64 runner;
-#   - locally, from `deploy/boards/Dockerfile.native` through `just build-arm64-native` (docker buildx, QEMU).
-# The output is dist/native/<arch>/<package>. A package with no executable, or one that is not an ELF of this
+#   - in CI, as the steps of native.yaml, whose container is ubuntu:22.04 on a hosted runner of the architecture;
+#   - locally, from `deploy/boards/Dockerfile.native` through `just build-native` (docker buildx, QEMU).
+# The output is dist/native/<arch>/<package>, stamped with SLUIS_VERSION (0.0.0-dev when unset). A package with no executable, or one that is not an ELF of this
 # architecture that needs the libraries it should need, fails the build.
 #
 # The driver of a board's card talks to pcscd through libpcsclite (ADR 0006, 0013), so the build userland (Ubuntu 22.04,

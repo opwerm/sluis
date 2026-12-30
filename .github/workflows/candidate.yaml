@@ -80,10 +80,10 @@ jobs:
               case "$f" in
                 .goreleaser.yaml | Justfile | devbox.json | devbox.lock | rust-toolchain.toml | Cargo.toml | Cargo.lock | go.mod | go.sum) run=true ;;
                 .cargo/* | */Cargo.toml | */go.mod) run=true ;;
-                deploy/release/* | deploy/vendor/* | deploy/boards/units/* | deploy/verify/*) run=true ;;
+                deploy/release/* | deploy/vendor/* | deploy/boards/units/* | deploy/boards/native* | deploy/verify/*) run=true ;;
                 tools/release/* | tools/verify/* | tools/gen/release/* | tools/gen/units/*) run=true ;;
                 kits/go/version/* | kits/rust/sluis-version/*) run=true ;;
-                .github/workflows/checks.yaml | .github/workflows/candidate.yaml | .github/workflows/release.yaml) run=true ;;
+                .github/workflows/checks.yaml | .github/workflows/candidate.yaml | .github/workflows/native.yaml | .github/workflows/release.yaml) run=true ;;
               esac
             done <<<"$changed"
             run=${run:-false}
@@ -94,13 +94,25 @@ jobs:
             echo "version=$(deploy/verify/versions.sh current)" >>"$GITHUB_OUTPUT"
           fi
 
+  # The executables that link a C library, for both architectures, which the job `build` packs with the rest.
+  native:
+    name: native
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    uses: ./.github/workflows/native.yaml
+    with:
+      version: ${{ needs.scope.outputs.version }}
+      name: candidate-native
+    permissions:
+      contents: read
+
   # Builds every executable, archive, checksum, SBOM and the audit catalogue (GoReleaser), the packages of them, and those of the
   # previous release (for the upgrade and the downgrade), and the executables of the install tier for both architectures. No token:
   # the build runs the build scripts and macros of every dependency. What it builds is what ships; a script of a dependency could
   # write into it, which the tag run bounds by hash (check-dist, check-packages) and the install tier by running it.
   build:
     name: build (GoReleaser and the packages, no credentials)
-    needs: scope
+    needs: [scope, native]
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -136,6 +148,15 @@ jobs:
           restore-keys: |
             release-${{ runner.os }}-
       - run: devbox run -- shellcheck deploy/verify/*.sh tools/release/*.sh
+      # The executables that GoReleaser cannot cross-compile, from the job `native`: tools/release/native-go.sh takes them from here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-native-arm64
+          path: dist/native/arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-native-amd64
+          path: dist/native/amd64
       - name: Build the executables and the packages of this tree
         run: |
           set -euo pipefail
