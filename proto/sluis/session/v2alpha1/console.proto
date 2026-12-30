@@ -1,0 +1,178 @@
+// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console, the token that
+// the console acts with, and the two steps of each action that ends or blocks something. `entry` routes none of it.
+//
+// The console is the sign-in client that `Boundary.console_client` names. It redeems the code of a sign-in with ConsoleSignIn and
+// not at the token endpoint, so no ID token, access token or refresh token of that client is ever made: the browser gets a sealed
+// cookie for the console's host, and OperatorToken turns the cookie into an access token for the audience `sessions` that lives
+// for minutes. The console keeps none, and hands none to the browser.
+//
+// With that token the console calls SessionsService and PersonsService, and the calls below that have an `Authorization` header.
+// For a token of the console's client `session` asks more than for any other: more than one factor, and for each call that ends,
+// blocks or releases a sign-in of at most 15 minutes ago. Policy can ask for more, and never for less. The ending calls of the
+// two services are refused to the console: it ends something in two steps.
+//
+// The two steps. Prepare says what would end and what stays, and seals exactly that into a handle, with the operator, their
+// sign-in, the person and an end after five minutes. Confirm takes the handle and does what it holds. A handle works once. What
+// began after Prepare is not in the handle, so it does not end: the answer counts it as left, and the operator prepares again.
+// Both steps check the token, the age of the sign-in, policy and the person anew.
+syntax = "proto3";
+
+package sluis.session.v2alpha1;
+
+import "google/protobuf/timestamp.proto";
+import "sluis/persons/v2alpha1/persons.proto";
+import "sluis/sessions/v2alpha1/sessions.proto";
+
+// ConsoleService is for the actor `console` alone.
+service ConsoleService {
+  rpc ConsoleSignIn(ConsoleSignInRequest) returns (ConsoleSignInResponse);                // redeems the code of the console's client for the cookie
+  rpc OperatorToken(OperatorTokenRequest) returns (OperatorTokenResponse);                // the cookie for a token of the operator
+  rpc PrepareEnd(PrepareEndRequest) returns (PrepareEndResponse);                         // what of a person would end (session.end and session.list)
+  rpc ConfirmEnd(ConfirmEndRequest) returns (ConfirmEndResponse);                         // ends it (session.end)
+  rpc PrepareHold(PrepareHoldRequest) returns (PrepareHoldResponse);                      // the hold of a person that Confirm places (person.hold)
+  rpc ConfirmHold(ConfirmHoldRequest) returns (ConfirmHoldResponse);                      // places it (person.hold)
+  rpc PrepareRemovePasskey(PrepareRemovePasskeyRequest) returns (PrepareRemovePasskeyResponse);  // the passkey that would go (person.passkey_remove and person.passkeys)
+  rpc ConfirmRemovePasskey(ConfirmRemovePasskeyRequest) returns (ConfirmRemovePasskeyResponse);  // removes it (person.passkey_remove)
+}
+
+message ConsoleSignInRequest {
+  string code = 1;           // the authorization code of the console's client
+  string redirect_uri = 2;   // the redirect URI the code was issued for
+  string code_verifier = 3;  // RFC 7636
+}
+
+message ConsoleSignInResponse {
+  string set_cookie = 1;  // the value of the Set-Cookie header, for the browser as it is
+}
+
+message OperatorTokenRequest {
+  string cookie = 1;  // the value of __Host-sluis_console
+}
+
+message OperatorTokenResponse {
+  string access_token = 1;                   // for the audience `sessions`; never for the browser
+  google.protobuf.Timestamp expires_at = 2;  // at most five minutes from now
+}
+
+// PrepareEndRequest names what to end as sluis.sessions.v2alpha1.EndRequest does: everything, or one entry of a list.
+message PrepareEndRequest {
+  string person = 1;   // "<upstream>/<subject claim value>"
+  bool all = 2;        // every sign-in, agent session and application; then list, session and agent are empty
+  uint32 session = 3;  // the number of one sign-in of list, counted from 1
+  string list = 4;     // the handle of the list that the number is of
+  uint32 agent = 5;    // the number of one agent session of list, counted from 1
+}
+
+message PrepareEndResponse {
+  string handle = 1;                                             // for ConfirmEnd; it works once, and for its operator only
+  google.protobuf.Timestamp expires_at = 2;                      // when the handle stops working
+  repeated sluis.sessions.v2alpha1.SignIn sign_ins = 3;          // the browser sign-ins that end, with every application under them
+  repeated sluis.sessions.v2alpha1.AgentSession agents = 4;      // the agent sessions that end
+  repeated sluis.sessions.v2alpha1.Application applications = 5;  // the applications and devices that end and are under no sign-in shown here
+  uint32 applications_end = 6;                                   // how many sessions of applications and devices end, those under a sign-in included
+  uint32 sign_ins_stay = 7;                                      // how many live sign-ins stay
+  uint32 agents_stay = 8;                                        // how many agent sessions stay
+  uint32 applications_stay = 9;                                  // how many sessions of applications and devices stay
+  bool more = 10;                                                // the person has more than was read: more stays than is counted
+}
+
+message ConfirmEndRequest {
+  string person = 1;  // the person of PrepareEnd
+  string handle = 2;  // its handle
+}
+
+message ConfirmEndResponse {
+  uint32 sign_ins_ended = 1;        // browser sign-ins that this call ended
+  uint32 applications_ended = 2;    // sessions of applications and devices that this call ended
+  uint32 agent_sessions_ended = 3;  // agent sessions that this call ended
+  // What still works of what the operator meant to end. After `all` it is every sign-in, agent session and application that the
+  // person has now, such as one that began after PrepareEnd. For one sign-in it is 1 when an application was signed in under it
+  // after PrepareEnd: then the sign-in stays whole. The two steps again end it.
+  uint32 left = 4;
+  bool incomplete = 5;  // not everything that was shown has ended, or it is not known: the two steps again go on
+}
+
+message PrepareHoldRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+  string reason = 2;  // as of sluis.persons.v2alpha1.HoldRequest; it is sealed in the handle
+}
+
+// PrepareHoldResponse. A hold refuses the next sign-in, refresh and exchange of the person, and ends nothing by itself: what ends
+// is shown and ended by PrepareEnd and ConfirmEnd.
+message PrepareHoldResponse {
+  string handle = 1;                         // for ConfirmHold; it works once, and for its operator only
+  google.protobuf.Timestamp expires_at = 2;  // when the handle stops working
+}
+
+message ConfirmHoldRequest {
+  string person = 1;  // the person of PrepareHold
+  string handle = 2;  // its handle
+}
+
+message ConfirmHoldResponse {
+  bool already_held = 1;    // the person was held before this call; the first reason stays
+  bool record_missing = 2;  // the person is held, and the audit record of this call is missing or does not name them
+}
+
+message PrepareRemovePasskeyRequest {
+  string person = 1;   // "<upstream>/<subject claim value>"
+  string passkey = 2;  // its id, or a beginning of it of at least 8 characters that fits one passkey
+}
+
+message PrepareRemovePasskeyResponse {
+  string handle = 1;                              // for ConfirmRemovePasskey; it works once, and for its operator only
+  google.protobuf.Timestamp expires_at = 2;       // when the handle stops working
+  sluis.persons.v2alpha1.Passkey passkey = 3;     // the passkey that goes
+  uint32 passkeys_stay = 4;                       // how many other passkeys the person has
+}
+
+message ConfirmRemovePasskeyRequest {
+  string person = 1;  // the person of PrepareRemovePasskey
+  string handle = 2;  // its handle
+}
+
+message ConfirmRemovePasskeyResponse {
+  string passkey = 1;   // its whole id
+  bool incomplete = 2;  // the removal is recorded and the passkey is still there: the two steps again finish it
+  uint32 left = 3;      // how many other passkeys the person has
+}
+
+// ConsoleCookie is what the cookie __Host-sluis_console holds, sealed at key@ under the boundary's cookie key. It proves nothing
+// by itself: `session` reads the session chain behind it at every OperatorToken. The client and the host are compared with the
+// declaration of that moment, so a cookie dies with the console that it was made for.
+message ConsoleCookie {
+  string client_id = 1;  // the console's client
+  string host = 2;       // the host that the cookie was set for
+  string tenant = 3;     // the operator's tenant
+  string sid = 4;        // the session chain of the sign-in
+  string subject = 5;    // the operator's subject
+}
+
+// Confirmation is what the handle of a Prepare holds, sealed at key@ under the boundary's cookie key. Confirm does what stands
+// here and nothing else.
+message Confirmation {
+  string action = 1;                         // the policy action that Confirm carries out
+  string operator = 2;                       // the subject of the operator who was shown it
+  string sid = 3;                            // the operator's sign-in at the console
+  string tenant = 4;                         // the tenant of both
+  string subject = 5;                        // the subject of the person it is about
+  google.protobuf.Timestamp expires_at = 6;  // when the handle stops working
+  bool all = 7;                              // the operator asked for everything, and not for one entry
+  repeated ConfirmedSignIn sign_ins = 8;     // the browser sign-ins that were shown
+  repeated string chains = 9;                // the sids of the shown applications and devices that are under no shown sign-in
+  repeated string agents = 10;               // the sids of the shown agent sessions
+  string reason = 11;                        // the reason of a hold
+  string passkey = 12;                       // the id of the passkey to remove
+}
+
+// ConfirmedSignIn is a browser sign-in as it was shown.
+message ConfirmedSignIn {
+  string id = 1;               // the BrowserSession
+  repeated string chains = 2;  // the sids of the applications under it
+}
+
+// ConfirmationUse is the kind ConfirmationUse: a handle that was used. The id is the hash of the handle's own id, so a second
+// create is a second use.
+message ConfirmationUse {
+  string action = 1;  // the policy action of the handle
+}

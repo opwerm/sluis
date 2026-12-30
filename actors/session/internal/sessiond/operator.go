@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
@@ -54,6 +55,7 @@ type operatorCall struct {
 	action   audit.Action
 	tenant   string
 	operator string // the operator's subject, empty before the token has said it
+	sid      string // the session chain of the operator's token
 	subject  *audit.Subject
 	account  string
 	upstream string
@@ -84,15 +86,24 @@ type operatorAsk struct {
 	everybody bool
 	// tighten is set for a call that only tightens (a hold): nothing about its audit record holds it back.
 	tighten bool
+	// twoSteps is set for the calls of the console's two steps (console_confirm.go), which take a token of the console's client
+	// and no other.
+	twoSteps bool
 }
 
 // sealOperatorList makes the handle of a list, "<id>.<base64url envelope>" as the list of a person's page.
 func (s *Service) sealOperatorList(ctx context.Context, l *sessionv2alpha1.OperatorSessionList) (string, error) {
+	return s.sealHandle(ctx, operatorListKind, l)
+}
+
+// sealHandle seals m under the boundary's cookie key at an address of the kind and a new id, and gives "<id>.<base64url
+// envelope>", which flowOfCookie reads.
+func (s *Service) sealHandle(ctx context.Context, kind string, m proto.Message) (string, error) {
 	id, err := randomID()
 	if err != nil {
 		return "", internal("random", err)
 	}
-	env, err := s.keys.sealFlow(ctx, operatorListKind, id, l)
+	env, err := s.keys.sealFlow(ctx, kind, id, m)
 	if err != nil {
 		return "", unavailable("key", err)
 	}
@@ -161,7 +172,7 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 		return nil, err
 	}
 	if t != nil {
-		c.tenant, c.operator = t.tenant, t.chain.GetSubject()
+		c.tenant, c.operator, c.sid = t.tenant, t.chain.GetSubject(), t.claims.SID
 		c.subject = personSubject(c.tenant, c.operator)
 		c.facts["client"], c.facts["jti"] = t.client.GetId(), t.claims.JTI
 	} else {
@@ -182,6 +193,10 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 	// The token's subject is the chain's: a token that says otherwise is not one of this session.
 	if !equal(t.claims.Sub, c.operator) {
 		return nil, s.refused(ctx, c, connect.CodeUnauthenticated, "token", reasonBearer)
+	}
+	console := isConsole(b, t.client)
+	if a.twoSteps && !console {
+		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "client", reasonBearerClient)
 	}
 	if !ok {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "person", reasonRequest)
@@ -218,6 +233,11 @@ func (s *Service) operatorCall(ctx context.Context, authorization, account strin
 			word, reason = "step_up", reasonStepUp
 		}
 		return nil, s.refused(ctx, c, connect.CodePermissionDenied, word, reason)
+	}
+	if console {
+		if err := s.holdConsole(ctx, c, a); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
@@ -341,28 +361,12 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	res := &sessionsv2alpha1.ListResponse{More: more, MoreApplications: moreChains, Unreadable: read.unreadable > 0}
 	list := &sessionv2alpha1.OperatorSessionList{Operator: c.operator, Tenant: c.tenant, Subject: subject, ExpiresAt: timestamppb.New(now.Add(formLife))}
 	for _, o := range shown {
-		started, ends, proved, passkey := signInTimes(o, life)
-		e := &sessionsv2alpha1.SignIn{
-			StartedAt: timestamppb.New(started), EndsAt: timestamppb.New(ends), ProvedAt: timestamppb.New(proved), Passkey: passkey,
-		}
-		for _, a := range apps[o.id] {
-			e.Applications = append(e.Applications, &sessionsv2alpha1.Application{Client: a.client, RefreshedAt: timestamppb.New(a.refreshed)})
-		}
-		res.SignIns = append(res.SignIns, e)
+		res.SignIns = append(res.SignIns, signInEntry(o, apps[o.id], life))
 		list.Targets = append(list.Targets, o.id)
 	}
 	res.MoreAgents = moreAgents
 	for _, a := range agents {
-		e := &sessionsv2alpha1.AgentSession{
-			Client: a.clientID, ResourceClient: a.rec.GetResourceClient(), Scopes: allowedScopes(a.rec.GetScope()),
-			StartedAt: timestamppb.New(consentedAt(a)), EndsAt: a.rec.GetEndsAt(), RefreshedAt: a.rec.GetRefreshedAt(),
-		}
-		for _, name := range e.Scopes {
-			if slices.Contains(a.rec.GetConsent().GetChangingScopes(), name) {
-				e.ChangingScopes = append(e.ChangingScopes, name)
-			}
-		}
-		res.Agents = append(res.Agents, e)
+		res.Agents = append(res.Agents, agentEntry(a))
 		list.AgentTargets = append(list.AgentTargets, a.id)
 	}
 	if res.List, err = s.sealOperatorList(ctx, list); err != nil {
@@ -376,6 +380,54 @@ func (s *Service) List(ctx context.Context, req *connect.Request[sessionsv2alpha
 	out := connect.NewResponse(res)
 	out.Header().Set("Cache-Control", "no-store")
 	return out, nil
+}
+
+// signInEntry is what an operator is told of a sign-in, with the applications under it.
+func signInEntry(o *browserSession, apps []appUse, life Lifetimes) *sessionsv2alpha1.SignIn {
+	started, ends, proved, passkey := signInTimes(o, life)
+	e := &sessionsv2alpha1.SignIn{
+		StartedAt: timestamppb.New(started), EndsAt: timestamppb.New(ends), ProvedAt: timestamppb.New(proved), Passkey: passkey,
+	}
+	for _, a := range apps {
+		e.Applications = append(e.Applications, applicationEntry(a))
+	}
+	return e
+}
+
+func applicationEntry(a appUse) *sessionsv2alpha1.Application {
+	return &sessionsv2alpha1.Application{Client: a.client, RefreshedAt: timestamppb.New(a.refreshed)}
+}
+
+// agentEntry is what an operator is told of an agent session.
+func agentEntry(a heldChain) *sessionsv2alpha1.AgentSession {
+	e := &sessionsv2alpha1.AgentSession{
+		Client: a.clientID, ResourceClient: a.rec.GetResourceClient(), Scopes: allowedScopes(a.rec.GetScope()),
+		StartedAt: timestamppb.New(consentedAt(a)), EndsAt: a.rec.GetEndsAt(), RefreshedAt: a.rec.GetRefreshedAt(),
+	}
+	for _, name := range e.Scopes {
+		if slices.Contains(a.rec.GetConsent().GetChangingScopes(), name) {
+			e.ChangingScopes = append(e.ChangingScopes, name)
+		}
+	}
+	return e
+}
+
+// endTarget is what an EndRequest and a PrepareEndRequest name: everything, or one entry of a list.
+type endTarget interface {
+	GetAll() bool
+	GetSession() uint32
+	GetList() string
+	GetAgent() uint32
+}
+
+// oneTarget says whether r names everything, with no number and no list, or one entry: the number of a sign-in or of an agent
+// session, with the list.
+func oneTarget(r endTarget) bool {
+	signIn, agent, listed := r.GetSession() != 0, r.GetAgent() != 0, r.GetList() != ""
+	if r.GetAll() {
+		return !signIn && !agent && !listed
+	}
+	return signIn != agent && listed
 }
 
 // End ends one sign-in or one agent session of another person, which a list of the same operator showed, or all of both.
@@ -394,9 +446,7 @@ func (s *Service) end(ctx context.Context, r *sessionsv2alpha1.EndRequest, enter
 	if c.root != nil && !r.GetAll() {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "session", reasonRequest)
 	}
-	// Either everything, with no number and no list, or one entry: the number of a sign-in or of an agent session, with the list.
-	signIn, agent, listed := r.GetSession() != 0, r.GetAgent() != 0, r.GetList() != ""
-	if r.GetAll() && (signIn || agent || listed) || !r.GetAll() && (signIn == agent || !listed) {
+	if !oneTarget(r) {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "session", reasonRequest)
 	}
 	subject, err := s.otherPerson(ctx, c)
@@ -423,36 +473,44 @@ func (s *Service) end(ctx context.Context, r *sessionsv2alpha1.EndRequest, enter
 				err = aerr
 			}
 		}
-	case agent:
+	case r.GetAgent() != 0:
 		agents, v, err = s.endListedAgent(ctx, c, subject, r, res)
 	default:
 		n, v, err = s.endListed(ctx, c, subject, r, res)
 	}
+	res.SignInsEnded, res.ApplicationsEnded = uint32(n.sessions), uint32(n.chains) //nolint:gosec // bounded by what one request can delete
+	res.AgentSessionsEnded = uint32(agents)
+	if res.Incomplete, err = s.recordEnd(ctx, c, n, agents, v, err); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+// recordEnd records what a call ended, by the verdict v it ended it with, and says whether it stopped at a bound (errNotAll).
+// The error it returns is the caller's answer.
+func (s *Service) recordEnd(ctx context.Context, c *operatorCall, n endedCount, agents int, v *verdict, err error) (incomplete bool, _ error) {
 	if v != nil {
 		c.v = *v
 	}
-	res.SignInsEnded, res.ApplicationsEnded = uint32(n.sessions), uint32(n.chains) //nolint:gosec // bounded by what one request can delete
-	res.AgentSessionsEnded = uint32(agents)
 	c.facts["sessions_ended"], c.facts["chains_ended"] = int64(n.sessions), int64(n.chains)
 	c.facts["agent_sessions_ended"] = int64(agents)
 	switch {
 	case errors.Is(err, errNotAll):
-		res.Incomplete = true
 		logRefusal(c.action, "incomplete", reasonIncomplete, "")
 		_ = s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), reason: reasonIncomplete, sluis: c.facts})
+		return true, nil
 	case errors.Is(err, errNoGrant):
-		return nil, s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)
+		return false, s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)
 	case errors.Is(err, errStaleList):
-		return nil, s.refused(ctx, c, connect.CodeFailedPrecondition, "list", reasonRequest)
+		return false, s.refused(ctx, c, connect.CodeFailedPrecondition, "list", reasonRequest)
 	case err != nil:
 		// Some of it may have ended: the record says how much, and the caller tries again.
 		_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
-		return nil, err
-	default:
-		// Ending is never held back by its record, as on the person's page: the sign-ins are over.
-		s.emit(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts})
+		return false, err
 	}
-	return connect.NewResponse(res), nil
+	// Ending is never held back by its record, as on the person's page: the sign-ins are over.
+	s.emit(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts})
+	return false, nil
 }
 
 // errStaleList says that the handle is not a list of this person that was shown to this operator a short time ago, or has
@@ -460,7 +518,7 @@ func (s *Service) end(ctx context.Context, r *sessionsv2alpha1.EndRequest, enter
 var errStaleList = errors.New("sessiond: not a list the number can be read from")
 
 // listedID is the id under the number in the operator's list of the request: a sign-in's, or with agent an agent session's.
-func (s *Service) listedID(ctx context.Context, c *operatorCall, subject string, r *sessionsv2alpha1.EndRequest, agent bool) (string, error) {
+func (s *Service) listedID(ctx context.Context, c *operatorCall, subject string, r endTarget, agent bool) (string, error) {
 	list, err := s.openOperatorList(ctx, r.GetList())
 	switch {
 	case errors.Is(err, errNotOurs):

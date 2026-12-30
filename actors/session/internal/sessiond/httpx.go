@@ -48,6 +48,11 @@ const (
 // /passkeys/signin and no other route.
 const SessionCookie = "__Host-sluis_session"
 
+// ConsoleCookie is the name of the cookie of an operator's sign-in at the console, on the console's host and no other. Its value
+// is sealed at key@ and proves nothing without the session chain it names (console.go). The console hands the value to
+// OperatorToken; entry never reads it for another route.
+const ConsoleCookie = "__Host-sluis_console"
+
 // cookieMaxAge is how long the browser keeps the sign-in cookie: as long as a pending sign-in lives.
 const cookieMaxAge = 10 * 60
 

@@ -52,6 +52,26 @@
    "refused_path": "device_verification_client"
   },
   {
+   "name": "the client of the console",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  console_client: console\n",
+   "read": {
+    "name": "dev",
+    "kind": "environment",
+    "level": "L2",
+    "environment": "production",
+    "issuer": "https://sluis.example.test",
+    "uid_block": 0,
+    "default_tenant": "",
+    "console_client": "console",
+    "declared_kinds": []
+   }
+  },
+  {
+   "name": "a console client that is no client id",
+   "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  console_client: \"The Console\"\n",
+   "refused_path": "console_client"
+  },
+  {
    "name": "the trust domain of the workloads",
    "payload": "default:\n  name: dev\n  kind: environment\n  level: L2\n  environment: production\n  issuer: https://sluis.example.test\n  trust_domain: example.test\n",
    "read": {

@@ -34,6 +34,7 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 				UIDBlock      uint32   `json:"uid_block"`
 				DefaultTenant string   `json:"default_tenant"`
 				DeviceClient  string   `json:"device_verification_client"`
+				ConsoleClient string   `json:"console_client"`
 				TrustDomain   string   `json:"trust_domain"`
 				DeclaredKinds []string `json:"declared_kinds"`
 				ACRValues     []string `json:"acr_values_supported"`
@@ -73,6 +74,9 @@ func TestBoundaryPayloadVectors(t *testing.T) {
 			if b.GetDeviceVerificationClient() != w.DeviceClient {
 				t.Errorf("device_verification_client = %q, want %q", b.GetDeviceVerificationClient(), w.DeviceClient)
 			}
+			if b.GetConsoleClient() != w.ConsoleClient {
+				t.Errorf("console_client = %q, want %q", b.GetConsoleClient(), w.ConsoleClient)
+			}
 			if b.GetTrustDomain() != w.TrustDomain {
 				t.Errorf("trust_domain = %q, want %q", b.GetTrustDomain(), w.TrustDomain)
 			}
@@ -99,6 +103,7 @@ func TestKeyReadsEveryFieldOfABoundary(t *testing.T) {
   declared_kinds: [KeyPlan]
   default_tenant: acme
   device_verification_client: sluis-cli
+  console_client: console
   acr_values_supported: [mfa]
   token_certificate: true
   agent_sessions_per_client: 20

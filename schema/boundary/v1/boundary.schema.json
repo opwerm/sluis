@@ -104,6 +104,14 @@
           ],
           "pattern": "^$|^[a-z0-9._-]{1,255}$",
           "description": "the SPIFFE trust domain of the boundary, the first part of the name of each of its workloads (0022, 0109): lower-case letters, digits, `.`, `-` and `_`, such as \"prod.example.com\". Empty is a boundary that names no workload."
+        },
+        "console_client": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^$|^[a-z0-9._-]{1,128}$",
+          "description": "The client that operators sign in to the console with (0111): a public client whose redirects are all on the console's own host, which is not the issuer's. `session` gives this client no token, only the cookie of the console, and asks more of its operators than of any other client's. Empty, which is the default: there is no console."
         }
       },
       "required": [

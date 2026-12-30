@@ -1251,3 +1251,87 @@ requirements:
     tests: [actors/session/internal/sessiond/persons_people_test.go]
     verification:
       - {kind: integration-test, ref: "the call on the admin socket is not implemented, and policy refuses the action to root on a node"}
+  - id: REQ-SUBJ-090
+    area: SUBJ
+    statement: "session MUST answer a sign-in at the client of the console with a sealed cookie for the console's host, and with no token."
+    rationale: "A token in the browser, or one that somebody else redeems, would act for the operator outside the rules of the console (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_test.go, actors/store/src/config/rules.rs]
+    verification:
+      - {kind: integration-test, ref: "a sign-in signs no token, the token endpoint refuses the client with every grant, and a client that is not public on one host of its own is no console"}
+  - id: REQ-SUBJ-091
+    area: SUBJ
+    statement: "session MUST give a token of an operator for the audience sessions to the actor console alone, for at most five minutes, and only when the sign-in behind the cookie lives, had more than one factor and is allowed by policy."
+    rationale: "The console can then do no more than its operator, and a stolen cookie is worth nothing without the console (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_test.go, actors/session/internal/sessiond/console_confirm_test.go]
+    verification:
+      - {kind: integration-test, ref: "refused: another actor, a cookie of another client, host or tenant, a sign-in that ended in eight ways, one factor, a held operator, and policy at each of its two questions"}
+  - id: REQ-SUBJ-092
+    area: SUBJ
+    statement: "session MUST refuse to the console every action but reading when its operator signed in with one factor or more than 15 minutes ago, also when policy allows it."
+    rationale: "Somebody at an unlocked computer could block everybody, and a rule that is forgotten must not open that (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_test.go, actors/session/internal/sessiond/console_confirm_test.go]
+    verification:
+      - {kind: integration-test, ref: "each action works at 15 minutes and is refused a second later under a policy that allows everything; a token of the command line keeps its rules"}
+  - id: REQ-SUBJ-093
+    area: SUBJ
+    statement: "session MUST carry out an ending or a hold for the console in two calls, of which the first changes nothing and shows what the second does."
+    rationale: "An operator who sees what ends does not end the wrong thing, and the owner of the data is the one who says it (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_test.go, actors/session/internal/sessiond/console_confirm_test.go]
+    verification:
+      - {kind: integration-test, ref: "a sign-in, an agent session, a passkey and a hold in two steps; the calls that do it in one are refused to the console"}
+  - id: REQ-SUBJ-094
+    area: SUBJ
+    statement: "session MUST NOT end, in the second of the two calls, anything that the first one did not show."
+    rationale: "What began in between was never confirmed, so it stays and is counted, and the operator looks again (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_confirm_test.go]
+    verification:
+      - {kind: integration-test, ref: "a new sign-in, a new agent session and a shown sign-in with a new application under it stay, and the answer counts them"}
+  - id: REQ-SUBJ-095
+    area: SUBJ
+    statement: "session MUST take the handle of the first call once, for five minutes, and only from the sign-in that it was made for and about the same person and action."
+    rationale: "A handle that is copied, kept or sent again must not end anything (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_confirm_test.go]
+    verification:
+      - {kind: integration-test, ref: "refused: a second use, eight uses at one moment but one, another operator, another sign-in of theirs, another person or action, an altered handle, and one after its end"}

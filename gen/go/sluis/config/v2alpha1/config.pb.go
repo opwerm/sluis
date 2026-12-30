@@ -66,7 +66,11 @@ type Boundary struct {
 	AgentSessionsPerClient uint32 `protobuf:"varint,12,opt,name=agent_sessions_per_client,json=agentSessionsPerClient,proto3" json:"agent_sessions_per_client,omitempty"`
 	// the SPIFFE trust domain of the boundary, the first part of the name of each of its workloads (0022, 0109): lower-case
 	// letters, digits, `.`, `-` and `_`, such as "prod.example.com". Empty is a boundary that names no workload.
-	TrustDomain   string `protobuf:"bytes,13,opt,name=trust_domain,json=trustDomain,proto3" json:"trust_domain,omitempty"`
+	TrustDomain string `protobuf:"bytes,13,opt,name=trust_domain,json=trustDomain,proto3" json:"trust_domain,omitempty"`
+	// The client that operators sign in to the console with (0111): a public client whose redirects are all on the console's own
+	// host, which is not the issuer's. `session` gives this client no token, only the cookie of the console, and asks more of its
+	// operators than of any other client's. Empty, which is the default: there is no console.
+	ConsoleClient string `protobuf:"bytes,14,opt,name=console_client,json=consoleClient,proto3" json:"console_client,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,6 +192,13 @@ func (x *Boundary) GetAgentSessionsPerClient() uint32 {
 func (x *Boundary) GetTrustDomain() string {
 	if x != nil {
 		return x.TrustDomain
+	}
+	return ""
+}
+
+func (x *Boundary) GetConsoleClient() string {
+	if x != nil {
+		return x.ConsoleClient
 	}
 	return ""
 }
@@ -2840,7 +2851,7 @@ var File_sluis_config_v2alpha1_config_proto protoreflect.FileDescriptor
 
 const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	"\n" +
-	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\xd7\x05\n" +
+	"\"sluis/config/v2alpha1/config.proto\x12\x15sluis.config.v2alpha1\x1a\x1bbuf/validate/validate.proto\x1a\x1egoogle/protobuf/duration.proto\"\x9e\x06\n" +
 	"\bBoundary\x12\x1a\n" +
 	"\x04name\x18\x01 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12\x1a\n" +
 	"\x04kind\x18\x02 \x01(\tB\x06\xbaH\x03\xc8\x01\x01R\x04kind\x12\x1c\n" +
@@ -2856,7 +2867,8 @@ const file_sluis_config_v2alpha1_config_proto_rawDesc = "" +
 	" \x01(\bR\x10tokenCertificate\x12\\\n" +
 	"\x1adevice_verification_client\x18\v \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\x18deviceVerificationClient\x129\n" +
 	"\x19agent_sessions_per_client\x18\f \x01(\rR\x16agentSessionsPerClient\x12A\n" +
-	"\ftrust_domain\x18\r \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,255}$R\vtrustDomain\"\x93\x03\n" +
+	"\ftrust_domain\x18\r \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,255}$R\vtrustDomain\x12E\n" +
+	"\x0econsole_client\x18\x0e \x01(\tB\x1e\xbaH\x1br\x192\x17^$|^[a-z0-9._-]{1,128}$R\rconsoleClient\"\x93\x03\n" +
 	"\aKeyPlan\x12A\n" +
 	"\bpurposes\x18\x01 \x03(\v2%.sluis.config.v2alpha1.KeyPurposePlanR\bpurposes\x12>\n" +
 	"\tcache_ttl\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\x06\xbaH\x03\xc8\x01\x01R\bcacheTtl\x12P\n" +

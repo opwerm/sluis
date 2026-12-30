@@ -139,9 +139,9 @@ func (s *Service) now() time.Time {
 }
 
 // ServerConfig is the configuration of the server on socket: the actor's registry name and the call-graph check that
-// registry.MayCall gives (the default of the kit). entry and console may call; nobody else.
+// registry.MayCall gives, with ConsoleService for console alone (mayCall). entry and console may call; nobody else.
 func (s *Service) ServerConfig(socket string) rpc.ServerConfig {
-	return rpc.ServerConfig{Actor: Actor, Boundary: s.opts.Boundary, Socket: socket, Mode: 0o660}
+	return rpc.ServerConfig{Actor: Actor, Boundary: s.opts.Boundary, Socket: socket, Mode: 0o660, Allow: mayCall}
 }
 
 // Handler returns the handler of the contract under cfg's interceptor.
@@ -191,7 +191,7 @@ func (s *Service) serve(ctx context.Context, cfg rpc.ServerConfig) error {
 			slog.Error("the counters are not served", "error", fmt.Sprintf("%T", err))
 		}
 	})
-	err := rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg), s.PersonsHandler(cfg))
+	err := rpc.Serve(ctx, cfg, s.Handler(cfg), s.SessionsHandler(cfg), s.PersonsHandler(cfg), s.ConsoleHandler(cfg))
 	cancel()
 	beside.Wait()
 	return errors.Join(err, admin)

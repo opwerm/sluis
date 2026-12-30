@@ -104,6 +104,7 @@ type env struct {
 	client    sessionv2alpha1connect.SessionServiceClient
 	sessions  sessionsv2alpha1connect.SessionsServiceClient
 	persons   personsv2alpha1connect.PersonsServiceClient
+	console   sessionv2alpha1connect.ConsoleServiceClient
 	store     *fakeStore
 	key       *fakeKey
 	policy    *fakePolicy
@@ -217,7 +218,7 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- rpc.Serve(ctx, scfg, svc.Handler(scfg), svc.SessionsHandler(scfg), svc.PersonsHandler(scfg))
+		done <- rpc.Serve(ctx, scfg, svc.Handler(scfg), svc.SessionsHandler(scfg), svc.PersonsHandler(scfg), svc.ConsoleHandler(scfg))
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -238,6 +239,7 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 	e.client = sessionv2alpha1connect.NewSessionServiceClient(ch, curl, rpc.ClientOptions()...)
 	e.sessions = sessionsv2alpha1connect.NewSessionsServiceClient(ch, curl, rpc.ClientOptions()...)
 	e.persons = personsv2alpha1connect.NewPersonsServiceClient(ch, curl, rpc.ClientOptions()...)
+	e.console = sessionv2alpha1connect.NewConsoleServiceClient(ch, curl, rpc.ClientOptions()...)
 	return e
 }
 
