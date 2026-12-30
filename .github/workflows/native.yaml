@@ -1,0 +1,68 @@
+# The executables that link a C library (deploy/boards/native.list: the card driver), built and tested natively. They cannot be
+# cross-compiled, so each architecture builds its own on a hosted runner, inside the Ubuntu 22.04 userland (ADR 0013), whose glibc is
+# older than any supported system's; a test holds their symbols to GLIBC_2.34, so they run on every supported glibc. The job vets and
+# tests the package with cgo and the card build in (a fake card; hardware.yaml runs the test against a real one, by hand), builds it at
+# the version it is asked for, and checks what it links.
+#
+# It has no trigger of its own: checks.yaml calls it for the boards deploy and for the rehearsal of the release, candidate.yaml for a
+# candidate and preview.yaml for the preview packages. Their GoReleaser takes the executables from the artifacts, unpacked into
+# dist/native/<arch> (tools/release/native-go.sh), and refuses those of another version.
+#
+# Safety. The job holds `contents: read`, no token and no cache: what it builds ships.
+name: Native
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to stamp, without a v
+        type: string
+        required: true
+      arches:
+        description: The architectures, a JSON list
+        type: string
+        default: '["arm64","amd64"]'
+      name:
+        description: The start of the names of the artifacts, <name>-<arch>. One run may call this workflow more than once
+        type: string
+        required: true
+      retention-days:
+        description: How long the artifacts are kept
+        type: number
+        default: 1
+
+permissions: {}
+
+jobs:
+  native:
+    name: '${{ matrix.arch }} (card driver in Ubuntu 22.04, cgo)'
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(inputs.arches) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: deploy/boards/native-build.sh
+        env:
+          SLUIS_VERSION: ${{ inputs.version }}
+      # The Go toolchain that native-build.sh installed runs the test that holds the glibc symbols to the floor.
+      - name: Hold the glibc symbols of the executables to the floor
+        env:
+          SLUIS_NATIVE_DIST: dist/native/${{ matrix.arch }}
+        run: |
+          export PATH=/usr/local/go/bin:$PATH GOFLAGS=-buildvcs=false GOTOOLCHAIN=local CGO_ENABLED=1
+          go test -count=1 -v -run '^TestNativeExecutablesStayWithinTheGlibcFloor$' ./tools/gen/units
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.name }}-${{ matrix.arch }}
+          # A re-run of this job (gh run rerun --failed) uploads again.
+          overwrite: true
+          path: dist/native/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}

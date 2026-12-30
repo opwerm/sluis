@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/goreleaser/nfpm/v2/files"
 
 	. "sluis.id/tools/release/pkgs" //nolint:revive // the tool and the library are one program in two modules
+	"sluis.id/tools/release/pkgs/elftest"
 )
 
 // These tests build the packages of the real plan (the images list and the actor registry of this tree) with the nfpm library from
@@ -490,8 +492,19 @@ func TestADriverPackageInstallsNoServiceForAnOperator(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(pk.Depends) != 1 || pk.Depends[0].Name != s.Owner || pk.Depends[0].Op != "=" {
-			t.Errorf("%s depends on %v, want its owner %s alone, exactly", s.Name, pk.Depends, s.Owner)
+		// The card driver also needs the card service of the system, and no other driver needs anything of it.
+		want := []string{s.Owner + " = 2.0.0~alpha.1"}
+		if s.Name == "sluis-driver-key-yubikey-piv" {
+			want = append(want, "glibc >= 2.34", "pcsc-lite", "pcsc-lite-ccid", "pcsc-lite-libs", "polkit")
+		}
+		var got []string
+		for _, d := range pk.Depends {
+			got = append(got, d.Raw)
+		}
+		sort.Strings(got)
+		sort.Strings(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s depends on %q, want %q", s.Name, got, want)
 		}
 		for _, f := range pk.Files {
 			if strings.Contains(f.Path, "systemd") {
@@ -1433,4 +1446,106 @@ func TestADeclarationOfAGroupThatDiffersOrASecondMakerOfAUserIsCaught(t *testing
 	})
 	d, o = build(t, two, nil)
 	mustFind(t, problemsOf(t, d, o, two), "the user sluis-store-dev is made by both", "a user is one package's")
+}
+
+// The package of the card driver may ship the card form of key@ and the locks of the card service only where nothing reads them, it
+// must hold the driver that the native build made, and the names of its dependencies are those of the family.
+//
+// verifies: REQ-DEPLOY-064
+func TestACardPackageThatChangesTheBoardIsCaught(t *testing.T) {
+	const name, dir = "sluis-driver-key-yubikey-piv", "/usr/share/sluis/key-yubikey-piv/"
+	specs, dist, out := unitPlan(t)
+	mustPass(t, dist, out, specs)
+	var card Spec
+	for _, s := range specs {
+		if s.Name == name {
+			card = s
+		}
+	}
+	for _, f := range Formats {
+		pk, err := ReadPackage(filepath.Join(out, FileName(name, testVersion, f, "arm64")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held := map[string]bool{}
+		for _, fl := range pk.Files {
+			held[fl.Path] = true
+		}
+		// The directories are the package's too, or `rpm -e` would leave them.
+		for _, p := range []string{dir + "sluis-key@.service", dir + "pcscd-socket.conf", dir + "pcsc-polkit.rules", "/usr/share/sluis", "/usr/share/sluis/key-yubikey-piv", "/usr/libexec/sluis/drivers/key/yubikey-piv"} {
+			if !held[p] {
+				t.Errorf("the .%s does not hold %s", f, p)
+			}
+		}
+	}
+
+	move := func(from, to string) func(*Spec) {
+		return func(s *Spec) {
+			for i := range s.Extra {
+				if s.Extra[i].Path == dir+from {
+					s.Extra[i].Path = to
+				}
+			}
+		}
+	}
+	for what, tc := range map[string]struct {
+		change func(*Spec)
+		want   string
+	}{
+		"the card form of key@ in use":       {move("sluis-key@.service", "/usr/lib/systemd/system/sluis-key@.service"), "has an [Install] section"},
+		"the card form of key@ in /etc":      {move("sluis-key@.service", "/etc/systemd/system/sluis-key@.service"), "outside the places a package installs into"},
+		"the lock of the card socket in use": {move("pcscd-socket.conf", "/etc/systemd/system/pcscd.socket.d/10-sluis.conf"), "outside the places a package installs into"},
+		"the same below /usr/lib":            {move("pcscd-socket.conf", "/usr/lib/systemd/system/pcscd.socket.d/10-sluis.conf"), "not a template service"},
+		"the polkit rule in use":             {move("pcsc-polkit.rules", "/usr/share/polkit-1/rules.d/49-sluis-pcsc.rules"), "outside the places a package installs into"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			bad := mutate(specs, name, tc.change)
+			dist, out := build(t, bad, nil)
+			mustFind(t, problemsOf(t, dist, out, bad), name+"_", tc.want)
+		})
+	}
+	t.Run("the card files in another package", func(t *testing.T) {
+		bad := mutate(specs, "sluis-key", func(s *Spec) {
+			s.Extra = append(s.Extra, File{Path: dir + "x", Mode: 0o644, Body: "x"})
+		})
+		dist, out := build(t, bad, nil)
+		mustFind(t, problemsOf(t, dist, out, bad), "sluis-key_", "outside the places a package installs into")
+	})
+	for what, tc := range map[string]struct {
+		exe  []byte
+		want string
+	}{
+		"a driver that was cross-compiled": {fakeELF(elf.EM_AARCH64, testVersion), "could not open a card"},
+		"a driver for a newer glibc":       {elftest.Dynamic(elf.EM_AARCH64, testVersion, elftest.CardLibraries, "GLIBC_2.38"), "newer than the floor GLIBC_2.34"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			dist := fakeDist(t, testVersion, specs)
+			writeBadArchive(t, dist, card, "arm64", tc.exe)
+			out := filepath.Join(t.TempDir(), "p")
+			if err := (&Builder{Dist: dist, Out: out, Version: testVersion, Specs: specs}).Build(); err != nil {
+				t.Fatal(err)
+			}
+			mustFind(t, problemsOf(t, dist, out, specs), name+"_", tc.want)
+		})
+	}
+	// The name of the other family in a package: the package manager would find nothing of that name.
+	for _, tc := range []struct {
+		f        Format
+		from, to string
+	}{{RPM, "pcsc-lite", "pcscd"}, {Deb, "pcscd", "pcsc-lite"}} {
+		t.Run(string(tc.f)+" with the name "+tc.to, func(t *testing.T) {
+			dist, out := build(t, specs, func(s Spec, f Format, info *nfpm.Info) {
+				if s.Name == name && f == tc.f {
+					for i, d := range info.Depends {
+						if d == tc.from {
+							info.Depends[i] = tc.to
+						}
+					}
+				}
+			})
+			p := problemsOf(t, dist, out, specs)
+			mustFind(t, p, name+"_", "."+string(tc.f), "nor on the list of External dependencies")
+			mustFind(t, p, name+"_", "the dependencies differ")
+		})
+	}
 }

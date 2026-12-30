@@ -17,11 +17,13 @@ import (
 // The tag run (release.yaml) promotes its artifacts and builds nothing (release_rules_test.go).
 
 type candJob struct {
-	Needs       any    `yaml:"needs"`
-	RunsOn      any    `yaml:"runs-on"`
-	Permissions any    `yaml:"permissions"`
-	If          string `yaml:"if"`
-	ContinueOn  any    `yaml:"continue-on-error"`
+	Uses        string         `yaml:"uses"`
+	With        map[string]any `yaml:"with"`
+	Needs       any            `yaml:"needs"`
+	RunsOn      any            `yaml:"runs-on"`
+	Permissions any            `yaml:"permissions"`
+	If          string         `yaml:"if"`
+	ContinueOn  any            `yaml:"continue-on-error"`
 	Strategy    struct {
 		Matrix struct {
 			Include []map[string]any `yaml:"include"`
@@ -79,6 +81,13 @@ func candidateProblems(w candWF, raw string) []string {
 			if scope != "contents" || level != "read" {
 				out = append(out, fmt.Sprintf("job %s has the permission %s: %v; a candidate job reads contents and nothing else", id, scope, level))
 			}
+		}
+		// The native build is a workflow of its own, held to its rules by TestTheNativeWorkflowFollowsItsRules.
+		if j.Uses != "" {
+			if j.Uses != nativeWorkflow {
+				out = append(out, fmt.Sprintf("job %s calls %s: a candidate calls the native build alone", id, j.Uses))
+			}
+			continue
 		}
 		runners := []string{}
 		switch r := j.RunsOn.(type) {
@@ -171,7 +180,7 @@ func TestTheCandidateWorkflowFollowsItsRules(t *testing.T) {
 		t.Errorf("%v", p)
 	}
 	// What it does: the jobs, in an order that cannot skip the install tier or the gate, and the three artifacts the tag run takes.
-	for job, needs := range map[string][]string{"build": {"scope"}, "install": {"build"}, "candidate": {"build", "install"}} {
+	for job, needs := range map[string][]string{"native": {"scope"}, "build": {"scope", "native"}, "install": {"build"}, "candidate": {"build", "install"}} {
 		for _, n := range needs {
 			got := []string{}
 			switch v := w.Jobs[job].Needs.(type) {

@@ -32,6 +32,7 @@ type Exec struct {
 	Archive string // the archive name prefix: sluis-actor-store, sluis
 	Bin     string // the file name in the archive
 	Dest    string // /usr/libexec/sluis/actors/store
+	Native  bool   // it links a C library, so the native build made it (native.go); every other one is static
 }
 
 // Spec is one package, for every architecture and both Formats.
@@ -43,7 +44,7 @@ type Spec struct {
 	Owner       string   // a driver package: the package of its owner
 	Needs       []string // the packages of the release this one depends on, each at the exact version of the release
 	Weak        []string // the packages of the release this one recommends, at the exact version: the edges of WeakEdges, and no other
-	Extra       []File   // other files of the package: the units, the sysusers.d and tmpfiles.d file (AttachUnits): path, mode, content
+	Extra       []File   // other files of the package: the units, the sysusers.d and tmpfiles.d file, the card files (AttachUnits): path, mode, content
 	Units       []string // the template units the package ships (sluis-key@.service)
 	Scripts     map[string]string
 }
@@ -55,7 +56,8 @@ type File struct {
 	Body string
 }
 
-// ImageEntry is the part of a row of deploy/release/images.yaml that the plan needs.
+// ImageEntry is the part of a row of deploy/release/images.yaml that the plan needs: of an image, or of a native executable, which has
+// an archive and no image.
 type ImageEntry struct {
 	Name    string   `yaml:"name"`
 	Package string   `yaml:"package"`
@@ -65,7 +67,7 @@ type ImageEntry struct {
 }
 
 // LoadImages reads the list of the images, which is generated from the tree and so lists every executable of actors/ and
-// drivers/ that the release builds with GoReleaser. The card driver is built in the native job and is in no list yet.
+// drivers/: those with an image, and the ones the native build makes (the card driver), which are a list of their own.
 func LoadImages(p string) ([]ImageEntry, error) {
 	raw, err := os.ReadFile(p) //nolint:gosec // the repository's own file
 	if err != nil {
@@ -73,6 +75,7 @@ func LoadImages(p string) ([]ImageEntry, error) {
 	}
 	var l struct {
 		Images []ImageEntry `yaml:"images"`
+		Native []ImageEntry `yaml:"native"`
 	}
 	if err := yaml.Unmarshal(raw, &l); err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
@@ -86,8 +89,17 @@ func LoadImages(p string) ([]ImageEntry, error) {
 	if len(res) == 0 {
 		return nil, fmt.Errorf("%s lists no image built from an archive: an empty release is a failure", p)
 	}
+	for _, n := range l.Native {
+		if n.Source != sourceNative {
+			return nil, fmt.Errorf("%s: %s is in the list of the native executables with the source %q", p, n.Name, n.Source)
+		}
+		res = append(res, n)
+	}
 	return res, nil
 }
+
+// sourceNative is the source of an executable that the native build made.
+const sourceNative = "native"
 
 // Actor is a row of the actor registry that the plan needs: docs/architecture/actors.yaml is its source, and the Go registry
 // of kits/go/registry is generated from it. This tool is a Go module of its own and reads the source.
@@ -211,7 +223,7 @@ func Plan(images []ImageEntry, actors []Actor) ([]Spec, error) {
 		}
 		dest := im.Files[0]
 		rel := strings.TrimPrefix(dest, "/usr/libexec/sluis/")
-		ex := Exec{Archive: im.Package, Bin: im.Bin, Dest: dest}
+		ex := Exec{Archive: im.Package, Bin: im.Bin, Dest: dest, Native: im.Source == sourceNative}
 		switch parts := strings.Split(rel, "/"); {
 		case len(parts) == 2 && parts[0] == "actors":
 			a, ok := byActor[parts[1]]
