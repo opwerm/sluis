@@ -450,7 +450,7 @@ requirements:
     rationale: "The bundle is static and the sign-in and refusal pages belong to signin, so the console has no markup to inject into (ADR 0027)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []

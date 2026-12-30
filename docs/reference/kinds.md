@@ -290,7 +290,7 @@ The installation's own clients and resources. An exportable client is marked her
 
 - **Class:** config; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
-- **Readers:** [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer).
+- **Readers:** [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`signer`](/reference/actors/#signer), [`console`](/reference/actors/#console).
 - **Exportable:** no; **backed up:** no.
 - **Links:** [`InstallationClientSecret`](#installationclientsecret), [`ClientSecret`](#clientsecret), [`ClientSecretExport`](#clientsecretexport), [`Branding`](#branding), [`FrontHost`](#fronthost).
 

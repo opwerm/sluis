@@ -759,6 +759,7 @@ var storeRules = map[string]map[string]uint32{
 		"front-host":                       0x0000_0043, // get list watch
 		"grant-vocabulary":                 0x0000_0043, // get list watch
 		"held-change":                      0x0000_0003, // get list
+		"installation-client":              0x0000_0043, // get list watch
 		"issued-certificate":               0x0000_0003, // get list
 		"issued-ssh-certificate":           0x0000_0003, // get list
 		"lease":                            0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)

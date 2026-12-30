@@ -472,7 +472,7 @@ kinds:
     profile: Fixed
     links: [InstallationClientSecret, ClientSecret, ClientSecretExport, Branding, FrontHost]
     writer: IaC
-    readers: [entry, signin, exchange, signer]
+    readers: [entry, signin, exchange, signer, console]
     exportable: no
     backed_up: no
     notes: "The installation's own clients and resources. An exportable client is marked here."
