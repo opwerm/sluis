@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use connectrpc::ConnectError;
 use connectrpc::client::CallOptions;
-use connectrpc::error::ErrorCode;
 use http::HeaderValue;
 use sluis_kit::{Transport, dial};
 use sluis_proto::sluis::console::v2alpha1::Reason;
@@ -24,7 +23,10 @@ use sluis_proto::sluis::sessions::v2alpha1::SessionsServiceClient;
 use crate::refuse::{of_session, of_sign_in, refuse};
 use crate::signin;
 
-/// How long `session` may take for one call. A call of `entry` that ends sooner takes this one with it.
+/// How long `session` may take for one call. It is told this limit, and stops the work that can be long (an ending of many sign-ins) a
+/// few seconds before it, to answer with what it did and what is left. So the limits have an order: `session` stops first, then the
+/// console gives up, then `entry` does (its `CALL`). In another order the page hears "unavailable" about work that was done, and the
+/// work is cut off. A call of `entry` with less time left than this lowers what `session` is told.
 pub const CALL: Duration = Duration::from_secs(20);
 
 /// The clients of the services of `session`, all on its one socket.
@@ -33,7 +35,6 @@ pub struct Session {
     pub(crate) console: ConsoleServiceClient<Transport>,
     pub(crate) sessions: SessionsServiceClient<Transport>,
     pub(crate) persons: PersonsServiceClient<Transport>,
-    call: Duration,
 }
 
 /// A token of the operator, for one call of a page. It has no `Debug` and no `Display`, so that no log line and no error can hold it by
@@ -58,11 +59,12 @@ impl Session {
     #[must_use]
     pub fn with_limit(socket: &Path, call: Duration) -> Self {
         let c = dial(socket);
+        // The limit is of the clients and not of each call, so that no call can be made without it.
+        let config = || c.config().with_default_timeout(call);
         Self {
-            console: ConsoleServiceClient::new(c.transport(), c.config()),
-            sessions: SessionsServiceClient::new(c.transport(), c.config()),
-            persons: PersonsServiceClient::new(c.transport(), c.config()),
-            call,
+            console: ConsoleServiceClient::new(c.transport(), config()),
+            sessions: SessionsServiceClient::new(c.transport(), config()),
+            persons: PersonsServiceClient::new(c.transport(), config()),
         }
     }
 
@@ -80,10 +82,7 @@ impl Session {
             cookie,
             ..OperatorTokenRequest::default()
         };
-        let t = self
-            .wait(self.console.operator_token(r))
-            .await?
-            .into_owned();
+        let t = wait(self.console.operator_token(r)).await?.into_owned();
         let mut h = HeaderValue::from_maybe_shared(format!("Bearer {}", t.access_token))
             .map_err(|_| refuse(Reason::REASON_FAILED))?;
         h.set_sensitive(true);
@@ -103,9 +102,7 @@ impl Session {
             cookie,
             ..OperatorRequest::default()
         };
-        self.wait(self.console.operator(r))
-            .await
-            .map(|r| r.into_owned())
+        wait(self.console.operator(r)).await.map(|r| r.into_owned())
     }
 
     /// Ends the sign-in at the console, so that a copy of its cookie works no more. Without a cookie there is none, and `session` is not
@@ -123,7 +120,7 @@ impl Session {
             cookie,
             ..ConsoleSignOutRequest::default()
         };
-        let got = self.wait(self.console.console_sign_out(r)).await?;
+        let got = wait(self.console.console_sign_out(r)).await?;
         if got.into_owned().not_ended {
             tracing::warn!("policy gave no right to end a sign-in at the console");
         }
@@ -149,7 +146,8 @@ impl Session {
             ..ConsoleSignInRequest::default()
         };
         let got = self
-            .answer(self.console.console_sign_in(r))
+            .console
+            .console_sign_in(r)
             .await
             .map_err(|e| of_sign_in(&e))?
             .into_owned();
@@ -160,22 +158,11 @@ impl Session {
             Err(refuse(Reason::REASON_FAILED))
         }
     }
+}
 
-    /// The answer of a call of `session`, or the refusal of the contract for the one it gave.
-    pub(crate) async fn wait<T>(
-        &self,
-        call: impl Future<Output = Result<T, ConnectError>>,
-    ) -> Result<T, ConnectError> {
-        self.answer(call).await.map_err(|e| of_session(&e))
-    }
-
-    async fn answer<T>(
-        &self,
-        call: impl Future<Output = Result<T, ConnectError>>,
-    ) -> Result<T, ConnectError> {
-        match tokio::time::timeout(self.call, call).await {
-            Ok(r) => r,
-            Err(_) => Err(ConnectError::new(ErrorCode::DeadlineExceeded, "session")),
-        }
-    }
+/// The answer of a call of `session`, or the refusal of the contract for the one it gave.
+pub(crate) async fn wait<T>(
+    call: impl Future<Output = Result<T, ConnectError>>,
+) -> Result<T, ConnectError> {
+    call.await.map_err(|e| of_session(&e))
 }

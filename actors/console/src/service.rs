@@ -17,7 +17,7 @@ use sluis_proto::sluis::sessions::v2alpha1 as sessions;
 
 use crate::checks::{self, COOKIE};
 use crate::config::{Config, Console};
-use crate::owner::{Session, Token};
+use crate::owner::{Session, Token, wait};
 use crate::people;
 use crate::refuse::refuse;
 use crate::signin::{self, FLOW_COOKIE};
@@ -86,7 +86,7 @@ impl Service {
             return None;
         }
         let s = &self.session;
-        s.wait(
+        wait(
             s.persons
                 .list_holds_with_options(persons::ListHoldsRequest::default(), token.options()),
         )
@@ -112,8 +112,7 @@ impl Service {
             person: account,
             ..session::GetPersonRequest::default()
         };
-        let got = s
-            .wait(s.console.get_person_with_options(q, token.options()))
+        let got = wait(s.console.get_person_with_options(q, token.options()))
             .await?
             .into_owned();
         // An answer without a person says nothing, and above all not that nobody is blocked.
@@ -135,15 +134,12 @@ impl Service {
         // The time before the call: what is shown is at least as new as this.
         let as_of = now();
         let s = &self.session;
-        let list = s
-            .wait(
-                s.persons.list_people_with_options(
-                    persons::ListPeopleRequest::default(),
-                    token.options(),
-                ),
-            )
-            .await?
-            .into_owned();
+        let list = wait(
+            s.persons
+                .list_people_with_options(persons::ListPeopleRequest::default(), token.options()),
+        )
+        .await?
+        .into_owned();
         let holds = self.holds(list.people.iter().any(|p| p.held), token).await;
         Ok(people::people(list, holds, &me, as_of))
     }
@@ -284,8 +280,7 @@ impl PeopleService for Service {
         with_token!(self, ctx, "ListSignIns", |token| {
             let as_of = now();
             let s = &self.session;
-            let got = s
-                .wait(s.sessions.list_with_options(q, token.options()))
+            let got = wait(s.sessions.list_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(people::sign_ins(got, as_of))
@@ -304,8 +299,7 @@ impl PeopleService for Service {
         with_token!(self, ctx, "ListPasskeys", |token| {
             let as_of = now();
             let s = &self.session;
-            let got = s
-                .wait(s.persons.list_passkeys_with_options(q, token.options()))
+            let got = wait(s.persons.list_passkeys_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(people::passkeys(got, as_of))
@@ -324,8 +318,7 @@ impl PeopleService for Service {
         with_token!(self, ctx, "ListLogouts", |token| {
             let as_of = now();
             let s = &self.session;
-            let got = s
-                .wait(s.sessions.list_logouts_with_options(q, token.options()))
+            let got = wait(s.sessions.list_logouts_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(people::logouts(got, as_of))
@@ -341,7 +334,7 @@ impl PeopleService for Service {
         with_token!(self, ctx, "PrepareEnd", |token| {
             let q = people::end_of(q)?;
             let s = &self.session;
-            s.wait(s.console.prepare_end_with_options(q, token.options()))
+            wait(s.console.prepare_end_with_options(q, token.options()))
                 .await
                 .map(|r| people::prepared_end(r.into_owned()))
         })
@@ -360,7 +353,7 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "ConfirmEnd", |token| {
             let s = &self.session;
-            s.wait(s.console.confirm_end_with_options(q, token.options()))
+            wait(s.console.confirm_end_with_options(q, token.options()))
                 .await
                 .map(|r| people::ended(&r.into_owned()))
         })
@@ -379,8 +372,7 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "PrepareHold", |token| {
             let s = &self.session;
-            let got = s
-                .wait(s.console.prepare_hold_with_options(q, token.options()))
+            let got = wait(s.console.prepare_hold_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(api::PrepareHoldResponse {
@@ -404,8 +396,7 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "ConfirmHold", |token| {
             let s = &self.session;
-            let got = s
-                .wait(s.console.confirm_hold_with_options(q, token.options()))
+            let got = wait(s.console.confirm_hold_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(api::ConfirmHoldResponse {
@@ -427,8 +418,7 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "Release", |token| {
             let s = &self.session;
-            let got = s
-                .wait(s.persons.release_with_options(q, token.options()))
+            let got = wait(s.persons.release_with_options(q, token.options()))
                 .await?
                 .into_owned();
             Ok(api::ReleaseResponse {
@@ -451,7 +441,7 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "PrepareRemovePasskey", |token| {
             let s = &self.session;
-            s.wait(
+            wait(
                 s.console
                     .prepare_remove_passkey_with_options(q, token.options()),
             )
@@ -473,13 +463,12 @@ impl PeopleService for Service {
         };
         with_token!(self, ctx, "ConfirmRemovePasskey", |token| {
             let s = &self.session;
-            let got = s
-                .wait(
-                    s.console
-                        .confirm_remove_passkey_with_options(q, token.options()),
-                )
-                .await?
-                .into_owned();
+            let got = wait(
+                s.console
+                    .confirm_remove_passkey_with_options(q, token.options()),
+            )
+            .await?
+            .into_owned();
             Ok(api::ConfirmRemovePasskeyResponse {
                 incomplete: got.incomplete,
                 passkeys_left: got.left,
