@@ -996,7 +996,7 @@ State with a time to live, kept in the temp engine.
 
 ### `AuthCode`
 
-With its PKCE challenge; spent by a conditional update, so it works once. The code of an agent's consent is created when the person allows it, is redeemed within 60 seconds of that, and is kept for six minutes, so that the page that made it is answered once.
+With its PKCE challenge; spent by a conditional update, so it works once. The code of an agent's consent is created when the person allows it, is redeemed within 60 seconds of that and while the browser sign-in it was allowed in lives, and is kept for six minutes, so that the page that made it is answered once.
 
 - **Class:** temp; scope boundary+tenant; hashed; profile none; product layer core; serves the work family.
 - **Writer:** [`signin`](/reference/actors/#signin).

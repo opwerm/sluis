@@ -135,10 +135,10 @@ The redemption:
 
 | | |
 |---|---|
-| Grant | `authorization_code` with `code`, `redirect_uri` and `code_verifier`, within 60 seconds of the person's **Allow** |
+| Grant | `authorization_code` with `code`, `redirect_uri` and `code_verifier`, within 60 seconds of the person's **Allow** and while the browser sign-in in which it was pressed lives |
 | Answer | `access_token`, `token_type` (`Bearer`), `expires_in`, `scope` and `refresh_token`. No `id_token` |
 | Lifetime | The shortest of `TokenLifetime.agent_access_token`, `TokenLifetime.access_token`, 300 seconds when a scope changes something, the `ttl_cap` of the agent client, of the resource client and of the resource, and what is left of the consent |
-| Refusals | `invalid_grant` for a code that is unknown, expired or used, and for a consent that does not hold any more (the hold, `policy`, `leavers`, a scope, the cap); `invalid_target` for a resource that takes no agents any more. A code presented again ends the session it made |
+| Refusals | `invalid_grant` for a code that is unknown, expired or used, for one whose sign-in has ended, and for a consent that does not hold any more (the hold, `policy`, `leavers`, a scope, the cap); `invalid_target` for a resource that takes no agents any more. A code presented again ends the session it made |
 
 The refresh:
 

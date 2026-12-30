@@ -632,7 +632,8 @@ func (s *Service) AgentConsentDecision(ctx context.Context, req *connect.Request
 // createConsentCode writes the authorization code of an allowed consent, from what AgentConsentDecision has just read. It
 // is a create under the hash of the code of the page, so store.ErrExists says that the page was answered before. The code
 // is redeemed within agentCodeLife; its item is kept longer than the page can be answered. It holds no nonce, as no ID
-// token is made of it, and no browser session, as signing out does not end the agent.
+// token is made of it. It names the browser session of the page: the redemption asks that it still lives, and the session
+// of the agent that it makes is not under it.
 func (s *Service) createConsentCode(ctx context.Context, p *sessionv2alpha1.PendingConsent, cl *configv2alpha1.InstallationClient, res *declaredResource, allowed []*configv2alpha1.ResourceScope, bs *browserSession, assure assurance, grant []byte, now time.Time) error {
 	tenant, id := p.GetTenant(), agentCodeID(p.GetCode())
 	facts, err := s.keys.sealFlow(ctx, authCodeKind, id, &sessionv2alpha1.SignInFacts{Accounts: []string{bs.rec.GetAccount()}})
@@ -649,7 +650,7 @@ func (s *Service) createConsentCode(ctx context.Context, p *sessionv2alpha1.Pend
 		ClientId: cl.GetId(), RedirectUri: p.GetRedirectUri(), Scope: strings.Join(scopeNames(allowed), " "),
 		CodeChallenge: p.GetCodeChallenge(), Subject: p.GetSubject(), AuthenticatedAt: bs.rec.GetStartedAt(),
 		Acr: assure.acr, Amr: assure.amr, AmrPresent: assure.amrPresent, SealedFacts: facts,
-		Resource: res.uri(), ResourceClient: res.clientID(),
+		Resource: res.uri(), ResourceClient: res.clientID(), BrowserSession: bs.id,
 		Consent:   &sessionv2alpha1.AgentConsent{ConsentedAt: timestamppb.New(now), ChangingScopes: changing},
 		ExpiresAt: timestamppb.New(now.Add(agentCodeLife)),
 	}

@@ -1340,7 +1340,7 @@ kinds:
     exportable: no
     backed_up: no
     ttl: {default: 60s, max: 10m}
-    notes: "With its PKCE challenge; spent by a conditional update, so it works once. The code of an agent's consent is created when the person allows it, is redeemed within 60 seconds of that, and is kept for six minutes, so that the page that made it is answered once."
+    notes: "With its PKCE challenge; spent by a conditional update, so it works once. The code of an agent's consent is created when the person allows it, is redeemed within 60 seconds of that and while the browser sign-in it was allowed in lives, and is kept for six minutes, so that the page that made it is answered once."
 
   - name: AgentSessionGate
     serves: work

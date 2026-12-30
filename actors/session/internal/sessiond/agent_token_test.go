@@ -121,7 +121,8 @@ func TestTheFirstTokenOfAnAgentSession(t *testing.T) {
 	code := e.codeOf(e.consent(tab.post("allow", scopeRead, scopeWrite)))
 
 	ac, _ := e.agentCode(code)
-	if ac.GetClientId() != testClient || ac.GetScope() != bothScopes || ac.GetNonce() != "" || ac.GetBrowserSession() != "" ||
+	if ac.GetClientId() != testClient || ac.GetScope() != bothScopes || ac.GetNonce() != "" ||
+		!slices.Equal(e.store.ids("browser-session", testTenant), []string{ac.GetBrowserSession()}) ||
 		ac.GetResource() != rsURI || ac.GetResourceClient() != rsClient || ac.GetCodeChallenge() == "" || ac.GetSpent() ||
 		!ac.GetConsent().GetConsentedAt().AsTime().Equal(consented) || !slices.Equal(ac.GetConsent().GetChangingScopes(), []string{scopeWrite}) ||
 		!ac.GetExpiresAt().AsTime().Equal(consented.Add(time.Minute)) {
@@ -355,6 +356,7 @@ func TestTheClassAndTheCodeGoTogether(t *testing.T) {
 		"no consent time": func(ac *sessionv2alpha1.AuthCode) { ac.Consent.ConsentedAt = nil },
 		"no resource":     func(ac *sessionv2alpha1.AuthCode) { ac.Resource = "" },
 		"no scope":        func(ac *sessionv2alpha1.AuthCode) { ac.Scope = "" },
+		"no sign-in":      func(ac *sessionv2alpha1.AuthCode) { ac.BrowserSession = "" },
 		"an old consent": func(ac *sessionv2alpha1.AuthCode) {
 			ac.Consent.ConsentedAt = timestamppb.New(ac.GetConsent().GetConsentedAt().AsTime().Add(-31 * 24 * time.Hour))
 		},
