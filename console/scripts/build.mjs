@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { build } from 'esbuild';
+import { checkedEsbuild } from './esbuild.mjs';
 import { allowed, installed, licenceText, root } from './packages.mjs';
 
 const out = resolve(process.argv[2] ?? join(root, 'dist'));
@@ -19,6 +19,7 @@ const add = (name, ext, bytes) => {
   return `/${path}`;
 };
 
+const { build } = await checkedEsbuild();
 const result = await build({
   absWorkingDir: root,
   entryPoints: { console: 'src/main.tsx', style: 'src/style.css' },
@@ -27,7 +28,9 @@ const result = await build({
   write: false,
   outdir: 'out',
   format: 'esm',
-  target: ['chrome120', 'firefox121', 'safari17.4'],
+  // The first versions that have everything the pages call. esbuild only looks at the language, so these are looked up by hand (MDN's
+  // browser-compat-data 8.1.14): AbortSignal.any needs Firefox 124 and Safari 17.4, Intl.Segmenter needs Firefox 125.
+  target: ['chrome120', 'firefox125', 'safari17.4'],
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
   legalComments: 'none', // the texts are in third-party-licences.txt

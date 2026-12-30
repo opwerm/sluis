@@ -41,5 +41,6 @@ This folder makes a bundle of static files. A front of `entry` serves it from th
 - **A second step that was refused may have happened.** Whatever the reason, the page says so and reads the person again.
 - **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0. The list of people leaves its counts out when the console gives none.
 - **The order in the document is the order that is seen,** at each width. `ActionCard` moves its button; a style sheet never does.
-- **A new package needs a reason.** The bundle links React and the Protobuf runtime, and nothing else. The licences are checked, and every version is exact.
+- **A new package needs a reason.** The bundle links React and the Protobuf runtime, and nothing else. The licences are checked, and every version is exact. `yarn.lock` has no checksum of the program of esbuild, so `scripts/esbuild.mjs` has its hash for each system and stops the build when it is another one. An update of esbuild renews the list.
+- **The pages work in Chrome 120, Firefox 125 and Safari 17.4, and later.** `target` in `scripts/build.mjs` has the same versions and says what needs them. Only Chromium is tested.
 - **A new screen goes into `test/scenes.ts`,** and a new action gets a browser test of both its steps.
