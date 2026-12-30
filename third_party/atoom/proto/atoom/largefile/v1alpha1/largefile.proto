@@ -1,5 +1,6 @@
 // The large file port: a store of large files that are written once, put and read as streams (record 0093). The rules are in
-// largefile/docs/largefile-port.md. A file is never replaced, and there is no rename, no append and no delete in this service.
+// largefile/docs/largefile-port.md. A file is never replaced, and there is no rename, no append and no delete in
+// LargeFileService. Deleting is a service of its own, LargeFileDeleteService, which a driver serves only when its host asks.
 //
 // A path is a path of the blob port: segments joined by "/", none empty, none starting with a dot, no NUL, at most 255 bytes a
 // segment, 32 segments and 1024 bytes.
@@ -15,6 +16,10 @@
 //   digest   invalid_argument     the bytes do not have the size and the SHA-256 that were said
 //   taken    already_exists       the name holds a file
 //   absent   not_found            no file of that name
+//   locked   failed_precondition  Delete: a lock of the store holds the file; ask again later
+//
+// Of an upload in pieces (Begin, Part, Commit, Abort) two of them mean more: "digest" also says that a Commit has another list of
+// pieces than the store holds, or that pieces are missing, and "absent" with the field "token" says that the token names no upload.
 //   rule     permission_denied    the driver may not do it
 //   engine   unavailable          the backend failed
 syntax = "proto3";
@@ -34,13 +39,106 @@ service LargeFileService {
   rpc Stat(StatRequest) returns (StatResponse);
   // List answers one page of the files whose names start with a prefix, in byte order.
   rpc List(ListRequest) returns (ListResponse);
+  // Begin starts an upload in pieces, or goes on with the one of a token: it answers the token and the pieces the store holds.
+  // An unfinished upload is never read or listed. A driver that Capabilities gives no pieces answers these four calls unimplemented.
+  rpc Begin(BeginRequest) returns (BeginResponse);
+  // Part sends one piece: first a message with the header, then the bytes in chunks. A piece whose bytes do not have the size and
+  // the hash of its header is not held. A piece that is held may be sent again.
+  rpc Part(stream PartRequest) returns (PartResponse);
+  // Commit gives the file its name when the store holds exactly the pieces of the list and the name is free. Nothing is replaced.
+  rpc Commit(CommitRequest) returns (CommitResponse);
+  // Abort ends an unfinished upload. It never removes a file, and succeeds also when there is no such upload.
+  rpc Abort(AbortRequest) returns (AbortResponse);
 }
+
+// LargeFileDeleteService deletes large files. It is a service of its own, so that it is off unless a host asks a driver for it,
+// and a rule that admits a caller to LargeFileService admits nothing of this one.
+service LargeFileDeleteService {
+  // Delete deletes one file. It succeeds only when the bytes are gone, or were not there.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+}
+
+message DeleteRequest {
+  string path = 1;
+}
+
+// DeleteResponse says that there are no bytes under the path.
+message DeleteResponse {}
 
 message CapabilitiesRequest {}
 
 message CapabilitiesResponse {
   uint64 max_file_bytes = 1;  // the largest file of one Create
+  // The bounds of an upload in pieces; all 0 for a driver that has none. Every piece but the last is of one size between the two.
+  uint64 min_piece_bytes = 2;
+  uint64 max_piece_bytes = 3;
+  uint32 max_pieces = 4;
+  uint64 max_upload_bytes = 5;  // the largest file in pieces
+  bool resume = 6;              // an upload that broke off can be gone on with its token
 }
+
+message BeginRequest {
+  string path = 1;
+  uint64 size = 2;          // of the bytes as they are stored; at least 1
+  bytes sha256 = 3;         // of those bytes: 32 bytes
+  uint64 piece_bytes = 4;   // the size of every piece but the last
+  bytes token = 5;          // that of an upload to go on with; empty starts one
+}
+
+// Piece is a piece that a store holds.
+message Piece {
+  uint32 number = 1;  // from 1
+  bytes sha256 = 2;
+}
+
+message BeginResponse {
+  bytes token = 1;          // opaque; a new one when the given one names no upload of this file
+  repeated Piece held = 2;  // in the order of their numbers
+}
+
+message PartRequest {
+  oneof content {
+    PartHeader header = 1;  // the first message, once
+    bytes chunk = 2;        // the bytes of the piece, in order
+  }
+}
+
+message PartHeader {
+  string path = 1;
+  bytes token = 2;
+  uint32 number = 3;  // from 1
+  uint64 size = 4;    // the piece bytes of Begin, or for the last piece the rest
+  bytes sha256 = 5;   // of the piece: 32 bytes
+}
+
+// PartResponse says the store holds the piece.
+message PartResponse {}
+
+message CommitRequest {
+  string path = 1;
+  bytes token = 2;
+  repeated bytes pieces = 3;  // the SHA-256 of every piece, in order
+}
+
+// Checked is what the store itself has checked of a file at Commit.
+enum Checked {
+  CHECKED_UNSPECIFIED = 0;
+  CHECKED_WHOLE = 1;   // the SHA-256 of the whole file
+  CHECKED_PIECES = 2;  // the SHA-256 of each piece; the whole is the sender's check
+}
+
+// CommitResponse says the file is there under its name.
+message CommitResponse {
+  Checked checked = 1;
+}
+
+message AbortRequest {
+  string path = 1;
+  bytes token = 2;
+}
+
+// AbortResponse says that the upload of the token is not there.
+message AbortResponse {}
 
 message CreateRequest {
   oneof content {

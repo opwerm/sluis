@@ -83,7 +83,7 @@ enum Reach {
 // DataFlow says where the input goes, as the driver's settings state it.
 message DataFlow {
   Reach reach = 1;
-  string destination = 2;       // the host and port, or the hosted service; no credential, path or query; empty on the machine
+  string destination = 2;       // the host and port, or the hosted service, or several with ", " between them; no credential, path or query; empty on the machine
   repeated string regions = 3;  // every region where a hosted service may process the input; empty: not stated
 }
 
