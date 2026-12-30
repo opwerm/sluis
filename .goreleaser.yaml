@@ -499,6 +499,7 @@ signs:
 
 # An SPDX JSON SBOM beside each archive, made by syft from the unpacked archive. The Go modules are read from the build
 # information of the executable and the Rust crates from the list that `cargo auditable` records in it (tools/release/cargo-auditable.sh).
+# The npm packages in the pages of the console come from the licence texts beside the pages.
 # GoReleaser runs the command in dist/, so it is found on PATH: the recipes put tools/release there. The images' SBOMs are made
 # from the registry after the push (tools/release/sbom-images.sh).
 sboms:
