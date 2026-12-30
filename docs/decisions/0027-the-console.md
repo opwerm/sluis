@@ -1,9 +1,11 @@
 # 0027 — The console checks delegation and routes writes, and its pages follow the storage class and profile of what they show
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0111
 **Date:** 2026-11-21
 
 Proposal: [issue #831](https://github.com/truvity/sluis/issues/831).
+
+> **Amended 2026-12-30 by [0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/).** The open point under "Follow-ups", how the verified operator reaches an owner, is closed: the console calls the owner with an access token of the operator, made for the audience of that owner. The first pages are those of the small console. For them, a step that only takes access away needs a fresh sign-in as well as the confirmation, and the owner makes the confirmation. The rest of this record stands.
 
 ## Context
 
