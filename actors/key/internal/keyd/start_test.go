@@ -53,6 +53,30 @@ func captureLog(t *testing.T) *syncBuffer {
 	return buf
 }
 
+// store@ does not answer yet when key@ starts, as when both start with the machine. The start waits for it, and ends when it is told to.
+func TestAStartWaitsForTheStore(t *testing.T) {
+	e := newTestEnv(t, "development")
+	down := func(kind string) {
+		e.store.mu.Lock()
+		defer e.store.mu.Unlock()
+		e.store.failKind = kind
+	}
+	down("key-certificate")
+	up := time.AfterFunc(3*startRetry, func() { down("") })
+	defer up.Stop()
+	if err := e.newNode(nodeOpts{}).srv.Init(t.Context()); err != nil {
+		t.Fatalf("the start did not wait: %v", err)
+	}
+
+	down("key-certificate")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*startRetry)
+	defer cancel()
+	began := time.Now()
+	if err := e.newNode(nodeOpts{name: "node-2"}).srv.Init(ctx); err == nil || time.Since(began) >= startWait {
+		t.Errorf("a start whose store never answers: %v after %v", err, time.Since(began))
+	}
+}
+
 // verifies: REQ-KEYS-008
 func TestFloorSoftwareDriverInProduction(t *testing.T) {
 	e := newTestEnv(t, "production")
