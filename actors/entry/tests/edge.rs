@@ -543,6 +543,14 @@ impl PersonsService for FakePersons {
             ..personspb::RemovePasskeyResponse::default()
         })
     }
+    async fn list_people(
+        &self,
+        ctx: RequestContext,
+        r: ServiceRequest<'_, personspb::ListPeopleRequest>,
+    ) -> ServiceResult<personspb::ListPeopleResponse> {
+        self.0.seen(&ctx, format!("{:?}", r.to_owned_message()))?;
+        Response::ok(personspb::ListPeopleResponse::default())
+    }
 }
 
 impl KvService for FakeKv {

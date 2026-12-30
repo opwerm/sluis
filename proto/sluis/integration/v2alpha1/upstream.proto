@@ -48,6 +48,11 @@ message Assertion {
   bool amr_present = 6;                     // true when the upstream said anything about amr, even an empty list
   google.protobuf.Timestamp auth_time = 7;  // when the person authenticated, if the upstream said so
   string org_id = 8;                        // the organisation claim, if configured and present
+  // The name and email claims of OpenID Connect Core 1.0 section 5.1, for an operator to recognise the person by (0111). They
+  // identify nobody. name is read only when the upstream's scopes hold `profile`, and email only when they hold `email`. Empty when
+  // the upstream sent none, or one that is no string or longer than 256 bytes.
+  string name = 9;
+  string email = 10;
 }
 
 // CompleteResponse carries the assertion.

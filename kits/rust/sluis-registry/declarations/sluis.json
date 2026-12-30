@@ -418,6 +418,13 @@
       "treatment": "TREATMENT_SEALED"
     },
     {
+      "name": "PersonName",
+      "segment": "person-name",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
       "name": "ErasureHold",
       "segment": "erasure-hold",
       "class": "CLASS_DURABLE",

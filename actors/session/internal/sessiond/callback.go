@@ -119,9 +119,10 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 	a.person = func(ctx context.Context, grant []byte, create bool) (string, bool, error) {
 		return s.linkPerson(ctx, tenant, a.subject, assertion, grant, now, create)
 	}
-	// The grant of a sign-in may create, and it may update only where there is something to update: with passkeys on, the person's
-	// passkeys keep the time of this sign-in (sawUpstream), and a browser that has a session of this tenant keeps the sign-in in it.
-	a.verbs = []string{"create"}
+	// The grant of a sign-in may create, and write the person's name whether there is one or not (keepName). It may update only where
+	// there is something to update: with passkeys on, the person's passkeys keep the time of this sign-in (sawUpstream), and a
+	// browser that has a session of this tenant keeps the sign-in in it.
+	a.verbs = []string{"create", "apply"}
 	passkeys := s.passkeysOn(ctx)
 	if passkeys || entryOf(sessions, tenant) != nil {
 		a.verbs = append(a.verbs, "update")
@@ -130,6 +131,7 @@ func (s *Service) Callback(ctx context.Context, req *connect.Request[sessionv2al
 		if passkeys && !created {
 			s.sawUpstream(ctx, tenant, subject, a.account, grant, upstreamAuthenticatedAt(a.assure, now))
 		}
+		s.keepName(ctx, tenant, subject, a.account, assertion, grant, now)
 		return nil
 	}
 	a.session = func(ctx context.Context, subject string, grant []byte) (string, time.Time, []*typev2alpha1.Header, error) {

@@ -33,6 +33,10 @@
    "verbs": ["list"],
    "ops": ["open"]
   },
+  "person.list": {
+   "verbs": ["list"],
+   "ops": ["open"]
+  },
   "person.passkeys": {
    "verbs": ["list"],
    "ops": ["open"]

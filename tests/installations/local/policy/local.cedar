@@ -214,6 +214,11 @@ when { principal has grants && principal.grants.contains(Grant::"dev:persons:ope
 permit (principal is Person, action == Action::"person.holds", resource is Boundary)
 when { principal has grants && principal.grants.contains(Grant::"dev:persons:holder") };
 
+// The role `operator` also sees who has signed in, with names and e-mail addresses (ADR 0111). It is a right of its own.
+@id("person-list")
+permit (principal is Person, action == Action::"person.list", resource is Boundary)
+when { principal has grants && principal.grants.contains(Grant::"dev:persons:operator") };
+
 // Whoever may hold can hold every other operator. Keep at least one account that nobody can hold, by name. This one is
 // an example: nobody of the local installation has it.
 @id("never-hold-the-spare-operator")

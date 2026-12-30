@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -312,7 +314,8 @@ func (s *Service) complete(ctx context.Context, t *target, r *integrationv2alpha
 
 // assertionOf reads the allow-list of claims out of a verified ID token (REQ-FED-005): the subject claim, the
 // organisation claim if configured, and acr, amr and auth_time exactly as the upstream sent them (ADR 0025,
-// "Facts"). Groups and roles are not read (REQ-FED-016), and an absent value is unknown, never a default.
+// "Facts"), and the name and the e-mail address when their scopes are configured (shown). Groups and roles are not read
+// (REQ-FED-016), and an absent value is unknown, never a default.
 func assertionOf(issuer string, up *configv2alpha1.Upstream, c oidc.Claims) (*integrationv2alpha1.Assertion, error) {
 	claim := up.GetSubjectClaim()
 	if claim == "" {
@@ -360,7 +363,21 @@ func assertionOf(issuer string, up *configv2alpha1.Upstream, c oidc.Claims) (*in
 			a.OrgId = org
 		}
 	}
+	a.Name, a.Email = shown(up, c, "profile", "name"), shown(up, c, "email", "email")
 	return a, nil
+}
+
+// shown is a claim that a person is recognised by (ADR 0111), when the upstream's configuration asks for its scope (OpenID Connect
+// Core 1.0 section 5.4). Nothing is decided by it, so one that is absent, no string or too long is empty and never a refusal.
+func shown(up *configv2alpha1.Upstream, c oidc.Claims, scope, claim string) string {
+	if !slices.Contains(up.GetScopes(), scope) {
+		return ""
+	}
+	v, ok := c.String(claim)
+	if !ok || len(v) > maxClaim || !utf8.ValidString(v) {
+		return ""
+	}
+	return v
 }
 
 // assurance is the unmapped.sluis.assurance of a sign-in record (0030 "The fields at first"), or nil.

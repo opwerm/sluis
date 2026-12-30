@@ -246,6 +246,31 @@ func (s sealedStore) listIndex(ctx context.Context, kind, tenant, index string, 
 	return res.Msg.GetItems(), nil
 }
 
+// applySealed seals a value under the tenant's data key and writes it whether the item is there or not, under the grant. It is for
+// a kind of which the last write is the right one.
+func (s sealedStore) applySealed(ctx context.Context, kind, tenant, id string, value proto.Message, grant []byte) error {
+	seg, err := segment(kind)
+	if err != nil {
+		return err
+	}
+	if err := store.ValidateID(id); err != nil {
+		return err
+	}
+	env, err := s.keys.sealData(ctx, seg, tenant, id, value, grant)
+	if err != nil {
+		return err
+	}
+	if _, err := s.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
+		Operations: []*storev2alpha1.Operation{{
+			Verb: storev2alpha1.Verb_APPLY, Address: &typev2alpha1.Address{Kind: seg, Tenant: tenant, Id: id}, Value: env,
+		}},
+		Grant: grant,
+	})); err != nil {
+		return fmt.Errorf("store apply: %w", err)
+	}
+	return nil
+}
+
 // updateSealed replaces the value of an item whose version is still the one read, under the grant. store.ErrVersion says
 // another writer moved it. store@ replaces the whole index set of an item on every put, so an update of a kind that has
 // indexes sends all of them again; one that sends none leaves the item with none, and no listing by index finds it.

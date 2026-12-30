@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"atoom.id/common/refusal"
 	personsv2alpha1 "sluis.id/gen/go/sluis/persons/v2alpha1"
 	"sluis.id/gen/go/sluis/persons/v2alpha1/personsv2alpha1connect"
 	sessionsv2alpha1 "sluis.id/gen/go/sluis/sessions/v2alpha1"
@@ -113,6 +114,11 @@ func (r rootCalls) Release(ctx context.Context, req *connect.Request[personsv2al
 // ListHolds says who is held.
 func (r rootCalls) ListHolds(ctx context.Context, req *connect.Request[personsv2alpha1.ListHoldsRequest]) (*connect.Response[personsv2alpha1.ListHoldsResponse], error) {
 	return r.s.listHolds(ctx, r.s.asRoot(req.Header()))
+}
+
+// ListPeople is not served to root: names and addresses are for an operator who is signed in (ADR 0111), and `policy` would refuse it.
+func (r rootCalls) ListPeople(context.Context, *connect.Request[personsv2alpha1.ListPeopleRequest]) (*connect.Response[personsv2alpha1.ListPeopleResponse], error) {
+	return nil, refusal.New(connect.CodeUnimplemented, "method", "ListPeople")
 }
 
 // ListPasskeys says which passkeys a person has.

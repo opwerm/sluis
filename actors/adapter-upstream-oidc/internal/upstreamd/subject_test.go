@@ -93,8 +93,13 @@ func TestTwoAccountsWithOneEmailAddressAreTwoIdentitiesAndAChangedAddressKeepsTh
 	if moved.GetSubject() != first.GetSubject() || moved.GetIssuer() != first.GetIssuer() {
 		t.Errorf("a changed address made %q after %q", moved.GetSubject(), first.GetSubject())
 	}
-	// And the address is nowhere in what session gets to link by: not in the identity, not in any field.
+	// And the address is nowhere in what session gets to link by: it is in the field that an operator reads (ADR 0111), and in no
+	// other one.
 	for _, a := range []*integrationv2alpha1.Assertion{first, second, moved} {
+		if a.GetEmail() == "" {
+			t.Error("the address is not in its field, so this test shows nothing")
+		}
+		a.Email = ""
 		b, _ := json.Marshal(a)
 		if strings.Contains(string(b), "@") || strings.Contains(string(b), "example.com") {
 			t.Errorf("the assertion carries an address: %s", b)
