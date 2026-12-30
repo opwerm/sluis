@@ -305,6 +305,8 @@ config_source() {
 	[ ! -s "$state/backup-plan.json" ] || cp "$state/backup-plan.json" "$state/config/backup-plan.json"
 	# The same for the clients: the person smoke adds one with a public key of its own.
 	[ ! -s "$state/installation-client.json" ] || cp "$state/installation-client.json" "$state/config/installation-client.json"
+	# And for the Boundary: the person smoke takes the console away from it for a moment.
+	[ ! -s "$state/boundary.json" ] || cp "$state/boundary.json" "$state/config/boundary.json"
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
