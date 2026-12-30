@@ -9,6 +9,7 @@
     "uid_block": 0,
     "default_tenant": "operator",
     "device_verification_client": "sluis-cli",
+    "console_client": "console",
     "acr_values_supported": [
       "urn:example:acr:mfa",
       "urn:sluis:acr:passkey"

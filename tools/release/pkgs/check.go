@@ -834,7 +834,7 @@ func auditRoots(specOf map[string]Spec) []string {
 }
 
 // checkUnitExecs holds a unit to the package that ships it: the program its ExecStart= runs is an executable the same package holds,
-// so no installed unit names a file that is not there (the console, the quota module and the adapters have units and no code yet,
+// so no installed unit names a file that is not there (the quota module and the adapters have units and no code yet,
 // and AttachUnits leaves their units out), and a unit and the executable it runs always arrive and leave together.
 func checkUnitExecs(pk *Pkg) []string {
 	// The text of a file is kept for a .deb alone; the .rpm of a package holds the same files (checkParity compares their hashes).

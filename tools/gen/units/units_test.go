@@ -279,7 +279,7 @@ func TestNoActorMayExecADriver(t *testing.T) {
 //
 // verifies: REQ-ISO-094
 func TestEntryRunsOnAReadOnlyFileSystem(t *testing.T) {
-	for _, name := range []string{"sluis-entry@.service", "sluis-entry-audit@.service"} {
+	for _, name := range []string{"sluis-entry@.service", "sluis-entry-audit@.service", "sluis-entry-console@.service"} {
 		unit, ok := generate(t)[name]
 		if !ok {
 			t.Fatalf("no %s", name)
@@ -415,14 +415,15 @@ func TestKeyUnitMatchesTheKeyActor(t *testing.T) {
 				t.Errorf("%s declares the group %s %d: %t, want %t", name, group, gid, makes, own)
 			}
 		}
-		// Only the caller's own unit joins it; the audit front of entry has no key and does not.
+		// Only the caller's own unit joins it, and for entry its console front, which limits calls with entry's key; the audit front
+		// of entry has no key and does not.
 		for name, body := range files {
 			if !strings.HasSuffix(name, ".service") && !strings.HasSuffix(name, ".service.card") {
 				continue
 			}
 			joins := strings.Contains(body, " "+strings.TrimSuffix(group, "dev")+"%i") ||
 				strings.Contains(body, "="+strings.TrimSuffix(group, "dev")+"%i")
-			if own := name == unitStem(c)+"@.service"; joins != own {
+			if own := name == unitStem(c)+"@.service" || c == "entry" && name == "sluis-entry-console@.service"; joins != own {
 				t.Errorf("%s joins the group of key@'s directory of %s: %t, want %t", name, c, joins, own)
 			}
 		}
@@ -549,6 +550,30 @@ func TestDriversAreAccountedFor(t *testing.T) {
 	pendingDrivers = append(slices.Clone(saved), "driver-nobody-x")
 	if _, err := Generate(dev); err == nil || !strings.Contains(err.Error(), "does not have") {
 		t.Errorf("an unknown pending driver was not refused: %v", err)
+	}
+}
+
+// The console front of entry (ADR 0111) is skipped on a host without the pages. It reaches the console, and store@ and key@ for its
+// limits, and nothing of the person: not session, exchange or the reader. The console itself calls session alone, so without a grant
+// of policy key@ opens nothing for it.
+func TestTheConsoleFrontIsSkippedWithoutThePages(t *testing.T) {
+	files := generate(t)
+	front, console := files["sluis-entry-console@.service"], files["sluis-console@.service"]
+	for _, w := range []string{
+		"\nConditionPathExists=/usr/share/sluis/console/index.html\n", "\nUser=sluis-entry-%i\n",
+		" --front console --socket /run/sluis/entry/%i-console.sock --bundle /usr/share/sluis/console --socket-gid ${SLUIS_UID_HARNESS_FORWARDER}\n",
+		"\nSupplementaryGroups=sluis-console-%i sluis-drv-writer-spool-%i sluis-harness-forwarder-%i sluis-store-%i sluis-keyc-000-%i\n",
+		"\nPrivateNetwork=yes\n", "\nRestrictAddressFamilies=AF_UNIX\n",
+	} {
+		if !strings.Contains(front, w) {
+			t.Errorf("the console front lacks %q:\n%s", w, front)
+		}
+	}
+	if !strings.Contains(console, "\nSupplementaryGroups=sluis-drv-writer-spool-%i sluis-key-%i sluis-session-%i sluis-store-%i sluis-keyc-002-%i\n") {
+		t.Errorf("the console joins other groups:\n%s", console)
+	}
+	if !strings.Contains(files["index.tsv"], "sluis-entry-console@dev.service") {
+		t.Error("the index has no row for the console front")
 	}
 }
 
@@ -1141,6 +1166,7 @@ func TestUnitsAreRestartedWithoutAStartLimit(t *testing.T) {
 		}
 	}
 	want++ // the audit front of entry
+	want++ // the console front of entry
 	want++ // the card variant of key@
 	want++ // the S3 variant of exporter@
 	if actors != want {

@@ -48,7 +48,7 @@ Above the foundation sluis has two layers ([0044](/decisions/0044-sluis-is-a-cor
 | ----- | ----- | -------------- | ----- |
 | `entry` | core | Parses each request, validates it against closed parameter lists and routes it. Holds nothing and has no outbound network | `signin`, `exchange`, `console`, `kv`, `ssh-ca`; an adapter only to route a push |
 | `signin` | core | Sign-in, sign-in sessions, the session cookie and step-up | `policy`, `signer`, `exchange`, `adapter-upstream-oidc` |
-| `console` | core | The operator API. Checks delegation and routes each write to the owner of the kind | `signin`, `exchange`, `policy`, the adapters |
+| `console` | core | The operator API. Turns the operator's cookie into a token for each call and asks the owner of the kind, which decides | `signin`; `exchange`, `policy`, `reader` and the adapters with the pages that need them |
 | `exchange` | core | Token exchange, enrolment, the front of the signing API, the verifiers of proofs (not actors of their own, [Identity](/concepts/identity/)), and the owner of what a tenant has configured | `policy`, `signer`, `ca`, the adapters |
 | `signer` | core | Signs tokens under a signing policy, and artifacts for a grant `policy` sealed | Nothing |
 | `policy` | core | The decision point: a declared Cedar policy maps facts to grants, and key@ seals them. No outbound network | Nothing |
@@ -58,7 +58,7 @@ Above the foundation sluis has two layers ([0044](/decisions/0044-sluis-is-a-cor
 | `ssh-ca` | add-on | The SSH authority, for user and host certificates | `policy` |
 | `adapter-<vendor>` | core; `adapter-github` is an add-on | The work actor of an integration. Serves one vendor and opens each tenant's connection credential at key@ for each call | `policy` |
 
-Built today: `entry`, `signin`, `exchange`, `policy`, `signer`, `adapter-upstream-oidc`, `kv` (everything but the sweep of deleted values, the erase of a store and the External Secrets facade) and `programs` (for a development boundary only, until systemd opens its port); `ca` is a v0 that is off in the core. Planned: `console`, `ssh-ca`, `adapter-github` and `adapter-slack`. sluis has no limit check and so no actor for one ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
+Built today: `entry`, `signin`, `exchange`, `policy`, `signer`, `adapter-upstream-oidc`, `kv` (everything but the sweep of deleted values, the erase of a store and the External Secrets facade), `console` (for the pages of [0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)) and `programs` (for a development boundary only, until systemd opens its port); `ca` is a v0 that is off in the core. Planned: `ssh-ca`, `adapter-github` and `adapter-slack`. sluis has no limit check and so no actor for one ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
 
 `entry`, which faces the internet, is written in a memory-safe language, parses only closed parameter lists, is fuzzed, loads no plugin and runs on a read-only file system. A compromised `entry` reaches only the sockets it routes to, and each receiver checks the request again. A compromised work actor holds no credential at rest: it yields what it is using at that moment and nothing it could replay later ([principle 16](/principles/#16-few-credential-holders)). A holder's compromise is bounded by what it holds ([threat model](/security/threat-model/)). key@ is the one holder of keys, serves each caller on a socket of its own and, on a board, has the card to itself ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)); a flaw in it yields keys, but not the data they protect, which is in store@. A flaw in store@ yields ciphertext, hashes, plain values and the values of secret sources, but no plaintext of a sealed value ([0005](/decisions/0005-the-store/#secret-sources)).
 
@@ -142,7 +142,7 @@ flowchart LR
   ad --> pol
 ```
 
-`console` calls `signin`, `exchange` and `policy` for a person's grants and for the writes they own, and the adapters whose connect flows it starts. The store refuses any writer but a kind's own, and the console writes only two kinds itself, `Switch` and `LogLevelOverride`. The browser holds no token: its session is an HttpOnly cookie that `signin` has key@ seal. The console embeds audit's page instead of calling an audit reader ([0002](/decisions/0002-families-of-actors/#the-console), [0027](/decisions/0027-the-console/#writes)).
+`console` calls `signin` today. With the pages of [0027](/decisions/0027-the-console/) it also calls `exchange` and `policy` for a person's grants and for the writes they own, and the adapters whose connect flows it starts. The store refuses any writer but a kind's own, and the console writes only two kinds itself, `Switch` and `LogLevelOverride`. The browser holds no token: its session is an HttpOnly cookie that `signin` has key@ seal. The console embeds audit's page instead of calling an audit reader ([0002](/decisions/0002-families-of-actors/#the-console), [0027](/decisions/0027-the-console/#writes)).
 
 Rules the graph encodes:
 

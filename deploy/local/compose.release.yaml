@@ -22,6 +22,13 @@ services:
     healthcheck:
       test: ["CMD", "/usr/libexec/sluis/actors/ca", "check", "--boundary", "dev"]
 
+  console:
+    image: ${SLUIS_IMAGE_actor_console:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-console:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    entrypoint: ["/usr/libexec/sluis/actors/console"]
+    healthcheck:
+      test: ["CMD", "/usr/libexec/sluis/actors/console", "check", "--boundary", "dev", "--socket", "/run/sluis/console/dev.sock"]
+
   drv-exporter-dir:
     image: ${SLUIS_IMAGE_driver_exporter_dir:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/driver-exporter-dir:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
@@ -122,6 +129,12 @@ services:
     entrypoint: ["/usr/libexec/sluis/actors/entry"]
 
   entry-audit:
+    image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
+    build: !reset null
+    pull_policy: missing
+    entrypoint: ["/usr/libexec/sluis/actors/entry"]
+
+  entry-console:
     image: ${SLUIS_IMAGE_actor_entry:-${SLUIS_IMAGE_PREFIX:-ghcr.io/opwerm/sluis}/actor-entry:${SLUIS_LOCAL_VERSION:-unset}}
     build: !reset null
     pull_policy: missing

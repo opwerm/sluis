@@ -44,3 +44,9 @@ https://sluis-audit.dev.local.test:8443 {
 	tls /tls/leaf.pem /tls/leaf.key
 	reverse_proxy unix//run/sluis/entry/dev-audit.sock
 }
+
+# The console's host (ADR 0111): the pages and the API under /api/, with an `entry` instance of its own.
+https://sluis-console.dev.local.test:8443 {
+	tls /tls/leaf.pem /tls/leaf.key
+	reverse_proxy unix//run/sluis/entry/dev-console.sock
+}

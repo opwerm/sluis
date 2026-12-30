@@ -22,6 +22,15 @@ images:
     licence: MIT
     layers: 1
     files: [/usr/libexec/sluis/actors/ca]
+  - name: actor-console
+    dockerfile: deploy/release/Dockerfile.actor-console
+    title: "sluis actor console"
+    package: sluis-actor-console
+    source: archive
+    bin: console
+    licence: MIT
+    layers: 1
+    files: [/usr/libexec/sluis/actors/console]
   - name: actor-entry
     dockerfile: deploy/release/Dockerfile.actor-entry
     title: "sluis actor entry"

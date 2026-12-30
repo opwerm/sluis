@@ -12,6 +12,18 @@
       "acme:example-app:user"
     ]
   },
+  "console": {
+    "id": "console",
+    "kind": "public",
+    "display_name": "The console",
+    "redirects": [
+      "https://sluis-console.dev.local.test/callback"
+    ],
+    "profile": "browser",
+    "requires": [
+      "dev:sessions:operator"
+    ]
+  },
   "example-agent": {
     "id": "example-agent",
     "kind": "public",

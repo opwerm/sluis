@@ -39,6 +39,7 @@ func TestEntryContainersHaveNoNetworkAndMountOnlyTheSocketsOfItsRegistryRow(t *t
 	}{
 		{"entry", ""},
 		{"entry-audit", "/run/sluis/reader"},
+		{"entry-console", "/usr/share/sluis/console"},
 	} {
 		body, ok := svcs[tc.name]
 		if !ok {
@@ -60,6 +61,9 @@ func TestEntryContainersHaveNoNetworkAndMountOnlyTheSocketsOfItsRegistryRow(t *t
 		}
 		mounts := 0
 		for _, m := range mount.FindAllStringSubmatch(body, -1) {
+			if m[2] == consoleBundle && tc.extra == consoleBundle && m[3] == ":ro" {
+				continue // the pages of the console, which its front reads and cannot write
+			}
 			if !strings.HasPrefix(m[2], "/run/sluis") {
 				t.Errorf("%s mounts %s, which is not a socket directory", tc.name, m[2])
 				continue

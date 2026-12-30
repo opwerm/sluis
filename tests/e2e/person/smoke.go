@@ -20,7 +20,7 @@ import (
 )
 
 // services the smoke needs healthy before it starts.
-var services = []string{"policy", "signer", "key", "store", "writer", "entry", "forwarder", "rqlite", "session", "exchange",
+var services = []string{"policy", "signer", "key", "store", "writer", "entry", "forwarder", "rqlite", "session", "exchange", "console",
 	"adapter-upstream-oidc", "idp-loopback", "drv-key-software", "drv-writer-spool", "drv-writer-fs"}
 
 // wanted are the records of the run that must be in the log: one for every step of the person's path (PLAN.md §2, "M2":
@@ -32,6 +32,7 @@ var wanted = []string{
 	"entry.agent_consent", "session.consent_show", "session.consent_deny", "session.consent_approve",
 	"entry.sessions_api", "session.list", "session.end",
 	"entry.persons_api", "person.hold", "person.release", "person.holds", "person.passkeys", "person.passkey_remove",
+	"entry.console_api", "person.list",
 }
 
 // smoke runs the M2 proof. With PERSON_TRACE set, a failure also prints the failed steps of the audit log (their closed
@@ -85,7 +86,7 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		return err
 	}
 	defer s.close()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
 	logCopy, err := os.MkdirTemp("", "person-log-")
@@ -250,6 +251,14 @@ func smokeRun(cfg *config, fromOut *int64) error {
 		skipped("2l. sluis persons remove-passkey", "it needs a second test user, whose passkeys it removes")
 	} else if err := operatorRemovesPasskey(ctx, cfg); err != nil {
 		return fmt.Errorf("sluis persons remove-passkey: %w", err)
+	}
+
+	// --- 2m. The console: an operator signs in there and acts on another person, through the API that its pages call.
+	fmt.Println("\n== 2m. the console: an operator signs in, ends the sign-ins of another person and blocks them")
+	if remote {
+		skipped("2m. the console", "it needs a second test user and blocks that account")
+	} else if err := consoleOperates(ctx, cfg); err != nil {
+		return fmt.Errorf("the console: %w", err)
 	}
 
 	if remote {

@@ -23,9 +23,12 @@ func TestThePackagesOfAnOlderReleaseLeaveOutWhatItDidNotHave(t *testing.T) {
 	if len(want) != len(all)-1 || !slices.Equal(names(got), want) {
 		t.Errorf("left %v, want %v", names(got), want)
 	}
-	// programs is newer than the first release: its package goes, and the packages that release had stay.
+	// programs and the console are newer than the first release: their package goes, and the packages that release had stay.
 	if got, err = WithoutArchives(all, "sluis-actor-programs"); err != nil || len(got) != len(all)-1 {
 		t.Errorf("without programs: %d packages, %v; want %d", len(got), err, len(all)-1)
+	}
+	if got, err = WithoutArchives(all, "sluis-actor-console"); err != nil || len(got) != len(all)-1 {
+		t.Errorf("without console: %d packages, %v; want %d", len(got), err, len(all)-1)
 	}
 	if got, err = WithoutArchives(all, ""); err != nil || len(got) != len(all) {
 		t.Errorf("with no archive: %d packages, %v; want all %d", len(got), err, len(all))

@@ -36,7 +36,7 @@ None. The workload-issuer key of `sluis-node` is a key of its own in slot `86`, 
 |---|---|---|---|---|---|---|---|
 | [`entry`](#entry) | work | core | yes | no | Rust | one per boundary | `actor:entry` |
 | [`signin`](#signin) | work | core | yes | no | Go | one per boundary | `actor:signin` |
-| [`console`](#console) | work | core | planned | no | Rust | in the front installation | `actor:console` |
+| [`console`](#console) | work | core | yes | no | Rust | in the front installation | `actor:console` |
 | [`exchange`](#exchange) | work | core | yes | no | Go | one per boundary | `actor:exchange` |
 | [`signer`](#signer) | work | core | yes | no | Rust | one per boundary | `actor:signer` |
 | [`policy`](#policy) | work | core | yes | no | Rust | one per boundary | `actor:policy` |
@@ -89,17 +89,17 @@ Sign-in, sign-in sessions, the session cookie and the freshness of each person's
 
 ### `console`
 
-The operator API, as the browser's backend: it checks the operator's delegation and routes each write to the actor that owns the kind.
+The operator API, as the browser's backend: it turns the operator's cookie into a token for each call and asks the owner, which decides.
 
 - **Family:** work; holds no credential at rest.
-- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); planned.
+- **Layer:** core ([the layers](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)); built.
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S10. Rust unless its design names a serious trade-off; the single-page application is TypeScript.
 - **Placement:** in the front installation; any number of instances; on bare-metal, serverless, kubernetes.
 - **Ports:** `data`, `keys`, `audit-emit`.
-- **Calls:** `signin`, `exchange`, `policy`, `reader`, any adapter.
+- **Calls:** `signin`.
 - **Egress:** none.
 - **Key purposes:** `data` (open), `pseudonym` (mac).
-- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0027](/decisions/0027-the-console/).
+- **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0027](/decisions/0027-the-console/), [ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/).
 - **Requirement areas:** [UX](/requirements/ux/), [OPS](/requirements/ops/), [DATA](/requirements/data/).
 - **Standards:** ST-97 ConnectRPC / gRPC / Protobuf.
 - **Issues:** [#960](https://github.com/truvity/sluis/issues/960), [#831](https://github.com/truvity/sluis/issues/831), [#832](https://github.com/truvity/sluis/issues/832); label `actor:console`.

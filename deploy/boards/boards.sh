@@ -57,6 +57,8 @@
 #   SLUIS_BOARDS_PROFILE        a named set of executables in place of SLUIS_BOARDS_ONLY (not both): `m1` is the twelve of the
 #                               M1 spine on the boards, with the key driver of the run (software or yubikey-piv). cli/sluis, which
 #                               boards-unlock runs on the board, is staged whatever the set says, when it was built.
+#   SLUIS_BOARDS_CONSOLE        1 deploys the console and its front of entry too (default: not deployed, and stopped). Each board needs
+#                               the pages in /usr/share/sluis/console first: docs/runtimes/bare-metal.md, "The console".
 #   SLUIS_BOARDS_PROGRAMS       1 deploys programs too, which opens a port (default: not deployed, and stopped). Each board needs
 #                               /etc/sluis/programs-dev.env and a certificate first: docs/runtimes/bare-metal.md, "The port of
 #                               programs".
@@ -308,6 +310,10 @@ stage() { # dir
 		drivers/exporter/fs) [ "$bkpdrv" = folder ] || [ "$template" = sluis-drv-exporter-fs-log@.service ] || continue ;;
 		drivers/exporter/s3) [ "$bkpdrv" = s3 ] || continue ;;
 		actors/ca) [ "$tokencert" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
+		# The console serves nobody without its client in the Boundary, and systemd skips its front on a board without the pages, which
+		# the wait for the units would take for a failure. So both are staged only when they are asked for.
+		actors/console) [ "${SLUIS_BOARDS_CONSOLE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
+		actors/entry) [ "$template" != sluis-entry-console@.service ] || [ "${SLUIS_BOARDS_CONSOLE:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		# programs opens a port, and its unit is skipped on a board without /etc/sluis/programs-<boundary>.env (docs/runtimes/bare-metal.md),
 		# where the wait for the units would take it for one that failed. So it is staged only when it is asked for.
 		actors/programs) [ "${SLUIS_BOARDS_PROGRAMS:-0}" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;

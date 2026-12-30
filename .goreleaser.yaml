@@ -44,6 +44,17 @@ builds:
     flags: [-trimpath]
     ldflags: ["-s -w -X sluis.id/kits/go/version.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: actor-console
+    builder: rust
+    dir: .
+    binary: console
+    tool: ./tools/release/cargo-auditable.sh
+    command: zigbuild
+    flags: [--release, --locked, --package=console]
+    env:
+      - "SLUIS_VERSION={{ .Version }}"
+      - "RUSTFLAGS=--remap-path-prefix={{ .Env.PWD }}=/src --remap-path-prefix={{ .Env.HOME }}=/home"
+    targets: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
   - id: actor-entry
     builder: rust
     dir: .
@@ -331,6 +342,11 @@ archives:
     ids: [actor-ca]
     formats: [tar.gz]
     name_template: "sluis-actor-ca_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE]
+  - id: actor-console
+    ids: [actor-console]
+    formats: [tar.gz]
+    name_template: "sluis-actor-console_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE]
   - id: actor-entry
     ids: [actor-entry]

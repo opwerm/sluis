@@ -147,9 +147,10 @@ An example of the socket directory on one board (illustrative):
 ```text
 /run/sluis/
   entry/prod.sock           entry's public API; cloudflared forwards here
+  entry/prod-console.sock   the console's host: its pages and its API
   session/prod.sock         group: entry, console
   session/prod/admin.sock   root on the node alone
-  exchange/prod.sock        group: entry, session, console
+  exchange/prod.sock        group: entry, session
   console/prod.sock         group: entry
   ssh-ca/prod.sock          group: entry
   signer/prod.sock          group: session, exchange
@@ -189,7 +190,7 @@ The listener is public by design, and the actor each request is routed to authen
 
 ### The console's static host
 
-The console's single-page application is served by each runtime's static host: a directory that `entry` serves on bare-metal, the bucket behind the API gateway on serverless, and on Kubernetes its own Deployment behind the same gateway. That container is a **key-less listener**: it serves static files only, holds no key, no secret and no data, and calls nothing ([0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime)).
+The console's single-page application is served by each runtime's static host: a directory that a front of `entry` of its own serves on bare-metal, from memory ([The API of the console](/reference/contracts/#the-api-of-the-console)), the bucket behind the API gateway on serverless, and on Kubernetes its own Deployment behind the same gateway. That container is a **key-less listener**: it serves static files only, holds no key, no secret and no data, and calls nothing ([0013](/decisions/0013-release-train-packaging-and-distribution/#packaging-per-runtime)).
 
 ### Traffic between nodes
 

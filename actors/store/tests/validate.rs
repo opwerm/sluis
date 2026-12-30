@@ -173,12 +173,12 @@ fn the_local_set_passes_with_a_line_per_config_kind_then_the_set() {
     assert_eq!(clients.count(), 4, "{all}");
     // One line with the class of each client that signs a person in, and one for each resource with agents.
     let count = |want: &str| names.iter().filter(|n| **n == want).count();
-    assert_eq!(count(offline::CLIENT_CLASS), 8, "{all}");
+    assert_eq!(count(offline::CLIENT_CLASS), 9, "{all}");
     assert_eq!(count(offline::RESOURCE_SCOPES), 2, "{all}");
     // The local set has an agent client and one upstream that declares how sluis learns that a person has left.
     assert_eq!(count(offline::AGENT_LIMITS), 1, "{all}");
     assert_eq!(count(offline::AGENT_LEAVERS), 1, "{all}");
-    assert_eq!(checks.len(), kinds.len() + 4 + 4 + 8 + 2 + 2, "{all}");
+    assert_eq!(checks.len(), kinds.len() + 4 + 4 + 9 + 2 + 2, "{all}");
 
     let (code, text) = run_text(&e.bootstrap(), e.docs.path());
     assert_eq!(code, Some(0), "{text}");

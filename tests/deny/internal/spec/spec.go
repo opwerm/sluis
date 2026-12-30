@@ -296,6 +296,9 @@ var borrowers = map[string]borrower{
 	// The audit front (ADR 0028, "The audit front"): entry's executable with entry's uid, which holds no key and calls
 	// the reader alone (not a target here); it emits its audit records into the spool. key/entry must refuse it.
 	"entry-audit": {of: "entry", reaches: []string{"spool-emit"}},
+	// The console front (ADR 0111): entry's executable with entry's uid. It calls the console alone (not a target here), and limits
+	// calls as the identity front does, with store@ and entry's own directory of key@. No adapter may answer it.
+	"entry-console": {of: "entry", reaches: []string{"spool-emit", "store", "key/entry"}},
 	// The loopback of the upstream (tools/gen/compose): socat in the adapter's network, with the adapter's uid and none
 	// of its groups. It is no sluis process and must reach nothing.
 	"idp-loopback": {of: "adapter-upstream-oidc"},

@@ -51,6 +51,7 @@ services:
       - key-writer:/v/key-writer
       - rqlite-data:/v/rqlite-data
       - run-adapter-upstream-oidc:/v/run-adapter-upstream-oidc
+      - run-console:/v/run-console
       - run-entry:/v/run-entry
       - run-exchange:/v/run-exchange
       - run-key:/v/run-key
@@ -143,6 +144,43 @@ services:
       init: { condition: service_completed_successfully }
       store: { condition: service_healthy }
       key: { condition: service_healthy }
+
+  console:
+    image: sluis-local/console:${SLUIS_LOCAL_TAG:-dev}
+    build:
+      context: ../../dist/local/bin
+      dockerfile: ../../../deploy/local/Dockerfile
+      args:
+        BINARY: actors/console
+    command: ["serve", "--boundary", "dev", "--socket", "/run/sluis/console/dev.sock"]
+    user: "61002:61002"
+    group_add:
+      - "61001"
+      - "61012"
+      - "61024"
+      - "61702"
+    network_mode: none
+    volumes:
+      - run-console:/run/sluis/console
+      - run-store:/run/sluis/store:ro
+      - key-console:/run/sluis/key/dev/console:ro
+      - audit:/run/sluis/audit/dev:ro
+      - run-session:/run/sluis/session:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "/sluis", "check", "--boundary", "dev", "--socket", "/run/sluis/console/dev.sock"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      store: { condition: service_healthy }
+      session: { condition: service_healthy }
 
   drv-exporter-dir:
     image: sluis-local/drv-exporter-dir:${SLUIS_LOCAL_TAG:-dev}
@@ -527,6 +565,7 @@ services:
     user: "61000:61000"
     group_add:
       - "61001"
+      - "61002"
       - "61003"
       - "61009"
       - "61012"
@@ -541,6 +580,7 @@ services:
       - key-entry:/run/sluis/key/dev/entry:ro
       - audit:/run/sluis/audit/dev:ro
       - run-session:/run/sluis/session:ro
+      - run-console:/run/sluis/console:ro
       - run-exchange:/run/sluis/exchange:ro
       - run-kv:/run/sluis/kv:ro
       - run-adapter-upstream-oidc:/run/sluis/adapter-upstream-oidc:ro
@@ -580,6 +620,36 @@ services:
     depends_on:
       init: { condition: service_completed_successfully }
       reader: { condition: service_healthy }
+
+  entry-console:
+    image: sluis-local/entry:${SLUIS_LOCAL_TAG:-dev}
+    pull_policy: never
+    command: ["serve", "--boundary", "dev", "--front", "console", "--socket", "/run/sluis/entry/dev-console.sock", "--socket-gid", "61027", "--bundle", "/usr/share/sluis/console"]
+    user: "61000:61000"
+    group_add:
+      - "61002"
+      - "61012"
+      - "61024"
+      - "61027"
+      - "61700"
+    network_mode: none
+    volumes:
+      - run-entry:/run/sluis/entry
+      - run-store:/run/sluis/store:ro
+      - run-console:/run/sluis/console:ro
+      - key-entry:/run/sluis/key/dev/entry:ro
+      - audit:/run/sluis/audit/dev:ro
+      - ${SLUIS_CONSOLE_BUNDLE:-./console}:/usr/share/sluis/console:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    restart: "on-failure"
+    depends_on:
+      init: { condition: service_completed_successfully }
+      store: { condition: service_healthy }
+      key: { condition: service_healthy }
+      console: { condition: service_healthy }
 
   exchange:
     image: sluis-local/exchange:${SLUIS_LOCAL_TAG:-dev}
@@ -700,6 +770,7 @@ services:
       init: { condition: service_completed_successfully }
       entry: { condition: service_started }
       entry-audit: { condition: service_started }
+      entry-console: { condition: service_started }
 
   idp-loopback:
     image: alpine/socat@sha256:466c8a0383e16463fabdb7df01008292fb78d07da60224a46cb5d3142ce122ed
@@ -1146,6 +1217,7 @@ volumes:
   key-writer: {}
   rqlite-data: {}
   run-adapter-upstream-oidc: {}
+  run-console: {}
   run-entry: {}
   run-exchange: {}
   run-key: {}
