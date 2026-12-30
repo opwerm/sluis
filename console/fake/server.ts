@@ -120,8 +120,6 @@ export class Fake {
   operatorUnknown = false;
   afterEnd: { left?: number; incomplete?: boolean; sessionsNotShown?: number } = {};
   recordMissing = false;
-  /** The script of the page that the browser has is of an older version, and is gone. */
-  updated = false;
   /** Set on the answers of Prepare calls: there is more than was read. */
   moreEnds = false;
   /** Every call that came in, in order. */
@@ -220,7 +218,7 @@ export class Fake {
     };
     const path = normalize(url.pathname).replace(/^\/+/, '');
     const there = path !== '' && !path.startsWith('..') && existsSync(join(this.dist, path)) && extname(path) in types;
-    if (this.updated && path.startsWith('assets/console-')) {
+    if (!there && path.startsWith('assets/')) {
       res.writeHead(404).end();
       return;
     }
@@ -499,7 +497,8 @@ export class Fake {
       agentsStay: x.agents.length - agents.length,
       sessionsStay: 0,
       more: this.moreEnds,
-      tokensWorkFor: durationFromMs(10 * 60_000),
+      // Where nothing ends there is no token to speak of.
+      tokensWorkFor: signIns.length + agents.length > 0 ? durationFromMs(10 * 60_000) : undefined,
     };
   }
 }

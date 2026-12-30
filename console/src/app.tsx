@@ -214,7 +214,7 @@ function Frame({ onLeft, children }: { onLeft: (url: string | undefined) => void
             signIn={signIn}
             again={signOut}
             title="You may still be signed in"
-            text="sluis did not say that the sign-out worked. Try again, or close the browser."
+            text="sluis did not say that the sign-out worked. Closing the browser does not sign you out either: try again."
           />
         </div>
       )}
@@ -232,14 +232,12 @@ function Frame({ onLeft, children }: { onLeft: (url: string | undefined) => void
               )
             </>
           )}
-          . Your sign-in here ends <When at={me.endsAt} absent="at a time that is not known" />.
+          . Your sign-in here ends <When at={me.endsAt} as="sentence" absent="at a time that is not known" />.
         </p>
         <p>
           {fresh && fresh > now
             ? `You can end, block and remove until ${clock(fresh)}. After that, sluis asks you to sign in again first.`
-            : fresh
-              ? 'Before you can end, block or remove something, sluis asks you to sign in again.'
-              : 'sluis can ask you to sign in again before you end, block or remove something.'}
+            : 'Before you can end, block or remove something, sluis asks you to sign in again.'}
         </p>
         <p>Times are in your time zone, {zone()}.</p>
       </footer>

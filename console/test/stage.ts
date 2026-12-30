@@ -39,6 +39,13 @@ function browserPath(): string {
   return found;
 }
 
+/** Makes a page one of an older version: the script that it asks for is one that the server has no more. Gives back the end of it. */
+export async function older(page: Page): Promise<() => Promise<void>> {
+  const script = /\/assets\/console-[0-9a-f]+\.js$/;
+  await page.route(script, (route) => route.continue({ url: route.request().url().replace(script, '/assets/console-0123456789abcdef.js') }));
+  return () => page.unroute(script);
+}
+
 interface Finding {
   ruleId: string;
   value: [string, string];

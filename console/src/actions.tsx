@@ -112,6 +112,11 @@ const TARGETS: Record<'end-all' | 'end-sign-in' | 'end-agent', { target: Target;
   'end-agent': { target: 'agent', title: 'End this agent?', label: 'End this agent' },
 };
 
+/** Whether a whole answer says that nothing is open. */
+function nothingEnds(data: PrepareEndResponse | undefined): boolean {
+  return data !== undefined && data.signIns.length + data.agents.length + data.sessionsEnd === 0 && !data.more;
+}
+
 function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'end-all' | 'end-sign-in' | 'end-agent' }>>) {
   const { call } = useConsole();
   const { target, title, label } = TARGETS[ask.kind];
@@ -134,7 +139,7 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
   const { data } = prepared;
   // A list that is too old, or an entry that is gone, cannot be prepared again: its numbers are those of the list.
   const old = prepared.refusal && target !== 'all' && sayingOf(prepared.refusal).state === 'stale';
-  const nothing = data !== undefined && target === 'all' && data.signIns.length + data.agents.length + data.sessionsEnd === 0 && !data.more;
+  const nothing = target === 'all' && nothingEnds(data);
   const ready = !prepared.busy && !prepared.refusal && data !== undefined && !nothing;
 
   const end = () =>
@@ -168,7 +173,6 @@ function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<A
 }
 
 function WhatEnds({ data, target, about }: { data: PrepareEndResponse; target: Target; about: About }) {
-  const { accounts } = useConsole().me;
   const signIn = target === 'sign-in' ? data.signIns[0] : undefined;
   const agent = target === 'agent' ? data.agents[0] : undefined;
   const least = data.more ? 'At least ' : '';
@@ -216,7 +220,6 @@ function WhatEnds({ data, target, about }: { data: PrepareEndResponse; target: T
       </dl>
       {agent && <AgentFacts agent={agent} />}
       {target === 'all' && about.you && <p>This can end your own sign-in at this console too.</p>}
-      {target === 'all' && !about.you && accounts.length === 0 && <p>If this is your own account, it can end your sign-in at this console too.</p>}
       <More more={data.more} />
     </>
   );
@@ -257,6 +260,8 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
   // A block helps also when nobody can say what would end: it is offered alone then.
   const alone = !prepared.busy && prepared.refusal && (prepared.refusal.reason === Reason.NOT_ALLOWED || noAnswer(prepared.refusal));
   const ready = !prepared.busy && !refused && (alone || (data !== undefined && !prepared.refusal));
+  // Where nothing ends, sluis gives no time for the tokens, and that is not "unknown".
+  const nothing = !alone && nothingEnds(data);
 
   const wrong = (text: string) => {
     setFault(text);
@@ -341,7 +346,7 @@ function BlockQuestion({ about, onClose, onDone }: Question<Extract<Ask, { kind:
             </dd>
             <dt>Stays</dt>
             <dd>
-              The passkeys and the settings of <bdi>{about.name}</bdi>. <Tokens left={data?.tokensWorkFor} />
+              The passkeys and the settings of <bdi>{about.name}</bdi>. {!nothing && <Tokens left={data?.tokensWorkFor} />}
             </dd>
           </dl>
           {data && !alone && <More more={data.more} />}
