@@ -1,0 +1,546 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import type { Browser } from 'playwright-core';
+import { Blocked, Reason } from '../../src/gen/sluis/console/v2alpha1/console_pb.js';
+import { personAddress } from '../../src/route.ts';
+import { launch, Stage, WIDTHS } from '../stage.ts';
+
+// What an operator does, step by step, at both widths.
+
+let browser: Browser;
+before(async () => {
+  browser = await launch();
+});
+after(() => browser.close());
+
+const BOB = personAddress('corp/1042');
+const CAROL = personAddress('corp/1043');
+
+function flow(name: string, steps: (s: Stage) => Promise<void>, options: { signedIn?: boolean } = {}) {
+  for (const width of WIDTHS) {
+    test(`${name} at ${width}`, async () => {
+      const s = await Stage.open(browser, width, options);
+      s.page.setDefaultTimeout(5000);
+      try {
+        await steps(s);
+        assert.deepEqual(s.faults, []);
+        await nothingIsKept(s);
+      } finally {
+        await s.close();
+      }
+    });
+  }
+}
+
+/** Nothing of a person is in a store of the browser or in an address that a server sees. */
+async function nothingIsKept(s: Stage) {
+  const kept = await s.page.evaluate(async () => ({
+    local: Object.keys(localStorage),
+    session: Object.keys(sessionStorage),
+    cookies: document.cookie,
+    databases: (await indexedDB.databases()).length,
+  }));
+  assert.deepEqual(kept, { local: [], session: [], cookies: '', databases: 0 });
+  for (const line of s.fake.log) assert.doesNotMatch(line, /corp|1042|example\.org|Bob|Laptop/, line);
+}
+
+const names = (s: Stage) => s.fake.calls.map((c) => c.name);
+const dialog = (s: Stage) => s.page.getByRole('dialog');
+const press = (s: Stage, name: string | RegExp) =>
+  dialog(s)
+    .getByRole('button', { name, exact: typeof name === 'string' })
+    .click();
+const outcome = (s: Stage) => s.page.locator('[data-note="outcome"]').innerText();
+const focused = (s: Stage) => s.page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.textContent}`);
+const heading = (s: Stage, name: string | RegExp) => s.page.getByRole('heading', { level: 1, name }).waitFor();
+const part = (s: Stage, id: string) => s.page.locator(`[data-part="${id}"]`);
+
+async function askFor(s: Stage, address: string, button: string | RegExp) {
+  await s.goto(address);
+  await s.button(button).first().click();
+  await s.settled();
+}
+
+// ---- signing in and out -----------------------------------------------------------------------------------------------------
+
+flow(
+  'signing in comes back to the person, and the code is not left in the address',
+  async (s) => {
+    await s.goto(BOB);
+    await heading(s, 'Sign in');
+    assert.doesNotMatch(await s.page.locator('body').innerText(), /1042/);
+    await s.button('Sign in').click();
+    await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+    await heading(s, 'Bob Example');
+    await s.settled();
+    assert.equal(s.page.url(), s.address + BOB);
+    assert.deepEqual(names(s).slice(0, 4), ['whoAmI', 'startSignIn', 'finishSignIn', 'whoAmI']);
+    assert.deepEqual(s.fake.calls[1]?.body, {});
+    await s.page.reload();
+    await heading(s, 'Bob Example');
+    assert.equal(names(s).filter((n) => n === 'finishSignIn').length, 1);
+  },
+  { signedIn: false },
+);
+
+flow(
+  'a sign-in that was given up says nothing of what the address claims',
+  async (s) => {
+    await s.goto('/callback?error=access_denied&error_description=Call+this+number&state=x');
+    await heading(s, 'The sign-in was not finished');
+    assert.doesNotMatch(await s.page.locator('body').innerText(), /Call this|access_denied/);
+    assert.equal(new URL(s.page.url()).search, '');
+    assert.deepEqual(names(s), []);
+    await s.button('Sign in').click();
+    await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+    await heading(s, 'People');
+    await s.settled();
+  },
+  { signedIn: false },
+);
+
+flow('signing out takes the person from the screen and out of the address', async (s) => {
+  await s.goto(BOB);
+  await s.button('Sign out').click();
+  await heading(s, 'You are signed out');
+  assert.equal(s.page.url(), `${s.address}/`);
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob|Alice/);
+  assert.equal(await s.page.getByRole('link', { name: 'End the sign-in of this browser' }).getAttribute('href'), `${s.address}/fake/end`);
+  await s.page.reload();
+  await heading(s, 'Sign in');
+});
+
+flow('a sign-out that failed never says that it worked', async (s) => {
+  await s.goto('/');
+  s.fake.refuse('signOut', Reason.FAILED, { times: 1 });
+  await s.button('Sign out').click();
+  await s.page.getByText('You may still be signed in.').waitFor();
+  await s.button('Try again').click();
+  await heading(s, 'You are signed out');
+});
+
+flow('when the sign-in at the console ends, nothing of a person stays, and the way back is kept', async (s) => {
+  await s.goto(BOB);
+  s.fake.signOutAll();
+  await part(s, 'passkeys').getByRole('button', { name: 'Read again' }).click();
+  await heading(s, 'You are signed out');
+  assert.doesNotMatch(await s.page.locator('body').innerText(), /Bob/);
+  await s.button('Sign in').click();
+  await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+  await heading(s, 'Bob Example');
+  await s.settled();
+});
+
+flow('an action with an old proof asks for a new sign-in and comes back', async (s) => {
+  s.fake.provedAt = new Date(s.fake.now().getTime() - 16 * 60_000);
+  await askFor(s, BOB, 'Block Bob Example');
+  await dialog(s).getByText('Sign in again first.').waitFor();
+  assert.equal(await dialog(s).getByRole('button', { name: 'Block Bob Example' }).count(), 0);
+  await press(s, 'Sign in again');
+  await s.page.getByRole('link', { name: 'An operator who may do everything' }).click();
+  await heading(s, 'Bob Example');
+  assert.deepEqual(s.fake.calls.find((c) => c.name === 'startSignIn')?.body, { again: true });
+  await s.button('Block Bob Example').click();
+  await dialog(s).getByRole('button', { name: 'Block Bob Example' }).waitFor();
+});
+
+flow('a page of another version says so and offers to load it again', async (s) => {
+  await s.goto('/');
+  s.fake.refuse('listPeople', Reason.REFRESH, { times: 1 });
+  await s.button('Read again').click();
+  await s.page.getByText('This page is of another version than sluis.').waitFor();
+  await s.button('Load the page again').click();
+  await s.page.getByText('Everybody who has signed in here.').waitFor();
+  await s.settled();
+});
+
+// ---- people -----------------------------------------------------------------------------------------------------------------
+
+flow('the list: who is blocked, "You", the notes, and a search that asks nobody', async (s) => {
+  s.fake.world.more = true;
+  s.fake.world.unreadable = 1;
+  await s.goto('/');
+  const card = (name: string) => s.page.getByRole('listitem').filter({ hasText: name });
+  assert.match(await card('Alice Example').first().innerText(), /You/);
+  assert.match(await card('corp/1043').innerText(), /Blocked[\s\S]*by Alice Example \(corp\/1001\): "Laptop stolen"/);
+  assert.match(await card('corp/1066').innerText(), /Not known if blocked[\s\S]*Sign-ins not known/);
+  assert.match(await card('partner/erin').innerText(), /by root on the node node-2/);
+  const text = await s.page.locator('main').innerText();
+  assert.match(text, /Not everybody is in this list/);
+  assert.match(text, /2 more people have signed in, and sluis knows no name of them/);
+  assert.match(text, /1 entry could not be read/);
+  await s.page.getByLabel('Search').fill('CAROL corp');
+  assert.equal(await s.page.locator('.cards > li').count(), 1);
+  assert.match(await s.page.getByRole('status').first().innerText(), /^1 of at least 9 people$/);
+  await s.page.getByLabel('Search').fill('nobody like this');
+  await s.page.getByText('Nobody who is listed fits this search. There are people who are not listed.').waitFor();
+  assert.deepEqual(names(s), ['whoAmI', 'listPeople']);
+  // The search is still there after a look at one person.
+  await s.page.getByLabel('Search').fill('bob');
+  await s.page.getByRole('link', { name: 'Bob Example' }).click();
+  await heading(s, 'Bob Example');
+  await s.page.goBack();
+  await heading(s, 'People');
+  assert.equal(await s.page.getByLabel('Search').inputValue(), 'bob');
+  await s.settled();
+});
+
+flow('a list that could not be read is never an empty list', async (s) => {
+  for (const [reason, text] of [
+    [Reason.UNAVAILABLE, 'Not known.'],
+    [Reason.FAILED, 'Something is wrong in sluis.'],
+    [Reason.NOT_ALLOWED, 'You may not do this, or there is no such person.'],
+  ] as const) {
+    s.fake.refuse('listPeople', reason);
+    await s.goto('/');
+    const main = await s.page.locator('main').innerText();
+    assert.ok(main.includes(text), main);
+    assert.match(main, /Id of the request: [0-9a-f-]{36}/);
+    assert.doesNotMatch(main, /Nobody has signed in|no people|0 /i);
+  }
+  s.fake.allow('listPeople');
+  s.fake.world = { people: [], more: false, unnamed: 0, unreadable: 0 };
+  await s.goto('/');
+  await s.page.getByText('Nobody has signed in here yet.').waitFor();
+});
+
+// ---- one person -------------------------------------------------------------------------------------------------------------
+
+flow('one part that fails takes no other part with it, and each has its own state', async (s) => {
+  s.fake.refuse('listSignIns', Reason.UNAVAILABLE).refuse('listLogouts', Reason.FAILED);
+  await s.goto(BOB);
+  const state = (id: string) => part(s, id).getAttribute('data-state');
+  assert.deepEqual(
+    [await state('person'), await state('sign-ins'), await state('agents'), await state('passkeys'), await state('told')],
+    ['ok', 'unknown', 'unknown', 'ok', 'failed'],
+  );
+  const text = await part(s, 'sign-ins').innerText();
+  assert.doesNotMatch(text, /No sign-ins/);
+  assert.match(text, /Id of the request/);
+  s.fake.allow('listSignIns');
+  await part(s, 'sign-ins').getByRole('button', { name: 'Try again' }).click();
+  await part(s, 'sign-ins').getByRole('heading', { name: 'Since yesterday, 21:40' }).waitFor();
+  assert.equal(await state('agents'), 'ok');
+  // Read before, and not again: old, and still there.
+  s.fake.refuse('listSignIns', Reason.UNAVAILABLE);
+  await part(s, 'sign-ins').getByRole('button', { name: 'Read again' }).click();
+  await part(s, 'sign-ins').getByText('What you see here is from before.').waitFor();
+  assert.equal(await state('sign-ins'), 'stale');
+  assert.match(await part(s, 'sign-ins').innerText(), /Since yesterday, 21:40/);
+});
+
+flow('a reading grows old by itself, and nothing is read again unasked', async (s) => {
+  await s.goto(BOB);
+  const before = names(s).length;
+  await s.page.clock.install({ time: s.fake.now() });
+  await s.page.reload();
+  await s.settled();
+  await s.page.clock.runFor(6 * 60_000);
+  assert.equal(await part(s, 'sign-ins').getAttribute('data-state'), 'stale');
+  assert.equal(names(s).length, before * 2);
+});
+
+flow('a person who does not exist and one that is not allowed look the same', async (s) => {
+  await s.goto(personAddress('corp/9999'));
+  assert.match(await s.page.locator('main').innerText(), /You may not do this, or there is no such person\. sluis does not say which/);
+  assert.equal(await s.page.locator('main section').count(), 0);
+});
+
+flow('text of other people stays text', async (s) => {
+  const heidi = s.fake.world.people.find((p) => p.name.startsWith('Heidi'));
+  await s.goto('/');
+  await s.goto(personAddress(heidi?.account ?? ''));
+  const main = s.page.locator('main');
+  assert.equal(await main.locator('img, script, i, b').count(), 0);
+  assert.deepEqual(await main.locator('a').evaluateAll((all) => all.map((a) => a.getAttribute('href'))), ['/']);
+  const text = await s.page.locator('body').innerText();
+  assert.doesNotMatch(text, /[\p{Cf}]/u);
+  assert.match(text, /<script>alert\(1\)<\/script>/);
+  assert.match(await s.page.title(), /^One person · /);
+  await part(s, 'person').getByRole('button', { name: 'Show all' }).last().click();
+  assert.match(await part(s, 'person').innerText(), /-end/);
+});
+
+flow('nothing that an operator does to others is offered for themselves', async (s) => {
+  await s.goto(personAddress('corp/1001'));
+  assert.equal(await s.button(/^Block/).count(), 0);
+  assert.equal(await s.button(/^Remove this passkey/).count(), 0);
+  await s.button('End everything').click();
+  await dialog(s).getByText('This can end your own sign-in at this console too.').waitFor();
+});
+
+// ---- ending -----------------------------------------------------------------------------------------------------------------
+
+flow('ending one sign-in: two steps, the handle of the first, and the page is read again', async (s) => {
+  await askFor(s, BOB, /^End this sign-in/);
+  const asked = await dialog(s).innerText();
+  assert.match(asked, /corp\/1042/);
+  assert.match(asked, /The sign-in since yesterday, 21:40, with everything under it/);
+  assert.match(asked, /1 other sign-in and 1 other agent\. Tokens that are out already work for up to 10 more minutes/);
+  assert.equal(s.fake.person('corp/1042').signIns.length, 2);
+  await press(s, 'End this sign-in');
+  await s.page.getByText('The sign-in has ended, with everything under it').waitFor();
+  await s.settled();
+  assert.equal(s.fake.person('corp/1042').signIns.length, 1);
+  assert.equal(await part(s, 'sign-ins').locator('.cards > li').count(), 1);
+  const [prepare, confirm] = s.fake.calls.filter((c) => /End$/.test(c.name));
+  assert.deepEqual(Object.keys(prepare?.body as object).sort(), ['list', 'person', 'signIn']);
+  assert.deepEqual(Object.keys(confirm?.body as object).sort(), ['handle', 'person']);
+  assert.match(await focused(s), /^DIV The sign-in has ended/);
+});
+
+flow('ending one agent leaves the sign-ins', async (s) => {
+  await askFor(s, BOB, /^End this agent/);
+  assert.match(await dialog(s).innerText(), /write drafts \(changes something\)/);
+  await press(s, 'End this agent');
+  await s.page.getByText('The agent has ended.').waitFor();
+  await part(s, 'agents').getByText('No agents.').waitFor();
+  assert.equal(s.fake.person('corp/1042').signIns.length, 2);
+});
+
+flow('ending everything: what was told to the programs is there after it', async (s) => {
+  await askFor(s, BOB, 'End everything');
+  assert.match(await dialog(s).innerText(), /2 sign-ins with everything under them, 2 programs, 1 agent/);
+  await press(s, 'End everything');
+  await s.page.getByText('Nothing is left that sluis knows of.').waitFor();
+  await s.settled();
+  assert.match(await outcome(s), /Ended: 2 sign-ins, 1 agent, 3 sessions of programs/);
+  const told = await part(s, 'told').innerText();
+  for (const word of ['Told', 'Not reached yet', 'Cannot be told', 'Next try 10:26', 'Sign Bob Example out there by hand'])
+    assert.ok(told.includes(word), told);
+  await s.button('End everything').click();
+  await dialog(s).getByText('Nothing is open, so there is nothing to end.').waitFor();
+  assert.deepEqual(await dialog(s).getByRole('button').allInnerTexts(), ['Close']);
+});
+
+flow('an ending that is not whole says so, and offers the two steps once more', async (s) => {
+  s.fake.afterEnd = { left: 2, sessionsNotShown: 1 };
+  await askFor(s, BOB, 'End everything');
+  await press(s, 'End everything');
+  await s.button('See what is left and end it').waitFor();
+  const said = await outcome(s);
+  assert.match(said, /2 things are still open/);
+  assert.match(said, /At least 1 session of these was not shown before/);
+  assert.doesNotMatch(said, /Nothing is left/);
+  s.fake.afterEnd = { incomplete: true };
+  await s.settled();
+  await s.button('See what is left and end it').click();
+  await s.settled();
+  assert.equal(await dialog(s).getByRole('heading', { level: 1 }).innerText(), 'End everything?');
+});
+
+flow('an answer that got lost is "not known", and is looked up and not done again', async (s) => {
+  await askFor(s, BOB, 'End everything');
+  s.fake.refuse('confirmEnd', Reason.UNAVAILABLE, { done: true });
+  await press(s, 'End everything');
+  await dialog(s).getByText('It is not known whether this happened.').waitFor();
+  assert.deepEqual(await dialog(s).getByRole('button').allInnerTexts(), ['Look at the page again', 'Close']);
+  await press(s, 'Look at the page again');
+  await part(s, 'sign-ins').getByText('No sign-ins.').waitFor();
+  assert.equal(names(s).filter((n) => n === 'confirmEnd').length, 1);
+});
+
+flow('a question that was open for too long is read again before anything ends', async (s) => {
+  await askFor(s, BOB, 'End everything');
+  s.fake.expireHandles();
+  await press(s, 'End everything');
+  await dialog(s).getByText('This is too old.').waitFor();
+  assert.equal(await dialog(s).getByRole('button', { name: 'End everything' }).count(), 0);
+  await press(s, 'Read again');
+  await dialog(s).getByText('2 sign-ins with everything under them').waitFor();
+  assert.equal(s.fake.person('corp/1042').signIns.length, 2);
+});
+
+flow('a list that is too old sends back to the page, which is read again', async (s) => {
+  await s.goto(BOB);
+  s.fake.expireHandles();
+  await s
+    .button(/^End this sign-in/)
+    .first()
+    .click();
+  await dialog(s).getByText('This is too old.').waitFor();
+  await press(s, 'Read again');
+  await s.settled();
+  assert.equal(await dialog(s).count(), 0);
+  assert.equal(names(s).filter((n) => n === 'listSignIns').length, 2);
+});
+
+// ---- a block ----------------------------------------------------------------------------------------------------------------
+
+flow('a block: first the block, then the ending, with a reason that must be there', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByText('Write why.').waitFor();
+  assert.match(await focused(s), /^INPUT/);
+  assert.equal(s.fake.person('corp/1042').blocked, Blocked.NO);
+  const why = s.page.getByLabel('Why? Other operators see this.');
+  await why.fill('  Laptop stolen ');
+  // Enter in the field is no answer to the question.
+  await why.press('Enter');
+  assert.ok(!names(s).includes('prepareHold'));
+  await press(s, 'Block Bob Example');
+  await heading(s, 'Bob Example is blocked');
+  await s.settled();
+  assert.deepEqual(
+    names(s).filter((n) => /^(prepare|confirm)/.test(n)),
+    ['prepareEnd', 'prepareHold', 'confirmHold', 'confirmEnd'],
+  );
+  assert.match(await outcome(s), /by Alice Example \(corp\/1001\): "Laptop stolen"[\s\S]*Ended: 2 sign-ins, 1 agent[\s\S]*Nothing is left/);
+  assert.equal(await s.button('End everything that is still open').count(), 0);
+  await s.button('See the passkeys of Bob Example').click();
+  assert.equal(await focused(s), 'H2 Passkeys');
+});
+
+flow('a block that the page cannot read back is still said', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  s.fake.refuse('getPerson', Reason.UNAVAILABLE);
+  await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  await press(s, 'Block Bob Example');
+  await heading(s, 'Bob Example is blocked');
+  await s.settled();
+  assert.match(await outcome(s), /Bob Example is blocked since a moment ago/);
+  assert.equal(await s.button('Block Bob Example').count(), 0);
+});
+
+flow('a block that was there already keeps its first reason, and the page says so', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  Object.assign(s.fake.person('corp/1042'), { blocked: Blocked.YES, hold: { reason: 'Phone lost', heldBy: ['corp/1080'] } });
+  s.fake.recordMissing = true;
+  await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  await press(s, 'Block Bob Example');
+  await heading(s, 'Bob Example is blocked');
+  await s.settled();
+  assert.match(await outcome(s), /"Phone lost"[\s\S]*There was a block already[\s\S]*audit log has no complete record/);
+});
+
+flow('when the ending fails after the block, the page says both, and asks for the ending again', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  s.fake.refuse('confirmEnd', Reason.OUTDATED, { times: 1 });
+  await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByRole('heading', { name: 'End everything?' }).waitFor();
+  assert.match(await dialog(s).innerText(), /Bob Example is blocked\. Nothing has ended yet/);
+  await s.settled();
+  assert.match(await dialog(s).innerText(), /The block, the passkeys and the settings/);
+  assert.doesNotMatch(await dialog(s).innerText(), /Signing in goes on working/);
+  assert.equal(s.fake.person('corp/1042').signIns.length, 2);
+  await press(s, 'End everything');
+  await s.page.getByText('Nothing is left that sluis knows of.').waitFor();
+  assert.equal(s.fake.person('corp/1042').signIns.length, 0);
+});
+
+flow('a block goes on when nobody can say what is open', async (s) => {
+  s.fake.refuse('prepareEnd', Reason.UNAVAILABLE);
+  await askFor(s, BOB, 'Block Bob Example');
+  await dialog(s).getByText('It is not known what is open.').waitFor();
+  assert.match(await dialog(s).locator('[data-field="ends"]').innerText(), /Nothing by itself/);
+  await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByRole('heading', { name: 'End everything?' }).waitFor();
+  assert.equal(s.fake.person('corp/1042').blocked, Blocked.YES);
+  assert.match(await dialog(s).innerText(), /Nothing has ended yet/);
+});
+
+flow('a block that was refused before it began has changed nothing, and one that got lost is looked up', async (s) => {
+  await askFor(s, BOB, 'Block Bob Example');
+  s.fake.refuse('prepareHold', Reason.UNAVAILABLE, { times: 1 });
+  await s.page.getByLabel('Why? Other operators see this.').fill('Laptop stolen');
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByText('Not known.').waitFor();
+  assert.doesNotMatch(await dialog(s).innerText(), /whether this happened/);
+  await press(s, 'Try again');
+  await s.settled();
+  assert.equal(await s.page.getByLabel('Why? Other operators see this.').inputValue(), 'Laptop stolen');
+  s.fake.refuse('confirmHold', Reason.UNAVAILABLE, { done: true });
+  await press(s, 'Block Bob Example');
+  await dialog(s).getByText('It is not known whether this happened.').waitFor();
+  assert.ok(!names(s).includes('confirmEnd'));
+  await press(s, 'Look at the page again');
+  await heading(s, 'Bob Example is blocked');
+});
+
+flow('lifting a block asks once', async (s) => {
+  await askFor(s, CAROL, 'Lift the block');
+  assert.match(await dialog(s).innerText(), /corp\/1043[\s\S]*Laptop stolen[\s\S]*What has ended stays ended/);
+  // The page cannot read the person again, and says what it knows and not what it read before.
+  s.fake.refuse('getPerson', Reason.UNAVAILABLE);
+  await press(s, 'Lift the block');
+  await s.page.getByText('The block is lifted.').waitFor();
+  await s.settled();
+  assert.equal(await s.page.getByRole('heading', { level: 1 }).innerText(), 'Carol Example');
+  assert.doesNotMatch(await outcome(s), /Blocked/);
+  assert.equal(s.fake.person('corp/1043').blocked, Blocked.NO);
+});
+
+// ---- a passkey --------------------------------------------------------------------------------------------------------------
+
+flow('removing a passkey says what goes on, and one that is gone already is no error of the operator', async (s) => {
+  await askFor(s, BOB, /^Remove this passkey k7m2x9qa/);
+  assert.match(await dialog(s).innerText(), /Hardware key[\s\S]*1 other passkey\. Sign-ins and agents go on[\s\S]*k7m2x9qa/);
+  await press(s, 'Remove this passkey');
+  await s.page.getByText('The passkey is removed. 1 other passkey is left.').waitFor();
+  await s.settled();
+  assert.equal(await part(s, 'passkeys').locator('.cards > li').count(), 1);
+  s.fake.person('corp/1042').passkeys = [];
+  await s.button(/^Remove this passkey/).click();
+  await dialog(s).getByText('It is gone already.').waitFor();
+  await press(s, 'Read again');
+  await part(s, 'passkeys').getByText('No passkeys.').waitFor();
+});
+
+flow('a removal that was not finished offers the same passkey again', async (s) => {
+  s.fake.afterEnd = { incomplete: true };
+  await askFor(s, BOB, /^Remove this passkey k7m2x9qa/);
+  await press(s, 'Remove this passkey');
+  await s.page.getByText('The passkey is still there.').waitFor();
+  assert.doesNotMatch(await outcome(s), /is removed/);
+});
+
+// ---- the keyboard -----------------------------------------------------------------------------------------------------------
+
+flow('the keyboard is enough: the focus is in the question, never on the dangerous button, and goes back', async (s) => {
+  await s.goto(BOB);
+  const opener = s.button('End everything');
+  await opener.focus();
+  await s.page.keyboard.press('Enter');
+  await s.settled();
+  assert.equal(await focused(s), 'H1 End everything?');
+  const seen: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await s.page.keyboard.press('Tab');
+    seen.push(await focused(s));
+  }
+  assert.equal(seen[0], 'BUTTON Cancel');
+  assert.equal(seen[1], 'BUTTON End everything');
+  // Out of the page and back: the browser's own bar is between, and nothing behind the question is reached.
+  for (const at of seen) assert.match(at, /^(BUTTON (Cancel|End everything)|BODY|DIALOG|H1)/);
+  await s.page.keyboard.press('Escape');
+  assert.equal(await dialog(s).count(), 0);
+  assert.equal(await focused(s), 'BUTTON End everything');
+  assert.ok(!names(s).includes('confirmEnd'));
+});
+
+flow('a question cannot be closed or pressed twice while it works', async (s) => {
+  await askFor(s, BOB, 'End everything');
+  const open = s.fake.hold('confirmEnd');
+  await press(s, 'End everything');
+  await dialog(s).getByText('Ending…').waitFor();
+  await s.page.keyboard.press('Escape');
+  await s.page.keyboard.press('Escape');
+  for (const name of ['Cancel', 'End everything']) await dialog(s).getByRole('button', { name }).click({ force: true });
+  assert.equal(await dialog(s).count(), 1);
+  open();
+  await s.page.getByText('Nothing is left that sluis knows of.').waitFor();
+  assert.equal(names(s).filter((n) => n === 'confirmEnd').length, 1);
+});
+
+flow('a new page puts the focus on its heading', async (s) => {
+  await s.goto('/');
+  await s.page.getByRole('link', { name: 'Bob Example' }).click();
+  await heading(s, 'Bob Example');
+  await s.settled();
+  assert.match(await focused(s), /^H1/);
+  await s.page.getByRole('link', { name: 'All people' }).click();
+  await heading(s, 'People');
+  assert.equal(await focused(s), 'H1 People');
+});

@@ -1,0 +1,45 @@
+{
+  "name": "sluis-console",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "The pages of the sluis console: static files, built from src/ (ADR 0027, ADR 0111).",
+  "license": "MIT",
+  "packageManager": "yarn@4.18.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "gen": "buf generate --template buf.gen.yaml",
+    "types": "tsc --noEmit",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome check --write .",
+    "build": "node scripts/build.mjs",
+    "licences": "node scripts/check-licences.mjs",
+    "test": "node --test 'test/unit/*.test.ts'",
+    "test:browser": "node --test --test-concurrency=4 'test/browser/*.test.ts'",
+    "fake": "node fake/main.ts",
+    "shots": "node test/shots.ts"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "accessibility-checker-engine": "4.0.36",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2"
+  },
+  "dependenciesMeta": {
+    "esbuild": {
+      "built": false
+    }
+  }
+}

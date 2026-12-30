@@ -71,6 +71,7 @@ rust:
 typescript:
   - { name: "ajv (draft 2020-12 build)", for: "Validating configuration against the generated JSON Schema", needed_by: "ADR 0004" }
   - { name: "WebCrypto (crypto.subtle) and WebAuthn (navigator.credentials)", for: "Cryptography and passkeys in the console's single-page application, from the browser", needed_by: "ADR 0017" }
+  - { name: "@bufbuild/protobuf", for: "Reading and writing the JSON of the operator API's messages in the pages of the console, and the types generated from the contract (protobuf-es)", needed_by: "ADR 0027", evaluated: "2.17.0, pinned; Apache-2.0 AND BSD-3-Clause" }
   - { name: "@connectrpc/connect", for: "The Connect client of the audit reader's API (connect-es)", needed_by: "ADR 0028" }
   - { name: "jose", for: "Verifying tokens in the console's single-page application and in the verification demo", needed_by: "ADR 0017", evaluated: "6.2.14, 2026-10-29" }
 

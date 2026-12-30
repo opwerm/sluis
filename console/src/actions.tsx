@@ -1,0 +1,507 @@
+import type { Duration } from '@bufbuild/protobuf/wkt';
+import { type ReactNode, useCallback, useId, useRef, useState } from 'react';
+import { mayHaveHappened, type Refusal } from './api.ts';
+import { useConsole } from './console.ts';
+import { AgentFacts, HoldLine, PasskeyFacts } from './facts.tsx';
+import { type Hold, PeopleService, type PrepareEndResponse, Reason } from './gen/sluis/console/v2alpha1/console_pb.js';
+import { endedOutcome, heldOutcome, type Outcome, releasedOutcome, removedOutcome, type Target } from './outcome.ts';
+import { Dialog, RefusalNote, Waiting, When } from './parts.tsx';
+import { type Reading, refusalOf, useReading, useStep } from './reading.ts';
+import { sayingOf } from './reasons.ts';
+import { capital, count, cut, plain, program } from './text.ts';
+import { longer } from './time.ts';
+import { endsWords, kindWords, programWords, proofWords, REASON_BYTES, reasonFault, staysWords } from './words.ts';
+
+// What ends, blocks or removes something: first what would happen, then the button that does it. A handle is in the memory of the
+// open question and nowhere else, and it goes with the question.
+
+/** What the operator asked for with a button of the page. */
+export type Ask =
+  | { kind: 'end-all'; after?: string }
+  | { kind: 'end-sign-in'; number: number; list: string }
+  | { kind: 'end-agent'; number: number; list: string }
+  | { kind: 'block' }
+  | { kind: 'release'; hold: Hold | undefined }
+  | { kind: 'remove-passkey'; id: string };
+
+export interface About {
+  account: string;
+  name: string;
+  you: boolean;
+  blocked: boolean;
+}
+
+interface Question<A extends Ask> {
+  ask: A;
+  about: About;
+  onClose: () => void;
+  /**
+   * It was done: the page shows the outcome and reads again. `again` offers the two steps once more, `next` opens them at once,
+   * `held` is whether the person is blocked now.
+   */
+  onDone: (o: Outcome, more?: { again?: Ask; next?: Ask; held?: boolean }) => void;
+  /** It is not known what happened, or the list is old: the page reads again. */
+  onLook: () => void;
+}
+
+export function Asked(props: Question<Ask>) {
+  const { ask, ...rest } = props;
+  switch (ask.kind) {
+    case 'block':
+      return <BlockQuestion ask={ask} {...rest} />;
+    case 'release':
+      return <ReleaseQuestion ask={ask} {...rest} />;
+    case 'remove-passkey':
+      return <RemoveQuestion ask={ask} {...rest} />;
+    default:
+      return <EndQuestion ask={ask} {...rest} />;
+  }
+}
+
+/** Whom it is about, under the heading: the account, because the name can be anybody's. */
+function Whom({ about }: { about: About }) {
+  return (
+    <p className="help">
+      <bdi>{about.name}</bdi>, account{' '}
+      <code>
+        <bdi>{cut(plain(about.account), 80, 'middle')}</bdi>
+      </code>
+    </p>
+  );
+}
+
+/** "Cancel" and the button that does it. The button is never the first one, and never has the focus by itself. */
+function Buttons(props: {
+  onClose: () => void;
+  cancel?: string;
+  working: boolean;
+  action?: { label: ReactNode; danger: boolean; run: () => void } | undefined;
+}) {
+  const { action, working } = props;
+  return (
+    <div className="pair">
+      <button type="button" aria-disabled={working} onClick={() => !working && props.onClose()}>
+        {props.cancel ?? 'Cancel'}
+      </button>
+      {action && (
+        <button type="button" className={action.danger ? 'danger' : ''} aria-disabled={working} onClick={action.run}>
+          <span>{action.label}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A second step that was refused. When it can have happened all the same, the page says so and reads again. */
+function StepRefused({ refusal, prepare, onLook, untouched = false }: { refusal: Refusal; prepare: () => void; onLook: () => void; untouched?: boolean }) {
+  if (untouched || !mayHaveHappened(refusal)) return <RefusalNote refusal={refusal} again={refusal.reason === Reason.GONE ? onLook : prepare} />;
+  return (
+    <>
+      <RefusalNote
+        refusal={refusal}
+        title="It is not known whether this happened"
+        text="sluis gave no clear answer. It can have done it, or a part of it. Look at the page again before you go on."
+      />
+      <button type="button" onClick={onLook}>
+        Look at the page again
+      </button>
+    </>
+  );
+}
+
+function usePrepared<T>(prepare: (signal: AbortSignal) => Promise<T>) {
+  const prepared = useReading(prepare);
+  const [refused, setRefused] = useState<Refusal>();
+  const step = useStep();
+  const again = () => {
+    setRefused(undefined);
+    prepared.again();
+  };
+  return { prepared, refused, setRefused, step, again };
+}
+
+/** Shows what a Prepare said, or why there is nothing to show. An answer from before is not shown while a new one is on its way. */
+function Prepared<T>({ prepared, again, waiting, children }: { prepared: Reading<T>; again: () => void; waiting: string; children: (data: T) => ReactNode }) {
+  if (prepared.busy) return <Waiting>{waiting}</Waiting>;
+  if (prepared.refusal || !prepared.data) return prepared.refusal ? <RefusalNote refusal={prepared.refusal} again={again} /> : null;
+  return children(prepared.data);
+}
+
+// ---- ending ---------------------------------------------------------------------------------------------------------------
+
+const TARGETS: Record<'end-all' | 'end-sign-in' | 'end-agent', { target: Target; title: string; label: string }> = {
+  'end-all': { target: 'all', title: 'End everything?', label: 'End everything' },
+  'end-sign-in': { target: 'sign-in', title: 'End this sign-in?', label: 'End this sign-in' },
+  'end-agent': { target: 'agent', title: 'End this agent?', label: 'End this agent' },
+};
+
+function EndQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'end-all' | 'end-sign-in' | 'end-agent' }>>) {
+  const { call } = useConsole();
+  const { target, title, label } = TARGETS[ask.kind];
+  const number = ask.kind === 'end-all' ? 0 : ask.number;
+  const list = ask.kind === 'end-all' ? '' : ask.list;
+  const { prepared, refused, setRefused, step, again } = usePrepared(
+    useCallback(
+      (signal: AbortSignal) => {
+        const what =
+          target === 'all'
+            ? ({ case: 'all', value: true } as const)
+            : target === 'agent'
+              ? ({ case: 'agent', value: number } as const)
+              : ({ case: 'signIn', value: number } as const);
+        return call(PeopleService.method.prepareEnd, { person: about.account, target: what, list }, signal);
+      },
+      [call, about.account, target, number, list],
+    ),
+  );
+  const { data } = prepared;
+  // A list that is too old, or an entry that is gone, cannot be prepared again: its numbers are those of the list.
+  const old = prepared.refusal && target !== 'all' && sayingOf(prepared.refusal).state === 'stale';
+  const nothing = data !== undefined && target === 'all' && data.signIns.length + data.agents.length + data.sessionsEnd === 0 && !data.more;
+  const ready = !prepared.busy && !prepared.refusal && data !== undefined && !refused && !nothing;
+
+  const end = () =>
+    step.run(async () => {
+      if (!data) return;
+      try {
+        const answer = await call(PeopleService.method.confirmEnd, { person: about.account, handle: data.handle });
+        const outcome = endedOutcome(target, answer);
+        onDone(outcome, outcome.complete ? {} : { again: ask.kind === 'end-all' ? { kind: 'end-all' } : ask });
+      } catch (e) {
+        setRefused(refusalOf(e));
+      }
+    });
+
+  return (
+    <Dialog title={title} under={<Whom about={about} />} working={step.working} onClose={onClose}>
+      {ask.kind === 'end-all' && ask.after && <p className="note">{ask.after}</p>}
+      {refused ? (
+        <StepRefused refusal={refused} prepare={again} onLook={onLook} />
+      ) : (
+        <Prepared prepared={prepared} again={old ? onLook : again} waiting="Reading what would end…">
+          {(d) => (nothing ? <p>Nothing is open, so there is nothing to end.</p> : <WhatEnds data={d} target={target} about={about} />)}
+        </Prepared>
+      )}
+      {step.working && <Waiting>Ending…</Waiting>}
+      <Buttons
+        working={step.working}
+        onClose={onClose}
+        cancel={refused || nothing || prepared.refusal ? 'Close' : 'Cancel'}
+        action={ready ? { label, danger: true, run: end } : undefined}
+      />
+    </Dialog>
+  );
+}
+
+function WhatEnds({ data, target, about }: { data: PrepareEndResponse; target: Target; about: About }) {
+  const signIn = target === 'sign-in' ? data.signIns[0] : undefined;
+  const agent = target === 'agent' ? data.agents[0] : undefined;
+  const least = data.more ? 'At least ' : '';
+  return (
+    <>
+      <p>This happens at once:</p>
+      <dl>
+        {signIn && (
+          <>
+            <dt>Ends</dt>
+            <dd>
+              The sign-in since <When at={signIn.startedAt} absent="a time that is not known" />, with everything under it
+            </dd>
+            <dt>Proved with</dt>
+            <dd>{proofWords(signIn.proof)}</dd>
+            <dt>Programs</dt>
+            <dd>
+              <bdi>{programWords(signIn)}</bdi>
+            </dd>
+          </>
+        )}
+        {agent && (
+          <>
+            <dt>Ends</dt>
+            <dd>
+              <bdi>{program(agent.program)}</bdi>, with everything under it
+            </dd>
+          </>
+        )}
+        {!signIn && !agent && (
+          <>
+            <dt>Ends</dt>
+            <dd data-field="ends">{endsWords(data)}</dd>
+          </>
+        )}
+        <dt>Stays</dt>
+        <dd>
+          {target === 'all'
+            ? about.blocked
+              ? 'The block, the passkeys and the settings.'
+              : 'The passkeys and the settings. Signing in goes on working.'
+            : `${least}${staysWords(data, least !== '')}.`}{' '}
+          <Tokens left={data.tokensWorkFor} />
+        </dd>
+      </dl>
+      {agent && <AgentFacts agent={agent} />}
+      {target === 'all' && about.you && <p>This can end your own sign-in at this console too.</p>}
+      <More more={data.more} />
+    </>
+  );
+}
+
+function More({ more }: { more: boolean }) {
+  if (!more) return null;
+  return (
+    <p className="note" data-note="more">
+      There is more than is counted here. This step may not end all of it; the page then offers it again.
+    </p>
+  );
+}
+
+function Tokens({ left }: { left: Duration | undefined }) {
+  if (!left) return 'It is not known how long tokens that are out already go on working.';
+  if (left.seconds <= 0n && left.nanos <= 0) return 'No token that is out goes on working.';
+  return `Tokens that are out already work for up to ${longer(left)}.`;
+}
+
+// ---- a block --------------------------------------------------------------------------------------------------------------
+
+function BlockQuestion({ about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'block' }>>) {
+  const { call } = useConsole();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [reason, setReason] = useState('');
+  const [fault, setFault] = useState<string>();
+  // The first of the calls was refused, which changes nothing.
+  const [untouched, setUntouched] = useState(true);
+  const { prepared, refused, setRefused, step, again } = usePrepared(
+    useCallback(
+      (signal: AbortSignal) => call(PeopleService.method.prepareEnd, { person: about.account, target: { case: 'all', value: true } }, signal),
+      [call, about.account],
+    ),
+  );
+  const { data } = prepared;
+  // A block helps also when nobody can say what would end: it is offered alone then.
+  const alone = !prepared.busy && prepared.refusal && (prepared.refusal.reason === Reason.NOT_ALLOWED || mayHaveHappened(prepared.refusal));
+  const ready = !prepared.busy && !refused && (alone || (data !== undefined && !prepared.refusal));
+
+  const wrong = (text: string) => {
+    setFault(text);
+    input.current?.focus();
+  };
+
+  const block = () => {
+    const found = reasonFault(reason);
+    if (found) return wrong(found);
+    step.run(async () => {
+      const person = about.account;
+      let held: Outcome;
+      setUntouched(true);
+      try {
+        const { handle } = await call(PeopleService.method.prepareHold, { person, reason: reason.trim() });
+        setUntouched(false);
+        held = heldOutcome(await call(PeopleService.method.confirmHold, { person, handle }));
+      } catch (e) {
+        const r = refusalOf(e);
+        if (r.reason === Reason.INVALID) wrong('sluis did not accept this reason. Write at most 256 letters, and nothing that cannot be seen.');
+        else setRefused(r);
+        return;
+      }
+      if (!data || alone) {
+        const allowed = prepared.refusal?.reason !== Reason.NOT_ALLOWED;
+        const line = 'Nothing has ended yet: what was open can go on until its next renewal.';
+        onDone(
+          { complete: false, lines: [...held.lines, line] },
+          allowed ? { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(about, line) }, held: true } : { held: true },
+        );
+        return;
+      }
+      try {
+        const ended = endedOutcome('all', await call(PeopleService.method.confirmEnd, { person, handle: data.handle }));
+        const lines = [...held.lines, ...ended.lines];
+        onDone({ complete: held.complete && ended.complete, lines }, ended.complete ? { held: true } : { again: { kind: 'end-all' }, held: true });
+      } catch (e) {
+        const line = mayHaveHappened(refusalOf(e))
+          ? 'It is not known whether the sign-ins and agents have ended.'
+          : 'Nothing has ended yet: sluis refused the second half of this step.';
+        onDone(
+          { complete: false, lines: [...held.lines, line] },
+          { again: { kind: 'end-all' }, next: { kind: 'end-all', after: blockedBut(about, line) }, held: true },
+        );
+      }
+    });
+  };
+
+  return (
+    <Dialog title={`Block ${about.name}?`} under={<Whom about={about} />} working={step.working} onClose={onClose}>
+      {refused && <StepRefused refusal={refused} prepare={again} onLook={onLook} untouched={untouched} />}
+      {!refused && prepared.busy && <Waiting>Reading what would end…</Waiting>}
+      {!refused && !prepared.busy && prepared.refusal && !alone && <RefusalNote refusal={prepared.refusal} again={again} />}
+      {ready && (
+        <>
+          {prepared.refusal && (
+            <RefusalNote
+              refusal={prepared.refusal}
+              again={again}
+              title={prepared.refusal.reason === Reason.NOT_ALLOWED ? 'You may not end what is open' : 'It is not known what is open'}
+              text="You can block all the same. The block refuses the next sign-in and the next renewal, and ends nothing by itself."
+            />
+          )}
+          <p>This happens at once:</p>
+          <dl>
+            <dt>Ends</dt>
+            <dd data-field="ends">{data && !alone ? endsWords(data) : 'Nothing by itself'}</dd>
+            <dt>From now on</dt>
+            <dd>
+              Nobody can sign in as <bdi>{about.name}</bdi>, with a passkey either
+            </dd>
+            <dt>Stays</dt>
+            <dd>
+              The passkeys and the settings of <bdi>{about.name}</bdi>. <Tokens left={data?.tokensWorkFor} />
+            </dd>
+          </dl>
+          {data && !alone && <More more={data.more} />}
+          <label htmlFor={id}>Why? Other operators see this.</label>
+          <input
+            id={id}
+            ref={input}
+            type="text"
+            autoComplete="off"
+            maxLength={REASON_BYTES}
+            value={reason}
+            aria-invalid={fault !== undefined}
+            aria-describedby={fault ? `${id}-fault` : undefined}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setFault(undefined);
+            }}
+          />
+          {fault && (
+            <p className="fault" id={`${id}-fault`} role="alert">
+              {fault}
+            </p>
+          )}
+        </>
+      )}
+      {step.working && <Waiting>Blocking, then ending…</Waiting>}
+      <Buttons
+        working={step.working}
+        onClose={onClose}
+        cancel={ready ? 'Cancel' : 'Close'}
+        action={
+          ready
+            ? {
+                label: (
+                  <>
+                    Block <bdi>{cut(about.name, 40)}</bdi>
+                  </>
+                ),
+                danger: true,
+                run: block,
+              }
+            : undefined
+        }
+      />
+    </Dialog>
+  );
+}
+
+function blockedBut(about: About, line: string): string {
+  return `${about.name} is blocked. ${line} You can end it here.`;
+}
+
+// ---- lifting a block ------------------------------------------------------------------------------------------------------
+
+function ReleaseQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'release' }>>) {
+  const { call } = useConsole();
+  const [refused, setRefused] = useState<Refusal>();
+  const step = useStep();
+  const release = () =>
+    step.run(async () => {
+      try {
+        onDone(releasedOutcome(await call(PeopleService.method.release, { person: about.account })), { held: false });
+      } catch (e) {
+        setRefused(refusalOf(e));
+      }
+    });
+  return (
+    <Dialog title="Lift the block?" under={<Whom about={about} />} working={step.working} onClose={onClose}>
+      {refused ? (
+        <StepRefused refusal={refused} prepare={() => setRefused(undefined)} onLook={onLook} />
+      ) : (
+        <>
+          <p>
+            <HoldLine hold={ask.hold} />
+          </p>
+          <dl>
+            <dt>From now on</dt>
+            <dd>
+              Whoever has a passkey of <bdi>{about.name}</bdi>, or can sign in at the identity provider as <bdi>{about.name}</bdi>, can sign in again
+            </dd>
+            <dt>Stays</dt>
+            <dd>What has ended stays ended</dd>
+          </dl>
+          <p>Was a passkey on a stolen device? Remove it first.</p>
+        </>
+      )}
+      {step.working && <Waiting>Lifting the block…</Waiting>}
+      <Buttons
+        working={step.working}
+        onClose={onClose}
+        cancel={refused ? 'Close' : 'Cancel'}
+        action={refused ? undefined : { label: 'Lift the block', danger: false, run: release }}
+      />
+    </Dialog>
+  );
+}
+
+// ---- removing a passkey ---------------------------------------------------------------------------------------------------
+
+function RemoveQuestion({ ask, about, onClose, onDone, onLook }: Question<Extract<Ask, { kind: 'remove-passkey' }>>) {
+  const { call } = useConsole();
+  const { prepared, refused, setRefused, step, again } = usePrepared(
+    useCallback(
+      (signal: AbortSignal) => call(PeopleService.method.prepareRemovePasskey, { person: about.account, passkey: ask.id }, signal),
+      [call, about.account, ask.id],
+    ),
+  );
+  const { data } = prepared;
+  const ready = !prepared.busy && !prepared.refusal && !refused && data !== undefined;
+  const remove = () =>
+    step.run(async () => {
+      if (!data) return;
+      try {
+        const outcome = removedOutcome(await call(PeopleService.method.confirmRemovePasskey, { person: about.account, handle: data.handle }));
+        if (!outcome.complete) return onDone(outcome, { again: ask });
+        onDone({ complete: true, lines: [...outcome.lines, 'Sign-ins that began with it go on. If it was stolen, end everything too.'] });
+      } catch (e) {
+        setRefused(refusalOf(e));
+      }
+    });
+  return (
+    <Dialog title="Remove this passkey?" under={<Whom about={about} />} working={step.working} onClose={onClose}>
+      {refused ? (
+        <StepRefused refusal={refused} prepare={again} onLook={onLook} />
+      ) : (
+        <Prepared prepared={prepared} again={prepared.refusal?.reason === Reason.GONE ? onLook : again} waiting="Reading the passkey…">
+          {(d) => (
+            <>
+              <p>This happens at once, and cannot be taken back:</p>
+              <dl>
+                <dt>Goes</dt>
+                <dd>{d.passkey ? kindWords(d.passkey.kind) : 'The passkey'}. Nobody can sign in with it again</dd>
+                <dt>Stays</dt>
+                <dd>{capital(count(d.passkeysStay, 'other passkey'))}. Sign-ins and agents go on, also those that began with this passkey</dd>
+              </dl>
+              {d.passkey && <PasskeyFacts passkey={d.passkey} />}
+            </>
+          )}
+        </Prepared>
+      )}
+      {step.working && <Waiting>Removing…</Waiting>}
+      <Buttons
+        working={step.working}
+        onClose={onClose}
+        cancel={ready ? 'Cancel' : 'Close'}
+        action={ready ? { label: 'Remove this passkey', danger: true, run: remove } : undefined}
+      />
+    </Dialog>
+  );
+}
