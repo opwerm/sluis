@@ -52,11 +52,15 @@ struct Seen {
     method: &'static str,
     authorization: Option<String>,
     request: String,
+    /// The time that the call was told it has.
+    told: Option<Duration>,
 }
 
 #[derive(Default)]
 struct Fake {
     seen: Mutex<Vec<Seen>>,
+    /// ConfirmEnd works until this long before its deadline and then answers with what it did, as `session` does.
+    margin: Mutex<Option<Duration>>,
     /// What `session` refuses, by method.
     errors: Mutex<HashMap<&'static str, (ErrorCode, &'static str)>>,
     /// A method that never answers.
@@ -88,10 +92,19 @@ impl Fake {
                 .get("authorization")
                 .map(|v| v.to_str().unwrap().to_owned()),
             request,
+            told: ctx
+                .headers()
+                .get("connect-timeout-ms")
+                .and_then(|v| v.to_str().unwrap().parse().ok())
+                .map(Duration::from_millis),
         });
         let hangs = *self.hangs.lock().unwrap() == Some(method);
         if hangs {
             std::future::pending::<()>().await;
+        }
+        let margin = *self.margin.lock().unwrap();
+        if let (Some(margin), "ConfirmEnd") = (margin, method) {
+            tokio::time::sleep_until((ctx.deadline().unwrap() - margin).into()).await;
         }
         match self.errors.lock().unwrap().get(method) {
             Some((code, word)) => Err(refusal(*code, word, "a.secret.field")),
@@ -1863,6 +1876,81 @@ async fn a_session_that_hangs_is_unavailable() {
         .expect("the console waited longer than its limit");
         assert_eq!(reason(r), "REASON_UNAVAILABLE", "{method}");
     }
+}
+
+/// Every call of `session` is told the console's own limit, also when the page's call has more time.
+#[tokio::test]
+async fn session_is_told_the_limit_of_the_console() {
+    let limit = Duration::from_secs(5);
+    let rig = up_with(limit).await;
+    every(&rig, || signed_in().with_timeout(Duration::from_secs(60))).await;
+    let seen = rig.fake.seen.lock().unwrap().clone();
+    assert!(seen.len() > 20, "{}", seen.len());
+    for s in seen {
+        assert!(
+            s.told.is_some_and(|t| t <= limit),
+            "{}: {:?}",
+            s.method,
+            s.told
+        );
+    }
+}
+
+/// An ending that does not get ready is told as one that is incomplete, with its numbers. The times are a tenth of the real ones: `entry`
+/// gives 2.5 s, the console 2 s, and `session` stops 0.3 s before the end.
+#[tokio::test]
+async fn a_long_ending_says_what_it_did() {
+    let rig = up_with(Duration::from_secs(2)).await;
+    *rig.fake.margin.lock().unwrap() = Some(Duration::from_millis(300));
+    let q = api::ConfirmEndRequest {
+        person: PERSON.into(),
+        handle: "h.end".into(),
+        ..Default::default()
+    };
+    let r = rig
+        .people
+        .confirm_end_with_options(q, signed_in().with_timeout(Duration::from_millis(2500)))
+        .await
+        .unwrap()
+        .into_owned();
+    assert!(r.incomplete);
+    assert_eq!((r.sign_ins_ended, r.left), (1, 4));
+}
+
+/// The three limits of a long ending are in three programs, and hold only in their order: `session` stops, then the console gives up, then
+/// `entry` does. Whoever changes one of them comes here, and looks at the other two.
+#[test]
+fn the_limits_of_session_console_and_entry_are_in_order() {
+    let number = |file: &str, before: &str, after: &str| -> u64 {
+        let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+        let text = std::fs::read_to_string(&at).unwrap();
+        let found: Vec<_> = text
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix(before)?.strip_suffix(after))
+            .collect();
+        assert_eq!(found.len(), 1, "{before:?} in {file}");
+        found[0].parse().unwrap()
+    };
+    let secs = ("Duration = Duration::from_secs(", ");");
+    let entry = |name: &str| {
+        number(
+            "entry/src/handler.rs",
+            &format!("const {name}: {}", secs.0),
+            secs.1,
+        )
+    };
+    let margin = number(
+        "session/internal/sessiond/signins.go",
+        "requestMargin = ",
+        " * time.Second",
+    );
+    let console = console::owner::CALL.as_secs();
+    let (call, request) = (entry("CALL"), entry("REQUEST"));
+    assert_eq!((margin, console, call, request), (3, 20, 25, 30));
+    // The answer of `session` has the margin to get to the console, and that of the console has a second at least to get to `entry`.
+    assert!(margin >= 1 && console > margin, "session stops first");
+    assert!(console < call, "the console gives up before entry");
+    assert!(call < request, "entry answers itself");
 }
 
 /// An installation that declares no console has none, whoever asks. A store@ that does not answer is not that.
