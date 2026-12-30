@@ -73,7 +73,7 @@ The table lists sluis's own executables. A Rust row keeps its gate (see [The spi
 | `signer` | Rust: it signs through key@ and needs no Go-only library | Smallest board | S1, S10 | Built |
 | `signin` | Go | The embeddable OpenID Connect provider | None | Built |
 | `exchange` | Go | The proof verifiers, HPKE and the OpenID Connect provider; its HPKE key and the cookie sealing stay behind key@ | None | Built |
-| `console` (the single-page application is TypeScript) | Rust, unless a serious trade-off is named | Smallest board; Connect for Rust serves its streaming | S1, S10 | Planned |
+| `console` (the single-page application is TypeScript) | Rust, unless a serious trade-off is named | Smallest board; Connect for Rust serves its streaming | S1, S10 | Built, for the pages of [0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) |
 | `kv` | Rust | Smallest board; it holds no credential at rest | S1, S10 | Built |
 | `programs` | Go | The check of ServiceAccount tokens, which `exchange` has in Go ([0110](/decisions/0110-the-actor-programs-serves-the-keys-of-other-programs-on-the-one-tcp-port-of-an-actor/)) | None | Built |
 | `ca` | Go | The X.509 CA and its issuance log | None | Built; off in the core |

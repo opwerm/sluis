@@ -108,7 +108,7 @@ func repoRoot() (string, error) {
 	}
 }
 
-// httpClient is the harness's client: the installation's host name goes to the forwarder's loopback port as `curl
+// httpClient is the harness's client: the installation's host names go to the forwarder's loopback port as `curl
 // --resolve` would send it, and the certificate is checked against the name and the harness CA alone (never the system
 // pool). Every other host is dialled as it is, which is how it reaches the identity provider on the loopback.
 func (c *config) httpClient() *http.Client {
@@ -118,7 +118,7 @@ func (c *config) httpClient() *http.Client {
 			TLSClientConfig: &tls.Config{RootCAs: c.pool, MinVersion: tls.VersionTLS12},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				var d net.Dialer
-				if h, _, err := net.SplitHostPort(addr); err == nil && h == host {
+				if h, _, err := net.SplitHostPort(addr); err == nil && (h == host || h == consoleHost && !remote) {
 					addr = c.dialHost
 				}
 				return d.DialContext(ctx, network, addr)

@@ -11,7 +11,7 @@ import (
 // A work container holds no storage, key or audit credential at rest: it mounts no volume of state, credentials, the
 // bootstrap file, the config documents or the verifier keys, only socket directories (its own to write, the callees', key@'s
 // directory for it and the audit transport's to connect), and it is given no environment, env file, secret or config. The
-// sweep covers every work actor that has a service and the audit front of entry.
+// sweep covers every work actor that has a service and the further fronts of entry.
 //
 // verifies: REQ-ISO-085
 func TestWorkContainersHoldNoCredentialAtRest(t *testing.T) {
@@ -22,7 +22,7 @@ func TestWorkContainersHoldNoCredentialAtRest(t *testing.T) {
 			names = append(names, a.Name)
 		}
 	}
-	names = append(names, "entry-audit")
+	names = append(names, "entry-audit", "entry-console")
 	if len(names) < 6 {
 		t.Fatalf("only %d work services found: %v", len(names), names)
 	}
@@ -35,10 +35,13 @@ func TestWorkContainersHoldNoCredentialAtRest(t *testing.T) {
 				t.Errorf("%s has %s", name, strings.TrimSpace(k))
 			}
 		}
-		own := "/run/sluis/" + strings.TrimSuffix(name, "-audit")
+		own := "/run/sluis/" + strings.TrimSuffix(strings.TrimSuffix(name, "-audit"), "-console")
 		mounts := 0
 		for _, m := range mount.FindAllStringSubmatch(body, -1) {
 			src, dst, ro := m[1], m[2], m[3] == ":ro"
+			if name == "entry-console" && dst == consoleBundle && ro {
+				continue // the pages of the console: public files, and no credential
+			}
 			mounts++
 			if !strings.HasPrefix(dst, "/run/sluis/") {
 				t.Errorf("%s mounts %s:%s, which is not a socket directory", name, src, dst)

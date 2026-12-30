@@ -1316,7 +1316,7 @@ func TestThePackagesShipTheUnitsOfTheirExecutablesAndTheirOwnUsersAndDirectories
 		t.Errorf("%d units in the packages: the plan shipped almost none", units)
 	}
 	// A unit of the registry whose executable no package holds is shipped by none.
-	for _, gone := range []string{"sluis-console@.service", "sluis-quota@.service", "sluis-ssh-ca@.service", "sluis-adapter-github@.service"} {
+	for _, gone := range []string{"sluis-quota@.service", "sluis-ssh-ca@.service", "sluis-adapter-github@.service"} {
 		if p := UnitPackage(specs, gone); p != "" {
 			t.Errorf("%s is shipped by %s, and nothing holds its executable", gone, p)
 		}

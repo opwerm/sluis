@@ -292,7 +292,7 @@ execs() { grep -cE '^  files/bin/(actors|drivers)/' <<<"$1" || true; }
 check "profile m1: twelve executables, fourteen units" test "$(execs "$sw") $(grep -cE '^  sluis-' <<<"$(sed -n '/^plan:/,/^dry run/p' <<<"$sw")")" = "12 14"
 check "profile m1: the software key driver by default" grep -q 'sluis-drv-key-software@dev.service' <<<"$sw"
 check "profile m1: and not the card driver" bash -c '! grep -q yubikey-piv <<<"$1"' _ "$sw"
-check "profile m1: and no console, which is not in the spine" bash -c '! grep -q "sluis-console@" <<<"$1"' _ "$sw"
+check "profile m1: and no console, which is not in the spine" bash -c '! grep -q -e "sluis-console@" -e "sluis-entry-console@" <<<"$1"' _ "$sw"
 check "cli/sluis is staged, for /usr/bin/sluis where the packages put it" grep -q 'files/cli/sluis' <<<"$sw"
 # The users and directories come as the files of the packages, named for them, and the uid plan of the boundary, which the units
 # read, comes with them.
@@ -357,6 +357,10 @@ check "the certificate on: ca is staged with its unit" bash -c 'grep -q "sluis-c
 check "programs is not staged by itself, and is stopped" bash -c '! grep -q -e "sluis-programs@" -e "files/bin/actors/programs$" <<<"$1"' _ "$core"
 programs=$(SLUIS_BOARDS_PROGRAMS=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
 check "SLUIS_BOARDS_PROGRAMS=1: programs is staged with its unit" bash -c 'grep -q "sluis-programs@dev.service" <<<"$1" && grep -q "files/bin/actors/programs$" <<<"$1"' _ "$programs"
+# The console is off until it is asked for, and then its front of entry comes with it.
+check "the console is not staged by itself, and neither is its front" bash -c '! grep -q -e "sluis-console@" -e "sluis-entry-console@" -e "files/bin/actors/console$" <<<"$1" && grep -q "sluis-entry@dev.service" <<<"$1"' _ "$core"
+console=$(SLUIS_BOARDS_CONSOLE=1 SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
+check "SLUIS_BOARDS_CONSOLE=1: the console and its front are staged" bash -c 'grep -q "sluis-console@dev.service" <<<"$1" && grep -q "sluis-entry-console@dev.service" <<<"$1" && grep -q "files/bin/actors/console$" <<<"$1"' _ "$console"
 check "remote: a ca an earlier deploy started is stopped where the stage drops it" grep -q 'drop.tsv' "$here/remote.sh"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_ONLY="actors/store" "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "a profile and SLUIS_BOARDS_ONLY together are refused" || check "a profile and SLUIS_BOARDS_ONLY together are refused" grep -q 'name one of them' "$work/err"
 SLUIS_BOARDS_PROFILE=m2 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "an unknown profile is refused" || check "an unknown profile is refused" grep -q 'must be m1' "$work/err"

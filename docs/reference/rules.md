@@ -261,21 +261,21 @@ Which actor calls which, besides the data, keys and audit-emit ports. The graph 
 |---|---|---|
 | [`entry`](/reference/actors/#entry) | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`console`](/reference/actors/#console), [`kv`](/reference/actors/#kv), [`ssh-ca`](/reference/actors/#ssh-ca), any adapter | none |
 | [`signin`](/reference/actors/#signin) | [`policy`](/reference/actors/#policy), [`signer`](/reference/actors/#signer), [`exchange`](/reference/actors/#exchange), [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`entry`](/reference/actors/#entry), [`console`](/reference/actors/#console) |
-| [`console`](/reference/actors/#console) | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`policy`](/reference/actors/#policy), [`reader`](/reference/actors/#reader), any adapter | [`entry`](/reference/actors/#entry) |
-| [`exchange`](/reference/actors/#exchange) | [`policy`](/reference/actors/#policy), [`signer`](/reference/actors/#signer), [`ca`](/reference/actors/#ca), any adapter | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console) |
+| [`console`](/reference/actors/#console) | [`signin`](/reference/actors/#signin) | [`entry`](/reference/actors/#entry) |
+| [`exchange`](/reference/actors/#exchange) | [`policy`](/reference/actors/#policy), [`signer`](/reference/actors/#signer), [`ca`](/reference/actors/#ca), any adapter | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin) |
 | [`signer`](/reference/actors/#signer) | none | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange) |
-| [`policy`](/reference/actors/#policy) | none | [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console), [`exchange`](/reference/actors/#exchange), [`kv`](/reference/actors/#kv), [`programs`](/reference/actors/#programs), [`ssh-ca`](/reference/actors/#ssh-ca), [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc), [`adapter-github`](/reference/actors/#adapter-github), [`adapter-slack`](/reference/actors/#adapter-slack), [`exporter`](/reference/actors/#exporter), [`writer`](/reference/actors/#writer), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader) |
+| [`policy`](/reference/actors/#policy) | none | [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange), [`kv`](/reference/actors/#kv), [`programs`](/reference/actors/#programs), [`ssh-ca`](/reference/actors/#ssh-ca), [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc), [`adapter-github`](/reference/actors/#adapter-github), [`adapter-slack`](/reference/actors/#adapter-slack), [`exporter`](/reference/actors/#exporter), [`writer`](/reference/actors/#writer), [`indexer`](/reference/actors/#indexer), [`reader`](/reference/actors/#reader) |
 | [`kv`](/reference/actors/#kv) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry) |
 | [`programs`](/reference/actors/#programs) | [`policy`](/reference/actors/#policy) | none |
 | [`ca`](/reference/actors/#ca) | none | [`exchange`](/reference/actors/#exchange) |
 | [`ssh-ca`](/reference/actors/#ssh-ca) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry) |
-| [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`console`](/reference/actors/#console), [`exchange`](/reference/actors/#exchange) |
-| [`adapter-github`](/reference/actors/#adapter-github) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`console`](/reference/actors/#console), [`exchange`](/reference/actors/#exchange) |
-| [`adapter-slack`](/reference/actors/#adapter-slack) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`console`](/reference/actors/#console), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-upstream-oidc`](/reference/actors/#adapter-upstream-oidc) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`signin`](/reference/actors/#signin), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-github`](/reference/actors/#adapter-github) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`exchange`](/reference/actors/#exchange) |
+| [`adapter-slack`](/reference/actors/#adapter-slack) | [`policy`](/reference/actors/#policy) | [`entry`](/reference/actors/#entry), [`exchange`](/reference/actors/#exchange) |
 | [`exporter`](/reference/actors/#exporter) | [`policy`](/reference/actors/#policy) | none |
 | [`writer`](/reference/actors/#writer) | [`policy`](/reference/actors/#policy) | none |
 | [`indexer`](/reference/actors/#indexer) | [`policy`](/reference/actors/#policy) | none |
-| [`reader`](/reference/actors/#reader) | [`policy`](/reference/actors/#policy) | [`console`](/reference/actors/#console) |
+| [`reader`](/reference/actors/#reader) | [`policy`](/reference/actors/#policy) | none |
 
 ### Ports
 

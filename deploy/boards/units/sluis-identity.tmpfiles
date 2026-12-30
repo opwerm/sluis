@@ -4,7 +4,6 @@ d /run/sluis/adapter-github 0751 sluis-adapter-github-dev sluis-adapter-github-d
 d /run/sluis/adapter-slack 0751 sluis-adapter-slack-dev sluis-adapter-slack-dev -
 d /run/sluis/adapter-upstream-oidc 0751 sluis-adapter-upstream-oidc-dev sluis-adapter-upstream-oidc-dev -
 d /run/sluis/ca 0751 sluis-ca-dev sluis-ca-dev -
-d /run/sluis/console 0751 sluis-console-dev sluis-console-dev -
 d /run/sluis/exchange 0751 sluis-exchange-dev sluis-exchange-dev -
 d /run/sluis/session 0751 sluis-session-dev sluis-session-dev -
 d /run/sluis/session/dev 0700 sluis-session-dev sluis-session-dev -

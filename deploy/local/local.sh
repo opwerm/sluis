@@ -280,6 +280,7 @@ up | tamper | restore | restore-window | restore-end | new-node | list-recipient
 esac
 host=sluis.dev.local.test
 audit_host=sluis-audit.dev.local.test
+console_host=sluis-console.dev.local.test
 
 need_env() {
 	[ -n "${SLUIS_UPSTREAM_TARGET:-}" ] || { echo "local: SLUIS_UPSTREAM_TARGET (the upstream's host:port) is not set; source the run.env of the build" >&2; exit 1; }
@@ -355,7 +356,7 @@ read_subjects() {
 prepare() {
 	need_env
 	mkdir -p "$seed/config" "$seed/ca" "$seed/credentials/store"
-	go run ./tools/harness/ca -dir "$state/ca" -host "$host,$audit_host"
+	go run ./tools/harness/ca -dir "$state/ca" -host "$host,$audit_host,$console_host"
 	cp "$state/ca/ca.pem" "$state/ca/leaf.pem" "$state/ca/leaf.key" "$seed/ca/"
 	read_subjects
 	seed_config
@@ -394,7 +395,7 @@ images() {
 	"${compose[@]}" build
 }
 
-# health lists the services of the project that have no health check, which are the two entries and the indexer.
+# health lists the services of the project that have no health check, which are the three entries and the indexer.
 cmd_up() {
 	# The preset is the run's: a second `up` with another preset would sign another KeyPlan over the same volumes.
 	if [ -s "$state/preset" ] && [ "$(<"$state/preset")" != "${preset:-core}" ]; then
@@ -601,7 +602,7 @@ cmd_status() {
 	"${compose[@]}" ps --all --format '{{.Service}}\t{{.ID}}\t{{.State}}\t{{.Health}}' | sort | while IFS=$'\t' read -r svc id state health; do
 		uid=$(docker inspect --format '{{.Config.User}}' "$id" | cut -d: -f1)
 		# entry has no check command; the forwarder's probe goes through it.
-		[ -n "$health" ] || { { [ "$svc" = entry ] || [ "$svc" = entry-audit ]; } && health="(no check; probed through the forwarder)"; }
+		[ -n "$health" ] || { { [ "$svc" = entry ] || [ "$svc" = entry-audit ] || [ "$svc" = entry-console ]; } && health="(no check; probed through the forwarder)"; }
 		[ -n "$health" ] || { [ "$svc" = indexer ] && health="(no check; it waits for the log's verifier key)"; }
 		printf '%-28s uid %-6s %-9s %s\n' "$svc" "${uid:-root}" "$state" "${health:--}"
 	done

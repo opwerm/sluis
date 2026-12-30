@@ -5,7 +5,7 @@
 # The socket names are the ids of tests/deny/internal/spec (the numbered list of the report).
 # A row is a uid with the groups of one unit: a caller's registry name, or the service of a unit that borrows a caller's
 # uid with fewer groups (the borrowers of tests/deny/internal/spec). entry-audit, entry's audit front, reaches the spool
-# alone; idp-loopback, which runs as the adapter's uid, reaches nothing and has no line.
+# alone; entry-console, its console front, reaches what its limits need and no adapter; idp-loopback, which runs as the adapter's uid, reaches nothing and has no line.
 adapter-upstream-oidc -> key/adapter-upstream-oidc
 adapter-upstream-oidc -> policy
 adapter-upstream-oidc -> spool-emit
@@ -13,11 +13,17 @@ adapter-upstream-oidc -> store
 ca -> key/ca
 ca -> spool-emit
 ca -> store
+console -> key/console
+console -> spool-emit
+console -> store
 entry -> adapter
 entry -> key/entry
 entry -> spool-emit
 entry -> store
 entry-audit -> spool-emit
+entry-console -> key/entry
+entry-console -> spool-emit
+entry-console -> store
 exchange -> adapter
 exchange -> key/exchange
 exchange -> policy

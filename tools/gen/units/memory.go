@@ -39,6 +39,7 @@ var memoryMax = map[string]int{
 	"sluis-ca@.service":                       64,
 	"sluis-console@.service":                  96,
 	"sluis-entry-audit@.service":              96,
+	"sluis-entry-console@.service":            96,
 	"sluis-entry@.service":                    96,
 	"sluis-exchange@.service":                 96,
 	"sluis-kv@.service":                       96,

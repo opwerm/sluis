@@ -58,6 +58,8 @@ const (
 	// publicDir is where the directory driver of exporter@ keeps the documents it publishes, and where the forwarder reads
 	// them (read-only).
 	publicDir = "/srv/public"
+	// consoleBundle is the directory of the console's pages in the container of its front.
+	consoleBundle = "/usr/share/sluis/console"
 	// auditLogID is the id of the audit log of tests/installations/local/config/audit-log.json.
 	auditLogID = "main"
 )
@@ -131,7 +133,9 @@ var actorSpecs = map[string]actorSpec{
 		"--node", node,
 	}},
 	"exchange": {Socket: true, Check: true},
-	"writer":   {Check: true, Args: []string{"--instance", node}},
+	// console: the sockets of store@ and session have the defaults of the plan. It is asked through its own front of entry.
+	"console": {Socket: true, Check: true},
+	"writer":  {Check: true, Args: []string{"--instance", node}},
 	// indexer serves no socket. It reads the log's verifier key from a file the deploy writes once the writer has made
 	// the log key (local.sh publishes it), so it has no check: it would fail until then, and `up --wait` would never end.
 	"indexer": {Args: []string{"--verifier-key-dir", vkeyDir}, Vkeys: true},
@@ -466,6 +470,35 @@ func (p *plan) auditFront(b boundary, fwd uint32, _ func(string) (string, string
 	return s
 }
 
+// consoleFront is the third instance of entry: the front of the console's host (ADR 0111), the same executable with `--front
+// console`. It listens on <boundary>-console.sock in entry's directory, for the forwarder, and calls the console alone. It has
+// no network and no state. It limits calls, as the identity front does, so it reaches store@ and entry's own directory of
+// key@. The files of the pages are a directory of the host, read-only: the pages of the source tree, or SLUIS_CONSOLE_BUNDLE.
+func (p *plan) consoleFront(b boundary, fwd uint32, auditDir func() (string, string)) *service {
+	u := p.uid("entry")
+	s := &service{Name: "entry-console", Image: "sluis-local/entry:" + imageTag, Binary: "actors/entry", NoBuild: true,
+		User: fmt.Sprintf("%d:%d", u, u), Hardened: true, Restart: "on-failure", Network: "none"}
+	run := p.volume(volume{Name: "run-entry", Owner: u, Group: u, Mode: "0751"})
+	s.Mounts = append(s.Mounts, mount{run, "/run/sluis/entry", false})
+	s.Command = []string{"serve", "--boundary", string(b), "--front", "console",
+		"--socket", fmt.Sprintf("/run/sluis/entry/%s-console.sock", b), "--socket-gid", strconv.FormatUint(uint64(fwd), 10),
+		"--bundle", consoleBundle}
+	for _, a := range []string{"store", "console"} {
+		g := p.uid(a)
+		v := p.volume(volume{Name: "run-" + a, Owner: g, Group: g, Mode: "0751"})
+		s.Mounts = append(s.Mounts, mount{v, "/run/sluis/" + a, true})
+		s.GroupAdd = append(s.GroupAdd, g)
+	}
+	// Entry's directory of key@ is made with the identity front, which has the same uid.
+	s.Mounts = append(s.Mounts, mount{"key-entry", fmt.Sprintf("/run/sluis/key/%s/entry", b), true})
+	av, apath := auditDir()
+	s.Mounts = append(s.Mounts, mount{av, apath, true})
+	s.Binds = []string{"${SLUIS_CONSOLE_BUNDLE:-./console}:" + consoleBundle + ":ro"}
+	s.GroupAdd = append(s.GroupAdd, p.keyCallerGID("entry"), p.uid("driver-writer-spool"), fwd)
+	slices.Sort(s.GroupAdd)
+	return s
+}
+
 // drvGID is the group of an owner's drivers: the group of the directory in which they make their sockets. It is the
 // owner's uid plus 500, which no uid of a block uses (a block holds fewer than 128 ordinals).
 func (p *plan) drvGID(owner string) uint32 { return p.uid(owner) + 500 }
@@ -693,6 +726,10 @@ func (p *plan) build() error {
 	if p.built["entry"] && p.built["reader"] {
 		p.svcs = append(p.svcs, p.auditFront(b, fwd, driverDir, auditDir))
 	}
+	// The console front (ADR 0111), for the host of the console.
+	if p.built["entry"] && p.built["console"] {
+		p.svcs = append(p.svcs, p.consoleFront(b, fwd, auditDir))
+	}
 
 	// Drivers.
 	for _, d := range drvNames {
@@ -847,9 +884,11 @@ func (p *plan) deps() {
 		"indexer":        {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"reader":         {"store", "key", "policy", "drv-indexer-sqlite", "drv-indexer-fs"},
 		"entry-audit":    {"reader"},
+		"console":        {"store", "session"},
+		"entry-console":  {"store", "key", "console"},
 		"exporter":       {"store", "drv-exporter-dir", "drv-exporter-fs", "drv-exporter-fs-copy", "drv-exporter-fs-log"},
 		"ca":             {"store", "key"},
-		"forwarder":      {"entry", "entry-audit"},
+		"forwarder":      {"entry", "entry-audit", "entry-console"},
 
 		"drv-exporter-fs-log": {"drv-writer-fs"},
 	}

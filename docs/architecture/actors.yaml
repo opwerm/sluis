@@ -182,20 +182,22 @@ actors:
   - name: console
     family: work
     layer: core
-    built: false
+    built: true
     holder: false
-    purpose: "The operator API, as the browser's backend: it checks the operator's delegation and routes each write to the actor that owns the kind."
+    purpose: "The operator API, as the browser's backend: it turns the operator's cookie into a token for each call and asks the owner, which decides."
     language: Rust
     language_gate: [S1, S10]
     language_note: "Rust unless its design names a serious trade-off; the single-page application is TypeScript."
     placement: { scope: front, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
     ports: [data, keys, audit-emit]
-    calls: [signin, exchange, policy, reader, adapter-<vendor>]
+    # What the console calls today. The full console of ADR 0027 also calls exchange, policy, reader and the adapters; each edge comes
+    # back with the page that needs it. Without policy it gets no grant, so key@ opens nothing for it.
+    calls: [signin]
     egress: []
     key_purposes:
       - { purpose: data, ops: [open] }
       - { purpose: pseudonym, ops: [mac] }
-    adrs: ['0002', '0012', '0027']
+    adrs: ['0002', '0012', '0027', '0111']
     requirement_areas: [UX, OPS, DATA]
     standards: [ST-97]
     label: actor:console

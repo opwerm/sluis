@@ -18,7 +18,7 @@ import (
 
 // adrPackages are the packages of ADR 0013 that hold a unit. A name outside this list is a package that the ADR does not know.
 var adrPackages = []string{
-	"sluis", "sluis-store", "sluis-key", "sluis-exporter", "sluis-identity", "sluis-audit-writer", "sluis-audit-search", "sluis-kv", "sluis-programs", "sluis-quota", "sluis-node",
+	"sluis", "sluis-store", "sluis-key", "sluis-exporter", "sluis-identity", "sluis-audit-writer", "sluis-audit-search", "sluis-console", "sluis-kv", "sluis-programs", "sluis-quota", "sluis-node",
 }
 
 // sysusersNames are the user and group names a sysusers.d file makes: "u NAME" makes the group NAME too.
@@ -103,7 +103,7 @@ func TestEveryUnitIsInAPackageOfTheADR(t *testing.T) {
 	for name, want := range map[string]string{
 		"store": "sluis-store", "key": "sluis-key", "exporter": "sluis-exporter", "kv": "sluis-kv", "programs": "sluis-programs", "quota": "sluis-quota",
 		"writer": "sluis-audit-writer", "witness": "sluis-audit-writer", "indexer": "sluis-audit-search", "reader": "sluis-audit-search",
-		"policy": "sluis", "entry": "sluis", "session": "sluis-identity", "console": "sluis-identity", "adapter-github": "sluis-identity", "ssh-ca": "sluis-identity",
+		"policy": "sluis", "entry": "sluis", "session": "sluis-identity", "console": "sluis-console", "adapter-github": "sluis-identity", "ssh-ca": "sluis-identity",
 	} {
 		if got := packageOf(name); got != want {
 			t.Errorf("%s is in %q, want %q", name, got, want)
@@ -583,13 +583,13 @@ func TestTheForwardersGroupIsDeclaredByThePackageThatJoinsIt(t *testing.T) {
 		t.Errorf("%d files make the user and %d declare the group, want the harness's and the package of entry", users, groups)
 	}
 	joiners := 0
-	for _, name := range []string{"sluis-entry@.service", "sluis-entry-audit@.service"} {
+	for _, name := range []string{"sluis-entry@.service", "sluis-entry-audit@.service", "sluis-entry-console@.service"} {
 		if strings.Contains(files[name], " "+unitStem(forwarder)+"-%i") {
 			joiners++
 		}
 	}
-	if joiners != 2 {
-		t.Errorf("%d entry units join the forwarder's group, want 2", joiners)
+	if joiners != 3 {
+		t.Errorf("%d entry units join the forwarder's group, want 3", joiners)
 	}
 }
 
@@ -597,9 +597,9 @@ func TestTheForwardersGroupIsDeclaredByThePackageThatJoinsIt(t *testing.T) {
 // foundation and the audit module installs no identity actor. The packages that a unit needs (the owners of the groups it joins,
 // from the index) are followed all the way, and none of the audit module's, nor the exporter, reaches sluis-identity. policy and
 // entry are in the foundation package `sluis` (owner decision of 2026-11-08), so an audit host has `entry`'s audit front without
-// an identity actor. But the package `sluis` has two units that join the groups of other modules, `entry@` (the identity
-// module's actors) and `entry-audit@` (the reader, of sluis-audit-search): the walk leaves those two out, as a host that runs
-// the audit module and not the identity front does not start them, and the test records that they are what would close the
+// an identity actor. But the package `sluis` has three units that join the groups of other modules, `entry@` (the identity
+// module's actors), `entry-audit@` (the reader, of sluis-audit-search) and `entry-console@` (the console, of sluis-console): the walk
+// leaves those out, as a host that runs the audit module and not the identity front does not start them, and the test records that they are what would close the
 // loop, for the packages work, which decides how a package depends on them (a Depends line from `sluis` to a module would
 // make the foundation depend on a module, and a cycle with sluis-audit-search).
 func TestAuditPackagesNeedNoIdentityPackage(t *testing.T) {
@@ -610,7 +610,7 @@ func TestAuditPackagesNeedNoIdentityPackage(t *testing.T) {
 		if len(f) != 8 || strings.HasPrefix(l, "#") {
 			continue
 		}
-		if f[6] == BasePackage && (f[1] == "sluis-entry@.service" || f[1] == "sluis-entry-audit@.service") {
+		if f[6] == BasePackage && (f[1] == "sluis-entry@.service" || f[1] == "sluis-entry-audit@.service" || f[1] == "sluis-entry-console@.service") {
 			frontNeeds[f[1]] = f[7]
 			continue
 		}
@@ -649,9 +649,12 @@ func TestAuditPackagesNeedNoIdentityPackage(t *testing.T) {
 	if !reach("sluis-identity")["sluis-key"] || !reach("sluis-identity")[BasePackage] {
 		t.Errorf("the walk does not see the identity module's needs: %v", reach("sluis-identity"))
 	}
-	// The record of the two units that the walk leaves out.
+	// The record of the units that the walk leaves out.
 	if !strings.Contains(frontNeeds["sluis-entry@.service"], "sluis-identity") {
 		t.Errorf("entry@ no longer joins the identity module's groups (%s): the note above is stale", frontNeeds["sluis-entry@.service"])
+	}
+	if !strings.Contains(frontNeeds["sluis-entry-console@.service"], "sluis-console") {
+		t.Errorf("the console front no longer joins the console's group (%s): the note above is stale", frontNeeds["sluis-entry-console@.service"])
 	}
 	if !strings.Contains(frontNeeds["sluis-entry-audit@.service"], "sluis-audit-search") {
 		t.Errorf("the audit front no longer joins the reader's group (%s): the note above is stale", frontNeeds["sluis-entry-audit@.service"])

@@ -26,7 +26,7 @@ Audit is not part of sluis. It is the product of [truvity/audit](https://github.
   |---|---|---|---|---|
   | work | `entry` | core | yes | Parses each request, validates it against closed parameter lists generated from the contracts, and routes it to the actor that owns the step. It sits behind the edge connector and is the only actor reachable from outside. |
   | work | `signin` | core | yes | Sign-in, sign-in sessions, the session cookie and the freshness of each person's authentication per boundary (step-up). It asks `key@` to seal and open the cookie on every request. |
-  | work | `console` | core | planned | The operator API, as the browser's backend ([The console](/decisions/0002-families-of-actors/#the-console)). |
+  | work | `console` | core | yes | The operator API, as the browser's backend ([The console](/decisions/0002-families-of-actors/#the-console)). |
   | work | `exchange` | core | yes | Token exchange (RFC 8693), enrolment, the front of the signing API, and the verifiers of proofs. |
   | work | `policy` | core | yes | The decision point. A declared Cedar policy maps facts to grants, and `policy` asks `key@` to seal them ([0007](/decisions/0007-policy-and-sealed-grants/)). It has no outbound network. |
   | work | `signer` | core | yes | Signs tokens under a signing policy, and artifacts for a grant that `policy` sealed ([0024](/decisions/0024-root-custody-and-the-signing-api/)). It asks `key@` to sign and is not a pure signing oracle. |

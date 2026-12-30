@@ -12,7 +12,7 @@ import (
 // A work unit holds no storage, key or audit credential at rest: nothing in its unit hands it a credential file, an
 // environment file (but the uid plan of the boundary, numbers alone, and the address of programs) or a variable, or gives it a directory of state, cache, configuration or logs, or binds a path from the
 // host into it. The one directory it may write is its own run directory, where it makes its socket (and which the unit
-// makes noexec). The sweep covers every work actor that has a unit and the audit front of entry. A scan of the memory of
+// makes noexec). The sweep covers every work actor that has a unit and the further fronts of entry. A scan of the memory of
 // a running unit needs a board; this holds every way the unit's text could put a credential there.
 //
 // verifies: REQ-ISO-085
@@ -26,7 +26,7 @@ func TestWorkUnitsHoldNoCredentialAtRest(t *testing.T) {
 			}
 		}
 	}
-	names = append(names, "sluis-entry-audit@.service")
+	names = append(names, "sluis-entry-audit@.service", "sluis-entry-console@.service")
 	if len(names) < 6 {
 		t.Fatalf("only %d work units found: %v", len(names), names)
 	}

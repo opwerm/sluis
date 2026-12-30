@@ -86,7 +86,7 @@ flowchart TB
   addons -.-> ritueel["ritueel: roots"]
 ```
 
-The console is part of the core and is not built yet. The order in which the layers are built is on the [roadmap](/roadmap/).
+The console is part of the core. The program of a small first console is built, and its pages are not yet ([ADR 0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)). The order in which the layers are built is on the [roadmap](/roadmap/).
 
 An installation serves one environment, its [boundary](/concepts/boundaries/). Its staff and operators sign in at an upstream identity provider, with a passkey that sluis checks as the faster way; the customers of a product sign in at an identity provider outside sluis, whose tokens the product uses. sluis takes such a token only as the subject of an exchange for a resource client (an AWS role, Kubernetes, a database, SSH, a minter or KV), gives customers no sign-in session, and issues no token with a customer, an organisation or a product ([ADR 0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/), [ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)).
 

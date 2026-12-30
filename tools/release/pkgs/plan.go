@@ -138,7 +138,7 @@ func LoadActors(p string) ([]Actor, error) {
 
 // FoundationWork are the work actors that are part of the foundation and so are in the package `sluis` with the CLI (decision 11 of
 // 2026-11-08): the policy actor, which the exporter, the audit module and quota all start with, and entry with its second instance,
-// the audit front, which runs entry's executable. Every other work actor is an identity actor (REQ-SUPPLY-029).
+// the audit front and the console front, which run entry's executable. Every other work actor is an identity actor (REQ-SUPPLY-029).
 var FoundationWork = map[string]bool{"policy": true, "entry": true}
 
 // PlanFiles reads the list of images and the actor registry and plans the packages of the release from them, with the units, the
@@ -163,7 +163,7 @@ func PlanFiles(images, actors, units string) ([]Spec, []Actor, error) {
 }
 
 // actorPackage is the package an actor's executable belongs to. The foundation is the base package `sluis` (the CLI, policy and
-// entry) and the data and keys families, one package each; kv, programs and quota are a module each; the other work actors are the identity module; the audit
+// entry) and the data and keys families, one package each; the console, kv, programs and quota are a module each; the other work actors are the identity module; the audit
 // family splits into the writer (the writer and the witness) and the search (the indexer and the reader) (ADR 0013, "Packaging per
 // runtime"). Its names are the ones of the generated units (tools/gen/units packageOf).
 func actorPackage(a Actor) (pkg string, role Role, err error) {
@@ -174,7 +174,7 @@ func actorPackage(a Actor) (pkg string, role Role, err error) {
 	case "data", "keys":
 		return "sluis-" + a.Name, RoleFoundation, nil
 	case "work":
-		if a.Name == "kv" || a.Name == "programs" || a.Name == "quota" {
+		if a.Name == "console" || a.Name == "kv" || a.Name == "programs" || a.Name == "quota" {
 			return "sluis-" + a.Name, RoleModule, nil
 		}
 		return "sluis-identity", RoleModule, nil
@@ -310,6 +310,8 @@ func describe(pkg string) string {
 		return "sluis audit module: the indexer and the reader"
 	case "sluis-kv":
 		return "sluis key-value module: versioned static secrets"
+	case "sluis-console":
+		return "sluis console module: the operators' API behind the console's pages"
 	case "sluis-programs":
 		return "sluis programs module: the keys of programs outside sluis, over the network"
 	case "sluis-quota":

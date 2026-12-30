@@ -124,6 +124,10 @@ func TestAServiceMountsOnlyTheSocketDirectoriesOfItsCalls(t *testing.T) {
 				}
 			}
 		case "init":
+		case "entry-console": // entry's executable and uid: it limits calls with entry's own key, as the identity front does
+			if len(got) != 1 || !got["entry"] {
+				t.Errorf("%s mounts the key directories %v, want entry's alone", svc, got)
+			}
 		default:
 			if len(got) > 1 || len(got) == 1 && !got[svc] {
 				t.Errorf("%s mounts the key directories %v, which are other callers'", svc, got)
@@ -251,12 +255,12 @@ func TestSearchPath(t *testing.T) {
 }
 
 // The entry actor's container has a read-only root file system, a private tmpfs, and no volume it can write but the
-// directory in which it makes its sockets (both fronts).
+// directory in which it makes its sockets (every front).
 //
 // verifies: REQ-ISO-094
 func TestEntryRunsOnAReadOnlyFileSystem(t *testing.T) {
 	svcs := services(t, generate(t)["compose.yaml"])
-	for _, name := range []string{"entry", "entry-audit"} {
+	for _, name := range []string{"entry", "entry-audit", "entry-console"} {
 		body := svcs[name]
 		if !strings.Contains(body, "\n    read_only: true\n") || !strings.Contains(body, `tmpfs: ["/tmp"]`) {
 			t.Errorf("%s is not read-only with a tmpfs for /tmp:\n%s", name, body)
@@ -422,6 +426,10 @@ func TestAKeyDirectoryOpensToItsCallerAlone(t *testing.T) {
 			t.Errorf("init.sh does not make key@'s directory of %s with its own group: want %q", c, line)
 		}
 		got := members[fmt.Sprint(g)]
+		if c == "entry" {
+			// The console front is entry too, with its uid, and limits calls with entry's own key.
+			got = slices.DeleteFunc(got, func(s string) bool { return s == "entry-console" })
+		}
 		_, runs := svcs[c]
 		switch {
 		case runs && !slices.Equal(got, []string{c}):
@@ -429,6 +437,33 @@ func TestAKeyDirectoryOpensToItsCallerAlone(t *testing.T) {
 		case !runs && len(got) != 0:
 			t.Errorf("the group %d of key@'s directory of %s, which does not run here, is joined by %v", g, c, got)
 		}
+	}
+}
+
+// TestTheConsoleFrontReachesTheConsoleAndNothingOfThePerson: the front of the console's host reaches the console, and store@ and
+// key@ for the limits. It has the pages read-only, and no socket of session, exchange, kv or the reader. The console alone reaches
+// session (ADR 0111).
+func TestTheConsoleFrontReachesTheConsoleAndNothingOfThePerson(t *testing.T) {
+	svcs := services(t, generate(t)["compose.yaml"])
+	front := svcs["entry-console"]
+	for _, w := range []string{`"--front", "console"`, `"--socket", "/run/sluis/entry/dev-console.sock"`, `"--bundle", "/usr/share/sluis/console"`,
+		"run-console:/run/sluis/console:ro", "run-store:/run/sluis/store:ro", "key-entry:/run/sluis/key/dev/entry:ro", ":/usr/share/sluis/console:ro", "network_mode: none"} {
+		if !strings.Contains(front, w) {
+			t.Errorf("the console front lacks %s:\n%s", w, front)
+		}
+	}
+	for _, w := range []string{"run-session", "run-exchange", "run-kv", "run-reader", "run-adapter"} {
+		if strings.Contains(front, w) {
+			t.Errorf("the console front has %s", w)
+		}
+	}
+	for _, w := range []string{"run-exchange", "run-policy", "run-reader", "run-signer", "run-adapter"} {
+		if strings.Contains(svcs["console"], w) {
+			t.Errorf("the console has %s, which it does not call", w)
+		}
+	}
+	if !strings.Contains(svcs["console"], "run-session:/run/sluis/session:ro") {
+		t.Error("the console does not reach session")
 	}
 }
 
@@ -455,11 +490,12 @@ func TestAuditFrontHostIsASiblingOnItsOwnSocket(t *testing.T) {
 		hosts[addr] = text[m[1] : m[1]+end]
 		order = append(order, addr)
 	}
-	if len(order) != 2 {
-		t.Fatalf("the forwarder has %d site blocks, want the boundary's and the audit front's: %v", len(order), order)
+	if len(order) != 3 {
+		t.Fatalf("the forwarder has %d site blocks, want the boundary's, the audit front's and the console's: %v", len(order), order)
 	}
 	idHost, auditHost := "https://sluis.dev.local.test:8443", "https://sluis-audit.dev.local.test:8443"
-	for _, h := range []string{idHost, auditHost} {
+	consoleHost := "https://sluis-console.dev.local.test:8443"
+	for _, h := range []string{idHost, auditHost, consoleHost} {
 		if _, ok := hosts[h]; !ok {
 			t.Fatalf("no site block for %s in %v", h, order)
 		}
@@ -494,6 +530,9 @@ func TestAuditFrontHostIsASiblingOnItsOwnSocket(t *testing.T) {
 			t.Fatalf("%s forwards to no Unix socket:\n%s", h, body)
 		}
 		got[h] = m[1]
+	}
+	if !strings.HasSuffix(got[consoleHost], "-console.sock") {
+		t.Errorf("the console's host goes to %q, not to its own front", got[consoleHost])
 	}
 	if got[idHost] == got[auditHost] || !strings.HasSuffix(got[auditHost], "-audit.sock") {
 		t.Errorf("the sockets are %q and %q: the audit front must have its own", got[idHost], got[auditHost])

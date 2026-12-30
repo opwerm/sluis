@@ -60,7 +60,8 @@ type Unit struct {
 	Needs []string
 	// Joins are the registry names whose groups the unit joins (SupplementaryGroups=); a subset of Needs.
 	Joins []string
-	// Front is "audit" for the second instance of entry, the audit front (ADR 0028); empty for every other unit.
+	// Front is the front of a further instance of entry: "audit" (ADR 0028) or "console" (ADR 0111). It is empty for every other
+	// unit.
 	Front string
 	// Driver is, for an actor, the alternative driver it starts instead of the default one of its owner's drivers (the
 	// card driver for key@ on a board with a card); empty for the default.
@@ -689,6 +690,10 @@ func plan(o Options) ([]Unit, error) {
 		return nil, err
 	}
 	out = append(out, front)
+	if front, err = consoleFront(o); err != nil {
+		return nil, err
+	}
+	out = append(out, front)
 	slices.SortStableFunc(out, func(a, b Unit) int {
 		if a.Order != b.Order {
 			return a.Order - b.Order
@@ -712,6 +717,28 @@ func auditFront(o Options) (Unit, error) {
 	u.Joins = []string{"driver-writer-spool", "reader", forwarder}
 	slices.Sort(u.Joins)
 	u.Needs = slices.Clone(u.Joins)
+	return u, nil
+}
+
+// consoleBundle is the directory of the console's pages on a host. It is root's, and entry reads it once at the start.
+const consoleBundle = "/usr/share/sluis/console"
+
+// consoleFront is the third instance of entry, the front of the console's host (ADR 0111): the same executable with `--front
+// console`, in the same user, with a listener beside entry's (<boundary>-console.sock) and the console as the one actor it calls.
+// It limits calls, as the identity front does, so it reaches store@ and entry's own directory of key@. systemd skips it on a host
+// that has no pages.
+func consoleFront(o Options) (Unit, error) {
+	u, err := unit(o, "entry", "actor", "actors/entry", orderOf("work"))
+	if err != nil {
+		return Unit{}, err
+	}
+	u.Name = "sluis-entry-console@.service"
+	u.Instance = "sluis-entry-console@" + o.Boundary + ".service"
+	u.Front = "console"
+	u.Joins = []string{"console", "driver-writer-spool", "store", forwarder}
+	slices.Sort(u.Joins)
+	u.Needs = append(slices.Clone(u.Joins), "key")
+	slices.Sort(u.Needs)
 	return u, nil
 }
 
@@ -805,9 +832,9 @@ func replaced(d string, du driverProc, chosen string) bool {
 // packageOf is the package that holds a registry name's executable, unit, user and directories (ADR 0013, "Host packages
 // follow the foundation and the modules"; docs/distribution/packages.md): the foundation (store, key, exporter) one package
 // each; a driver a package of its own, named for the registry name (sluis-driver-key-software); the audit module in two
-// (the writer and the witness; the indexer and the reader); kv; programs; quota; the node agent; policy and entry, which are the foundation's
-// too, in `sluis` (BasePackage: owner decision of 2026-11-08), and with entry the audit front, its second instance, which runs
-// the same executable; and the rest, the work actors with the first-party adapters and the console actor, in sluis-identity.
+// (the writer and the witness; the indexer and the reader); the console; kv; programs; quota; the node agent; policy and entry, which are the foundation's
+// too, in `sluis` (BasePackage: owner decision of 2026-11-08), and with entry the audit front and the console front, its further instances, which run
+// the same executable; and the rest, the work actors with the first-party adapters, in sluis-identity.
 //
 // The forwarder is the harness's and is in none, and entry joins its group (sluis-harness-forwarder-%i) to give its socket to it:
 // on a host that has only packages, nothing makes that group, so entry does not start. Which package makes it is for the packages
@@ -816,7 +843,7 @@ func packageOf(regName string) string {
 	switch regName {
 	case "policy", "entry":
 		return BasePackage
-	case "store", "key", "exporter", "kv", "programs", "quota", "sluis-node":
+	case "store", "key", "exporter", "console", "kv", "programs", "quota", "sluis-node":
 		return "sluis-" + strings.TrimPrefix(regName, "sluis-")
 	case "writer", "witness":
 		return "sluis-audit-writer"
@@ -920,14 +947,14 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	}
 	b := &unitText{}
 	b.line("[Unit]")
-	if u.Front == "audit" {
-		b.line("Description=sluis %s audit front (%%i)", a.Name)
+	if u.Front != "" {
+		b.line("Description=sluis %s %s front (%%i)", a.Name, u.Front)
 	} else {
 		b.line("Description=sluis %s (%%i)", a.Name)
 	}
 	b.line("Documentation=https://sluis.id/runtimes/bare-metal/")
 	owned := driverInstances(a.Name, u.Driver) // the drivers this actor owns, which start first
-	if u.Front == "audit" {
+	if u.Front != "" {
 		owned = nil // the identity front's unit starts them
 	}
 	if len(owned) > 0 {
@@ -937,6 +964,9 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 	spec := actorSpecs[a.Name]
 	if spec.Exists != "" {
 		b.line("ConditionPathExists=%s", spec.Exists)
+	}
+	if u.Front == "console" {
+		b.line("ConditionPathExists=%s/index.html", consoleBundle)
 	}
 	b.noStartLimit()
 	b.blank()
@@ -956,9 +986,14 @@ func actorUnit(o Options, u Unit) (svc, sysusers, tmpfiles string, err error) {
 		b.line("SupplementaryGroups=%s", strings.Join(groups, " "))
 	}
 	exec := fmt.Sprintf("%s/%s serve --boundary %%i", BinDir, u.Binary)
-	if u.Front == "audit" {
-		exec += fmt.Sprintf(" --front audit --socket /run/sluis/%s/%%i-audit.sock", a.Name)
-	} else if !spec.NoSocket {
+	if u.Front != "" {
+		exec += fmt.Sprintf(" --front %s --socket /run/sluis/%s/%%i-%s.sock", u.Front, a.Name, u.Front)
+	}
+	if u.Front == "console" {
+		exec += " --bundle " + consoleBundle
+	}
+	// The socket of a front is named above.
+	if u.Front == "" && !spec.NoSocket {
 		exec += fmt.Sprintf(" --socket /run/sluis/%s/%%i.sock", a.Name)
 	}
 	args := slices.Clone(spec.Args)

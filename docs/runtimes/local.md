@@ -74,11 +74,12 @@ curl --cacert .cache/local/ca/ca.pem --resolve sluis.dev.local.test:8443:127.0.0
   https://sluis.dev.local.test:8443/.well-known/openid-configuration
 ```
 
-To sign in with your own browser and CLI, set `SLUIS_LOCAL_PORT=443` before `local-up`, add two lines to the hosts file and import `ca.pem` into a browser profile made for this project ([Host names](/contributing/local-harness/#host-names), [TLS](/contributing/local-harness/#tls)):
+To sign in with your own browser and CLI, set `SLUIS_LOCAL_PORT=443` before `local-up`, add three lines to the hosts file and import `ca.pem` into a browser profile made for this project ([Host names](/contributing/local-harness/#host-names), [TLS](/contributing/local-harness/#tls)):
 
 ```text
 127.0.0.1 sluis.dev.local.test
 127.0.0.1 sluis-audit.dev.local.test
+127.0.0.1 sluis-console.dev.local.test
 ```
 
 ## Get a token and verify it

@@ -70,11 +70,12 @@ func TestEntryHasNoNetworkButItsListenerAndTheCallsOfItsRegistryRow(t *testing.T
 	files := generate(t)
 	for _, tc := range []struct {
 		unit     string
-		extra    []string // the groups beyond the registry row
+		extra    []string // the groups beyond the registry row; not nil for a front that has a part of the row
 		sockFlag string
 	}{
 		{"sluis-entry@.service", nil, "--socket /run/sluis/entry/%i.sock"},
 		{"sluis-entry-audit@.service", []string{"sluis-reader-%i"}, "--socket /run/sluis/entry/%i-audit.sock"},
+		{"sluis-entry-console@.service", []string{}, "--socket /run/sluis/entry/%i-console.sock"},
 	} {
 		body, ok := files[tc.unit]
 		if !ok {

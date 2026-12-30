@@ -307,6 +307,20 @@ On a board with SELinux enforcing (Rocky 10) the deploy ends its file work with 
 - **To turn it off,** remove the file and stop the unit.
 - **The journal has a line for a caller that is not let in,** with its source and the cause, at most a few a minute. Everything a known program does is in the audit log: `program.open`, `program.seal` and `program.deny`.
 
+## The console
+
+The [small console](/decisions/0111-a-small-console-shows-the-people-and-ends-access/) has a host of its own, with a front of `entry` of its own. **It is off until you install it, give it its pages and name its client.** A board without it runs as before.
+
+1. **Update `sluis-store`, `sluis-key` and `sluis-identity`,** then install the package `sluis-console` at the same version. It holds the actor `console`.
+2. **Put the pages in `/usr/share/sluis/console`,** owned by root, with `index.html` at the top. `entry` reads them once, at its start, so restart `sluis-entry-console@dev.service` after a change. No release carries the pages yet.
+3. **Declare the client** in `InstallationClient`: public, for the sign-in of people, with the one redirect `https://<the console's host>/callback`. Then name it in `console_client` of the `Boundary` ([what that client must be](/reference/signed-config/#the-snapshot)). The host is used for nothing else.
+4. **Send the console's host to `/run/sluis/entry/dev-console.sock`** in the edge connector. The other hosts stay on `/run/sluis/entry/dev.sock`.
+5. **Start `sluis-console@dev.service` and `sluis-entry-console@dev.service`.** On the test boards, `SLUIS_BOARDS_CONSOLE=1` makes `boards-deploy` do it.
+
+- **Without the pages systemd skips the front,** and without `console_client` the API answers 501 to everybody.
+- **A change of the client takes effect within seconds.** The sign-ins of the old client no longer count.
+- **Who may do what is in the policy,** not in the console ([Policy](/reference/policy/)). `session` decides about each call again, with a token of the operator.
+
 ## Supported operating systems
 
 The packages and the boards run on the same three distributions ([Packages](/distribution/packages/#supported-platforms)). The systemd floor is 252, the version in Amazon Linux 2023, so the units use `LoadCredentialEncrypted=` and the deploy refuses a board below it. There are no build profiles: the packaging is the build. One cluster may mix distributions, because the package set is the same, at the price of a wider test surface.
@@ -453,6 +467,7 @@ The rule is three times the highest resident memory that was measured, rounded u
 | `sluis-drv-writer-fs@.service` | 64 | 5.0 |
 | `sluis-drv-writer-spool@.service` | 64 | 9.8 |
 | `sluis-entry-audit@.service` | 96 | 25.8 |
+| `sluis-entry-console@.service` | 96 | estimate: as the identity front, and the pages, of which it holds at most 8 MiB |
 | `sluis-entry@.service` | 96 | 30.6 |
 | `sluis-exchange@.service` | 96 | 28.6 |
 | `sluis-exporter@.service` | 96 | 27.4 |
@@ -486,7 +501,7 @@ Docker on a workstation is the development and CI form of bare-metal, one node: 
 - An actor's identity on a node is its uid, read through `SO_PEERCRED` on the Unix socket. On a cloud VM, calls to AWS use the actor's own IAM role, so CloudTrail names the actor and the instance.
 - `cloudflared` is the edge connector on the boards installation, as described [above](#sockets-and-the-call-graph).
 - **Consumers read KV.** KV is a core service ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#what-kv-is)). External Secrets reads it through the Vault KV v2 subset, so the boards need no cloud for their consumers ([0075](/decisions/0075-sluis-kv-is-the-secret-store-of-an-installation-and-external-secrets-reads-it/)). The service is built; the subset is planned.
-- **The console** is part of the core and planned ([0027](/decisions/0027-the-console/#built-and-planned)). `entry` will serve the console's single-page application from a directory on the node, same-origin with its API. The bundle is a separate artifact of the release ([Packages](/distribution/packages/)).
+- **The console** is part of the core. `entry` serves its pages from a directory on the node, same-origin with its API ([The console](#the-console)). The pages are a separate artifact of the release, which is planned ([Packages](/distribution/packages/)).
 
 ## Limits and residual risk
 
