@@ -331,8 +331,11 @@ type DescribeNodeResponse struct {
 	// Of keys_lost, those that have a wrap for a recovery key of the KeyPlan, made by a node that it lists. Only these can come back, by a
 	// restore with that key. Whether such a wrap opens is known only then: a node that was stolen may have made it.
 	KeysRecoverable uint32 `protobuf:"varint,18,opt,name=keys_recoverable,json=keysRecoverable,proto3" json:"keys_recoverable,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The store did not list the data keys, so nothing is known about what would be lost: keys_lost, lost, keys_recoverable and may_fall say
+	// nothing then. It is no "nothing is lost".
+	KeysUncounted bool `protobuf:"varint,19,opt,name=keys_uncounted,json=keysUncounted,proto3" json:"keys_uncounted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DescribeNodeResponse) Reset() {
@@ -489,6 +492,13 @@ func (x *DescribeNodeResponse) GetKeysRecoverable() uint32 {
 		return x.KeysRecoverable
 	}
 	return 0
+}
+
+func (x *DescribeNodeResponse) GetKeysUncounted() bool {
+	if x != nil {
+		return x.KeysUncounted
+	}
+	return false
 }
 
 // RevokeResponse says what key@ did with each key the declaration names. A declaration that a store@ failure stopped
@@ -2275,7 +2285,7 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x15even_if_keys_are_lost\x18\x02 \x01(\bR\x11evenIfKeysAreLost\"L\n" +
 	"\x13DescribeNodeRequest\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12!\n" +
-	"\fwait_seconds\x18\x02 \x01(\rR\vwaitSeconds\"\xd7\x04\n" +
+	"\fwait_seconds\x18\x02 \x01(\rR\vwaitSeconds\"\xfe\x04\n" +
 	"\x14DescribeNodeResponse\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x19\n" +
@@ -2297,7 +2307,8 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x0eunlisted_count\x18\x10 \x01(\rR\runlistedCount\x12\x1f\n" +
 	"\vring_unread\x18\x11 \x01(\bR\n" +
 	"ringUnread\x12)\n" +
-	"\x10keys_recoverable\x18\x12 \x01(\rR\x0fkeysRecoverable\"\xb6\x01\n" +
+	"\x10keys_recoverable\x18\x12 \x01(\rR\x0fkeysRecoverable\x12%\n" +
+	"\x0ekeys_uncounted\x18\x13 \x01(\bR\rkeysUncounted\"\xb6\x01\n" +
 	"\x0eRevokeResponse\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x122\n" +
 	"\x04keys\x18\x02 \x03(\v2\x1e.sluis.key.v2alpha1.RevokedKeyR\x04keys\x12\x18\n" +

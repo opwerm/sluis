@@ -5143,6 +5143,23 @@ requirements:
       - cli/sluis/keyrotate_test.go
     verification:
       - {kind: integration-test, ref: "finished only when nothing stands above, also of what came before the write, and not when the store cannot be read after it; an answer without the field ends with exit code 6"}
+  - id: REQ-KEYS-365
+    area: KEYS
+    statement: "When key@ cannot list the data keys that a withdrawal would lose, its answer MUST say that nothing was counted, so that the command stops unless --even-if-keys-are-lost is given."
+    rationale: "A count that failed is not zero and must not hold back a withdrawal, while a list of revocations that fails still refuses, with the flag too (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_board_test.go
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "with the listing of tenants or of wraps failing: the answer says not counted, the command ends with exit code 3 and goes on with the flag"}
   - id: REQ-KEYS-362
     area: KEYS
     statement: "A KeyPlan with an entry of least_generations above 4294901759 MUST be refused, by key@ and by store@."

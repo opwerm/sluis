@@ -560,7 +560,10 @@ func (s *Server) DescribeNode(ctx context.Context, req *connect.Request[keyv2alp
 		}
 	}
 	if err != nil {
-		return nil, refuse(connect.CodeUnavailable, reasonStore, "")
+		// The answer says that nothing was counted: a stolen node can still be withdrawn, by somebody who accepts that.
+		slog.Warn("the data keys that would be lost with a node cannot be counted", "node", out.GetRecipient(), "err", err)
+		out.KeysUncounted, out.MayFall = true, false
+		return connect.NewResponse(out), nil
 	}
 	out.Lost = lost.names
 	out.KeysLost, out.KeysRecoverable = uint32(lost.n), uint32(lost.recoverable) //nolint:gosec // counts of data keys

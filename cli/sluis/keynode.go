@@ -45,6 +45,8 @@ type withdrawnNodeOut struct {
 	// KeysLost is how many data keys were lost with it, and Lost names the first of them.
 	KeysLost uint32   `json:"keys_lost"`
 	Lost     []string `json:"lost,omitempty"`
+	// KeysUncounted says that the store did not list the data keys, so KeysLost says nothing.
+	KeysUncounted bool `json:"keys_uncounted,omitempty"`
 	// KeysRecoverable is how many of those have a wrap for a recovery key, so that a restore can bring them back.
 	KeysRecoverable uint32 `json:"keys_recoverable"`
 	// UnlistedKeys are signing keys that the signing ring gives the node and that its slot map does not list. They are not revoked.
@@ -121,6 +123,9 @@ var whyNode = map[string]string{
 	"last-board": "no other board of the KeyPlan is left that is not withdrawn by a declaration on this board. Put a board in its place first, " +
 		"or revoke the signing keys with --kid and take the board out of the KeyPlan",
 	"keys-lost": "data keys would be lost with this board: no board that is left can open them. " + goOnAnyway,
+	"keys-not-counted": "the data keys could not be counted: the store did not list them, so it is not known whether any would be lost with this board. " +
+		"Nothing was done. Look at the log of key@ and the store, and run the command again. For a board that was really stolen and cannot wait, " +
+		evenIfLostFlag + " withdraws it without the count: nothing is deleted",
 }
 
 // evenIfLostFlag withdraws a node although data keys are lost with it.
@@ -176,7 +181,7 @@ func (a *app) withdrawNode(ctx context.Context, o nodeOptions, confirm confirmOp
 	}
 	node := &withdrawnNodeOut{
 		Name: d.GetNode(), Recipient: d.GetRecipient(), Left: d.GetLeft(), OnlyStored: d.GetOnlyStored(), KeysLost: d.GetKeysLost(), Lost: d.GetLost(),
-		KeysRecoverable: d.GetKeysRecoverable(), RingUnread: d.GetRingUnread(), KeyPlan: planEntries(d), RemoveUnlistedWraps: d.GetRemoveUnlistedWraps(),
+		KeysRecoverable: d.GetKeysRecoverable(), KeysUncounted: d.GetKeysUncounted(), RingUnread: d.GetRingUnread(), KeyPlan: planEntries(d), RemoveUnlistedWraps: d.GetRemoveUnlistedWraps(),
 	}
 	node.UnlistedKeys, node.UnlistedCount = a.unlisted(d, name, o.reason, kids, o.evenIfLost)
 	unlisted := unlistedText(node)
@@ -192,6 +197,10 @@ func (a *app) withdrawNode(ctx context.Context, o nodeOptions, confirm confirmOp
 	a.sayNode(d, name, kids)
 	if unlisted != "" {
 		a.say(unlisted)
+	}
+	if d.GetKeysUncounted() && !o.evenIfLost {
+		a.say(whyNode["keys-not-counted"])
+		return refused("keys-not-counted", "node")
 	}
 	if d.GetKeysLost() > 0 && !o.evenIfLost {
 		if d.GetMayFall() {
@@ -264,7 +273,11 @@ func (a *app) sayNode(d *keyv2alpha1.DescribeNodeResponse, name string, kids []s
 		a.say("    Look at key.revoke in the audit log. When nobody withdrew them, somebody wrote the store. When somebody did, run this command for them")
 		a.say("    on this board as well: here they are counted as boards that are left.")
 	}
-	a.say(fmt.Sprintf("  data keys that would be lost with it: %d", d.GetKeysLost()))
+	lost := fmt.Sprint(d.GetKeysLost())
+	if d.GetKeysUncounted() {
+		lost = "not counted, because the store did not list them"
+	}
+	a.say("  data keys that would be lost with it: " + lost)
 	for _, l := range d.GetLost() {
 		a.say("    " + l)
 	}
