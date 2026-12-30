@@ -10,6 +10,18 @@ Proposal: [issue #1029](https://github.com/truvity/sluis/issues/1029).
 
 > **Amended 2026-12-28.** Under "Moving an installation": both steps are done with one change, and no version in between is released. The last test installation has moved to pairs, and it was restored with pairs after its board had lost its data and its keys. So sluis now makes and opens the form of the pair only. A plan with P-384 keys alone and an archive of the older form are refused by name. An older wrap in a store is counted and left as it is, and a restore leaves out the ones that an archive holds. In the note above, the second comparison is gone: key@ deletes only wraps for pairs, and opens its own listed wrap first. An archive or a store that holds only the older form is opened with a build from before this change ([what is left of the older form](/operations/pairs/#what-is-left-of-the-older-form)).
 
+> **Amended 2026-12-30.** Under "The pair" and "Who may receive a wrap": a wrap of a data key now also proves which pair made it, in atoom's form `atoom-key-pair-proven-v1`. From now on:
+>
+> - **key@ opens a wrap only when a pair in `node_keys` of the `KeyPlan` made it.** The label of the maker in the store only chooses one of these pairs. The form is fixed in the code.
+> - **The id of a wrap ends with the recipient and the maker,** so no two boards write at one address. One item more for each data key, with neither in its id, is written with the first wraps, all or none. Two boards that make the same key at once meet there. Erasing a data key deletes this item first.
+> - **Each board has a wrap that it made for itself,** and makes one for each recovery key. It deletes the wraps that others made for it once its own opens. So a board can leave the plan, and no data key is lost with it.
+> - **Every item of a data key has a check that only a holder of that key can make:** HMAC-SHA-384 under the data key over what the item says and where it is. The item with neither recipient nor maker so says which key it is. A board compares the check of each item, also of a wrap for a recovery key, which it cannot open itself. It makes anew an item of its own that is not as it made it, and the audit log says so. A wrap that holds another key than the item says is never used. `least_generations` of the `KeyPlan` says which generation of a key is too old to seal under.
+> - **The keys that sign tokens must be in the slot map too.** The programs that read the signing ring take from it only the keys that the `KeyPlan` lists.
+> - **A wrap by a recovery pair is opened only during a restore,** when the operator names that pair on the node ([0091](/decisions/0091-a-restore-applies-later-withdrawals-and-may-lose-the-nodes-key/)).
+> - **The wrap of an archive key keeps the first form.** The restore compares the archive's SHA-384 with the audit log, which says who made it.
+>
+> A wrap of the first form is counted and left as it is, and nothing opens it. There is no move: an installation of a build from before starts new. A data key whose wraps are gone comes back from a backup.
+
 ## Context
 
 sluis stores keys only closed: each data key is wrapped for the card of each board and for the backup recovery key ([0006](/decisions/0006-keys-and-sealing/#datakeywrap)), and each backup archive has a key of its own that is wrapped the same way ([0010](/decisions/0010-backup-and-recovery/)). All these wraps use ECDH on P-384 and nothing else.

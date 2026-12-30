@@ -156,6 +156,9 @@
       },
       "recipient": {
        "$ref": "defs.schema.json#/$defs/ident"
+      },
+      "restore_maker": {
+       "$ref": "defs.schema.json#/$defs/ident"
       }
      },
      "required": [

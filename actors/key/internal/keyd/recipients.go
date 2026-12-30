@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -35,23 +36,32 @@ const reasonRecipient = "recipient"
 type recipient struct {
 	label string
 	pub   *wrap.PairPublic
+	node  bool // a node of the installation, which makes wraps too; false for a recovery recipient
 }
 
 // recipientSet is the recipients of the KeyPlan as key@ can use them now.
 type recipientSet struct {
 	wrap []recipient // every listed recipient, sorted by label
-	self bool        // this node's own pair is listed
+	self bool        // this node's own pair is listed as a node, so that the others open what it makes
 	list wrapList
+	// makers are the pairs whose wraps are opened, by label (datakeys.go).
+	makers map[string]*wrap.PairPublic
 	// events are the audit facts of problems this process has not reported yet. The caller emits them, and not
 	// while it holds loadMu: a slow transport must not hold up the loading of keys.
 	events []Event
 }
+
+// maxRecipients is the most recipients of a plan: a new data key is written with its item and a wrap for each, in one write.
+const maxRecipients = store.MaxBatch - 1
 
 // plannedRecipients applies the rules of the recipients to the KeyPlan and returns the list: the labels of pairs, none
 // twice. The result is sorted; an error names the index in the document, as store@ does.
 func plannedRecipients(plan *configv2alpha1.KeyPlan) ([]string, error) {
 	if err := spin.CheckRecipients(plan.GetRecipients()); err != nil {
 		return nil, fmt.Errorf("keyplan/default: %w", err)
+	}
+	if n := len(plan.GetRecipients()); n > maxRecipients {
+		return nil, fmt.Errorf("keyplan/default: %d recipients are more than one write of a data key holds, which is %d", n, maxRecipients)
 	}
 	// Without a list no wrap is listed, so the switch would name every wrap. store@ holds the same rule
 	// (actors/store/src/config/rules.rs).
@@ -96,14 +106,20 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 		return recipientSet{}, unavailable(reasonStore)
 	}
 	set := recipientSet{list: list}
-	for _, public := range slices.Concat(plan.GetRecoveryKeys(), plan.GetNodeKeys()) {
+	if set.makers, err = s.planMakers(plan); err != nil {
+		return recipientSet{}, err
+	}
+	for i, public := range slices.Concat(plan.GetNodeKeys(), plan.GetRecoveryKeys()) {
 		p, err := wrap.ParsePairPublic(public)
 		if err != nil {
 			return recipientSet{}, errors.New("keyd: a pair of the KeyPlan does not parse")
 		}
 		label := p.Label()
-		set.self = set.self || label == s.pairLabel
-		set.wrap = append(set.wrap, recipient{label: label, pub: p})
+		node := i < len(plan.GetNodeKeys())
+		if node {
+			set.self = set.self || label == s.pairLabel
+		}
+		set.wrap = append(set.wrap, recipient{label: label, pub: p, node: node})
 	}
 	// Every listed recipient or none: the rules of the plan give this, and a wrap set for a part of them is not made.
 	if len(set.wrap) != len(plan.GetRecipients()) {
@@ -124,9 +140,6 @@ func (s *Server) recipients(ctx context.Context) (recipientSet, error) {
 	}
 	s.warnOwnPair(pairs)
 	slices.SortFunc(set.wrap, func(a, b recipient) int { return strings.Compare(a.label, b.label) })
-	if len(set.wrap) > store.MaxBatch {
-		return recipientSet{}, errors.New("keyd: more recipients than one batch holds")
-	}
 	return set, nil
 }
 
@@ -242,6 +255,13 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		recovery = append(recovery, p.Label)
 	}
 	slices.Sort(recovery)
+	if maker := s.restoreMaker(); maker != "" {
+		// Not a failure: a data key counts as without a wrap for this node until it has made its own.
+		_, _ = fmt.Fprintf(out, "restore not finished: wraps by %s are opened too\n", maker)
+		if !slices.Contains(recovery, maker) {
+			problems = append(problems, errors.New("the file restore-maker names a pair that recovery_keys of the KeyPlan does not list"))
+		}
+	}
 	_, _ = fmt.Fprintf(out, "recipients listed: %d\n", len(list.labels))
 	_, _ = fmt.Fprintf(out, "recovery recipients: %d\n", len(recovery))
 	for _, r := range recovery {
@@ -264,9 +284,21 @@ func (s *Server) checkRecipients(ctx context.Context, plan *configv2alpha1.KeyPl
 		}
 		problems = append(problems, err)
 	}
+	if n.noItem > 0 {
+		problems = append(problems, fmt.Errorf("%d data keys have wraps and not the item of the key itself: they are being erased, or the item is gone", n.noItem))
+	}
+	if n.noWrap > 0 {
+		problems = append(problems, fmt.Errorf("%d data keys have the item of the key itself and no wrap at all: nobody can open them, and no new key is made in their place", n.noWrap))
+	}
+	// Not a failure: it says when a node may leave the plan. With one node the count says nothing.
+	for _, node := range slices.Sorted(maps.Keys(list.nodes)) {
+		if len(list.nodes) > 1 {
+			_, _ = fmt.Fprintf(out, "data keys that would be lost if the node %s left now: %d\n", node, n.alone[node])
+		}
+	}
 	// Not a failure: they are what stays when a recipient leaves the list, until the KeyPlan says to remove them.
-	_, _ = fmt.Fprintf(out, "wraps for unlisted recipients: %d\n", n.unlisted)
-	_, _ = fmt.Fprintf(out, "data keys with a wrap for an unlisted recipient: %d\n", n.leftover)
+	_, _ = fmt.Fprintf(out, "wraps for or by unlisted pairs: %d\n", n.unlisted)
+	_, _ = fmt.Fprintf(out, "data keys with a wrap for or by an unlisted pair: %d\n", n.leftover)
 	_, _ = fmt.Fprintf(out, "data keys with an unlisted wrap that this node cannot compare: %d\n", n.unproved)
 	_, _ = fmt.Fprintf(out, "unlisted wraps are removed: %t\n", list.remove)
 	if list.remove && n.leftover > n.unproved {

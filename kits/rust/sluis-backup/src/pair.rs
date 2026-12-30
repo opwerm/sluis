@@ -1,9 +1,10 @@
 //! The wrap for a pair of an ML-KEM-1024 key and a P-384 key (ADR 0101), of an archive key and of a data key: whoever wants to open one
-//! must break both. The form is atoom's, and its Go twin is `SealPair` and `OpenPair` of key@'s package `wrap`;
-//! `tests/testdata/key/pair-wrap-vectors.json` holds both to the same octets.
+//! must break both. The forms are atoom's.
 //!
-//! exporter@'s backup job wraps an archive key with this module. The wraps of data keys that key@ makes and opens are its Go twin's.
-//! A restore opens the wraps of both kinds of keys, and makes those of data keys, with this module.
+//! An archive key has the form without a maker ([`PAIR_METHOD`]): exporter@'s backup job makes it with public keys alone. A data key has the
+//! form that proves its maker ([`DATA_KEY_FORM`]): it opens only under the pair that sealed it. The Go twin of that one is `SealPair` and
+//! `OpenPair` of key@'s package `wrap`, and `tests/testdata/key/pair-wrap-vectors.json` holds both to the same octets. A restore opens
+//! both, and makes wraps of data keys.
 
 pub use atoom_key_pair::{AgreeError, Private as PairKey};
 use atoom_key_pair::{ENCAPSULATED_SIZE, OVERHEAD, P384_SIZE, Public};
@@ -18,8 +19,12 @@ use crate::sluis::LABELS;
 
 /// The length of the joined public pair: the ML-KEM-1024 encapsulation key, then the uncompressed P-384 point.
 pub const PAIR_PUBLIC_LEN: usize = atoom_key_pair::PUBLIC_SIZE;
-/// The method of a wrap for a pair: the name of atoom's form, which is bound into every wrap of it.
+/// The method of a wrap of an archive key for a pair: the name of atoom's form, which is bound into every wrap of it.
 pub const PAIR_METHOD: &str = atoom_key_pair::FORM;
+/// The form of a wrap of a data key, as a `DataKeyWrap` says it. It is the one form that is made and opened.
+pub const DATA_KEY_FORM: &str = atoom_key_pair::FORM_PROVEN;
+/// The form of the item that stands for a data key itself. It holds no key.
+pub const DATA_KEY_ITEM_FORM: &str = "sluis-data-key-v1";
 /// What the sender adds: the ML-KEM ciphertext, then an ephemeral P-384 point.
 pub(crate) const ENC: usize = ENCAPSULATED_SIZE;
 /// A 32-byte key and the tag of AES-256-GCM.
@@ -101,27 +106,46 @@ pub struct PairWrap {
     pub wrapped: Vec<u8>,
 }
 
-/// Wraps a data key for a pair, whose label `context.recipient` must be.
+/// Wraps a data key, as the pair `maker`, for a pair, whose label `context.recipient` must be. The maker's P-384 half is asked for one
+/// agreement.
 ///
 /// # Errors
 ///
-/// [`Error::Recipient`]: the context names another recipient. The library failed, or a part of the context is too long.
-pub fn wrap_data_key_for_pair(
+/// [`Error::Recipient`]: the context names another recipient. [`Error::Agree`]: the key agreement failed. The library failed, or a part of
+/// the context is too long.
+pub fn wrap_data_key_for_pair<A>(
+    maker: &PairKey<A>,
     recipient: &PairRecipient,
     key: &DataKey,
     context: &WrapContext<'_>,
-) -> Result<PairWrap> {
-    seal(LABELS.wrap, context, recipient, key.as_bytes())
+) -> Result<PairWrap>
+where
+    A: Fn(&[u8; P384_SIZE]) -> std::result::Result<Zeroizing<Vec<u8>>, AgreeError>,
+{
+    if context.recipient != recipient.label {
+        return Err(Error::Recipient);
+    }
+    let made = maker
+        .seal_to(
+            &recipient.public,
+            &binding(LABELS.wrap, context)?,
+            key.as_bytes(),
+        )
+        .map_err(refusal)?;
+    Ok(made.into())
 }
 
-/// Opens a wrap of a data key with the pair `key`, whose label `context.recipient` must be, as [`open_pair`] does for an archive key.
+/// Opens a wrap of a data key that the pair `maker` made, with the pair `key`, whose label `context.recipient` must be. The caller takes the
+/// maker from a configuration that it trusts and never from where the wrap lies. The P-384 half is asked for two agreements, and for none
+/// when a part has another length.
 ///
 /// # Errors
 ///
-/// [`Error::Recipient`]: the context names another recipient. [`Error::Unwrap`]: another context, or a changed wrap.
+/// [`Error::Recipient`]: the context names another recipient. [`Error::Unwrap`]: another context, another maker, or a changed wrap.
 /// [`Error::Agree`]: the key agreement failed.
 pub fn open_data_key_with_pair<A>(
     key: &PairKey<A>,
+    maker: &PairRecipient,
     enc: &[u8],
     wrapped: &[u8],
     context: &WrapContext<'_>,
@@ -129,10 +153,14 @@ pub fn open_data_key_with_pair<A>(
 where
     A: Fn(&[u8; P384_SIZE]) -> std::result::Result<Zeroizing<Vec<u8>>, AgreeError>,
 {
-    open(LABELS.wrap, context, key, enc, wrapped).map(DataKey::from_bytes)
+    fits(context, key, enc, wrapped)?;
+    let opened = key
+        .open_from(&maker.public, &binding(LABELS.wrap, context)?, enc, wrapped)
+        .map_err(refusal)?;
+    sized(&opened).map(DataKey::from_bytes)
 }
 
-/// The one wrap for a pair of an archive key and of a data key.
+/// The wrap of an archive key.
 fn seal(
     prefix: &str,
     context: &WrapContext<'_>,
@@ -146,13 +174,19 @@ fn seal(
         .public
         .seal(&binding(prefix, context)?, key)
         .map_err(refusal)?;
-    Ok(PairWrap {
-        enc: made.encapsulated,
-        wrapped: made.sealed,
-    })
+    Ok(made.into())
 }
 
-/// The opening of [`seal`]. What is not of the form is refused before the P-384 half is asked.
+impl From<atoom_key_pair::Sealed> for PairWrap {
+    fn from(made: atoom_key_pair::Sealed) -> Self {
+        Self {
+            enc: made.encapsulated,
+            wrapped: made.sealed,
+        }
+    }
+}
+
+/// The opening of [`seal`].
 fn open<A>(
     prefix: &str,
     context: &WrapContext<'_>,
@@ -163,21 +197,34 @@ fn open<A>(
 where
     A: Fn(&[u8; P384_SIZE]) -> std::result::Result<Zeroizing<Vec<u8>>, AgreeError>,
 {
+    fits(context, pair, enc, wrapped)?;
+    let opened = pair
+        .open(&binding(prefix, context)?, enc, wrapped)
+        .map_err(refusal)?;
+    sized(&opened)
+}
+
+/// What is not of the form, or is for another pair, is refused before the P-384 half is asked.
+fn fits<A>(context: &WrapContext<'_>, pair: &PairKey<A>, enc: &[u8], wrapped: &[u8]) -> Result<()>
+where
+    A: Fn(&[u8; P384_SIZE]) -> std::result::Result<Zeroizing<Vec<u8>>, AgreeError>,
+{
     if context.recipient != pair.public().label() {
         return Err(Error::Recipient);
     }
     if enc.len() != ENC || wrapped.len() != WRAPPED {
         return Err(Error::Unwrap);
     }
-    let opened = pair
-        .open(&binding(prefix, context)?, enc, wrapped)
-        .map_err(refusal)?;
-    // `opened` is wiped when it is dropped, on the way out of either branch.
+    Ok(())
+}
+
+/// The key that was opened, which the caller's buffer wipes when it is dropped.
+fn sized(opened: &[u8]) -> Result<Zeroizing<[u8; KEY]>> {
     if opened.len() != KEY {
         return Err(Error::Unwrap);
     }
     let mut key = Zeroizing::new([0; KEY]);
-    key.copy_from_slice(&opened);
+    key.copy_from_slice(opened);
     Ok(key)
 }
 

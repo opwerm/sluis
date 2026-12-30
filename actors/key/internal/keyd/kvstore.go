@@ -2,10 +2,15 @@ package keyd
 
 import (
 	"context"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sluis.id/actors/key/internal/envelope"
+	"sluis.id/actors/key/internal/wrap"
+	"sluis.id/kits/go/store"
 )
 
 // The data keys of the KV stores (ADR 0047; ADR 0006, "Data keys"). A KV store belongs to no tenant and has a data key of its
@@ -114,37 +119,109 @@ func ownerOf(purpose, tenant string, a envelope.Address) (owner, bool) {
 // and at the first when it has none yet, so that what is sealed again moves to the newest key (REQ-KV-034). Every other key is
 // at sealGeneration.
 //
+// It is refused while that generation is below the least one of the KeyPlan, or below one that this process has opened: the newest is
+// gone then, and nothing new is sealed under an older one (REQ-KEYS-339). A new generation is the way out (RotateStoreKey), on the
+// node that refuses: another one may know of no higher generation.
+//
 // The answer is remembered for the time to live of a key, and each rewrap pass brings it up to date. So a node may seal under
 // the generation before the newest for as long: a value sealed then opens as any other, and a generation may only be retired
 // after that time.
-func (s *Server) generationOf(ctx context.Context, of owner) (uint32, error) {
+//
+// first says that the listing made now had nothing of the key, so that the caller may make it at this generation. A generation that is
+// remembered or listed is never made: a number alone is no reason to make a key.
+func (s *Server) generationOf(ctx context.Context, of owner) (g uint32, first bool, err error) {
 	if of.scope() == "" {
-		return sealGeneration, nil
+		return sealGeneration, true, nil
 	}
-	if g, ok := s.cache.newestOf(of); ok {
-		return g, nil
-	}
-	items, err := s.listWraps(ctx, "", of.purpose())
-	if err != nil {
-		return 0, unavailable(reasonStore)
-	}
-	g, ok := newestGenerations(items)[of]
-	if !ok {
-		return sealGeneration, nil // not remembered: the key is made next, by this node or by another
-	}
-	s.cache.putNewest(of, g)
-	return g, nil
-}
-
-// newestGenerations is the newest generation of the key of each KV store and of each key of a program that has a wrap among the
-// items.
-func newestGenerations(items []wrapItem) map[owner]uint32 {
-	out := map[owner]uint32{}
-	for _, it := range items {
-		if ref, _, ok := parseWrapID(it.ID); ok && ref.owner().scope() != "" {
-			of := ref.owner()
-			out[of] = max(out[of], ref.generation)
+	// Read before the listing: a generation that this process opens meanwhile is not in it, and would make the key look erased.
+	opened := s.cache.openedOf(of)
+	least := max(opened, s.plannedLeast(of))
+	g, ok := s.cache.newestOf(of)
+	// A remembered number below the least one is looked up again: another node may have made the next generation since, and this one
+	// opened a value under it.
+	if !ok || s.least.Load() == nil || g < least {
+		makers, err := s.makers(ctx)
+		if err != nil {
+			return 0, false, unavailable(reasonStore)
+		}
+		least = max(opened, s.plannedLeast(of)) // makers has read the KeyPlan
+		items, err := s.listWraps(ctx, "", of.purpose(), store.Linearizable())
+		if err != nil {
+			return 0, false, unavailable(reasonStore)
+		}
+		if g, ok = s.newestGenerations(items, makers)[of]; ok {
+			s.cache.putNewest(of, g)
+		} else {
+			// Not remembered: the key is made next, by this node or by another. When this process has opened one before, the whole key
+			// was erased, and the new one stands above it: so an item of the erased one is never the newest.
+			g, first = max(sealGeneration, opened+1), true
 		}
 	}
-	return out
+	if g < least {
+		s.auditGone(ctx, of)
+		return 0, false, unavailable(reasonWrap)
+	}
+	return g, first, nil
+}
+
+// leastOf is the least generation that may seal for a KV store or a key of a program: that of the KeyPlan as it was last read, or
+// the highest that this process has opened. 0 is none.
+func (s *Server) leastOf(of owner) uint32 {
+	return max(s.cache.openedOf(of), s.plannedLeast(of))
+}
+
+// plannedLeast is the least generation of the KeyPlan as it was last read, 0 when it names none.
+func (s *Server) plannedLeast(of owner) uint32 {
+	if plan := s.least.Load(); plan != nil {
+		return (*plan)[of]
+	}
+	return 0
+}
+
+// heldToLeast are the KV stores and the keys of programs that have a least generation.
+func (s *Server) heldToLeast() []owner {
+	all := s.cache.owners()
+	if plan := s.least.Load(); plan != nil {
+		for of := range *plan {
+			all[of] = true
+		}
+	}
+	return slices.Collect(maps.Keys(all))
+}
+
+// auditGone writes that the least generation of a key is not in the store any more, or does not open.
+func (s *Server) auditGone(ctx context.Context, of owner) {
+	s.auditFound(ctx, keyRef{purpose: of.purpose(), generation: s.leastOf(of), store: of.store, program: of.program}, whatGenerationGone, "")
+}
+
+// nextGeneration is the first generation above base that has no item at all: where one is, a new key would not be written. It is 0 when
+// there is none.
+func nextGeneration(items []wrapItem, of owner, base uint32) uint32 {
+	have := wrapsByKey("", items)
+	for g := base; g < math.MaxUint32; {
+		g++
+		if have[keyRef{purpose: of.purpose(), generation: g, store: of.store, program: of.program}] == nil {
+			return g
+		}
+	}
+	return 0
+}
+
+// newestGenerations is, for the key of each KV store and each key of a program among the items, the newest generation that has a wrap
+// for this node by one of the makers and did not fail to open. So a generation that does not open does not stop the node from
+// sealing. When there is no such generation it is the newest of all: a node that has no wrap yet makes no key beside those.
+func (s *Server) newestGenerations(items []wrapItem, makers map[string]*wrap.PairPublic) map[owner]uint32 {
+	newest, opens := map[owner]uint32{}, map[owner]uint32{}
+	for ref, k := range wrapsByKey("", items) {
+		of := ref.owner()
+		if of.scope() == "" {
+			continue
+		}
+		newest[of] = max(newest[of], ref.generation)
+		if _, closed := s.shutAt.Load(ref); !closed && k.made() && s.opensHere(ref, k, makers) {
+			opens[of] = max(opens[of], ref.generation)
+		}
+	}
+	maps.Copy(newest, opens)
+	return newest
 }

@@ -807,8 +807,8 @@ requirements:
       - {kind: integration-test, ref: "a data key opened with another tenant in the context; refused"}
   - id: REQ-KEYS-052
     area: KEYS
-    statement: "On boards key@ MUST wrap each data key for the pair of each listed board and for the backup recovery key."
-    rationale: "Any board opens it with its own card and pair file, and the loss of all cards does not lose the data (ADR 0006, ADR 0101)."
+    statement: "On boards each listed board MUST make a wrap of each data key for its own pair and one for each backup recovery key."
+    rationale: "A board can then leave with its wraps, any other opens the key with its own card and pair file, and the loss of all cards does not lose the data (ADR 0006, ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1026,7 +1026,7 @@ requirements:
       - {kind: integration-test, ref: "the wraps of a tenant are deleted between a pass's listing and its write; no wrap comes back"}
   - id: REQ-KEYS-291
     area: KEYS
-    statement: "key@ MUST open data keys in a rewrap pass only to write missing wraps or to delete wraps for unlisted recipients, at a bounded rate."
+    statement: "key@ MUST open data keys in a rewrap pass only to write missing wraps or to delete wraps that are not needed any more, at a bounded rate."
     rationale: "A card does a few operations a second and the requests need them (ADR 0096, ADR 0101)."
     level: MUST
     source: design-decision
@@ -1516,7 +1516,7 @@ requirements:
       - {kind: integration-test, ref: "the shared cases of tests/testdata/signed-config/plan-pair-cases.json: key@ and store@ accept the switch beside a list and refuse it beside an empty one"}
   - id: REQ-KEYS-296
     area: KEYS
-    statement: "key@ MUST keep a wrap for an unlisted recipient unless the KeyPlan has remove_unlisted_wraps, every listed recipient has a wrap of that data key, and the node opened its own listed wrap."
+    statement: "key@ MUST keep a wrap for or by an unlisted pair unless the KeyPlan has remove_unlisted_wraps, every listed recipient has a wrap of that data key by a listed node, and the node opened the wrap that it made for itself."
     rationale: "A deleted wrap comes back only from an archive (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1532,7 +1532,7 @@ requirements:
       - {kind: integration-test, ref: "without the switch, with a lacking recipient and on an unlisted node nothing goes; else the wraps of the pairs that left go and the data still opens"}
   - id: REQ-KEYS-297
     area: KEYS
-    statement: "key@ MUST delete the wraps for unlisted recipients of a data key in a write that deletes nothing when the node's own listed wrap or one of the wraps to delete is no longer the one that was read."
+    statement: "key@ MUST delete the wraps of a data key for or by unlisted pairs in a write that deletes nothing when the node's own listed wrap or one of the wraps to delete is no longer the one that was read."
     rationale: "Two nodes that delete at the same time, or with two plans, then never leave a data key with no wrap (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1565,7 +1565,7 @@ requirements:
       - {kind: integration-test, ref: "a damaged own wrap: every wrap stays, the pass ends with an error that names the purpose and the generation, and the audit log has one key.refuse"}
   - id: REQ-KEYS-299
     area: KEYS
-    statement: "The deletion of a wrap for an unlisted recipient MUST be an audit fact of its own that a restore does not take for a withdrawal."
+    statement: "The deletion of a wrap by key@ MUST be an audit fact of its own that a restore does not take for a withdrawal."
     rationale: "The data key and what it sealed are still there, so a restore from an older archive has nothing to leave out (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1582,7 +1582,7 @@ requirements:
       - {kind: integration-test, ref: "one key.wrap.remove for each deleted wrap; prepare over a log that holds them leaves nothing out"}
   - id: REQ-KEYS-300
     area: KEYS
-    statement: "`key check --wraps` MUST print how many wraps are for unlisted recipients and how many data keys have one, and not fail for them."
+    statement: "`key check --wraps` MUST print how many wraps are for or by unlisted pairs and how many data keys have one, and not fail for them."
     rationale: "An operator sees when the wraps of a pair that left the plan are gone, and one that stays harms no request (ADR 0101)."
     level: MUST
     source: design-decision
@@ -4576,3 +4576,272 @@ requirements:
     tests: [actors/programs/internal/programsd/address_test.go]
     verification:
       - {kind: integration-test, ref: "kits/conformance/program/address-vectors.json, made by an implementation of its own from the text of the documentation"}
+  - id: REQ-KEYS-331
+    area: KEYS
+    statement: "key@ MUST open a data key wrap only when the wrap proves that a pair in node_keys of the KeyPlan made it, or the recovery pair of a restore that is not finished."
+    rationale: "A node uses only data keys that a listed node made, or the operator's own recovery pair during a restore (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unknownitems_test.go
+      - actors/key/internal/wrap/pair_test.go
+    verification:
+      - {kind: integration-test, ref: "wraps by an unknown pair, and wraps of the older form, under the name of each listed pair open nothing and leave no key beside them, for every kind of data key"}
+  - id: REQ-KEYS-332
+    area: KEYS
+    statement: "key@ MUST open wraps that a recovery pair made only while a file in its own state directory names that pair, and remove the file once no such wrap for the node is left."
+    rationale: "A recovery key is for a restore, and a running installation uses what its own nodes made (ADR 0091, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/restoremaker_test.go
+    verification:
+      - {kind: integration-test, ref: "a restored node without the file opens nothing; with it, it opens the values, makes its own wraps, deletes the others and removes the file, and then opens none by that pair"}
+  - id: REQ-KEYS-333
+    area: KEYS
+    statement: "key@ MUST refuse every use of a data key while each wrap for its own node that opens holds another key than the item of that data key names."
+    rationale: "Two nodes would else go on with two keys under one name, and what one of them seals the other could not open (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unknownitems_test.go
+    verification:
+      - {kind: integration-test, ref: "an older wrap by a node: beside the right one it is passed over and deleted, and alone every use is refused, nothing is deleted, and one audit fact says so"}
+  - id: REQ-KEYS-334
+    area: KEYS
+    statement: "key@ MUST write each new data key with one item for the key itself, at an address that names neither recipient nor maker."
+    rationale: "The addresses of the wraps name their maker, so two boards that make the same key at once meet at this item alone (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unknownitems_test.go
+    verification:
+      - {kind: integration-test, ref: "two nodes make the same key at once, for every kind of data key: one of them makes it and both use it"}
+  - id: REQ-KEYS-335
+    area: KEYS
+    statement: "signer, entry, exporter@ and kv MUST take from the SigningRing only the keys that the KeyPlan's slot map lists for the node and the algorithm of the entry."
+    rationale: "The KeyPlan is configuration that no actor writes, and it says which keys an installation signs with (ADR 0071, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [signer, entry, exporter, kv]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/entry/tests/edge.rs
+      - actors/exporter/tests/publish.rs
+      - actors/kv/tests/e2e.rs
+      - actors/signer/tests/sign.rs
+      - kits/rust/sluis-store/src/tokenkeys.rs
+    verification:
+      - {kind: integration-test, ref: "a key of the ring that the plan does not list is in no key set and no publication, and kv refuses a token that it signed"}
+  - id: REQ-KEYS-336
+    area: KEYS
+    statement: "Outside a development boundary a reader of the SigningRing MUST refuse each key of an algorithm for which the KeyPlan's slot map lists no key."
+    rationale: "A development boundary may run before its token keys are listed, and every other one lists its keys first (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [signer, entry, exporter, kv]
+    standards: []
+    issues: [1029]
+    tests:
+      - kits/rust/sluis-store/src/tokenkeys.rs
+    verification:
+      - {kind: integration-test, ref: "with no listed key of an algorithm its keys are taken in a development boundary and left out in every other one"}
+  - id: REQ-KEYS-337
+    area: KEYS
+    statement: "A reader of the SigningRing MUST leave out a certificate chain whose first certificate is not for the key of its entry."
+    rationale: "A program that reads the x5c of a key set needs the chain of that key and of no other (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [signer, entry, exporter]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/signer/tests/sign.rs
+      - kits/rust/sluis-store/src/tokenkeys.rs
+    verification:
+      - {kind: integration-test, ref: "a chain for another key is not in the key set, and the right one is"}
+  - id: REQ-KEYS-338
+    area: KEYS
+    statement: "key@ MUST write in every item of a data key a check that only a holder of that data key can make, and use no wrap that holds another key than the item of the data key names."
+    rationale: "The data key itself vouches for each item, so a node compares an item without its card, also a wrap that it cannot open (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/unknownitems_test.go
+      - actors/key/internal/wrap/check_test.go
+      - actors/store/tests/restore_prepare/unknown_items.rs
+      - kits/rust/sluis-backup/src/datakey/tests.rs
+    verification:
+      - {kind: test-vectors, ref: "tests/testdata/key/data-key-check-vectors.json, made by an implementation of its own and read by the Go and the Rust code"}
+      - {kind: integration-test, ref: "a wrap of a recovery recipient, of another node and of the node itself that is not as it was made is found, reported and made anew"}
+  - id: REQ-KEYS-339
+    area: KEYS
+    statement: "key@ MUST refuse to seal for a KV store or a key of a program while the newest generation of its data key that opens is below the one in least_generations of the KeyPlan, or below one that this process has opened."
+    rationale: "New values are sealed under the newest generation of a key and not under one that was given up (ADR 0047, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/generations_test.go
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "the newest generation is gone or incomplete, for a node that knows it and for a new one; a least generation that was never made is refused, and no key is made"}
+  - id: REQ-KEYS-340
+    area: KEYS
+    statement: "A rotation of the key of a KV store or of a program MUST make the first generation that has no item and is above the newest one that opens, above the least one of the KeyPlan and above each one that this process has opened."
+    rationale: "The number of a generation is used for one key only, and a number that is taken does not stop a rotation (ADR 0047)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/generations_test.go
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "a rotation when the newest generation is gone, and with items or whole keys at the next generations and at the highest"}
+  - id: REQ-KEYS-341
+    area: KEYS
+    statement: "key@ MUST replace an item of its own making that is not as it made it in the write that takes the old one away."
+    rationale: "The wrap that a board made for itself may be the only one that it has, and a board alone could not make it again (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/generations_test.go
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "the own wrap without a check, with another one, damaged or with an end date, on one node and on two: right after one pass, and never away"}
+  - id: REQ-KEYS-342
+    area: KEYS
+    statement: "key@ MUST take away the end date of each item of its own making and of the item of a data key."
+    rationale: "A data key lives until it is erased, and so do its items (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "every item of a data key gets an end date, and none has one after the next pass"}
+  - id: REQ-KEYS-343
+    area: KEYS
+    statement: "key@ MUST find the items of data keys by their addresses and not by an index of the store."
+    rationale: "The address of an item says what it is, and every item counts, with its index rows or without them (ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "the newest generation without its index rows is the one that seals"}
+  - id: REQ-KEYS-344
+    area: KEYS
+    statement: "key@ MUST drop a data key from its cache when the item of the data key in the store names another key."
+    rationale: "A key that was erased and made again would else be used until it expires, and what it seals no other board could open (ADR 0006)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/putright_test.go
+    verification:
+      - {kind: integration-test, ref: "a key that another node made again is opened from the store after the next pass"}
+  - id: REQ-KEYS-345
+    area: KEYS
+    statement: "key@ MUST write the item of a data key anew when its purpose, its generation or its maker is not what its address says."
+    rationale: "A restore reads these fields, so they say the same as the address (ADR 0091, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/generations_test.go
+    verification:
+      - {kind: integration-test, ref: "each of the three fields is changed; after one pass the item is as it was, with its index row, and the change is in the audit log"}
+  - id: REQ-KEYS-353
+    area: KEYS
+    statement: "key@ MUST make the key of a KV store or of a program only for a seal that finds no item of that key in the store, or for a rotation."
+    rationale: "A number that is remembered may be that of an item which is gone, and a number alone is no reason to make a key (ADR 0047)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/key/internal/keyd/generations_test.go
+    verification:
+      - {kind: integration-test, ref: "a remembered number has no item: no key is made there; two calls at the same time make one generation"}

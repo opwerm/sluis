@@ -33,8 +33,8 @@ use crate::messages;
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// The purposes of a `DataKeyWrap` id, by whether the wrap has a tenant (kinds.yaml: `purposes`). The wraps of a KV store's key,
-/// `secret/<store>/<generation>/<recipient>`, have none, because no tenant owns a store (ADR 0047), and neither have those of the
-/// key of a program outside sluis, `program/<program>.<key>/<generation>/<recipient>` (ADR 0093).
+/// `secret/<store>/<generation>/<recipient>/<maker>`, have none, because no tenant owns a store (ADR 0047), and neither have those of the
+/// key of a program outside sluis, `program/<program>.<key>/<generation>/<recipient>/<maker>` (ADR 0093).
 const WRAP_PURPOSES_TENANT: &[&str] = &["data", "pseudonym", "evidence", "chain", "credential"];
 const WRAP_PURPOSES_BOUNDARY: &[&str] = &["grant", "cookie", "mac", "data", "secret", "program"];
 

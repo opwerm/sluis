@@ -29,7 +29,7 @@ func (e *testEnv) storeWraps(store string) map[uint32]int {
 	defer e.store.mu.Unlock()
 	out := map[uint32]int{}
 	for _, it := range e.store.items {
-		if it.GetAddress().GetKind() != "data-key-wrap" {
+		if !isWrap(it) {
 			continue
 		}
 		if ref, _, ok := parseWrapID(it.GetAddress().GetId()); ok && ref.store == store {

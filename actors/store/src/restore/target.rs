@@ -46,6 +46,8 @@ pub struct TargetConfig {
     pub nodes: BTreeSet<String>,
     /// The backup recovery keys, of the `BackupPlan` and of the `KeyPlan`.
     pub recovery: BTreeSet<String>,
+    /// The `recovery_keys` of the `KeyPlan`: the pairs that key@ can be told to take wraps of during a restore.
+    pub restorers: BTreeSet<String>,
     /// Whether the target has a `BackupPlan`. Without one, no recovery key can be told from a node's.
     pub has_backup_plan: bool,
     /// The names of the KV stores.
@@ -114,7 +116,8 @@ fn read(snapshot: &Snapshot) -> Result<TargetConfig, String> {
     };
     let has_backup_plan = !recovery.is_empty();
     // The two plans may name different recovery keys while one is replaced. Neither is a node.
-    recovery.extend(labels("recovery_keys in the KeyPlan", &keys.recovery_keys)?);
+    let restorers = labels("recovery_keys in the KeyPlan", &keys.recovery_keys)?;
+    recovery.extend(restorers.iter().cloned());
     let mut nodes = labels("node_keys in the KeyPlan", &keys.node_keys)?;
     nodes.retain(|label| !recovery.contains(label));
     let mut recipients = keys.recipients;
@@ -123,6 +126,7 @@ fn read(snapshot: &Snapshot) -> Result<TargetConfig, String> {
         recipients,
         nodes,
         recovery,
+        restorers,
         has_backup_plan,
         kv_stores: snapshot
             .items("kv-store")

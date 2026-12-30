@@ -787,6 +787,7 @@ var storeRules = map[string]map[string]uint32{
 		"front-host":          0x0000_0043, // get list watch
 		"installation-client": 0x0000_0043, // get list watch
 		"key-certificate":     0x0000_0003, // get list
+		"key-plan":            0x0000_0043, // get list watch
 		"key-revocation":      0x0000_0043, // get list watch
 		"lease":               0x003f_003f, // get(self) list(self) create(self) update(self) delete(self) apply(self)
 		"log-level-override":  0x0043_0043, // get(self) list(self) watch(self)
@@ -874,6 +875,7 @@ var storeRules = map[string]map[string]uint32{
 		"issued-certificate":     0x0000_0083, // get list list_tenants
 		"issued-ssh-certificate": 0x0000_0083, // get list list_tenants
 		"key-certificate":        0x0000_0043, // get list watch
+		"key-plan":               0x0000_0043, // get list watch
 		"key-revocation":         0x0000_00c3, // get list watch list_tenants
 		"krl":                    0x0000_0043, // get list watch
 		"kv-secret":              0x0000_0003, // get list
@@ -956,6 +958,7 @@ var storeRules = map[string]map[string]uint32{
 	},
 	"kv": {
 		"boundary":           0x0000_0043, // get list watch
+		"key-plan":           0x0000_0043, // get list watch
 		"key-revocation":     0x0000_0003, // get list
 		"kv-secret":          0x0000_003f, // get list create update delete apply
 		"kv-store":           0x0000_0043, // get list watch

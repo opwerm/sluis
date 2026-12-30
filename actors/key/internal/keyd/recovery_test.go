@@ -50,26 +50,22 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 
 	// key@, asked to open the recovery wrap, has no key to do it with.
 	ref := keyRef{purpose: "cookie", generation: 1}
-	if _, err := n.srv.unwrap(ctx, ref, key); err == nil {
+	if _, err := n.srv.unwrap(ctx, ref, n.srv.pairLabel, n.srv.pair.Public(), key); err == nil {
 		t.Fatal("key@ opened a wrap made for the recovery recipient")
 	}
 	// ...and not by relabelling it as its own: the wrap is still made for another pair, so neither half of the node's
 	// derives its secret.
 	relabelled := proto.Clone(key).(*keyv2alpha1.DataKeyWrap)
 	relabelled.Recipient = n.srv.pairLabel
-	if got, err := n.srv.unwrap(ctx, ref, relabelled); err == nil || got != nil {
+	if got, err := n.srv.unwrap(ctx, ref, n.srv.pairLabel, n.srv.pair.Public(), relabelled); err == nil || got != nil {
 		t.Fatalf("key@ opened the recovery wrap relabelled as its own: %v", err)
 	}
 
 	// Only the recovery wrap is left: the node's own is gone and its cache is dropped (as after a restart on a node
 	// whose wrap was removed). key@ cannot open the key by the recovery wrap and does not make a second one.
-	e.store.mu.Lock()
-	for k, it := range e.store.items {
-		if it.GetAddress().GetKind() == "data-key-wrap" && strings.HasSuffix(it.GetAddress().GetId(), "/"+n.srv.pairLabel) {
-			delete(e.store.items, k)
-		}
+	if e.drop(func(s storedWrap) bool { return s.w.GetRecipient() == n.srv.pairLabel }) == 0 {
+		t.Fatal("the node had no wrap")
 	}
-	e.store.mu.Unlock()
 	n.srv.cache.wipeAll()
 	before := e.store.wrapWriteCount()
 	_, err := open1(n.client("session"), "cookie", "cookie", "", "s1", env, nil)
@@ -86,13 +82,18 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 	}
 	spy.mu.Lock()
 	defer spy.mu.Unlock()
+	with := 0
 	for _, r := range spy.ecdhs {
 		if r.GetPurpose() != wrappingPurpose {
 			t.Errorf("an ECDH under %q", r.GetPurpose())
 		}
 		if bytes.HasSuffix(recovery.Public().Bytes(), r.GetPeerPublic()) {
-			t.Error("the recovery key was used as a peer")
+			with++
 		}
+	}
+	// The node agrees with the public recovery key once to make each wrap for it, which proves the maker, and never to open one.
+	if made := e.wrapRecipients()[recovery.Public().Label()]; made == 0 || with != made {
+		t.Errorf("%d agreements with the recovery key for %d wraps", with, made)
 	}
 
 	// KeyService has no call that takes a wrap or a key to open with. The methods are listed so that a new one has to
@@ -117,18 +118,21 @@ func TestKeyAtHasNoKeyToOpenTheRecoveryWrap(t *testing.T) {
 	}
 }
 
-// ownWrapOf is the wrap of a key for a recipient label.
+// ownWrapOf is the wrap of a key for a recipient label: the one that it made itself, or else the first by another maker.
 func ownWrapOf(t *testing.T, e *testEnv, tenant, purpose, label string) *keyv2alpha1.DataKeyWrap {
 	t.Helper()
-	e.store.mu.Lock()
-	defer e.store.mu.Unlock()
-	it, ok := e.store.items[tenant+"|data-key-wrap|"+wrapID(keyRef{purpose: purpose, generation: 1}, label)]
-	if !ok {
+	ref := keyRef{tenant: tenant, purpose: purpose, generation: 1}
+	var found *keyv2alpha1.DataKeyWrap
+	for _, s := range e.stored() {
+		if s.ref != ref || s.w.GetRecipient() != label {
+			continue
+		}
+		if found == nil || s.w.GetMaker() == label || found.GetMaker() != label && s.w.GetMaker() < found.GetMaker() {
+			found = s.w
+		}
+	}
+	if found == nil {
 		t.Fatalf("no wrap of %s/%s for %s", tenant, purpose, label)
 	}
-	w := &keyv2alpha1.DataKeyWrap{}
-	if err := proto.Unmarshal(it.GetValue(), w); err != nil {
-		t.Fatal(err)
-	}
-	return w
+	return found
 }

@@ -2453,6 +2453,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("entry", "front-host", 0x0000_0043), // get list watch
     ("entry", "installation-client", 0x0000_0043), // get list watch
     ("entry", "key-certificate", 0x0000_0003), // get list
+    ("entry", "key-plan", 0x0000_0043), // get list watch
     ("entry", "key-revocation", 0x0000_0043), // get list watch
     ("entry", "lease", 0x003f_003f), // get(self) list(self) create(self) update(self) delete(self) apply(self)
     ("entry", "log-level-override", 0x0043_0043), // get(self) list(self) watch(self)
@@ -2536,6 +2537,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("exporter", "issued-certificate", 0x0000_0083), // get list list_tenants
     ("exporter", "issued-ssh-certificate", 0x0000_0083), // get list list_tenants
     ("exporter", "key-certificate", 0x0000_0043), // get list watch
+    ("exporter", "key-plan", 0x0000_0043), // get list watch
     ("exporter", "key-revocation", 0x0000_00c3), // get list watch list_tenants
     ("exporter", "krl", 0x0000_0043), // get list watch
     ("exporter", "kv-secret", 0x0000_0003), // get list
@@ -2612,6 +2614,7 @@ pub(crate) static STORE_RULES: &[(&str, &str, u32)] = &[
     ("key", "tunables", 0x0043_0043), // get(self) list(self) watch(self)
     ("key", "usage-emitter", 0x0000_0043), // get list watch
     ("kv", "boundary", 0x0000_0043), // get list watch
+    ("kv", "key-plan", 0x0000_0043), // get list watch
     ("kv", "key-revocation", 0x0000_0003), // get list
     ("kv", "kv-secret", 0x0000_003f), // get list create update delete apply
     ("kv", "kv-store", 0x0000_0043), // get list watch

@@ -18,7 +18,9 @@ use sluis_proto::atoom::transport::v1alpha1::{
     AckRequest, AckResponse, EmitRequest, EmitResponse, ReceiveRequest, ReceiveResponse,
     TransportService, TransportServiceExt,
 };
-use sluis_proto::sluis::config::v2alpha1::{Boundary, InstallationClient, RateBound, RateLimit};
+use sluis_proto::sluis::config::v2alpha1::{
+    Boundary, InstallationClient, KeyPlan, NodeSlotMap, RateBound, RateLimit, SlotKey,
+};
 use sluis_proto::sluis::entry::v2alpha1::RateWindow;
 use sluis_proto::sluis::exchange::v2alpha1::{
     ExchangeService, ExchangeServiceExt, TokenExchangeRequest,
@@ -100,6 +102,8 @@ struct Fake {
     store_gets: Mutex<usize>,
     /// A key that the ring lists in addition, once a test has written it.
     extra_kid: Mutex<Option<String>>,
+    /// The key set of a production boundary, whose KeyPlan lists the RSA key of the ring alone.
+    production: std::sync::atomic::AtomicBool,
     /// An RS256 key of the ring: its kid and its state. `None` is a ring with none.
     rsa: Mutex<Option<(String, String)>>,
     /// The issuer of the `Boundary` that store@ holds; `None` is [`ISSUER`].
@@ -719,9 +723,29 @@ impl StoreService for FakeStore {
                     .clone()
                     .unwrap_or_else(|| ISSUER.into()),
                 device_verification_client: self.0.device_client.lock().unwrap().clone(),
+                environment: if self.0.production.load(std::sync::atomic::Ordering::SeqCst) {
+                    "production".into()
+                } else {
+                    "development".into()
+                },
                 ..Boundary::default()
             }
             .encode_to_vec(),
+            "key-plan" if self.0.production.load(std::sync::atomic::Ordering::SeqCst) => KeyPlan {
+                slot_map: vec![NodeSlotMap {
+                    node: "node-a".into(),
+                    slots: vec![SlotKey {
+                        purpose: "token-signing-rs256".into(),
+                        public_key: rsa_spki(0xC3),
+                        ..SlotKey::default()
+                    }],
+                    ..NodeSlotMap::default()
+                }],
+                ..KeyPlan::default()
+            }
+            .encode_to_vec(),
+            // It lists no key, which a development boundary takes for the keys of a software driver.
+            "key-plan" => KeyPlan::default().encode_to_vec(),
             "signing-ring" => {
                 let mut keys = vec![
                     SigningKey {
@@ -758,6 +782,7 @@ impl StoreService for FakeStore {
                         spki_der: rsa_spki(0xC3),
                         // A chain in the ring is for the ES384 key: the RSA entry must not carry it.
                         x5c: vec![vec![1, 2, 3]],
+                        node: "node-a".into(),
                         ..SigningKey::default()
                     });
                 }
@@ -3328,8 +3353,8 @@ async fn discovery_and_the_key_set_are_built_from_the_store_and_cacheable() {
     assert_eq!(http(&up, "GET", "/jwks?x=1", &[], b"").await.status, 400);
     assert_eq!(
         *up.fake.store_gets.lock().unwrap(),
-        2,
-        "one Boundary and one SigningRing read"
+        3,
+        "one Boundary, one KeyPlan and one SigningRing read"
     );
 }
 
@@ -3722,6 +3747,26 @@ async fn every_entry_of_the_served_key_set_carries_kid_kty_alg_use() {
             "{entry}"
         );
     }
+}
+
+/// `entry` serves a key of the ring only when the `KeyPlan` lists it for its node.
+///
+/// verifies: REQ-KEYS-335
+#[tokio::test]
+async fn a_key_of_the_ring_that_the_plan_does_not_list_is_not_in_the_key_set() {
+    let up = up().await;
+    up.fake
+        .production
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let kid = sluis_store::tokenkeys::thumbprint("RS256", &rsa_spki(0xC3)).unwrap();
+    *up.fake.rsa.lock().unwrap() = Some((kid.clone(), "active".into()));
+    *up.fake.extra_kid.lock().unwrap() = Some("kid-unlisted".into());
+    let k = http(&up, "GET", "/jwks", &[], b"").await;
+    assert_eq!(k.status, 200);
+    let set: Value = serde_json::from_slice(&k.body).unwrap();
+    let keys = set["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 1, "{set}");
+    assert_eq!(keys[0]["kid"], kid.as_str());
 }
 
 /// verifies: REQ-KEYS-107

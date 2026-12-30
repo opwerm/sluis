@@ -113,25 +113,49 @@ A `KeyPlan` with no `recipients`, no `recovery_keys` and no `node_keys` is allow
 
 key@, the card driver and store@ hold a plan to the same rules. So a board that is taken out of the plan leaves `recipients`, `node_keys` and the slot map together. A `BackupPlan` names each pair and each P-384 half once.
 
-key@ wraps each data key for every pair of the `KeyPlan`, and exporter@ wraps each archive for every pair of the `BackupPlan`. A recovery pair can be kept [in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). [Pairs of keys](/operations/pairs/) has the steps, and says what has been rehearsed. The wraps count in the size of an archive: see [what fits](/reference/backup-archive/#the-backup-job).
+key@ wraps each data key for every pair of the `KeyPlan`, and opens only wraps that a pair of `node_keys` made, and exporter@ wraps each archive for every pair of the `BackupPlan`. A recovery pair can be kept [in a locked file](/operations/restore/#a-recovery-pair-as-a-locked-file). [Pairs of keys](/operations/pairs/) has the steps, and says what has been rehearsed. The wraps count in the size of an archive: see [what fits](/reference/backup-archive/#the-backup-job).
 
-#### Wraps for recipients that are not listed
+<a id="wraps-for-recipients-that-are-not-listed"></a>
 
-A wrap for a recipient that leaves the list stays in the store. `KeyPlan.remove_unlisted_wraps` says what key@ does with them:
+#### Wraps for or by pairs that are not listed
 
-- **Absent or `false`:** nothing. The rewrap pass only adds wraps.
+A wrap for or by a pair that leaves the list stays in the store. `KeyPlan.remove_unlisted_wraps` says what key@ does with them:
+
+- **Absent or `false`:** nothing.
 - **`true`:** the rewrap pass also deletes them. A plan that says so needs a `recipients` that is not empty.
 
 **A deleted wrap comes back only from an archive.** key@ deletes one only when all of this holds:
 
-- every listed recipient has a wrap of the data key, for a pair;
-- this board is listed, and opened its own wrap;
-- the wrap to delete is for a pair, and is the one of its address;
+- every listed recipient has a wrap of the data key by a listed board;
+- this board is listed, and opened the wrap that it made for itself;
+- the wrap to delete is of the one form that key@ makes, and is the one of its address;
 - the write finds the board's own wrap and each wrap to delete unchanged.
 
-Any other wrap stays, and so does a wrap [for a P-384 key alone](/operations/pairs/#what-is-left-of-the-older-form), which an older release made: key@ never opens or deletes one. The opens count against the same limits as those that add wraps, and a data key is looked at once an hour at most. Each deleted wrap is an audit fact, `key.wrap.remove`. A data key whose own wrap does not open is `key.refuse` with `op: rewrap`, once for each start of key@.
+Without the switch a board deletes only wraps for itself, those that other boards made, once it has its own, and wraps of its own making that are not as it made them, which it makes anew. Any other wrap stays, and so does a wrap [of an older form](/operations/pairs/#what-is-left-of-the-older-form), which an older release made: key@ never opens one, and replaces one only where it stands at the address of a wrap that this board makes. The opens count against the same limits as those that add wraps, and a data key is looked at once an hour at most. Each deleted wrap is an audit fact, `key.wrap.remove`. A data key whose own wrap does not open is `key.refuse` with `op: rewrap`, once for each start of key@.
 
-`key check --wraps` prints `wraps for unlisted recipients`, the data keys that have one, those of them that this board cannot compare, and whether the plan removes them. It does not fail for them. [Pairs of keys](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan) says when to set the switch.
+`key check --wraps` prints `wraps for or by unlisted pairs`, the data keys that have one, those of them that this board cannot compare, and whether the plan removes them. It does not fail for them. [Pairs of keys](/operations/pairs/#delete-the-wraps-of-a-pair-that-left-the-plan) says when to set the switch.
+
+#### The least generation of a key
+
+After [`sluis key rotate`](/reference/cli/#sluis-key-rotate), new values must not go back to the older key. A process of key@ remembers the highest generation that it has opened. A board that starts knows nothing yet, so the plan can say it:
+
+```yaml
+default:
+  least_generations:
+    - { store: dev, generation: 2 }
+```
+
+An entry names a KV store (`store`) or a key of a program (`program_key`, as `photos.root`), each once. While the newest generation that opens is below the entry, or below what the process has opened, key@ refuses to seal for it with `unavailable`, and writes `key.refuse` with `what: generation-gone`. Older values still open ([REQ-KEYS-339](/requirements/keys/#REQ-KEYS-339)). It makes no key for an entry that names a generation that never was.
+
+That state says that a generation is gone from the store, as after a restore of an older time. When you know why, rotate the key again, on the board that refuses: the new generation is above each of these ([REQ-KEYS-340](/requirements/keys/#REQ-KEYS-340)).
+
+#### The slot map says which keys sign tokens
+
+The signing ring, with the public keys of all boards, lies in the store. signer, entry, exporter@ and kv take from it only the keys that the slot map lists with the purpose for signing tokens, for the node and the algorithm of the entry ([REQ-KEYS-335](/requirements/keys/#REQ-KEYS-335)). A key that is only in the ring is in no key set, and kv refuses its tokens.
+
+- **List the token keys of every board** in a `Boundary` whose environment is not `development`. Without a listed key for an algorithm, no key of that algorithm is taken there ([REQ-KEYS-336](/requirements/keys/#REQ-KEYS-336)). A development boundary takes the keys of an algorithm unchecked until the first key of that algorithm is listed.
+- **A new board, or a new token key,** goes into the slot map before it signs. Every program sees the change within a minute.
+- **A certificate chain** is served with a key only when its first certificate is for that key.
 
 #### The pair of a board
 
@@ -142,6 +166,14 @@ The P-384 half of a board's pair is its wrapping key. It stays in the key store.
 - **A lost file is a new pair.** When the plan lists this board's P-384 key with the lost pair, key@ starts with a new one and warns with both labels. It opens no wrap and makes no data key until the plan lists the new pair and another board has wrapped the data keys for it.
 - **`key check` prints** the joined public pair (`pair public key:`, for `node_keys`), its label (`pair label:`) and whether the plan lists it (`pair listed:`). With `--wraps` it also prints `wraps of a form that this release does not open`: the wraps that an older release left. It does not fail for them, but it fails for a data key that has no others.
 - **Keep the file with the state directory.** Without it, a board opens no wrap. No archive holds it.
+
+#### The pair that made the wraps of a restore
+
+A new node gets its data keys from [`store restore prepare`](/reference/cli/#store-restore-prepare), as wraps that a recovery pair made. key@ opens none of them by itself: a running installation uses only what its own nodes made. So the operator names that one pair on the node, in the file `restore-maker` of key@'s state directory, before key@ starts. It holds the label of the pair and a newline.
+
+- **key@ reads it at its start,** and refuses to start when the file is a link, is not of key@'s user or root, can be written by its group or by everybody, or holds anything else. The label must be one of `recovery_keys`; another one opens nothing, and `key check` fails for it.
+- **While it is there,** key@ also opens the wraps that this pair made for this node. It makes its own wrap of each data key and deletes the other one. Its log and `key check` (`restore not finished`) say so, and `key.start` has the label.
+- **key@ removes the file** when it has looked at every tenant and finds no wrap by that pair for this node. That takes a few minutes, and more with many tenants. From then on nothing by the recovery pair is opened.
 - **In memory it stays on the board.** The unit of key@ gives it `--lock-memory`: the process writes no core file, no process of its own user can read its memory, and its memory never goes to swap. key@ does not start when the host does not allow this. The unit has `LimitMEMLOCK=infinity` for it. Without the flag, as in the local installation, nothing of this is done.
 
 ### Keys for programs

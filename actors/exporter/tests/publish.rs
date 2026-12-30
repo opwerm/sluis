@@ -53,7 +53,9 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED, UnparsedPublicKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use common::{PATIENCE, World, doc, kids, public_doc, spawn, test_key, until, until_saying};
+use common::{
+    PATIENCE, World, doc, kids, named_key, public_doc, spawn, test_key, until, until_saying,
+};
 use exporter::config::Refused;
 use exporter::run::Target;
 use serde_json::Value;
@@ -171,6 +173,41 @@ async fn a_revoked_key_leaves_the_set_and_its_tokens_fail_against_the_document()
         .set_ring(vec![a.key.clone(), b.key.clone(), c.key.clone()]);
     until(PATIENCE, "the new key", || {
         d.read().is_some_and(|b| kids(&b) == ["kid-b", "kid-c"])
+    })
+    .await;
+    run.stop().await;
+}
+
+/// Only a key of the ring that the `KeyPlan` lists for its node is published, and one that the plan lists no more leaves the document
+/// within the time between two looks, without a change of the ring.
+///
+/// verifies: REQ-KEYS-335
+#[tokio::test]
+async fn a_key_that_the_plan_does_not_list_is_not_published() {
+    let w = World::new().await;
+    let d = dir();
+    let (a, b, unlisted) = (
+        named_key("board-a"),
+        named_key("board-b"),
+        named_key("board-a"),
+    );
+    w.store.list_keys("production", &[&a.key, &b.key]);
+    w.store
+        .set_ring(vec![a.key.clone(), unlisted.key.clone(), b.key.clone()]);
+    let run = spawn(w.engine(d.target(), |c| c.listed = Duration::from_millis(50)));
+    let mut both = [a.key.key_id.clone(), b.key.key_id.clone()];
+    both.sort();
+    until(PATIENCE, "the document of the two boards", || {
+        d.read().is_some_and(|x| {
+            let mut have = kids(&x);
+            have.sort();
+            have == both
+        })
+    })
+    .await;
+    w.store.list_keys("production", &[&a.key]);
+    until(PATIENCE, "the document without the second board", || {
+        d.read().is_some_and(|x| kids(&x) == [a.key.key_id.clone()])
     })
     .await;
     run.stop().await;
@@ -862,7 +899,7 @@ async fn an_idle_exporter_writes_no_stream_of_facts_and_asks_for_nothing_that_is
     assert_eq!(w.spool.of("exporter.start").len(), 1);
     assert_eq!(w.spool.of("exporter.write").len(), 1);
     assert!(
-        w.store.gets().is_empty(),
+        w.store.gets().iter().all(|(.., found)| *found),
         "a Get of something expected to be absent: {:?}",
         w.store.gets()
     );

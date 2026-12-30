@@ -25,10 +25,12 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// RotateStoreKeyRequest names the store. A store that has no key yet is refused: its first write makes the first generation.
+// RotateStoreKeyRequest names the store, or the key of a program: one of the two. One that has no key yet is refused: its first write
+// makes the first generation.
 type RotateStoreKeyRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Store string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"` // the name of the KV store
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Store      string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`                             // the name of the KV store
+	ProgramKey string                 `protobuf:"bytes,3,opt,name=program_key,json=programKey,proto3" json:"program_key,omitempty"` // the name of the program's key, <program>.<key>
 	// The generation to make, which is the newest one plus 1; when it is the newest one already, nothing is made, so a repeat
 	// with a number is safe. 0 makes the one after the newest, whatever that is.
 	Generation    uint32 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
@@ -73,6 +75,13 @@ func (x *RotateStoreKeyRequest) GetStore() string {
 	return ""
 }
 
+func (x *RotateStoreKeyRequest) GetProgramKey() string {
+	if x != nil {
+		return x.ProgramKey
+	}
+	return ""
+}
+
 func (x *RotateStoreKeyRequest) GetGeneration() uint32 {
 	if x != nil {
 		return x.Generation
@@ -84,7 +93,7 @@ func (x *RotateStoreKeyRequest) GetGeneration() uint32 {
 // latest when the lifetime of a cached key has passed.
 type RotateStoreKeyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    uint32                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // the newest generation of the store's key
+	Generation    uint32                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"` // the newest generation of the key
 	Already       bool                   `protobuf:"varint,2,opt,name=already,proto3" json:"already,omitempty"`       // the generation asked for was there already; nothing was made
 	Audited       bool                   `protobuf:"varint,3,opt,name=audited,proto3" json:"audited,omitempty"`       // the audit fact was made durable
 	unknownFields protoimpl.UnknownFields
@@ -1466,22 +1475,34 @@ func (x *PublicKeyResponse) GetX5CWithdrawn() bool {
 	return false
 }
 
-// DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <purpose>/<generation>/<recipient>,
-// secret/<store>/<generation>/<recipient> for the key of a KV store and
-// program/<program>.<key>/<generation>/<recipient> for a key of a program; durable, plain (already ciphertext).
+// DataKeyWrap is the kind of a wrapped data key (0006 "DataKeyWrap"): id <key>/<recipient>/<maker>, where <key> is
+// <purpose>/<generation>, secret/<store>/<generation> for the key of a KV store and program/<program>.<key>/<generation>
+// for a key of a program; durable, plain (already ciphertext).
+//
+// The id <key> alone is the item of the data key itself. It is written once, in the same write as the first wraps of a new
+// key, and holds the purpose, the generation, the form `sluis-data-key-v1` and the check, and nothing else. So two nodes that
+// make the same key at once meet at one address, and one of them has made it. An erasure deletes this item first.
 type DataKeyWrap struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Purpose    string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`        // the purpose the data key belongs to
 	Generation uint32                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"` // the data key's generation
-	Recipient  string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`    // the key@ that may unwrap it
-	// What the sender adds for a pair: the ML-KEM-1024 ciphertext, then a P-384 point, 1,665 octets.
+	Recipient  string                 `protobuf:"bytes,3,opt,name=recipient,proto3" json:"recipient,omitempty"`    // the label of the pair that may unwrap it
+	// What the maker adds for a pair: the ML-KEM-1024 ciphertext, then a P-384 point, 1,665 octets.
 	EphemeralPublic []byte `protobuf:"bytes,4,opt,name=ephemeral_public,json=ephemeralPublic,proto3" json:"ephemeral_public,omitempty"`
 	// The sealed data key, 48 octets.
 	WrappedKey []byte `protobuf:"bytes,5,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
-	// The form of fields 4 and 5 (ADR 0101): `atoom-key-pair-v1`, for a pair of an ML-KEM-1024 key and a P-384 key. A reader
-	// refuses any other value by name. An empty value is refused too: an earlier release wrote it for a P-384 key alone. key@
-	// leaves a wrap that it refuses in the store as it is, and a restore leaves out one with an empty value.
-	Form          string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
+	// The form of fields 4 and 5 (ADR 0101): `atoom-key-pair-proven-v1`, for a pair of an ML-KEM-1024 key and a P-384 key, with
+	// the proof of its maker. A reader takes this one form and refuses any other. key@ leaves a wrap of another form in the
+	// store as it is, and a restore refuses one.
+	Form string `protobuf:"bytes,6,opt,name=form,proto3" json:"form,omitempty"`
+	// The label of the pair that made the wrap. A reader takes the maker's public pair from node_keys of the KeyPlan, by this
+	// label, and the wrap opens only if that pair made it.
+	Maker string `protobuf:"bytes,7,opt,name=maker,proto3" json:"maker,omitempty"`
+	// Shows whoever holds the data key that a holder of it wrote this item, as it is and at this address: HMAC-SHA-384 under
+	// the data key, 48 octets. Of the item of the key itself it says which key this generation is. A node uses no other one,
+	// whatever a wrap holds, and it makes a wrap of its own anew when the check of it is another. A wrap that a node opens
+	// needs no check beside the proof of its maker.
+	Check         []byte `protobuf:"bytes,8,opt,name=check,proto3" json:"check,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1556,6 +1577,20 @@ func (x *DataKeyWrap) GetForm() string {
 		return x.Form
 	}
 	return ""
+}
+
+func (x *DataKeyWrap) GetMaker() string {
+	if x != nil {
+		return x.Maker
+	}
+	return ""
+}
+
+func (x *DataKeyWrap) GetCheck() []byte {
+	if x != nil {
+		return x.Check
+	}
+	return nil
 }
 
 // KeyCertificate is the kind KeyCertificate (0006 "Keys sign in place"): the public key of a key purpose and the
@@ -1838,9 +1873,11 @@ var File_sluis_key_v2alpha1_key_proto protoreflect.FileDescriptor
 
 const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\n" +
-	"\x1csluis/key/v2alpha1/key.proto\x12\x12sluis.key.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"M\n" +
+	"\x1csluis/key/v2alpha1/key.proto\x12\x12sluis.key.v2alpha1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1esluis/type/v2alpha1/type.proto\"n\n" +
 	"\x15RotateStoreKeyRequest\x12\x14\n" +
-	"\x05store\x18\x01 \x01(\tR\x05store\x12\x1e\n" +
+	"\x05store\x18\x01 \x01(\tR\x05store\x12\x1f\n" +
+	"\vprogram_key\x18\x03 \x01(\tR\n" +
+	"programKey\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\rR\n" +
 	"generation\"l\n" +
@@ -1932,7 +1969,7 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x06key_id\x18\x02 \x01(\tR\x05keyId\x12\x1c\n" +
 	"\talgorithm\x18\x03 \x01(\tR\talgorithm\x12\x10\n" +
 	"\x03x5c\x18\x04 \x03(\fR\x03x5c\x12#\n" +
-	"\rx5c_withdrawn\x18\x05 \x01(\bR\fx5cWithdrawn\"\xc5\x01\n" +
+	"\rx5c_withdrawn\x18\x05 \x01(\bR\fx5cWithdrawn\"\xf1\x01\n" +
 	"\vDataKeyWrap\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1e\n" +
 	"\n" +
@@ -1942,7 +1979,9 @@ const file_sluis_key_v2alpha1_key_proto_rawDesc = "" +
 	"\x10ephemeral_public\x18\x04 \x01(\fR\x0fephemeralPublic\x12\x1f\n" +
 	"\vwrapped_key\x18\x05 \x01(\fR\n" +
 	"wrappedKey\x12\x12\n" +
-	"\x04form\x18\x06 \x01(\tR\x04form\"\xd7\x01\n" +
+	"\x04form\x18\x06 \x01(\tR\x04form\x12\x14\n" +
+	"\x05maker\x18\a \x01(\tR\x05maker\x12\x14\n" +
+	"\x05check\x18\b \x01(\fR\x05check\"\xd7\x01\n" +
 	"\x0eKeyCertificate\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x19\n" +

@@ -60,8 +60,9 @@ func newChangedPlan(t *testing.T, o nodeOpts) changedPlan {
 	m.former = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
 	m.e.putPairs([]*wrap.PairPrivate{m.recovery}, m.a, m.b)
 	m.plan = proto.Clone(m.e.plan).(*configv2alpha1.KeyPlan)
-	for range changedKeys {
-		runPass(t, m.a) // a small budget needs more than one
+	for range 3 * changedKeys { // a small budget needs more than one, and in the end each node has a wrap of its own
+		runPass(t, m.a)
+		runPass(t, m.b)
 	}
 	m.wantWraps(t, "after the change", 3, 3)
 	return m
@@ -107,7 +108,7 @@ func (e *testEnv) setWrap(ref keyRef, w *keyv2alpha1.DataKeyWrap) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	a := &typev2alpha1.Address{Kind: "data-key-wrap", Tenant: ref.tenant, Id: wrapID(ref, w.GetRecipient())}
+	a := &typev2alpha1.Address{Kind: "data-key-wrap", Tenant: ref.tenant, Id: storedID(ref, w)}
 	e.store.mu.Lock()
 	defer e.store.mu.Unlock()
 	e.store.items[itemKey(a)] = &storev2alpha1.Item{
@@ -132,6 +133,16 @@ func (m changedPlan) hookWrite(tenant string, f func()) {
 }
 
 // refusals are the facts of a removal that was refused.
+// removals are the facts of the wraps that were deleted for a recipient that is gone, and not those that a node deleted for itself.
+func (m changedPlan) removals(n *node) (out []Event) {
+	for _, ev := range n.facts(ActionWrapRemove) {
+		if slices.ContainsFunc(m.gone, func(p *wrap.PairPrivate) bool { return p.Public().Label() == ev.Fields["recipient"] }) {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
 func (n *node) refusals() (out []Event) {
 	for _, ev := range n.facts(ActionRefuse) {
 		if ev.Fields["op"] == opRewrap {
@@ -153,7 +164,7 @@ func TestUnlistedWrapsStayWithoutTheSwitch(t *testing.T) {
 	if !maps.EqualFunc(before, m.e.wrapsSnapshot(), bytes.Equal) || m.a.driver.ecdhs.Load() != ecdhs {
 		t.Error("a pass changed a wrap or opened a key")
 	}
-	if got := m.a.facts(ActionWrapRemove); len(got) != 0 {
+	if got := m.removals(m.a); len(got) != 0 {
 		t.Errorf("facts of removals: %v", got)
 	}
 }
@@ -167,7 +178,7 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 	keys := m.e.opened(m.a, m.recovery)
 	out, err := checkOf(t, m.a)
 	for _, want := range []string{
-		"wraps for unlisted recipients: 12\n", "data keys with a wrap for an unlisted recipient: 4\n",
+		"wraps for or by unlisted pairs: 12\n", "data keys with a wrap for or by an unlisted pair: 4\n",
 		"data keys with an unlisted wrap that this node cannot compare: 0\n", "unlisted wraps are removed: false\n",
 	} {
 		if err != nil || !strings.Contains(out, want) {
@@ -187,14 +198,14 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 	ecdhs := m.a.driver.ecdhs.Load()
 	runPass(t, m.a)
 	m.wantWraps(t, "after the pass", 0, 3)
-	if got := m.a.driver.ecdhs.Load() - ecdhs; got != changedKeys {
-		t.Errorf("%d unwraps for %d data keys, want one for each", got, changedKeys)
+	if got := m.a.driver.ecdhs.Load() - ecdhs; got != 2*changedKeys {
+		t.Errorf("%d agreements for %d data keys, want the two of one open for each", got, changedKeys)
 	}
 	if got := m.e.opened(m.a, m.recovery); !maps.Equal(got, keys) {
 		t.Error("the recovery pair opens other keys than before")
 	}
 
-	facts := m.a.facts(ActionWrapRemove)
+	facts := m.removals(m.a)
 	if len(facts) != 3*changedKeys {
 		t.Fatalf("%d facts for %d removed wraps", len(facts), 3*changedKeys)
 	}
@@ -216,20 +227,20 @@ func TestUnlistedWrapsAreRemoved(t *testing.T) {
 
 	// The next passes find nothing to do and drop nothing from the cache.
 	runPass(t, m.a)
-	if m.a.driver.ecdhs.Load() != ecdhs+changedKeys || m.a.srv.cache.get(acme) == nil {
+	if m.a.driver.ecdhs.Load() != ecdhs+2*changedKeys || m.a.srv.cache.get(acme) == nil {
 		t.Error("a pass over a clean store opened a key, or dropped one from the cache")
 	}
 	openThree(t, m.a, "acme", m.values, "from the cache")
 	openThree(t, m.a.restarted(), "acme", m.values, "from the wraps that are left")
 	openThree(t, again, "acme", m.values, "on the other node")
 	out, err = checkOf(t, again)
-	if err != nil || !strings.Contains(out, "wraps for unlisted recipients: 0\n") || strings.Contains(out, "key.refuse") {
+	if err != nil || !strings.Contains(out, "wraps for or by unlisted pairs: 0\n") || strings.Contains(out, "key.refuse") {
 		t.Errorf("check after: %v\n%s", err, out)
 	}
 }
 
 // A data key that lacks a wrap for a listed recipient gets it and loses nothing in that pass, and a wrap of another form
-// under the label of a listed recipient, or of the node itself, is no wrap for it.
+// under the label of a listed recipient is no wrap for it.
 //
 // verifies: REQ-KEYS-296
 func TestOneLackingRecipientStopsTheRemoval(t *testing.T) {
@@ -247,18 +258,21 @@ func TestOneLackingRecipientStopsTheRemoval(t *testing.T) {
 	for _, form := range []string{"", "later"} {
 		for name, label := range map[string]func(changedPlan) string{
 			"the recovery pair": func(m changedPlan) string { return m.recovery.Public().Label() },
-			"the node itself":   func(m changedPlan) string { return m.a.srv.pairLabel },
 		} {
 			m = newChangedPlan(t, nodeOpts{})
-			w := ownWrapOf(t, m.e, "acme", "data", label(m))
-			w.Form = form
-			m.e.setWrap(acme, w)
+			for _, s := range m.e.stored() { // by either node
+				if s.ref == acme && s.w.GetRecipient() == label(m) {
+					s.w.Form = form
+					m.e.setWrap(acme, s.w)
+				}
+			}
 			m.e.putPlan(removing(m.plan))
 			runPass(t, m.a)
 			if g, o := m.count(acme); g != 3 || o != 3 {
 				t.Errorf("the wrap of %s has the form %q: %d wraps for recipients that are gone and %d others, want all six", name, form, g, o)
 			}
-			if out, err := checkOf(t, m.a); err == nil || !strings.Contains(out, "data keys without a wrap for a listed recipient: 1\n") {
+			// The node made its own anew in that pass, and removes only in the next one.
+			if out, err := checkOf(t, m.a); err != nil || !strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") {
 				t.Errorf("the check with the form %q for %s: %v\n%s", form, name, err, out)
 			}
 		}
@@ -274,6 +288,7 @@ func TestAnOwnWrapThatDoesNotOpenStopsTheRemoval(t *testing.T) {
 	w := ownWrapOf(t, m.e, "acme", "data", m.a.srv.pairLabel)
 	w.WrappedKey[0] ^= 1
 	m.e.setWrap(acme, w)
+	m.a.srv.cache.drop(acme) // else the node puts its wrap right from the key in its cache
 	before := m.e.forms()[acme]
 	m.e.putPlan(removing(m.plan))
 	err := m.a.srv.Rewrap(context.Background())
@@ -308,8 +323,13 @@ func TestAnOwnWrapThatDoesNotOpenStopsTheRemoval(t *testing.T) {
 		t.Errorf("check: %v\n%s", err, out)
 	}
 	// The other node opens its own wrap of the key, and the refusal here does not hold up the removal there.
-	runPass(t, m.b)
-	m.wantWraps(t, "after a pass of the other node", 0, 3)
+	// It sees by the check that the wrap is not as it was made, so the node gets another one first.
+	for range 4 {
+		runPass(t, m.b)
+		_ = m.a.srv.Rewrap(context.Background())
+		m.e.clock.advance(DefaultRewrapWalkEvery)
+	}
+	m.wantWraps(t, "after passes of both nodes", 0, 3)
 }
 
 // The wraps of a board that left the list, such as a stolen one, go. The board that is not listed removes nothing itself,
@@ -367,7 +387,7 @@ func TestAChangeDuringTheRemovalWins(t *testing.T) {
 			if g, _ := m.count(acme); g != c.gone {
 				t.Fatalf("%d unlisted wraps after the pass, want %d", g, c.gone)
 			}
-			for _, f := range m.a.facts(ActionWrapRemove) {
+			for _, f := range m.removals(m.a) {
 				if f.Tenant == "acme" {
 					t.Fatalf("a fact of a wrap that was not removed: %+v", f)
 				}
@@ -422,7 +442,7 @@ func TestTheRemovalLooksAgainAfterTheOpen(t *testing.T) {
 					t.Errorf("%s has %d of its 3 unlisted wraps: something was deleted", keyName(ref), g)
 				}
 			}
-			if got := m.a.facts(ActionWrapRemove); len(got) != 0 {
+			if got := m.removals(m.a); len(got) != 0 {
 				t.Errorf("%d facts of removals", len(got))
 			}
 			if name == "the listing fails" && err == nil {
@@ -512,10 +532,10 @@ func TestTheRemovalKeepsTheBudgetAndThePace(t *testing.T) {
 			left -= want
 			ecdhs := m.a.driver.ecdhs.Load()
 			runPass(t, m.a)
-			if got := m.a.driver.ecdhs.Load() - ecdhs; got != int64(want) {
-				t.Fatalf("budget %d: %d unwraps in a pass, want %d", budget, got, want)
+			if got := m.a.driver.ecdhs.Load() - ecdhs; got != int64(2*want) {
+				t.Fatalf("budget %d: %d agreements in a pass, want two for each of %d keys", budget, got, want)
 			}
-			if got := len(m.e.stored()); got != 3*changedKeys+3*left {
+			if got := len(m.e.stored()); got != 4*changedKeys+3*left { // one of each node for itself and for the recovery pair
 				t.Fatalf("budget %d, with %d keys left: %d wraps", budget, left, got)
 			}
 		}
@@ -576,7 +596,7 @@ func TestTwoNodesRemoveAtTheSameTime(t *testing.T) {
 		wg.Wait()
 	}
 	m.wantWraps(t, "after both", 0, 3)
-	if got := len(m.a.facts(ActionWrapRemove)) + len(m.b.facts(ActionWrapRemove)); got != 3*changedKeys {
+	if got := len(m.removals(m.a)) + len(m.removals(m.b)); got != 3*changedKeys {
 		t.Errorf("%d facts for %d removed wraps", got, 3*changedKeys)
 	}
 	for _, n := range []*node{m.a, m.b} {
@@ -617,6 +637,9 @@ func TestTwoNodesWithTwoPlans(t *testing.T) {
 				var wg sync.WaitGroup
 				for _, n := range []*node{m.a, b} {
 					wg.Go(func() { _ = n.srv.Rewrap(context.Background()) })
+					if !both {
+						wg.Wait() // one after the other: a write that another one delays starts a new walk, and the counts below are of one
+					}
 				}
 				wg.Wait()
 				if got := len(m.e.forms()); got != changedKeys {
@@ -628,7 +651,8 @@ func TestTwoNodesWithTwoPlans(t *testing.T) {
 				if got := m.e.store.wrapWriteCount() - writes; got > 3*changedKeys {
 					t.Errorf("%d wraps were written again in %d passes", got, passes)
 				}
-				if got := len(m.a.facts(ActionWrapRemove)); got > 3*changedKeys {
+				// Those by node-1 from before, and those that node-2 made at its start.
+				if got := len(m.removals(m.a)); got > 2*3*changedKeys {
 					t.Errorf("%d wraps were removed in one walk", got)
 				}
 			}
@@ -680,11 +704,11 @@ func TestWhatIsNotUnderstoodStays(t *testing.T) {
 			t.Errorf("%s was deleted", id)
 		}
 	}
-	if _, ok := have["acme|data-key-wrap|"+wrapID(acme, gone)]; ok {
+	if _, ok := have["acme|data-key-wrap|"+storedID(acme, good)]; ok {
 		t.Error("the wrap that is understood stays")
 	}
 	out, _ := checkOf(t, m.a)
-	if !strings.Contains(out, "wraps for unlisted recipients: 2\n") || !strings.Contains(out, "cannot compare: 1\n") ||
+	if !strings.Contains(out, "wraps for or by unlisted pairs: 2\n") || !strings.Contains(out, "cannot compare: 1\n") ||
 		!strings.Contains(out, "wraps of a form that this release does not open: 2\n") {
 		t.Errorf("check:\n%s", out)
 	}

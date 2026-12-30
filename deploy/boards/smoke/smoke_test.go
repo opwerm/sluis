@@ -69,32 +69,37 @@ func TestSSHArgsCarryTheOptionsOfTheRunAfterTheDefaults(t *testing.T) {
 	}
 }
 
-// DataKeyWrap ids are hashes and never name a node: the cross-check compares the item sets and versions instead.
-func TestSameWrapsComparesHashShapedItems(t *testing.T) {
+// Each board deletes the wraps that others made for it, so the cross-check compares the items of the data keys alone.
+func TestSameWrapsComparesTheItemsOfTheDataKeys(t *testing.T) {
 	earlier := []itemOut{
-		{ID: "evidence/1/gey5lqkxj3mvzsaxk2wnn3a7oq", Version: 3},
-		{ID: "pseudonym/202611/r7hq4dnwcmtlh5c6xd2vbzpa4u", Version: 1},
+		{ID: "evidence/1", Version: 3},
+		{ID: "evidence/1/board-a/board-a", Version: 1},
+		{ID: "evidence/1/board-b/board-a", Version: 1},
+		{ID: "pseudonym/202611", Version: 1},
 	}
-	// The same set, one version bumped, one new item: the later board reads what the earlier wrote.
+	// The same keys, one version bumped, one wrap gone and one new: the later board reads what the earlier wrote.
 	now := []itemOut{
-		{ID: "evidence/1/gey5lqkxj3mvzsaxk2wnn3a7oq", Version: 4},
-		{ID: "evidence/1/mfxgg2djnrsw4y3pnzqxi5lt2e", Version: 1},
-		{ID: "pseudonym/202611/r7hq4dnwcmtlh5c6xd2vbzpa4u", Version: 1},
+		{ID: "evidence/1", Version: 4},
+		{ID: "evidence/1/board-a/board-a", Version: 1},
+		{ID: "evidence/1/board-b/board-b", Version: 1},
+		{ID: "pseudonym/202611", Version: 1},
 	}
 	if err := sameWraps(earlier, now); err != nil {
 		t.Errorf("a shared store was refused: %v", err)
 	}
 	// An item the earlier board read is gone: another store.
-	if err := sameWraps(earlier, now[1:]); err == nil || !strings.Contains(err.Error(), "evidence/1/gey5") {
+	if err := sameWraps(earlier, now[1:]); err == nil || !strings.Contains(err.Error(), "evidence/1 ") {
 		t.Errorf("a missing item was accepted or not named: %v", err)
 	}
 	// An item at an older version: another store.
-	old := []itemOut{{ID: earlier[0].ID, Version: 2}, earlier[1]}
+	old := []itemOut{{ID: earlier[0].ID, Version: 2}, earlier[3]}
 	if err := sameWraps(earlier, old); err == nil || !strings.Contains(err.Error(), "older") {
 		t.Errorf("an older version was accepted: %v", err)
 	}
 	// Nothing to compare is not a pass.
-	if err := sameWraps(nil, now); err == nil {
-		t.Error("an empty earlier set was accepted")
+	for _, none := range [][]itemOut{nil, earlier[1:3]} {
+		if err := sameWraps(none, now); err == nil {
+			t.Errorf("an earlier set with no data key was accepted: %v", none)
+		}
 	}
 }

@@ -224,13 +224,73 @@ func decodeKeyPlan(payload []byte) (*configv2alpha1.KeyPlan, error) {
 	if plan.RemoveUnlistedWraps, err = o.boolean("remove_unlisted_wraps"); err != nil {
 		return nil, err
 	}
+	if n := o.take("least_generations"); !isNull(n) {
+		if plan.LeastGenerations, err = decodeLeast(n, o.at("least_generations")); err != nil {
+			return nil, err
+		}
+	}
 	if err := o.done(); err != nil {
 		return nil, err
 	}
 	if _, err := plannedRecipients(plan); err != nil {
 		return nil, err
 	}
+	if _, err := leastGenerations(plan); err != nil {
+		return nil, err
+	}
 	return plan, nil
+}
+
+func decodeLeast(n *yaml.Node, path string) ([]*configv2alpha1.LeastGeneration, error) {
+	if n.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("%s: must be a list", path)
+	}
+	var out []*configv2alpha1.LeastGeneration
+	for i, item := range n.Content {
+		o, err := asMapping(item, fmt.Sprintf("%s[%d]", path, i))
+		if err != nil {
+			return nil, err
+		}
+		l := &configv2alpha1.LeastGeneration{}
+		if l.Store, err = o.str("store"); err != nil {
+			return nil, err
+		}
+		if l.ProgramKey, err = o.str("program_key"); err != nil {
+			return nil, err
+		}
+		if g := o.take("generation"); g != nil {
+			v, err := strconv.ParseUint(g.Value, 10, 32)
+			if err != nil {
+				return nil, fmt.Errorf("%s: must be a whole number from 1 to 4294967295", o.at("generation"))
+			}
+			l.Generation = uint32(v)
+		}
+		if err := o.done(); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+// leastGenerations is the least generation for each key that the plan names, after the rules of the list. store@ holds the same
+// rules (rules.rs `key_plan`), with the same paths and words.
+func leastGenerations(plan *configv2alpha1.KeyPlan) (map[owner]uint32, error) {
+	out := map[owner]uint32{}
+	for i, l := range plan.GetLeastGenerations() {
+		of := owner{store: l.GetStore(), program: l.GetProgramKey()}
+		if (of.store == "") == (of.program == "") || of.store != "" && !validStore(of.store) || of.program != "" && !validProgramKey(of.program) {
+			return nil, fmt.Errorf("least_generations[%d] names one KV store with store, or one key of a program as <program>.<key> with program_key", i)
+		}
+		if l.GetGeneration() == 0 {
+			return nil, fmt.Errorf("least_generations[%d].generation starts at 1", i)
+		}
+		if _, twice := out[of]; twice {
+			return nil, fmt.Errorf("least_generations[%d] is listed twice", i)
+		}
+		out[of] = l.GetGeneration()
+	}
+	return out, nil
 }
 
 // decodeSlotMap reads the slot map of the KeyPlan (D20b) with the one reader that the card driver uses too

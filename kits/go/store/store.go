@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -55,6 +56,16 @@ type Client[T proto.Message] struct {
 	tenantScoped bool // the kind is tenant-scoped
 	// optionalTenant lets a tenant-scoped kind be addressed with no tenant: the boundary's own items.
 	optionalTenant bool
+	// undecodable gives the value of an item whose value does not decode; nil: such an item is an error.
+	undecodable func() T
+}
+
+// Undecodable makes the client give an item whose value does not decode the value of f, in place of an error that would fail the
+// whole listing. It is for a kind that is written by one actor and read by it again, which then says what is wrong with the one item.
+// It returns the client.
+func (c *Client[T]) Undecodable(f func() T) *Client[T] {
+	c.undecodable = f
+	return c
 }
 
 // Option modifies a client.
@@ -117,7 +128,10 @@ func (c *Client[T]) checkTenant(tenant string) error {
 func (c *Client[T]) decode(it *storev2alpha1.Item) (Item[T], error) {
 	v := c.newT()
 	if err := proto.Unmarshal(it.GetValue(), v); err != nil {
-		return Item[T]{}, describe("decode", refusal.New(connect.CodeInternal, "schema", "value"))
+		if c.undecodable == nil {
+			return Item[T]{}, describe("decode", refusal.New(connect.CodeInternal, "schema", "value"))
+		}
+		v = c.undecodable()
 	}
 	out := Item[T]{
 		Tenant:  it.GetAddress().GetTenant(),
@@ -410,38 +424,85 @@ func (c *Client[T]) CreateAll(ctx context.Context, items []NewItem[T], opts ...W
 	return out, nil
 }
 
-// CreateWhile creates the items only while kept is still there at version, in one write: all or none. The write
-// updates kept to kept.Value, so give it the value and the indexes it has now, and its version moves. An item that
-// was deleted or changed since version was read is ErrNotFound or ErrVersion, a taken address is ErrExists, and
-// nothing is written then. It is for items that must not be made again once what they were made from is gone.
-func (c *Client[T]) CreateWhile(ctx context.Context, kept NewItem[T], version uint64, items []NewItem[T], opts ...WriteOption) error {
-	if len(items) == 0 || len(items) >= MaxBatch || version == 0 {
-		return describe("create", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
-	}
+// Kept is an item that a write leaves as it is and depends on: it must still be there at Version. The write updates it to
+// Item.Value, so give it the value and the indexes that it has now, and its version moves.
+type Kept[T proto.Message] struct {
+	Item    NewItem[T]
+	Version uint64
+}
+
+// CreateWhile creates the items only while every kept item is still there at its version, in one write: all or none. A kept
+// item that was deleted or changed since its version was read is ErrNotFound or ErrVersion, a taken address is ErrExists,
+// and nothing is written then. It is for items that must not be made again once what they were made from is gone.
+func (c *Client[T]) CreateWhile(ctx context.Context, kept []Kept[T], items []NewItem[T], opts ...WriteOption) error {
 	o := applyWriteOptions(opts)
-	ops := make([]*storev2alpha1.Operation, 0, len(items)+1)
-	add := func(verb storev2alpha1.Verb, it NewItem[T], ifVersion uint64) error {
-		idx := make([]*commonv1alpha1.IndexEntry, 0, len(it.Indexes))
-		for _, e := range it.Indexes {
-			idx = append(idx, &commonv1alpha1.IndexEntry{Name: e.Name, Value: e.Value})
-		}
-		op, err := c.operation("create", verb, it.Tenant, it.ID, it.Value, true, ifVersion, o, idx)
+	ops, err := c.guards("create", kept, len(items), o)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		op, err := c.operation("create", storev2alpha1.Verb_CREATE, it.Tenant, it.ID, it.Value, true, 0, o, indexEntries(it.Indexes))
 		if err != nil {
 			return err
 		}
 		ops = append(ops, op)
-		return nil
-	}
-	if err := add(storev2alpha1.Verb_UPDATE, kept, version); err != nil {
-		return err
-	}
-	for _, it := range items {
-		if err := add(storev2alpha1.Verb_CREATE, it, 0); err != nil {
-			return err
-		}
 	}
 	if _, err := c.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{Operations: ops, Grant: o.grant})); err != nil {
 		return mapErr("create", err)
+	}
+	return nil
+}
+
+// guards are the operations of a write that say what it depends on: an update of each kept item at its version. It refuses a
+// write of n more operations that has none, or that is more than one write holds.
+func (c *Client[T]) guards(op string, kept []Kept[T], n int, o *writeOpts) ([]*storev2alpha1.Operation, error) {
+	refused := describe(op, refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
+	if n == 0 || len(kept) == 0 || n+len(kept) > MaxBatch {
+		return nil, refused
+	}
+	ops := make([]*storev2alpha1.Operation, 0, n+len(kept))
+	for _, k := range kept {
+		if k.Version == 0 {
+			return nil, refused
+		}
+		guard, err := c.operation(op, storev2alpha1.Verb_UPDATE, k.Item.Tenant, k.Item.ID, k.Item.Value, true, k.Version, o, indexEntries(k.Item.Indexes))
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, guard)
+	}
+	return ops, nil
+}
+
+func indexEntries(of []Index) []*commonv1alpha1.IndexEntry {
+	out := make([]*commonv1alpha1.IndexEntry, 0, len(of))
+	for _, e := range of {
+		out = append(out, &commonv1alpha1.IndexEntry{Name: e.Name, Value: e.Value})
+	}
+	return out
+}
+
+// UpdateWhile sets each item to a new value at the version it was read at, only while every kept item is still there at its
+// version, in one write: all or none. It is for an item that has to be put right and must not be missing in between. An update
+// writes the whole item: its indexes are those given, and it has no expiry.
+func (c *Client[T]) UpdateWhile(ctx context.Context, kept, items []Kept[T], opts ...WriteOption) error {
+	o := applyWriteOptions(opts)
+	ops, err := c.guards("update", kept, len(items), o)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.Version == 0 {
+			return describe("update", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
+		}
+		op, err := c.operation("update", storev2alpha1.Verb_UPDATE, it.Item.Tenant, it.Item.ID, it.Item.Value, true, it.Version, o, indexEntries(it.Item.Indexes))
+		if err != nil {
+			return err
+		}
+		ops = append(ops, op)
+	}
+	if _, err := c.c.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{Operations: ops, Grant: o.grant})); err != nil {
+		return mapErr("update", err)
 	}
 	return nil
 }
@@ -452,26 +513,18 @@ type Versioned struct {
 	Version    uint64
 }
 
-// DeleteWhile deletes the items, each at its version, only while kept is still there at version, in one write: all or
-// none. It updates kept as CreateWhile does. An item that was deleted or changed since it was read is ErrNotFound or
-// ErrVersion, and nothing is deleted then. It is for items that may go only as long as kept stays.
-func (c *Client[T]) DeleteWhile(ctx context.Context, kept NewItem[T], version uint64, items []Versioned, opts ...WriteOption) error {
-	if len(items) == 0 || len(items) >= MaxBatch || version == 0 {
-		return describe("delete", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
-	}
+// DeleteWhile deletes the items, each at its version, only while every kept item is still there at its version, in one
+// write: all or none. It updates the kept items as CreateWhile does. An item that was deleted or changed since it was read is
+// ErrNotFound or ErrVersion, and nothing is deleted then. It is for items that may go only as long as the kept ones stay.
+func (c *Client[T]) DeleteWhile(ctx context.Context, kept []Kept[T], items []Versioned, opts ...WriteOption) error {
 	o := applyWriteOptions(opts)
-	idx := make([]*commonv1alpha1.IndexEntry, 0, len(kept.Indexes))
-	for _, e := range kept.Indexes {
-		idx = append(idx, &commonv1alpha1.IndexEntry{Name: e.Name, Value: e.Value})
-	}
-	guard, err := c.operation("delete", storev2alpha1.Verb_UPDATE, kept.Tenant, kept.ID, kept.Value, true, version, o, idx)
+	ops, err := c.guards("delete", kept, len(items), o)
 	if err != nil {
 		return err
 	}
-	ops := []*storev2alpha1.Operation{guard}
 	for _, it := range items {
-		// A delete without a version takes whatever is there, and one of kept would undo the guard.
-		if it.Version == 0 || it.Tenant == kept.Tenant && it.ID == kept.ID {
+		// A delete without a version takes whatever is there, and one of a kept item would undo the guard.
+		if it.Version == 0 || slices.ContainsFunc(kept, func(k Kept[T]) bool { return it.Tenant == k.Item.Tenant && it.ID == k.Item.ID }) {
 			return describe("delete", refusal.New(connect.CodeInvalidArgument, "batch", "operations"))
 		}
 		var zero T

@@ -381,7 +381,7 @@ fn cluster_key(file: &Path) -> Value {
 
 /// The documents of the local installation, with two more stores, two more rules, the pairs of this run as the recipients, and
 /// `cluster` as the key of the cluster whose workloads are programs.
-fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str, cluster: &Value) {
+fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str, cluster: &Value, listed: bool) {
     config_support::write_local(dir);
     let put = |segment: &str, v: &Value| {
         config_support::put(dir, segment, &serde_json::to_vec(v).unwrap());
@@ -390,6 +390,11 @@ fn write_config(dir: &Path, pairs: &[Pair], cache_ttl: &str, cluster: &Value) {
     plan["default"]["recipients"] = pairs.iter().map(|p| json!(p.label)).collect();
     plan["default"]["node_keys"] = pairs.iter().map(|p| json!(p.public)).collect();
     plan["default"]["cache_ttl"] = json!(cache_ttl);
+    if listed {
+        let other = EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING).unwrap();
+        let slot = json!({"slot": "9a", "purpose": "token-signing", "public_key": URL_SAFE_NO_PAD.encode(spki(&other))});
+        plan["default"]["slot_map"] = json!([{"node": "elsewhere", "slots": [slot]}]);
+    }
     put("key-plan", &plan);
     let mut stores: Value = serde_json::from_str(config_support::local("kv-store")).unwrap();
     stores["other"] = json!({"groups": ["elsewhere"]});
@@ -544,15 +549,20 @@ async fn start_key(run: &Path, node: &str) -> Process {
 
 impl Rig {
     pub async fn new() -> Self {
-        Self::with(1, "900s").await
+        Self::with(1, "900s", false).await
     }
 
     /// The rig of two nodes, each with its own key@ and driver, where a key@ forgets a key after `cache_ttl`.
     pub async fn pair(cache_ttl: &str) -> Self {
-        Self::with(2, cache_ttl).await
+        Self::with(2, cache_ttl, false).await
     }
 
-    async fn with(nodes: usize, cache_ttl: &str) -> Self {
+    /// One node, under a KeyPlan whose slot map lists a token-signing key: another one than the ring holds.
+    pub async fn with_a_listed_key() -> Self {
+        Self::with(1, "900s", true).await
+    }
+
+    async fn with(nodes: usize, cache_ttl: &str, listed: bool) -> Self {
         journal();
         // Short: the path of a socket holds about 108 bytes.
         let run = tempfile::Builder::new()
@@ -584,7 +594,7 @@ impl Rig {
 
         // The key drivers and the pairs first: a KeyPlan lists the pairs that key@ makes under a plan that lists none.
         let cluster = cluster_key(&at("cluster-key.der"));
-        write_config(&at("docs"), &[], cache_ttl, &cluster);
+        write_config(&at("docs"), &[], cache_ttl, &cluster, listed);
         let (mut drivers, mut pairs) = (Vec::new(), Vec::new());
         for node in &NODES[..nodes] {
             for d in ["d", "k", "ks"] {
@@ -596,7 +606,7 @@ impl Rig {
             drivers.push(start_driver(run.path(), node).await);
             pairs.push(make_pair(run.path(), node));
         }
-        write_config(&at("docs"), &pairs, cache_ttl, &cluster);
+        write_config(&at("docs"), &pairs, cache_ttl, &cluster, listed);
 
         // store@, on one socket for each caller.
         let (durable, store_facts) = (MemoryEngine::new(), StoreFacts::default());
@@ -904,21 +914,26 @@ fn sign(key: &EcdsaKeyPair, claims: &Value) -> String {
     format!("{signed}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()))
 }
 
-/// Writes the signing ring with the one key, as `signer` does.
-async fn publish(store: &Path, key: &EcdsaKeyPair) {
-    use buffa::Message as _;
+/// The public key as the ring and a slot map have it.
+fn spki(key: &EcdsaKeyPair) -> Vec<u8> {
     // SubjectPublicKeyInfo of a P-384 key (RFC 5480), up to the point.
     let mut spki = vec![
         0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05,
         0x2b, 0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
     ];
     spki.extend_from_slice(key.public_key().as_ref());
+    spki
+}
+
+/// Writes the signing ring with the one key, as `signer` does.
+async fn publish(store: &Path, key: &EcdsaKeyPair) {
+    use buffa::Message as _;
     let ring = SigningRing {
         keys: vec![SigningKey {
             key_id: KID.into(),
             algorithm: "ES384".into(),
             state: "active".into(),
-            spki_der: spki,
+            spki_der: spki(key),
             ..SigningKey::default()
         }],
         ..SigningRing::default()

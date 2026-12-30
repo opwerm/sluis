@@ -206,7 +206,7 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     let to = lost.node.label();
     assert_eq!(
         held.iter()
-            .filter(|k| k.contains("/data-key-wrap/") && k.ends_with(&to))
+            .filter(|k| k.contains("/data-key-wrap/") && k.contains(&format!("/{to}/")))
             .count(),
         4
     );
@@ -223,7 +223,8 @@ async fn a_document_wraps_for_the_new_node_revokes_and_withholds() {
     }
 }
 
-/// What the archive has already is not written over: a revocation is left as it is, a wrap is refused.
+/// What the archive has already is not written over: a revocation is left as it is. A wrap at the address of an added
+/// one is replaced: what the added one holds is known.
 #[tokio::test]
 async fn what_the_archive_has_is_not_added_again() {
     let (address, added) = revocation();
@@ -250,8 +251,8 @@ async fn what_the_archive_has_is_not_added_again() {
 
     // An archive in which the new node has a wrap already, and a document that adds that wrap.
     let key = Key::new();
-    let held = wrap_item(0, &key);
     let (mut lost, _, _) = ready().await;
+    let held = wrap_item(0, &key, &lost.w.recovery);
     add(&mut lost.content, [held.clone()]);
     lost.node = key;
     lost.w.key_plan(&[&lost.node], &[&lost.w.recovery]);
@@ -264,18 +265,24 @@ async fn what_the_archive_has_is_not_added_again() {
             Some(lost.rewrap()),
         )
         .unwrap();
-    let indexes: Vec<(&str, &[u8])> = held
-        .indexes
-        .iter()
-        .map(|i| (i.name.as_str(), i.value.as_slice()))
-        .collect();
-    input
-        .add
-        .push(Added::new(held.address.clone(), &held.value, &indexes));
+    let added = input.add.iter().find(|a| a.address == held.address);
+    let again = added.unwrap().clone();
+    let p = planned(
+        &lost.w,
+        &archive,
+        &lost.transport,
+        Some(&document(input.clone())),
+    )
+    .await
+    .unwrap();
+    // It takes the place of the one of the archive.
+    let wraps = row(&p, "data-key-wrap");
+    assert_eq!((wraps.left_out, wraps.added), (1, 4));
+    input.add.push(again);
     let e = planned(&lost.w, &archive, &lost.transport, Some(&document(input)))
         .await
         .unwrap_err();
-    assert!(e.to_string().contains("has already"), "{e}");
+    assert!(e.to_string().contains("adds an item twice"), "{e}");
 }
 
 /// A document withholds nothing but KV items and passkeys, also when the archive has the item: without a person's hold the
@@ -413,7 +420,10 @@ fn stolen() -> (Lost, Key, Vec<u8>) {
     let mut lost = Lost::new();
     lost.w.parts.durable = atoom_store_memory::MemoryEngine::new().with_allow_restore(true);
     let kept = Key::new();
-    add(&mut lost.content, (0..4).map(|of| wrap_item(of, &kept)));
+    for of in 0..4 {
+        let wraps = [&kept, &lost.w.recovery].map(|holder| wrap_item(of, holder, &kept));
+        add(&mut lost.content, wraps);
+    }
     let archive = lost.archive();
     lost.w.key_plan(&[&kept], &[&lost.w.recovery]);
     (lost, kept, archive)
@@ -428,7 +438,7 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
     // The archive here is for the recovery key.
     assert!(whole.is_err());
     let whole = planned(w, &archive, &w.recovery, None).await.unwrap();
-    assert_eq!(row(&whole, "data-key-wrap").to_write(), 12);
+    assert_eq!(row(&whole, "data-key-wrap").to_write(), 20);
     assert!(whole.withdrawals.without_recipients.is_empty());
 
     let p = planned_without(w, &archive, &w.recovery, None, &[stolen])
@@ -436,12 +446,13 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         .unwrap();
     assert_ne!(p.digest, whole.digest);
     let wraps = row(&p, "data-key-wrap");
-    assert_eq!((wraps.left_out, wraps.to_write()), (4, 8));
+    // Those for it, and those that it made for the recovery key.
+    assert_eq!((wraps.left_out, wraps.to_write()), (8, 12));
     assert_ne!(wraps.expected_sha384, wraps.sha384);
     assert_eq!(p.withdrawals.without_recipients, [stolen.label()]);
-    assert_eq!(p.withdrawals.wraps_left_out, 4);
+    assert_eq!(p.withdrawals.wraps_left_out, 8);
     let said = p.to_text();
-    assert!(said.contains("--without-recipient: 4;"), "{said}");
+    assert!(said.contains("--without-recipient: 8;"), "{said}");
 
     let audit = Audit::up().await;
     let without = BTreeSet::from([stolen.label()]);
@@ -465,12 +476,11 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
         .map(|(key, ..)| String::from_utf8(key).unwrap())
         .filter(|k| k.contains("/data-key-wrap/"))
         .collect();
-    assert_eq!(held.len(), 8);
-    assert!(!held.iter().any(|k| k.ends_with(&stolen.label())));
-    assert_eq!(
-        held.iter().filter(|k| k.ends_with(&kept.label())).count(),
-        4
-    );
+    // For each data key its item, and the wraps that the kept node made for itself and for the recovery key.
+    assert_eq!(held.len(), 12);
+    assert!(!held.iter().any(|k| k.contains(&stolen.label())));
+    let own = format!("/{0}/{0}", kept.label());
+    assert_eq!(held.iter().filter(|k| k.ends_with(&own)).count(), 4);
     let facts = audit.facts();
     assert_eq!(facts.len(), 2);
     for (fact, _) in &facts {
@@ -479,11 +489,11 @@ async fn the_wraps_of_a_stolen_node_are_left_out() {
             said["without_recipients"],
             serde_json::json!([stolen.label()])
         );
-        assert_eq!(said["wraps_left_out"], 4);
+        assert_eq!(said["wraps_left_out"], 8);
     }
 }
 
-/// With a prepared document: the lost node's wraps of the archive are left out and the new node's are added.
+/// With a prepared document: the wraps for and by the lost node are left out and those for the new node are added.
 #[tokio::test]
 async fn a_stolen_node_is_left_out_beside_a_prepared_document() {
     let (lost, archive, input) = ready().await;
@@ -498,7 +508,7 @@ async fn a_stolen_node_is_left_out_beside_a_prepared_document() {
     .await
     .unwrap();
     let wraps = row(&p, "data-key-wrap");
-    assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (4, 4, 8));
+    assert_eq!((wraps.added, wraps.left_out, wraps.to_write()), (4, 8, 8));
 }
 
 /// verifies: REQ-BACKUP-087

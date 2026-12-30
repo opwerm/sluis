@@ -1,16 +1,20 @@
 //! The tests of `store restore prepare`, over the world of the plan's tests: an archive whose data keys have wraps for
 //! the recovery key and for the node that is lost, and a new node.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use buffa::Message as _;
-use sluis_backup::datakey::{DataKey, WrapContext};
-use sluis_backup::pair::{PAIR_METHOD, open_data_key_with_pair, wrap_data_key_for_pair};
+use sluis_backup::datakey::{CheckedItem, DataKey, WrapContext};
+use sluis_backup::pair::{
+    DATA_KEY_FORM, DATA_KEY_ITEM_FORM, PAIR_METHOD, PairRecipient, open_data_key_with_pair,
+    wrap_data_key_for_pair,
+};
 use sluis_backup::sluis::LABELS;
-use sluis_backup::{ArchiveKey, Error, Identity as _, Index, Item, Stanza, verify};
+use sluis_backup::{ArchiveKey, Error, Identity as _, Index, Item, Recipient as _, Stanza, verify};
 use sluis_kit::cli::Refused;
 use sluis_proto::sluis::key::v2alpha1::DataKeyWrap;
 use sluis_store::revocation::thumbprint_label;
@@ -26,6 +30,7 @@ mod locked;
 mod log;
 mod pairs;
 mod recovery;
+mod unknown_items;
 
 /// The data key that sluis keeps for a program. No configuration names the program, in the archive or in the target.
 pub(super) const PROGRAM_KEY: [u8; 32] = [0xa4; 32];
@@ -55,10 +60,51 @@ fn context<'a>(tenant: &'a str, purpose: &'a str, recipient: &'a str) -> WrapCon
     }
 }
 
-/// The wrap of one data key for `holder`, as key@ writes it.
-pub(super) fn wrap_item(of: usize, holder: &Key) -> Item {
+/// The wrap of one data key for `holder` that `maker` made, as key@ writes it.
+pub(super) fn wrap_item(of: usize, holder: &Key, maker: &Key) -> Item {
     let (tenant, name, scope, purpose, key) = KEYS[of];
-    wrap_of(tenant, name, scope, purpose, key, holder)
+    wrap_of(tenant, name, scope, purpose, key, holder, maker)
+}
+
+/// The item of one data key itself, as key@ writes it beside the first wraps.
+pub(super) fn key_item(of: usize) -> Item {
+    let (tenant, name, scope, purpose, key) = KEYS[of];
+    key_item_of(tenant, name, scope, purpose, key)
+}
+
+pub(super) fn key_item_of(
+    tenant: &str,
+    name: &str,
+    scope: &str,
+    purpose: &str,
+    key: [u8; 32],
+) -> Item {
+    let mut item = item_of(tenant, name, ["", ""], DATA_KEY_ITEM_FORM, vec![], vec![]);
+    item.address.truncate(item.address.len() - "//".len());
+    item.indexes.truncate(1);
+    checked(item, scope, purpose, key)
+}
+
+/// The item with the check that a holder of `key` gives it.
+pub(super) fn checked(mut item: Item, scope: &str, purpose: &str, key: [u8; 32]) -> Item {
+    let mut value = DataKeyWrap::decode_from_slice(&item.value).unwrap();
+    let id = item.address.splitn(4, '/').nth(3).unwrap();
+    let of = CheckedItem {
+        id,
+        form: &value.form,
+        ephemeral: &value.ephemeral_public,
+        wrapped: &value.wrapped_key,
+    };
+    let context = WrapContext {
+        generation: value.generation,
+        ..context(scope, purpose, &value.recipient)
+    };
+    let check = DataKey::from_bytes(Zeroizing::new(key))
+        .check(&context, &of)
+        .unwrap();
+    value.check = check.to_vec();
+    item.value = value.encode_to_vec();
+    item
 }
 
 pub(super) fn wrap_of(
@@ -68,15 +114,25 @@ pub(super) fn wrap_of(
     purpose: &str,
     key: [u8; 32],
     holder: &Key,
+    maker: &Key,
 ) -> Item {
-    let to = holder.label();
+    let (to, by) = (holder.label(), maker.label());
     let made = wrap_data_key_for_pair(
+        &maker.pair,
         &holder.recipient,
         &DataKey::from_bytes(Zeroizing::new(key)),
         &context(scope, purpose, &to),
     )
     .unwrap();
-    item_of(tenant, name, &to, PAIR_METHOD, made.enc, made.wrapped)
+    let item = item_of(
+        tenant,
+        name,
+        [&to, &by],
+        DATA_KEY_FORM,
+        made.enc,
+        made.wrapped,
+    );
+    checked(item, scope, purpose, key)
 }
 
 /// The label under which the wrap of a P-384 key alone stands. It looks as the label of a pair does.
@@ -87,16 +143,58 @@ fn older_label() -> String {
 /// The wrap of one data key for a P-384 key alone, as an older release wrote it: no form, a point and a key of 40 octets.
 fn older_wrap(of: usize, to: &str) -> Item {
     let (tenant, name, ..) = KEYS[of];
-    item_of(tenant, name, to, "", vec![4; 97], vec![7; 40])
+    without_maker(item_of(
+        tenant,
+        name,
+        [to, ""],
+        "",
+        vec![4; 97],
+        vec![7; 40],
+    ))
 }
 
-/// The item of a wrap with these fields, right or wrong.
-fn item_of(tenant: &str, name: &str, to: &str, form: &str, enc: Vec<u8>, wrapped: Vec<u8>) -> Item {
+/// The wrap of one data key for a pair as the release before this one wrote it, in the first form.
+fn first_pair_wrap(of: usize, holder: &Key) -> Item {
+    let (tenant, name, scope, purpose, key) = KEYS[of];
+    let to = holder.label();
+    let context = context(scope, purpose, &to);
+    // The wrap of an archive key is of that form.
+    let stanza = holder
+        .recipient
+        .wrap(&LABELS, &ArchiveKey::from_bytes(key), context.boundary)
+        .unwrap();
+    without_maker(item_of(
+        tenant,
+        name,
+        [&to, ""],
+        PAIR_METHOD,
+        stanza.enc().to_vec(),
+        stanza.wrapped().to_vec(),
+    ))
+}
+
+/// At the address of an older release, which ends with the recipient.
+fn without_maker(mut item: Item) -> Item {
+    item.address.pop();
+    item
+}
+
+/// The item of a wrap with these fields, right or wrong. `ends` are the labels of the recipient and the maker.
+fn item_of(
+    tenant: &str,
+    name: &str,
+    ends: [&str; 2],
+    form: &str,
+    enc: Vec<u8>,
+    wrapped: Vec<u8>,
+) -> Item {
+    let [to, by] = ends;
     let purpose = name.split('/').next().unwrap();
     let value = DataKeyWrap {
         purpose: purpose.to_owned(),
         generation: 1,
         recipient: to.to_owned(),
+        maker: by.to_owned(),
         ephemeral_public: enc,
         wrapped_key: wrapped,
         form: form.to_owned(),
@@ -107,7 +205,7 @@ fn item_of(tenant: &str, name: &str, to: &str, form: &str, enc: Vec<u8>, wrapped
         value: value.as_bytes().to_vec(),
     };
     Item {
-        address: format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{to}"),
+        address: format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{to}/{by}"),
         version: 1,
         value: value.encode_to_vec(),
         expires_at: None,
@@ -132,6 +230,12 @@ pub(super) struct Lost {
     pub(super) content: Content,
     pub(super) node: Key,
     pub(super) transport: Key,
+    /// The nodes that `prepare` is told of: what the `KeyPlan` of the archive listed.
+    pub(super) makers: Vec<PairRecipient>,
+    /// The data keys that `prepare` is told to leave out.
+    pub(super) without_keys: BTreeSet<String>,
+    /// The file for the names of those that no wrap opens.
+    pub(super) closed_keys: Option<PathBuf>,
 }
 
 impl Lost {
@@ -141,10 +245,17 @@ impl Lost {
         for of in 0..KEYS.len() {
             add(
                 &mut content,
-                [wrap_item(of, &w.recovery), wrap_item(of, &w.node)],
+                [
+                    key_item(of),
+                    wrap_item(of, &w.recovery, &w.node),
+                    wrap_item(of, &w.node, &w.node),
+                ],
             );
         }
         Self {
+            makers: vec![w.node.recipient.clone()],
+            without_keys: BTreeSet::new(),
+            closed_keys: None,
             w,
             content,
             node: Key::new(),
@@ -202,8 +313,11 @@ impl Lost {
             source: &folder,
             archive: None,
             identity,
+            makers: &self.makers,
             expect_sha384: expect,
             rewrap,
+            without_keys: &self.without_keys,
+            closed_keys: self.closed_keys.as_deref(),
             log,
             release: RELEASE,
         })
@@ -214,6 +328,15 @@ fn key_file(dir: &Path, key: &Key) -> PathBuf {
     // The name says nothing about what the file holds.
     let path = dir.join("identity.der");
     std::fs::write(&path, key.file()).unwrap();
+    path
+}
+
+/// The `KeyPlan` document that lists these nodes, as `--key-plan` takes it.
+pub(super) fn plan_file(dir: &Path, nodes: &[&Key]) -> PathBuf {
+    let path = dir.join("key-plan.jws");
+    let nodes: Vec<String> = nodes.iter().map(|n| STANDARD.encode(n.public())).collect();
+    let plan = serde_json::json!({"default": {"cache_ttl": "900s", "node_keys": nodes}});
+    std::fs::write(&path, plan.to_string()).unwrap();
     path
 }
 
@@ -241,16 +364,22 @@ fn assert_no_key(text: &str) {
     }
 }
 
-/// Opens a stored wrap, or one that a document adds, with the pair of its recipient.
-fn opened(holder: &Key, value: &[u8], scope: &str) -> (String, Vec<u8>) {
+/// Opens a stored wrap by `maker`, or one that a document adds, with the pair of its recipient.
+fn opened(holder: &Key, maker: &Key, value: &[u8], scope: &str) -> (String, Vec<u8>) {
     let held = DataKeyWrap::decode_from_slice(value).unwrap();
     let to = holder.label();
     assert_eq!(
-        (held.form.as_str(), &held.recipient, held.generation),
-        (PAIR_METHOD, &to, 1)
+        (
+            held.form.as_str(),
+            &held.recipient,
+            &held.maker,
+            held.generation
+        ),
+        (DATA_KEY_FORM, &to, &maker.label(), 1)
     );
     let key = open_data_key_with_pair(
         &holder.pair,
+        &maker.recipient,
         &held.ephemeral_public,
         &held.wrapped_key,
         &context(scope, &held.purpose, &to),
@@ -274,14 +403,19 @@ async fn every_data_key_is_wrapped_for_the_new_node() {
         .unwrap();
 
     assert_eq!(input.archive_sha384, sha384(&archive));
-    let to = lost.node.label();
+    let (to, by) = (lost.node.label(), lost.w.recovery.label());
     assert_eq!(input.node_thumbprint.as_ref(), Some(&to));
     assert_eq!(input.add.len(), KEYS.len());
     for (tenant, name, scope, purpose, key) in KEYS {
-        let address = format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{to}");
+        let address = format!("{BOUNDARY}/{tenant}/data-key-wrap/{name}/1/{to}/{by}");
         let item = input.add.iter().find(|a| a.address == address).unwrap();
         assert_eq!(
-            opened(&lost.node, &STANDARD.decode(&item.value).unwrap(), scope),
+            opened(
+                &lost.node,
+                &lost.w.recovery,
+                &STANDARD.decode(&item.value).unwrap(),
+                scope
+            ),
             (purpose.to_owned(), key.to_vec())
         );
         let indexes: Vec<_> = item.indexes.iter().map(|i| i.name.as_str()).collect();
@@ -329,14 +463,16 @@ async fn two_runs_give_one_document_but_for_the_random_parts_of_the_wraps() {
     assert_eq!(without_wraps(one), without_wraps(two));
 }
 
+/// Whether a wrap for the node that the archive has opens is not known on the operator's machine, so it is not counted on, also not one
+/// of an earlier restore by the same pair.
+///
 /// verifies: REQ-BACKUP-047
 #[tokio::test]
-async fn a_node_that_already_has_a_wrap_gets_none() {
+async fn a_node_gets_a_wrap_beside_those_that_it_has() {
     let mut lost = Lost::new();
-    add(
-        &mut lost.content,
-        [0, 1, 3].map(|of| wrap_item(of, &lost.node)),
-    );
+    let made = [0, 1, 3].map(|of| wrap_item(of, &lost.node, &lost.w.recovery));
+    let own = [0, 2].map(|of| wrap_item(of, &lost.node, &lost.node));
+    add(&mut lost.content, made.into_iter().chain(own));
     let archive = lost.archive();
     let input = lost
         .prepare(
@@ -346,8 +482,7 @@ async fn a_node_that_already_has_a_wrap_gets_none() {
             Some(lost.rewrap()),
         )
         .unwrap();
-    assert_eq!(input.add.len(), 1);
-    assert!(input.add[0].address.contains("secret/dev"));
+    assert_eq!(input.add.len(), KEYS.len());
 }
 
 /// The key of `--identity`, as `prepare`, `plan` and `apply` hold it.
@@ -414,7 +549,7 @@ async fn prepare_refuses_an_identity_that_cannot_open_every_data_key() {
         Some(lost.rewrap()),
     ));
     assert!(
-        why.ends_with("by purpose: data 1, mac 1, program 1, secret 1"),
+        why.contains("can open: -/mac/1, -/program/photos.root/1, -/secret/dev/1, acme/data/1;"),
         "{why}"
     );
 }
@@ -498,6 +633,7 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = |p: &Path| p.to_str().unwrap().to_owned();
     let identity = path(&key_file(dir.path(), &lost.w.recovery));
+    let plan = path(&plan_file(dir.path(), &[&lost.w.node]));
     // What `key check` prints, and the joined octets.
     let node = dir.path().join("node.pub");
     std::fs::write(&node, URL_SAFE_NO_PAD.encode(lost.node.public()) + "\n").unwrap();
@@ -521,6 +657,8 @@ async fn the_command_needs_no_bootstrap_and_writes_one_new_file() {
         &from,
         "--identity",
         &identity,
+        "--key-plan",
+        &plan,
         "--expect-sha384",
         &sha,
         "--out",

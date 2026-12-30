@@ -4,7 +4,7 @@
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use super::DataKey;
+use super::{CheckedItem, DataKey, WrapContext};
 use crate::envelope::{Address, EVIDENCE, EnvelopeHeader, SECRET, envelope_header, open_envelope};
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -89,5 +89,46 @@ fn every_mac_of_the_vectors_is_made() {
             .mac(text(case, "label"), &unhex(text(case, "input")))
             .unwrap();
         assert_eq!(tag.as_slice(), unhex(text(case, "mac")), "{}", case["name"]);
+    }
+}
+
+/// Neither language made these vectors; the Go tests of key@ read them too.
+///
+/// verifies: REQ-KEYS-338
+#[test]
+fn the_checks_of_the_vectors() {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/testdata/key/data-key-check-vectors.json"
+    ))
+    .unwrap();
+    let checks = v["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 4);
+    for c in checks {
+        let (ephemeral, wrapped) = (unhex(text(c, "ephemeral")), unhex(text(c, "wrapped")));
+        let context = WrapContext {
+            boundary: text(c, "boundary"),
+            tenant: text(c, "tenant"),
+            purpose: text(c, "purpose"),
+            generation: u32::try_from(c["generation"].as_u64().unwrap()).unwrap(),
+            recipient: text(c, "recipient"),
+        };
+        let item = CheckedItem {
+            id: text(c, "id"),
+            form: text(c, "form"),
+            ephemeral: &ephemeral,
+            wrapped: &wrapped,
+        };
+        let (key, want) = (key(text(c, "data_key")), unhex(text(c, "check")));
+        let name = text(c, "name");
+        assert_eq!(
+            key.check(&context, &item).unwrap().as_slice(),
+            want,
+            "{name}"
+        );
+        assert!(key.checks(&context, &item, &want), "{name}");
+        assert!(!key.checks(&context, &item, &want[..47]), "{name}");
+        assert!(!key.checks(&context, &item, &[]), "{name}");
+        let other = CheckedItem { id: "x", ..item };
+        assert!(!key.checks(&context, &other, &want), "{name}");
     }
 }

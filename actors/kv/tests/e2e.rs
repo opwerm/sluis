@@ -123,6 +123,19 @@ async fn a_secret_is_written_read_and_kept_sealed_under_no_tenant_and_no_path() 
     );
 }
 
+/// A token of a key that the slot map of the `KeyPlan` does not list is refused, whatever it says.
+///
+/// verifies: REQ-KEYS-335
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_of_a_key_that_the_plan_does_not_list_is_refused() {
+    let r = Rig::with_a_listed_key().await;
+    let e =
+        r.kv.put(&r.writer(), &write("team", "app/db", b"value"))
+            .await
+            .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unauthenticated, "{e:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repeat_of_a_write_gives_the_version_that_the_first_one_made() {
     let r = Rig::new().await;

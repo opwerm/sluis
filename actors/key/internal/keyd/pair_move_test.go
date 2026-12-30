@@ -76,8 +76,8 @@ func (e *testEnv) stored() []storedWrap {
 			e.t.Fatal(err)
 		}
 		parts := strings.SplitN(at, "|", 3)
-		ref, label, ok := parseWrapID(parts[2])
-		if !ok || label != w.GetRecipient() {
+		ref, of, ok := parseWrapID(parts[2])
+		if !ok || of != (ends{w.GetRecipient(), w.GetMaker()}) {
 			e.t.Fatalf("the wrap at %s is not for the recipient of its address", at)
 		}
 		ref.tenant = parts[0]
@@ -137,7 +137,7 @@ func (e *testEnv) opened(n *node, p *wrap.PairPrivate) map[keyRef]string {
 		if s.w.GetForm() != wrap.PairForm {
 			e.t.Fatalf("a wrap under a pair's label has the form %q", s.w.GetForm())
 		}
-		key, err := wrap.OpenPair(context.Background(), n.srv.wrapContext(s.ref, p.Public().Label()), p, s.w.GetEphemeralPublic(), s.w.GetWrappedKey())
+		key, err := openStored(n.srv.wrapContext(s.ref, p.Public().Label()), p, s.w)
 		if err != nil {
 			e.t.Fatal(err)
 		}
@@ -277,7 +277,7 @@ func TestOlderWrapsBesidePairWrapsAreLeftAlone(t *testing.T) {
 	for ref := range e.forms() {
 		w := olderWrap(t, a, ref)
 		e.setWrap(ref, w)
-		older[ref.tenant+"|data-key-wrap|"+wrapID(ref, w.GetRecipient())] = string(mustMarshal(w))
+		older[ref.tenant+"|data-key-wrap|"+storedID(ref, w)] = string(mustMarshal(w))
 	}
 	recovery := recoveryPair(t)
 	e.putPairs([]*wrap.PairPrivate{recovery}, a)
@@ -302,7 +302,7 @@ func TestOlderWrapsBesidePairWrapsAreLeftAlone(t *testing.T) {
 	}
 	out, err := checkOf(t, again)
 	if err != nil || !strings.Contains(out, "wraps of a form that this release does not open: 4\n") ||
-		!strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") || !strings.Contains(out, "wraps for unlisted recipients: 0\n") {
+		!strings.Contains(out, "data keys without a wrap for a listed recipient: 0\n") || !strings.Contains(out, "wraps for or by unlisted pairs: 0\n") {
 		t.Errorf("check: %v\n%s", err, out)
 	}
 	if n := strings.Count(logs.String(), "data key wraps of a form that this release does not open"); n != 1 {
@@ -368,7 +368,7 @@ func TestADataKeyWithOnlyOlderWrapsIsRefusedAndNotMadeAgain(t *testing.T) {
 		wantRefusalNamed(t, c.what, c.call(), connect.CodeUnavailable, reasonWrap)
 	}
 	// The key that seals grants still has its wrap for this node, which is opened once.
-	if got := n.driver.ecdhs.Load() - ecdhs; got > 1 {
+	if got := n.driver.ecdhs.Load() - ecdhs; got > 2 {
 		t.Errorf("%d key agreements, want none for an older wrap", got)
 	}
 	for at, w := range e.wraps() {
@@ -494,6 +494,7 @@ func TestALostPairFile(t *testing.T) {
 	a, b := e.startedNode(nodeOpts{name: "node-1"}), e.startedNode(nodeOpts{name: "node-2"})
 	e.putPairs(nil, a, b)
 	values := sealThree(t, a, "acme")
+	runPass(t, b) // the other node has a wrap of its own of each key, and does not depend on this one
 	lost := a.srv.pairLabel
 	a.stop()
 	if err := os.Remove(pairPath(a)); err != nil {
@@ -606,7 +607,7 @@ func TestAKeyStoreThatFailsAPairWrap(t *testing.T) {
 	ref := keyRef{purpose: "cookie", generation: 1}
 	w := ownWrapOf(t, e, "", "cookie", n.srv.pairLabel)
 	w.WrappedKey[0] ^= 1
-	if _, err := n.srv.unwrap(context.Background(), ref, w); err == nil || !strings.Contains(err.Error(), "does not open") {
+	if _, err := n.srv.unwrap(context.Background(), ref, n.srv.pairLabel, n.srv.pair.Public(), w); err == nil || !strings.Contains(err.Error(), "does not open") {
 		t.Errorf("a changed wrap: %v", err)
 	}
 }

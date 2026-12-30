@@ -21,7 +21,7 @@ func (e *testEnv) wrapsSnapshot() map[string][]byte {
 	defer e.store.mu.Unlock()
 	out := map[string][]byte{}
 	for k, it := range e.store.items {
-		if it.GetAddress().GetKind() == "data-key-wrap" {
+		if isWrap(it) {
 			out[k] = bytes.Clone(it.GetValue())
 		}
 	}
@@ -70,7 +70,7 @@ func openAsHolder(t *testing.T, e *testEnv, o *wrap.PairPrivate, tenant, purpose
 		ctxTenant = envelope.NoTenant
 	}
 	c := wrap.Context{Boundary: testBoundary, Tenant: ctxTenant, Purpose: purpose, Generation: 1, Recipient: label}
-	key, err := wrap.OpenPair(context.Background(), c, o, w.GetEphemeralPublic(), w.GetWrappedKey())
+	key, err := openStored(c, o, w)
 	if err != nil {
 		t.Fatalf("the recovery holder cannot open the wrap of %s/%s: %v", tenant, purpose, err)
 	}

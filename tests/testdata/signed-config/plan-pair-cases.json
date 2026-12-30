@@ -97,6 +97,53 @@
       "rule": "needs a list of recipients that is not empty"
     },
     {
+      "name": "least generations of a store and of a program's key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"program_key": "photos.root", "generation": 4294967295}]}}
+    },
+    {
+      "name": "a least generation of nothing",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+    },
+    {
+      "name": "a least generation of a store and a program's key at once",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "program_key": "photos.root", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+    },
+    {
+      "name": "a least generation of what is no name of a store",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "Team", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+    },
+    {
+      "name": "a least generation of a program and no key",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"program_key": "photos", "generation": 2}]}},
+      "refused_path": "least_generations[0]",
+      "rule": "names one KV store with store, or one key of a program as <program>.<key> with program_key"
+    },
+    {
+      "name": "a least generation of 0",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 0}]}},
+      "refused_path": "least_generations[0].generation",
+      "rule": "starts at 1"
+    },
+    {
+      "name": "two least generations of one store",
+      "kind": "KeyPlan",
+      "payload": {"default": {"cache_ttl": "900s", "least_generations": [{"store": "team", "generation": 2}, {"store": "team", "generation": 3}]}},
+      "refused_path": "least_generations[1]",
+      "rule": "is listed twice"
+    },
+    {
       "name": "a recipient of 43 characters that is not the canonical spelling",
       "kind": "KeyPlan",
       "payload": {"default": {"cache_ttl": "900s", "recipients": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaB"]}},

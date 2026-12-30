@@ -47,6 +47,7 @@ var (
 	wrappingPubRE = regexp.MustCompile(`(?m)^wrapping public key: ([A-Za-z0-9_-]+)\s*$`)
 	sha384LineRE  = regexp.MustCompile(`\b([0-9a-f]{96})\b`)
 	pairLabelRE   = regexp.MustCompile(`(?m)^pair label: ([a-z2-7]{52})\s*$`)
+	wrapEndsRE    = regexp.MustCompile(`^(.+)/([a-z2-7]{52})/([a-z2-7]{52})$`)
 	pairPublicRE  = regexp.MustCompile(`(?m)^pair public key: ([A-Za-z0-9_-]+)\s*$`)
 )
 
@@ -213,7 +214,7 @@ func (l *lostNode) before(ctx context.Context) error {
 			return fmt.Errorf("after %s these data keys have no wrap for the recovery pair: %v", rewrapWait, without)
 		}
 	}
-	l.oldLabels = wrapLabels(items)
+	l.oldLabels, _ = wrapLabels(items)
 	if !slices.Contains(l.oldLabels, l.firstRecovery.label) {
 		return errors.New("the archive holds no wrap for the first recovery pair, so the run would not show that such wraps are deleted")
 	}
@@ -222,6 +223,14 @@ func (l *lostNode) before(ctx context.Context) error {
 		return err
 	}
 	l.archive, l.sha = path.Base(archive.path), sha
+	// The KeyPlan of that time, which the operator has in the history of the configuration: it says who made the wraps.
+	plan, err := os.ReadFile(filepath.Join(cfg.root, ".cache", "local", "seed", "config", "key-plan.jws"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(l.operator, "key-plan.jws"), plan, 0o600); err != nil { //nolint:gosec // the folder of this run
+		return err
+	}
 	// Off the node: this archive, in the folder that --from names. A later one does not leave the node in time.
 	offNode := filepath.Join(l.operator, "from", boundary)
 	if err := os.MkdirAll(offNode, 0o700); err != nil {
@@ -368,7 +377,7 @@ func (l *lostNode) removeUnlistedWraps(ctx context.Context) error {
 		return err
 	}
 	fmt.Print(out)
-	if strings.Contains(out, "local: 0 wraps are for recipients that the KeyPlan does not list") {
+	if strings.Contains(out, "local: 0 wraps are for or by pairs that the KeyPlan does not list") {
 		return errors.New("there was no wrap for an unlisted recipient to delete")
 	}
 	if err := l.noneUnlisted(ctx); err != nil {
@@ -424,7 +433,7 @@ func (l *lostNode) noneUnlisted(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return says(out, "unlisted wraps are removed: true", "data keys without a wrap for a listed recipient: 0", "wraps for unlisted recipients: 0")
+	return says(out, "unlisted wraps are removed: true", "data keys without a wrap for a listed recipient: 0", "wraps for or by unlisted pairs: 0")
 }
 
 // recoveryListed waits until `key check` counts one recovery recipient and names label: key@ reads a new KeyPlan once store@
@@ -457,10 +466,10 @@ func unwrappedFor(items map[string]string, label string) []string {
 	var keys, has []string
 	for address := range items {
 		if kindOf(address) == "data-key-wrap" {
-			i := strings.LastIndexByte(address, '/')
-			keys = append(keys, address[:i])
-			if address[i+1:] == label {
-				has = append(has, address[:i])
+			key, recipient, _ := wrapEnds(address)
+			keys = append(keys, key)
+			if recipient == label {
+				has = append(has, key)
 			}
 		}
 	}
@@ -477,16 +486,27 @@ func (l *lostNode) archiveOf(ctx context.Context, keyFile string) (map[string]st
 	return l.cfg.newArchive(ctx, dir, keyFile)
 }
 
-// wrapLabels are the recipients of the data key wraps among the items of an archive, sorted.
-func wrapLabels(items map[string]string) []string {
-	var out []string
+// wrapLabels are the recipients and the makers of the data key wraps among the items of an archive, each sorted.
+func wrapLabels(items map[string]string) (recipients, makers []string) {
 	for address := range items {
 		if kindOf(address) == "data-key-wrap" {
-			out = append(out, address[strings.LastIndexByte(address, '/')+1:])
+			if _, recipient, maker := wrapEnds(address); recipient != "" {
+				recipients, makers = append(recipients, recipient), append(makers, maker)
+			}
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	slices.Sort(recipients)
+	slices.Sort(makers)
+	return slices.Compact(recipients), slices.Compact(makers)
+}
+
+// wrapEnds splits the address of a data key wrap: <key>/<recipient>/<maker>. The item of the key itself has neither.
+func wrapEnds(address string) (key, recipient, maker string) {
+	m := wrapEndsRE.FindStringSubmatch(address)
+	if m == nil {
+		return address, "", ""
+	}
+	return m[1], m[2], m[3]
 }
 
 // lose deletes the node: its containers and every volume, keys, stores, archives and log.
@@ -563,7 +583,7 @@ func (l *lostNode) prepare(ctx context.Context) error {
 	document := filepath.Join(l.operator, "prepared.json")
 	cmd := exec.CommandContext(ctx, filepath.Join(l.cfg.root, "dist", "local", "bin", "actors", "store"), //nolint:gosec // the store binary of this build
 		"restore", "prepare", "--boundary", boundary, "--from", filepath.Join(l.operator, "from"),
-		"--identity", l.recovery.file, "--expect-sha384", l.sha,
+		"--identity", l.recovery.file, "--key-plan", filepath.Join(l.operator, "key-plan.jws"), "--expect-sha384", l.sha,
 		"--log", filepath.Join(l.operator, "log", "main"), "--log-key", filepath.Join(l.operator, "main.vkey"),
 		"--for-archive", transport, "--for-node", filepath.Join(l.operator, "node.pub"), "--for-node-thumbprint", l.newPair,
 		"--out", document)
@@ -642,6 +662,12 @@ func (l *lostNode) restore(ctx context.Context) error {
 		return fmt.Errorf("apply: %w", err)
 	}
 	fmt.Print(out)
+	if !strings.Contains(out, l.recovery.label) || !strings.Contains(out, "restore-maker") {
+		return errors.New("apply does not name the pair that key@ is to be told of")
+	}
+	if _, err := l.cfg.local(ctx, "restore-maker", l.recovery.label); err != nil {
+		return err
+	}
 	if _, err := l.cfg.local(ctx, "restore-end"); err != nil {
 		return err
 	}
@@ -721,6 +747,16 @@ func (l *lostNode) check(ctx context.Context) error {
 	}
 
 	fmt.Println("== 13. no unlisted wrap is left, a new data key for the KV store, and the wraps of a new archive")
+	// key@ says that the restore is finished when it has made every wrap for itself, and removes the file that names the recovery pair.
+	for deadline := time.Now().Add(3 * rewrapWait); ; time.Sleep(5 * time.Second) {
+		out, err := l.cfg.local(ctx, "key-check")
+		if err == nil && !strings.Contains(out, "restore not finished") {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return errors.Join(fmt.Errorf("%s after the restore key@ still opens wraps by the recovery pair:\n%s", 3*rewrapWait, out), err)
+		}
+	}
 	// The KeyPlan of the run still has the switch. Without `stolen` the archive brought the wraps for the first recovery pair
 	// back, and the new node deletes them: it has a wrap of its own for each data key, from `prepare`.
 	for deadline := time.Now().Add(2 * rewrapWait); ; time.Sleep(5 * time.Second) {
@@ -743,7 +779,7 @@ func (l *lostNode) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := wrapLabels(items)
+	now, makers := wrapLabels(items)
 	gone := slices.DeleteFunc(slices.Clone(l.oldLabels), func(s string) bool { return slices.Contains(now, s) })
 	added := slices.DeleteFunc(slices.Clone(now), func(s string) bool { return slices.Contains(l.oldLabels, s) })
 	wantGone := []string{l.firstRecovery.label}
@@ -754,7 +790,10 @@ func (l *lostNode) check(ctx context.Context) error {
 	if !slices.Equal(added, []string{l.newPair}) || !slices.Equal(gone, wantGone) {
 		return fmt.Errorf("the data keys are wrapped for the new recipients %v and no longer for %v, want [%s] and %v", added, gone, l.newPair, wantGone)
 	}
-	fmt.Printf("wraps:         one new recipient (the new node), %d of the old ones gone\n", len(gone))
+	if slices.Contains(makers, l.recovery.label) || l.stolen && !slices.Equal(makers, []string{l.newPair}) {
+		return fmt.Errorf("the wraps of the new archive are made by %v", makers)
+	}
+	fmt.Printf("wraps:         one new recipient (the new node), %d of the old ones gone, and none is made by the recovery pair\n", len(gone))
 	return l.lastSignIn(ctx)
 }
 

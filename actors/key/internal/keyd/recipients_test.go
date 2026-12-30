@@ -113,7 +113,7 @@ func (e *testEnv) wrapRecipients() map[string]int {
 	defer e.store.mu.Unlock()
 	out := map[string]int{}
 	for _, it := range e.store.items {
-		if it.GetAddress().GetKind() != "data-key-wrap" {
+		if !isWrap(it) {
 			continue
 		}
 		w := &keyv2alpha1.DataKeyWrap{}

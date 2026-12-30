@@ -185,8 +185,9 @@ func TestRewrapGoesOnAtTheNextPass(t *testing.T) {
 			t.Fatalf("after pass %d, %d keys lack the wrap, want %d", pass, got, keys-pass)
 		}
 	}
-	if got := i.node.driver.ecdhs.Load() - ecdhs; got != int64(keys) {
-		t.Errorf("%d keys cost %d unwraps", keys, got)
+	// Each is opened, with two agreements, and gets one wrap, with one.
+	if got := i.node.driver.ecdhs.Load() - ecdhs; got != int64(3*keys) {
+		t.Errorf("%d keys cost %d agreements", keys, got)
 	}
 }
 
@@ -207,11 +208,10 @@ func TestRewrapSurvivesAFailureAndAnInterruption(t *testing.T) {
 	broken := ownWrapOf(t, i.e, "acme", "data", i.node.srv.pairLabel)
 	good := broken.GetWrappedKey()
 	broken.WrappedKey = append(bytes.Clone(good[:len(good)-1]), good[len(good)-1]^1)
-	id := "data/1/" + i.node.srv.pairLabel
-	i.e.store.put("data-key-wrap", "acme", id, broken)
+	i.e.setWrap(acme, broken)
 	// Should the interrupted pass have come as far as this tenant, its wrap goes, so that the broken key is met.
 	i.e.store.mu.Lock()
-	delete(i.e.store.items, "acme|data-key-wrap|data/1/"+recovery.Public().Label())
+	delete(i.e.store.items, "acme|data-key-wrap|"+wrapID(acme, recovery.Public().Label(), i.node.srv.pairLabel))
 	i.e.store.mu.Unlock()
 
 	err := i.node.srv.Rewrap(context.Background())
@@ -221,7 +221,7 @@ func TestRewrapSurvivesAFailureAndAnInterruption(t *testing.T) {
 	i.opens(t, recovery, "globex")
 
 	broken.WrappedKey = good
-	i.e.store.put("data-key-wrap", "acme", id, broken)
+	i.e.setWrap(acme, broken)
 	i.rewrap(t)
 	i.opens(t, recovery, "acme")
 }
@@ -241,7 +241,7 @@ func (i idleTenants) lacking(t *testing.T, o *wrap.PairPrivate) (n int) {
 func (i idleTenants) dropWrap(tenant string, o *wrap.PairPrivate) {
 	i.e.store.mu.Lock()
 	defer i.e.store.mu.Unlock()
-	delete(i.e.store.items, tenant+"|data-key-wrap|data/1/"+o.Public().Label())
+	delete(i.e.store.items, tenant+"|data-key-wrap|"+wrapID(acme, o.Public().Label(), i.node.srv.pairLabel))
 }
 
 // Every tenant is walked at the start, then only when the recipient list changes or an hour after the last walk; the
@@ -288,7 +288,9 @@ func TestRewrapKeysThatDoNotOpenDoNotHoldUpTheRest(t *testing.T) {
 		// A wrap that was moved to the address of another generation does not open there.
 		w := proto.Clone(own).(*keyv2alpha1.DataKeyWrap)
 		w.Generation = gen
-		i.e.store.put("data-key-wrap", "acme", wrapID(keyRef{purpose: "data", generation: gen}, i.node.srv.pairLabel), w)
+		ref := keyRef{tenant: "acme", purpose: "data", generation: gen}
+		i.e.setWrap(ref, w)
+		i.e.setWrap(ref, keyItemFor(t, i.node.srv, ref, bytes.Repeat([]byte{1}, wrap.DataKeyLen)))
 	}
 	ecdhs := i.node.driver.ecdhs.Load()
 
@@ -301,8 +303,10 @@ func TestRewrapKeysThatDoNotOpenDoNotHoldUpTheRest(t *testing.T) {
 	}
 	i.opens(t, recovery, "globex")
 	i.rewrap(t)
-	if got := i.node.driver.ecdhs.Load() - ecdhs; got != int64(whole+broken) {
-		t.Errorf("%d keys cost %d unwraps in three passes", whole+broken, got)
+	// A key that does not open costs the two agreements of one open; the others get a wrap too. Three more are the one trial of this
+	// node's own pair in the walk.
+	if got := i.node.driver.ecdhs.Load() - ecdhs; got != int64(3*whole+2*broken+3) {
+		t.Errorf("%d keys cost %d agreements in three passes", whole+broken, got)
 	}
 	out, err := i.check(t, true)
 	if err == nil || !strings.Contains(out, "data keys without a wrap for a listed recipient: "+fmtAny(broken)+"\n") {

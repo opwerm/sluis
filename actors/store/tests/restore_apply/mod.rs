@@ -349,9 +349,17 @@ fn content(w: &World, more: Vec<Item>) -> Content {
     passkey.expires_at = Some(FAR.to_owned());
     let mut secret = sealed();
     secret[1] = 7;
+    let key = |address: &str, purpose: &str| {
+        let value = super::key_value(&format!("/{address}"));
+        item(address, 1, value, &[("by_purpose", purpose)])
+    };
+    let label = w.node.label();
+    let of_wrap = |purpose| [("by_purpose", purpose), ("by_recipient", label.as_str())];
     let mut items = vec![
-        item(&data_wrap, 1, whole(&data_wrap), &[("by_purpose", "data")]),
-        item(&store_wrap, 1, whole(&store_wrap), &[]),
+        key("acme/data-key-wrap/data/1", "data"),
+        key("-/data-key-wrap/secret/dev/1", "secret"),
+        item(&data_wrap, 1, whole(&data_wrap), &of_wrap("data")),
+        item(&store_wrap, 1, whole(&store_wrap), &of_wrap("secret")),
         item("acme/person/0a", 1 << 62, sealed(), &[]),
         item("example/person/7", 2, sealed(), &[]),
         passkey,

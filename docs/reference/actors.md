@@ -168,7 +168,7 @@ Versioned static secrets in stores that no tenant owns: it applies policy by pat
 - **Egress:** none.
 - **Key purposes:** `secret` (seal, open), `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/), [ADR 0081](/decisions/0081-sluis-kv-speaks-a-contract-of-its-own-and-the-vault-subset-is-for-external-secrets/), [ADR 0085](/decisions/0085-kv-is-a-package-of-its-own-and-its-calls-can-be-sent-again/).
-- **Requirement areas:** [KV](/requirements/kv/).
+- **Requirement areas:** [KV](/requirements/kv/), [KEYS](/requirements/keys/).
 - **Standards:** none.
 - **Issues:** [#798](https://github.com/truvity/sluis/issues/798); label `actor:kv`.
 

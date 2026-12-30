@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -116,9 +117,13 @@ func (f *fake) Write(_ context.Context, req *connect.Request[storev2alpha1.Write
 	defer f.mu.Unlock()
 	f.seen = append(f.seen, req.Msg)
 	var out []*storev2alpha1.Item
+	items := maps.Clone(f.items) // all or none, as store@
+	if items == nil {
+		items = map[string]*storev2alpha1.Item{}
+	}
 	for _, op := range req.Msg.GetOperations() {
 		k := key(op.GetAddress())
-		cur, exists := f.items[k]
+		cur, exists := items[k]
 		switch op.GetVerb() {
 		case storev2alpha1.Verb_CREATE:
 			if exists {
@@ -135,7 +140,7 @@ func (f *fake) Write(_ context.Context, req *connect.Request[storev2alpha1.Write
 			if op.GetIfVersion() != 0 && cur.GetVersion() != op.GetIfVersion() {
 				return nil, refusal.New(connect.CodeAborted, "version", "")
 			}
-			delete(f.items, k)
+			delete(items, k)
 			continue
 		case storev2alpha1.Verb_APPLY:
 		default:
@@ -145,9 +150,10 @@ func (f *fake) Write(_ context.Context, req *connect.Request[storev2alpha1.Write
 		if op.GetTtl() != nil {
 			it.ExpiresAt = timestamppb.New(time.Unix(2_000_000_000, 0))
 		}
-		f.items[k] = it
+		items[k] = it
 		out = append(out, it)
 	}
+	f.items = items
 	return connect.NewResponse(&storev2alpha1.WriteResponse{Items: out}), nil
 }
 
@@ -488,7 +494,10 @@ func TestCreateAllChecksBeforeTheCall(t *testing.T) {
 func TestDeleteWhileIsOneGuardedWrite(t *testing.T) {
 	c, f := setup(t, "DataKeyWrap")
 	ctx := context.Background()
-	kept := store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: "data/1/own", Value: hdr("own", "1"), Indexes: []store.Index{{Name: "by_purpose", Value: []byte("data")}}}
+	own := store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: "data/1/own", Value: hdr("own", "1"), Indexes: []store.Index{{Name: "by_purpose", Value: []byte("data")}}}
+	kept := func(version uint64) []store.Kept[*typev2alpha1.Header] {
+		return []store.Kept[*typev2alpha1.Header]{{Item: own, Version: version}}
+	}
 	var items []store.NewItem[*typev2alpha1.Header]
 	for _, id := range []string{"data/1/own", "data/1/a", "data/1/b", "data/1/c"} {
 		items = append(items, store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: id, Value: hdr("own", "1")})
@@ -498,7 +507,7 @@ func TestDeleteWhileIsOneGuardedWrite(t *testing.T) {
 	}
 	f.seen = nil
 	gone := []store.Versioned{{Tenant: "acme", ID: "data/1/a", Version: 1}, {Tenant: "acme", ID: "data/1/b", Version: 1}}
-	if err := c.DeleteWhile(ctx, kept, 1, gone); err != nil {
+	if err := c.DeleteWhile(ctx, kept(1), gone); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.seen) != 1 || len(f.seen[0].GetOperations()) != 3 {
@@ -515,10 +524,10 @@ func TestDeleteWhileIsOneGuardedWrite(t *testing.T) {
 	}
 	// The kept item moved on, so the version that was read before does not delete any more.
 	last := []store.Versioned{{Tenant: "acme", ID: "data/1/c", Version: 1}}
-	if err := c.DeleteWhile(ctx, kept, 1, last); !errors.Is(err, store.ErrVersion) {
+	if err := c.DeleteWhile(ctx, kept(1), last); !errors.Is(err, store.ErrVersion) {
 		t.Errorf("a kept item that moved: %v, want ErrVersion", err)
 	}
-	if err := c.DeleteWhile(ctx, kept, 2, gone); !errors.Is(err, store.ErrNotFound) {
+	if err := c.DeleteWhile(ctx, kept(2), gone); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an item that is gone: %v, want ErrNotFound", err)
 	}
 
@@ -528,11 +537,12 @@ func TestDeleteWhileIsOneGuardedWrite(t *testing.T) {
 		many[i] = last[0]
 	}
 	for name, err := range map[string]error{
-		"nothing to delete":         c.DeleteWhile(ctx, kept, 2, nil),
-		"more than one write holds": c.DeleteWhile(ctx, kept, 2, many),
-		"no version of the kept":    c.DeleteWhile(ctx, kept, 0, last),
-		"no version of an item":     c.DeleteWhile(ctx, kept, 2, []store.Versioned{{Tenant: "acme", ID: "data/1/c"}}),
-		"the kept item itself":      c.DeleteWhile(ctx, kept, 2, []store.Versioned{{Tenant: "acme", ID: "data/1/own", Version: 2}}),
+		"nothing to delete":         c.DeleteWhile(ctx, kept(2), nil),
+		"more than one write holds": c.DeleteWhile(ctx, kept(2), many),
+		"no version of the kept":    c.DeleteWhile(ctx, kept(0), last),
+		"nothing kept":              c.DeleteWhile(ctx, nil, last),
+		"no version of an item":     c.DeleteWhile(ctx, kept(2), []store.Versioned{{Tenant: "acme", ID: "data/1/c"}}),
+		"the kept item itself":      c.DeleteWhile(ctx, kept(2), []store.Versioned{{Tenant: "acme", ID: "data/1/own", Version: 2}}),
 	} {
 		if r, _ := refusal.Reason(err); connect.CodeOf(err) != connect.CodeInvalidArgument || r != "batch" {
 			t.Errorf("%s: %v", name, err)
@@ -616,5 +626,99 @@ func TestTheClientBuildsTheAddressesOfTheGoldenFile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Each kept item guards the write by itself: one that moved or is gone stops all of it, for a create and for a delete.
+func TestEveryKeptItemGuardsTheWrite(t *testing.T) {
+	c, f := setup(t, "DataKeyWrap")
+	ctx := context.Background()
+	item := func(id string) store.NewItem[*typev2alpha1.Header] {
+		return store.NewItem[*typev2alpha1.Header]{Tenant: "acme", ID: id, Value: hdr(id, "1")}
+	}
+	kept := func(first, second uint64) []store.Kept[*typev2alpha1.Header] {
+		return []store.Kept[*typev2alpha1.Header]{{Item: item("data/1"), Version: first}, {Item: item("data/1/own"), Version: second}}
+	}
+	created := []store.NewItem[*typev2alpha1.Header]{item("data/1"), item("data/1/own"), item("data/1/a")}
+	if _, err := c.CreateAll(ctx, created); err != nil {
+		t.Fatal(err)
+	}
+	a := []store.Versioned{{Tenant: "acme", ID: "data/1/a", Version: 1}}
+	b := []store.NewItem[*typev2alpha1.Header]{item("data/1/b")}
+	for _, moved := range [][2]uint64{{2, 1}, {1, 2}} {
+		if err := c.CreateWhile(ctx, kept(moved[0], moved[1]), b); !errors.Is(err, store.ErrVersion) {
+			t.Errorf("a create at %v: %v, want ErrVersion", moved, err)
+		}
+		if err := c.DeleteWhile(ctx, kept(moved[0], moved[1]), a); !errors.Is(err, store.ErrVersion) {
+			t.Errorf("a delete at %v: %v, want ErrVersion", moved, err)
+		}
+	}
+	f.seen = nil
+	if err := c.CreateWhile(ctx, kept(1, 1), b); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteWhile(ctx, kept(2, 2), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.seen) != 2 || len(f.seen[0].GetOperations()) != 3 || len(f.seen[1].GetOperations()) != 3 {
+		t.Errorf("writes = %v, want two of three operations each", f.seen)
+	}
+	if err := c.DeleteWhile(ctx, kept(3, 3)[:1], []store.Versioned{{Tenant: "acme", ID: "data/1/own", Version: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CreateWhile(ctx, kept(4, 3), []store.NewItem[*typev2alpha1.Header]{item("data/1/c")}); !errors.Is(err, store.ErrVersion) {
+		t.Errorf("a kept item that is gone: %v, want ErrVersion", err)
+	}
+	if got, err := c.Get(ctx, "acme", "data/1"); err != nil || got.Version != 4 {
+		t.Errorf("a refused write moved the other kept item: %+v, %v", got, err)
+	}
+}
+
+// An item is set to a new value in one write with those that it depends on: at the version that was read, and only while each kept one
+// is at its own. The write gives the item the index rows of the call.
+func TestUpdateWhile(t *testing.T) {
+	c, f := setup(t, "DataKeyWrap")
+	ctx := context.Background()
+	at := func(id string, version uint64) store.Kept[*typev2alpha1.Header] {
+		return store.Kept[*typev2alpha1.Header]{Item: store.NewItem[*typev2alpha1.Header]{
+			Tenant: "acme", ID: id, Value: hdr(id, "2"), Indexes: []store.Index{{Name: "by_purpose", Value: []byte("data")}},
+		}, Version: version}
+	}
+	if _, err := c.CreateAll(ctx, []store.NewItem[*typev2alpha1.Header]{at("data/1", 0).Item, at("data/1/own", 0).Item}); err != nil {
+		t.Fatal(err)
+	}
+	type list = []store.Kept[*typev2alpha1.Header]
+	for name, tc := range map[string]struct {
+		kept, items list
+		want        error
+	}{
+		"a kept item that moved":     {list{at("data/1", 2)}, list{at("data/1/own", 1)}, store.ErrVersion},
+		"an item that moved":         {list{at("data/1", 1)}, list{at("data/1/own", 2)}, store.ErrVersion},
+		"an item that is not there":  {list{at("data/1", 1)}, list{at("data/1/other", 1)}, store.ErrVersion},
+		"a kept item that is absent": {list{at("data/2", 1)}, list{at("data/1/own", 1)}, store.ErrVersion},
+	} {
+		if err := c.UpdateWhile(ctx, tc.kept, tc.items); !errors.Is(err, tc.want) && !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v, want %v", name, err, tc.want)
+		}
+	}
+	f.seen = nil
+	if err := c.UpdateWhile(ctx, list{at("data/1", 1)}, list{at("data/1/own", 0)}); err == nil || len(f.seen) != 0 {
+		t.Errorf("an item without a version: %v, %d writes", err, len(f.seen))
+	}
+	if err := c.UpdateWhile(ctx, list{at("data/1", 1)}, list{at("data/1/own", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.seen) != 1 || len(f.seen[0].GetOperations()) != 2 {
+		t.Fatalf("writes = %v, want one of two operations", f.seen)
+	}
+	for _, op := range f.seen[0].GetOperations() {
+		if op.GetVerb() != storev2alpha1.Verb_UPDATE || len(op.GetIndexes()) != 1 {
+			t.Errorf("the operation is %v", op)
+		}
+	}
+	for _, id := range []string{"data/1", "data/1/own"} {
+		if got, err := c.Get(ctx, "acme", id); err != nil || got.Version != 2 {
+			t.Errorf("%s: %+v, %v", id, got, err)
+		}
 	}
 }

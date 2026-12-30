@@ -42,8 +42,8 @@ use sluis_proto::atoom::transport::v1alpha1::{
     TransportService, TransportServiceExt,
 };
 use sluis_proto::sluis::config::v2alpha1::{
-    Boundary, ClientKey, ClientResource, InstallationClient, KeyPlan, KeyPurposePlan,
-    ResourceScope, TokenLifetime,
+    Boundary, ClientKey, ClientResource, InstallationClient, KeyPlan, KeyPurposePlan, NodeSlotMap,
+    ResourceScope, SlotKey, TokenLifetime,
 };
 use sluis_proto::sluis::exporter::v2alpha1::ExportReport;
 use sluis_proto::sluis::key::v2alpha1::{
@@ -821,6 +821,7 @@ impl World {
             Boundary {
                 name: "dev".into(),
                 issuer: ISSUER.into(),
+                environment: "development".into(),
                 ..Boundary::default()
             }
             .encode_to_vec(),
@@ -1226,6 +1227,49 @@ fn logout_claims(w: &World, aud: &str, lifetime: i64) -> Vec<u8> {
     .unwrap()
 }
 
+/// The key set that `signer` answers with holds the keys of the ring that the `KeyPlan` lists. Without a listed key only a development
+/// boundary has a key set.
+///
+/// verifies: REQ-KEYS-335
+#[tokio::test]
+async fn the_key_set_holds_the_keys_that_the_plan_lists() {
+    let w = World::new().await;
+    let c = w.signer().await;
+    let count = |set: Vec<u8>| {
+        let set: Value = serde_json::from_slice(&set).unwrap();
+        set["keys"].as_array().unwrap().len()
+    };
+    assert_eq!(count(key_set(&c).await), 1);
+    w.store.put(
+        "boundary",
+        "default",
+        Boundary {
+            name: "dev".into(),
+            issuer: ISSUER.into(),
+            environment: "production".into(),
+            ..Boundary::default()
+        }
+        .encode_to_vec(),
+    );
+    assert_eq!(count(key_set(&c).await), 0);
+    // The key that key@ holds, listed for the node of this signer and for another one.
+    let (_, ring) = w.store.ring().unwrap();
+    for (node, want) in [("somewhere-else", 0), (ring.keys[0].node.as_str(), 1)] {
+        let mut plan = KeyPlan::decode_from_slice(&key_plan(false)).unwrap();
+        plan.slot_map = vec![NodeSlotMap {
+            node: node.into(),
+            slots: vec![SlotKey {
+                purpose: "token-signing".into(),
+                public_key: ring.keys[0].spki_der.clone(),
+                ..SlotKey::default()
+            }],
+            ..NodeSlotMap::default()
+        }];
+        w.store.put("key-plan", "default", plan.encode_to_vec());
+        assert_eq!(count(key_set(&c).await), want, "{node}");
+    }
+}
+
 /// A logout token is signed for `session` alone, with the algorithm of the client's ID tokens, `typ` `logout+jwt` and a
 /// lifetime of at most two minutes, whatever the client's `ttl_cap` is; a relying party verifies it with go-jose.
 ///
@@ -1555,7 +1599,7 @@ async fn the_ring_is_created_once_per_boundary_even_when_two_instances_start_tog
     assert_eq!(w.store.writes.lock().unwrap().len(), 1);
 }
 
-/// verifies: REQ-PKI-034
+/// verifies: REQ-PKI-034, REQ-KEYS-337
 /// The key set carries the chain key@ gives: none while key@ has none, then the chain once the token certificate is made,
 /// and the new chain when it is made again; an empty answer afterwards leaves the chain, and it is the chain the key set
 /// serves (the base64 of each certificate, in order).
@@ -1577,7 +1621,22 @@ async fn the_key_set_carries_the_x5c_chain_key_gives_and_follows_it() {
         aws_lc_rs::rand::fill(&mut b).unwrap();
         b
     };
-    let first = vec![rnd(40), rnd(30)];
+    // As much of a certificate as says which key it is for, with a serial number of its own (RFC 5280 section 4.1).
+    let key = w.key.current.lock().unwrap().spki.clone();
+    let certificate = || {
+        let der = |tag: u8, content: &[u8]| {
+            let len = u16::try_from(content.len()).unwrap().to_be_bytes();
+            [&[tag, 0x82, len[0], len[1]], content].concat()
+        };
+        let mut body = der(0xa0, &[0x02, 0x01, 0x02]);
+        body.extend(der(0x02, &rnd(16)));
+        for _ in 0..4 {
+            body.extend(der(0x30, &[]));
+        }
+        body.extend(&key);
+        der(0x30, &der(0x30, &body))
+    };
+    let first = vec![certificate(), rnd(30)];
     *w.key.x5c.lock().unwrap() = first.clone();
     w.clock.advance(11);
     sign(&c, "at+jwt", w.claims("at+jwt", "example-app", 600))
@@ -1591,7 +1650,7 @@ async fn the_key_set_carries_the_x5c_chain_key_gives_and_follows_it() {
     let jwks: Value = serde_json::from_slice(&key_set(&c).await).unwrap();
     assert_eq!(jwks["keys"][0]["x5c"].as_array().unwrap(), &want(&first));
 
-    let second = vec![rnd(41), rnd(31), rnd(20)];
+    let second = vec![certificate(), rnd(31), rnd(20)];
     *w.key.x5c.lock().unwrap() = second.clone();
     w.clock.advance(11);
     sign(&c, "at+jwt", w.claims("at+jwt", "example-app", 600))
@@ -1599,6 +1658,20 @@ async fn the_key_set_carries_the_x5c_chain_key_gives_and_follows_it() {
         .unwrap();
     let jwks: Value = serde_json::from_slice(&key_set(&c).await).unwrap();
     assert_eq!(jwks["keys"][0]["x5c"].as_array().unwrap(), &want(&second));
+
+    // A chain that is for another key is not served.
+    *w.key.x5c.lock().unwrap() = vec![rnd(41), rnd(31)];
+    w.clock.advance(11);
+    sign(&c, "at+jwt", w.claims("at+jwt", "example-app", 600))
+        .await
+        .unwrap();
+    let jwks: Value = serde_json::from_slice(&key_set(&c).await).unwrap();
+    assert!(jwks["keys"][0].get("x5c").is_none());
+    *w.key.x5c.lock().unwrap() = second.clone();
+    w.clock.advance(11);
+    sign(&c, "at+jwt", w.claims("at+jwt", "example-app", 600))
+        .await
+        .unwrap();
 
     // None yet (an empty answer that is not a withdrawal) leaves the chain.
     *w.key.x5c.lock().unwrap() = vec![];

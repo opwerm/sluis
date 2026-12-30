@@ -106,7 +106,9 @@ pub fn command() -> Command {
                 // A thumbprint may begin with `-`. So a forgotten value takes the next flag, which the form check refuses.
                 .allow_hyphen_values(true)
                 .value_parser(label)
-                .help("Leave out the data key wraps of a stolen node: the label of its pair"),
+                .help(
+                    "Leave out the data key wraps for and by a stolen node: the label of its pair",
+                ),
         )
     };
     Command::new("restore")
@@ -166,6 +168,30 @@ fn prepare_flags(c: Command) -> Command {
                 .required(true)
                 .help("The document that is written, a new file"),
         )
+        .arg(
+            value("key-plan", "FILE").required(true).help(
+                "The KeyPlan document that was in force when the archive was made, from the history of the configuration and \
+                 never from beside the archive: only wraps that its nodes made are opened",
+            ),
+        )
+        .arg(
+            value("without-key", "TENANT/PURPOSE/GENERATION")
+                .action(ArgAction::Append)
+                // The tenant of a key of the boundary is `-`.
+                .allow_hyphen_values(true)
+                .value_parser(data_key)
+                .help(
+                    "Leave out a data key that no wrap opens, as a refusal of `prepare` names it. \
+                     What is sealed under it stays closed",
+                ),
+        )
+        .arg(value("without-keys-from", "FILE").help(
+            "Leave out the data keys that the file names, one in a line, as --closed-keys writes them",
+        ))
+        .arg(value("closed-keys", "FILE").help(
+            "Write the names of all data keys that no wrap opens to this new file when there are any: the refusal names the first few. \
+             Without --for-node these are the keys that no node of --key-plan has a wrap of",
+        ))
         .arg(
             value("log", "DIR")
                 .action(ArgAction::Append)
@@ -231,6 +257,16 @@ fn label(of: &str) -> Result<String, &'static str> {
     })
 }
 
+/// The value of `--without-key`.
+fn data_key(of: &str) -> Result<String, &'static str> {
+    if prepare::is_data_key(of) {
+        return Ok(of.to_owned());
+    }
+    Err(
+        "not a data key: TENANT/PURPOSE/GENERATION, or -/PURPOSE/OWNER/GENERATION for one of a KV store or a program",
+    )
+}
+
 /// Runs `restore prepare` or `restore pair`, which read no bootstrap file and dial nothing; None for another command.
 pub fn run_offline(f: &Flags) -> Option<anyhow::Result<()>> {
     match f.matches.subcommand_matches("restore")?.subcommand()? {
@@ -245,7 +281,7 @@ pub fn run_offline(f: &Flags) -> Option<anyhow::Result<()>> {
 fn run_pair(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
     let out = args.get_one::<String>("out").context("--out")?;
     let (content, pair) = pairfile::make()?;
-    input::write_new(&PathBuf::from(out), &content)?;
+    input::write_new("out", &PathBuf::from(out), &content)?;
     let public = URL_SAFE_NO_PAD.encode(pair.key.public().as_bytes());
     let label = pair.recipient.label();
     let mut out = std::io::stdout().lock();
@@ -290,25 +326,48 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         }
         _ => None,
     };
+    // Before a passphrase is asked for.
+    let makers = prepare::read_makers(&path("key-plan").context("--key-plan")?)?;
     let identity = source::KeyFile::unlock(
         &path("identity").context("--identity")?,
         terminal::ask_passphrase,
     )?;
-    // Before the archive is read, so that a person can compare it. Not on standard output, which `--output json` owns.
+    // Before the archive is read, so that a person can compare them. Not on standard output, which `--output json` owns.
+    let mut said = std::io::stderr();
     writeln!(
-        std::io::stderr(),
+        said,
         "--identity is the pair with the label {}",
         identity.label()
     )?;
+    for maker in &makers {
+        writeln!(
+            said,
+            "--key-plan lists the node with the label {}",
+            maker.label()
+        )?;
+    }
     let folder = source::Folder::new(path("from").context("--from")?);
     let logs = logs(args)?;
+    let mut without_keys: BTreeSet<String> = args
+        .get_many::<String>("without-key")
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    if let Some(file) = path("without-keys-from") {
+        without_keys.extend(prepare::read_names(&file)?);
+    }
+    let closed_keys = path("closed-keys");
     let request = prepare::Request {
         boundary: &f.boundary,
         source: &folder,
         archive: flag("archive"),
         identity: &identity,
+        makers: &makers,
         expect_sha384: expect,
         rewrap,
+        without_keys: &without_keys,
+        closed_keys: closed_keys.as_deref(),
         log: logs.as_ref(),
         release: sluis_version::VERSION,
     };
@@ -316,6 +375,7 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         input,
         findings,
         older_wraps_left_out,
+        wraps_passed_over,
     } = prepare::prepare(&request)?;
     let sha384 = input.write_new(&path("out").context("--out")?)?;
     let added = input.added_by_kind();
@@ -326,6 +386,8 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
             "node_thumbprint": input.node_thumbprint, "identity_thumbprint": input.identity_thumbprint,
             "added": added, "withheld": input.withhold.len(),
             "older_wraps_left_out": older_wraps_left_out,
+            "wraps_passed_over": wraps_passed_over,
+            "keys_left_out": input.without_keys,
             "log": findings.as_ref().map(rollforward::Findings::to_json),
         });
         writeln!(out, "{json}")?;
@@ -342,7 +404,21 @@ fn run_prepare(f: &Flags, args: &ArgMatches) -> anyhow::Result<()> {
         if older_wraps_left_out > 0 {
             writeln!(
                 out,
-                "older data key wraps in the archive, for a P-384 key alone: {older_wraps_left_out}; a restore leaves them out"
+                "older data key wraps in the archive: {older_wraps_left_out}; a restore leaves them out"
+            )?;
+        }
+        if wraps_passed_over > 0 {
+            writeln!(
+                out,
+                "data key wraps for --identity that were passed over: {wraps_passed_over}; no node of --key-plan made them, they do \
+                 not open or they hold another key, and another wrap of the same key was opened: find out where they came from"
+            )?;
+        }
+        if !input.without_keys.is_empty() {
+            writeln!(
+                out,
+                "data keys left out because the operator named them: {}; what is sealed under them stays closed",
+                input.without_keys.len()
             )?;
         }
         match &findings {

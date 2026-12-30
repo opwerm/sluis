@@ -31,27 +31,27 @@ A board that joins later, or that lost its pair, takes the same steps 2, 4, 5 an
 
 ## Delete the wraps of a pair that left the plan
 
-The rewrap pass only adds wraps. The wraps of a board or of a recovery key that you take out of the plan stay in the store until the `KeyPlan` has `remove_unlisted_wraps: true`. key@ then deletes the wraps of **every** pair that the plan does not list.
+The wraps for or by a board that you take out of the plan, and those for a recovery key, stay in the store until the `KeyPlan` has `remove_unlisted_wraps: true`. key@ then deletes the wraps for and by **every** pair that the plan does not list.
 
 :::danger
 **There is no way back except an archive.** Look at the list of recipients once more before you publish: a board or a recovery key that is missing there loses its wraps.
 :::
 
 1. **Every board must run with the new plan.** A board that still has the earlier plan writes the wraps again. Nothing is lost then, but they never stay away.
-2. **`key check --wraps` must pass on every board.** Its count `data keys without a wrap for a listed recipient` is 0. It also prints how many wraps are for unlisted recipients.
+2. **`key check --wraps` must pass on every board.** Its count `data keys without a wrap for a listed recipient` is 0. It also prints how many wraps are for or by unlisted pairs. **Before you take a board out of the plan**, look at its line `data keys that would be lost if the node LABEL left now` on another board: it must be 0. The other boards then have wraps of their own.
 3. **Decide what happens to the earlier archives.** An archive from before still holds the wraps, and is the only way back.
 4. **Publish the `KeyPlan` with `remove_unlisted_wraps: true`** to all boards together. Each deleted wrap is an audit fact, `key.wrap.remove`.
-5. **Wait until `key check --wraps` prints `wraps for unlisted recipients: 0`.** key@ begins within a minute or two and cleans at most 60 data keys a minute.
+5. **Wait until `key check --wraps` prints `wraps for or by unlisted pairs: 0`.** key@ begins within a minute or two and cleans at most 60 data keys a minute.
 
 You can leave the switch on. key@ then also deletes the wraps of a pair that leaves the plan later. Take it out before you go back to an earlier plan.
 
-**What key@ does before it deletes.** For each data key, every listed pair must have a wrap, and the board must open its own. Then it reads the wraps and the plan again, and deletes in one write that fails when its own wrap has changed. A data key that lacks a wrap gets it first, and is cleaned in a later pass.
+**What key@ does before it deletes.** For each data key, every listed pair must have a wrap by a listed board, and the board must open the one that it made for itself. Then it reads the wraps and the plan again, and deletes in one write that fails when its own wrap has changed. A data key that lacks a wrap gets it first, and is cleaned in a later pass.
 
 **What stays, and why:**
 
 - **The wraps of a data key whose own wrap does not open on this board.** A wrap is damaged then. The audit log has `key.refuse` with `op: rewrap`, and `what` says `wrap-does-not-open`. The log of key@ names the purpose and the generation. `key check` opens no key, so it cannot name the cause: it only shows that the count stays above 0. Another board that opens its own wrap deletes them.
 - **`data keys with an unlisted wrap that this node cannot compare`** counts the data keys that this board leaves alone: the plan does not list the board itself, or a wrap is not the one of its address.
-- **Wraps of the older form.** key@ never deletes them ([below](#what-is-left-of-the-older-form)).
+- **Wraps of an older form.** key@ never deletes them ([below](#what-is-left-of-the-older-form)).
 
 This protects from now on. Whatever was copied before, from the store or in an archive, still has the wraps that were deleted.
 
@@ -65,6 +65,8 @@ An earlier preview build of sluis closed its keys to P-384 keys alone. **This re
 4. **Make a new archive and rehearse a restore from it** ([When the node's key is lost](/operations/restore/#when-the-nodes-key-is-lost)).
 5. **Update every board** to this release, the card driver too, one board at a time.
 
+**Wraps of the first form for pairs.** The builds that knew pairs before this release made them. This release does not open such a wrap, and there is no move for it: start an installation of such a build new. Its archives are restored with that build alone.
+
 There is no way back to a plan of P-384 keys with this release. Whatever was copied before the move stays open to whoever breaks P-384, and the data keys are the same after it. So an installation that will hold real secrets starts new, with new data keys and with pairs, and does not move to them.
 
 ### What is left of the older form
@@ -72,7 +74,7 @@ There is no way back to a plan of P-384 keys with this release. Whatever was cop
 | What | What this release does |
 |---|---|
 | A `KeyPlan` or a `BackupPlan` with P-384 keys alone | Refuses it, and names the entry and what to list there |
-| A wrap for a P-384 key alone in the store | Leaves it as it is. key@ never opens, writes or deletes it. `key check --wraps` counts it in the line `wraps of a form that this release does not open`, and does not fail for it |
+| A wrap for a P-384 key alone, or one of the first form for pairs, in the store | Leaves it as it is. key@ never opens, writes or deletes it. `key check --wraps` counts it in the line `wraps of a form that this release does not open`, and does not fail for it |
 | A data key that has only such wraps | Refuses every use of it, and makes no new key in its place. `key check --wraps` fails. Go back to the build from before, which still opens it, and finish the move there |
 | An archive that is wrapped for a P-384 key alone | Refuses it by name. Restore it with the build that made it |
 | Such wraps inside an archive for pairs | A restore [leaves them out](/operations/restore/#older-wraps-in-an-archive) and says how many |

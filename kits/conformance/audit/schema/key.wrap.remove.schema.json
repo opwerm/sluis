@@ -149,6 +149,9 @@
       "lost": {
        "$ref": "defs.schema.json#/$defs/lost"
       },
+      "maker": {
+       "$ref": "defs.schema.json#/$defs/ident"
+      },
       "program_key": {
        "$ref": "defs.schema.json#/$defs/ident"
       },

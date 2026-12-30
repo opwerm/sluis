@@ -92,7 +92,7 @@ While `prepare` works, the passphrase and the open pair are in its memory. It wi
 Do this after you make the pair, and again from time to time: run `prepare` with the file over a recent archive, without the three flags of a new node.
 
 ```sh
-store restore prepare --boundary NAME --from DIR --identity recovery-software.age --expect-sha384 HEX --without-log --out drill.json
+store restore prepare --boundary NAME --from DIR --identity recovery-software.age --key-plan key-plan.jws --expect-sha384 HEX --without-log --out drill.json
 ```
 
 - It prints `--identity is the pair with the label` and the label, before it reads the archive. **Compare the label** with the one that you kept for this pair.
@@ -104,10 +104,11 @@ store restore prepare --boundary NAME --from DIR --identity recovery-software.ag
 An archive holds what was there when it was made. A key that was revoked later, a KV secret that was deleted later, and a passkey that [an operator removed](/reference/cli/#the-passkeys-of-a-person) later are in the audit log. Have [a copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) on your own machine and give it to [`store restore prepare`](/reference/cli/#store-restore-prepare), with or without a new node:
 
 ```
-store restore prepare --boundary NAME --from DIR --identity FILE --expect-sha384 HEX --log DIR/main --log-key main.vkey --out prepared.json
+store restore prepare --boundary NAME --from DIR --identity FILE --key-plan FILE --expect-sha384 HEX --log DIR/main --log-key main.vkey --out prepared.json
 ```
 
 - `--identity` is a key that opens the data keys, so the backup recovery key will do.
+- `--key-plan` is the `KeyPlan` document that was in force when the archive was made. Take it from the history of your configuration, and never from the archive or from a node that is not trusted: `prepare` opens only wraps that a node of this plan made. Leave a node out of it, in a copy, only when you know why.
 - `--log` is the folder of one log in the copy. **Its name is the log's id**, as `AuditLog` has it. `--log-key` is that log's `verifier_key`. Give both once for each log and each copy.
 - The log must hold the fact `backup.completed` of the archive, so take the copy after that fact was filed.
 - Take the `store` program of the release that the node ran, or a later one. An older one refuses the log, and a build without a version is older than every release.
@@ -125,7 +126,8 @@ The recovery key opens the data keys only if the KeyPlan listed it before the no
 Keep these off the node while it works, beside the archive and the copy of the log:
 
 - the log's `verifier_key`;
-- the `kid`s of the issuer's published key set (`jwks_uri`): step 6 needs those of the node's token keys.
+- the `KeyPlan` that was in force when the archive was made, for `--key-plan`;
+- the `kid`s of the issuer's published key set (`jwks_uri`): step 7 needs those of the node's token keys.
 
 1. **On the new node**, with store@ stopped, start key@ once. It makes its keys and its pair, then fails because it cannot reach the store, and has written nothing to it. `key check` then prints `wrapping public key:`, `pair public key:` and `pair label:`, and after them fails for the same reason (`check: refused`, exit 3). Both failures are expected here.
 2. **List that pair in the target's KeyPlan:** the label in `recipients`, the public pair in `node_keys`, and the wrapping public key in the slot map, as for every node. The slot map has one entry for a node name. So when the new node has the name of the lost one, its key takes the place of the old one there, and the old pair leaves the other two lists.
@@ -135,23 +137,43 @@ Keep these off the node while it works, beside the archive and the copy of the l
    store restore pair --out restore-pair.json
    ```
 
-4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the [locked file of the recovery pair](#a-recovery-pair-as-a-locked-file) as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, its label, typed from the node's console, as `--for-node-thumbprint`, and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
+4. **On your machine**, run [`store restore prepare`](/reference/cli/#store-restore-prepare) with the [locked file of the recovery pair](#a-recovery-pair-as-a-locked-file) as `--identity`, the public pair of step 3 as `--for-archive`, the node's public pair as `--for-node`, its label, typed from the node's console, as `--for-node-thumbprint`, the earlier `KeyPlan` as `--key-plan`, and [the copy of the audit log](#what-was-withdrawn-after-the-archive). Keep the SHA-384 of the document that it prints.
 5. **Copy the document to the node.** In the steps below, `--identity` is then `restore-pair.json`, and `--prepared FILE --expect-prepared-sha384 HEX` takes the place of `--without-log`.
-6. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete `restore-pair.json`.
+6. **After `apply` and before key@ starts, name the recovery pair on the node.** `plan` and `apply` print its label. Compare it with the one that you kept, and write it as key@'s user into key@'s state directory (on a board, `/var/lib/sluis-state/NAME/key`):
+
+   ```sh
+   printf '%s\n' LABEL | sudo -u sluis-key-NAME tee STATE-DIR/restore-maker >/dev/null
+   ```
+
+   key@ opens the wraps of the document [only while this file is there](/reference/signed-config/#the-pair-that-made-the-wraps-of-a-restore), and removes it when it has made every wrap itself. Without the file it refuses every use of a data key. Do not remove the file by hand: `key check` says `restore not finished` until key@ has done it.
+7. **After the start**, revoke the token keys of the lost node with `sluis key revoke`, reason `lost-board`: until then the new key waits to sign, and a sign-in is refused. Then delete `restore-pair.json`.
 
 The new node starts a new audit log under the same id. Give [its copy of the log](/reference/backup-archive/#the-copy-of-the-audit-log) another, empty destination, and keep the old copy.
 
 ### Older wraps in an archive
 
-An archive of an installation that [moved to pairs](/operations/pairs/#move-an-older-installation) can still hold wraps of data keys for a P-384 key alone. **A restore leaves them out**, because nothing in this release opens one. `prepare`, `plan` and `apply` print how many there are. When a data key has no other wrap, the restore is refused: restore such an archive with the build that made its wraps.
+An archive of an installation that [moved to pairs](/operations/pairs/#move-an-older-installation) can still hold wraps of data keys for a P-384 key alone, and an archive of a build that knew pairs before this release holds wraps of the first form for pairs. **A restore leaves both out**, because nothing in this release opens one. `prepare`, `plan` and `apply` print how many there are. When a data key has no other wrap, the restore is refused: restore such an archive with the build that made its wraps.
+
+### Wraps and keys that are left out
+
+`prepare` opens only what a node of `--key-plan` made. It passes over other wraps for `--identity` and says how many there were. More than 0 is not usual: find out where they came from. When two nodes of the plan made wraps that hold different keys, the item of the data key says which is right, and the other one is passed over.
+
+Two more things are left out and counted: items whose id or value is not one of a wrap, and data keys that have no item of their own or no wrap, which key@ would not use either.
+
+A data key or a wrap with an end date, other index rows or an impossible version is restored without them, and `plan` counts those too.
+
+**A data key that nobody can open stops the restore.** The refusal names it, as `TENANT/PURPOSE/GENERATION`. It can be an unknown key, and also a real one whose wraps are damaged. So look first:
+
+1. Try the archive before this one. When the key is missing there, or opens there, you know more.
+2. When nothing was sealed under the key, give `prepare` the name from the refusal: `--without-key TENANT/PURPOSE/GENERATION`, once for each key. For many keys, let `--closed-keys FILE` write all names, look through them, and give the file back with `--without-keys-from FILE`. The restore then has neither the key nor its wraps. Values that were sealed under it stay closed for ever. `prepare`, `plan` and `apply` say how many keys were left out.
 
 ## When the node was stolen
 
-A restore keeps the data key wraps for pairs as they are in the archive, also those of a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave its wraps out:
+A restore keeps the data key wraps for pairs as they are in the archive, also those for and by a node that is gone: for a node that broke that is right. For a node that was **stolen**, leave them out:
 
 1. Take the node's pair out of the target's KeyPlan: out of `recipients`, `node_keys` and the slot map.
 2. Add `--without-recipient LABEL` to `plan` and `apply`, where `LABEL` is the label of its pair, as the KeyPlan listed it (the `pair label:` of `key check`). Give it once for each stolen node. It works with `--prepared` and with `--without-log`.
-3. **Run `plan` again and read its list** `data key wraps for recipients that the target's KeyPlan does not list`. It has the labels whose wraps the restore would write, each with the number of wraps. Check that no label of the stolen node is left in it: a board that lost its pair and made a new one has two. A node that only broke may stay in the list. When the list is empty, the plan does not print it.
+3. **Run `plan` again and read its list** `data key wraps for or by pairs that the target's KeyPlan does not list`. It has the labels whose wraps the restore would write, each with the number of wraps. Check that no label of the stolen node is left in it: a board that lost its pair and made a new one has two. A node that only broke may stay in the list. When the list is empty, the plan does not print it.
 
 The plan also shows how many wraps are left out, and `restore.started` records the labels.
 

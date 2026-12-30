@@ -16,12 +16,12 @@ import (
 	"sluis.id/actors/key/internal/wrap"
 )
 
-// TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs opens the archive keys in an archive that the Rust library wrote, and in one of the
-// second implementation, with the code that key@ opens a data key with: key@ can wrap for an archive, and open one, with no change to
-// the format of the archive (docs/reference/backup-archive.md).
+// TestTheKeyOfABackupArchiveOpensForItsRecipientsAndIsNoDataKey opens the archive keys in an archive that the Rust library wrote, and
+// in one of the second implementation, with the binding of a data key (docs/reference/backup-archive.md). Whoever makes an archive
+// needs only public keys, so the archive key has the form without a maker, and key@ never opens it as a data key.
 //
 // verifies: REQ-BACKUP-020
-func TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs(t *testing.T) {
+func TestTheKeyOfABackupArchiveOpensForItsRecipientsAndIsNoDataKey(t *testing.T) {
 	dir := filepath.Join("..", "..", "..", "..", "kits", "conformance", "backup")
 	b, err := os.ReadFile(filepath.Join(dir, "archive-vectors.json")) //nolint:gosec // a file of the repository
 	if err != nil {
@@ -80,14 +80,16 @@ func TestTheKeyOfABackupArchiveIsWrappedAsADataKeyIs(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := wrap.Context{Boundary: header.Boundary, Tenant: "-", Purpose: "backup-archive", Generation: 1, Recipient: r.Recipient}
-			key, err := wrap.OpenPair(t.Context(), c, own, r.Enc, r.Wrapped)
+			key, err := own.Open(t.Context(), wrap.Info(c), r.Enc, r.Wrapped)
 			if err != nil {
 				t.Fatalf("%s, %s: %v", name, role, err)
 			}
 			keys = append(keys, key)
-			c.Purpose = "data"
-			if _, err := wrap.OpenPair(t.Context(), c, own, r.Enc, r.Wrapped); !errors.Is(err, pair.ErrOpen) {
-				t.Errorf("%s, %s: the archive key opened as a data key: %v", name, role, err)
+			for _, purpose := range []string{"backup-archive", "data"} {
+				c.Purpose = purpose
+				if _, err := wrap.OpenPair(t.Context(), c, own, own.Public(), r.Enc, r.Wrapped); !errors.Is(err, pair.ErrOpen) {
+					t.Errorf("%s, %s: the archive key opened as a data key of the purpose %s: %v", name, role, purpose, err)
+				}
 			}
 		}
 		if !bytes.Equal(keys[0], keys[1]) {

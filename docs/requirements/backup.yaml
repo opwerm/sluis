@@ -1273,7 +1273,7 @@ requirements:
       - {kind: test-vectors, ref: "two public pair files open to the public halves they name; each changed member, spelling, length and version is refused in its own words"}
   - id: REQ-BACKUP-093
     area: BACKUP
-    statement: "A restore MUST refuse by its name a data key wrap of a form that it does not know."
+    statement: "A restore MUST NOT open a data key wrap of a form that it does not know, nor count one as a wrap that opens a data key."
     rationale: "A form that is guessed from the length of a wrap could be read as another one (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1285,7 +1285,7 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "a wrap with an unknown form is refused by that name, and a wrap of the older form under the name of the pair does not open"}
+      - {kind: integration-test, ref: "a data key whose only wrap has an unknown form is refused, and a wrap of an older form under the name of the new one does not open"}
   - id: REQ-BACKUP-094
     area: BACKUP
     statement: "A restore MUST NOT wrap a data key or the key of an archive for a P-384 key alone."
@@ -1303,8 +1303,8 @@ requirements:
       - {kind: integration-test, ref: "prepare refuses a P-384 key alone for the node and for the archive; plan refuses a prepared document that adds such a wrap"}
   - id: REQ-BACKUP-095
     area: BACKUP
-    statement: "A prepared document MUST have the form `restore-input/2` and name pairs only."
-    rationale: "A document of an older release, `restore-input/1`, wraps for P-384 keys alone (ADR 0101)."
+    statement: "A prepared document MUST have the form `restore-input/3` and name pairs only."
+    rationale: "A document of an older release, `restore-input/1` or `restore-input/2`, has wraps of an older form (ADR 0101)."
     level: MUST
     source: design-decision
     status: done
@@ -1315,7 +1315,7 @@ requirements:
     issues: [835]
     tests: [actors/store/tests/restore_prepare/pairs.rs]
     verification:
-      - {kind: integration-test, ref: "a document of the first form, and one of the second that names a thumbprint or a P-384 key alone, are refused by name"}
+      - {kind: integration-test, ref: "a document of an older form, and one of this form that names a thumbprint or a P-384 key alone, are refused by name"}
   - id: REQ-BACKUP-105
     area: BACKUP
     statement: "A reader of an archive MUST refuse by name an archive that has a recipient of the older method, for a P-384 key alone."
@@ -1336,7 +1336,7 @@ requirements:
       - {kind: test-vectors, ref: "archives with the older method alone and beside a pair are refused as older-method by the Rust reader and by the Go reader of the conformance kit"}
   - id: REQ-BACKUP-106
     area: BACKUP
-    statement: "A restore MUST leave out the data key wraps for a P-384 key alone that an archive holds and say how many they are."
+    statement: "A restore MUST leave out the data key wraps of an older form that an archive holds and say how many they are."
     rationale: "Nothing in this release opens such a wrap, and it would bring back what the pair protects from (ADR 0101)."
     level: MUST
     source: design-decision
@@ -1380,6 +1380,86 @@ requirements:
     verification:
       - {kind: integration-test, ref: "a passkey that was removed after the archive is withheld, one whose removal was refused and one of another tenant are not, and a removal record that names no passkey refuses the log"}
       - {kind: integration-test, ref: "the board leaves a withheld passkey out and refuses a prepared document that withholds an item of a kind that is neither a KV item nor a passkey"}
+  - id: REQ-BACKUP-109
+    area: BACKUP
+    statement: "`store restore prepare` MUST open a data key wrap only when a node of the KeyPlan that the operator gives made it."
+    rationale: "A restore uses only what a node of the installation made, as key@ does (ADR 0091, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/store/tests/restore_prepare/unknown_items.rs
+    verification:
+      - {kind: integration-test, ref: "wraps by an unknown pair are passed over and counted beside one by a node, alone they are refused, and of two different keys by nodes of the plan the item of the data key says which is right"}
+  - id: REQ-BACKUP-110
+    area: BACKUP
+    statement: "A restore MUST take from a prepared document only data key wraps that one pair in recovery_keys of the target's KeyPlan made."
+    rationale: "The board does not trust the document, and key@ would open no wrap by another pair (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/store/tests/restore_prepare/unknown_items.rs
+    verification:
+      - {kind: integration-test, ref: "a document with one wrap by another pair, and one whose wraps are all by a pair that the plan does not list, are refused"}
+  - id: REQ-BACKUP-111
+    area: BACKUP
+    statement: "A restore MUST leave out and count each data key wrap that it cannot read, and refuse with its name each data key that `--identity` cannot open and `--without-key` does not name."
+    rationale: "One item that cannot be read does not stop a restore, and a key that is left out in silence is data that is lost in silence (ADR 0091, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/store/tests/restore_prepare/unknown_items.rs
+    verification:
+      - {kind: integration-test, ref: "ids that do not parse and values that do not decode are counted, a key that nobody opens is refused by name, and with --without-key the rest is restored"}
+  - id: REQ-BACKUP-112
+    area: BACKUP
+    statement: "`store restore prepare` MUST write the names of all data keys that no wrap opens to the file of `--closed-keys` and leave out those that the file of `--without-keys-from` names."
+    rationale: "A refusal names a few keys, and an operator needs all names at once to go on (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/store/tests/restore_prepare/unknown_items.rs
+    verification:
+      - {kind: integration-test, ref: "30 unknown keys are written to a new file, for a new node and without one, and a run that reads it restores the rest; with a wrong KeyPlan no file is written"}
+  - id: REQ-BACKUP-113
+    area: BACKUP
+    statement: "A restore MUST write each data key and each wrap with the version, the index rows, the fields of its address and no end date as key@ gives them, and count those that differed in the archive."
+    rationale: "key@ writes each of them in one way, so a restore needs none of the values that differ (ADR 0091)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: all
+    actors: [store]
+    standards: []
+    issues: [1029]
+    tests:
+      - actors/store/tests/restore_prepare/unknown_items.rs
+    verification:
+      - {kind: integration-test, ref: "an end date before and after now, no index rows, one that is not declared, a version that no store takes and an item of a key with another purpose, generation or maker are each put right and counted"}
   - id: REQ-BACKUP-096
     area: BACKUP
     statement: "`store restore prepare` MUST open the recovery file of a pair that ritueel makes, version 1."

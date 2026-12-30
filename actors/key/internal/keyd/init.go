@@ -251,6 +251,18 @@ func (s *Server) Init(ctx context.Context) error {
 	if err := s.loadPair(); err != nil {
 		return err
 	}
+	// The pair is tried once before anything is sealed for it. A key store that does not answer, such as a card that is locked,
+	// does not stop the start: no wrap is made or opened then either, and each one that this node makes for itself is opened
+	// before it is stored.
+	octx, cancel := context.WithTimeout(ctx, s.openTimeout())
+	err = s.checkPair(octx)
+	cancel()
+	switch {
+	case connect.CodeOf(err) == connect.CodeUnavailable:
+		slog.Warn("this node's pair was not tried at the start: the key store does not answer", "pair_label", s.pairLabel)
+	case err != nil:
+		return err
+	}
 	if err := s.firstWrite(ctx); err != nil {
 		return err
 	}
@@ -265,13 +277,18 @@ func (s *Server) Init(ctx context.Context) error {
 	if s.defaultTenant != "" {
 		s.tenants.Store(s.defaultTenant, struct{}{})
 	}
-	s.audit(ctx, Event{Action: ActionStart, Fields: map[string]any{
+	start := map[string]any{
 		"node": s.cfg.Node, "recipient": s.recipient, "pair": s.pairLabel, "purposes": int64(len(s.keys)),
 		// The KeyPlan and the Boundary this start read, by the digest of each document, so that a reviewer matches them to
 		// the reviewed files and sees a lag (ADR 0005, "Freshness at a cold start"). There is no seq: nothing is signed.
 		"keyplan_sha384": s.plan.last.sha384, "boundary_sha384": s.boundary.last.sha384,
-	}})
+	}
+	if maker := s.restoreMaker(); maker != "" {
+		start["restore_maker"] = maker
+	}
+	s.audit(ctx, Event{Action: ActionStart, Fields: start})
 	s.warnOwnPair(pairs)
+	s.warnRestore(pairs)
 	// The node is listed by its pair: the P-384 half alone does not list it.
 	own := list.labels[s.pairLabel]
 	slog.Info("key@ ready", "boundary", s.cfg.Boundary, "recipient", s.recipient, "pair_label", s.pairLabel, "purposes", len(s.keys),

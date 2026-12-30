@@ -113,7 +113,7 @@ func (s *Server) keyFailure(ctx context.Context, caller, op, purpose string, of 
 		return ce
 	case errors.Is(err, envelope.ErrOpen), errors.Is(err, errNoKey) && forOpen:
 		return s.refuseFor(ctx, caller, op, purpose, of, connect.CodePermissionDenied, reasonOpen, "")
-	case errors.Is(err, errNotWrapped):
+	case errors.Is(err, errNotWrapped), errors.Is(err, errErased):
 		return unavailable(reasonWrap)
 	}
 	slog.Error("data key failure", "op", op, "purpose", purpose, "err", err)
@@ -162,22 +162,11 @@ func (s *Server) Seal(ctx context.Context, req *connect.Request[keyv2alpha1.Seal
 	if err != nil {
 		return nil, s.keyFailure(ctx, caller, "seal", m.GetPurpose(), of, err, false)
 	}
-	generation, err := s.generationOf(ctx, of)
-	if err != nil {
-		return nil, s.keyFailure(ctx, caller, "seal", m.GetPurpose(), of, err, false)
-	}
 	var env []byte
-	seal := func(key []byte) error {
-		var e error
+	err = s.withNewest(ctx, of, m.GetPurpose(), create, func(generation uint32, key []byte) (e error) {
 		env, e = envelope.Seal(key, code, generation, addr, m.GetPlaintext())
 		return e
-	}
-	ref := keyRef{tenant: of.tenant, purpose: m.GetPurpose(), generation: generation, store: of.store, program: of.program}
-	if create {
-		err = s.withKey(ctx, ref, true, seal)
-	} else {
-		err = s.withExistingKey(ctx, ref, seal)
-	}
+	})
 	if errors.Is(err, errNoKey) && !create {
 		return nil, s.refuseFor(ctx, caller, "seal", m.GetPurpose(), of, connect.CodePermissionDenied, reasonGrant, "grant")
 	}
@@ -185,6 +174,46 @@ func (s *Server) Seal(ctx context.Context, req *connect.Request[keyv2alpha1.Seal
 		return nil, s.keyFailure(ctx, caller, "seal", m.GetPurpose(), of, err, false)
 	}
 	return connect.NewResponse(&keyv2alpha1.SealResponse{Envelope: env}), nil
+}
+
+// sealTries is how many generations one Seal tries.
+const sealTries = 4
+
+// withNewest runs fn with the key that a Seal for the owner uses, and makes it when asked and when there is none: only the first key of
+// an owner is made here, and a rotation makes the others. When the newest generation turns out to have been erased, or no wrap of it
+// opens, the generation is chosen again: that costs an open and does not hold up the caller until the next pass. leastOf holds whatever
+// is chosen.
+func (s *Server) withNewest(ctx context.Context, of owner, purpose string, create bool, fn func(generation uint32, key []byte) error) error {
+	var last uint32
+	var lastFirst bool
+	var failed error
+	for range sealTries {
+		generation, first, err := s.generationOf(ctx, of)
+		if err != nil {
+			return err
+		}
+		if generation == last && first == lastFirst {
+			return failed // there is no other
+		}
+		ref := keyRef{tenant: of.tenant, purpose: purpose, generation: generation, store: of.store, program: of.program}
+		use := func(key []byte) error { return fn(generation, key) }
+		if create && first {
+			failed = s.withKey(ctx, ref, true, use)
+		} else {
+			failed = s.withExistingKey(ctx, ref, use)
+		}
+		if failed == nil || of.scope() == "" {
+			return failed
+		}
+		gone := errors.Is(failed, errErased) || !first && errors.Is(failed, errNoKey)
+		if gone {
+			s.cache.forgetNewest(of) // it was remembered or listed, and is not there any more
+		} else if _, closed := s.shutAt.Load(ref); !closed {
+			return failed
+		}
+		last, lastFirst = generation, first
+	}
+	return failed
 }
 
 // opening is one item of an Open that passed its checks.

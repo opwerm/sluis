@@ -63,6 +63,17 @@ func planPayload(t *testing.T, plan *configv2alpha1.KeyPlan) []byte {
 	if plan.GetRemoveUnlistedWraps() {
 		item["remove_unlisted_wraps"] = true
 	}
+	for _, l := range plan.GetLeastGenerations() {
+		of := map[string]any{"generation": l.GetGeneration()}
+		if l.GetStore() != "" {
+			of["store"] = l.GetStore()
+		}
+		if l.GetProgramKey() != "" {
+			of["program_key"] = l.GetProgramKey()
+		}
+		least, _ := item["least_generations"].([]any)
+		item["least_generations"] = append(least, of)
+	}
 	if len(plan.GetRecipients()) > 0 {
 		item["recipients"] = plan.GetRecipients()
 	}
