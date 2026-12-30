@@ -184,6 +184,8 @@ judge() {
         # Trees of Go that neither the other modules nor the Rust workspace read.
         cli/* | actors/ca/* | actors/exchange/* | actors/session/* | actors/writer/* | actors/adapter-upstream-oidc/*) mark go -- "$said" ;;
         tests/auditcatalogue/* | tests/conformance/* | tests/deny/* | tests/deps/* | tests/e2e/* | tests/jwtbcp/* | tests/keys/*) mark go -- "$said" ;;
+        # A test of the release tools reads the glibc floor here (tools/release/pkgs/native_test.go).
+        tools/gen/units/boards_scripts_test.go) mark go tools -- "$said" ;;
         tools/advisories/* | tools/atoom/* | tools/audit/* | tools/checks/* | tools/configjson/* | tools/gen/*) mark go -- "$said" ;;
         tools/harness/* | tools/internal/* | tools/ocsf/* | tools/workflows/*) mark go -- "$said" ;;
         deploy/local/* | deploy/vendor/* | deploy/verify/*) mark go -- "$said" ;;
