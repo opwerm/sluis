@@ -1,0 +1,14 @@
+# The TypeScript of the console's contract, for the pages alone: `just console-gen`. JavaScript with its types beside it, and
+# not TypeScript, because the generated TypeScript has enums, which Node cannot run as they are (the tests do).
+version: v2
+clean: true
+plugins:
+  - local: [node, node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es]
+    out: src/gen
+    opt:
+      - target=js+dts
+      - import_extension=js
+inputs:
+  - directory: ..
+    paths:
+      - ../proto/sluis/console

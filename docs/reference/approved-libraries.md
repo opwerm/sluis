@@ -70,6 +70,7 @@ Go keeps the standard library's defaults: `GOFIPS140` and `fips140` are unset ([
 |---|---|---|
 | `ajv`, its draft 2020-12 build | Configuration against the generated JSON Schema | [ADR 0004](/decisions/0004-the-data-model/#schemas-are-protobuf) |
 | WebCrypto and WebAuthn, the browser's | Cryptography and passkeys in the console's single-page application | [ADR 0017](/decisions/0017-identity-and-sign-in/#passkeys) |
+| `@bufbuild/protobuf` (protobuf-es) | Reading and writing the JSON of the operator API's messages in the pages of the console, and the types that are generated from the contract | [ADR 0027](/decisions/0027-the-console/) |
 | `@connectrpc/connect` (connect-es) | The Connect client of the audit reader's API | [ADR 0028](https://github.com/truvity/audit/blob/master/docs/decisions/0012-search-and-the-reader-api.md) |
 | `jose` | Verifying tokens in the console's single-page application and in the verification demo | [ADR 0017](/decisions/0017-identity-and-sign-in/#context) |
 

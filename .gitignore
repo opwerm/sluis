@@ -18,6 +18,9 @@ go.work.sum
 /site/dist/
 /site/.astro/
 /_site/
+
+# The pages of the console (source in console/)
+/console/dist/
 # The v1 documentation: the newest v1 release tag is checked out here and built under /v1/.
 /v1-src/
 .lycheecache

@@ -1,0 +1,38 @@
+# The pages of the console
+
+The small console of sluis ([ADR 0111](../docs/decisions/0111-a-small-console-shows-the-people-and-ends-access.md)): an operator finds a person, sees where they are signed in and which agents act for them, ends one thing or everything, blocks them, lifts the block and removes a passkey.
+
+This folder makes a bundle of static files. The actor `console` serves it from the root of the console's host and answers the operator API under `/api/`. The contract between the two is `proto/sluis/console/v2alpha1/` and ["The API of the console"](../docs/reference/contracts.md#the-api-of-the-console).
+
+## Work on it
+
+| Recipe | What it does |
+|---|---|
+| `just console-dev` | The built pages on `http://localhost:24680` with a fake server and made-up people |
+| `just console-check` | Everything CI checks: generated types, linter, licences, two equal builds, unit tests and browser tests |
+| `just console-gen` | The types again, after a change of the contract |
+| `just console-shots <folder>` | A picture of every screen, light and dark, 390 and 1440 pixels wide |
+
+`yarn format` in this folder repairs the format.
+
+## What is where
+
+| Path | What it holds |
+|---|---|
+| `src/gen/` | The messages and methods, generated from the contract. Committed, never edited |
+| `src/api.ts`, `src/reasons.ts` | One call of the API, and what the pages say for each reason of a refusal |
+| `src/text.ts`, `src/time.ts`, `src/words.ts`, `src/outcome.ts` | The words, without anything of a page |
+| `src/route.ts` | The addresses of the pages, and the way back after a sign-in |
+| `src/people.tsx`, `src/person.tsx`, `src/actions.tsx` | The pages, and the questions before something ends |
+| `fake/` | The fake server and its people. It is never in the bundle, and a test holds it to that |
+| `test/scenes.ts` | Every screen, once: the accessibility check and the pictures go through this list |
+
+## Rules
+
+- **The policy of the console is exact.** No inline script or style, no `data:` address, no other host and no `eval`. A browser test fails on the first thing that the policy stops.
+- **Nothing of a person is kept.** The one thing in a store of the browser is the address to go back to, in `sessionStorage`, during a sign-in. A handle is in the memory of the open question.
+- **An account is behind the `#` of an address,** as in `/person#corp/1042`. A browser never sends that part, so the account is in no log and in no `Referer`, and the page can still be loaded again and sent to a colleague. An account can hold an e-mail address, so it is never in the path. The title of the window names nobody.
+- **Text from people and other systems goes through `plain`,** and is shown as text. Characters that turn the line or cannot be seen become a mark.
+- **What is not known is said.** A part that failed is never an empty list, and an absent number is never 0.
+- **A new package needs a reason.** The bundle links React and the Protobuf runtime, and nothing else. The licences are checked, and every version is exact.
+- **A new screen goes into `test/scenes.ts`,** and a new action gets a browser test of both its steps.
