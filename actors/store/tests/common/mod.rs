@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime};
 
 use atoom_blocks_state::atoom::state::v1alpha1::{StateServiceClient, StateServiceExt as _};
 use atoom_blocks_state::{Binding, ConfigBinding, Options, Reloaded, Reloader, StateBlock, start};
+use atoom_socket::InProcessConfig;
 use atoom_source::atoom::source::v1alpha1::{
     CapabilitiesRequest, CapabilitiesResponse, ReadRequest, ReadResponse, SourceService,
     SourceServiceExt as _, SourceWatchRequest, SourceWatchResponse, Watch,
@@ -28,8 +29,10 @@ use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, QueryRequest, 
 use atoom_store_memory::MemoryEngine;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
+use connectrpc::interceptor::{Next, UnaryRequest, UnaryResponse};
 use connectrpc::{
-    ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
+    ConnectError, Interceptor, RequestContext, Response, Router, ServiceRequest, ServiceResult,
+    ServiceStream,
 };
 use sluis_kit::{Allow, Identities, ServerConfig, dial, refusal, refusal_reason};
 use sluis_proto::atoom::common::v1alpha1::IndexEntry;
@@ -48,7 +51,7 @@ use store::audit::{AuditEvent, AuditSink, Auditor};
 use store::bridge::Bridge;
 use store::config::rules::{Declared, SetRules};
 use store::grant::KeyOpener;
-use store::host::{self, AuditEvents, SluisRules, SluisValues};
+use store::host::{self, AuditEvents, ServedValues, SluisRules};
 
 use config_support::{LOCAL, put};
 
@@ -292,6 +295,7 @@ pub struct F {
     pub docs: Docs,
     pub caller: Arc<Mutex<&'static str>>,
     pub durable: MemoryEngine,
+    pub durable_lists: DurableLists,
     pub temp: MemoryEngine,
     pub key: Arc<FakeKey>,
     pub secrets: Arc<Secrets>,
@@ -322,12 +326,37 @@ pub async fn wait_for(path: &Path) {
 
 /// What a fixture is started over: the documents, the secret source, the stores and the audit sink, each of which a test
 /// may prepare before the start.
+/// The `Query` calls of the durable driver, which a listing makes: counted, and refused as a driver that is down refuses them while `down` is set.
+#[derive(Clone, Default)]
+pub struct DurableLists {
+    pub calls: Arc<AtomicUsize>,
+    pub down: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl Interceptor for DurableLists {
+    async fn intercept_unary(
+        &self,
+        req: UnaryRequest,
+        next: Next<'_>,
+    ) -> Result<UnaryResponse, ConnectError> {
+        if req.ctx.path().is_some_and(|p| p.ends_with("/Query")) {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.down.load(Ordering::SeqCst) {
+                return Err(ConnectError::new(ErrorCode::Unavailable, "down"));
+            }
+        }
+        next.run(req).await
+    }
+}
+
 pub struct Parts {
     pub docs: Docs,
     pub secrets: Arc<Secrets>,
     pub sink: RecSink,
     pub durable: MemoryEngine,
     pub temp: MemoryEngine,
+    pub durable_lists: DurableLists,
 }
 
 impl Parts {
@@ -338,6 +367,7 @@ impl Parts {
             sink: RecSink::default(),
             durable: MemoryEngine::new(),
             temp: MemoryEngine::new(),
+            durable_lists: DurableLists::default(),
         }
     }
 }
@@ -376,7 +406,7 @@ fn options(
         .closed_for_maintenance(closed),
         host::identify,
     )
-    .values(SluisValues)
+    .values(ServedValues)
     .config_set(SetRules::new(BOUNDARY).recording(declared))
     .events(AuditEvents::new(
         BOUNDARY,
@@ -389,8 +419,11 @@ fn options(
     .clock(move || block_clock())
     // store/memory is lossy; the test binds it to the durable class on purpose, as atoom's kit does.
     .durable(
-        Binding::new(atoom_socket::in_process(p.durable.clone().router()))
-            .allow_lossy_for_durable(),
+        Binding::new(atoom_socket::in_process_with(
+            p.durable.clone().router(),
+            InProcessConfig::new().with_interceptor(p.durable_lists.clone()),
+        ))
+        .allow_lossy_for_durable(),
     )
     .temp(Binding::new(atoom_socket::in_process(
         p.temp.clone().router(),
@@ -487,6 +520,7 @@ impl F {
             docs: p.docs,
             caller,
             durable: p.durable,
+            durable_lists: p.durable_lists,
             temp: p.temp,
             key,
             secrets: p.secrets,

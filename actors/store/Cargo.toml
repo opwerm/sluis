@@ -69,6 +69,8 @@ tracing = "0.1"
 zeroize = "1"
 
 [dev-dependencies]
+# The trait of an interceptor, with which a test counts and refuses the calls of a driver (tests/common).
+async-trait = "0.1"
 # A pseudo-terminal, on which the question for a passphrase is tested (tests/restore_prepare/locked.rs).
 rustix = { version = "1", features = ["pty", "termios"] }
 store = { path = ".", features = ["test-audit-timeout"] }

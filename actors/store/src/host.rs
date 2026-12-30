@@ -11,6 +11,8 @@
 //! - [`AuditEvents`], the events hook: the block's events as sluis's audit facts, `store.start`, `store.refused`, `store.reload` and
 //!   `store.reload.refused`.
 
+use std::cell::RefCell;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -256,6 +258,21 @@ impl<G: GrantOpener> Rules for SluisRules<G> {
 /// another's key. The block has checked the envelope's version and size; store@ never opens it.
 pub struct SluisValues;
 
+/// The most bytes of a value that the serving store@ takes. An answer is at most 4 MiB, so no item may come near that. The
+/// largest legitimate values are those of `VerifierKeyCache`, a key set that exchange read from an issuer (1 MiB at most) with
+/// its issuer and time, and of `KvVersion`, 256 KiB of data in its envelope.
+pub const ITEM_MAX: usize = 3 << 19;
+
+/// [`SluisValues`] of the serving store@: a value of at most [`ITEM_MAX`] bytes. The restore command keeps [`SluisValues`], so that
+/// an archive with an item from before the limit is still restored.
+pub struct ServedValues;
+
+impl Values for ServedValues {
+    fn check(&self, kind: &Kind, tenant: &str, id: &str, value: &[u8]) -> bool {
+        value.len() <= ITEM_MAX && SluisValues.check(kind, tenant, id, value)
+    }
+}
+
 impl Values for SluisValues {
     fn check(&self, kind: &Kind, tenant: &str, id: &str, value: &[u8]) -> bool {
         if kind.declaration().treatment.as_known() == Some(Treatment::TREATMENT_SEALED) {
@@ -382,9 +399,28 @@ impl<A: AuditSink> AuditEvents<A> {
     }
 }
 
+tokio::task_local! {
+    /// The refusal that [`held`] keeps back.
+    static HELD: RefCell<Option<Event>>;
+}
+
+/// Runs `f` with the record of a refused call kept back: it is handed back, not told. For a call that may be asked again, so
+/// that only the answer the caller gets leaves a `store.refused`.
+pub(crate) async fn held<F: Future>(f: F) -> (F::Output, Option<Event>) {
+    HELD.scope(RefCell::new(None), async {
+        let out = f.await;
+        (out, HELD.with(|h| h.borrow_mut().take()))
+    })
+    .await
+}
+
 impl<A: AuditSink> Events for AuditEvents<A> {
     fn emit(&self, event: Event) -> BoxFuture<'_, ()> {
         Box::pin(async move {
+            if matches!(event, Event::Refused { .. }) && HELD.try_with(|_| ()).is_ok() {
+                HELD.with(|h| *h.borrow_mut() = Some(event));
+                return;
+            }
             if let Some(fact) = self.fact(event) {
                 self.audit.emit(fact).await;
             }

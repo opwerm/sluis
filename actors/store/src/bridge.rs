@@ -36,6 +36,39 @@ use sluis_registry::Class;
 
 use crate::host;
 
+/// The most bytes of items that one page of a listing holds, but for a single item that is larger: an answer is read up to 4 MiB,
+/// and no count of items keeps a page under that.
+const PAGE_BYTES: usize = 3 << 20;
+/// The items of a page when the request names no number: the block's default.
+const PAGE_DEFAULT: i32 = 100;
+
+/// About how many bytes an item takes in an answer.
+fn item_size(i: &st::Item) -> usize {
+    let address = i
+        .address
+        .as_option()
+        .map_or(0, |a| a.kind.len() + a.tenant.len() + a.id.len());
+    let indexes: usize = i
+        .indexes
+        .iter()
+        .map(|e| e.name.len() + e.value.len() + 8)
+        .sum();
+    address + i.value.len() + indexes + 64
+}
+
+/// How many of the first items fit a page: one at least.
+fn fitting(items: &[st::Item]) -> usize {
+    let mut size = 0;
+    items
+        .iter()
+        .take_while(|i| {
+            size += item_size(i);
+            size <= PAGE_BYTES
+        })
+        .count()
+        .max(1)
+}
+
 /// `sluis.store.v2alpha1.StoreService` over the block.
 pub struct Bridge {
     block: Arc<StateBlock>,
@@ -43,6 +76,78 @@ pub struct Bridge {
 }
 
 impl Bridge {
+    /// The block's `List` as it is, with the record of a refusal kept back ([`host::held`]).
+    async fn list_once(
+        &self,
+        ctx: &RequestContext,
+        req: &st::ListRequest,
+    ) -> (Result<st::ListResponse, ConnectError>, Option<Event>) {
+        let body = wire(req);
+        let view = match view_of::<st::ListRequest>(&body) {
+            Ok(v) => v,
+            Err(e) => return (Err(e), None),
+        };
+        let (answer, refused) = host::held(
+            self.block
+                .list(ctx.clone(), ServiceRequest::from_parts(&view, &body)),
+        )
+        .await;
+        (answer.map(|r| r.body), refused)
+    }
+
+    /// The block's `List`, with a page that ends by size too. The page is asked for again with fewer items when it holds too many
+    /// bytes: the token of the answer is then the one of the shorter page.
+    ///
+    /// It is also asked for again when the block has no answer, because the answer of its driver has the same bound and a page of
+    /// large items passes it. The block says the same of a driver that is down, so a page of one item is asked for first: without
+    /// an answer to that too, the store is taken as down and is not asked again. A walk that ends in a page leaves no record of a
+    /// refusal, and one that fails leaves one.
+    async fn list_sized(
+        &self,
+        ctx: &RequestContext,
+        mut req: st::ListRequest,
+    ) -> Result<st::ListResponse, ConnectError> {
+        let mut one: Option<st::ListResponse> = None;
+        loop {
+            let asked = if req.page_size == 0 {
+                PAGE_DEFAULT
+            } else {
+                req.page_size
+            };
+            let (answer, refused) = self.list_once(ctx, &req).await;
+            let failed = match answer {
+                Ok(got) => {
+                    let fits = fitting(&got.items);
+                    if got.items.len() <= fits {
+                        return Ok(got);
+                    }
+                    req.page_size = i32::try_from(fits).unwrap_or(1);
+                    continue;
+                }
+                Err(e) => e,
+            };
+            if failed.code == ErrorCode::Unavailable && asked > 1 {
+                if one.is_none() {
+                    let mut small = req.clone();
+                    small.page_size = 1;
+                    one = self.list_once(ctx, &small).await.0.ok();
+                }
+                if let Some(page) = one.take() {
+                    req.page_size = asked / 4 + 1;
+                    if req.page_size <= 1 || req.page_size >= asked {
+                        return Ok(page);
+                    }
+                    one = Some(page);
+                    continue;
+                }
+            }
+            if let Some(event) = refused {
+                self.events.emit(event).await;
+            }
+            return Err(failed);
+        }
+    }
+
     /// The bridge onto `block`. `events` hears the refusals of `GetSignedConfig`, the one call the block does not answer; the
     /// block tells its own hook every other one.
     #[must_use]
@@ -245,13 +350,7 @@ impl sv::StoreService for Bridge {
             consistency: r.consistency.to_i32().into(),
             ..st::ListRequest::default()
         };
-        let body = wire(&req);
-        let view = view_of::<st::ListRequest>(&body)?;
-        let got = self
-            .block
-            .list(ctx, ServiceRequest::from_parts(&view, &body))
-            .await?
-            .body;
+        let got = self.list_sized(&ctx, req).await?;
         Response::ok(sv::ListResponse {
             items: got.items.into_iter().map(to_sluis_item).collect(),
             next_page_token: got.next_page_token,

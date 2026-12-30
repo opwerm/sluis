@@ -3791,6 +3791,7 @@ name = "store"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "atoom-blocks-state",
  "atoom-common 0.42.0",
  "atoom-socket 0.42.0",
