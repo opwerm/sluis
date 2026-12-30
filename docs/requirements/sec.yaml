@@ -603,7 +603,7 @@ requirements:
     rationale: "A state change a form or a link can make is open to cross-site requests (ADR 0027, REQ-SEC-016)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     runtimes: all
     standards: []

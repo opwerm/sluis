@@ -23,6 +23,7 @@ impl Commands for Entry {
         );
         let (front, suffix) = match f.matches.get_one::<String>("front").map(String::as_str) {
             Some("audit") => (Front::Audit, "-audit"),
+            Some("console") => (Front::Console, "-console"),
             _ => (Front::Identity, ""),
         };
         let socket = if f.socket.as_os_str().is_empty() {
@@ -46,6 +47,11 @@ impl Commands for Entry {
             .transpose()
             .context("--socket-gid: a numeric group id")?;
         let sockets = Sockets::under(&run_dir, &boundary);
+        let bundle = f
+            .matches
+            .get_one::<String>("bundle")
+            .filter(|b| !b.is_empty())
+            .map(PathBuf::from);
         entry::serve(
             Config {
                 boundary,
@@ -54,6 +60,7 @@ impl Commands for Entry {
                 socket_mode: mode,
                 socket_gid: group,
                 sockets,
+                bundle,
                 release: sluis_version::VERSION.to_owned(),
             },
             shutdown_signal(),
@@ -75,10 +82,17 @@ fn main() {
         .arg(
             Arg::new("front")
                 .long("front")
-                .value_parser(["identity", "audit"])
+                .value_parser(["identity", "audit", "console"])
                 .default_value("identity")
                 .global(true)
-                .help("The route set: identity, or audit (the audit front of ADR 0028)"),
+                .help("The route set: identity, audit (the audit front of ADR 0028), or console (the console's host, ADR 0111)"),
+        )
+        .arg(
+            Arg::new("bundle")
+                .long("bundle")
+                .value_name("DIR")
+                .global(true)
+                .help("The files of the console's pages; needed by the front console, and refused by the others"),
         )
         .arg(
             Arg::new("socket-mode")

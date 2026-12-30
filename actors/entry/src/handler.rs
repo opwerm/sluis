@@ -14,6 +14,7 @@ use http::{HeaderMap, Method, Response, StatusCode};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body, Incoming};
 use sluis_kit::{Client, correlation, dial};
+use sluis_proto::sluis::console::v2alpha1::{OperatorServiceClient, PeopleServiceClient};
 use sluis_proto::sluis::exchange::v2alpha1::{ExchangeServiceClient, TokenExchangeRequest};
 use sluis_proto::sluis::kv::v2alpha1::KvServiceClient;
 use sluis_proto::sluis::persons::v2alpha1::PersonsServiceClient;
@@ -30,6 +31,8 @@ use sluis_proto::sluis::r#type::v2alpha1::HttpReply;
 
 use crate::Sockets;
 use crate::audit::{Auditor, Request};
+use crate::bundle::{Bundle, File};
+use crate::console;
 use crate::discovery::Source;
 use crate::kv;
 use crate::limit::{Limit, Limiter, client_of, client_of_assertion, forwarded_ip};
@@ -97,6 +100,9 @@ pub(crate) struct State {
     /// The operator's services of `session`, on the same socket as its sign-in service.
     operator: sessions::Clients,
     reader: ReaderServiceClient<sluis_kit::Transport>,
+    console: console::Clients,
+    /// The files of the console's pages: on the console front, and on no other.
+    bundle: Option<Bundle>,
     docs: Source,
     limiter: Limiter,
     audit: Auditor,
@@ -119,11 +125,12 @@ impl State {
             .await;
     }
 
-    pub(crate) fn new(front: Front, s: &Sockets, audit: Auditor) -> Self {
+    pub(crate) fn new(front: Front, s: &Sockets, bundle: Option<Bundle>, audit: Auditor) -> Self {
         let session: Client = dial(&s.session);
         let exchange: Client = dial(&s.exchange);
         let kv: Client = dial(&s.kv);
         let reader: Client = dial(&s.reader);
+        let console: Client = dial(&s.console);
         Self {
             front,
             session: SessionServiceClient::new(session.transport(), session.config()),
@@ -134,6 +141,11 @@ impl State {
             exchange: ExchangeServiceClient::new(exchange.transport(), exchange.config()),
             kv: KvServiceClient::new(kv.transport(), kv.config()),
             reader: ReaderServiceClient::new(reader.transport(), reader.config()),
+            console: console::Clients {
+                operator: OperatorServiceClient::new(console.transport(), console.config()),
+                people: PeopleServiceClient::new(console.transport(), console.config()),
+            },
+            bundle,
             docs: Source::new(&s.store),
             limiter: Limiter::new(s),
             audit,
@@ -158,6 +170,13 @@ enum Done {
         /// `Cache-Control` of a public document.
         public: bool,
     },
+    /// An answer of `console` as JSON, with the cookies that it sets.
+    Console {
+        body: Bytes,
+        cookies: Vec<HeaderValue>,
+    },
+    /// A file of the console's pages.
+    File(File),
 }
 
 /// Handles one request: the correlation id, the route, the audit record, the security headers.
@@ -190,8 +209,10 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
         };
         // S-3 (ADR 0030): an answered health probe is not an audit fact, or an idle installation would write
         // a record every few seconds. A health request that is refused (a wrong method, a query, a body) is
-        // not a probe, and a refused connection never reaches here; both stay audited.
-        if !(route == HEALTH_ROUTE && status == 200) {
+        // not a probe, and a refused connection never reaches here; both stay audited. A file of the console's pages is the same for
+        // everybody and says nothing of who asked, so an answered one is no fact either: anybody could make the records of it. What
+        // the page then does is a call of the API, and each of those has its record.
+        if !(matches!(route, HEALTH_ROUTE | console::PAGE_ROUTE) && status == 200) {
             state
                 .audit
                 .request(Request {
@@ -208,7 +229,7 @@ pub(crate) async fn handle(state: &State, req: http::Request<Incoming>) -> Reply
                 })
                 .await;
         }
-        crate::headers::secure(reply, &id, trace.route, &relax)
+        crate::headers::secure(reply, &id, state.front, trace.route, &relax)
     })
     .await
 }
@@ -249,6 +270,28 @@ fn finish(done: Done) -> Result<(Reply, crate::headers::Relax), Refuse> {
                 h.insert(
                     http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
                     HeaderValue::from_static("*"),
+                );
+            }
+            Ok((resp, crate::headers::Relax::None))
+        }
+        Done::Console { body, cookies } => {
+            let mut resp = Response::new(Full::new(body));
+            let h = resp.headers_mut();
+            h.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            for c in cookies {
+                h.append(SET_COOKIE, c);
+            }
+            Ok((resp, crate::headers::Relax::None))
+        }
+        Done::File(f) => {
+            let mut resp = Response::new(Full::new(f.body));
+            let h = resp.headers_mut();
+            h.insert(CONTENT_TYPE, HeaderValue::from_static(f.content_type));
+            if f.hashed {
+                // The name changes with the content. Everything else is `no-store`, the page above all: it names the files.
+                h.insert(
+                    CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
                 );
             }
             Ok((resp, crate::headers::Relax::None))
@@ -681,6 +724,27 @@ async fn route(
             method_ok(&parts.method, &[Method::POST], "POST")?;
             audit_search(state, &parts.headers, query, body).await
         }
+        (Front::Console, path) if console::is_api(path) => {
+            trace.route = console::API_ROUTE;
+            let method = console::Method::of(path).ok_or(Refuse::new(404, "route"))?;
+            method_ok(&parts.method, &[Method::POST], "POST")?;
+            console::admit(&parts.headers)?;
+            // Counted before a byte of the body is read, by the address alone, as for the operator's services of the identity front:
+            // `entry` opens no cookie.
+            state
+                .limiter
+                .address(Limit::ConsoleAddress, &parts.headers)
+                .await?;
+            console_call(state, method, &parts.headers, query, body).await
+        }
+        (Front::Console, path) => {
+            trace.route = console::PAGE_ROUTE;
+            method_ok(&parts.method, &console::PAGE_METHODS, "GET, HEAD")?;
+            no_body(&body)?;
+            // The query is the page's own to read, as `/callback` does, and nothing here looks at it.
+            let bundle = state.bundle.as_ref().ok_or(Refuse::new(500, "bundle"))?;
+            Ok(Done::File(bundle.get(path).clone()))
+        }
         _ => Err(Refuse::new(404, "route")),
     }
 }
@@ -807,6 +871,29 @@ async fn sessions_call(
     Ok(Done::Json {
         body: Bytes::from(reply),
         public: false,
+    })
+}
+
+/// A call of the console's API (ADR 0111). The cookies of the console and the headers that say where the call comes from go to `console`,
+/// which decides.
+async fn console_call(
+    state: &State,
+    method: console::Method,
+    headers: &HeaderMap,
+    query: &str,
+    body: Incoming,
+) -> Result<Done, Refuse> {
+    if !query.is_empty() {
+        return Err(Refuse::new(400, "unknown_parameter"));
+    }
+    let passed = console::passed(headers)?;
+    let raw = read_json(headers, body, console::BODY_MAX).await?;
+    let request = console::request(method, &raw).map_err(bad)?;
+    let (body, cookies) =
+        console::call(&state.console, request, opts().with_headers(passed)).await?;
+    Ok(Done::Console {
+        body: Bytes::from(body),
+        cookies,
     })
 }
 

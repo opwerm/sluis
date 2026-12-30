@@ -18,6 +18,7 @@ An address never changes its meaning. A new kind of error gets a new address.
 
 - **`type` says which kind of error it is.** Compare it as text. A program does not need to open it.
 - **`code` is there on the Connect services only,** those of KV, sessions, persons and the audit search. It is the [Connect code](/reference/contracts/#connect-codes), and it tells apart two errors that have the same status.
+- **`reason` is there on the API of the console only.** Its pages choose their next step by it, for example a new sign-in ([The API of the console](/reference/contracts/#the-api-of-the-console)).
 - **The answer does not say why.** It is the same for a thing that you may not see and for a thing that does not exist, and it repeats nothing of your request. The operator finds the reason in the audit log, by the correlation id in the header `Atoom-Correlation-Id`.
 
 The token, device authorization and revocation endpoints do not use these types. They answer with `error` and `error_description`, as OAuth asks ([OAuth and OpenID Connect endpoints](/reference/contracts/#oauth-and-openid-connect-endpoints)).
