@@ -1652,6 +1652,11 @@ local-restore-smoke:
 # local-lost-node-smoke stolen` also takes the lost node out of the KeyPlan and leaves its wraps out. The installation
 # that stays is the new node's, with a new audit log. It acts only on a project whose containers this checkout made. Needs
 # Docker. The job `smokes-browser` of CI runs the form `stolen`, last.
+#
+# `withdrawn` is another run, on a new installation (`just local-up`, at most ten minutes before): two more nodes join
+# (`local.sh add-node`), the third is stolen, and an operator withdraws it with `sluis key revoke --node` and goes through the steps of
+# docs/security/incident-response.md, "A board", with the exit code of each command checked. Nothing is restored. CI does not
+# run it.
 local-lost-node-smoke *variant:
     CGO_ENABLED=0 go build -o dist/local/person ./tests/e2e/person
     SSL_CERT_FILE=.cache/local/ca/ca.pem dist/local/person lost-node {{ variant }}
