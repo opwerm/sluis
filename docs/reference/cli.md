@@ -52,8 +52,9 @@ The CLI owns no mechanics that a neighbour owns. The card driver behind `sluis n
 | `sluis node status NODE [--socket PATH]` | The card driver's status: whether it holds the PIN | Nothing | 0, 1, 2, 3 |
 | `sluis key revoke --kid KID --reason REASON [--out FILE]` | Nothing | A key revocation declaration, to `FILE` or standard output | 0, 2 |
 | `sluis key revoke --declaration FILE [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration; the issuer's discovery document and key set, and `entry`'s | The revocations, through key@ on the node it runs on, and whether the keys left the key sets | 0, 1, 2, 3, 5 |
+| `sluis key revoke --node NODE --reason REASON [--confirm-node NODE] [--even-if-keys-are-lost] [--kid KID ...] [--out FILE] [--socket PATH] [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The KeyPlan and the data key wraps, through key@ on the node it runs on; the issuer's discovery document and key set, and `entry`'s | The revocations of the node's keys and of its pair, through key@; the declaration to `FILE` | 0, 1, 2, 3, 5 |
 | `sluis key revoke --check (--declaration FILE \| --kid KID ...) [--issuer URL] [--entry-socket PATH] [--wait DURATION]` | The declaration file or the keys; the issuer's discovery document and key set, and `entry`'s | Whether the keys left the key sets; nothing is delivered | 0, 1, 2, 5 |
-| `sluis key rotate --store NAME` or `--program-key PROGRAM.KEY`, `[--generation N] [--socket PATH]` | The keys of the recipients and the generations of the key, through key@ | The next generation of the data key of one KV store or of one key of a program, through key@ on the node it runs on | 0, 1, 2, 3 |
+| `sluis key rotate --store NAME` or `--program-key PROGRAM.KEY`, `[--generation N] [--socket PATH]` | The keys of the recipients and the generations of the key, through key@ | The next generation of the data key of one KV store or of one key of a program, through key@ on the node it runs on | 0, 1, 2, 3, 6 |
 
 ### How each command is tested
 
@@ -69,6 +70,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | `audit verify` | `just local-smoke` and `just local-person-smoke` verify the log of the run, and the first also refuses a copy with every entry bundle changed | |
 | `node unlock`, `node status` | `just local-cli-smoke`: where no card driver runs, the commands fail and claim no state, and `unlock` sends no PIN it was not given | [REQ-KEYS-086](/requirements/keys/#REQ-KEYS-086), [REQ-DEPLOY-045](/requirements/deploy/#REQ-DEPLOY-045) |
 | `key revoke --kid`, `--declaration`, `--check` | `just local-cli-smoke`: the declaration is delivered for a key that does not exist (revoked, audited, absent from the public key set), delivered again as `already revoked`, and `--check` as the forwarder's user confirms it absent from both key sets and exits 5 for a key the installation publishes | |
+| `key revoke --node` | `just local-cli-smoke`: key@ of the installation refuses a node that its KeyPlan does not have, and nothing is delivered. `go test`: the command against a stand-in for key@, and the call against key@ with three nodes: the declaration, each check, a delivery that stops half way | [REQ-KEYS-349](/requirements/keys/#REQ-KEYS-349), [REQ-KEYS-352](/requirements/keys/#REQ-KEYS-352) |
 | `key rotate` | `just local-kv-smoke`: as root in a container of the installation, a new generation of the key of the store `dev`; `sluis kv rewrap` then moves its values. `go test`: against a stand-in for key@, and the call against key@ with two nodes and against `kv` | [REQ-KV-034](/requirements/kv/#REQ-KV-034) |
 
 On the local installation the confirmation cannot read both key sets in one process: key@'s admin socket serves root only and `entry`'s socket serves only the forwarder's user. `--declaration` run as root therefore ends with exit 5 and `entry`'s key set `unknown`, and `--check` run as the forwarder's user reads both.
@@ -183,7 +185,7 @@ An operator revokes keys in two steps and a check ([0041](/decisions/0041-a-comp
 
 1. **`sluis key revoke --boundary B --kid KID --reason REASON [--out FILE]`** writes the declaration for the keys: `--kid` is an RFC 7638 thumbprint and is repeated for each key, and `REASON` is `compromise`, `suspicion`, `lost-board` or `drill`. It names keys, never a purpose. A key id that is not a thumbprint, a key named twice or another reason exits 2. `--allow-unknown` lets key@ revoke keys it does not know, such as a lost board's own keys.
 2. **The ceremony publishes it** as the plain document `key-revocation-declaration.jws` of the boundary's config source, which key@ reads itself and takes without a signature: only owners write the source, and key@ keeps a revoked key revoked even if the entry later leaves the source ([Declarations](/reference/signed-config/#declarations)). This is a normal configuration update. A declaration can also go straight to a node, in step 3.
-3. **`sluis key revoke --boundary B --declaration FILE`** runs on any node of the boundary, as root, and delivers the declaration, a plain document, to key@'s admin socket (`--socket PATH` names another). It prints each key with `revoked` or `already revoked`. A refusal of key@ exits 3 with its reason and path: `schema`, `other-boundary`, `wrapping-key` or `unknown-kid`; a signed document is refused as not plain. A key@ that cannot be reached, or an audit fact that key@ could not make durable, exits 1; in the second case the keys are revoked. A declaration that key@ took in part exits 1 and prints each key as `revoked` or `not yet revoked`: deliver the same declaration again to complete it.
+3. **`sluis key revoke --boundary B --declaration FILE`** runs on any node of the boundary, as root, and delivers the declaration, a plain document, to key@'s admin socket (`--socket PATH` names another). It prints each key with `revoked` or `already revoked`. A refusal of key@ exits 3 with its reason and path: `schema`, `other-boundary`, `wrapping-key` or `unknown-kid`, and for a node that the declaration withdraws those of [a stolen board](#a-stolen-board); a signed document is refused as not plain. Each node of the declaration is printed by the label of its pair, with `withdrawn` or `already withdrawn`. A key@ that cannot be reached, or an audit fact that key@ could not make durable, exits 1; in the second case the keys are revoked, and key@ keeps the fact and sends it again by itself, about every 15 seconds and after a restart ([REQ-KEYS-360](/requirements/keys/#REQ-KEYS-360)). A declaration that key@ took in part exits 1 and prints each key as `revoked` or `not yet revoked`: deliver the same declaration again to complete it.
 
 **The confirmation.** After the delivery the command checks that the keys have left every key set a verifier can be given ([REQ-KEYS-088](/requirements/keys/#REQ-KEYS-088), [0009](/decisions/0009-export/#confirmation), [0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/#confirmation)). It does not trust a report: it fetches two addresses, the way a relying party does, and needs every revoked key absent from both:
 
@@ -217,6 +219,42 @@ This ends with exit code 5 and the line `sluis key revoke: the keys are revoked 
 
 **`sluis key revoke --boundary B --check (--declaration FILE | --kid KID ...)`** is the second look. It delivers nothing and asks key@ nothing: it reads the keys from the plain declaration file or from `--kid`, and runs the confirmation. A delivery again with the same declaration is a retry that completes what a failure stopped, and a revocation key@ has seen is never taken back, so `--check` is the way to look again later. The same flags and exit codes apply: 0, 5, and 2 for a usage error.
 
+#### A stolen board
+
+**`sluis key revoke --boundary B --node NODE --reason lost-board`** withdraws a board that was stolen or lost, as root on any board that is left. `NODE` is its name in the slot map of the KeyPlan, or the label of its pair. The command asks key@ what the KeyPlan has of the node, writes one declaration that names every signing key of its slots and its pair, and delivers it ([REQ-KEYS-352](/requirements/keys/#REQ-KEYS-352)). It does not wait for the reviewed change of the KeyPlan. From then on, on every board that reads the same store:
+
+- no new data key and no rewrap makes a wrap for the node ([REQ-KEYS-346](/requirements/keys/#REQ-KEYS-346)), and no wrap that it made for another board is opened ([REQ-KEYS-347](/requirements/keys/#REQ-KEYS-347));
+- the node gets no PIN, and no PIN is taken from it ([REQ-KEYS-348](/requirements/keys/#REQ-KEYS-348));
+- its signing keys are revoked, as with `--kid`, and the confirmation above runs for them.
+
+**Nothing is deleted.** The wraps that the node has already stay until the KeyPlan drops it and says [`remove_unlisted_wraps`](/reference/signed-config/#wraps-for-or-by-pairs-that-are-not-listed). The command ends with what is left to do, in the order of [the steps for a stolen board](/security/incident-response/#a-board): the boards that are to run it too, the declaration for the config source, or its file with `--out FILE`, the entries that leave the KeyPlan (`default.recipients[I]`, `default.node_keys[I]` and `default.slot_map[I]`, with their values), and the new data keys of the KV stores and of the programs.
+
+**The checks.** key@ refuses, writes nothing and the command exits 3 with the reason:
+
+| Reason | What it means |
+|---|---|
+| `unknown-node` | The KeyPlan of this node has no node of that name or label |
+| `this-node` | The node is the one that the command runs on: use a board that is left |
+| `last-board` | No other board of the KeyPlan is left that no declaration on this board withdraws. An entry that only the store has does not count here, because it does not say who wrote it. Put a board in its place first, or revoke the keys with `--kid` and take the board out of the KeyPlan |
+| `keys-lost` | Data keys would be lost: this board can open them now, or another one can, and none that is left could after the withdrawal. The command names up to 64 of them. It also says how many of them have a wrap for a recovery key of the KeyPlan. `--even-if-keys-are-lost` goes on all the same; a restore with that recovery key can then bring back those, and only those ([the way back](/security/incident-response/#a-data-key-that-waits)) |
+| `recovery-recipient`, `unknown-recipient` | Only with `--declaration`: the document names a recovery key, or a pair that the KeyPlan does not list (`allow_unknown: true` admits it) |
+
+**The count takes up to a minute** when keys would be lost ([REQ-KEYS-356](/requirements/keys/#REQ-KEYS-356)). A board makes its own wrap of a key that it has not used, such as that of a tenant of another board, only once an hour. So key@ first looks at every data key and makes the wraps that are missing, and then counts. When the minute ends before that, the command says that the number may still fall: run it again, and it goes on from there. A board opens about 40 data keys in a minute. Those of which it has no wrap of its own come first, so several runs are needed only when there are many such keys. A key that only the stolen board has counts too, also when nothing of yours is sealed under it: use `--even-if-keys-are-lost` when the count does not fall and the board is really stolen.
+
+**Boards that only the store calls withdrawn** are named on the screen, and in `only_stored` of the JSON output. They count as boards that are left. When somebody withdrew them on another board, run the command for them on this board too: only a declaration that a board has counts there.
+
+**Signing keys that the slot map does not list** are not in the declaration, and the command revokes none of them by itself. When the signing ring gives the node such keys, the command says how many there are and names up to 64 of them, on the screen before it asks for the name and again in its answer, each with the command that revokes it: the same one with `--kid KID`, and with `--even-if-keys-are-lost` when it had that flag ([REQ-KEYS-359](/requirements/keys/#REQ-KEYS-359)). In the JSON output they are `unlisted_keys`, with `unlisted_count`. Look first whether the key is of this board: the ring lies in the store and proves nothing, so the key may be that of a healthy board. A key that the slot map lists for another board, or that this board holds, is not named. An empty list proves nothing either. When the ring cannot be read, the command says so (`ring_unread`) and goes on.
+
+**The name is given twice.** A pair that is withdrawn never comes back, so the command asks to type the node's name again. Where there is no terminal, `--confirm-node NODE` gives it; another name, or neither, exits 2 and nothing is done.
+
+**A KeyPlan with no slot map** does not say which signing keys a node has. Then name the node by the label of its pair and each of its keys with `--kid`; `--kid` also adds a key to those of the slot map.
+
+**The other boards** learn of a withdrawal from its item in the store. The board that took the declaration keeps it in its own state and writes the item again when somebody deletes it, and so does each board that reads the declaration in its config source ([REQ-KEYS-350](/requirements/keys/#REQ-KEYS-350)). So put it there too, once every board runs a release that knows `recipients:` ([Declarations](/reference/signed-config/#declarations)). An older release refuses the document, and goes on making wraps for the stolen board. With more than two boards, run the command on each board that is left, so that each one keeps the withdrawal itself.
+
+**One boundary at a time.** The command withdraws the board in the boundary of `--boundary` alone. Repeat it for each boundary that the board was in.
+
+A delivery that stopped half way exits 1 and prints what is not yet done. Give the same command again: it completes it.
+
 :::note[Proposed]
 Two points are open. On the serverless and Kubernetes runtimes `entry` has no socket on the node, and the command reaches its live key set as those runtimes are built ([#1714](https://github.com/truvity/sluis/issues/1714)); until then `--entry-socket` is the only way and the address is `could not tell` without it. Where `exporter@` publishes the static document, the command is to name that address apart from `entry`'s key set behind the forwarder, and to read the purge from the report ([#1453](https://github.com/truvity/sluis/issues/1453), [#1454](https://github.com/truvity/sluis/issues/1454)).
 :::
@@ -227,23 +265,39 @@ Two points are open. On the serverless and Kubernetes runtimes `entry` has no so
 
 **When a node refuses to seal** because the newest generation is gone (`key.refuse` with `what: generation-gone`), run the command on that node. Another one may never have opened the generation that is gone, and could make its number again with another key. When the node is away, first set `least_generations` in the `KeyPlan` to the number that is gone.
 
-1. **Start the generation** with the command. It prints the number: `store dev: generation 2 of its key is made.` `--generation N` names the number that is wanted, so that a repeat makes no second key: the number that is the newest one already is answered as `was there already`. Without it, each call makes one more.
-2. **Move the older values.** A program does it itself, when it opens a value and seals it again. For a KV store use [`sluis kv rewrap NAME --generation N`](#the-key-value-store), as a person whom policy allows `kv.rewrap` on the store. Wait before it until key@ of every node knows the new generation: at its next pass over the wraps, after one minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Until then another node may still seal a write under the older generation, which stays readable. With `--generation` the command exits 1 when a page was sealed under an older one: run it again.
+1. **Start the generation** with the command. It prints the number: `store dev: generation 2 of its key is made.` `--generation N` names the number that is wanted, so that a repeat makes no second key: the number that is the newest one already is answered as `was there already`, and nothing is made. Without it, each call makes one more.
+2. **Move the older values.** A program does it itself, when it opens a value and seals it again. For a KV store use [`sluis kv rewrap NAME --generation N`](#the-key-value-store), as a person whom policy allows `kv.rewrap` on the store. Wait before it until key@ of every node knows the new generation: at its next pass over the wraps, after one minute at the most, or, when a pass fails, when its cache ends (`cache_ttl` of the `KeyPlan`). Until then another node may still seal a write under the older generation, which stays readable. With `--generation` the command exits 1 when a page was sealed under another one. After an older one, run it again. After a newer one that you did not make, somebody else can have its key: the command says whether its number goes into `least_generations`, as for exit 6, or is too far above for that.
 
 3. **Name the generation in the `KeyPlan`** with [`least_generations`](/reference/signed-config/#the-least-generation-of-a-key), so that no board that starts later goes back to an older key.
 
-A generation at which something stands already is passed over, so the number can be more than one above the newest.
+A generation at which something stands already is passed over, so the number can be more than one above the newest, and at most 1024 above it ([a generation that is too far](/reference/signed-config/#a-generation-that-is-too-far)).
 
 Exit 3 is a refusal of key@, and nothing was made:
 
 | Reason | What it says |
 |---|---|
 | `no-key` | The store has no key: it is misspelt, or nothing was written to it yet |
-| `generation` | `--generation` is neither the newest number nor the next one |
+| `generation` | `--generation` is neither the newest number nor the next one, or none of the 1024 numbers above the newest is free: then set `least_generations` in the `KeyPlan` to a higher number and run it again |
 | `recipient` | A node that the `KeyPlan` lists has published no wrapping key, or this node is not listed. A new key would open on fewer nodes than the old one |
 | `schema` | The name is not the name of a store |
 
-A key@ that cannot be asked, or cannot reach its store or driver, exits 1. So does an audit fact that key@ could not make durable: the new generation stands then, and the command says its number.
+**Exit 6: the generation is made, and the rotation is not finished.** The command says `generation 2 is made, but 1001 stands above it, and another board may use it: this is NOT finished.` This board did not go above 1001, because it does not open it, because it was too far before, or because it came while the command ran. Another board may open it. It then gives this board a wrap, and both seal under 1001, which a stolen board can have made ([REQ-KEYS-361](/requirements/keys/#REQ-KEYS-361)). Set `least_generations` to the number that the command names in the `KeyPlan` on every board, then rotate again directly after: until then a board that has read the entry refuses to seal for this key, or seals under that number. When the command names the same number again, this board has not read the new `KeyPlan` yet: wait a minute, and try again. When nobody made a key there, this costs one or two more rotations, and nothing else. The number is at most 1024 above the new generation.
+
+**Never give `--generation` the number that exit 6 named.** It makes nothing. A board that uses that generation answers `was there already`, and exits 0.
+
+**`was there already` says only that this board uses that generation.** Nothing was made, and key@ does not say who made it. It is a good one when a rotation of yours printed the number, and only then. `finished` in the JSON output says as little about that: it says that nothing stands at most 1024 above the generation. It is no word about the other boards either when the command names a generation that stands far above.
+
+The command takes a rotation as finished only when key@ says so ([REQ-KEYS-364](/requirements/keys/#REQ-KEYS-364)). When it says that `key@ on this board does not say if another generation stands above it`, the exit code is 6 too, and no number is named. Either key@ made the generation and could not read the store after that, or it is older than the command and does not look. Run the command again with `--generation` and the number that it printed. When it says the same, update key@ on this board first, and run it once more.
+
+**When the command names a generation that stands far above,** by more than 1024, its number has **no place in `least_generations`**, because an entry is never lowered ([REQ-KEYS-363](/requirements/keys/#REQ-KEYS-363)). The one exception is a number that a board which is left [sealed under](/security/incident-response/#a-board). The board that you ask passes it over, and so does every board that starts. A board that runs may have taken it earlier, by a generation between the two that is gone now, and it seals under it until it starts again. So this does not change the exit code of this board, and you look at the others: run the command that is printed, with `--generation N`, on every other board. It must say `was there already`. A board that refuses with `generation` is still on another one: restart key@ there, and run it again.
+
+**Exit 0 speaks of the store as it is now.** While somebody else can still write the store, a generation that was taken away can come back, and nothing reports it when a board takes it again. First end that access, then rotate. Only `least_generations` holds the boards to your generation: when a board ever sealed under a higher number than the store shows, [name the highest one first](/security/incident-response/#a-board).
+
+Exit 1 has three causes, and the command says which one:
+
+- **key@ cannot be asked,** or cannot reach its store or driver. Nothing was made. Run the command again.
+- **The node opens no generation that it can go on from** (`wrap`). Nothing was made: it goes above no number that it does not know. Run the command again: each run goes past up to 16 generations that do not open. When the answer stays the same, run it on another node, or put the number of the newest generation that is yours into `least_generations` and rotate then.
+- **key@ could not make the audit fact durable.** The new generation stands, and the command says its number. Repeat with `--generation` and that number: without it, the repeat makes one more generation.
 
 There is no command that removes an older generation, and nothing starts a new one by itself.
 
@@ -314,7 +368,7 @@ All three take `--boundary`, as `token` does. They take no `--secret-fd`, becaus
 - **After a restore, read the metadata again.** Every etag is another one ([`MaintenanceMode.mark`](https://github.com/opwerm/sluis/blob/main/proto/sluis/store/v2alpha1/maintenance.proto)), so an `--if-match` from before the restore is refused. Version numbers are not marked and can repeat: a `--cas`, or `--versions` without `--if-match`, that was kept from before can fit a version written since. The restore command is planned.
 - **What is destroyed is named, and no command asks a question.** `delete`, `undelete` and `destroy` have no default version: `--versions` names them, up to 100 (`2` or `2,3`). `destroy` takes the whole secret only with `--secret` and an etag. A deleted value stays until it is destroyed: nothing removes it by itself yet ([REQ-KV-011](/requirements/kv/#REQ-KV-011)).
 - **Settings.** What is not given stays as it is. `--max-versions 0` goes back to the number of the store, `--delete-version-after 0` is never, and the pairs of `--custom` replace all that are there. Custom metadata is not a place for a secret: it is an argument, and `metadata` prints it.
-- **`rewrap`** goes through all pages of the store and prints how many versions it has seen, how many it moved and the lowest generation that a page was sealed under. It exits 1 when that is older than `--generation N`, or older than the generation of another page: a key@ did not know the new key yet. Run it again; what is done stays done, and a run with nothing to do changes nothing.
+- **`rewrap`** goes through all pages of the store and prints how many versions it has seen, how many it moved and the lowest generation that a page was sealed under. It exits 1 when a page was sealed under a newer generation than `--generation N`: then the number you gave is not the newest one ([exit 6](#sluis-key-rotate) says what to do). It also exits 1 when the lowest one is older than `--generation N`, or older than the generation of another page: a key@ did not know the new key yet. Run it again; what is done stays done, and a run with nothing to do changes nothing.
 - **The changes are sent again too,** as `put` is, because each names the state it asks for: a repeat finds it there and succeeds. When the attempts run out, the same command can be run again. `destroy --secret` differs: after an attempt that was cut off, `not found` (exit 1) says that no secret is at the path, not that this command removed it.
 - **A refusal says no more than sluis does.** A path that is not there and a path that a rule closes give the same answer, unless policy allows the caller the path. No message holds a value or a token.
 
@@ -453,7 +507,7 @@ With `--log`, `prepare` checks each copy (the signature of the newest checkpoint
 - every item of a KV secret with a `kv.delete` or `kv.destroy` record left out: the secret and all its versions;
 - every passkey with a `person.passkey_remove` record of the outcome `success` left out ([0106](/decisions/0106-an-operator-takes-one-passkey-of-a-person-away/)).
 
-It prints, and does not write into the document: the keys to revoke; the secrets withheld; the passkeys withheld, each with its tenant and its id; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
+It prints, and does not write into the document: the keys to revoke; the nodes to withdraw; the secrets withheld; the passkeys withheld, each with its tenant and its id; the secrets written, their settings changed or undeleted since; the KV stores whose data key was rotated; the certificates installed; the number of sign-ins and of passkeys added; and the number of records that no key of the archive opens because their tenant is newer than the archive, and how many of those may be deletions or revocations, which are not applied.
 
 The three flags of the new node are given together or not at all:
 
@@ -461,7 +515,9 @@ The three flags of the new node are given together or not at all:
 - `--for-node-thumbprint` is the label of that pair (`pair label:`), typed from the node's console and not copied with the file: whoever replaces the pair would get every data key. A value that is not a label is a usage error (exit 2);
 - `--for-archive` is the public pair of [`store restore pair`](#store-restore-pair), made on the board for this restore. The archive key is wrapped for it, and the board opens the archive with its private halves.
 
-A P-384 key alone is refused for `--for-node` and `--for-archive` (exit 3), and its thumbprint for `--for-node-thumbprint` (exit 2).
+A P-384 key alone is refused for `--for-node` and `--for-archive` (exit 3), and its thumbprint for `--for-node-thumbprint` (exit 2). A pair that [was withdrawn](#a-stolen-board) is refused for `--for-node` (exit 3), whether the audit log or an entry of the archive says so ([REQ-BACKUP-115](/requirements/backup/#REQ-BACKUP-115)): the restored store would withdraw it again, so make a new pair on the node.
+
+**The wraps of a withdrawn node stay.** `prepare` warns about each withdrawn node that the archive has data key wraps for or by: its label, how many there are, and whether the audit log says that it was withdrawn or only an entry of the archive, which proves nothing (`withdrawn_with_wraps` in the JSON output). It leaves none of them out. For a node that was really stolen, give the label as `--without-recipient` to `plan` and `apply`.
 
 **Which wraps are opened.** For each data key, `prepare` opens every wrap for `--identity` that a node of `--key-plan` made, and takes the key that the item of the data key names. A wrap by any other pair, one that does not open, and one that holds another key are passed over and counted (`wraps_passed_over` in the JSON output). Items that are no wrap by their id or their value are left out, and `plan` counts them (`unreadable_wraps_left_out`).
 
@@ -573,7 +629,7 @@ It prints, for each kind, the items, how many were written, were already there o
 4. Start store@, then the other actors.
 5. Give each KV store a new data key with `sluis key rotate`.
 6. Wait one hour before users are let in: spent grants and replay guards are not restored.
-7. With a new node: revoke the token keys of the lost node with [`sluis key revoke`](#sluis-key-revoke), reason `lost-board`. Until then the restored signing ring counts the lost node's key as active, and the new key waits to sign.
+7. With a new node: revoke the token keys of the lost node with [`sluis key revoke`](#sluis-key-revoke), reason `lost-board`; `--node` withdraws a node that the KeyPlan still lists beside another one. Until then the restored signing ring counts the lost node's key as active, and the new key waits to sign.
 
 **Expiry.** The plan digest does not depend on the clock. An item can expire after the plan, or between a stop and a resume. Such an item is not written, or is gone at the read-back, and that is not a mismatch.
 
@@ -597,6 +653,7 @@ A finished restore is not run again: the command says so and exits 3.
 | 3 | Refused by a check or by policy: a schema error, a failed `doctor` or `config check` line, a hand-off answer that fails the requester's checks, a refused sign-in or token. |
 | 4 | Refused by key@ or the card: a card that is locked or blocked, a PIN not delivered, a store that refuses the key's policy. |
 | 5 | Not confirmed: `sluis key revoke` delivered the declaration, and a key set a verifier can be given still lists a revoked key or could not be checked. The `outcome` is `failed`. |
+| 6 | Not finished: `sluis key rotate` made the generation, and one that stands above it can take its place, or key@ does not say that there is none. The `outcome` is `failed`. |
 | 10, 11, 12 | `key status` and `doctor` only: notice, alert and critical. The highest finding wins. |
 
 ## JSON output
@@ -610,7 +667,7 @@ Every object has these members:
 | `output` | The version of this format, `1`. |
 | `command` | The command, such as `key install`. |
 | `exit_code` | The exit code the command returns. |
-| `outcome` | `done`, `refused`, `usage` or `failed`, matching the exit code; `done` for 10 to 12, and `failed` for 5. |
+| `outcome` | `done`, `refused`, `usage` or `failed`, matching the exit code; `done` for 10 to 12, and `failed` for 5 and 6. |
 | `reasons` | When refused: the codes, such as the hand-off contract's or a schema path. |
 | `error` | When failed or a usage error: a message for a person. Its wording is not part of the format. |
 
@@ -635,8 +692,8 @@ And these where they apply:
 | `logout` | `logout` | `{ "issuer", "revoked", "removed" }`: `revoked` is `true` when the issuer took the refresh token, `removed` when the cache held a sign-in that is now gone. `issuer` is left out with `--local` or nothing signed in, unless `--issuer` named it. |
 | `audit` | `audit verify` | The result of audit's command: `{ "origin", "size", "root_hash", "checkpoints", "entries" }` ([audit's reference](https://github.com/truvity/audit/blob/master/docs/reference/audit-verify.md)). | <!-- terms-allow: origin (the C2SP checkpoint origin line) -->
 | `node` | `node unlock`, `node status` | `{ "node", "locked", "pin_retries" }`; no PIN. `node unlock` prints it after the PIN was taken, so `locked` is `false` (and has no `pin_retries`); `node status` prints what the driver says, with `pin_retries` left out when the driver cannot read the counter. |
-| `revoke` | `key revoke` | `{ "written" }` for the declaration; for the delivery `{ "keys": [{ "kid", "already" }], "audited", "confirmation" }` (a declaration has no sequence, [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). `confirmation`, which `--check` prints alone, is `{ "confirmed", "rounds", "kids", "warnings", "addresses": [{ "name", "address", "state", "issuer", "issuer_source", "keys", "listed", "found_by_key", "age", "reason" }] }`: `name` is `public` or `entry`, `state` is `absent`, `listed` or `unknown`, `issuer_source` is `entry` or `flag`, `keys` is the number of keys the set listed, and `reason` is a short sentence about what went wrong, never a value of the answer. |
-| `rotate` | `key rotate` | `{ "store" or "program_key", "generation", "already", "audited" }`: the store or the key of a program, the newest generation of it now, whether that one was there before the call, and whether the audit fact is durable |
+| `revoke` | `key revoke` | `{ "written" }` for the declaration; for the delivery `{ "keys": [{ "kid", "already" }], "audited", "confirmation" }` (a declaration has no sequence, [0071](/decisions/0071-no-configuration-is-signed-each-reader-trusts-the-source-it-reads-and-a-revocation-seen-is-never-taken-back/)). `confirmation`, which `--check` prints alone, is `{ "confirmed", "rounds", "kids", "warnings", "addresses": [{ "name", "address", "state", "issuer", "issuer_source", "keys", "listed", "found_by_key", "age", "reason" }] }`: `name` is `public` or `entry`, `state` is `absent`, `listed` or `unknown`, `issuer_source` is `entry` or `flag`, `keys` is the number of keys the set listed, and `reason` is a short sentence about what went wrong, never a value of the answer. A declaration that withdraws nodes adds `recipients`: `[{ "recipient", "already", "unknown", "pending" }]`. `--node` adds `node`: `{ "name", "recipient", "left", "keys_lost", "lost", "keys_recoverable", "declaration", "key_plan": [{ "path", "value" }], "remove_unlisted_wraps" }`, where `left` names the boards that are left, `keys_recoverable` is how many of the lost data keys have a wrap for a recovery key, and `key_plan` the entries that are to leave the KeyPlan, each whole. |
+| `rotate` | `key rotate` | `{ "store" or "program_key", "generation", "already", "audited", "finished", "above", "far" }`: the store or the key of a program, the newest generation of it now, whether that one was there before the call, whether the audit fact is durable, whether the rotation is finished (which does not say who made the generation), with exit code 6 only the generation that stands above it, when key@ names one, and, when there is one, the lowest generation that stands more than 1024 above it |
 
 Members are lower-case words with underscores; times are RFC 3339 in UTC; the object is not in canonical form. A new member is not a new version, so a reader ignores a member it does not know; a member renamed, removed or changed in meaning is version 2.
 

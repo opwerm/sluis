@@ -11,6 +11,8 @@ Proposal: [issue #798](https://github.com/truvity/sluis/issues/798).
 
 > **Amended 2026-12-24 by [0086](/decisions/0086-the-wrap-of-a-kv-stores-key-has-the-store-as-its-scope/).** Under "What KV is", no store is named `-`; the wrap of a store's key is bound with the store as its scope.
 
+> **Amended 2026-12-30 by [0112](/decisions/0112-a-stolen-board-is-withdrawn-by-one-declaration-and-only-the-keyplan-deletes-its-wraps/).** The newest generation of a store's key is the highest one that is at most 1024 above the one below it.
+
 ## Context
 
 An installation on a few boards needs a key-value store for static secrets, like the key-value stores of OpenBao and AWS SSM, with an audit record of every access. External Secrets (ESO) must read it, from sluis itself and not from a cloud parameter store, so that a board installation needs no cloud for its consumers.

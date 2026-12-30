@@ -1917,8 +1917,8 @@ requirements:
   - id: REQ-KEYS-262
     area: KEYS
     split_from: REQ-KEYS-092
-    statement: "The command that revokes keys MUST also revoke a data key generation and a recipient that a declaration names, as KeyRevocation items."
-    rationale: "A declaration names each exact key, and the first version declares signing keys only, so generations and recipients come with their revocation after it (ADR 0041)."
+    statement: "The command that revokes keys MUST also revoke a data key generation that a declaration names, as a KeyRevocation item."
+    rationale: "A declaration names each exact key; it names signing keys and nodes (REQ-KEYS-352) today, so a generation comes with its revocation after them (ADR 0041)."
     level: MUST
     source: design-decision
     status: planned
@@ -1928,7 +1928,7 @@ requirements:
     standards: []
     features: ["design"]
     verification:
-      - {kind: integration-test, ref: "the command declares a data key generation and a recipient with one node stopped; the items exist and the generation and the recipient are refused"}
+      - {kind: integration-test, ref: "the command declares a data key generation with one node stopped; the item exists and the generation is refused"}
   - id: REQ-KEYS-093
     area: KEYS
     statement: "A peer MUST release a PIN only to a board that the KeyPlan lists and KeyRevocation does not revoke."
@@ -1949,12 +1949,14 @@ requirements:
     rationale: "A lost or stolen board must not receive access to any data key made after its revocation (ADR 0041)."
     level: MUST
     source: design-decision
-    status: planned
+    status: done
     milestone: parity
     issues: [1365]
     runtimes: ["bare-metal"]
+    actors: [key]
     standards: []
     features: ["design"]
+    tests: [actors/key/internal/keyd/withdrawn_test.go, actors/key/internal/keyd/withdrawn_paths_test.go]
     verification:
       - {kind: integration-test, ref: "revoke a board: a new data key has no wrap for it and the other boards still open it"}
   - id: REQ-KEYS-095
@@ -2104,8 +2106,10 @@ requirements:
     rationale: "A lost or stolen board must not keep access to the data keys it already received (ADR 0041)."
     level: MUST
     source: design-decision
-    status: planned
-    milestone: parity
+    # Withdrawn 2026-12-30 (ADR 0112): an item does not say who wrote it, so no deletion follows from one. The wraps of a board go when
+    # the reviewed KeyPlan no longer lists it and says remove_unlisted_wraps.
+    status: withdrawn
+    superseded_by: [REQ-KEYS-351]
     issues: [1365]
     runtimes: ["bare-metal"]
     standards: []
@@ -4607,8 +4611,9 @@ requirements:
     issues: [1029]
     tests:
       - actors/key/internal/keyd/restoremaker_test.go
+      - actors/key/internal/keyd/withdrawn_board_test.go
     verification:
-      - {kind: integration-test, ref: "a restored node without the file opens nothing; with it, it opens the values, makes its own wraps, deletes the others and removes the file, and then opens none by that pair"}
+      - {kind: integration-test, ref: "a restored node without the file opens nothing; with it, it opens the values, makes its own wraps, deletes the others and removes the file, but not while it is withdrawn"}
   - id: REQ-KEYS-333
     area: KEYS
     statement: "key@ MUST refuse every use of a data key while each wrap for its own node that opens holds another key than the item of that data key names."
@@ -4729,12 +4734,14 @@ requirements:
     tests:
       - actors/key/internal/keyd/generations_test.go
       - actors/key/internal/keyd/putright_test.go
+      - actors/key/internal/keyd/generation_step_test.go
+      - actors/key/internal/keyd/foundlog_test.go
     verification:
-      - {kind: integration-test, ref: "the newest generation is gone or incomplete, for a node that knows it and for a new one; a least generation that was never made is refused, and no key is made"}
+      - {kind: integration-test, ref: "the newest generation is gone or incomplete, for a node that knows it and for a new one; a least generation that was never made is refused, and no key is made; the journal line names the key"}
   - id: REQ-KEYS-340
     area: KEYS
-    statement: "A rotation of the key of a KV store or of a program MUST make the first generation that has no item and is above the newest one that opens, above the least one of the KeyPlan and above each one that this process has opened."
-    rationale: "The number of a generation is used for one key only, and a number that is taken does not stop a rotation (ADR 0047)."
+    statement: "A rotation of the key of a KV store or of a program MUST make the first generation that has no item and is above the newest one that this node takes and opens, above the least one of the KeyPlan and above each one within the rule of REQ-KEYS-354 that this process has opened."
+    rationale: "The number of a generation is used for one key only, a number that is taken does not stop a rotation, and one that this node does not open does not move it up (ADR 0047)."
     level: MUST
     source: design-decision
     status: done
@@ -4746,6 +4753,7 @@ requirements:
     tests:
       - actors/key/internal/keyd/generations_test.go
       - actors/key/internal/keyd/putright_test.go
+      - actors/key/internal/keyd/generation_step_test.go
     verification:
       - {kind: integration-test, ref: "a rotation when the newest generation is gone, and with items or whole keys at the next generations and at the highest"}
   - id: REQ-KEYS-341
@@ -4829,6 +4837,129 @@ requirements:
       - actors/key/internal/keyd/generations_test.go
     verification:
       - {kind: integration-test, ref: "each of the three fields is changed; after one pass the item is as it was, with its index row, and the change is in the audit log"}
+  - id: REQ-KEYS-346
+    area: KEYS
+    statement: "key@ MUST make no wrap for a node that a revocation withdraws while the KeyPlan still lists it, on every path that writes a wrap."
+    rationale: "A stolen board leaves the KeyPlan by a reviewed change that takes time; an item that does not parse counts, and a store that does not answer is a refusal (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - actors/key/internal/keyd/withdrawn_paths_test.go
+    verification:
+      - {kind: integration-test, ref: "a new key, a rotation, a missing wrap, a bad wrap that is put right and a key made again: none writes a wrap for the node, also when it is withdrawn while a pass runs"}
+  - id: REQ-KEYS-347
+    area: KEYS
+    statement: "key@ MUST NOT open a wrap that a withdrawn node made for another node, nor make a data key as a withdrawn node."
+    rationale: "Whoever holds the board could choose the data keys of the others; a key that has no other wrap waits and is not made anew, so nothing is lost (ADR 0041, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - actors/key/internal/keyd/withdrawn_paths_test.go
+      - actors/key/internal/keyd/generation_step_test.go
+    verification:
+      - {kind: integration-test, ref: "a key that only the withdrawn node wrapped is refused and stays; it opens again when an undeclared item is gone; a seal passes over a generation that it made, without a failed try"}
+  - id: REQ-KEYS-348
+    area: KEYS
+    statement: "key@ and the card driver MUST give no PIN to a withdrawn node and take none from it."
+    rationale: "A stolen board that reconnects would open its card, and one that answers a locked board could feed it wrong PINs (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - actors/key/internal/keyd/withdrawn_paths_test.go
+      - drivers/key/yubikey-piv/keyplan_pair_test.go
+    verification:
+      - {kind: integration-test, ref: "a withdrawn board asks and answers: both are refused, also when the store has lost the item, and the card is never asked"}
+  - id: REQ-KEYS-349
+    area: KEYS
+    statement: "key@ MUST refuse a withdrawal on its admin socket that names itself, a recovery key or the last node that is left, or that would lose a data key, unless root accepts that loss."
+    rationale: "A withdrawal is never taken back, so one mistake must not leave an installation without its data; only declared withdrawals count for the last node, because an item alone must not stop the command (ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - actors/key/internal/keyd/withdrawn_board_test.go
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "each check refuses and writes nothing; the data keys that would be lost are named, and counted for a recovery key; undeclared items for every node stop neither the command nor the document"}
+  - id: REQ-KEYS-350
+    area: KEYS
+    statement: "key@ MUST hold a withdrawal that it took from its admin socket or its config source, and write its item again when the store lacks it."
+    rationale: "A stolen board must not come back because an item is gone, and a delivery that stopped half way is completed by the same one (ADR 0071, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - kits/go/pinrelease/declaration_test.go
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "store@ fails between the items: the withdrawal holds, and the same delivery completes it; the item is deleted: it holds, also after a restart, and is written again"}
+  - id: REQ-KEYS-351
+    area: KEYS
+    statement: "key@ MUST delete no wrap because of a revocation, and remember no withdrawal that it knows from the store alone."
+    rationale: "An item of the store does not say who wrote it: it may cost service and never data, so only the reviewed KeyPlan says which wraps go (ADR 0101, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - actors/key/internal/keyd/withdrawn_paths_test.go
+      - actors/key/internal/keyd/withdrawn_board_test.go
+    verification:
+      - {kind: integration-test, ref: "items for every pair of the plan, with remove_unlisted_wraps on: no wrap changes, every value opens, and all is as before when the items are gone"}
+  - id: REQ-KEYS-352
+    area: KEYS
+    statement: "`sluis key revoke --node` MUST withdraw a node with one declaration of its signing keys and its pair, after its name was given a second time."
+    rationale: "A person who lost a board must not have to collect key ids, nor withdraw a healthy board by a slip; the command also prints the KeyPlan entries that are to go (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "the declaration names every key and the pair; another name does nothing; the output has the entries of the KeyPlan and the document for the config source"}
   - id: REQ-KEYS-353
     area: KEYS
     statement: "key@ MUST make the key of a KV store or of a program only for a seal that finds no item of that key in the store, or for a rotation."
@@ -4845,3 +4976,187 @@ requirements:
       - actors/key/internal/keyd/generations_test.go
     verification:
       - {kind: integration-test, ref: "a remembered number has no item: no key is made there; two calls at the same time make one generation"}
+  - id: REQ-KEYS-354
+    area: KEYS
+    statement: "key@ MUST take a generation of the key of a KV store or of a program as the newest one only when it is at most 1024 above the highest lower one that it takes, or above the greatest of 1, the least one of the KeyPlan and the highest one within this rule that it has opened."
+    rationale: "The number of a generation only goes up, so there must always be room for the next rotations (ADR 0047, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/generation_step_test.go
+    verification:
+      - {kind: integration-test, ref: "a generation that is too far is reported and passed over, also after its value was opened; a far least generation, items at every number and nodes that disagree stop nothing for good"}
+  - id: REQ-KEYS-358
+    area: KEYS
+    statement: "When every generation of the key of a KV store or of a program is further than REQ-KEYS-354 allows, key@ MUST start no second key beside them: it goes up from the lowest one that it can open, and seals under none of them while it is held to a generation that is gone."
+    rationale: "A second key beside the first one would split the values of a store; and what is left when the others are gone may be the key of a board that was withdrawn (ADR 0047, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/generation_step_test.go
+    verification:
+      - {kind: integration-test, ref: "the only generations are far: a new process seals and rotates on them; without a wrap it waits; when the near ones are gone it refuses, and a rotation goes on from them"}
+  - id: REQ-KEYS-355
+    area: KEYS
+    statement: "key@ MUST save a data key that it holds open and that only a withdrawn node had wrapped for it by a wrap of its own, when the item of the key confirms it, before it seals under that key again."
+    rationale: "The key was in use before the withdrawal, and what is sealed under it could not be opened after a restart (ADR 0041, ADR 0101)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_board_test.go
+      - actors/key/internal/keyd/held_test.go
+    verification:
+      - {kind: integration-test, ref: "the key is saved with the declaration, or at the next pass, and opens after a restart; one that the item does not name is not saved; until it is saved, seals, grants and MACs are refused"}
+  - id: REQ-KEYS-356
+    area: KEYS
+    statement: "key@ MUST walk all data keys, those with no wrap of its own first and within a limit of time, before it counts for a withdrawal which of them would be lost, and say when it did not come to the end."
+    rationale: "A key of a tenant that a node has not used gets its wrap at the hourly walk only, and the count would refuse a withdrawal that loses nothing; after a restart a node looks at every key again, and those that need nothing would use up the time (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_board_test.go
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "a key of a tenant that this node never used is wrapped before the answer, and before the keys that need nothing; with no time left the answer says that the count may fall"}
+  - id: REQ-KEYS-357
+    area: KEYS
+    statement: "key@ MUST take the signing keys that a reviewed revocation document names also when it refuses the nodes that the same document names."
+    rationale: "A signing key that is known to be stolen must not stay in use because of another line of the document (ADR 0071)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_board_test.go
+    verification:
+      - {kind: integration-test, ref: "a document with a signing key and the last node: the key is revoked, the node is not, and the refusal stays in the log"}
+  - id: REQ-KEYS-359
+    area: KEYS
+    statement: "The command that withdraws a node MUST name, before the confirmation and in its answer, the signing keys that the signing ring gives the node and its slots of the KeyPlan do not list, up to 64 and their number, each with the command that revokes it, and revoke none of them by itself."
+    rationale: "Such a key would stay in use without a word; and an entry of the ring proves nothing, because it may be the key of a healthy board (ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/withdrawn_test.go
+      - cli/sluis/keynode_test.go
+    verification:
+      - {kind: integration-test, ref: "keys of the ring that the slots do not list are told and not revoked; those of another node are not told; a ring that cannot be read stops nothing"}
+  - id: REQ-KEYS-360
+    area: KEYS
+    statement: "key@ MUST keep the audit fact of a declaration in its state directory from before it takes the declaration until the audit transport has it, send what is kept at its start and at every reload under the same message id, and start also when that file is missing or damaged."
+    rationale: "A stop between the steps, or a transport that is down, would else lose the fact of a withdrawal; one message id is stored once, so a repeat does no harm (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/unsent_test.go
+      - actors/key/main_test.go
+    verification:
+      - {kind: integration-test, ref: "key@ is killed at each step: the fact arrives once, under one id; a transport that was down gets it later; a document taken again at each reload is one fact; a bad file is put aside and stops no start"}
+  - id: REQ-KEYS-361
+    area: KEYS
+    statement: "A rotation of the key of a KV store or of a program MUST name the highest generation, by 1024 at most above the one it made, that has an item in the store, in its answer, its audit fact and the log, and the command ends with exit code 6 and that number."
+    rationale: "Another node may open that generation and bring it back, so that all seal under a key that a withdrawn node made; an item alone stops no rotation (ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/above_test.go
+      - cli/sluis/keyrotate_test.go
+    verification:
+      - {kind: integration-test, ref: "a withdrawn node's generation that another node wraps later: the rotation names it, and one more with that least generation ends above it; an unknown item stops nothing"}
+  - id: REQ-KEYS-363
+    area: KEYS
+    statement: "A rotation of the key of a KV store or of a program MUST name also the lowest generation more than 1024 above the one it made that has an item in the store, apart from the number of REQ-KEYS-361, with the words that it has no place in the KeyPlan and how to find a node that is still on it."
+    rationale: "A node that runs may have taken that generation by one between the two that is gone now, and seals under it until it starts again; a node that starts passes it over (ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/above_test.go
+      - cli/sluis/keyrotate_test.go
+    verification:
+      - {kind: integration-test, ref: "two far generations whose lower one is gone: the rotation names the higher one, the other node refuses the new number, and says after its restart that it was there already"}
+  - id: REQ-KEYS-364
+    area: KEYS
+    statement: "The command MUST take a rotation of the key of a KV store or of a program as finished only when the answer says so in a field of its own, which key@ sets when it listed the generations after its write and names none of REQ-KEYS-361."
+    rationale: "key@ of an older release does not look for a generation above the new one, and its silence must not read as done (ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/above_test.go
+      - cli/sluis/keyrotate_test.go
+    verification:
+      - {kind: integration-test, ref: "finished only when nothing stands above, also of what came before the write, and not when the store cannot be read after it; an answer without the field ends with exit code 6"}
+  - id: REQ-KEYS-362
+    area: KEYS
+    statement: "A KeyPlan with an entry of least_generations above 4294901759 MUST be refused, by key@ and by store@."
+    rationale: "An entry is never lowered, so one that is too high by mistake must still leave numbers for the next rotations (ADR 0047, ADR 0112)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: parity
+    runtimes: ["bare-metal"]
+    actors: [key, store]
+    standards: []
+    issues: [1365]
+    tests:
+      - actors/key/internal/keyd/pair_plan_test.go
+      - actors/store/src/config/rules.rs
+    verification:
+      - {kind: test-vectors, ref: "tests/testdata/signed-config/plan-pair-cases.json: 4294901759 is accepted, 4294901760 and 4294967295 are refused, by both judges with the same words"}
