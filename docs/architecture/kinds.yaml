@@ -1429,6 +1429,19 @@ kinds:
     ttl: {default: 5m, max: 10m}
     notes: "Spent once: the id is the hash of the challenge of a passkey flow, and a second create is a replay. Boundary-scoped, with no tenant and so no grant: a usernameless sign-in (ADR 0017) has no person yet when the challenge is spent, and the marker holds nothing of one."
 
+  - name: ConfirmationUse
+    serves: work
+    scope: boundary
+    class: temp
+    treatment: hashed
+    profile: "-"
+    writer: signin
+    readers: [signin]
+    exportable: no
+    backed_up: no
+    ttl: {default: 10m, max: 10m}
+    notes: "Spent once: the id is the hash of the id of a confirmation handle of the console (ADR 0111), and a second create is a second use of the handle. A handle works for five minutes, so the marker outlives it. It holds the action and names nobody. Boundary-scoped, with no tenant and so no grant, as WebAuthnChallenge."
+
   - name: UpstreamSession
     serves: work
     scope: boundary+tenant

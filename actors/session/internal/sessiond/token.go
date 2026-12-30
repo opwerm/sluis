@@ -175,6 +175,11 @@ func (s *Service) tokenContextFor(ctx context.Context, r *sessionv2alpha1.TokenR
 	default:
 		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClient, errInvalidClient()), nil
 	}
+	// The console's client gets no token of its own: its codes are redeemed by ConsoleSignIn alone (console.go), and whoever
+	// else has one is not the console.
+	if isConsole(b, cl) {
+		return nil, s.refuse(ctx, tc, clientSubject(tc.tenant, cl.GetId()), nil, reasonClient, errUnauthorizedClient()), nil
+	}
 	// An agent client redeems the code of a consent and refreshes the session that this began, and gets nothing from any other
 	// grant. Nothing that began while it was a person's client goes on (ADR 0018, "The classes"): a device code it holds is
 	// not looked at, and a refresh token of a person's chain is not one of an agent's (refresh_class.go).
@@ -218,6 +223,11 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 	if done != nil || err != nil {
 		return done, err
 	}
+	return s.redeemCode(ctx, tc, r, nil)
+}
+
+// redeemCode is codeGrant for a client that is known. began is as in redemption.
+func (s *Service) redeemCode(ctx context.Context, tc *tokenCtx, r *sessionv2alpha1.TokenRequest, began chainBegan) (*connect.Response[typev2alpha1.HttpReply], error) {
 	clientSubj := clientSubject(tc.tenant, tc.client.GetId())
 	code, uri, verifier := r.GetCode(), r.GetRedirectUri(), r.GetCodeVerifier()
 	if !vschar(code, maxCredential, false) || uri == "" || len(uri) > maxRedirectURI || (verifier != "" && !validVerifier(verifier)) {
@@ -272,6 +282,7 @@ func (s *Service) codeGrant(ctx context.Context, r *sessionv2alpha1.TokenRequest
 		spend:    func(sid string) { ac.Spent, ac.SessionId = true, sid },
 		replayed: func() (*connect.Response[typev2alpha1.HttpReply], error) { return s.replayed(ctx, tc, id, nil) },
 		record:   map[string]any{"grant_type": "authorization_code", "pkce": pkce},
+		began:    began,
 	})
 }
 
@@ -303,7 +314,12 @@ type redemption struct {
 	spend    func(sid string)
 	replayed func() (*connect.Response[typev2alpha1.HttpReply], error)
 	record   map[string]any // the members of the audit record, apart from the sid
+	began    chainBegan     // set for a sign-in that is answered with something else than tokens
 }
+
+// chainBegan makes the answer in place of the tokens once the chain sid of subject has begun: the console's cookie
+// (console.go). The chain's refresh token is then thrown away, so nobody can renew the chain.
+type chainBegan func(ctx context.Context, sid, subject string, ends time.Time) (*connect.Response[typev2alpha1.HttpReply], error)
 
 // issue answers a grant with tokens: policy decides again with the person's own subject, the item is spent once, a session
 // chain begins, and signer signs the ID token and the access token. The authorization_code grant and the device_code grant
@@ -395,24 +411,28 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 		}
 		return nil, unavailable("store", err)
 	}
-	out, err := s.mint(ctx, tc, mintInput{
-		person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
-		groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret, resource: res, held: v.grantNames,
-	})
-	switch {
-	case errors.Is(err, errSessionOver):
-		return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
-	case err != nil:
-		return nil, err
+	answer := func() (*connect.Response[typev2alpha1.HttpReply], error) { return a.began(ctx, sid, subject, ends) }
+	if a.began == nil {
+		out, err := s.mint(ctx, tc, mintInput{
+			person: subject, sid: sid, scope: a.item.GetScope(), nonce: a.nonce, assure: assure,
+			groups: groupsOf(v.grantNames, tc.client), chainEnd: ends, refresh: sid + "." + secret, resource: res, held: v.grantNames,
+		})
+		switch {
+		case errors.Is(err, errSessionOver):
+			return s.refuse(ctx, tc, person, &v, reasonExpired, errInvalidGrant()), nil
+		case err != nil:
+			return nil, err
+		}
+		res.nameIn(a.record)
+		answer = func() (*connect.Response[typev2alpha1.HttpReply], error) { return tokenOK(out) }
 	}
 	a.record["sid"] = sid
-	res.nameIn(a.record)
 	if aerr := s.record(ctx, audited{
 		action: tc.action, tenant: tc.tenant, subject: person, policy: ref, sluis: tc.facts(a.record),
 	}); aerr != nil {
 		return nil, aerr
 	}
-	return tokenOK(out)
+	return answer()
 }
 
 // heldBy checks how the code is held to the client that redeems it (RFC 7636 section 4.6; RFC 9700 sections 2.1.1 and 4.8.2)

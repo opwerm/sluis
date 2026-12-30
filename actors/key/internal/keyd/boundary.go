@@ -29,8 +29,8 @@ func validPart(p string) bool { return pinrelease.ValidPart(p) }
 
 // decodeBoundary reads the payload of a Boundary document as store@ reads it (payload.rs `boundary`; the vectors in
 // tests/testdata/signed-config/boundary-payloads.json hold the two readers together): the item `default` with the name,
-// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client, trust_domain, agent_sessions_per_client, acr_values_supported and
-// token_certificate, and no other key.
+// kind, level, environment and issuer, an optional uid_block, declared_kinds, default_tenant, device_verification_client,
+// console_client, trust_domain, agent_sessions_per_client, acr_values_supported and token_certificate, and no other key.
 func decodeBoundary(payload []byte) (*configv2alpha1.Boundary, error) {
 	root, err := configpayload.StrictYAML(payload)
 	if err != nil {
@@ -123,6 +123,13 @@ func readBoundary(root *yaml.Node) (*configv2alpha1.Boundary, error) {
 	}
 	if b.DeviceVerificationClient != "" && !validPart(b.DeviceVerificationClient) {
 		return nil, fmt.Errorf("%s: is not a client id", o.at("device_verification_client"))
+	}
+	// The client of the console (ADR 0111): read for the same reason.
+	if b.ConsoleClient, err = o.str("console_client"); err != nil {
+		return nil, err
+	}
+	if b.ConsoleClient != "" && !validPart(b.ConsoleClient) {
+		return nil, fmt.Errorf("%s: is not a client id", o.at("console_client"))
 	}
 	// The trust domain that names the workloads (ADR 0022): read for the same reason.
 	if b.TrustDomain, err = o.str("trust_domain"); err != nil {

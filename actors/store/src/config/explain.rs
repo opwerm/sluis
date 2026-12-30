@@ -73,6 +73,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("Boundary", "acr_values_supported[]", Show),
     ("Boundary", "token_certificate", Show),
     ("Boundary", "device_verification_client", Show),
+    ("Boundary", "console_client", Show),
     ("KeyPlan", "purposes[].purpose", Show),
     ("KeyPlan", "purposes[].algorithm", Show),
     ("KeyPlan", "purposes[].slot", Show),

@@ -48,6 +48,13 @@ func modelOf(aaguid []byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", aaguid[:4], aaguid[4:6], aaguid[6:8], aaguid[8:10], aaguid[10:])
 }
 
+// passkeyEntry is what an operator is told of a passkey.
+func passkeyEntry(p stored) *personsv2alpha1.Passkey {
+	return &personsv2alpha1.Passkey{
+		Id: p.id, AddedAt: p.rec.GetCreatedAt(), LastUsedAt: p.rec.GetLastUsedAt(), Class: p.rec.GetClass(), Model: modelOf(p.rec.GetAaguid()),
+	}
+}
+
 // ListPasskeys says which passkeys a person has. The record is made before the answer.
 func (s *Service) ListPasskeys(ctx context.Context, req *connect.Request[personsv2alpha1.ListPasskeysRequest]) (*connect.Response[personsv2alpha1.ListPasskeysResponse], error) {
 	return s.listPasskeys(ctx, req.Msg, s.asOperator(req.Header()))
@@ -72,9 +79,7 @@ func (s *Service) listPasskeys(ctx context.Context, r *personsv2alpha1.ListPassk
 	})
 	res := &personsv2alpha1.ListPasskeysResponse{}
 	for _, p := range list {
-		res.Passkeys = append(res.Passkeys, &personsv2alpha1.Passkey{
-			Id: p.id, AddedAt: p.rec.GetCreatedAt(), LastUsedAt: p.rec.GetLastUsedAt(), Class: p.rec.GetClass(), Model: modelOf(p.rec.GetAaguid()),
-		})
+		res.Passkeys = append(res.Passkeys, passkeyEntry(p))
 	}
 	c.facts["listed"] = int64(len(list))
 	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
@@ -93,56 +98,67 @@ func (s *Service) RemovePasskey(ctx context.Context, req *connect.Request[person
 
 // removePasskey is RemovePasskey for a caller that enter lets in.
 func (s *Service) removePasskey(ctx context.Context, r *personsv2alpha1.RemovePasskeyRequest, enter letIn) (*connect.Response[personsv2alpha1.RemovePasskeyResponse], error) {
-	c, err := enter(ctx, r.GetPerson(),
-		operatorAsk{action: actionPersonPasskeyRemove, verbs: []string{"list", "delete"}, ops: []string{"open"}})
+	c, err := enter(ctx, r.GetPerson(), passkeyRemoveAsk)
 	if err != nil {
 		return nil, err
 	}
-	if !validPasskeyPrefix(r.GetPasskey()) {
-		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "passkey", reasonRequest)
-	}
-	// Whoever has an operator's token could remove the operator's own passkeys and keep the one they added. Both ways of being
-	// oneself are looked at, as in hold. Root on a node is no person.
-	if slices.Contains(c.ask.accounts, c.account) {
-		return nil, s.self(ctx, c)
-	}
-	subject, err := s.otherPerson(ctx, c)
+	subject, p, left, err := s.passkeyToRemove(ctx, c, r.GetPasskey())
 	if err != nil {
 		return nil, err
 	}
-	if subject == c.operator {
-		return nil, s.self(ctx, c)
+	incomplete, err := s.removeNow(ctx, c, subject, p)
+	if err != nil {
+		return nil, err
+	}
+	out := connect.NewResponse(&personsv2alpha1.RemovePasskeyResponse{Passkey: p.id, Left: left, Incomplete: incomplete})
+	out.Header().Set("Cache-Control", "no-store")
+	return out, nil
+}
+
+// passkeyRemoveAsk is what the removal of a passkey needs from policy.
+var passkeyRemoveAsk = operatorAsk{action: actionPersonPasskeyRemove, verbs: []string{"list", "delete"}, ops: []string{"open"}}
+
+// passkeyToRemove finds the one passkey of the person of the call whose id begins with prefix, and says how many others they
+// have. Whoever has an operator's token could remove the operator's own passkeys and keep the one they added, so nobody names
+// themselves.
+func (s *Service) passkeyToRemove(ctx context.Context, c *operatorCall, prefix string) (subject string, p stored, left uint32, err error) {
+	if !validPasskeyPrefix(prefix) {
+		return "", stored{}, 0, s.refused(ctx, c, connect.CodeInvalidArgument, "passkey", reasonRequest)
+	}
+	if subject, err = s.personButNotSelf(ctx, c); err != nil {
+		return "", stored{}, 0, err
 	}
 	list, err := s.passkeysOf(ctx, c.tenant, subject)
 	if err != nil {
-		return nil, err
+		return "", stored{}, 0, err
 	}
 	var fits []stored
 	for _, p := range list {
-		if strings.HasPrefix(p.id, r.GetPasskey()) {
+		if strings.HasPrefix(p.id, prefix) {
 			fits = append(fits, p)
 		}
 	}
 	switch len(fits) {
 	case 0:
-		return nil, s.refused(ctx, c, connect.CodeNotFound, "passkey", reasonPasskeyUnknown)
+		return "", stored{}, 0, s.refused(ctx, c, connect.CodeNotFound, "passkey", reasonPasskeyUnknown)
 	case 1:
-	default:
-		return nil, s.refused(ctx, c, connect.CodeAborted, "passkey", reasonPasskeyFits)
+		return subject, fits[0], uint32(len(list) - 1), nil //nolint:gosec // a listing has at most passkeyPage items
 	}
-	c.facts["passkey"] = fits[0].id
+	return "", stored{}, 0, s.refused(ctx, c, connect.CodeAborted, "passkey", reasonPasskeyFits)
+}
+
+// removeNow records the removal of a passkey of subject and then deletes it. incomplete says that it is still there.
+func (s *Service) removeNow(ctx context.Context, c *operatorCall, subject string, p stored) (incomplete bool, err error) {
+	c.facts["passkey"] = p.id
 	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
-		return nil, err
+		return false, err
 	}
-	res := &personsv2alpha1.RemovePasskeyResponse{Passkey: fits[0].id, Left: uint32(len(list) - 1)} //nolint:gosec // a listing has at most passkeyPage items
-	if !s.deletePasskey(ctx, c, subject, fits[0]) {
-		// The record says that the passkey is removed, so a second one says that it is not yet.
-		_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
-		res.Incomplete = true
+	if s.deletePasskey(ctx, c, subject, p) {
+		return false, nil
 	}
-	out := connect.NewResponse(res)
-	out.Header().Set("Cache-Control", "no-store")
-	return out, nil
+	// The record says that the passkey is removed, so a second one says that it is not yet.
+	_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
+	return true, nil
 }
 
 // deletePasskey deletes a passkey of subject at the version that was read, and reads it again when it moved. It says whether

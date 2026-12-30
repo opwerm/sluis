@@ -756,6 +756,15 @@
       "ttlMax": "600s"
     },
     {
+      "name": "ConfirmationUse",
+      "segment": "confirmation-use",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "600s",
+      "ttlMax": "600s"
+    },
+    {
       "name": "UpstreamSession",
       "segment": "upstream-session",
       "class": "CLASS_TEMP",

@@ -167,6 +167,19 @@ Planned, and none of them built yet: `SessionService` (list and revoke sign-in s
 
 Browser redirect routes under `/connect/<integration>/`, on the console's host, complete the provider flows.
 
+##### How the console acts for an operator
+
+The program `console` and its pages do not exist yet. The part of `signin` that they need does ([0111](/decisions/0111-a-small-console-shows-the-people-and-ends-access/)): `sluis.session.v2alpha1.ConsoleService`, which only the actor `console` may call. It is off until the `Boundary` names a `console_client` ([what that client must be](/reference/signed-config/#the-snapshot)).
+
+- **The sign-in gives a cookie and no token.** The console hands the authorization code to `ConsoleSignIn` and gets the cookie `__Host-sluis_console` for its host, sealed under the boundary's `cookie` key. The token endpoint refuses the console's client. Nothing renews this sign-in, so it also ends at the idle limit of a refresh.
+- **For each request the cookie becomes a token.** `OperatorToken` gives a token of the operator for the audience `sessions`, for at most five minutes. It is refused when the sign-in or its browser session has ended, when the operator used one factor only or is held, and when `policy` says no. `policy` is asked twice: whether the person may use the console's client (`token.issue`), and whether that client may get a token for `sessions` (`token.exchange`).
+- **The console reads with that token** through the services of the command line, and needs more than one factor there too.
+- **Each action needs a sign-in of at most 15 minutes ago,** lifting a hold included. This is built in for the console's client, and `policy` can only shorten it ([Step-up](/reference/policy/#step-up)). A sign-in whose time nobody stated counts as too old. The command line keeps its own rules.
+- **An ending, the removal of a passkey and a hold take two calls,** and the calls that do it in one are refused to the console. The first shows what will end, how much, and what stays, and gives a sealed handle. The second brings the handle. Both check the token, the 15 minutes, `policy` and the person again.
+- **A handle works once, within five minutes,** for the sign-in of the operator it was made for, and for one person and one action.
+- **What began between the two calls does not end.** A new sign-in or agent session stays. A sign-in that was shown stays whole when an application was signed in under it since. The answer says how much is left, and the operator takes the two steps again. One case cannot be told apart: an application that is signed in while its sign-in is being deleted ends with it.
+- **A hold ends nothing by itself,** as everywhere in sluis: it refuses the next sign-in, refresh and exchange. The console ends the rest with the two steps of an ending.
+
 #### Audit read
 
 sluis does not serve the audit trail. Audit's own front serves it, on a host of its own, and sluis's console embeds audit's page with an exchanged token of at most five minutes ([0027](/decisions/0027-the-console/#the-audit-page)). Independent verification does not call sluis: an auditor checks the log with `audit verify`. Both belong to audit ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)).

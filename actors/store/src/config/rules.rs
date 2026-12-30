@@ -769,6 +769,9 @@ fn boundary(b: &pb::Boundary) -> F {
     if !b.device_verification_client.is_empty() && !valid_part(&b.device_verification_client) {
         return no("device_verification_client", "is not a client id");
     }
+    if !b.console_client.is_empty() && !valid_part(&b.console_client) {
+        return no("console_client", "is not a client id");
+    }
     if b.agent_sessions_per_client > AGENT_SESSIONS_MAX {
         return no(
             "agent_sessions_per_client",
@@ -2093,6 +2096,7 @@ fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
     clients(v)?;
     programs(&b, v)?;
     device_verification_client(&b, v)?;
+    console_client(&b, v)?;
     acr_values(&b, v)?;
     policy_names(v)?;
     backup_plans(&b, v)?;
@@ -2567,6 +2571,52 @@ fn device_verification_client(b: &pb::Boundary, v: &dyn View) -> Result<(), Stri
         "device_verification_client",
         "is not a client of the installation that signs people in",
     ))
+}
+
+/// The client of the console (ADR 0111) is a public client that signs people in with the code flow alone, and all its
+/// redirects are on one `https` host, the host that the console's cookie is for. That host is not the issuer's, where the
+/// cookies of `session` live. `session` answers the console with a refusal for any other client.
+fn console_client(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    if b.console_client.is_empty() {
+        return Ok(());
+    }
+    let refuse = |rule: &str| Err(at("Boundary", SINGLETON_ID, "console_client", rule));
+    let clients = messages::<pb::InstallationClient>(v, "InstallationClient")?;
+    let Some((_, c)) = clients.iter().find(|(id, _)| *id == b.console_client) else {
+        return refuse("is not a client of the installation that signs people in");
+    };
+    if c.kind != "public" || c.session_class == AGENT_CLASS {
+        return refuse("is not a public client that signs people in");
+    }
+    if c.device_authorization {
+        return refuse("is a client with the device authorization grant");
+    }
+    let hosts: Option<BTreeSet<String>> = c
+        .redirects
+        .iter()
+        .map(|r| r.strip_prefix("https://").map(host_of))
+        .collect();
+    let Some(hosts) = hosts.filter(|h| h.len() == 1) else {
+        return refuse("is a client whose redirects are not all on one https host");
+    };
+    let issuer = b.issuer.split_once("://").map_or("", |(_, rest)| rest);
+    if hosts.contains(&host_of(issuer)) {
+        return refuse("is a client on the host of the issuer");
+    }
+    Ok(())
+}
+
+/// The host of a URL without its scheme, in lower case and without the port: a cookie knows no port.
+fn host_of(after_scheme: &str) -> String {
+    let end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..end];
+    let host = match authority.rfind(':') {
+        Some(i) if !authority[i..].contains(']') => &authority[..i],
+        _ => authority,
+    };
+    host.to_ascii_lowercase()
 }
 
 /// The acr values a set asks for are values the Boundary lists in `acr_values_supported`, the one list that `entry` shows in
@@ -5751,6 +5801,76 @@ mod tests {
             "Boundary default: device_verification_client: ",
             "is not a client id",
         );
+    }
+
+    /// verifies: REQ-SUBJ-090
+    #[test]
+    fn the_console_client_is_a_public_client_on_one_host_of_its_own() {
+        const HEAD: &str = "Boundary default: console_client: ";
+        let set = |id: &str, f: &dyn Fn(&mut pb::InstallationClient)| {
+            let mut s = other_client(f);
+            edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.console_client = id.into();
+            });
+            s
+        };
+        let as_is = |_: &mut pb::InstallationClient| {};
+        passes(&set("", &as_is));
+        passes(&set("oidf-suite", &as_is));
+        passes(&set("oidf-suite", &|c| {
+            c.redirects = vec![
+                "https://console.example.test/a".into(),
+                "https://CONSOLE.example.test:8443/b".into(),
+            ];
+        }));
+        refused(&set("..", &as_is), HEAD, "is not a client id");
+        refused(
+            &set("nobody", &as_is),
+            HEAD,
+            "is not a client of the installation that signs people in",
+        );
+        // A confidential client, an exchange client, and an agent.
+        for id in ["example-app", "sessions"] {
+            refused(
+                &set(id, &as_is),
+                HEAD,
+                "is not a public client that signs people in",
+            );
+        }
+        refused(
+            &set("oidf-suite", &agent),
+            HEAD,
+            "is not a public client that signs people in",
+        );
+        refused(
+            &set("oidf-suite", &|c| c.device_authorization = true),
+            HEAD,
+            "is a client with the device authorization grant",
+        );
+        for redirects in [
+            vec!["https://a.example.test/", "https://b.example.test/"],
+            vec!["https://a.example.test/", "http://127.0.0.1/"],
+            vec!["http://127.0.0.1/"],
+            vec![],
+        ] {
+            refused(
+                &set("oidf-suite", &|c| {
+                    c.redirects = redirects.iter().map(|r| (*r).to_owned()).collect();
+                }),
+                HEAD,
+                "is a client whose redirects are not all on one https host",
+            );
+        }
+        for own in [
+            "https://sluis.dev.local.test/console",
+            "https://Sluis.dev.local.test:8443/",
+        ] {
+            refused(
+                &set("oidf-suite", &|c| c.redirects = vec![own.into()]),
+                HEAD,
+                "is a client on the host of the issuer",
+            );
+        }
     }
 
     // ---- Policy and GrantVocabulary ----------------------------------------------------------------------------------

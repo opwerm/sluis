@@ -70,6 +70,26 @@ func (s *Service) self(ctx context.Context, c *operatorCall) error {
 	return s.refused(ctx, c, connect.CodeFailedPrecondition, "self", reasonSelf)
 }
 
+// personButNotSelf is otherPerson for a call that an operator cannot make about themselves, whichever of their own accounts they
+// name: first the accounts of their sign-in, then the person the account belongs to, which may be one they did not sign in
+// with. Root on a node is no person: it has no account and no subject, so nobody is itself.
+func (s *Service) personButNotSelf(ctx context.Context, c *operatorCall) (string, error) {
+	if slices.Contains(c.ask.accounts, c.account) {
+		return "", s.self(ctx, c)
+	}
+	subject, err := s.otherPerson(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	if subject == c.operator {
+		return "", s.self(ctx, c)
+	}
+	return subject, nil
+}
+
+// holdAsk is what the hold of a person needs from policy.
+var holdAsk = operatorAsk{action: actionPersonHold, verbs: []string{"create", "update"}, ops: []string{"seal", "open"}, tighten: true}
+
 // Hold holds another person: from the next request on they cannot sign in, refresh or exchange (held, sealed.go).
 func (s *Service) Hold(ctx context.Context, req *connect.Request[personsv2alpha1.HoldRequest]) (*connect.Response[personsv2alpha1.HoldResponse], error) {
 	return s.hold(ctx, req.Msg, s.asOperator(req.Header()))
@@ -77,48 +97,47 @@ func (s *Service) Hold(ctx context.Context, req *connect.Request[personsv2alpha1
 
 // hold is Hold for a caller that enter lets in.
 func (s *Service) hold(ctx context.Context, r *personsv2alpha1.HoldRequest, enter letIn) (*connect.Response[personsv2alpha1.HoldResponse], error) {
-	c, err := enter(ctx, r.GetPerson(),
-		operatorAsk{action: actionPersonHold, verbs: []string{"create", "update"}, ops: []string{"seal", "open"}, tighten: true})
+	c, err := enter(ctx, r.GetPerson(), holdAsk)
 	if err != nil {
 		return nil, err
 	}
 	if !validHoldReason(r.GetReason()) {
 		return nil, s.refused(ctx, c, connect.CodeInvalidArgument, "reason", reasonRequest)
 	}
-	// Whichever of their own accounts the operator names: first the accounts of their sign-in, then the person the
-	// account belongs to, which may be one they did not sign in with. Root on a node is no person: it has no account and no
-	// subject, so nobody is itself.
-	if slices.Contains(c.ask.accounts, c.account) {
-		return nil, s.self(ctx, c)
-	}
-	subject, err := s.otherPerson(ctx, c)
+	subject, err := s.personButNotSelf(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	if subject == c.operator {
-		return nil, s.self(ctx, c)
+	already, missing, err := s.holdNow(ctx, c, subject, r.GetReason())
+	if err != nil {
+		return nil, err
 	}
-	already, err := s.placeHold(ctx, c, subject, &sessionv2alpha1.PersonHold{
-		Account: c.account, Operator: c.operator, OperatorAccounts: c.ask.accounts, HeldAt: timestamppb.New(s.now()), Reason: r.GetReason(),
+	out := connect.NewResponse(&personsv2alpha1.HoldResponse{AlreadyHeld: already, RecordMissing: missing})
+	out.Header().Set("Cache-Control", "no-store")
+	return out, nil
+}
+
+// holdNow places the hold of subject and records it. missing says that the record is missing or does not name everybody.
+func (s *Service) holdNow(ctx context.Context, c *operatorCall, subject, reason string) (already, missing bool, err error) {
+	already, err = s.placeHold(ctx, c, subject, &sessionv2alpha1.PersonHold{
+		Account: c.account, Operator: c.operator, OperatorAccounts: c.ask.accounts, HeldAt: timestamppb.New(s.now()), Reason: reason,
 		Node: c.node(),
 	})
 	if err != nil {
 		_ = s.refused(ctx, c, connect.CodeUnavailable, "store", reasonIncomplete)
-		return nil, unavailable("store", err)
+		return false, false, unavailable("store", err)
 	}
 	c.facts["already"] = already
 
 	// The person is held now, whatever becomes of the record. It is made although the caller has gone away.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), holdRecordWait)
 	defer cancel()
-	missing := c.unnamed
+	missing = c.unnamed
 	if err := s.opts.Audit.EmitBlockingBestEffort(rctx, s.event(audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts})); err != nil {
 		slog.Error("audit emit failed", "action", c.action.Name)
 		missing = true
 	}
-	out := connect.NewResponse(&personsv2alpha1.HoldResponse{AlreadyHeld: already, RecordMissing: missing})
-	out.Header().Set("Cache-Control", "no-store")
-	return out, nil
+	return already, missing, nil
 }
 
 // placeHold creates the hold of subject. When there is one already it stays as it is, the first reason with it, and is
