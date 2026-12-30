@@ -18,7 +18,7 @@ import { useReading } from './reading.ts';
 import { sayingOf } from './reasons.ts';
 import { called, capital, count, plain, program } from './text.ts';
 import { dateOf, moment } from './time.ts';
-import { kindWords, programWords, proofWords } from './words.ts';
+import { kindWords, logoutRows, programWords, proofWords } from './words.ts';
 
 /** One person. Each part is read by a call of its own, so one that fails takes nothing else away. */
 export function PersonPage({ account }: { account: string }) {
@@ -369,14 +369,13 @@ function Programs({ reading, name }: { reading: ReturnType<typeof useReading<Lis
 }
 
 function Logouts({ list, name }: { list: ListLogoutsResponse; name: string }) {
-  // The list has no key of its own: two sessions of one program can look the same.
-  const rows = useMemo(() => list.logouts.map((l, i) => ({ l, key: i })), [list]);
-  if (rows.length === 0 && !list.more) return <p>No access ended in the last 24 hours.</p>;
+  const rows = useMemo(() => logoutRows(list.logouts), [list]);
+  if (rows.length === 0 && !list.more) return <p>Nothing to tell a program in the last 24 hours. An agent that ended and cannot be told is not listed here.</p>;
   return (
     <>
-      <p className="help">Every program where access ended in the last 24 hours.</p>
+      <p className="help">Every program where a sign-in ended in the last 24 hours. An agent that ended and cannot be told is not listed here.</p>
       <ul className="cards">
-        {rows.map(({ l, key }) => (
+        {rows.map(({ logout: l, sessions, key }) => (
           <li className="card" key={key}>
             <div className="row">
               <h3>
@@ -384,6 +383,7 @@ function Logouts({ list, name }: { list: ListLogoutsResponse; name: string }) {
               </h3>
               <p className="help">
                 <ToldLine logout={l} name={name} />
+                {sessions > 1 && ` (${count(sessions, 'session')})`}
               </p>
             </div>
           </li>

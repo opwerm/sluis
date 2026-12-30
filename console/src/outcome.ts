@@ -1,5 +1,13 @@
-import type { ConfirmEndResponse, ConfirmHoldResponse, ConfirmRemovePasskeyResponse, ReleaseResponse } from './gen/sluis/console/v2alpha1/console_pb.js';
-import { capital, count, counts } from './text.ts';
+import type { Refusal } from './api.ts';
+import {
+  type ConfirmEndResponse,
+  type ConfirmHoldResponse,
+  type ConfirmRemovePasskeyResponse,
+  Reason,
+  type ReleaseResponse,
+} from './gen/sluis/console/v2alpha1/console_pb.js';
+import { sayingOf } from './reasons.ts';
+import { capital, count, counts, plain } from './text.ts';
 
 // What a page says after something was done. It never says more than the answer: only `left` 0 without `incomplete` means that
 // nothing is left.
@@ -10,6 +18,22 @@ export interface Outcome {
   /** Everything is as it was asked for. */
   complete: boolean;
   lines: string[];
+}
+
+/**
+ * The second call of an action was refused, or no answer came. Whatever the reason is, what came before it can be done: the page says
+ * that, reads the person again, and never says only that it was refused.
+ */
+export function unsureOutcome(refusal: Refusal, step = 'this step'): Outcome {
+  const { title, trace } = sayingOf(refusal);
+  const why = refusal.silent ? 'No answer came' : refusal.reason === Reason.UNAVAILABLE ? 'A part of sluis did not answer' : `sluis answered: "${title}"`;
+  return {
+    complete: false,
+    lines: [
+      `sluis did not confirm ${step}. All of it or a part of it may have happened. The page was read again: look at it before you go on.`,
+      `${why}.${trace && refusal.requestId ? ` For whoever looks after sluis, this is the request ${plain(refusal.requestId)}.` : ''}`,
+    ],
+  };
 }
 
 export function endedOutcome(target: Target, r: ConfirmEndResponse): Outcome {

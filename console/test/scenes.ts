@@ -176,7 +176,8 @@ export const SCENES: Scene[] = [
       s.fake.refuse('confirmEnd', Reason.UNAVAILABLE);
       await open(s, BOB, 'End everything');
       await s.page.getByRole('dialog').getByRole('button', { name: 'End everything' }).click();
-      await s.button('Look at the page again').waitFor();
+      await s.page.getByText('sluis did not confirm this step.').waitFor();
+      await s.settled();
     },
   },
   {

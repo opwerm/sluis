@@ -28,8 +28,8 @@ export class Refusal extends Error {
   }
 }
 
-/** Whether a Confirm that was refused like this can have done its work all the same. */
-export function mayHaveHappened(r: Refusal): boolean {
+/** Whether nobody can say what a call like this found: the answer is missing, or it says that sluis failed. */
+export function noAnswer(r: Refusal): boolean {
   return r.reason === Reason.UNAVAILABLE || r.reason === Reason.FAILED;
 }
 

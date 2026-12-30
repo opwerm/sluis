@@ -116,8 +116,12 @@ export class Fake {
   /** Whether the operator may see by whom and why somebody is blocked. */
   holds = true;
   /** What the next ConfirmEnd says besides what it did. */
+  /** The program does not know who the operator is, and says nothing about it (actors/console/src/pending.rs). */
+  operatorUnknown = false;
   afterEnd: { left?: number; incomplete?: boolean; sessionsNotShown?: number } = {};
   recordMissing = false;
+  /** The script of the page that the browser has is of an older version, and is gone. */
+  updated = false;
   /** Set on the answers of Prepare calls: there is more than was read. */
   moreEnds = false;
   /** Every call that came in, in order. */
@@ -131,6 +135,7 @@ export class Fake {
   private readonly handles = new Map<string, { until: number; run?: () => unknown; list?: FakePerson }>();
   private readonly sessions = new Set<string>();
   private readonly pending = new Set<string>();
+  private readonly used = new Set<string>();
   private server: Server | undefined;
 
   constructor(options: { dist: string; now?: () => Date }) {
@@ -215,6 +220,10 @@ export class Fake {
     };
     const path = normalize(url.pathname).replace(/^\/+/, '');
     const there = path !== '' && !path.startsWith('..') && existsSync(join(this.dist, path)) && extname(path) in types;
+    if (this.updated && path.startsWith('assets/console-')) {
+      res.writeHead(404).end();
+      return;
+    }
     const name = there ? path : 'index.html';
     res.writeHead(200, {
       'Content-Type': types[extname(name)],
@@ -309,6 +318,9 @@ export class Fake {
       }
       case 'finishSignIn': {
         const { code, state } = as(o.finishSignIn);
+        // sluis takes a code that comes twice for a stolen one, and ends what the first one made.
+        if (this.used.has(state)) this.signOutAll();
+        this.used.add(state);
         if (!this.pending.delete(state) || cookie['__Host-sluis_console_start'] !== state || !(code in SCENARIOS)) throw new Refused(Reason.SIGN_IN_FAILED);
         this.provedAt = this.now();
         SCENARIOS[code]?.[1](this);
@@ -316,6 +328,7 @@ export class Fake {
         return {};
       }
       case 'whoAmI': {
+        if (this.operatorUnknown) return { installation: 'sluis.example.org' };
         const fresh = new Date(this.provedAt.getTime() + FRESH_MS);
         return {
           accounts: ['corp/1001'],

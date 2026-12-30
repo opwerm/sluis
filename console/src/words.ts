@@ -1,4 +1,4 @@
-import { Blocked, PasskeyKind, type Person, type PrepareEndResponse, Proof, type SignIn } from './gen/sluis/console/v2alpha1/console_pb.js';
+import { Blocked, type Logout, PasskeyKind, type Person, type PrepareEndResponse, Proof, type SignIn, Told } from './gen/sluis/console/v2alpha1/console_pb.js';
 import { capital, count, folded, plain, program } from './text.ts';
 
 // The words for what an answer says, without anything of a page.
@@ -60,6 +60,22 @@ export function endsWords(d: PrepareEndResponse): string {
 export function staysWords(d: PrepareEndResponse, inside: boolean): string {
   const words = `${count(d.signInsStay, 'other sign-in')} and ${count(d.agentsStay, 'other agent')}`;
   return inside ? words : capital(words);
+}
+
+/**
+ * One row for each program that was or is still to be told, and one for all sessions of a program that need the same thing from the
+ * operator: a person who used a command line for a month would otherwise fill the page with one sentence.
+ */
+export function logoutRows(logouts: Logout[]): { logout: Logout; sessions: number; key: string }[] {
+  const rows = new Map<string, { logout: Logout; sessions: number; key: string }>();
+  for (const [i, logout] of logouts.entries()) {
+    const own = logout.told === Told.YES || logout.told === Told.NOT_YET || !logout.program?.client;
+    const key = own ? `${i}` : JSON.stringify([logout.told, logout.program]);
+    const row = rows.get(key);
+    if (row) row.sessions += 1;
+    else rows.set(key, { logout, sessions: 1, key });
+  }
+  return [...rows.values()];
 }
 
 export const REASON_BYTES = 256;
