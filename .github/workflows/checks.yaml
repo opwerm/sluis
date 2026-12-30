@@ -4,7 +4,8 @@
 # runs on every push to main, on every push to a release/** branch (the branch of a release's pull request, so that the
 # full set runs before the merge that starts a candidate), in the merge queue and by hand. A pull request runs the quick
 # set instead (light.yaml, whose job `light` is its required check). Of the smokes, a pull request that can affect keys,
-# storage or backup runs three there too (its job `restore-smokes`, the steps of the job `smokes` here: keep them alike).
+# storage or backup runs three there too (its job `restore-smokes`, steps of the jobs `smokes` and `smokes-browser` here:
+# keep them alike).
 # It never publishes (site.yaml does). The release gate reads its run on main (tools/release/gate.sh).
 name: Checks
 
@@ -499,7 +500,8 @@ jobs:
   # whose realm (tests/installations/local/idp/realm.json) has alice with her one-time password and the amr mapper, and its
   # secrets are random values made for the run (tests/installations/local/idp/start.sh). The project's network is fixed so
   # that the adapter's forwarder reaches the upstream at the network's gateway. `local-up` starts the core: the token
-  # certificate off, no intermediate and no ca (decision W2 A, #1895); the job `smokes-certificate` runs the preset.
+  # certificate off, no intermediate and no ca (decision W2 A, #1895); the job `smokes-certificate` runs the preset. The
+  # browser smokes and the lost node run in the job `smokes-browser`.
   smokes:
     name: 'smokes (the spine and the person on the local installation)'
     runs-on: ubuntu-latest
@@ -514,8 +516,8 @@ jobs:
       - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
       - run: devbox run -- just rust-toolchain
-      # This job saves the cache that `smokes-certificate`, `deny`, `os-containers` and the workflow Conformance restore
-      # (the step at the end). The module cache is emptied before the restore (see the job `os-containers`).
+      # This job saves the cache that `smokes-browser`, `smokes-certificate`, `deny`, `os-containers` and the workflow
+      # Conformance restore (the step at the end). The module cache is emptied before the restore (see the job `os-containers`).
       - run: tools/ci/archive.sh clear ~/go/pkg/mod
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
@@ -551,15 +553,6 @@ jobs:
       - run: devbox run -- just local-kube-smoke
       # The Envoy file of deploy/envoy, with its own issuer and server (tests/e2e/envoy).
       - run: devbox run -- just envoy-smoke
-      # The browser proof of adding a passkey (tests/e2e/passkey/rig.mjs): Chrome is on the runner, and its NSS database needs certutil.
-      - name: The passkey registration in a real browser
-        run: |
-          # A stale package list or a failed install does not fail the job: the rig then pins the root's public key instead (it says so).
-          command -v certutil >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libnss3-tools; } || echo "certutil is not installed; the rig uses its fallback"
-          devbox run -- just local-passkey-smoke
-      # The pages of the console against the real program (console/test/real/smoke.ts), with the Chrome of the runner.
-      - name: The console in a real browser
-        run: CHROME=google-chrome devbox run -- just local-console-smoke
       # REQ-AUDIT-180 on the project that the smokes used: with no traffic it writes at most 60 audit records an hour. The step
       # waits 90 s for the tail of the smokes, reads the audit log once, and fails over 3 records in the next 180 s, on a summary
       # of folded refusals anywhere in the run (key@ stops the facts of a flood about 5.5 minutes after it began, and in this job
@@ -575,10 +568,6 @@ jobs:
       # run by the steps above (login and token, audit verify, key request and install); tests/e2e/cli/commands.go lists them and
       # `just go-test` fails for a row without a test.
       - run: devbox run -- just local-cli-smoke
-      # A lost node (ADR 0091): every volume of the project is DELETED, a new node with a new key takes its place, and
-      # `store restore prepare`, `plan` and `apply` bring back what was off the node. The form of a stolen node, which also
-      # leaves the old node's wraps out. It runs last, because what it leaves is another node. About five minutes.
-      - run: devbox run -- just local-lost-node-smoke stolen
       - name: What the project did (on a failure only)
         if: ${{ failure() }}
         run: |
@@ -589,6 +578,65 @@ jobs:
         with:
           path: *smokes-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  # The other smokes of the local installation, in a job of their own beside `smokes`, on a project of their own, so that
+  # each job stays well below its time limit: the two browser smokes and, last, the lost node. They start on a restored
+  # installation, as they would after the steps of `smokes`. It restores the cache of `smokes` and never saves it.
+  smokes-browser:
+    name: 'smokes-browser (the browsers and a lost node on the local installation)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SLUIS_LOCAL_SUBNET: 10.99.205.0/24
+      SLUIS_UPSTREAM_TARGET: 10.99.205.1:8180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: truvity/ci-actions/setup-devbox@19adc99329561cf828022ab0a0e90136590b2dfe # v4.4.0
+      # The Rust toolchain, by itself, before any other step runs cargo (see the job `code-go`).
+      - run: devbox run -- just rust-toolchain
+      # The module cache is emptied before the restore (see the job `os-containers`).
+      - run: tools/ci/archive.sh clear ~/go/pkg/mod
+      # The cache of the job `smokes`, which alone saves it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/zig
+            target/
+            .cache/rqlite
+          key: smokes-${{ runner.os }}-${{ hashFiles('go.sum', 'Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            smokes-${{ runner.os }}-
+      - name: The upstream, Keycloak 26.8 with the realm of the test users
+        run: |
+          echo "SLUIS_KEYCLOAK_SECRETS=$RUNNER_TEMP/upstream.env" >>"$GITHUB_ENV"
+          tests/installations/local/idp/start.sh "$RUNNER_TEMP/upstream.env"
+      - run: devbox run -- just rqlite-fetch local-up
+      # A restore first, as in `smokes`: the browsers then use a restored installation. Under two minutes.
+      - run: devbox run -- just local-restore-smoke
+      # The browser proof of adding a passkey (tests/e2e/passkey/rig.mjs): Chrome is on the runner, and its NSS database needs certutil.
+      - name: The passkey registration in a real browser
+        run: |
+          # A stale package list or a failed install does not fail the job: the rig then pins the root's public key instead (it says so).
+          command -v certutil >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libnss3-tools; } || echo "certutil is not installed; the rig uses its fallback"
+          devbox run -- just local-passkey-smoke
+      # The pages of the console against the real program (console/test/real/smoke.ts), with the Chrome of the runner.
+      - name: The console in a real browser
+        run: CHROME=google-chrome devbox run -- just local-console-smoke
+      # A lost node (ADR 0091): every volume of the project is DELETED, a new node with a new key takes its place, and
+      # `store restore prepare`, `plan` and `apply` bring back what was off the node. The form of a stolen node, which also
+      # leaves the old node's wraps out. It runs last, because what it leaves is another node. About eight minutes.
+      - run: devbox run -- just local-lost-node-smoke stolen
+      - name: What the project did (on a failure only)
+        if: ${{ failure() }}
+        run: |
+          devbox run -- just local-status || true
+          devbox run -- just local-logs || true
 
   # The local installation under the opt-in preset `certificate` (SLUIS_LOCAL_PRESET=certificate; docs/runtimes/local.md, "The
   # hand-off of the intermediate"): the intermediate in the KeyPlan, the Boundary's token certificate on, ca under the Compose
@@ -792,34 +840,34 @@ jobs:
 
   # The check named `integration`: it passes when the jobs that run the local installation pass (the smokes, the preset's
   # smokes and the deny matrix). The job has no `name:`, so the check is called by the job id. `checks` still needs the
-  # three jobs itself and does not need this one, so no result is counted twice. A job that was skipped or cancelled is not a pass.
+  # four jobs itself and does not need this one, so no result is counted twice. A job that was skipped or cancelled is not a pass.
   integration:
-    needs: [smokes, smokes-certificate, deny]
+    needs: [smokes, smokes-browser, smokes-certificate, deny]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every integration job succeeded
         env:
-          RESULTS: ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.deny.result }}
+          RESULTS: ${{ needs.smokes.result }} ${{ needs.smokes-browser.result }} ${{ needs.smokes-certificate.result }} ${{ needs.deny.result }}
         run: |
-          echo "smokes smokes-certificate deny: $RESULTS"
+          echo "smokes smokes-browser smokes-certificate deny: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::an integration job did not succeed"; exit 1; }
           done
 
   # One name to require. A job that was skipped or cancelled is not a pass.
   checks:
-    needs: [site, v1, workers, console, workflows, rules, code-go, code-tools, code-rust, arm64, native-arm64, native-release, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
+    needs: [site, v1, workers, console, workflows, rules, code-go, code-tools, code-rust, arm64, native-arm64, native-release, os-containers, deny, smokes, smokes-browser, smokes-certificate, advisories, release, candidate]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every check succeeded
         env:
-          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.console.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.native-release.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
+          RESULTS: ${{ needs.site.result }} ${{ needs.v1.result }} ${{ needs.workers.result }} ${{ needs.console.result }} ${{ needs.workflows.result }} ${{ needs.rules.result }} ${{ needs.code-go.result }} ${{ needs.code-tools.result }} ${{ needs.code-rust.result }} ${{ needs.arm64.result }} ${{ needs.native-arm64.result }} ${{ needs.native-release.result }} ${{ needs.os-containers.result }} ${{ needs.deny.result }} ${{ needs.smokes.result }} ${{ needs.smokes-browser.result }} ${{ needs.smokes-certificate.result }} ${{ needs.advisories.result }} ${{ needs.release.result }} ${{ needs.candidate.result }}
         run: |
-          echo "site v1 workers console workflows rules code-go code-tools code-rust arm64 native-arm64 native-release os-containers deny smokes smokes-certificate advisories release candidate: $RESULTS"
+          echo "site v1 workers console workflows rules code-go code-tools code-rust arm64 native-arm64 native-release os-containers deny smokes smokes-browser smokes-certificate advisories release candidate: $RESULTS"
           for r in $RESULTS; do
             [ "$r" = "success" ] || { echo "::error::a check did not succeed"; exit 1; }
           done

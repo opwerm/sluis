@@ -157,7 +157,7 @@ func TestAJobThatRunsYarnHasIt(t *testing.T) {
 	if len(problems) != 0 {
 		t.Errorf("%s", strings.Join(problems, "\n"))
 	}
-	for _, j := range []string{"candidate.yaml build", "checks.yaml deny", "checks.yaml release", "checks.yaml smokes", "preview.yaml build"} {
+	for _, j := range []string{"candidate.yaml build", "checks.yaml deny", "checks.yaml release", "checks.yaml smokes", "checks.yaml smokes-browser", "preview.yaml build"} {
 		if !slices.Contains(jobs, j) {
 			t.Errorf("the job %s is not seen to run Yarn: %v", j, jobs)
 		}

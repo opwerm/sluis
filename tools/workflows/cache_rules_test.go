@@ -62,7 +62,7 @@ var cacheSizes = map[string]int{
 	"light.yaml code-go-checks":  500,  // about 1.3 minutes, a pull request
 	"light.yaml code-go-tests":   1310, // two parts, 1 to 1.5 minutes each, a pull request
 	"light.yaml code-rust":       1550, // about 4 minutes, a pull request
-	"checks.yaml smokes":         950,  // about 3 minutes in each of deny, smokes-certificate and Conformance, 1 in os-containers
+	"checks.yaml smokes":         950,  // about 3 minutes in each of smokes-browser, deny, smokes-certificate and Conformance, 1 in os-containers
 	"checks.yaml release":        2325, // about 25 minutes of the release rehearsal, 7 of the candidate rehearsal
 	"preview.yaml rust":          1020, // two legs, about 3 minutes each
 	"preview.yaml build":         120,  // about 1 minute

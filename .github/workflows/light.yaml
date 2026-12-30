@@ -491,7 +491,7 @@ jobs:
 
   # The smokes of a backup, a restore and a lost node (ADR 0089, ADR 0091; docs/contributing/local-harness.md), for a pull
   # request that can affect keys, storage or backup, so that a broken restore is found before the merge. The steps are
-  # those of the job `smokes` of checks.yaml, which runs them with the other smokes on main and on release/** branches.
+  # those of the jobs `smokes` and `smokes-browser` of checks.yaml, which run them on main and on release/** branches.
   # The order matters: each delete more than the one before, and the lost node leaves another node behind. It restores the
   # cache of `smokes` and never saves it. GitHub's runner, because it needs Docker.
   restore-smokes:
