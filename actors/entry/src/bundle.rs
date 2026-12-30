@@ -3,7 +3,8 @@
 //!
 //! **Everything is read once, at the start, into a closed table.** A request is one look into it: no path of a request is ever opened, joined
 //! or decoded, so there is no way out of the directory and nothing to list. A path that is not in the table gives the page, because a
-//! page has addresses of its own (`/people`, `/callback`). A bundle that is changed on the disk is served after a restart.
+//! page has addresses of its own (`/people`, `/callback`); below `/assets/` it gives nothing. A bundle that is changed on the disk is
+//! served after a restart.
 //!
 //! **What is not a file of a bundle stops the start:** a link, a file of a type that is not in [`kind_of`], a second page, a file or a
 //! bundle over its limit, and a directory without the page. The files come from a package of sluis, so each of these is a fault of the
@@ -19,6 +20,8 @@ use bytes::Bytes;
 
 /// The page: every address that is no other file.
 const PAGE: &str = "/index.html";
+/// Where the build puts the files that the page loads. No page has an address below it.
+const ASSETS: &str = "/assets/";
 /// The most of a bundle: files, directories below each other, and bytes. The memory of the unit holds it all.
 const FILES_MAX: usize = 256;
 const DEPTH_MAX: usize = 4;
@@ -93,9 +96,12 @@ impl Bundle {
         Ok(Self { files, page })
     }
 
-    /// The file of a path, or the page.
-    pub(crate) fn get(&self, path: &str) -> &File {
-        self.files.get(path).unwrap_or(&self.page)
+    /// The file of a path, or the page. `None` below [`ASSETS`] for what is not there: a page of an older bundle asks for its script by
+    /// a name that is gone, and with the page in the place of the script the browser would say nothing that helps.
+    pub(crate) fn get(&self, path: &str) -> Option<&File> {
+        self.files
+            .get(path)
+            .or_else(|| (!path.starts_with(ASSETS)).then_some(&self.page))
     }
 }
 
@@ -192,12 +198,12 @@ mod tests {
     fn a_path_is_a_file_of_the_table_or_the_page() {
         let d = dir();
         let b = Bundle::load(d.path()).unwrap();
-        let js = b.get("/assets/console-0123456789abcdef.js");
+        let js = b.get("/assets/console-0123456789abcdef.js").unwrap();
         assert_eq!(
             (js.content_type, js.hashed, &js.body[..]),
             ("text/javascript; charset=utf-8", true, &b"1"[..])
         );
-        let txt = b.get("/licences.txt");
+        let txt = b.get("/licences.txt").unwrap();
         assert_eq!(
             (txt.content_type, txt.hashed),
             ("text/plain; charset=utf-8", false)
@@ -208,21 +214,26 @@ mod tests {
             "/callback",
             "/people/workforce%2Fbob",
             "/assets",
-            "/assets/",
-            "/assets/../licences.txt",
-            "/assets/%2e%2e/licences.txt",
-            "/assets//console-0123456789abcdef.js",
             "//licences.txt",
             "/../../etc/passwd",
             "licences.txt",
             "*",
         ] {
-            let f = b.get(path);
+            let f = b.get(path).unwrap();
             assert_eq!(
                 (f.content_type, f.hashed, &f.body[..]),
                 ("text/html; charset=utf-8", false, &b"<!doctype html>"[..]),
                 "{path}"
             );
+        }
+        for path in [
+            "/assets/console-fedcba9876543210.js",
+            "/assets/",
+            "/assets/../licences.txt",
+            "/assets/%2e%2e/licences.txt",
+            "/assets//console-0123456789abcdef.js",
+        ] {
+            assert!(b.get(path).is_none(), "{path}");
         }
     }
 

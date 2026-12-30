@@ -14,6 +14,7 @@ use sluis_kit::refusal_reason;
 use sluis_proto::sluis::console::v2alpha1 as pb;
 use sluis_proto::sluis::console::v2alpha1::{OperatorServiceClient, PeopleServiceClient, Reason};
 
+use crate::known::Known;
 use crate::kv::{object, typed};
 use crate::params::Bad;
 use crate::refuse::Refuse;
@@ -40,7 +41,7 @@ const REPLY_MAX: usize = 8 << 20;
 const VERSION: &str = "1";
 const VERSION_HEADER: HeaderName = HeaderName::from_static("sluis-console-api");
 const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
-/// The cookies of the console: of a sign-in that is under way, and of the session.
+/// The cookies of the console: of the sign-in, and of one that is under way.
 const COOKIES: [&str; 2] = ["__Host-sluis_console", "__Host-sluis_console_signin"];
 /// The longest cookie value, as on the identity front.
 const COOKIE_MAX: usize = 4096;
@@ -162,50 +163,105 @@ pub(crate) fn admit(h: &HeaderMap) -> Result<(), Refuse> {
     Ok(())
 }
 
+/// What `console` gets of the headers of a request.
+pub(crate) struct Passed {
+    pub(crate) headers: Vec<(HeaderName, HeaderValue)>,
+    /// The cookie of the sign-in, when there is exactly one that can be one. Nobody has looked into it.
+    pub(crate) sign_in: Option<String>,
+}
+
 /// The headers that `console` gets of the request: where the call comes from, the version, and the cookies of the console as they came. A
 /// cookie of another name stays here: the browser sends what other programs of the host's name set too.
 ///
-/// # Errors
-///
-/// 400 for a cookie of the console that is too long or has a character that no cookie of sluis has.
-pub(crate) fn passed(h: &HeaderMap) -> Result<Vec<(HeaderName, HeaderValue)>, Refuse> {
-    let mut out = Vec::new();
+/// A value that no cookie of sluis has (too long, or with another character) is handed on as an empty one. It is not a reason to refuse
+/// the call here: then a browser that has such a cookie could not even begin a sign-in, and nobody but `console` can take the cookie away.
+/// For the same reason a cookie that is there twice is handed on twice. `console` takes both as no sign-in.
+pub(crate) fn passed(h: &HeaderMap) -> Passed {
+    let mut headers = Vec::new();
     for name in [ORIGIN, FETCH_SITE, VERSION_HEADER] {
         for v in h.get_all(&name) {
-            out.push((name.clone(), v.clone()));
+            headers.push((name.clone(), v.clone()));
         }
     }
-    let bad = Refuse::new(400, "cookie");
-    let mut ours: Vec<&str> = Vec::new();
+    let mut ours: [Vec<&str>; 2] = [Vec::new(), Vec::new()];
     for v in h.get_all(COOKIE) {
         for pair in v.as_bytes().split(|b| *b == b';') {
-            let Ok(pair) = std::str::from_utf8(pair) else {
-                continue;
-            };
-            let pair = pair.trim();
-            let Some((name, value)) = pair.split_once('=') else {
-                continue;
-            };
-            if !COOKIES.contains(&name) {
-                continue;
+            let pair = pair.trim_ascii();
+            for (name, values) in COOKIES.iter().zip(&mut ours) {
+                let Some(value) = pair
+                    .strip_prefix(name.as_bytes())
+                    .and_then(|rest| rest.strip_prefix(b"="))
+                else {
+                    continue;
+                };
+                // Two say that there is more than one, and a third says nothing more.
+                if values.len() < 2 {
+                    let value = std::str::from_utf8(value).ok().filter(|v| {
+                        v.len() <= COOKIE_MAX && v.bytes().all(|b| b.is_ascii_graphic())
+                    });
+                    values.push(value.unwrap_or_default());
+                }
             }
-            // Each name twice is more than the console ever sets; it refuses a repeat itself.
-            if value.len() > COOKIE_MAX
-                || !value.bytes().all(|b| b.is_ascii_graphic())
-                || ours.len() >= 2 * COOKIES.len()
-            {
-                return Err(bad);
-            }
-            ours.push(pair);
         }
     }
-    if !ours.is_empty() {
-        out.push((
-            COOKIE,
-            HeaderValue::from_str(&ours.join("; ")).map_err(|_| bad)?,
-        ));
+    let pairs: Vec<String> = COOKIES
+        .iter()
+        .zip(&ours)
+        .flat_map(|(name, values)| values.iter().map(move |v| format!("{name}={v}")))
+        .collect();
+    if let Ok(v) = HeaderValue::from_str(&pairs.join("; "))
+        && !pairs.is_empty()
+    {
+        headers.push((COOKIE, v));
     }
-    Ok(out)
+    let sign_in = match ours[0][..] {
+        [one] if !one.is_empty() => Some(one.to_owned()),
+        _ => None,
+    };
+    Passed { headers, sign_in }
+}
+
+/// Learns from what `console` said to a call which sign-ins `session` accepts ([`crate::known`]). `sign_in` is the cookie of the call.
+pub(crate) fn learn(
+    known: &Known,
+    method: Method,
+    sign_in: Option<&str>,
+    got: &Result<(Vec<u8>, Vec<HeaderValue>), Refuse>,
+) {
+    match (method, got) {
+        // Neither needs a sign-in, so the answer says nothing of the cookie that came with the call.
+        (Method::StartSignIn, _) | (Method::FinishSignIn, Err(_)) => {}
+        (Method::FinishSignIn, Ok((_, cookies))) => {
+            if let Some(new) = cookies.iter().find_map(new_sign_in) {
+                known.accepted(new);
+            }
+        }
+        (Method::SignOut, Ok(_)) => {
+            if let Some(c) = sign_in {
+                known.ended(c);
+            }
+        }
+        (_, Ok(_)) => {
+            if let Some(c) = sign_in {
+                known.accepted(c);
+            }
+        }
+        (_, Err(e)) => {
+            if let Some(c) = sign_in
+                && e.page_reason() == Some(name_of(Reason::REASON_SIGNED_OUT))
+            {
+                known.ended(c);
+            }
+        }
+    }
+}
+
+/// The value of the sign-in's cookie in a `Set-Cookie`, unless it takes the cookie away.
+fn new_sign_in(set_cookie: &HeaderValue) -> Option<&str> {
+    let (pair, _) = set_cookie.to_str().ok()?.split_once(';')?;
+    pair.strip_prefix(COOKIES[0])?
+        .strip_prefix('=')
+        .filter(|v| !v.is_empty())
 }
 
 /// Every reason of the contract. A value that is added there is added here, which a test holds.
@@ -258,7 +314,9 @@ mod tests {
     use sluis_kit::refusal;
 
     use super::*;
+    use crate::known::Counted;
     use connectrpc::error::ErrorCode;
+    use sluis_store::ratebound::Rate;
 
     const PROTO: &str = include_str!("../../../proto/sluis/console/v2alpha1/console.proto");
 
@@ -442,7 +500,7 @@ mod tests {
         ]);
         let passed_as_map = |h: &HeaderMap| -> HeaderMap {
             let mut m = HeaderMap::new();
-            for (n, v) in passed(h).unwrap() {
+            for (n, v) in passed(h).headers {
                 m.append(n, v);
             }
             m
@@ -454,8 +512,10 @@ mod tests {
         );
         assert_eq!(out.get(ORIGIN).unwrap(), "https://console.example.org");
         assert_eq!(out.len(), 3, "{out:?}");
-        assert!(passed(&headers(&[("cookie", "a=1")])).unwrap().is_empty());
-        // A repeat goes on as a repeat, so that `console` refuses it.
+        assert_eq!(passed(&h).sign_in.as_deref(), Some("ab.c"));
+        let none = passed(&headers(&[("cookie", "a=1")]));
+        assert!(none.headers.is_empty() && none.sign_in.is_none());
+        // A repeat goes on as a repeat, so that `console` sees it and takes the cookie away.
         let two = passed_as_map(&headers(&[
             (
                 "cookie",
@@ -469,15 +529,100 @@ mod tests {
             two.get(COOKIE).unwrap(),
             "__Host-sluis_console=a.b; __Host-sluis_console=a.c"
         );
-        for bad in [
-            format!("__Host-sluis_console={}", "a".repeat(4097)),
-            "__Host-sluis_console=a b".into(),
-            "__Host-sluis_console=a; ".repeat(5),
+        // What cannot be a cookie of sluis goes on as an empty one: there is one, and it is no good. No call is refused for it here.
+        let (long, longest) = ("a".repeat(4097), "a".repeat(4096));
+        let empty = "__Host-sluis_console=";
+        for (cookie, want, sign_in) in [
+            (format!("{empty}{long}"), empty.to_owned(), None),
+            (format!("{empty}a b"), empty.to_owned(), None),
+            (format!("{empty}\u{e9}"), empty.to_owned(), None),
+            (empty.to_owned(), empty.to_owned(), None),
+            (
+                format!("{empty}a; ").repeat(5),
+                format!("{empty}a; {empty}a"),
+                None,
+            ),
+            (
+                format!("{empty}{longest}"),
+                format!("{empty}{longest}"),
+                Some(longest.as_str()),
+            ),
         ] {
-            assert_eq!(
-                passed(&headers(&[("cookie", &bad)])).unwrap_err().status,
-                400
-            );
+            let got = passed(&headers(&[("cookie", &cookie)]));
+            assert_eq!(got.headers.len(), 1);
+            assert_eq!(got.headers[0].1, want.as_str());
+            assert_eq!(got.sign_in.as_deref(), sign_in);
         }
+    }
+
+    /// Only an answer that needed the sign-in, and the cookie of a new one, make a sign-in known.
+    #[test]
+    fn a_sign_in_is_known_when_session_has_accepted_it() {
+        let rate = Rate::per_minute(1000);
+        let is = |k: &Known, c: &str| k.count(c, rate, 0) == Counted::Admitted;
+        let ok = |cookies: &[&'static str]| {
+            Ok((
+                Vec::new(),
+                cookies
+                    .iter()
+                    .map(|c| HeaderValue::from_static(c))
+                    .collect(),
+            ))
+        };
+        let refused =
+            |r: Reason| Err(Refuse::rpc(ErrorCode::Unauthenticated).with_page_reason(name_of(r)));
+        let k = Known::new();
+        // None of these says that the cookie of the call is good.
+        learn(&k, Method::StartSignIn, Some("c"), &ok(&[]));
+        learn(&k, Method::FinishSignIn, Some("c"), &ok(&[]));
+        learn(&k, Method::SignOut, Some("c"), &ok(&[]));
+        learn(&k, Method::WhoAmI, None, &ok(&[]));
+        learn(
+            &k,
+            Method::ListPeople,
+            Some("c"),
+            &refused(Reason::REASON_NOT_ALLOWED),
+        );
+        assert!(!is(&k, "c"));
+        learn(&k, Method::ListPeople, Some("c"), &ok(&[]));
+        assert!(is(&k, "c"));
+        // A refusal of the call is none of the sign-in, but the one that says so.
+        learn(
+            &k,
+            Method::ListPeople,
+            Some("c"),
+            &refused(Reason::REASON_NOT_ALLOWED),
+        );
+        assert!(is(&k, "c"));
+        learn(
+            &k,
+            Method::ListPeople,
+            Some("c"),
+            &refused(Reason::REASON_SIGNED_OUT),
+        );
+        assert!(!is(&k, "c"));
+        learn(&k, Method::WhoAmI, Some("c"), &ok(&[]));
+        learn(
+            &k,
+            Method::SignOut,
+            Some("c"),
+            &refused(Reason::REASON_UNAVAILABLE),
+        );
+        assert!(is(&k, "c"));
+        learn(&k, Method::SignOut, Some("c"), &ok(&[]));
+        assert!(!is(&k, "c"));
+        let new = [
+            "__Host-sluis_console=n; Path=/",
+            "__Host-sluis_console_signin=; Path=/",
+        ];
+        learn(
+            &k,
+            Method::FinishSignIn,
+            Some("old"),
+            &refused(Reason::REASON_SIGN_IN_FAILED),
+        );
+        assert!(!is(&k, "old") && !is(&k, "n"));
+        learn(&k, Method::FinishSignIn, None, &ok(&new));
+        assert!(is(&k, "n") && !is(&k, ""));
     }
 }
