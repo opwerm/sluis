@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/store"
 )
@@ -209,21 +208,7 @@ type scopeView struct {
 
 // agentViews reads the declarations that the agent sessions name, each client once.
 func (s *Service) agentViews(ctx context.Context, agents []heldChain) ([]agentView, error) {
-	read := map[string]*configv2alpha1.InstallationClient{}
-	client := func(id string) (*configv2alpha1.InstallationClient, error) {
-		if cl, ok := read[id]; ok || id == "" {
-			return cl, nil
-		}
-		cl, err := s.opts.Config.Client(ctx, id)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-			cl = nil
-		case err != nil:
-			return nil, unavailable("client", err)
-		}
-		read[id] = cl
-		return cl, nil
-	}
+	client := s.clientReader(ctx)
 	out := make([]agentView, 0, len(agents))
 	for _, c := range agents {
 		v := agentView{
@@ -244,19 +229,16 @@ func (s *Service) agentViews(ctx context.Context, agents []heldChain) ([]agentVi
 		if err != nil {
 			return nil, err
 		}
-		var declared []*configv2alpha1.ResourceScope
-		for _, r := range behind.GetResources() {
-			if r.GetUri() == c.rec.GetResource() {
-				v.service, v.serviceDeclared, declared = r.GetDisplayName(), true, r.GetScopes()
-				break
-			}
+		resource := declaredAt(behind, c.rec.GetResource())
+		if resource != nil {
+			v.service, v.serviceDeclared = resource.GetDisplayName(), true
 		}
 		changing := c.rec.GetConsent().GetChangingScopes()
 		for _, name := range allowedScopes(c.rec.GetScope()) {
 			sc := scopeView{text: name, changes: slices.Contains(changing, name)}
-			if i := slices.IndexFunc(declared, func(d *configv2alpha1.ResourceScope) bool { return d.GetName() == name }); i >= 0 {
+			if d := declaredScope(resource.GetScopes(), name); d != nil {
 				// A scope that changes something now is said to, whatever it was when the person allowed it.
-				sc.text, sc.declared, sc.changes = declared[i].GetText(), true, sc.changes || declared[i].GetChanges()
+				sc.text, sc.declared, sc.changes = d.GetText(), true, sc.changes || d.GetChanges()
 			}
 			v.scopes = append(v.scopes, sc)
 		}

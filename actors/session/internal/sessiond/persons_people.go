@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -19,6 +20,7 @@ import (
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
+	"sluis.id/kits/go/store"
 )
 
 // The people who have signed in, for an operator (ADR 0111). A person is known by their account and their subject. The name and
@@ -32,10 +34,28 @@ const (
 
 	// maxShown bounds a name and an e-mail address, in bytes.
 	maxShown = 256
-	// peopleShown bounds the people of one answer, and peopleBytes their size, as holdsShown and holdsBytes do.
+	// peopleShown bounds the people of one answer, and peopleBytes the JSON that a page of the console gets for them, which must
+	// stay under the 1 MiB of a reply. 1000 people whose account, name and address have 256 bytes each fit; what a JSON string
+	// escapes can take twice that.
 	peopleShown = 1000
-	peopleBytes = holdsBytes
+	peopleBytes = 1<<20 - 1<<12
+	// consoleBytes is what the console adds to each person, and holdBytes what it adds for a hold: who set it, when and why.
+	consoleBytes = 64
+	holdBytes    = 1 << 10
 )
+
+// pageBytes is about what p takes in the JSON of a page.
+func pageBytes(p *personsv2alpha1.KnownPerson) int {
+	b, err := protojson.Marshal(p)
+	if err != nil {
+		return peopleBytes + 1 // no page can show it
+	}
+	n := len(b) + consoleBytes
+	if p.GetHeld() {
+		n += holdBytes
+	}
+	return n
+}
 
 // shownText is what is kept of a name or an address of the upstream: nothing of one that an operator could not read as it is.
 func shownText(v string) string {
@@ -149,7 +169,7 @@ func (s *Service) ListPeople(ctx context.Context, req *connect.Request[personsv2
 	slices.SortStableFunc(res.People, byName)
 	size := 0
 	for i, p := range res.People {
-		if size += proto.Size(p); size > peopleBytes {
+		if size += pageBytes(p); size > peopleBytes {
 			res.People, res.More = res.People[:i], true
 			break
 		}
@@ -161,6 +181,60 @@ func (s *Service) ListPeople(ctx context.Context, req *connect.Request[personsv2
 	out := connect.NewResponse(res)
 	out.Header().Set("Cache-Control", "no-store")
 	return out, nil
+}
+
+// GetPerson is one entry of ListPeople, by account: for the page of a person at the console, which does not need everybody for it. The
+// question to policy is that of the list, because whoever may read the list may read the entry, and nobody else. The record names
+// the person and is made before the answer.
+func (s *Service) GetPerson(ctx context.Context, req *connect.Request[sessionv2alpha1.GetPersonRequest]) (*connect.Response[sessionv2alpha1.GetPersonResponse], error) {
+	c, err := s.asOperator(req.Header())(ctx, req.Msg.GetPerson(),
+		operatorAsk{action: actionPersonList, verbs: []string{"list"}, ops: []string{"open"}, everybody: true, one: true, atConsole: true})
+	if err != nil {
+		return nil, err
+	}
+	subject, err := s.otherPerson(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	kept, unreadable, err := s.nameOf(ctx, c.tenant, subject, c.v.grant)
+	if err != nil {
+		return nil, err
+	}
+	held, err := s.sealed.held(ctx, c.tenant, subject)
+	if err != nil {
+		return nil, unavailable("store", err)
+	}
+	count := map[bool]int64{true: 1}
+	c.facts["listed"], c.facts["unnamed"], c.facts["unreadable"] = count[kept != nil], count[kept == nil && !unreadable], count[unreadable]
+	if err := s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts}); err != nil {
+		return nil, err
+	}
+	return noStoreResponse(&sessionv2alpha1.GetPersonResponse{Person: &personsv2alpha1.KnownPerson{
+		Person: c.account, Name: kept.GetName(), Email: kept.GetEmail(), SeenAt: kept.GetSeenAt(), Held: held,
+	}}), nil
+}
+
+// nameOf is what is kept of the person subject, opened with grant: nil when nothing is, and when it cannot be read, which unreadable
+// says.
+func (s *Service) nameOf(ctx context.Context, tenant, subject string, grant []byte) (kept *sessionv2alpha1.PersonName, unreadable bool, err error) {
+	env, err := s.sealed.get(ctx, nameKind, tenant, subject)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, unavailable("store", err)
+	}
+	n := &sessionv2alpha1.PersonName{}
+	switch err := s.keys.openData(ctx, nameSegment, tenant, subject, env, n, grant); {
+	case errors.Is(err, errNotOurs):
+		return nil, true, nil
+	case err != nil:
+		return nil, false, unavailable("key", err)
+	}
+	if n.GetAccount() == "" { // not a value that session wrote, as in a list (accounted)
+		return nil, true, nil
+	}
+	return n, false, nil
 }
 
 // byName orders people as a reader looks for them: by name whatever its case, those without one last.

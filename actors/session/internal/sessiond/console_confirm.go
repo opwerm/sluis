@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atoom.id/common/refusal"
@@ -42,7 +43,7 @@ const (
 
 // twoSteps is the ask of a step of the console.
 func twoSteps(a operatorAsk) operatorAsk {
-	a.twoSteps = true
+	a.atConsole = true
 	return a
 }
 
@@ -179,7 +180,7 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 		}
 		has.with(&ends)
 	}
-	res, h := has.show(&ends, s.now(), life)
+	res, h := has.show(&ends, s.now(), life, s.clientNames(ctx))
 	h.All = r.GetAll()
 	if res.Handle, res.ExpiresAt, err = s.sealConfirmation(ctx, c, subject, h); err != nil {
 		return nil, err
@@ -240,7 +241,7 @@ func (a *access) with(target *access) {
 
 // show is what the operator is told of ends, a part of a, and the content of the handle, which names the same. A handle has
 // bounds: what does not fit is in neither of the two and stays. One target always fits.
-func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2alpha1.PrepareEndResponse, *sessionv2alpha1.Confirmation) {
+func (a *access) show(ends *access, now time.Time, life Lifetimes, clients clientNames) (*sessionv2alpha1.PrepareEndResponse, *sessionv2alpha1.Confirmation) {
 	res, h := &sessionv2alpha1.PrepareEndResponse{More: a.more}, &sessionv2alpha1.Confirmation{}
 	under, working, apps := bySession(ofClass(a.chains, chainClassHuman)), bySession(a.apps), appsBySession(a.apps, now, life)
 	room := confirmChains
@@ -253,15 +254,15 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 		res.SignIns = append(res.SignIns, &sessionv2alpha1.EndingSignIn{SignIn: e, Applications: e.GetApplicationSessions()})
 	}
 	for _, o := range ends.signIns[:min(len(ends.signIns), sessionsShown)] {
-		add(o.id, signInEntry(o, apps[o.id], len(working[o.id]), life))
+		add(o.id, signInEntry(o, apps[o.id], len(working[o.id]), life, clients))
 	}
 	res.SignInsStay = uint32(len(a.signIns) - len(h.SignIns)) //nolint:gosec // as above
 	for _, o := range ends.ended {
-		add(o.id, endedEntry(o, apps[o.id], len(working[o.id])))
+		add(o.id, endedEntry(o, apps[o.id], len(working[o.id]), clients))
 	}
 	for _, c := range ends.agents[:min(len(ends.agents), agentsShown)] {
 		h.Agents = append(h.Agents, c.id)
-		res.Agents = append(res.Agents, agentEntry(c))
+		res.Agents = append(res.Agents, agentEntry(c, clients))
 	}
 	live := map[string]bool{}
 	for _, o := range a.signIns {
@@ -275,7 +276,7 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 		}
 		room--
 		h.Chains = append(h.Chains, c.id)
-		res.Applications = append(res.Applications, applicationEntry(appUse{client: c.clientID, refreshed: c.rec.GetRefreshedAt().AsTime()}))
+		res.Applications = append(res.Applications, applicationEntry(appUse{client: c.clientID, refreshed: c.rec.GetRefreshedAt().AsTime()}, clients))
 	}
 	for _, c := range a.apps {
 		if shown[c.session] || slices.Contains(h.Chains, c.id) {
@@ -285,7 +286,23 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 		}
 	}
 	res.AgentsStay = uint32(len(a.agents) - len(h.Agents)) //nolint:gosec // a part of a bounded reading
+	if d := tokensWork(res, life); d > 0 {
+		res.TokensWorkFor = durationpb.New(d)
+	}
 	return res, h
+}
+
+// tokensWork is how long a token that was made just before the ending of res works at most. A cap of one client or resource can only
+// make it shorter, and so does everything that an exchange makes of it.
+func tokensWork(res *sessionv2alpha1.PrepareEndResponse, life Lifetimes) time.Duration {
+	var d time.Duration
+	if len(res.GetSignIns())+len(res.GetApplications()) > 0 {
+		d = max(life.IDToken, life.AccessToken)
+	}
+	if len(res.GetAgents()) > 0 {
+		d = max(d, life.AgentAccessToken)
+	}
+	return d
 }
 
 // ConfirmEnd ends what PrepareEnd showed, each sign-in with everything under it.

@@ -1091,3 +1091,45 @@ requirements:
     tests: [actors/session/internal/sessiond/ended_signin_test.go]
     verification:
       - {kind: integration-test, ref: "a sign-in that ends between the checks and the write of a redemption, for an application, a device and the console"}
+  - id: REQ-SESS-073
+    area: SESS
+    statement: "session MUST end at a sign-out of the console the console's own session of that cookie and nothing else, and say when policy gives no right to end it."
+    rationale: "Whoever leaves the console wants no token to come from that cookie again, and did not ask to leave the other programs of that browser (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go]
+    verification:
+      - {kind: integration-test, ref: "after it the cookie and a token that is out do nothing, and the browser sign-in and its programs live; a foreign cookie ends nothing; for a held operator the answer is not_ended"}
+  - id: REQ-SESS-074
+    area: SESS
+    statement: "session MUST answer a list of sign-ins, agents or logouts with the client ids alone when the names of the programs cannot be read."
+    rationale: "A name helps an operator to recognise a program, and a missing one must not stop the ending of a stolen account's sign-ins (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go]
+    verification:
+      - {kind: integration-test, ref: "names of programs, services and scopes as the configuration has them now, empty for what is no longer declared, and a full list while the configuration cannot be read"}
+  - id: REQ-SESS-075
+    area: SESS
+    statement: "session MUST say in the first step of an ending the longest lifetime of the tokens of what would end, as the configuration has it now."
+    rationale: "A program that only checks the signature still takes a token that is out, and an operator who ends a stolen account must know for how long (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_own_test.go]
+    verification:
+      - {kind: integration-test, ref: "the longest among applications and agents of what ends, for everything and for one entry, and absent when nothing ends"}

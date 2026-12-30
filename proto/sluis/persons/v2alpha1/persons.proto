@@ -118,7 +118,9 @@ message KnownPerson {
 }
 
 message ListPeopleResponse {
-  repeated KnownPerson people = 1;  // sorted by name, then by address and account: at most 1000, and at most 1.5 MiB
+  // Sorted by name, then by address and account: at most 1000, and fewer when a page of the console would need more than 1 MiB of
+  // JSON for them and their holds.
+  repeated KnownPerson people = 1;
   bool more = 2;                    // there are more people than are listed; which ones are left out is not sure
   uint32 unnamed = 3;               // people of whom nothing is kept yet: they appear with their next sign-in at the upstream
   uint32 unreadable = 4;            // entries that cannot be read and are not listed

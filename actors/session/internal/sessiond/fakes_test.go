@@ -93,6 +93,7 @@ type fakeStore struct {
 	writes     [][]*storev2alpha1.Operation // every accepted write
 	ttls       map[string]time.Duration     // the ttl each key was last written with
 	failWrites error
+	failGet    string                       // when set, a get of an item with this id finds the store down
 	failLists  error                        // when set, every listing fails with it
 	absentGets []string                     // the kind of every Get that found nothing
 	gets       []string                     // the kind of every Get asked, found or not
@@ -277,6 +278,9 @@ func (f *fakeStore) Get(_ context.Context, req *connect.Request[storev2alpha1.Ge
 	f.gets = append(f.gets, a.GetKind())
 	if f.beforeGet != nil {
 		f.beforeGet(f, a)
+	}
+	if f.failGet != "" && a.GetId() == f.failGet {
+		return nil, refusal.New(connect.CodeUnavailable, "store", "down")
 	}
 	it, ok := f.live(key(a.GetKind(), a.GetTenant(), a.GetId()))
 	if !ok {

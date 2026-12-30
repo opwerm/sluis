@@ -1044,7 +1044,9 @@ actions:
       sluis: {client: sluis-cli, jti: j-1, listed: 1, unreadable: 0}
 
   # An operator reads who has signed in, with names and e-mail addresses (ADR 0111). The record says how many were listed and holds
-  # no name, address or account. Root on a node has no such call.
+  # no name, address or account. Root on a node has no such call. A look at one person names them by pseudonyms, as session.list
+  # does, and one of the three counts is 1 then. A record with no `person_account` is of the whole list, or of a request that named no
+  # account that can be one (reason `request`).
   - name: person.list
     roll_forward: none
     actor: session
@@ -1057,6 +1059,8 @@ actions:
     fields:
       client: {type: ident}
       jti: {type: ident}
+      person_account: {type: ident}
+      person: {type: ident}
       listed: {type: uint}
       unnamed: {type: uint}
       unreadable: {type: uint}

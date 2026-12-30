@@ -808,11 +808,13 @@ func (x *KnownPerson) GetHeld() bool {
 }
 
 type ListPeopleResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	People        []*KnownPerson         `protobuf:"bytes,1,rep,name=people,proto3" json:"people,omitempty"`          // sorted by name, then by address and account: at most 1000, and at most 1.5 MiB
-	More          bool                   `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`             // there are more people than are listed; which ones are left out is not sure
-	Unnamed       uint32                 `protobuf:"varint,3,opt,name=unnamed,proto3" json:"unnamed,omitempty"`       // people of whom nothing is kept yet: they appear with their next sign-in at the upstream
-	Unreadable    uint32                 `protobuf:"varint,4,opt,name=unreadable,proto3" json:"unreadable,omitempty"` // entries that cannot be read and are not listed
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Sorted by name, then by address and account: at most 1000, and fewer when a page of the console would need more than 1 MiB of
+	// JSON for them and their holds.
+	People        []*KnownPerson `protobuf:"bytes,1,rep,name=people,proto3" json:"people,omitempty"`
+	More          bool           `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`             // there are more people than are listed; which ones are left out is not sure
+	Unnamed       uint32         `protobuf:"varint,3,opt,name=unnamed,proto3" json:"unnamed,omitempty"`       // people of whom nothing is kept yet: they appear with their next sign-in at the upstream
+	Unreadable    uint32         `protobuf:"varint,4,opt,name=unreadable,proto3" json:"unreadable,omitempty"` // entries that cannot be read and are not listed
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

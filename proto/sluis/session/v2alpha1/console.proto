@@ -1,5 +1,6 @@
-// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console, the token that
-// the console acts with, and the two steps of each action that ends or blocks something. `entry` routes none of it.
+// The part of `session` that only the actor `console` may call (0111): the sign-in of an operator at the console and its end, who
+// the operator is, the token that the console acts with, one person by account, and the two steps of each action that ends or
+// blocks something. `entry` routes none of it.
 //
 // The console is the sign-in client that `Boundary.console_client` names. It redeems the code of a sign-in with ConsoleSignIn and
 // not at the token endpoint, so no ID token, access token or refresh token of that client is ever made: the browser gets a sealed
@@ -27,6 +28,7 @@ syntax = "proto3";
 
 package sluis.session.v2alpha1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 import "sluis/persons/v2alpha1/persons.proto";
 import "sluis/sessions/v2alpha1/sessions.proto";
@@ -35,6 +37,9 @@ import "sluis/sessions/v2alpha1/sessions.proto";
 service ConsoleService {
   rpc ConsoleSignIn(ConsoleSignInRequest) returns (ConsoleSignInResponse);                // redeems the code of the console's client for the cookie
   rpc OperatorToken(OperatorTokenRequest) returns (OperatorTokenResponse);                // the cookie for a token of the operator
+  rpc Operator(OperatorRequest) returns (OperatorResponse);                               // the cookie for who the operator is
+  rpc ConsoleSignOut(ConsoleSignOutRequest) returns (ConsoleSignOutResponse);             // ends the sign-in behind the cookie
+  rpc GetPerson(GetPersonRequest) returns (GetPersonResponse);                            // one person by account (person.list)
   rpc PrepareEnd(PrepareEndRequest) returns (PrepareEndResponse);                         // what of a person would end (session.end and session.list)
   rpc ConfirmEnd(ConfirmEndRequest) returns (ConfirmEndResponse);                         // ends it (session.end)
   rpc PrepareHold(PrepareHoldRequest) returns (PrepareHoldResponse);                      // the hold of a person that Confirm places (person.hold)
@@ -62,6 +67,48 @@ message OperatorTokenResponse {
   google.protobuf.Timestamp expires_at = 2;  // at most five minutes from now
 }
 
+message OperatorRequest {
+  string cookie = 1;  // the value of __Host-sluis_console
+}
+
+// OperatorResponse is about the operator of the cookie and nobody else. It is refused as OperatorToken is, but for the right to the
+// audience `sessions`, which it does not ask about. Looking at oneself leaves no audit record; a refusal does.
+message OperatorResponse {
+  repeated string accounts = 1;               // the accounts of the sign-in, "<upstream>/<subject claim value>"
+  string name = 2;                            // what the upstream said at the last sign-in there; empty when it gave none, or it cannot be read
+  string email = 3;                           // as name
+  google.protobuf.Timestamp proved_at = 4;    // when the operator last proved who they are; absent when nobody stated it
+  // Until when `session` takes an action (everything but reading) from this sign-in at most: 15 minutes after proved_at. It may have
+  // passed. Policy can make it shorter. Absent when every action needs a new sign-in, because the time is missing or cannot be right.
+  google.protobuf.Timestamp fresh_until = 5;
+  google.protobuf.Timestamp ends_at = 6;      // when the sign-in at the console ends by itself
+}
+
+message ConsoleSignOutRequest {
+  string cookie = 1;  // the value of __Host-sluis_console
+}
+
+// ConsoleSignOutResponse says that nobody is signed in at the console by this cookie any more: it was ended now or before, or the
+// cookie is none of this console. A token of OperatorToken that is out does nothing from then on. The browser's own sign-in at sluis
+// stays, with its other programs.
+message ConsoleSignOutResponse {
+  // Policy gives no right to end this sign-in, as for an operator who is held. The sign-in is still there: it gives no token while
+  // policy says so, and works again when that changes before it has run out. The console takes the cookie from the browser all the
+  // same.
+  bool not_ended = 1;
+}
+
+message GetPersonRequest {
+  string person = 1;  // "<upstream>/<subject claim value>"
+}
+
+// GetPersonResponse is one entry of ListPeople. It needs the same right, about everybody, and is recorded before it is answered, as a
+// look at this one person. An account that nobody has signed in with is `not_found`.
+message GetPersonResponse {
+  // `person` is the account of the request. Of somebody of whom nothing is kept yet, or it cannot be read, it is that and `held` alone.
+  sluis.persons.v2alpha1.KnownPerson person = 1;
+}
+
 // PrepareEndRequest names what to end as sluis.sessions.v2alpha1.EndRequest does: everything, or one entry of a list.
 message PrepareEndRequest {
   string person = 1;   // "<upstream>/<subject claim value>"
@@ -82,6 +129,10 @@ message PrepareEndResponse {
   uint32 agents_stay = 8;                                        // how many agent sessions stay
   uint32 applications_stay = 9;                                  // how many sessions of applications and devices stay
   bool more = 10;                                                // the person has more than was read: each number here is "at least"
+  // For how long after the ending, at most, a program that only checks the signature still takes a token that is out already: the
+  // longest lifetime of the tokens of what ends, as the configuration has it now. A token from before a lifetime was shortened can
+  // work longer, and none works longer than an hour. Absent when nothing ends.
+  google.protobuf.Duration tokens_work_for = 11;
 }
 
 // EndingSignIn is a browser sign-in that ends. A page says that it ends with everything under it. One that is `ended` has ended
