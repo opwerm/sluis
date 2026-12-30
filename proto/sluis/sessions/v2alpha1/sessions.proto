@@ -95,7 +95,8 @@ message EndResponse {
   uint32 sign_ins_ended = 1;      // browser sign-ins that this call ended
   uint32 applications_ended = 2;  // sessions of applications and devices that this call ended
   bool already_ended = 3;         // the one sign-in or agent session that was named had ended before
-  bool incomplete = 4;            // a bound was reached with sessions left: the same call again goes on
+  // Sessions are left: a bound was reached, or policy took the right away in the middle. The same call again goes on, or is refused.
+  bool incomplete = 4;
   uint32 agent_sessions_ended = 5;  // agent sessions that this call ended
 }
 

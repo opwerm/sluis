@@ -162,8 +162,11 @@ func (s *Service) revokeRefresh(ctx context.Context, tc *tokenCtx, sid, secret s
 	return revoked(), nil
 }
 
-// emit hands a fact to the audit transport without waiting for it to be accepted; a fact that is not accepted is counted.
+// emit hands a fact to the audit transport that holds nothing back; a fact that is not accepted is counted. What it is about has
+// happened, so it is recorded although the caller has gone away.
 func (s *Service) emit(ctx context.Context, a audited) {
+	ctx, cancel := owed(ctx)
+	defer cancel()
 	if err := s.opts.Audit.Emit(ctx, s.event(a)); err != nil {
 		slog.Error("audit emit failed", "action", a.action.Name)
 	}

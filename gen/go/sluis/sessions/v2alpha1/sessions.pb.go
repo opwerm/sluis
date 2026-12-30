@@ -533,12 +533,13 @@ func (x *EndRequest) GetAgent() uint32 {
 }
 
 type EndResponse struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	SignInsEnded       uint32                 `protobuf:"varint,1,opt,name=sign_ins_ended,json=signInsEnded,proto3" json:"sign_ins_ended,omitempty"`                   // browser sign-ins that this call ended
-	ApplicationsEnded  uint32                 `protobuf:"varint,2,opt,name=applications_ended,json=applicationsEnded,proto3" json:"applications_ended,omitempty"`      // sessions of applications and devices that this call ended
-	AlreadyEnded       bool                   `protobuf:"varint,3,opt,name=already_ended,json=alreadyEnded,proto3" json:"already_ended,omitempty"`                     // the one sign-in or agent session that was named had ended before
-	Incomplete         bool                   `protobuf:"varint,4,opt,name=incomplete,proto3" json:"incomplete,omitempty"`                                             // a bound was reached with sessions left: the same call again goes on
-	AgentSessionsEnded uint32                 `protobuf:"varint,5,opt,name=agent_sessions_ended,json=agentSessionsEnded,proto3" json:"agent_sessions_ended,omitempty"` // agent sessions that this call ended
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SignInsEnded      uint32                 `protobuf:"varint,1,opt,name=sign_ins_ended,json=signInsEnded,proto3" json:"sign_ins_ended,omitempty"`              // browser sign-ins that this call ended
+	ApplicationsEnded uint32                 `protobuf:"varint,2,opt,name=applications_ended,json=applicationsEnded,proto3" json:"applications_ended,omitempty"` // sessions of applications and devices that this call ended
+	AlreadyEnded      bool                   `protobuf:"varint,3,opt,name=already_ended,json=alreadyEnded,proto3" json:"already_ended,omitempty"`                // the one sign-in or agent session that was named had ended before
+	// Sessions are left: a bound was reached, or policy took the right away in the middle. The same call again goes on, or is refused.
+	Incomplete         bool   `protobuf:"varint,4,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
+	AgentSessionsEnded uint32 `protobuf:"varint,5,opt,name=agent_sessions_ended,json=agentSessionsEnded,proto3" json:"agent_sessions_ended,omitempty"` // agent sessions that this call ended
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }

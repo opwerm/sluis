@@ -19,6 +19,10 @@
 // person and an end after five minutes. Confirm takes the handle and does what it holds. A handle works once. Both steps check
 // the token, the age of the sign-in, policy and the person anew.
 //
+// After any refusal of a Confirm, and after one that was not answered, the console reads the person again. The call can have done
+// a part of its work, or all of it: a store that fails in the middle is answered as unavailable, and a caller whose time is over
+// or who hangs up gets no answer. The audit record says what was done.
+//
 // A browser sign-in ends whole: with every application under it, also one that began after Prepare and one that Prepare did not
 // read. Nothing outlives its sign-in, and an application that somebody starts between the two steps must not save it. The answer
 // says how many of those had not been shown. What stands by itself and began after Prepare does not end: another browser sign-in,
@@ -888,8 +892,9 @@ type ConfirmEndResponse struct {
 	// has now, such as one that began after PrepareEnd. For one entry of a list it is 1 when that entry has not ended with all that
 	// is under it. Only 0 without `incomplete` says that nothing is left.
 	Left uint32 `protobuf:"varint,4,opt,name=left,proto3" json:"left,omitempty"`
-	// Not everything that was shown has ended, or it is not known: the time of the call ran out, or an item could not be read. The
-	// two steps again go on, for everything or for the entry of a new list: a sign-in that ended with applications left under it is
+	// Not everything that was shown has ended, or it is not known: the time of the call ran out, an item could not be read, or policy
+	// took the right away in the middle. PERMISSION_DENIED by policy says that this call ended nothing. The two steps again go on, if
+	// policy lets them, for everything or for the entry of a new list: a sign-in that ended with applications left under it is
 	// listed as `ended`. A sign-in ends before the applications under it, so what is left of them renews no more. A token that is
 	// out works until it ends, and can be exchanged while its application is left.
 	Incomplete bool `protobuf:"varint,5,opt,name=incomplete,proto3" json:"incomplete,omitempty"`

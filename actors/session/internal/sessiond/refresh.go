@@ -357,7 +357,9 @@ func (s *Service) recordChainEnd(ctx context.Context, tc *tokenCtx, sid, reason 
 	// It is best effort and counted (Emit), not required: the chain is gone whether the fact is accepted or not, and
 	// answering unavailable then would hide the refusal and lose the fact all the same, with no loss counted and no
 	// other request left to cover for it. A fact that is not accepted is in the count the next record carries
-	// (ADR 0029, "Facts that are lost are counted").
+	// (ADR 0029, "Facts that are lost are counted"). A caller who has gone away does not stop it.
+	ctx, cancel := owed(ctx)
+	defer cancel()
 	ev := s.event(audited{
 		action: actionChainEnd, tenant: tc.tenant, subject: clientSubject(tc.tenant, tc.client.GetId()),
 		sluis: map[string]any{"sid": sid, "reason": reason},

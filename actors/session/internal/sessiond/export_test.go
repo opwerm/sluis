@@ -29,6 +29,9 @@ func (s *Service) ServeWith(ctx context.Context, cfg rpc.ServerConfig) error {
 	return s.serve(ctx, cfg)
 }
 
+// Handlers is every service of the socket of the contract.
+func (s *Service) Handlers(cfg rpc.ServerConfig) []rpc.Handler { return s.handlers(cfg) }
+
 // AdminHandler is what the admin socket serves, without the socket that says who the peer is.
 func (s *Service) AdminHandler() http.Handler { return s.adminHandler() }
 

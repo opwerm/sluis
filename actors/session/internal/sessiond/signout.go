@@ -163,13 +163,18 @@ func (s *Service) endChainsFor(ctx context.Context, tenant string, chains []sess
 	n := 0
 	var index []byte
 	for i, c := range chains {
+		if err := ctx.Err(); err != nil {
+			return n, unavailable("store", connect.NewError(connect.CodeCanceled, err))
+		}
 		tc := &tokenCtx{tenant: tenant, client: &configv2alpha1.InstallationClient{Id: c.clientID}, now: now, action: actionSignout}
 		// The chains are of one person, so key@ is asked once.
 		if i == 0 || c.subject != chains[i-1].subject {
 			index = s.logoutIndex(ctx, c.subject)
 		}
 		// The client of each chain that ends here is told, or the item says that it declares no address (ADR 0060, ADR 0108).
-		ended, err := s.endedChain(ctx, tc, c.id, grant, c.version, reason, true, &logoutPerson{index: index, agent: c.agent})
+		one, cancel := begun(ctx)
+		ended, err := s.endedChain(one, tc, c.id, grant, c.version, reason, true, &logoutPerson{index: index, agent: c.agent})
+		cancel()
 		if err != nil {
 			return n, err
 		}
@@ -185,6 +190,11 @@ func (s *Service) endChainsFor(ctx context.Context, tenant string, chains []sess
 // told that it had ended the sign-in: the delete names the version, and one that has moved since (a new authentication) is read
 // again.
 func (s *Service) deleteBrowserSession(ctx context.Context, tenant, id string, version uint64, grant []byte) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, unavailable("store", connect.NewError(connect.CodeCanceled, err))
+	}
+	ctx, cancel := begun(ctx)
+	defer cancel()
 	write := func(version uint64) error {
 		_, err := s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{
 			Operations: []*storev2alpha1.Operation{{Verb: storev2alpha1.Verb_DELETE, Address: browserSessionAddress(tenant, id), IfVersion: version}},

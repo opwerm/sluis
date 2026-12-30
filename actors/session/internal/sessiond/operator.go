@@ -566,7 +566,8 @@ func (s *Service) end(ctx context.Context, r *sessionsv2alpha1.EndRequest, enter
 }
 
 // recordEnd records what a call ended, by the verdict v it ended it with, and says whether it stopped at a bound (errNotAll).
-// The error it returns is the caller's answer.
+// The error it returns is the caller's answer. A denial after something has ended is no refusal of the call: the answer has the
+// counts and says incomplete, and the record has them with the denial.
 func (s *Service) recordEnd(ctx context.Context, c *operatorCall, n endedCount, agents int, v *verdict, err error) (incomplete bool, _ error) {
 	if v != nil {
 		c.v = *v
@@ -577,6 +578,9 @@ func (s *Service) recordEnd(ctx context.Context, c *operatorCall, n endedCount, 
 	case errors.Is(err, errNotAll):
 		logRefusal(c.action, "incomplete", reasonIncomplete, "")
 		_ = s.record(ctx, audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), reason: reasonIncomplete, sluis: c.facts})
+		return true, nil
+	case errors.Is(err, errNoGrant) && n.sessions+n.chains+agents > 0:
+		_ = s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)
 		return true, nil
 	case errors.Is(err, errNoGrant):
 		return false, s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)

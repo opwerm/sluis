@@ -16,8 +16,10 @@ import (
 
 	"atoom.id/common/refusal"
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	"sluis.id/gen/go/sluis/persons/v2alpha1/personsv2alpha1connect"
 	sessionv2alpha1 "sluis.id/gen/go/sluis/session/v2alpha1"
 	"sluis.id/gen/go/sluis/session/v2alpha1/sessionv2alpha1connect"
+	"sluis.id/gen/go/sluis/sessions/v2alpha1/sessionsv2alpha1connect"
 	typev2alpha1 "sluis.id/gen/go/sluis/type/v2alpha1"
 	"sluis.id/kits/go/audit"
 	"sluis.id/kits/go/registry"
@@ -54,12 +56,34 @@ func (s *Service) ConsoleHandler(cfg rpc.ServerConfig) rpc.Handler {
 	return rpc.Handler{Path: path, H: h}
 }
 
-// mayCall is the call-graph check of the socket: the registry's, and for ConsoleService the console alone.
+// consoleCalls is every procedure that the console may call on the socket. A new one is refused to it until it stands here. The calls
+// of the command line that end or block something in one step are not here, and holdConsole refuses them for the console's token too.
+var consoleCalls = []string{
+	sessionv2alpha1connect.ConsoleServiceConsoleSignInProcedure,
+	sessionv2alpha1connect.ConsoleServiceOperatorTokenProcedure,
+	sessionv2alpha1connect.ConsoleServiceOperatorProcedure,
+	sessionv2alpha1connect.ConsoleServiceConsoleSignOutProcedure,
+	sessionv2alpha1connect.ConsoleServiceGetPersonProcedure,
+	sessionv2alpha1connect.ConsoleServicePrepareEndProcedure,
+	sessionv2alpha1connect.ConsoleServiceConfirmEndProcedure,
+	sessionv2alpha1connect.ConsoleServicePrepareHoldProcedure,
+	sessionv2alpha1connect.ConsoleServiceConfirmHoldProcedure,
+	sessionv2alpha1connect.ConsoleServicePrepareRemovePasskeyProcedure,
+	sessionv2alpha1connect.ConsoleServiceConfirmRemovePasskeyProcedure,
+	sessionsv2alpha1connect.SessionsServiceListProcedure,
+	sessionsv2alpha1connect.SessionsServiceListLogoutsProcedure,
+	personsv2alpha1connect.PersonsServiceListPeopleProcedure,
+	personsv2alpha1connect.PersonsServiceListHoldsProcedure,
+	personsv2alpha1connect.PersonsServiceListPasskeysProcedure,
+	personsv2alpha1connect.PersonsServiceReleaseProcedure,
+}
+
+// mayCall is the call-graph check of the socket: the registry's, with consoleCalls for the console and ConsoleService for it alone.
 func mayCall(p rpc.Peer, procedure string) bool {
-	if strings.HasPrefix(procedure, "/"+sessionv2alpha1connect.ConsoleServiceName+"/") && p.Name != callerConsole {
-		return false
+	if p.Name == callerConsole {
+		return slices.Contains(consoleCalls, procedure) && registry.MayCall(p.Name, Actor)
 	}
-	return registry.MayCall(p.Name, Actor)
+	return !strings.HasPrefix(procedure, "/"+sessionv2alpha1connect.ConsoleServiceName+"/") && registry.MayCall(p.Name, Actor)
 }
 
 // isConsole says whether cl is the client that the boundary names for its console.
