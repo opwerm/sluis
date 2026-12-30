@@ -181,7 +181,9 @@ func (s *Service) unfit(g *typev2alpha1.Grant, target string) string {
 		return "action"
 	case target == "" || g.GetMintTarget() != target:
 		return "target"
-	case len(g.GetStoreVerbs()) > 0 || len(g.GetKeyOps()) > 0 || len(g.GetStores()) > 0:
+	// A grant for a target names nothing else; key@ seals no other, and this asks again.
+	case len(g.GetStoreVerbs()) > 0 || len(g.GetKeyOps()) > 0 || len(g.GetStores()) > 0 || len(g.GetTenants()) > 0 ||
+		len(g.GetProgramKeys()) > 0:
 		return "rights"
 	case g.GetIssuedAt() == nil || issued.After(now.Add(maxGrantAge)) || issued.Before(now.Add(-maxGrantAge)):
 		return "issued_at"
