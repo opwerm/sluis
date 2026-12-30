@@ -641,6 +641,25 @@ func TestTheSourceFileIsUntouchedByTheReleaseMode(t *testing.T) {
 	}
 }
 
+// The front of the console reads its pages once, at its start, from a directory that no file of the tree holds: what starts the
+// project builds them first. Without them Docker makes an empty directory, `up --wait` calls the front healthy, because it has no
+// health check, and the front ends and is started again for ever.
+func TestWhatStartsTheProjectBuildsThePagesFirst(t *testing.T) {
+	for script, step := range map[string]struct{ pages, up string }{
+		"deploy/local/local.sh": {pages: "\n\tpages\n", up: "\n\timages\n"},
+		"tests/deny/run.sh":     {pages: `yarn build "$SLUIS_CONSOLE_BUNDLE"`, up: `"${compose[@]}" up `},
+	} {
+		body, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(script)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages, up := strings.Index(string(body), step.pages), strings.Index(string(body), step.up)
+		if pages < 0 || up < 0 || pages > up {
+			t.Errorf("%s does not build the pages of the console before it starts the project", script)
+		}
+	}
+}
+
 // releasePins runs release_pins of deploy/local/local.sh over a release-images.txt with the given image names, in the
 // repository root, and returns its output and whether it succeeded.
 func releasePins(t *testing.T, names []string) (string, bool) {

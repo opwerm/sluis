@@ -89,6 +89,18 @@ mkdir -p dist/local/rqlite
 case "$(uname -m)" in x86_64 | amd64) a=amd64 ;; *) a=arm64 ;; esac
 [ -x ".cache/rqlite/linux-$a/rqlited" ] || { echo "deny: no rqlited; run 'just rqlite-fetch'" >&2; exit 1; }
 install -m 0755 ".cache/rqlite/linux-$a/rqlited" dist/local/rqlite/rqlited
+
+# The pages of the console, which its front reads once, at its start: without them it ends, is started again for ever and has
+# no row in the matrix. Built as `just local-up` builds them (deploy/local/local.sh, pages), but into the state of this run, so
+# that dist/local/console of a `just local-up` project is left alone. SLUIS_CONSOLE_BUNDLE names another directory.
+if [ -z "${SLUIS_CONSOLE_BUNDLE:-}" ]; then
+	export SLUIS_CONSOLE_BUNDLE=$root/$state/pages
+	(cd console && yarn install --immutable >/dev/null && yarn build "$SLUIS_CONSOLE_BUNDLE" >/dev/null) || { echo "deny: the pages of the console did not build; run 'just console-build'" >&2; exit 1; }
+	# The front runs as another user.
+	chmod -R u=rwX,go=rX "$SLUIS_CONSOLE_BUNDLE"
+fi
+[ -r "$SLUIS_CONSOLE_BUNDLE/index.html" ] || { echo "deny: SLUIS_CONSOLE_BUNDLE has no index.html" >&2; exit 1; }
+
 "${compose[@]}" build
 "${compose[@]}" up -d --wait --wait-timeout 180 || {
 	echo "deny: the project did not become healthy" >&2
