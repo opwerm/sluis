@@ -116,6 +116,16 @@ func (s *Service) refreshGrant(ctx context.Context, r *sessionv2alpha1.TokenRequ
 		return nil, unavailable("policy", err)
 	}
 	if !v.allow {
+		// A person who was signed out and is held as well: the program is told, although nothing can end the chain (tellSignedOut).
+		signedOut, err := class.signedOut(ctx, tc.tenant, chain)
+		if err != nil {
+			return nil, err
+		}
+		if signedOut {
+			if err := s.tellSignedOut(ctx, tc, sid, chain); err != nil {
+				return nil, err
+			}
+		}
 		return s.refuse(ctx, tc, person, &v, deniedReason(state, v), class.denied(v)), nil
 	}
 

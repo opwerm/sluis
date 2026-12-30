@@ -109,23 +109,24 @@ type access struct {
 	apps    []heldChain
 	chains  []heldChain // every chain of the person, whether it still works or not
 	more    bool
-	ended   []endedSignIn // only as a target: a sign-in that is gone, with the applications under it that are left
+	read    signIns       // the reading behind signIns
+	ended   []endedSignIn // only in what is to end: a sign-in that is gone, with the applications under it that are left
 }
 
-// accessOf reads what gives subject access.
+// accessOf reads what gives subject access, the chains first: endedSignIns needs the sign-ins as they are after that.
 func (s *Service) accessOf(ctx context.Context, tenant, subject string, life Lifetimes) (*access, error) {
-	read, err := s.signInsOf(ctx, tenant, subject)
+	chains, more, err := s.allChainsOf(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
-	chains, more, err := s.allChainsOf(ctx, tenant, subject)
+	read, err := s.signInsOf(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
 	return &access{
 		signIns: listedSignIns(read.found, "", now, life), agents: liveAgents(chains, now), apps: workingApps(chains, now, life),
-		chains: chains, more: read.more || read.unreadable > 0 || more,
+		chains: chains, more: read.more || read.unreadable > 0 || more, read: read,
 	}, nil
 }
 
@@ -157,7 +158,12 @@ func (s *Service) PrepareEnd(ctx context.Context, req *connect.Request[sessionv2
 		return nil, err
 	}
 	ends := *has
-	if !r.GetAll() {
+	if r.GetAll() {
+		// The ended ones have the room that the live ones leave. The applications of one that does not fit are shown by themselves.
+		if ends.ended, _, err = s.endedSignIns(ctx, l.tenant, has.read, has.apps, sessionsShown-len(has.signIns)); err != nil {
+			return nil, err
+		}
+	} else {
 		id, err := s.listedID(ctx, l, subject, r, r.GetAgent() != 0)
 		switch {
 		case errors.Is(err, errStaleList):
@@ -261,9 +267,10 @@ func (a *access) show(ends *access, now time.Time, life Lifetimes) (*sessionv2al
 	for _, o := range a.signIns {
 		live[o.id] = true
 	}
-	// An application under a sign-in that does not fit stays with it. One under no live sign-in is shown by itself.
+	// An application under a live sign-in that does not fit stays with it. One that is under no live sign-in and none that is shown
+	// is shown by itself.
 	for _, c := range ends.apps {
-		if live[c.session] || room == 0 {
+		if live[c.session] || shown[c.session] || room == 0 {
 			continue
 		}
 		room--

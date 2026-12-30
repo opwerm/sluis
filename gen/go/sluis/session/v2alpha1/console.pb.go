@@ -331,7 +331,7 @@ type PrepareEndResponse struct {
 	state            protoimpl.MessageState   `protogen:"open.v1"`
 	Handle           string                   `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`                                              // for ConfirmEnd; it works once, and for its operator only
 	ExpiresAt        *timestamppb.Timestamp   `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                       // when the handle stops working
-	SignIns          []*EndingSignIn          `protobuf:"bytes,3,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the browser sign-ins that end, each with everything under it
+	SignIns          []*EndingSignIn          `protobuf:"bytes,3,rep,name=sign_ins,json=signIns,proto3" json:"sign_ins,omitempty"`                             // the browser sign-ins that end, each with everything under it; those that are `ended` after the live ones
 	Agents           []*v2alpha1.AgentSession `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`                                              // the agent sessions that end
 	Applications     []*v2alpha1.Application  `protobuf:"bytes,5,rep,name=applications,proto3" json:"applications,omitempty"`                                  // the applications and devices that end and are under no sign-in shown here
 	ApplicationsEnd  uint32                   `protobuf:"varint,6,opt,name=applications_end,json=applicationsEnd,proto3" json:"applications_end,omitempty"`    // how many sessions of applications and devices end, those under a sign-in included

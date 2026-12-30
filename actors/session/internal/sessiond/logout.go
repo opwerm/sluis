@@ -35,9 +35,14 @@ import (
 //
 // A chain that a sign-out, an operator, or the reuse of a code or of a refresh token ends, leaves a LogoutDelivery item,
 // written in the same batch as the delete of the chain. The item is pending when its client declares a
-// backchannel_logout_uri, and untold when it declares none. Nothing else writes one: the client that revokes a token knows,
-// a chain that expires ends at the client by the same limit, and a client learns at its refresh that a chain is dead. An
-// agent session leaves none at a client without an address: it is no session at a program.
+// backchannel_logout_uri, and untold when it declares none. A chain that the end of its sign-in did not reach leaves one at its
+// first refresh, which is refused: with its delete, or alone when policy refuses the person and so gives no grant to delete with
+// (tellSignedOut). Nothing else writes one: the client that revokes a token knows, a chain that expires ends at the client by the
+// same limit, and a refresh that policy refuses under a sign-in that is there ends nothing. An agent session leaves none at a
+// client without an address: it is no session at a program.
+//
+// A browser sign-in that ran out is gone from the store as one that was ended is, and a chain does not say when its sign-in was to
+// end. So a chain that lives longer than its sign-in, because session_absolute was raised in between, is told as after a sign-out.
 //
 // The loop (RunLogouts) delivers what is pending. A replica claims an item by a conditional update before it sends, so two
 // replicas do not send one attempt; a replica that dies after its claim leaves the item to be claimed again when the claim
@@ -250,6 +255,25 @@ func (s *Service) removeChain(ctx context.Context, tenant, sid string, version u
 	}
 	if err != nil {
 		return fmt.Errorf("store delete: %w", err)
+	}
+	s.out.poke()
+	return nil
+}
+
+// tellSignedOut writes the notice of a chain whose sign-in has ended and that policy gives no grant to delete, because it refuses
+// the person: store@ takes a delete of a chain with a grant alone. The chain stays until it expires, an operator ends it, or the
+// person is allowed again and it is refreshed. It renews no more, and none of these tells the client again while the notice is kept.
+func (s *Service) tellSignedOut(ctx context.Context, tc *tokenCtx, sid string, chain *sessionv2alpha1.SessionChain) error {
+	notice, err := s.logoutNotice(ctx, tc.tenant, tc.client.GetId(), sid, logoutPerson{index: s.logoutIndex(ctx, chain.GetSubject())}, tc.now)
+	if err != nil {
+		return err
+	}
+	_, err = s.opts.Store.Write(ctx, connect.NewRequest(&storev2alpha1.WriteRequest{Operations: []*storev2alpha1.Operation{notice}}))
+	switch {
+	case connect.CodeOf(err) == connect.CodeAlreadyExists:
+		return nil
+	case err != nil:
+		return unavailable("store", err)
 	}
 	s.out.poke()
 	return nil

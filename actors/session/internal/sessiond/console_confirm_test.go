@@ -605,13 +605,14 @@ func TestWhatEndedBetweenTheStepsIsNotCounted(t *testing.T) {
 	}
 }
 
-// An application whose sign-in is over is still there: it is shown by itself, and ends.
+// An application under no sign-in at all is shown by itself, and ends.
 //
 // verifies: REQ-SUBJ-093
 func TestAnApplicationWithNoSignInIsShownAndEnds(t *testing.T) {
 	c := newConsoles(t)
 	theirs, rt := c.another(otherWho)
 	c.store.remove("browser-session", testTenant, theirs.id())
+	c.editChain(sidOf(rt), func(s *sessionv2alpha1.SessionChain) { s.BrowserSession = "" }) // as a chain that names no sign-in
 	shown := c.mustPrepareEnd()
 	if len(shown.GetSignIns()) != 0 || len(shown.GetApplications()) != 1 || shown.GetApplications()[0].GetClient() != testClient || shown.GetApplicationsEnd() != 1 {
 		t.Fatalf("%v", shown)

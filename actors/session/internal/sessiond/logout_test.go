@@ -469,8 +469,9 @@ func TestTheReuseOfACodeOrARefreshTokenTellsTheClient(t *testing.T) {
 	})
 }
 
-// The client that revokes its token knows; a session that runs out ends at the client by the same limit; and a client
-// learns at its refresh that a chain is dead. None of the three is told.
+// The client that revokes its token knows; a session that runs out ends at the client by the same limit; and a refresh that policy
+// refuses while the sign-in is there ends nothing. None of the three is told. After the end of the sign-in the client is told at a
+// refused refresh: TestAnApplicationThatASignOutMissedIsToldAtItsFirstRenewal.
 func TestNothingElseThatEndsAChainTellsTheClient(t *testing.T) {
 	for name, end := range map[string]func(*env, string){
 		"the client's own revoke": func(e *env, rt string) {
