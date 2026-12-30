@@ -113,6 +113,7 @@ type env struct {
 	transport *fakeTransport
 	cfg       *sessiond.Config
 	audit     *audit.Emitter
+	socket    string // of session, where the caller is options.caller
 }
 
 // options change an env before it starts.
@@ -213,13 +214,31 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 	e.svc = svc
 	// session's own socket: the call-graph check of the kit is the one the product uses, and the caller is entry.
 	own := sock("session")
+	e.socket = own
+	serveOwn(t, svc, own, o.caller)
+	ch, curl := rpc.Dial(own)
+	e.console = sessionv2alpha1connect.NewConsoleServiceClient(ch, curl, rpc.ClientOptions()...)
+	if o.caller == "console" {
+		// The socket lets the console make a few calls only. A test signs people in and works as an operator of the command line too,
+		// and that is entry.
+		second := sock("entry")
+		serveOwn(t, svc, second, "entry")
+		ch, curl = rpc.Dial(second)
+	}
+	e.client = sessionv2alpha1connect.NewSessionServiceClient(ch, curl, rpc.ClientOptions()...)
+	e.sessions = sessionsv2alpha1connect.NewSessionsServiceClient(ch, curl, rpc.ClientOptions()...)
+	e.persons = personsv2alpha1connect.NewPersonsServiceClient(ch, curl, rpc.ClientOptions()...)
+	return e
+}
+
+// serveOwn serves svc on socket as the registry runs it, to a caller of the registry name caller, and stops it with the test.
+func serveOwn(t *testing.T, svc *sessiond.Service, socket, caller string) {
+	t.Helper()
 	self := uint32(os.Getuid()) //nolint:gosec // a uid is non-negative
-	scfg := rpc.WithNameResolver(svc.ServerConfig(own), func(uid uint32) (string, uint32, bool) { return o.caller, 0, uid == self })
+	cfg := rpc.WithNameResolver(svc.ServerConfig(socket), func(uid uint32) (string, uint32, bool) { return caller, 0, uid == self })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() {
-		done <- rpc.Serve(ctx, scfg, svc.Handler(scfg), svc.SessionsHandler(scfg), svc.PersonsHandler(scfg), svc.ConsoleHandler(scfg))
-	}()
+	go func() { done <- rpc.Serve(ctx, cfg, svc.Handlers(cfg)...) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -227,20 +246,14 @@ func newEnv(t *testing.T, mutate func(*options)) *env {
 		}
 	})
 	for deadline := time.Now().Add(5 * time.Second); ; {
-		if _, err := os.Stat(own); err == nil {
-			break
+		if _, err := os.Stat(socket); err == nil {
+			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("session's socket did not appear")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	ch, curl := rpc.Dial(own)
-	e.client = sessionv2alpha1connect.NewSessionServiceClient(ch, curl, rpc.ClientOptions()...)
-	e.sessions = sessionsv2alpha1connect.NewSessionsServiceClient(ch, curl, rpc.ClientOptions()...)
-	e.persons = personsv2alpha1connect.NewPersonsServiceClient(ch, curl, rpc.ClientOptions()...)
-	e.console = sessionv2alpha1connect.NewConsoleServiceClient(ch, curl, rpc.ClientOptions()...)
-	return e
 }
 
 // ---- what entry does ---------------------------------------------------------------------------------------------

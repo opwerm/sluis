@@ -3,6 +3,7 @@ package sessiond
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -217,16 +218,43 @@ func (s *Service) event(a audited) audit.Event {
 	return ev
 }
 
+// owedWait is how long session goes on for a caller who waits no more: for the record of what it has done, and for a delete that
+// has begun.
+const owedWait = 5 * time.Second
+
+// owed is ctx for the record of something that has happened already. The caller can have gone away, or its time can be over, and
+// the record is made all the same.
+func owed(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), owedWait)
+}
+
+// begun is ctx for one delete, with what is written of it. A caller who goes away stops an ending between two deletes and never in
+// the middle of one, or an item would be gone that is in no count and no record. It has the time of the call, and never less than
+// owedWait.
+func begun(ctx context.Context) (context.Context, context.CancelFunc) {
+	until := time.Now().Add(owedWait)
+	if d, ok := ctx.Deadline(); ok && d.After(until) {
+		until = d
+	}
+	return context.WithDeadline(context.WithoutCancel(ctx), until)
+}
+
 // record hands a step to the audit transport. A success is recorded or the step fails: a sign-in, a code or a token
 // whose audit fact was not accepted must not leave session (fail closed), so the error is returned and the caller
 // returns unavailable. A failed step is recorded best effort: the caller already answers with the refusal, and an
 // audit outage must not turn a refusal into something else.
+//
+// A failed step is recorded although its caller has gone away (owed): what it did before it failed is done, and nobody gets out of
+// the record of a refusal by hanging up.
 func (s *Service) record(ctx context.Context, a audited) error {
 	// A success fails its step when its fact is not accepted, so the fact is not lost and is not counted
 	// (EmitRequired); a failed step is best effort, and a loss is counted for the log (Emit).
-	emit := s.opts.Audit.Emit
-	if a.reason == "" {
-		emit = s.opts.Audit.EmitRequired
+	emit := s.opts.Audit.EmitRequired
+	if a.reason != "" {
+		emit = s.opts.Audit.Emit
+		var cancel context.CancelFunc
+		ctx, cancel = owed(ctx)
+		defer cancel()
 	}
 	err := emit(ctx, s.event(a))
 	if err == nil {

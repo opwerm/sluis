@@ -1419,3 +1419,31 @@ requirements:
     tests: [actors/session/internal/sessiond/console_own_test.go]
     verification:
       - {kind: integration-test, ref: "1000 people with the longest texts, with texts that JSON escapes and with everybody held stay under 1 MiB, and a cut list says so"}
+  - id: REQ-SUBJ-102
+    area: SUBJ
+    statement: "session MUST record an ending with the number of sessions that it ended, also when its caller goes away or policy withdraws the right before it is complete."
+    rationale: "Whoever cuts an ending off would otherwise leave sign-ins ended with no record of the operator who ended them (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_caller_test.go]
+    verification:
+      - {kind: integration-test, ref: "the caller goes away at an application or a sign-in, or the right is lost after one of two: one record with the true counts, and a refusal only when nothing ended"}
+  - id: REQ-SUBJ-103
+    area: SUBJ
+    statement: "session MUST refuse to the actor console every procedure of its socket that is not in a closed list of those that the console uses."
+    rationale: "A program that serves web pages is easier to take over than the others, and a new call must not be open to it because nobody thought of it (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [960]
+    tests: [actors/session/internal/sessiond/console_caller_test.go]
+    verification:
+      - {kind: integration-test, ref: "every procedure of every service on the socket, called as the console, against a list in the test"}

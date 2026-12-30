@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,8 +40,6 @@ const (
 	holdsBytes = 3 << 19 // 1.5 MiB
 	// holdTries is how often a hold is tried again when a release or another hold moves the item under it.
 	holdTries = 3
-	// holdRecordWait is how long the answer to a hold waits for its audit record.
-	holdRecordWait = 5 * time.Second
 )
 
 // errHoldMoved says that the hold of a person was changed under this call every time it looked.
@@ -130,7 +127,7 @@ func (s *Service) holdNow(ctx context.Context, c *operatorCall, subject, reason 
 	c.facts["already"] = already
 
 	// The person is held now, whatever becomes of the record. It is made although the caller has gone away.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), holdRecordWait)
+	rctx, cancel := owed(ctx)
 	defer cancel()
 	missing = c.unnamed
 	if err := s.opts.Audit.EmitBlockingBestEffort(rctx, s.event(audited{action: c.action, tenant: c.tenant, subject: c.subject, policy: c.v.ref(), sluis: c.facts})); err != nil {
@@ -234,6 +231,7 @@ func (s *Service) removeHold(ctx context.Context, c *operatorCall, subject strin
 	case errors.Is(err, errNoGrant):
 		return s.refused(ctx, c, connect.CodePermissionDenied, "rule", reasonDenied)
 	case err != nil:
+		_ = s.refused(ctx, c, connect.CodeUnavailable, "policy", reasonIncomplete)
 		return err
 	}
 	err = s.sealed.removeSealed(ctx, holdKind, c.tenant, subject, version, v.grant)

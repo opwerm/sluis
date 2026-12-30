@@ -19,6 +19,10 @@
 // person and an end after five minutes. Confirm takes the handle and does what it holds. A handle works once. Both steps check
 // the token, the age of the sign-in, policy and the person anew.
 //
+// After any refusal of a Confirm, and after one that was not answered, the console reads the person again. The call can have done
+// a part of its work, or all of it: a store that fails in the middle is answered as unavailable, and a caller whose time is over
+// or who hangs up gets no answer. The audit record says what was done.
+//
 // A browser sign-in ends whole: with every application under it, also one that began after Prepare and one that Prepare did not
 // read. Nothing outlives its sign-in, and an application that somebody starts between the two steps must not save it. The answer
 // says how many of those had not been shown. What stands by itself and began after Prepare does not end: another browser sign-in,
