@@ -1332,9 +1332,9 @@ type SignIn struct {
 	ProvedAt  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=proved_at,json=provedAt,proto3" json:"proved_at,omitempty"`              // when the person last proved who they are
 	Proof     Proof                  `protobuf:"varint,5,opt,name=proof,proto3,enum=sluis.console.v2alpha1.Proof" json:"proof,omitempty"` // with what; unspecified: unknown
 	Programs  []*ProgramUse          `protobuf:"bytes,6,rep,name=programs,proto3" json:"programs,omitempty"`                              // one entry for each program, sorted by client id
-	// The sign-in has ended, and programs under it are left, because the ending was cut off. They renew no more. The page says so,
-	// with the number, and offers to end them: PrepareEnd and ConfirmEnd with the number of this entry go on. The times of an entry
-	// like this may be absent.
+	// The sign-in has ended, and `sessions` sessions of programs under it are left. They renew no more. It is not known why it ended, so
+	// the page says that and no more, and offers to end them: PrepareEnd and ConfirmEnd with the number of this entry do. Its ends_at
+	// and proved_at are absent, and its started_at may be.
 	Ended         bool   `protobuf:"varint,7,opt,name=ended,proto3" json:"ended,omitempty"`
 	Sessions      uint32 `protobuf:"varint,8,opt,name=sessions,proto3" json:"sessions,omitempty"` // how many sessions of programs are under it: a program can have several
 	unknownFields protoimpl.UnknownFields

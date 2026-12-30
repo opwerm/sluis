@@ -328,9 +328,9 @@ message SignIn {
   google.protobuf.Timestamp proved_at = 4;  // when the person last proved who they are
   Proof proof = 5;                          // with what; unspecified: unknown
   repeated ProgramUse programs = 6;         // one entry for each program, sorted by client id
-  // The sign-in has ended, and programs under it are left, because the ending was cut off. They renew no more. The page says so,
-  // with the number, and offers to end them: PrepareEnd and ConfirmEnd with the number of this entry go on. The times of an entry
-  // like this may be absent.
+  // The sign-in has ended, and `sessions` sessions of programs under it are left. They renew no more. It is not known why it ended, so
+  // the page says that and no more, and offers to end them: PrepareEnd and ConfirmEnd with the number of this entry do. Its ends_at
+  // and proved_at are absent, and its started_at may be.
   bool ended = 7;
   uint32 sessions = 8;  // how many sessions of programs are under it: a program can have several
 }
