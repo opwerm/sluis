@@ -802,7 +802,7 @@ release-snapshot: rust-toolchain
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
     tools/release/zig-wrappers.sh
-    goreleaser release --snapshot --clean --skip=publish,announce,validate --config .goreleaser.yaml
+    goreleaser release --timeout 100m --snapshot --clean --skip=publish,announce,validate --config .goreleaser.yaml
     go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release
 
 # The build half of a release: GoReleaser builds every executable, the archives, the checksums and the SBOMs of the archives into
@@ -819,7 +819,8 @@ release-build skip="announce,publish,validate" config=".goreleaser.yaml" arch=""
     # GoReleaser runs the SBOM command in dist/, so it is found on PATH.
     export PATH="$PWD/tools/release:$PATH"
     tools/release/zig-wrappers.sh
-    goreleaser release --clean --skip={{ skip }} --config "{{ config }}"
+    # Every program for two architectures from the sources takes about an hour, which is GoReleaser's own limit.
+    goreleaser release --timeout 100m --clean --skip={{ skip }} --config "{{ config }}"
     go run ./tools/release check-dist -config .goreleaser.yaml -dist dist/release -arch "{{ arch }}"
     # The audit catalogue of this release, from the table of this commit: the writer of an installation refuses every record that
     # the release's emitters send without a catalogue for their version (REQ-AUDIT-146). It is made here, in the job that holds no

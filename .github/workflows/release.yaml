@@ -91,7 +91,7 @@ jobs:
     name: release (publish, check, make public)
     needs: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       contents: write
       packages: write
