@@ -461,7 +461,7 @@ message PrepareEndResponse {
   uint32 agents_stay = 9;                         // how many agents stay
   uint32 sessions_stay = 10;                      // how many sessions of programs stay
   bool more = 11;                                 // there is more than was read, or than one handle takes: each number here is "at least", and the two steps again may be needed
-  google.protobuf.Duration tokens_work_for = 12;  // for how long at most a program that only checks the signature still takes a token that is out already; absent: unknown
+  google.protobuf.Duration tokens_work_for = 12;  // for how long at most a program that only checks the signature still takes a token that is out already; absent: nothing ends, or unknown
 }
 
 message ConfirmEndRequest {

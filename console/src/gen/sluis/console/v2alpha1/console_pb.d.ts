@@ -281,7 +281,8 @@ export declare const SignOutResponseSchema: GenMessage<SignOutResponse>;
 
 /**
  * Person is somebody who has signed in. Name and address are what the identity provider said at `seen_at`. A person can often
- * choose the name there, so a page always shows the account as well.
+ * choose the name there, so a page always shows the account as well. A person of an upstream that is no longer declared stays in the
+ * list, but GetPerson is refused for them with REASON_NOT_ALLOWED.
  *
  * @generated from message sluis.console.v2alpha1.Person
  */
@@ -308,7 +309,8 @@ export declare type Person = Message<"sluis.console.v2alpha1.Person"> & {
   email: string;
 
   /**
-   * the last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet
+   * The last sign-in at the identity provider; a passkey does not move it. Absent: nothing is kept about this person yet, or it
+   * cannot be read.
    *
    * @generated from field: google.protobuf.Timestamp seen_at = 4;
    */
@@ -1113,7 +1115,7 @@ export declare type PrepareEndResponse = Message<"sluis.console.v2alpha1.Prepare
   more: boolean;
 
   /**
-   * for how long at most a program that only checks the signature still takes a token that is out already; absent: unknown
+   * for how long at most a program that only checks the signature still takes a token that is out already; absent: nothing ends, or unknown
    *
    * @generated from field: google.protobuf.Duration tokens_work_for = 12;
    */
