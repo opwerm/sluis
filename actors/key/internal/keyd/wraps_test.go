@@ -5,6 +5,7 @@ package keyd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	configv2alpha1 "sluis.id/gen/go/sluis/config/v2alpha1"
+	storev2alpha1 "sluis.id/gen/go/sluis/store/v2alpha1"
 )
 
 // A key made by one node is wrapped for every recipient that is published when it is made, in one batch, and
@@ -253,5 +255,30 @@ func TestStoreDownFailsClosed(t *testing.T) {
 	e.store.mu.Unlock()
 	if _, err := seal1(a.client("session"), "cookie", "cookie", "", "s1", []byte("x"), nil); err != nil {
 		t.Fatalf("after the store came back: %v", err)
+	}
+}
+
+// A walk over the wraps that stops at a page says at which one, by the name of the item before it, so that the items that the store does
+// not give can be found.
+func TestAFailedPageOfTheWrapsIsNamed(t *testing.T) {
+	e := newTestEnv(t, "development")
+	n := e.startedNode(nodeOpts{name: "node-1"})
+	e.store.mu.Lock()
+	for i := range 201 {
+		a := addr("data-key-wrap", "acme", fmt.Sprintf("data/1/r%03d/m", i))
+		e.store.items[itemKey(a)] = &storev2alpha1.Item{Address: a, Version: 1}
+	}
+	e.store.listKind = "data-key-wrap"
+	e.store.mu.Unlock()
+	for page, want := range map[int]string{
+		1: `of the tenant "acme", the first page`, 2: `of the tenant "acme", the page after the item "data/1/r199/m"`,
+	} {
+		e.store.mu.Lock()
+		e.store.failListAt = e.store.listCalls + page
+		e.store.mu.Unlock()
+		_, err := n.srv.listWraps(context.Background(), "acme", "")
+		if err == nil || !strings.Contains(err.Error(), want) || connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("page %d: %v, want %q", page, err, want)
+		}
 	}
 }
