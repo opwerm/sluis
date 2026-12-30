@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -254,42 +253,109 @@ func TestOneSignInIsEndedOnce(t *testing.T) {
 	}
 }
 
-// An application that was redeeming its code while its sign-in ended is in no answer. Its first renewal is refused, ends it, and
-// tells it of the sign-out as the others were told.
+// whileRedeeming runs end once, between the checks of a redemption and the write of its session. It gives how often it ran.
+func (e *env) whileRedeeming(end func()) *int {
+	n := 0
+	e.before(func(s *fakeStore, ops []*storev2alpha1.Operation) {
+		if n > 0 || !slices.ContainsFunc(ops, func(o *storev2alpha1.Operation) bool {
+			return o.GetVerb() == storev2alpha1.Verb_CREATE && o.GetAddress().GetKind() == "session-chain"
+		}) {
+			return
+		}
+		n++
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		end()
+	})
+	return &n
+}
+
+// A sign-in that ends while a code of it is being redeemed ends the session that the redemption was making: the application, the
+// device or the console gets the answer of a sign-in that has ended, and no token. The ending counts what it found, and a client
+// that never heard of the session is owed no logout token of it.
+//
+// verifies: REQ-SESS-072
+func TestASignInThatEndsDuringARedemptionLeavesNoApplication(t *testing.T) {
+	signedOut := func(t *testing.T, e *env, ran *int) {
+		t.Helper()
+		if got := e.lastRecord("session.token")["status_code"]; *ran != 1 || got != "signed_out" {
+			t.Errorf("the ending ran %d times, the record says %v", *ran, got)
+		}
+	}
+	t.Run("the console ends it", func(t *testing.T) {
+		c := newConsoles(t)
+		theirs, _ := c.another(otherWho)
+		handle := c.mustPrepareEnd().GetHandle()
+		code, p := c.again(theirs.pageBrowser)
+		var done *sessionv2alpha1.ConfirmEndResponse
+		ran := c.whileRedeeming(func() { done = c.mustConfirmEnd(handle) })
+		assertOAuth(t, c.env.token(codeRequest(code, p)), http.StatusBadRequest, "invalid_grant")
+		signedOut(t, c.env, ran)
+		if done.GetApplicationsEnded() != 1 || done.GetLeft() != 0 || done.GetIncomplete() {
+			t.Errorf("%v", done)
+		}
+		// The operator's own session is left, and the one application that the ending found is told.
+		if ids := c.store.ids("session-chain", testTenant); !slices.Equal(ids, []string{c.sid()}) || len(c.notices()) != 1 {
+			t.Errorf("sessions %v, notices %v", ids, c.notices())
+		}
+	})
+	t.Run("the person signs out", func(t *testing.T) {
+		e := newEnv(t, nil)
+		browser, _ := e.signedInWithToken("alice")
+		code, p := e.again(browser)
+		browser.signOutPage()
+		ran := e.whileRedeeming(func() { e.wantPage(browser.signOut(), http.StatusOK, "signed-out") })
+		assertOAuth(t, e.token(codeRequest(code, p)), http.StatusBadRequest, "invalid_grant")
+		signedOut(t, e, ran)
+		if n := e.store.count("session-chain", testTenant); n != 0 || len(e.notices()) != 1 {
+			t.Errorf("%d sessions, notices %v", n, e.notices())
+		}
+		// The code is spent, and a replay finds nothing to end.
+		assertOAuth(t, e.token(codeRequest(code, p)), http.StatusBadRequest, "invalid_grant")
+	})
+	t.Run("a device that the person approved", func(t *testing.T) {
+		e := pageEnv(t)
+		p := e.signedIn()
+		dc, uc := e.deviceCodes(testClient)
+		e.wantPage(p.get(), http.StatusOK, "device-code")
+		e.wantPage(p.lookup(uc), http.StatusOK, "device-confirm")
+		e.wantPage(p.decide("approve"), http.StatusOK, "device-approved")
+		p.signOutPage()
+		ran := e.whileRedeeming(func() { e.wantPage(p.signOut(), http.StatusOK, "signed-out") })
+		assertOAuth(t, e.poll(dc), http.StatusBadRequest, "invalid_grant")
+		signedOut(t, e, ran)
+		if n := e.store.count("session-chain", testTenant); n != 0 {
+			t.Errorf("%d sessions", n)
+		}
+	})
+	t.Run("a sign-in at the console", func(t *testing.T) {
+		c := newConsoles(t)
+		upstream, r, p := c.browser.ask(atConsole)
+		code := location(t, r).Query().Get("code")
+		if upstream || code == "" {
+			t.Fatal("the session did not answer")
+		}
+		c.browser.signOutPage()
+		ran := c.whileRedeeming(func() { c.wantPage(c.browser.signOut(), http.StatusOK, "signed-out") })
+		cookie, err := c.redeemAtConsole(code, p)
+		wantRefusal(t, "the sign-in", err, connect.CodePermissionDenied, "sign_in")
+		signedOut(t, c.env, ran)
+		if n := c.store.count("session-chain", testTenant); n != 0 || cookie != "" {
+			t.Errorf("%d sessions, the cookie %q", n, cookie)
+		}
+	})
+}
+
+// A session that a sign-out did not reach is the second net: its first renewal is refused, ends it, and tells the application of the
+// sign-out as the others were told.
 //
 // verifies: REQ-SESS-009
 func TestAnApplicationThatASignOutMissedIsToldAtItsFirstRenewal(t *testing.T) {
 	c := newConsoles(t)
-	theirs, _ := c.another(otherWho)
-	handle := c.mustPrepareEnd().GetHandle()
-	code, p := c.again(theirs.pageBrowser)
-	var once sync.Once
-	reached, goOn, redeemed := make(chan struct{}), make(chan struct{}), make(chan string)
-	c.before(func(s *fakeStore, ops []*storev2alpha1.Operation) {
-		if slices.ContainsFunc(ops, func(o *storev2alpha1.Operation) bool {
-			return o.GetVerb() == storev2alpha1.Verb_CREATE && o.GetAddress().GetKind() == "session-chain"
-		}) {
-			once.Do(func() {
-				s.mu.Unlock()
-				defer s.mu.Lock()
-				close(reached)
-				<-goOn
-			})
-		}
-	})
-	go func() {
-		_, all := c.redeem(code, p)
-		rt, _ := all["refresh_token"].(string)
-		redeemed <- rt
-	}()
-	<-reached
-	if done := c.mustConfirmEnd(handle); done.GetApplicationsEnded() != 1 || done.GetLeft() != 0 || done.GetIncomplete() {
-		t.Errorf("%v", done)
-	}
-	close(goOn)
-	rt := <-redeemed
-	if rt == "" || !c.hasChain(sidOf(rt)) || slices.Contains(c.notices(), sidOf(rt)) {
-		t.Fatal("the redemption did not end after the sign-in")
+	theirs, rt := c.another(otherWho)
+	c.store.change("browser-session", testTenant, theirs.id(), nil)
+	if !c.hasChain(sidOf(rt)) || slices.Contains(c.notices(), sidOf(rt)) {
+		t.Fatal("the application is not left")
 	}
 	assertOAuth(t, c.env.token(refreshRequest(rt)), http.StatusBadRequest, "invalid_grant")
 	if c.hasChain(sidOf(rt)) || !slices.Contains(c.notices(), sidOf(rt)) {

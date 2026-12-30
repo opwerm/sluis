@@ -182,11 +182,11 @@ func TestTokenCodeGrantIssuesTheTokens(t *testing.T) {
 		t.Errorf("AuthCode = %v", ac)
 	}
 
-	// Policy decided again with the person's own subject, for the verbs this step needs.
+	// Policy decided again with the person's own subject, for the verbs this step needs: delete is for a sign-in that ends meanwhile.
 	reqs := e.policy.requests()
 	last := reqs[len(reqs)-1]
 	if last.GetPerson().GetSubject() != person || last.GetPerson().GetAccounts()[0] != "workforce/alice" ||
-		strings.Join(last.GetGrantStoreVerbs(), ",") != "update,create" || strings.Join(last.GetGrantKeyOps(), ",") != "seal" {
+		strings.Join(last.GetGrantStoreVerbs(), ",") != "update,create,delete" || strings.Join(last.GetGrantKeyOps(), ",") != "seal" {
 		t.Errorf("decision = %v", last)
 	}
 	// What was signed is what the signer is allowed to sign: types JWT and at+jwt, one per token.

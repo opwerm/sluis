@@ -1077,3 +1077,17 @@ requirements:
     verification:
       - {kind: integration-test, ref: "after a sign-out here, one from another browser and an ending by an operator the code gives no token and is spent"}
       - {kind: integration-test, ref: "a sign-in that ends while the code is redeemed leaves no session of the agent"}
+  - id: REQ-SESS-072
+    area: SESS
+    statement: "session MUST end a session that it has just written, and give no token of it, when the browser sign-in it is under has ended meanwhile."
+    rationale: "A redemption that found the sign-in alive can write its session after the ending has read the last time, and that session would be in no answer and work until its first renewal (ADR 0111)."
+    level: MUST
+    source: design-decision
+    status: done
+    milestone: core
+    runtimes: all
+    standards: []
+    issues: [779]
+    tests: [actors/session/internal/sessiond/ended_signin_test.go]
+    verification:
+      - {kind: integration-test, ref: "a sign-in that ends between the checks and the write of a redemption, for an application, a device and the console"}

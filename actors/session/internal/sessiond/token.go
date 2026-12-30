@@ -341,7 +341,7 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 	}
 	q := question{
 		tenant: tc.tenant, subject: subject, accounts: facts.GetAccounts(), state: state,
-		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create"}, ops: []string{"seal"},
+		client: tc.client, assure: assure, now: tc.now, verbs: []string{"update", "create", "delete"}, ops: []string{"seal"},
 	}
 	v, err := s.decide(ctx, q)
 	if err != nil {
@@ -410,6 +410,14 @@ func (s *Service) issue(ctx context.Context, tc *tokenCtx, a redemption) (*conne
 			return a.replayed()
 		}
 		return nil, unavailable("store", err)
+	}
+	if a.browserSession != "" {
+		switch over, err := s.endedMeanwhile(ctx, tc, a.browserSession, sid, v.grant); {
+		case err != nil:
+			return nil, err
+		case over:
+			return s.refuse(ctx, tc, person, &v, reasonSignedOut, errInvalidGrant()), nil
+		}
 	}
 	answer := func() (*connect.Response[typev2alpha1.HttpReply], error) { return a.began(ctx, sid, subject, ends) }
 	if a.began == nil {
